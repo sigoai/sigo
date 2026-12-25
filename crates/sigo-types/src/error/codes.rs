@@ -113,6 +113,7 @@ pub const SOURCE_MANIFEST_INVALID: &str = "source_manifest_invalid";
 pub const STORE_BUSY: &str = "store_busy";
 pub const STORE_CLOSED: &str = "store_closed";
 pub const STORE_CORRUPT: &str = "store_corrupt";
+pub const STORE_MIGRATION_DRIFT: &str = "store_migration_drift";
 pub const STORE_MIGRATION_FAILED: &str = "store_migration_failed";
 pub const STORE_PERMISSIONS_INVALID: &str = "store_permissions_invalid";
 pub const SYNC_CONTRACT_MISMATCH: &str = "sync_contract_mismatch";
@@ -260,6 +261,7 @@ pub const ALL: &[&str] = &[
     STORE_BUSY,
     STORE_CLOSED,
     STORE_CORRUPT,
+    STORE_MIGRATION_DRIFT,
     STORE_MIGRATION_FAILED,
     STORE_PERMISSIONS_INVALID,
     SYNC_CONTRACT_MISMATCH,

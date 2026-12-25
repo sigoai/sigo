@@ -48,7 +48,10 @@ pub(crate) fn inspect_connector_degradations(state_dir: &Path) -> Vec<ConnectorD
             |_| Ok(true),
         )
         .unwrap_or(false);
-    if !has_table {
+    // The query below is only valid for a schema that this build knows.
+    if !has_table
+        || sigo_store::verify_migration_ledger(&db_path, &conn, &crate::schema_plan()).is_err()
+    {
         return Vec::new();
     }
     let Ok(mut stmt) = conn.prepare(

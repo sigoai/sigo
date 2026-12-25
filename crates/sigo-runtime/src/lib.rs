@@ -5,6 +5,7 @@
 
 mod domain_ports;
 mod internal_runtime;
+mod namespace;
 mod rpc_auth;
 mod runtime_ports;
 mod server;
@@ -12,6 +13,7 @@ mod state_publisher;
 mod wake;
 
 pub use internal_runtime::run_internal_runtime;
+pub use namespace::rehearse_bots_store;
 #[cfg(unix)]
 pub use server::serve_runtime_inherited_fd;
 pub use server::{
@@ -44,9 +46,19 @@ pub(crate) fn store_modified(state_dir: &std::path::Path) -> Option<std::time::S
         .max()
 }
 
-/// Connector degradations for Host daemon `SupervisionRegistry` probes: reads the fresh
-/// `runtime-state.pb` snapshot when available and otherwise inspects the Runtime store directly.
-pub fn connector_degradations(
+/// Degraded capabilities behind `bots.sqlite` for Host daemon `SupervisionRegistry` probes:
+/// namespaces with migration drift, and connectors that need attention.
+pub fn degraded_capabilities(
+    state_dir: &std::path::Path,
+) -> Vec<sigo_protocol::environment::v1::DegradedCapability> {
+    let mut degraded = namespace::drifted_capabilities(state_dir);
+    degraded.extend(connector_degradations(state_dir));
+    degraded
+}
+
+/// Connector degradations: reads the fresh `runtime-state.pb` snapshot when available and
+/// otherwise inspects the Runtime store directly.
+fn connector_degradations(
     state_dir: &std::path::Path,
 ) -> Vec<sigo_protocol::environment::v1::DegradedCapability> {
     use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};

@@ -156,8 +156,12 @@ fn confirm_change(yes: bool, prompt: &str, command: &str) -> Result<(), CliError
     }
 }
 
-pub(crate) fn offline_owner_devices(state_dir: &Path) -> ListOwnerDevicesResponse {
-    let snapshot = OfflineAccess::new(Config::new(state_dir)).owner_devices();
+pub(crate) fn offline_owner_devices(
+    state_dir: &Path,
+) -> Result<ListOwnerDevicesResponse, CliError> {
+    let snapshot = OfflineAccess::new(Config::new(state_dir))
+        .owner_devices()
+        .map_err(|err| CliError::from_domain(err.into(), FailureContext::LocalDevices))?;
     let mut devices: Vec<TrustedDevice> = snapshot
         .devices
         .into_iter()
@@ -202,12 +206,12 @@ pub(crate) fn offline_owner_devices(state_dir: &Path) -> ListOwnerDevicesRespons
             revoked_at_ms: r.revoked_at.0,
         })
         .collect();
-    ListOwnerDevicesResponse {
+    Ok(ListOwnerDevicesResponse {
         policy: snapshot.policy.as_str().to_owned(),
         approvals,
         devices,
         revoked,
-    }
+    })
 }
 
 async fn connect_daemon_for_access(state_dir: &Path) -> Option<LocalDaemonClient> {
@@ -220,12 +224,12 @@ async fn connect_daemon_for_access(state_dir: &Path) -> Option<LocalDaemonClient
     Some(client)
 }
 
-async fn query_owner_devices(state_dir: &Path) -> ListOwnerDevicesResponse {
+async fn query_owner_devices(state_dir: &Path) -> Result<ListOwnerDevicesResponse, CliError> {
     if let Some(client) = connect_daemon_for_access(state_dir).await {
         let res = client.list_owner_devices(LOCAL_RPC_TIMEOUT).await;
         client.close();
         if let Ok(state) = res {
-            return state;
+            return Ok(state);
         }
     }
     offline_owner_devices(state_dir)
@@ -251,7 +255,7 @@ async fn device_list_async(
         let catalog = load_computer_catalog(&state_dir).await?;
         let selected = select_computer(&catalog, Some(ref_str), "sigo device list")?;
         if selected.computer.local {
-            query_owner_devices(&state_dir).await
+            query_owner_devices(&state_dir).await?
         } else {
             let remote =
                 list_remote_devices(&state_dir, &catalog, selected, Duration::from_secs(16))
@@ -265,7 +269,7 @@ async fn device_list_async(
             }
         }
     } else {
-        query_owner_devices(&state_dir).await
+        query_owner_devices(&state_dir).await?
     };
     let policy = if state.policy.is_empty() {
         AccessPolicy::default().as_str()
@@ -599,7 +603,7 @@ async fn device_change_async(
         ));
     };
 
-    let state = query_owner_devices(&state_dir).await;
+    let state = query_owner_devices(&state_dir).await?;
     let matched = match_candidate(&state, action, prefix)?;
     let display_name = sanitize_device_name(matched.name.as_deref());
     let command = format!("sigo device {action} {}", matched.id);

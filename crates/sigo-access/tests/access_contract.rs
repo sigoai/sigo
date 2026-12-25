@@ -273,7 +273,7 @@ async fn add_device_code_issue_redeem_replay_revocation_and_events() {
     );
 
     // Offline facade exposes the same owner snapshot without storage types.
-    let snapshot = offline.owner_devices();
+    let snapshot = offline.owner_devices().unwrap();
     assert_eq!(snapshot.policy, AccessPolicy::Trust);
     assert_eq!(snapshot.devices.len(), 1);
     assert_eq!(snapshot.devices[0].id, second);
@@ -1066,4 +1066,47 @@ async fn a_device_that_another_one_revoked_stays_revoked() {
     for task in [owner_task, lost_task, retry_task] {
         task.abort();
     }
+}
+
+/// Trust read from an unknown schema could let a revoked device in, so nobody is trusted and the
+/// owner gets the next step instead of an empty device list.
+#[tokio::test]
+async fn a_drifted_store_trusts_no_device_and_tells_only_the_owner_why() {
+    let dir = temp_state_dir("sigo-access-drift");
+    let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+    let access = manager(&dir, clock, Arc::new(TestEnvironment::default()));
+    let offline = OfflineAccess::new(Config::new(&dir));
+    let phone = device_id('a');
+    offline.set_policy(AccessPolicy::Trust).unwrap();
+    let issued = access.issue_add_device_code().unwrap();
+    assert_eq!(
+        access.redeem_channel_ticket(&phone, &issued.code, None),
+        TicketRedemptionOutcome::Trusted
+    );
+    assert!(offline.owner_devices().is_ok());
+
+    rusqlite::Connection::open(dir.join("access.sqlite"))
+        .unwrap()
+        .execute(
+            "UPDATE schema_migrations SET checksum = 'other' WHERE version = 2",
+            [],
+        )
+        .unwrap();
+
+    assert_eq!(access.check_device_trust(&phone), DeviceTrust::Untrusted);
+    assert_eq!(offline.policy(), AccessPolicy::Approve);
+    assert_ne!(
+        access.redeem_channel_ticket(&phone, &issued.code, None),
+        TicketRedemptionOutcome::Trusted
+    );
+    for err in [
+        offline.owner_devices().unwrap_err(),
+        offline.set_policy(AccessPolicy::Trust).unwrap_err(),
+        access.issue_add_device_code().unwrap_err(),
+    ] {
+        let err = sigo_types::error::DomainError::from(err);
+        assert_eq!(err.code.as_ref(), codes::STORE_MIGRATION_DRIFT);
+        assert!(err.details["recovery_action"].contains("access.sqlite.drift"));
+    }
+    let _ = fs::remove_dir_all(&dir);
 }

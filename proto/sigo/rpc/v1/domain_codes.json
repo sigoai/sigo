@@ -110,6 +110,7 @@
     "store_busy",
     "store_closed",
     "store_corrupt",
+    "store_migration_drift",
     "store_migration_failed",
     "store_permissions_invalid",
     "sync_contract_mismatch",

@@ -41,6 +41,7 @@ Amended 2026-12-19, after Desktop 0.1.24 kept talking to a 0.1.20 Host daemon wh
 
 - The Electron utility process host and the one-time Desktop state adoption are removed. Packaged Desktop on macOS and Linux always uses the managed service. Windows Desktop is a client of other Computers and does not host a local Computer until the Host daemon supports Windows.
 - Persistent store changes run through versioned store migrations that the updater rehearses on a copy before activating a release, with the previous release retained for rollback. SQLite stores open through one helper that keeps validation connections read-write with `query_only`, because a read-only connection cannot recreate WAL sidecar files.
+- Amended 2026-12-25 (SIGO-1157): the migration ledger records the sha256 of each applied migration, and every open compares version, name and checksum with the build. Migration drift stops only its own namespace, with a next step, and does not fail the updater's rehearsal: the drift is already on the computer, and refusing the update would also refuse the release that repairs it (P1). Versions newer than the build are accepted, because rollback runs the previous release on the live stores. Published migrations are locked in `crates/sigo-store/migrations.lock`; see [the storage dictionary](../agents/storage-dictionary.md#migration-ledger).
 
 ### Release gates
 

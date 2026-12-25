@@ -115,5 +115,5 @@ pub fn resolve_local_environment_id(state_dir: &Path) -> String {
     {
         return snapshot.environment_id;
     }
-    uuid::Uuid::new_v4().to_string()
+    store.fallback_environment_id()
 }

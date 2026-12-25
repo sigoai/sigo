@@ -12,7 +12,10 @@ use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
 use sigo_protocol::environment::v1::{
     CoreDiagnostics, DegradedCapabilityCode, PrepareRestartResponse,
 };
-use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, verify_existing_wal_database};
+use sigo_store::{
+    AcquireOutcome, HolderRecord, InstanceLock, MigrationDrift, SchemaPlan,
+    open_query_only_existing, verify_existing_wal_database, verify_migration_ledger,
+};
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{mpsc, watch};
@@ -808,6 +811,44 @@ pub(crate) fn supervise_non_core_stores(state_dir: &Path, supervision: &Supervis
             || verify_existing_wal_database(&path),
         );
     }
+    for (module, filename, plan) in [
+        (
+            "workspace_replica",
+            "workspace-replica.sqlite",
+            sigo_workspace_replica::schema_plan(),
+        ),
+        ("access_store", "access.sqlite", sigo_access::schema_plan()),
+        (
+            "environment_store",
+            "environment.sqlite",
+            &sigo_host_core::ENVIRONMENT_SCHEMA_PLAN,
+        ),
+        (
+            "explainer_outbox",
+            "explainer-outbox.sqlite",
+            &crate::explainer_outbox::store::SCHEMA_PLAN,
+        ),
+    ] {
+        if let Some(drift) = find_migration_drift(&state_dir.join(filename), plan) {
+            tracing::error!(module, %drift, "Migration drift");
+            supervision.degrade(
+                module,
+                DegradedCapabilityCode::StoreDegraded,
+                drift.summary(),
+                drift.recovery_action(),
+            );
+        }
+    }
+}
+
+/// Compares the ledger of an existing database with `plan` without writing.
+fn find_migration_drift(path: &Path, plan: &SchemaPlan) -> Option<MigrationDrift> {
+    if !path.exists() {
+        return None;
+    }
+    let conn = open_query_only_existing(path, -1024, Duration::from_millis(500)).ok()?;
+    let err = verify_migration_ledger(path, &conn, plan).err()?;
+    err.migration_drift().cloned()
 }
 
 /// Records a managed startup failure and waits the ADR-0068 exponential backoff delay
@@ -841,6 +882,62 @@ pub(crate) async fn record_failure_and_backoff(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The remaining daemon-owned stores; `sigo`'s `migration_drift` test covers the others.
+    #[test]
+    fn migration_drift_is_reported_with_a_command_that_keeps_the_data() {
+        let dir = std::env::temp_dir().join(format!("sigo-daemon-drift-{}", uuid::Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        for (file, plan) in [
+            (
+                "workspace-replica.sqlite",
+                sigo_workspace_replica::schema_plan(),
+            ),
+            (
+                "explainer-outbox.sqlite",
+                &crate::explainer_outbox::store::SCHEMA_PLAN,
+            ),
+        ] {
+            let store = sigo_store::SqliteStore::open(
+                dir.join(file),
+                Some(plan),
+                sigo_store::StoreConfig::default(),
+            )
+            .unwrap();
+            store
+                .write(|conn| {
+                    conn.execute("UPDATE schema_migrations SET checksum = 'other'", [])?;
+                    Ok(())
+                })
+                .unwrap();
+            store.close();
+        }
+        let supervision = SupervisionRegistry::new();
+        supervise_non_core_stores(&dir, &supervision);
+        let reported: Vec<_> = supervision
+            .snapshot()
+            .into_iter()
+            .map(|item| (item.module, item.recovery_action))
+            .collect();
+        let command = |file: &str| {
+            let path = dir.join(file).display().to_string();
+            format!("sigo daemon stop && mv '{path}' '{path}.drift' && sigo daemon start")
+        };
+        assert_eq!(
+            reported,
+            [
+                (
+                    "explainer_outbox".to_owned(),
+                    command("explainer-outbox.sqlite")
+                ),
+                (
+                    "workspace_replica".to_owned(),
+                    command("workspace-replica.sqlite")
+                ),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn restart_failure_keeps_its_text_and_has_no_domain_code() {
