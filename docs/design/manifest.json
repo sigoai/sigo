@@ -4374,6 +4374,20 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
+        "kind": "guardrail",
+        "state": "longText"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
+      },
+      "fixture": "gallery:bot-decision-card",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
         "kind": "question",
         "state": "longOptions"
       },
@@ -4402,6 +4416,20 @@
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "guardrail",
+        "state": "longText"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "fixture": "mobile-gallery:BotDecisionCard",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",

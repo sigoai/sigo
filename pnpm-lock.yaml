@@ -995,6 +995,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@sigo/golden-vectors':
+        specifier: workspace:*
+        version: link:../../packages/golden-vectors
       '@sigo/secure-channel':
         specifier: workspace:*
         version: link:../../packages/secure-channel

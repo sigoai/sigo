@@ -27,6 +27,7 @@ import type { GalleryEntry } from "../gallery-types.ts";
 import {
   GALLERY_BOT_DELIVERY,
   GALLERY_BOT_GUARDRAIL,
+  GALLERY_BOT_GUARDRAIL_LONG,
   REQUEST_MODES,
   Row,
   WithRegistry,
@@ -44,6 +45,18 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
         render: () => (
           <BotDecisionCard
             card={GALLERY_BOT_GUARDRAIL}
+            timeLabel="waiting 1 min"
+            onAnswer={delivered}
+            onOpenTerminal={noop}
+            onReply={delivered}
+          />
+        ),
+      },
+      {
+        label: "platform=ios, kind=guardrail, state=longText",
+        render: () => (
+          <BotDecisionCard
+            card={GALLERY_BOT_GUARDRAIL_LONG}
             timeLabel="waiting 1 min"
             onAnswer={delivered}
             onOpenTerminal={noop}

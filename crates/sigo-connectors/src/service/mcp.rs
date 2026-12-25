@@ -8,8 +8,8 @@ use super::{
     StoredConnectionSecret, Trailer, UNREADABLE_CREDENTIAL, UpsertConnectionInput, VaultError,
     assert_allowed_connector_url, auth_failed, bearer_token, classify_mcp_tool_effect, codes,
     connection_not_found, diff_mcp_manifest, format_untrusted_mcp_description, freeze_mcp_manifest,
-    hash_mcp_manifest_tools, hash_mcp_tool_schema, internal_err, invalid_request,
-    is_valid_grant_level, is_valid_id, map_http_err, reapprove_mcp_manifest,
+    hash_live_mcp_tools, hash_mcp_tool_schema, internal_err, invalid_request, is_valid_grant_level,
+    is_valid_id, map_http_err, reapprove_mcp_manifest,
 };
 
 impl ConnectorsServiceState {
@@ -53,17 +53,7 @@ impl ConnectorsServiceState {
             .collect::<Result<_, VaultError>>()
             .map_err(internal_err)?;
 
-        let hash_inputs: Vec<(&str, &str, &str)> = tools
-            .iter()
-            .map(|t| {
-                (
-                    t.name.as_str(),
-                    t.description.as_str(),
-                    t.schema_hash.as_str(),
-                )
-            })
-            .collect();
-        let manifest_hash = hash_mcp_manifest_tools(&hash_inputs);
+        let manifest_hash = hash_live_mcp_tools(&live_tools);
 
         Ok(InspectMcpServerResponse {
             server_url: req.server_url,
@@ -115,22 +105,7 @@ impl ConnectorsServiceState {
             .await
             .map_err(map_http_err)?;
 
-        let tool_hashes: Vec<(String, String, String)> = live_tools
-            .iter()
-            .map(|t| {
-                (
-                    t.name.clone(),
-                    t.description.clone(),
-                    hash_mcp_tool_schema(&t.input_schema),
-                )
-            })
-            .collect();
-        let hash_refs: Vec<(&str, &str, &str)> = tool_hashes
-            .iter()
-            .map(|(n, d, h)| (n.as_str(), d.as_str(), h.as_str()))
-            .collect();
-        let computed_hash = hash_mcp_manifest_tools(&hash_refs);
-        if computed_hash != req.expected_manifest_hash {
+        if hash_live_mcp_tools(&live_tools) != req.expected_manifest_hash {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
                 codes::MANIFEST_CHANGED_DURING_REVIEW,
@@ -287,6 +262,11 @@ impl ConnectorsServiceState {
         if !is_valid_id(&req.connection_id) {
             return Err(invalid_request("Invalid connectionId."));
         }
+        let Some(expected_manifest_hash) = req.expected_manifest_hash else {
+            return Err(invalid_request(
+                "Approving changed MCP tools needs the hash of the changes you reviewed. Update Sigo on this device, then review them again.",
+            ));
+        };
         let store = self.store.clone();
         let conn_id = req.connection_id.clone();
         let clock_now = self.clock.now().0;
@@ -330,28 +310,12 @@ impl ConnectorsServiceState {
             .await
             .map_err(map_http_err)?;
 
-        if let Some(ref expected) = req.expected_manifest_hash {
-            let tool_hashes: Vec<(String, String, String)> = live_tools
-                .iter()
-                .map(|t| {
-                    (
-                        t.name.clone(),
-                        t.description.clone(),
-                        hash_mcp_tool_schema(&t.input_schema),
-                    )
-                })
-                .collect();
-            let refs: Vec<(&str, &str, &str)> = tool_hashes
-                .iter()
-                .map(|(n, d, h)| (n.as_str(), d.as_str(), h.as_str()))
-                .collect();
-            if hash_mcp_manifest_tools(&refs) != *expected {
-                return Err(Trailer::error(
-                    StatusCode::FailedPrecondition,
-                    codes::MANIFEST_CHANGED_DURING_REVIEW,
-                    "Remote MCP tool manifest changed again while under review.",
-                ));
-            }
+        if hash_live_mcp_tools(&live_tools) != expected_manifest_hash {
+            return Err(Trailer::error(
+                StatusCode::FailedPrecondition,
+                codes::MANIFEST_CHANGED_DURING_REVIEW,
+                "Remote MCP tool manifest changed again while under review.",
+            ));
         }
 
         let now_ms = self.clock.now().0;

@@ -382,7 +382,10 @@ describe("MobileQueueScreen (IOSQueue)", () => {
     await act(async () => {
       await byTestId(root, "bot-decision-card-card-g-approve").props.onPress();
     });
-    expect(onAnswerBotCard).toHaveBeenCalledWith(guardrailEntry, { decision: "approve" });
+    expect(onAnswerBotCard).toHaveBeenCalledWith(guardrailEntry, {
+      decision: "approve",
+      fullTextOpened: true,
+    });
     expect(byTestId(root, "queue-bot-item-task-q")).toBeDefined();
 
     // Answering final item transitions to All done.

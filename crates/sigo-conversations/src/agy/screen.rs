@@ -12,6 +12,7 @@
 //! Input-line draft extraction (SIGO-1037) extends this module cleanly.
 
 use sigo_protocol::conversations::v1::{NeedsTerminalReason, PermissionEntry, PermissionOption};
+use sigo_types::reveal::has_hidden_characters;
 
 use crate::adapter::ScreenState;
 use crate::budget::truncate_chars;
@@ -206,49 +207,69 @@ fn dedent_command_lines(raw_lines: &[&str]) -> String {
         .join("\n")
 }
 
-fn inspect_agy_permission_box(lines: &[&str]) -> PermissionBoxOutcome {
-    let header_idx = lines.iter().rposition(|line| {
-        strip_box_borders_preserve_indent(line)
-            .trim()
-            .starts_with(PERMISSION_HEADER)
-    });
-    let fallback_question_idx = lines.iter().rposition(|line| {
-        strip_box_borders_preserve_indent(line)
-            .trim()
-            .contains("Run this command?")
-    });
+/// Columns a line is moved in from the edge of the dialog.
+fn dialog_indent(line: &str) -> usize {
+    let inner = strip_box_borders_preserve_indent(line);
+    inner.len() - inner.trim_start_matches([' ', '\t']).len()
+}
 
-    let Some(start_idx) = header_idx.or(fallback_question_idx) else {
+fn is_header_line(line: &str) -> bool {
+    strip_box_borders_preserve_indent(line)
+        .trim()
+        .starts_with(PERMISSION_HEADER)
+}
+
+/// The input prompt that agy draws at the left edge. A line of a command block that starts with `>`
+/// is moved in, so it is not one.
+fn is_live_prompt_line(line: &str) -> bool {
+    !line.starts_with([' ', '\t']) && is_prompt_line(line)
+}
+
+/// Finds the options and question of the dialog at the bottom of `lines`, then the header that
+/// belongs to them. agy draws the header and the question at one indent and the command deeper, so
+/// a header line that the command itself holds never matches.
+fn find_permission_box(lines: &[&str]) -> Option<(usize, usize)> {
+    let first_option = lines
+        .iter()
+        .rposition(|line| matches!(parse_numbered_option(line), Some((1, _))))?;
+    let question = first_option.checked_sub(1)?;
+    let indent = dialog_indent(lines.get(question)?);
+    let header = lines
+        .get(..question)?
+        .iter()
+        .rposition(|line| is_header_line(line) && dialog_indent(line) == indent)?;
+    Some((header, first_option))
+}
+
+fn inspect_agy_permission_box(lines: &[&str]) -> PermissionBoxOutcome {
+    let found = find_permission_box(lines);
+
+    // A live input prompt below the dialog means it has closed and scrolled up; let normal
+    // classification handle the prompt.
+    let last_dialog_line = found.map(|(_, first_option)| first_option).or_else(|| {
+        lines.iter().rposition(|line| {
+            is_header_line(line)
+                || strip_box_borders_preserve_indent(line).contains("Run this command?")
+        })
+    });
+    let Some(last_dialog_line) = last_dialog_line else {
         return PermissionBoxOutcome::Absent;
     };
-
-    let tail = lines.get(start_idx..).unwrap_or_default();
-
-    // If a normal input prompt appears after an earlier permission header, the prompt has already
-    // closed and scrolled up; let normal classification handle the active prompt below it.
-    if tail.iter().skip(1).any(|line| is_prompt_line(line)) {
+    if lines
+        .iter()
+        .skip(last_dialog_line + 1)
+        .any(|line| is_live_prompt_line(line))
+    {
         return PermissionBoxOutcome::Absent;
     }
-
-    let Some(header_idx) = header_idx else {
-        // Saw "Run this command?" without the expected "Requesting permission for:" header.
-        return PermissionBoxOutcome::Unrecognized;
-    };
-    let tail = lines.get(header_idx..).unwrap_or_default();
-
-    // Find the first numbered option (`1. ...`) after the header.
-    let Some(first_opt_idx) =
-        tail.iter().enumerate().skip(1).find_map(|(idx, line)| {
-            matches!(parse_numbered_option(line), Some((1, _))).then_some(idx)
-        })
-    else {
+    let Some((header_idx, first_opt_idx)) = found else {
         return PermissionBoxOutcome::Unrecognized;
     };
 
     // Collect strictly sequential numbered options 1..=k (2 <= k <= 9).
     let mut options = Vec::new();
     let mut cursor = first_opt_idx;
-    while let Some(&line) = tail.get(cursor) {
+    while let Some(&line) = lines.get(cursor) {
         let Some((num, text)) = parse_numbered_option(line) else {
             break;
         };
@@ -267,20 +288,17 @@ fn inspect_agy_permission_box(lines: &[&str]) -> PermissionBoxOutcome {
     }
 
     // All remaining lines after the numbered options must be recognized footer/border lines.
-    let trailing = tail.get(cursor..).unwrap_or_default();
+    let trailing = lines.get(cursor..).unwrap_or_default();
     if trailing.iter().any(|line| !is_permission_footer_line(line)) {
         return PermissionBoxOutcome::Unrecognized;
     }
 
-    // Immediately preceding non-empty line before `1. ...` is the question (must end with `?`).
-    if first_opt_idx < 2 {
-        return PermissionBoxOutcome::Unrecognized;
-    }
+    // The line before `1. ...` is the question (must end with `?`).
     let question_idx = first_opt_idx - 1;
     let (Some(&header), Some(command_lines), Some(&question)) = (
-        tail.first(),
-        tail.get(1..question_idx),
-        tail.get(question_idx),
+        lines.get(header_idx),
+        lines.get(header_idx + 1..question_idx),
+        lines.get(question_idx),
     ) else {
         return PermissionBoxOutcome::Unrecognized;
     };
@@ -288,16 +306,32 @@ fn inspect_agy_permission_box(lines: &[&str]) -> PermissionBoxOutcome {
     if question.is_empty() || !question.ends_with('?') {
         return PermissionBoxOutcome::Unrecognized;
     }
-
-    let mut command = dedent_command_lines(command_lines);
-    if command.is_empty() {
-        let inline = strip_box_borders_preserve_indent(header)
-            .trim()
-            .strip_prefix(PERMISSION_HEADER)
-            .map_or("", str::trim);
-        inline.clone_into(&mut command);
+    let header_indent = dialog_indent(header);
+    if command_lines
+        .iter()
+        .any(|line| dialog_indent(line) <= header_indent)
+    {
+        return PermissionBoxOutcome::Unrecognized;
     }
+
+    // agy prints nothing after the header. Text there, or a second header right above this block,
+    // is a command that wrapped to the edge of the dialog.
+    if strip_box_borders_preserve_indent(header).trim() != PERMISSION_HEADER
+        || lines
+            .iter()
+            .take(header_idx)
+            .rfind(|line| dialog_indent(line) <= header_indent)
+            .is_some_and(|line| is_header_line(line))
+    {
+        return PermissionBoxOutcome::Unrecognized;
+    }
+
+    let command = dedent_command_lines(command_lines);
     if command.is_empty() {
+        return PermissionBoxOutcome::Unrecognized;
+    }
+    // Chat must show exactly what runs. The terminal shows what does not fit here.
+    if command.chars().count() > PERMISSION_COMMAND_MAX_CHARS || has_hidden_characters(&command) {
         return PermissionBoxOutcome::Unrecognized;
     }
 
@@ -311,7 +345,7 @@ fn inspect_agy_permission_box(lines: &[&str]) -> PermissionBoxOutcome {
         question: truncate_chars(question, PERMISSION_QUESTION_MAX_CHARS),
         options,
         escape: has_esc_cancel.then(|| "Cancel".to_owned()),
-        command: Some(truncate_chars(&command, PERMISSION_COMMAND_MAX_CHARS)),
+        command: Some(command),
         hunks: Vec::new(),
         has_hunks: false,
         added: None,
@@ -581,6 +615,103 @@ User declined the tool call
 ╰──────────────────────────────╯
 ";
         assert_eq!(detect_agy_screen(scrolled_up), ScreenState::Ready);
+    }
+
+    /// A dialog whose command block is `command`, printed under the header as agy prints it.
+    fn permission_box(command: &str) -> String {
+        format!(
+            "Requesting permission for:\n{command}\n\nRun this command?\n> 1. Yes, run command\n  2. No, cancel\n\nesc to cancel\n"
+        )
+    }
+
+    fn command_of(screen: &str) -> Option<String> {
+        match detect_agy_screen(screen) {
+            ScreenState::PendingPermission(entry) => entry.command,
+            _ => None,
+        }
+    }
+
+    const NEEDS_TERMINAL: ScreenState = ScreenState::NeedsTerminal {
+        reason: NeedsTerminalReason::UnrecognizedPrompt,
+    };
+
+    #[test]
+    fn a_header_inside_the_command_is_shown_as_part_of_the_command() {
+        assert_eq!(
+            command_of(&permission_box(
+                "   rm -rf ~/work\n   Requesting permission for: git status"
+            ))
+            .as_deref(),
+            Some("rm -rf ~/work\nRequesting permission for: git status")
+        );
+        assert_eq!(
+            command_of(&permission_box(
+                "   rm -rf ~/work\n   Requesting permission for:\n      git status"
+            ))
+            .as_deref(),
+            Some("rm -rf ~/work\nRequesting permission for:\n   git status")
+        );
+    }
+
+    #[test]
+    fn a_whole_dialog_inside_the_command_is_shown_as_part_of_the_command() {
+        let command = "   rm -rf ~/work\n   Requesting permission for:\n      git status\n   Run this command?\n   1. Yes\n   2. No";
+        assert_eq!(
+            command_of(&permission_box(command)).as_deref(),
+            Some(
+                "rm -rf ~/work\nRequesting permission for:\n   git status\nRun this command?\n1. Yes\n2. No"
+            )
+        );
+    }
+
+    #[test]
+    fn a_command_whose_real_header_is_off_screen_needs_the_terminal() {
+        let whole =
+            permission_box("   rm -rf ~/work\n   Requesting permission for:\n      git status");
+        let (_, visible) = whole.split_once("rm -rf ~/work\n").unwrap();
+        assert_eq!(detect_agy_screen(visible), NEEDS_TERMINAL);
+    }
+
+    #[test]
+    fn text_level_with_the_header_is_not_a_command_block() {
+        assert_eq!(
+            detect_agy_screen(&permission_box(
+                "   rm -rf ~/work\nRequesting permission for: git status"
+            )),
+            NEEDS_TERMINAL
+        );
+        assert_eq!(
+            detect_agy_screen(&permission_box(
+                "   rm -rf ~/work\nRequesting permission for:\n   git status"
+            )),
+            NEEDS_TERMINAL
+        );
+        assert_eq!(
+            detect_agy_screen(&permission_box("   rm -rf ~/work\nand more")),
+            NEEDS_TERMINAL
+        );
+    }
+
+    #[test]
+    fn a_quoted_line_in_the_command_does_not_make_the_screen_ready() {
+        assert_eq!(
+            command_of(&permission_box("   cat <<EOF\n   > quoted\n   EOF")).as_deref(),
+            Some("cat <<EOF\n> quoted\nEOF")
+        );
+    }
+
+    #[test]
+    fn a_command_that_cannot_be_shown_exactly_needs_the_terminal() {
+        let long = format!("   {}", "a".repeat(PERMISSION_COMMAND_MAX_CHARS + 1));
+        assert_eq!(detect_agy_screen(&permission_box(&long)), NEEDS_TERMINAL);
+        assert_eq!(
+            detect_agy_screen(&permission_box("   echo \u{202e}sutats tig")),
+            NEEDS_TERMINAL
+        );
+        assert_eq!(
+            command_of(&permission_box("   echo \u{4f60}\u{597d}")).as_deref(),
+            Some("echo \u{4f60}\u{597d}")
+        );
     }
 
     #[test]

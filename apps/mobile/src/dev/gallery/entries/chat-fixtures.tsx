@@ -218,6 +218,28 @@ export const GALLERY_BOT_GUARDRAIL = {
   },
 } satisfies BotDecisionCardView;
 
+export const GALLERY_BOT_GUARDRAIL_LONG = {
+  ...GALLERY_BOT_GUARDRAIL,
+  id: "gallery-guardrail-long",
+  payload: {
+    title: "Approve bot_create_task",
+    ruleId: "approval_required",
+    ruleLabel: "Needs your approval",
+    actionCommand: "Cut here.",
+    fullTextRequired: true,
+    fields: [
+      {
+        label: "Command",
+        value: `psql "$PROD_DATABASE_URL" <<'SQL'\n${Array.from(
+          { length: 30 },
+          (_, index) => `UPDATE orders SET region = 'eu-${index + 1}' WHERE shard = ${index + 1};`,
+        ).join("\n")}\nSQL`,
+      },
+      { label: "Task title", value: "Fill in the region of old orders" },
+    ],
+  },
+} satisfies BotDecisionCardView;
+
 export const GALLERY_BOT_DELIVERY = {
   id: "gallery-delivery",
   botId: "bot-iris",

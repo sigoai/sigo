@@ -6,6 +6,7 @@ use super::{
     capture_worktree_diff, evaluate_run_interruption, extract_terminal_status,
     is_terminal_finished, short_hex_12,
 };
+use crate::approval_text::{ApprovalText, ApprovalTextTooLong, mark_unreadable};
 use sigo_types::patch::Patch;
 
 impl TaskCoordinator {
@@ -327,11 +328,14 @@ impl TaskCoordinator {
                     "title": task.title,
                     "ruleId": rule_id,
                     "ruleLabel": rule_label,
-                    "actionCommand": cmd_excerpt,
                     "detail": detail,
                     "terminalRef": terminal_ref,
                     "runId": run.id,
                 });
+                match ApprovalText::for_agent_request(&cmd_excerpt) {
+                    Ok(text) => text.add_to(&mut payload),
+                    Err(ApprovalTextTooLong) => mark_unreadable(&mut payload),
+                }
                 if let (Some(approve), Some(decline)) = (approve_keys, decline_keys)
                     && let Some(obj) = payload.as_object_mut()
                 {

@@ -727,5 +727,104 @@ async fn a_task_command_the_model_wrote_always_needs_approval() {
     assert!(!turn_tainted(&fixture, &turn_id));
     let card = &fixture.cards("guardrail")[0];
     assert_eq!(card["payload"]["ruleId"], "model_command");
-    assert_eq!(card["payload"]["actionCommand"], "make deploy");
+    assert_eq!(
+        card["payload"]["actionCommand"],
+        "Command: make deploy\nTask title: Run it"
+    );
+    assert_eq!(
+        card["payload"]["fields"][0],
+        serde_json::json!({ "label": "Command", "value": "make deploy" })
+    );
+}
+
+fn long_issue() -> String {
+    format!(
+        r#"call {WRITE_TOOL} '{{"title":"Fix checkout","body":"{}"}}'; say "Waiting.""#,
+        "b".repeat(3000)
+    )
+}
+
+#[tokio::test]
+async fn a_long_action_is_approved_only_by_a_device_that_opened_all_of_it() {
+    let fixture = Fixture::new(&long_issue());
+    let turn_id = fixture.send().await;
+    let card_id = fixture.pending_guardrail().await;
+    fixture.turn_reaches(&turn_id, "parked_decision").await;
+
+    let payload = fixture.cards("guardrail")[0]["payload"].clone();
+    assert!(
+        payload["actionCommand"]
+            .as_str()
+            .unwrap()
+            .contains("[Cut here.")
+    );
+    assert_eq!(payload["fields"][1]["value"], CONNECTION);
+    assert_eq!(payload["fields"][3]["value"], "b".repeat(3000));
+
+    let refused = fixture.answer(&card_id, r#"{"decision":"approve"}"#).await;
+    assert!(!refused.ok);
+    assert_eq!(refused.reason, "invalid_answer");
+    assert_eq!(fixture.connectors.executed(), []);
+
+    let opened = r#"{"decision":"approve","fullTextOpened":true}"#;
+    assert!(fixture.answer(&card_id, opened).await.ok);
+    fixture.turn_reaches(&turn_id, "done").await;
+    assert_eq!(fixture.connectors.executed().len(), 1);
+    assert_eq!(fixture.cards("guardrail")[0]["payload"].get("fields"), None);
+}
+
+#[tokio::test]
+async fn an_action_too_long_to_show_does_not_run_and_the_model_learns_why() {
+    let fixture = Fixture::new(&format!(
+        r#"printf '{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"{WRITE_TOOL}","arguments":{{"body":"' > "$0.body"
+head -c 140000 /dev/zero | tr '\0' b >> "$0.body"
+printf '"}}}}}}' >> "$0.body"
+curl -sS -X POST "$SIGO_MCP_URL" -H "Authorization: Bearer $SIGO_MCP_TOKEN" -H 'Content-Type: application/json' -d @"$0.body" >> "$(dirname "$0")/replies"
+say "Too long.""#
+    ));
+    let turn_id = fixture.send().await;
+    fixture.turn_reaches(&turn_id, "done").await;
+
+    assert!(fixture.cli_saw().contains("too long to show"));
+    assert_eq!(fixture.cards("guardrail"), Vec::<Value>::new());
+    assert_eq!(fixture.connectors.executed(), []);
+}
+
+#[tokio::test]
+async fn an_approval_opened_before_the_upgrade_shows_its_whole_text_after_it() {
+    let fixture = Fixture::new(&request_issue());
+    let turn_id = fixture.send().await;
+    let card_id = fixture.pending_guardrail().await;
+    fixture.turn_reaches(&turn_id, "parked_decision").await;
+    let conn = Connection::open(fixture.root.join("state/bots.sqlite")).unwrap();
+    conn.execute(
+        "UPDATE bot_decision_cards SET payload_json =
+           json_set(json_remove(payload_json, '$.fields'), '$.actionCommand', 'linear_cre')
+         WHERE id = ?1",
+        [&card_id],
+    )
+    .unwrap();
+
+    fixture
+        .state
+        .turns
+        .turn_store()
+        .reconcile_on_startup(1, "Approval Mac")
+        .unwrap();
+
+    let card = &fixture.cards("guardrail")[0];
+    assert_eq!(card["version"], 2);
+    assert_eq!(card["status"], "pending");
+    assert_eq!(
+        card["payload"]["fields"][2],
+        serde_json::json!({ "label": "title", "value": "Fix checkout" })
+    );
+    // A device that still shows the cut card holds version 1.
+    assert_eq!(
+        fixture
+            .answer(&card_id, r#"{"decision":"approve"}"#)
+            .await
+            .reason,
+        "conflict"
+    );
 }

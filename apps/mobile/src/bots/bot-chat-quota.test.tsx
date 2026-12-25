@@ -394,7 +394,12 @@ describe("BotChatScreen (IOSBotChat)", () => {
       status: "pending",
       version: 1,
       createdAt: 1_000,
-      payload: { title: "Merge #12?", action: "Merge", detail: "", reason: "" },
+      payload: {
+        title: "Merge #12?",
+        ruleId: "merge_main",
+        ruleLabel: "No unapproved merge to main branch",
+        actionCommand: "gh pr merge 12",
+      },
     } as never;
     const offline = async () => {
       throw new Error("This Bot conversation is offline.");
