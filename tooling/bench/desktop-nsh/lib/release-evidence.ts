@@ -24,6 +24,7 @@ import {
 
 export * from "./release-evidence-schema.ts";
 export * from "./release-evidence-verify.ts";
+export * from "./release-waiver.ts";
 
 export interface ReferenceEvidenceInput {
   readonly evidence: unknown;

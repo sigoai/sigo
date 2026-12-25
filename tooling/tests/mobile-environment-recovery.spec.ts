@@ -347,6 +347,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
       browser,
       root: join(root, "peer"),
       coreSocket: peerCore.socketPath,
+      env: { SIGO_COMPUTER_NAME: "Peer" },
       account: { site: linked.site, owner: linked.owner },
     });
     const peerSession = await peer.trust(device, { name: "Mobile SIGO-263 peer", kind: "phone" });

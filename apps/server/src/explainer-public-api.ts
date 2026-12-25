@@ -1,9 +1,8 @@
-import { isPersonalAccessTokenBearer } from "@sigo/accounts/contract";
 import { publicLinkCommandSchema } from "@sigo/explainers/contract";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { isAllowedAccountSyncOrigin, readBearerToken } from "./account-sync-auth.ts";
+import { isAllowedAccountSyncOrigin } from "./account-sync-auth.ts";
 import { readBoundedText } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
@@ -33,6 +32,7 @@ export async function handlePublicLink(
     db,
     store,
     accountId,
+    interactive,
     authenticateAppSession,
   }: {
     id: string;
@@ -41,14 +41,15 @@ export async function handlePublicLink(
     db: Database;
     store: DurableObjectStub<ExplainerStore>;
     accountId: string;
+    /** False for a personal access token and for a JWT it minted. */
+    interactive: boolean;
     authenticateAppSession: () => Promise<string | undefined>;
   },
 ): Promise<Response> {
   if (!origin || !z.uuid().safeParse(id).success) return fail(404, "NOT_FOUND");
   const requestOrigin = request.headers.get("Origin");
-  const bearer = readBearerToken(request);
   if (
-    (bearer !== undefined && isPersonalAccessTokenBearer(bearer)) ||
+    !interactive ||
     !requestOrigin ||
     requestOrigin === origin ||
     !isAllowedAccountSyncOrigin(webOrigin, requestOrigin)

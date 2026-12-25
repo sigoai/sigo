@@ -3,7 +3,7 @@
 # iOS · Computers (IOSSpaces)
 
 - Source: [IOSSpaces.dc.html](../IOSSpaces.dc.html)
-- Source hash: `sha256:effc929ac2a1bc93`
+- Source hash: `sha256:8a1cee5d02079d7e`
 - Page title: Phone · Computers
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,14 +17,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long | "open" |
+| `state` | enum | open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long / offlineMenu / remove / removeFailed | "open" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=ios, state=open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long | ios | not-started | 0 |
+| platform=ios, state=offlineMenu / remove / removeFailed | ios | partial | 2 |
 | platform=android, state=open | android | not-started | 0 |
+| platform=android, state=offlineMenu / remove / removeFailed | android | partial | 2 |
 
 State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/IOSSpaces/`, 2×, not committed):
 
@@ -46,8 +48,20 @@ State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/I
 | platform=ios, state=waitingLong | light | `IOSSpaces/platform-ios__state-waitingLong.light.png` |
 | platform=ios, state=long | dark | `IOSSpaces/platform-ios__state-long.dark.png` |
 | platform=ios, state=long | light | `IOSSpaces/platform-ios__state-long.light.png` |
+| platform=ios, state=offlineMenu | dark | `IOSSpaces/platform-ios__state-offlineMenu.dark.png` |
+| platform=ios, state=offlineMenu | light | `IOSSpaces/platform-ios__state-offlineMenu.light.png` |
+| platform=ios, state=remove | dark | `IOSSpaces/platform-ios__state-remove.dark.png` |
+| platform=ios, state=remove | light | `IOSSpaces/platform-ios__state-remove.light.png` |
+| platform=ios, state=removeFailed | dark | `IOSSpaces/platform-ios__state-removeFailed.dark.png` |
+| platform=ios, state=removeFailed | light | `IOSSpaces/platform-ios__state-removeFailed.light.png` |
 | platform=android, state=open | dark | `IOSSpaces/platform-android__state-open.dark.png` |
 | platform=android, state=open | light | `IOSSpaces/platform-android__state-open.light.png` |
+| platform=android, state=offlineMenu | dark | `IOSSpaces/platform-android__state-offlineMenu.dark.png` |
+| platform=android, state=offlineMenu | light | `IOSSpaces/platform-android__state-offlineMenu.light.png` |
+| platform=android, state=remove | dark | `IOSSpaces/platform-android__state-remove.dark.png` |
+| platform=android, state=remove | light | `IOSSpaces/platform-android__state-remove.light.png` |
+| platform=android, state=removeFailed | dark | `IOSSpaces/platform-android__state-removeFailed.dark.png` |
+| platform=android, state=removeFailed | light | `IOSSpaces/platform-android__state-removeFailed.light.png` |
 
 ## Shared components
 
@@ -58,7 +72,7 @@ State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/I
 
 ## Token
 
-`--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`
+`--danger`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-scrim`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 
@@ -79,6 +93,12 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
         - “{{c.name}}”
         - “{{c.note}}”
+        - if `{{c.off}}`
+          - button aria-label=“More for {{c.name}}” type=“button”
+            - svg
+      - if `{{c.menu}}`
+        - div role=“menu” aria-label=“{{c.name}}”
+          - button role=“menuitem” type=“button” “Remove…”
       - if `{{c.foot}}`
         - p “{{c.foot}}”
       - if `{{c.empty}}`
@@ -120,6 +140,14 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
 - if `{{scrolled}}`
 - component **PhoneTabs**
+- if `{{removing}}`
+  - section role=“alertdialog” aria-modal=“true”
+    - h2 “Remove vps-tokyo?”
+    - p “It leaves your account. Everything on it stays, and signing in there adds it again.”
+    - if `{{removeFailed}}`
+      - p role=“alert” “It was not removed. Check your network, then try again.”
+    - button type=“button” “Cancel”
+    - button type=“button” “Remove”
 
 ## Copy
 
@@ -127,6 +155,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Computers”
 - “Try again”
+- “More for {{c.name}}”
+- “Remove…”
 - “Nothing runs here yet”
 - “Hand something off and it starts on this computer. You can also open a terminal yourself.”
 - “New terminal”
@@ -134,6 +164,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Computers bar”
 - “Search”
 - “Add computer”
+- “Remove vps-tokyo?”
+- “It leaves your account. Everything on it stays, and signing in there adds it again.”
+- “It was not removed. Check your network, then try again.”
+- “Cancel”
+- “Remove”
 
 ### Script (default data and state-switched copy)
 

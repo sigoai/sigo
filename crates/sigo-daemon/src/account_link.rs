@@ -9,17 +9,19 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub(crate) use sigo_host_core::resolve_environment_name;
-use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
+use sigo_host_core::{
+    EnvironmentStore, EnvironmentStoreError, OriginHost, default_environment_name_on,
+    resolve_environment_origin_on,
+};
 use sigo_protocol::environment::v1::{
-    AccountLinkLogin, GetAccountLinkStatusResponse, GetLocalEnvironmentResponse,
+    AccountLinkLogin, ActiveComputer, GetAccountLinkStatusResponse, GetLocalEnvironmentResponse,
     LinkAccountResponse, LinkedAccountInfo,
 };
 use sigo_service_client::account::DeviceTokenPoll;
+use sigo_service_client::environment_origin::environment_link_message;
 use sigo_service_client::environments::{
     EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentTakenReason,
 };
-use sigo_service_client::signing::environment_link_message;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
@@ -65,51 +67,31 @@ enum RegistrationResult {
     Linked,
     QuotaReached(u32),
     EnvironmentTaken(Option<String>),
+    ComputerActive(ActiveComputer),
     Failed,
 }
 
 fn finished_login(service: &str, result: RegistrationResult) -> AccountLinkLogin {
     match result {
-        RegistrationResult::Linked => AccountLinkLogin {
-            state: "linked".to_owned(),
-            service: service.to_owned(),
-            user_code: None,
-            verification_uri: None,
-            expires_at_ms: None,
-            quota: None,
-            reason: None,
-        },
+        RegistrationResult::Linked => login_in_state(service, "linked"),
         RegistrationResult::QuotaReached(quota) => AccountLinkLogin {
-            state: "quota_reached".to_owned(),
-            service: service.to_owned(),
-            user_code: None,
-            verification_uri: None,
-            expires_at_ms: None,
             quota: Some(quota),
-            reason: None,
+            ..login_in_state(service, "quota_reached")
         },
         RegistrationResult::EnvironmentTaken(reason) => AccountLinkLogin {
-            state: "environment_taken".to_owned(),
-            service: service.to_owned(),
-            user_code: None,
-            verification_uri: None,
-            expires_at_ms: None,
-            quota: None,
             reason,
+            ..login_in_state(service, "environment_taken")
         },
-        RegistrationResult::Failed => AccountLinkLogin {
-            state: "failed".to_owned(),
-            service: service.to_owned(),
-            user_code: None,
-            verification_uri: None,
-            expires_at_ms: None,
-            quota: None,
-            reason: None,
+        RegistrationResult::ComputerActive(computer) => AccountLinkLogin {
+            computer: Some(computer),
+            ..login_in_state(service, "computer_active")
         },
+        RegistrationResult::Failed => login_in_state(service, "failed"),
     }
 }
 
-fn terminal_login(service: &str, state: &str) -> AccountLinkLogin {
+/// A login in `state` without any detail.
+fn login_in_state(service: &str, state: &str) -> AccountLinkLogin {
     AccountLinkLogin {
         state: state.to_owned(),
         service: service.to_owned(),
@@ -118,6 +100,7 @@ fn terminal_login(service: &str, state: &str) -> AccountLinkLogin {
         expires_at_ms: None,
         quota: None,
         reason: None,
+        computer: None,
     }
 }
 
@@ -138,6 +121,7 @@ struct AccountLinkerInner {
     shutdown: watch::Receiver<bool>,
     round: Mutex<RoundState>,
     tasks: TaskTracker,
+    origin_host: fn() -> Result<OriginHost, EnvironmentStoreError>,
 }
 
 /// Local-owner Account linker supporting both Desktop bearer registration and Local workbench
@@ -153,6 +137,16 @@ impl AccountLinker {
         relay_state: RelayState,
         shutdown: watch::Receiver<bool>,
     ) -> Self {
+        Self::on_host(state_dir, relay_state, shutdown, OriginHost::current)
+    }
+
+    /// [`AccountLinker::new`] on a computer that the caller describes.
+    pub(crate) fn on_host(
+        state_dir: PathBuf,
+        relay_state: RelayState,
+        shutdown: watch::Receiver<bool>,
+        origin_host: fn() -> Result<OriginHost, EnvironmentStoreError>,
+    ) -> Self {
         Self {
             inner: Arc::new(AccountLinkerInner {
                 state_dir,
@@ -164,6 +158,7 @@ impl AccountLinker {
                     cancel_tx: None,
                 }),
                 tasks: TaskTracker::new(),
+                origin_host,
             }),
         }
     }
@@ -171,7 +166,7 @@ impl AccountLinker {
     pub fn local_environment(&self) -> GetLocalEnvironmentResponse {
         let id = load_or_create_environment_id(&self.inner.state_dir)
             .unwrap_or_else(|_| Uuid::new_v4().to_string());
-        let name = resolve_environment_name();
+        let name = EnvironmentStore::new(&self.inner.state_dir).computer_name();
         GetLocalEnvironmentResponse { id, name }
     }
 
@@ -195,15 +190,7 @@ impl AccountLinker {
         let round_id = guard.round_id;
         let (tx, rx) = watch::channel(false);
         guard.cancel_tx = Some(tx);
-        guard.login = Some(AccountLinkLogin {
-            state: "pending".to_owned(),
-            service: service.to_owned(),
-            user_code: None,
-            verification_uri: None,
-            expires_at_ms: None,
-            quota: None,
-            reason: None,
-        });
+        guard.login = Some(login_in_state(service, "pending"));
         (round_id, rx)
     }
 
@@ -218,10 +205,15 @@ impl AccountLinker {
     /// - When `bearer` is provided (Desktop PKCE session): registers synchronously and returns final status.
     /// - When `bearer` is absent (Local workbench): requests a device code, returns immediately with
     ///   `user_code` + `verification_uri`, and polls in the background.
+    ///
+    /// When another running Environment has the place of this computer, nothing changes and the
+    /// login ends as `computer_active`. `replaces` names the generation that the user agreed to
+    /// replace; the daemon never sends one by itself.
     pub async fn link(
         &self,
         service_raw: &str,
         bearer: Option<&str>,
+        replaces: Option<&str>,
     ) -> Result<LinkAccountResponse, AccountLinkError> {
         let origin = ServiceOrigin::parse(service_raw)
             .map_err(|_| AccountLinkError::InvalidRequest("Invalid account service.".to_owned()))?;
@@ -237,7 +229,7 @@ impl AccountLinker {
         if let Some(token) = bearer {
             let (round_id, cancel_rx) = self.begin_round(&service_str);
             let result = self
-                .register_with_bearer(round_id, &origin, token, cancel_rx)
+                .register_with_bearer(round_id, &origin, token, replaces, cancel_rx)
                 .await;
             let is_linked = matches!(result, RegistrationResult::Linked);
             self.set_login_if_current(round_id, finished_login(&service_str, result));
@@ -254,7 +246,7 @@ impl AccountLinker {
         // Device-code flow (Local workbench): obtain user_code first, then poll in background.
         let (round_id, mut cancel_rx) = self.begin_round(&service_str);
         let Ok(client) = ServiceClient::with_timeout(origin.clone(), LINK_TIMEOUT) else {
-            self.set_login_if_current(round_id, terminal_login(&service_str, "failed"));
+            self.set_login_if_current(round_id, login_in_state(&service_str, "failed"));
             let status = self.status();
             return Ok(LinkAccountResponse {
                 linked: status.linked,
@@ -263,7 +255,7 @@ impl AccountLinker {
         };
 
         let Ok(code) = client.request_device_code().await else {
-            self.set_login_if_current(round_id, terminal_login(&service_str, "failed"));
+            self.set_login_if_current(round_id, login_in_state(&service_str, "failed"));
             let status = self.status();
             return Ok(LinkAccountResponse {
                 linked: status.linked,
@@ -283,26 +275,24 @@ impl AccountLinker {
         self.set_login_if_current(
             round_id,
             AccountLinkLogin {
-                state: "pending".to_owned(),
-                service: service_str.clone(),
                 user_code: Some(code.user_code.clone()),
                 verification_uri: Some(verification_uri),
                 expires_at_ms: Some(expires_at_ms),
-                quota: None,
-                reason: None,
+                ..login_in_state(&service_str, "pending")
             },
         );
 
         let linker = self.clone();
         let mut shutdown_rx = self.inner.shutdown.clone();
         let device_code = code.device_code;
+        let replaces = replaces.map(str::to_owned);
         let initial_interval = code.interval.max(1);
         self.inner.tasks.spawn(async move {
             let mut interval_secs = initial_interval;
             let deadline = Instant::now() + Duration::from_secs(code.expires_in.max(1));
             loop {
                 if Instant::now() >= deadline {
-                    linker.set_login_if_current(round_id, terminal_login(&service_str, "expired"));
+                    linker.set_login_if_current(round_id, login_in_state(&service_str, "expired"));
                     return;
                 }
                 tokio::select! {
@@ -327,13 +317,13 @@ impl AccountLinker {
                     }
                     Ok(DeviceTokenPoll::AccessDenied) => {
                         linker
-                            .set_login_if_current(round_id, terminal_login(&service_str, "denied"));
+                            .set_login_if_current(round_id, login_in_state(&service_str, "denied"));
                         return;
                     }
                     Ok(DeviceTokenPoll::ExpiredToken) => {
                         linker.set_login_if_current(
                             round_id,
-                            terminal_login(&service_str, "expired"),
+                            login_in_state(&service_str, "expired"),
                         );
                         return;
                     }
@@ -343,6 +333,7 @@ impl AccountLinker {
                                 round_id,
                                 &origin,
                                 access_token.expose_secret(),
+                                replaces.as_deref(),
                                 cancel_rx.clone(),
                             )
                             .await;
@@ -361,7 +352,7 @@ impl AccountLinker {
                     }
                     Err(_) => {
                         linker
-                            .set_login_if_current(round_id, terminal_login(&service_str, "failed"));
+                            .set_login_if_current(round_id, login_in_state(&service_str, "failed"));
                         return;
                     }
                 }
@@ -380,6 +371,7 @@ impl AccountLinker {
         round_id: u64,
         origin: &ServiceOrigin,
         bearer: &str,
+        replaces: Option<&str>,
         cancel_rx: watch::Receiver<bool>,
     ) -> RegistrationResult {
         if *cancel_rx.borrow() || *self.inner.shutdown.borrow() {
@@ -400,7 +392,20 @@ impl AccountLinker {
         let Ok(identity) = store.load_or_create_relay_identity() else {
             return RegistrationResult::Failed;
         };
-        let proof_msg = environment_link_message(origin.as_str(), &account.id, &environment_id);
+        let Ok(host) = (self.inner.origin_host)() else {
+            return RegistrationResult::Failed;
+        };
+        let Ok(environment_origin) =
+            resolve_environment_origin_on(&store, origin.as_str(), &account.id, &host)
+        else {
+            return RegistrationResult::Failed;
+        };
+        let proof_msg = environment_link_message(
+            origin.as_str(),
+            &account.id,
+            &environment_id,
+            &environment_origin,
+        );
         let Ok(proof) = identity.sign_b64u(proof_msg.as_bytes()) else {
             return RegistrationResult::Failed;
         };
@@ -419,16 +424,17 @@ impl AccountLinker {
             return RegistrationResult::Failed;
         };
 
-        let computer_name = resolve_environment_name();
         let Ok(outcome) = client
             .link_environment(
                 bearer,
                 &EnvironmentLinkRequest {
                     environment_id: environment_id.clone(),
                     public_key: identity.public_key_b64u().to_owned(),
-                    name: computer_name,
+                    name: default_environment_name_on(&self.inner.state_dir, &host),
                     proof,
+                    origin: environment_origin,
                     channel_key_certificate: Some(cert),
+                    replaces: replaces.map(str::to_owned),
                 },
             )
             .await
@@ -466,6 +472,13 @@ impl AccountLinker {
                 });
                 RegistrationResult::EnvironmentTaken(reason_str)
             }
+            EnvironmentLinkOutcome::ComputerActive { computer } => {
+                RegistrationResult::ComputerActive(ActiveComputer {
+                    id: computer.id,
+                    name: computer.name,
+                    generation: computer.generation,
+                })
+            }
             EnvironmentLinkOutcome::UnlinkPending | EnvironmentLinkOutcome::LinkPending => {
                 RegistrationResult::Failed
             }
@@ -478,10 +491,10 @@ mod tests {
     use std::fs;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
+    use tokio::net::{TcpListener, TcpStream};
 
     use super::*;
-    use sigo_host_core::ensure_private_socket_dir;
+    use sigo_host_core::{ensure_private_socket_dir, resolve_environment_origin};
 
     const LOCAL_ENV_ID_FILE: &str = "local-environment-id";
 
@@ -499,6 +512,17 @@ mod tests {
         link_status: &'static str,
         link_body: &'static str,
     ) -> (String, tokio::task::JoinHandle<()>) {
+        let (origin, _, handle) = spawn_recording_service(link_status, link_body).await;
+        (origin, handle)
+    }
+
+    /// Like [`spawn_mock_service`], and keeps the text of every request.
+    async fn spawn_recording_service(
+        link_status: &'static str,
+        link_body: &'static str,
+    ) -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let recorded = Arc::clone(&requests);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let handle = tokio::spawn(async move {
@@ -506,9 +530,8 @@ mod tests {
                 let Ok((mut stream, _)) = listener.accept().await else {
                     break;
                 };
-                let mut buf = vec![0u8; 8192];
-                let n = stream.read(&mut buf).await.unwrap_or(0);
-                let req = String::from_utf8_lossy(&buf[..n]);
+                let req = read_request(&mut stream).await;
+                recorded.lock_unpoisoned().push(req.clone());
                 let first = req.lines().next().unwrap_or("");
                 let (status, body) = if first.contains("/api/auth/get-session") {
                     (
@@ -537,7 +560,205 @@ mod tests {
                 let _ = stream.write_all(reply.as_bytes()).await;
             }
         });
-        (format!("http://127.0.0.1:{}", addr.port()), handle)
+        (
+            format!("http://127.0.0.1:{}", addr.port()),
+            requests,
+            handle,
+        )
+    }
+
+    /// Reads the headers and the whole `Content-Length` body, which may arrive in several parts.
+    async fn read_request(stream: &mut TcpStream) -> String {
+        let mut received = Vec::new();
+        let mut part = vec![0u8; 8192];
+        loop {
+            let n = stream.read(&mut part).await.unwrap_or(0);
+            received.extend_from_slice(&part[..n]);
+            let text = String::from_utf8_lossy(&received).into_owned();
+            let complete = text.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                let length = head
+                    .lines()
+                    .filter_map(|line| line.split_once(':'))
+                    .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                    .and_then(|(_, value)| value.trim().parse::<usize>().ok());
+                body.len() >= length.unwrap_or(0)
+            });
+            if n == 0 || complete {
+                return text;
+            }
+        }
+    }
+
+    /// Origin in the JSON body of a recorded request.
+    fn origin_in(request: &str) -> serde_json::Value {
+        let (_, body) = request.split_once("\r\n\r\n").unwrap();
+        serde_json::from_str::<serde_json::Value>(body).unwrap()["origin"].clone()
+    }
+
+    #[tokio::test]
+    async fn a_development_environment_links_with_its_worktree_in_its_name() {
+        let root = temp_dir("sigo-acct-worktree");
+        let state_dir = root.join("feat-1293/.scratch/dev/state");
+        fs::create_dir_all(&state_dir).unwrap();
+        fs::write(root.join("feat-1293/.git"), "gitdir: elsewhere").unwrap();
+        let (service, requests, server) =
+            spawn_recording_service("200 OK", r#"{"environmentId":"env-1"}"#).await;
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let linker = AccountLinker::on_host(state_dir, RelayState::new(), shutdown_rx, || {
+            Ok(OriginHost {
+                computer_name: "MacBook Pro".to_owned(),
+                name_override: None,
+                ..OriginHost::current()?
+            })
+        });
+        // The recording Service signs no channel key, so only the request counts.
+        let _ = linker.link(&service, Some("token"), None).await;
+        server.abort();
+
+        let requests = requests.lock_unpoisoned();
+        let request = requests
+            .iter()
+            .find(|request| {
+                request.contains(r#""environmentId""#) && request.contains(r#""origin""#)
+            })
+            .expect("a link request");
+        let (_, body) = request.split_once("\r\n\r\n").unwrap();
+        let body: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(body["name"], "MacBook Pro (feat-1293)");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn the_daemon_uses_the_name_that_the_service_lists() {
+        let dir = temp_dir("sigo-acct-name");
+        let (origin, requests, server) =
+            spawn_recording_service("200 OK", r#"{"name":"Studio 2"}"#).await;
+        let service = ServiceOrigin::parse(&origin).unwrap();
+        let store = EnvironmentStore::new(&dir);
+        store.load_or_create_environment_id().unwrap();
+        let signer = store.load_or_create_relay_identity().unwrap();
+        store.save_account_link(&origin, "acct-1", None).unwrap();
+        let snapshot = crate::relay_link::read_environment_snapshot(&dir)
+            .unwrap()
+            .unwrap();
+        let id = snapshot.environment_id.clone();
+
+        let relay_state = RelayState::new();
+        let stop = tokio_util::sync::CancellationToken::new();
+        let follower = tokio::spawn(crate::relay_link::follow_listed_name(
+            dir.clone(),
+            snapshot,
+            Arc::new(signer),
+            ServiceClient::with_timeout(service, LINK_TIMEOUT).unwrap(),
+            relay_state.link_generation(),
+            stop.clone(),
+        ));
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let linker = AccountLinker::new(dir.clone(), relay_state.clone(), shutdown_rx);
+        let wait = async |ready: &dyn Fn() -> bool| {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while !ready() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+        };
+        wait(&|| linker.local_environment().name == "Studio 2").await;
+
+        // A rename through this daemon is read at once, not after the next interval.
+        assert_eq!(requests.lock_unpoisoned().len(), 1);
+        relay_state.notify_link_changed();
+        wait(&|| requests.lock_unpoisoned().len() == 2).await;
+        stop.cancel();
+        follower.await.unwrap();
+        server.abort();
+
+        for request in requests.lock_unpoisoned().iter() {
+            assert!(request.starts_with(&format!("GET /v1/account/environments/{id}/name ")));
+            assert!(!request.to_ascii_lowercase().contains("bearer"));
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn linking_and_reporting_send_the_same_origin_and_never_the_platform_id() {
+        let dir = temp_dir("sigo-acct-origin");
+        let (origin, requests, server) = spawn_recording_service("204 No Content", r"").await;
+        let service = ServiceOrigin::parse(&origin).unwrap();
+        let store = EnvironmentStore::new(&dir);
+        store.load_or_create_environment_id().unwrap();
+        let signer = store.load_or_create_relay_identity().unwrap();
+        store.save_account_link(&origin, "acct-1", None).unwrap();
+        let snapshot = crate::relay_link::read_environment_snapshot(&dir)
+            .unwrap()
+            .unwrap();
+        let id = snapshot.environment_id.clone();
+
+        // A computer that was linked before origins: it reports with its identity key alone.
+        crate::relay_link::report_origin(
+            dir.clone(),
+            service.clone(),
+            snapshot,
+            Arc::new(signer),
+            ServiceClient::with_timeout(service, LINK_TIMEOUT).unwrap(),
+            tokio_util::sync::CancellationToken::new(),
+        )
+        .await;
+        server.abort();
+
+        let sent = requests.lock_unpoisoned().clone();
+        let [report] = sent.as_slice() else {
+            panic!("expected one report, got {}", sent.len());
+        };
+        assert!(report.starts_with(&format!("PUT /v1/account/environments/{id}/origin ")));
+        assert!(
+            report
+                .to_ascii_lowercase()
+                .contains("authorization: sigo-environment ")
+        );
+        assert!(!report.to_ascii_lowercase().contains("bearer"));
+        let reported = origin_in(report);
+        assert_eq!(reported["kind"], "development");
+        assert_eq!(
+            reported["label"],
+            dir.file_name().unwrap().to_str().unwrap()
+        );
+
+        // Linking again on the same Service address states the same origin.
+        let linked = resolve_environment_origin(&store, &origin, "acct-1").unwrap();
+        assert_eq!(serde_json::to_value(&linked).unwrap(), reported);
+
+        let (link_service, link_requests, server) =
+            spawn_recording_service("200 OK", r#"{"environmentId":"env-1"}"#).await;
+        let (_tx, shutdown_rx) = watch::channel(false);
+        let linker = AccountLinker::new(dir.clone(), RelayState::new(), shutdown_rx);
+        let linked = linker
+            .link(&link_service, Some("session"), None)
+            .await
+            .unwrap();
+        assert!(linked.linked.is_some());
+        server.abort();
+        let link_requests = link_requests.lock_unpoisoned().clone();
+        let registration = link_requests
+            .iter()
+            .find(|request| request.starts_with("POST /v1/account/environments "))
+            .unwrap();
+        assert_eq!(origin_in(registration)["kind"], "development");
+
+        if let Some(platform_id) = sigo_platform::host::platform_id() {
+            let platform_id = platform_id.expose_secret().to_ascii_lowercase();
+            let compact = platform_id.replace('-', "");
+            for request in sent.iter().chain(&link_requests) {
+                let request = request.to_ascii_lowercase();
+                // No values in the message: the ID must not reach a test log either.
+                assert!(
+                    !request.contains(&platform_id) && !request.contains(&compact),
+                    "a request contains the platform ID"
+                );
+            }
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
@@ -560,7 +781,10 @@ mod tests {
         assert!(before.linked.is_none());
         assert!(before.login.is_none());
 
-        let linked = linker.link(&origin, Some("session-bearer")).await.unwrap();
+        let linked = linker
+            .link(&origin, Some("session-bearer"), None)
+            .await
+            .unwrap();
         assert_eq!(
             linked.linked.as_ref().map(|l| l.account_id.as_str()),
             Some("acct-1")
@@ -592,9 +816,12 @@ mod tests {
         let (_tx, shutdown_rx) = watch::channel(false);
         let linker = AccountLinker::new(dir.clone(), RelayState::new(), shutdown_rx);
 
-        assert!(linker.link("not a url", Some("tok")).await.is_err());
+        assert!(linker.link("not a url", Some("tok"), None).await.is_err());
 
-        let res = linker.link(&origin, Some("session-bearer")).await.unwrap();
+        let res = linker
+            .link(&origin, Some("session-bearer"), None)
+            .await
+            .unwrap();
         assert!(res.linked.is_none());
         assert_eq!(
             res.login.as_ref().map(|l| l.state.as_str()),
@@ -613,7 +840,7 @@ mod tests {
         let (_tx, shutdown_rx) = watch::channel(false);
         let linker = AccountLinker::new(dir.clone(), RelayState::new(), shutdown_rx);
 
-        let started = linker.link(&origin, None).await.unwrap();
+        let started = linker.link(&origin, None, None).await.unwrap();
         assert_eq!(
             started.login.as_ref().map(|l| l.state.as_str()),
             Some("pending")

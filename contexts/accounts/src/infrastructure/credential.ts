@@ -4,7 +4,16 @@ import type { AccountService } from "./account-service.ts";
 // PAT and Account JWT have inverse permissions on some routes (for example PAT list/revoke vs linking an Environment),
 // so policies declare the explicit set of allowed credential classes rather than a single linear ordering.
 
-export type AccountCredentialClass = "session" | "personal_access_token" | "account_jwt";
+/**
+ * `personal_access_token_jwt` is an Account JWT that a personal access token minted at `/api/auth/token`, or one whose source is
+ * unknown. It is its own class because it may do only what both the token and an Account JWT may do: a gate that refuses a token
+ * must refuse it (ADR-0075), and it must not link computers or obtain grants, since it outlives the token's revocation.
+ */
+export type AccountCredentialClass =
+  | "session"
+  | "personal_access_token"
+  | "account_jwt"
+  | "personal_access_token_jwt";
 
 export type AuthenticatedAccount =
   | {
@@ -20,7 +29,7 @@ export type AuthenticatedAccount =
     }
   | {
       readonly accountId: string;
-      readonly credentialClass: "account_jwt";
+      readonly credentialClass: "account_jwt" | "personal_access_token_jwt";
       readonly appSession: false;
     };
 
@@ -53,11 +62,13 @@ export const ANY_ACCOUNT_CREDENTIAL: readonly AccountCredentialClass[] = [
   "session",
   "personal_access_token",
   "account_jwt",
+  "personal_access_token_jwt",
 ];
 export const SESSION_OR_PAT_CREDENTIAL: readonly AccountCredentialClass[] = [
   "session",
   "personal_access_token",
 ];
+/** The "not a personal access token" policy: also refuses a JWT that a personal access token minted. */
 export const SESSION_OR_JWT_CREDENTIAL: readonly AccountCredentialClass[] = [
   "session",
   "account_jwt",

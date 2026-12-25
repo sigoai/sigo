@@ -222,7 +222,10 @@ pub fn account_link_scope(state_dir: &Path) -> String {
     match EnvironmentStore::new(state_dir).read_link_snapshot() {
         Ok(Some(snap)) => format!(
             "{}\0{}\0{}\0{:?}",
-            snap.service_origin, snap.account_id, snap.linked_at, snap.unlinked_at
+            snap.service_origin,
+            snap.account_id,
+            snap.linked_at,
+            snap.ended.map(|ended| ended.at)
         ),
         _ => String::new(),
     }

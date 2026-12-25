@@ -17,6 +17,7 @@ const VALID_CLASSES = new Set<AccountCredentialClass>([
   "session",
   "personal_access_token",
   "account_jwt",
+  "personal_access_token_jwt",
 ]);
 const VALID_NON_ACCOUNT = new Set([
   "environment_signature",

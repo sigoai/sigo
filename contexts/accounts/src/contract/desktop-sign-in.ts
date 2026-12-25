@@ -151,7 +151,7 @@ export const desktopEnvironmentsSchema: z.ZodType<DesktopEnvironments | undefine
     .optional();
 
 /**
- * Result of removing a computer from "My computers" over IPC: `link_changed` means the list is stale (refresh and retry),
+ * Result of removing a computer from "My computers" over IPC: `link_changed` means the computer is online again or linked again (refresh),
  * `unlink_pending` means the Relay has not confirmed the disconnect (retry later).
  */
 export const desktopRemoveEnvironmentResultSchema: z.ZodEnum<{

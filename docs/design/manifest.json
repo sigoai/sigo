@@ -2221,7 +2221,7 @@
       "board": "DeskDevices",
       "state": {
         "platform": "desktop",
-        "view": "devices|revoked|linkComputer"
+        "view": "devices|revoked|linkComputer|development|updateBy|listedTwice|notInAccount"
       },
       "platform": "desktop",
       "target": {
@@ -2309,6 +2309,19 @@
       "board": "DeskDevices",
       "state": {
         "platform": "web",
+        "view": "development|updateBy"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/computers/computers-settings.tsx#ComputersSettings"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial"
+    },
+    {
+      "board": "DeskDevices",
+      "state": {
+        "platform": "web",
         "view": "menu|linkComputer|revoked"
       },
       "platform": "web",
@@ -2326,6 +2339,19 @@
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskDevices",
+      "state": {
+        "platform": "desktop",
+        "replace": "none|ask|replacing|failed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/settings/DevicesSettingsPage.tsx#DevicesSettingsPage"
+      },
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskDevices.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskDevices",
@@ -3197,6 +3223,37 @@
     {
       "board": "IOSSpaces",
       "state": {
+        "platform": "ios",
+        "state": "offlineMenu|remove|removeFailed"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/account/spaces-computer-section-header.tsx#ComputerSectionHeader"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "ios",
+            "state": "offlineMenu|remove|removeFailed"
+          },
+          "what": "The page is the present Spaces page: its title, tab bar, status dot and the header row above the Spaces, not the Computers page around it",
+          "reason": "Removing a computer ships before the redesign of decision 0177 (SIGO-1294)"
+        },
+        {
+          "state": {
+            "platform": "ios",
+            "state": "offlineMenu|remove|removeFailed"
+          },
+          "what": "The menu and the alert are the system's own; on Android the menu is the sheet every action menu of the app uses",
+          "reason": "Decision 0190 asks for the system's alert, and the app has one action menu per platform"
+        }
+      ]
+    },
+    {
+      "board": "IOSSpaces",
+      "state": {
         "platform": "android",
         "state": "open"
       },
@@ -3205,6 +3262,37 @@
         "component": "apps/mobile/src/account/spaces-home.tsx#SpacesHome"
       },
       "status": "not-started"
+    },
+    {
+      "board": "IOSSpaces",
+      "state": {
+        "platform": "android",
+        "state": "offlineMenu|remove|removeFailed"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/account/spaces-computer-section-header.tsx#ComputerSectionHeader"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "android",
+            "state": "offlineMenu|remove|removeFailed"
+          },
+          "what": "The page is the present Spaces page: its title, tab bar, status dot and the header row above the Spaces, not the Computers page around it",
+          "reason": "Removing a computer ships before the redesign of decision 0177 (SIGO-1294)"
+        },
+        {
+          "state": {
+            "platform": "android",
+            "state": "offlineMenu|remove|removeFailed"
+          },
+          "what": "The menu and the alert are the system's own; on Android the menu is the sheet every action menu of the app uses",
+          "reason": "Decision 0190 asks for the system's alert, and the app has one action menu per platform"
+        }
+      ]
     },
     {
       "board": "IOSSpaceDetail",
