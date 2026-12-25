@@ -32,12 +32,7 @@ tokio-util.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
-sigo-platform = { workspace = true, features = [
-  "fs-watch",
-  "host",
-  "process",
-  "tty",
-] }
+sigo-platform = { workspace = true, features = ["fs-watch", "host", "process", "tty"] }
 
 [dev-dependencies]
 sigo-channel.workspace = true
