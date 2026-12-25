@@ -490,8 +490,21 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
         ?.status,
     ).toBe("refused");
 
-    // ...explicit Retry reconnects cleanly and brings "beta" back online.
+    // ...explicit Retry asks again. The revocation turned New-device approval on (SIGO-1265), so the owner approves it...
     await computers.retry(fixture.remoteEnvId);
+    await expect
+      .poll(
+        async () => {
+          const snap = await computers.snapshot();
+          return snap.computers.find((c) => c.environmentId === fixture!.remoteEnvId)?.status;
+        },
+        { timeout: 25_000 },
+      )
+      .toBe("pending_approval");
+    const approved = await runDevicesAsync(fixture.remoteEnv, "approve", id);
+    expect(approved.code, approved.output).toBe(0);
+
+    // ...and that brings "beta" back online.
     await expect
       .poll(
         async () => {
