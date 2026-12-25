@@ -160,7 +160,7 @@ _Avoid_: Background terminal (also used for terminals in hidden tabs), parked te
 The displayed workbench tab and its pane layout, content, and focus, with an optional Peek over the pane grid. A workbench with no Spaces shows an empty scene.
 
 **Right rail**:
-The single contextual side panel slot on the right edge of the desktop and web workbench shell, mirroring the left navigation sidebar on `surface-ground`. It hosts one surface per active view (`Files` on a **Space**, **Bot home** on a **Bot conversation**, or none on views without a right panel) with a persistent top-right toggle anchor and spring-driven open, collapse, resize, and overlay transitions ([ADR-0071](./docs/adr/0071-unified-contextual-right-rail.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+The single contextual side panel slot on the right edge of the desktop and web workbench shell, mirroring the left navigation sidebar on `surface-ground`. It hosts `Files` on a **Space**, and nothing on other views, with a persistent top-right toggle anchor and spring-driven open, collapse, resize, and overlay transitions ([ADR-0071](./docs/adr/0071-unified-contextual-right-rail.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
 _Avoid_: Right drawer, side card, secondary sidebar, inspector panel (in UI copy)
 
 **Scratch terminal**:
@@ -572,7 +572,7 @@ The single, continuous conversation between a bot and its owner where requests, 
 _Avoid_: Thread, bot session, chat room
 
 **Bot home**:
-The **Right rail** view for a **Bot conversation**, hosting its grouped Tasks, Materials (delivery evidence, `SOUL.md`, `MEMORY.md`, skills), and Bot settings ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), hosting its grouped Tasks, Materials (delivery evidence, `SOUL.md`, `MEMORY.md`, skills), and Bot settings ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
 _Avoid_: Bot home card, bot side drawer, bot info panel
 
 **Bot turn**:
