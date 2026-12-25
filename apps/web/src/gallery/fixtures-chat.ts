@@ -250,7 +250,12 @@ export const GALLERY_CHAT_THREADS = {
       },
     },
   },
-  notStarted: { status: { ...SETTINGS, phase: { case: "notStarted", value: {} } } },
+  notStarted: {
+    status: {
+      ...SETTINGS,
+      phase: { case: "notStarted", value: { example: 'Try "fix lint errors"' } },
+    },
+  },
   unavailable: {
     mayType: false,
     status: {

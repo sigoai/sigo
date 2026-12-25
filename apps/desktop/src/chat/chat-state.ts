@@ -215,7 +215,7 @@ export interface ChatWorking {
 }
 
 export type ChatPhase =
-  | { readonly case: "notStarted"; readonly value: object }
+  | { readonly case: "notStarted"; readonly value: { readonly example: string } }
   | { readonly case: "idle"; readonly value: { readonly suggestion: string } }
   | { readonly case: "working"; readonly value: ChatWorking }
   | { readonly case: "asking"; readonly value: { readonly request: ChatRequest | null } }
