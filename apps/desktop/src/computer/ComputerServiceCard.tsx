@@ -112,13 +112,16 @@ export function ComputerServiceCard(props: ComputerServiceCardProps) {
 
 /** Names of Host daemon modules, as `computer-service.ts` of the Web app has them. */
 const MODULE_NAMES: ReadonlyMap<string, string> = new Map([
+  ["access_store", "Trusted devices"],
   ["bots_store", "Bots"],
   ["connectors_store", "Connected services"],
   ["core", "Local core"],
   ["daemon_store", "Sigo data on this computer"],
   ["environment_store", "Account link"],
+  ["explainer_outbox", "Explainers"],
   ["inbox_marks", "Inbox"],
   ["model-access_store", "Models"],
+  ["notifications_store", "Notifications"],
   ["relay", "Access from other devices"],
   ["routines_store", "Routines"],
   ["runtime_host", "Bot runtime"],
