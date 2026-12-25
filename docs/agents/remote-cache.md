@@ -21,6 +21,12 @@ See [CI task cache](./ci-task-cache.md) for Turbo task hashing and cache isolati
 - **Never distribute write tokens or read-write R2 keys to developer machines or pull request runs.** A compromised write credential can poison build artifacts for every contributor and CI run.
 - Always pair developer read-only R2 keys with `SCCACHE_S3_RW_MODE=READ_ONLY` so `sccache` never attempts startup write probes or `PUT` uploads.
 
+## Security boundary: release jobs restore no caches
+
+Any run on `main`, and any run on the same tag, can write an Actions cache entry, and nothing checks the entry when it is restored. A pnpm store, Zig or NSH CLI from it would run next to signing keys or end up in a signed build. So every job in a workflow that signs, publishes or deploys sets `cache: "false"` on `setup`, `setup-nsh` and `setup-terminal-vt`, and downloads or builds its tools from pinned sources instead. The NSH CLI alone adds about 28 minutes to a Desktop package run. `tooling/check/ci-workflow.test.mjs` lists those workflows and follows their local actions.
+
+The same test requires every external action in `.github` to be pinned by commit, with its tag in a comment. To update one, resolve the tag with `git ls-remote https://github.com/<owner>/<repo> 'refs/tags/<tag>*'` and use the `^{}` commit when the tag is annotated.
+
 ## Developer setup (`~/.zshrc` or `~/.bashrc`)
 
 Install `sccache` first (for example `brew install sccache` on macOS or `cargo install sccache`), then export the read-only variables in your shell profile. Every local checkout and newly created git worktree inherits them automatically:
