@@ -67,7 +67,7 @@ function Demo({ draft: initial, ...props }: Omit<Props, "onDraftChange">) {
 
 function open(snapshot: ChatSnapshot = chatSnapshot(), props: Partial<Props> = {}) {
   const fake = fakeChat();
-  const shown = (next: ChatSnapshot) => (
+  const shown = (next: ChatSnapshot, changed: Partial<Props> = {}) => (
     <Demo
       chat={fake.chat}
       snapshot={next}
@@ -77,13 +77,15 @@ function open(snapshot: ChatSnapshot = chatSnapshot(), props: Partial<Props> = {
       now={FIXED_NOW}
       draft=""
       {...props}
+      {...changed}
     />
   );
   const renderer = render(shown(snapshot));
   return {
     ...fake,
     renderer,
-    update: (next: ChatSnapshot) => act(() => renderer.render(shown(next))),
+    update: (next: ChatSnapshot, changed?: Partial<Props>) =>
+      act(() => renderer.render(shown(next, changed))),
   };
 }
 
@@ -500,6 +502,51 @@ describe("the agent's commands and skills", () => {
     const remote = start({ status: "unsupported" });
     await writes(remote.renderer, "/dep");
     expect(shows(remote.renderer, "chat-commands")).toBe(false);
+  });
+
+  it("a newer list takes the place of the one that is open, and the words and the rows in sight stay", async () => {
+    const { renderer, readCommands } = start();
+    await writes(renderer, "/");
+    await writes(renderer, "");
+    let answer: (list: ChatCommandList) => void = () => undefined;
+    readCommands.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await writes(renderer, "/de");
+    expect(rowsOf(renderer)).toContain("/deployProjectShip it");
+    await act(async () =>
+      answer(
+        listed(
+          ["/debug", SKILL, PROJECT, "Find it"],
+          ["/deploy", SKILL, PROJECT, "Ship it at night"],
+        ),
+      ),
+    );
+    expect(rowsOf(renderer)).toBe("/debugProjectFind it/deployProjectShip it at night");
+    expect(input(renderer).value).toBe("/de");
+    const [list] = byTestID(renderer, "chat-commands").queryAll(({ type }) => type === "FlatList");
+    expect(list?.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+    expect(readCommands).toHaveBeenCalledTimes(2);
+  });
+
+  it("belong to the terminal, its agent and its folder; no other shows them", async () => {
+    const opened = start();
+    const other = fakeChat();
+    const never = new Promise<ChatCommandList>(() => undefined);
+    other.readCommands.mockReturnValue(never);
+    const loading = async () => {
+      expect(rowsOf(opened.renderer)).toBe("Loading commands and skills");
+      opened.update(chatSnapshot());
+      await wait(0);
+      expect(rowsOf(opened.renderer)).toContain("/deploy");
+    };
+    await writes(opened.renderer, "/");
+    opened.readCommands.mockReturnValueOnce(never);
+    opened.update(chatSnapshot({ agentName: "Codex" }));
+    await loading();
+    opened.readCommands.mockReturnValueOnce(never);
+    opened.update(chatSnapshot(), { folder: "berth" });
+    await loading();
+    opened.update(chatSnapshot(), { chat: other.chat });
+    await loading();
   });
 });
 
