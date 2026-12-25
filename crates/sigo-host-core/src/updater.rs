@@ -1474,6 +1474,7 @@ pub async fn install_bundled_runtime(
                 tx: &tx,
                 state_dir,
                 health_timeout: cutover_options.health_timeout,
+                verify_platform,
             };
             let selection = Selection {
                 version,

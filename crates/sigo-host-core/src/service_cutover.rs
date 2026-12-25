@@ -6,8 +6,10 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use sigo_platform::process::executable_path;
 use sigo_store::read_instance_holder;
 use sigo_types::time::{Clock, SystemClock};
 use sigo_types::version::SemVer;
@@ -21,8 +23,8 @@ use crate::service::{
 };
 use crate::update_lines::{ServiceOutcome, UpdateProgress, UpdateStage};
 use crate::updater::{
-    DAEMON_STOP_GRACE, RuntimeStoreTransaction, UpdateError, probe_daemon_hello, stop_process,
-    wait_for_healthy_daemon,
+    DAEMON_STOP_GRACE, PlatformVerifier, RuntimeStoreTransaction, UpdateError, probe_daemon_hello,
+    stage_bundled_release, stop_process, wait_for_healthy_daemon,
 };
 
 /// The Host daemon process that serves the state directory.
@@ -47,6 +49,9 @@ pub(crate) trait CutoverHost {
     /// PID that holds the state directory, whether or not it answers.
     fn holder_pid(&self) -> Option<u32>;
     async fn serving(&self) -> Option<Serving>;
+    /// Keeps the runtime of a daemon that is not the service in the store, so that a rollback can
+    /// run it. Returns its link, or `None` when its file is gone or not older than `candidate`.
+    fn keep_runtime(&self, daemon: Serving, candidate: SemVer) -> Option<String>;
     async fn stop(&self, pid: u32);
     /// Waits until a daemon other than `replaced` serves. `started` is the process that the
     /// service manager reports, and `version` is what it must report, or `None` for any version.
@@ -62,7 +67,8 @@ pub(crate) trait CutoverHost {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Selection<'a> {
     pub(crate) version: SemVer,
-    /// What `current` selects before the cutover, such as `versions/0.1.30`.
+    /// What `current` selects before the cutover, such as `versions/0.1.30`. A daemon outside the
+    /// service may run another runtime, and then a rollback returns to that one.
     pub(crate) previous_link: Option<&'a str>,
 }
 
@@ -94,12 +100,10 @@ pub(crate) async fn run_in_service<H: CutoverHost>(
             serving.map(|serving| serving.pid),
         ));
     }
+    let definition_outdated = service_definition_outdated(service.registration())?;
     host.select_runtime(&link)?;
     let service_serves = serving.is_some_and(|serving| status.pid == Some(serving.pid));
-    if service_serves
-        && serving_version == Some(selection.version)
-        && !service_definition_outdated(service.registration())?
-    {
+    if service_serves && serving_version == Some(selection.version) && !definition_outdated {
         return Ok((ServiceOutcome::Running, status.pid));
     }
 
@@ -108,17 +112,27 @@ pub(crate) async fn run_in_service<H: CutoverHost>(
         format!("Starting Sigo {version}."),
     ));
     let replaced = host.holder_pid();
-    if let Some(holder) = replaced
-        && status.pid != Some(holder)
+    let mut kept = None;
+    if let Some(pid) = replaced
+        && status.pid != Some(pid)
     {
-        host.stop(holder).await;
+        let version = serving.filter(|serving| serving.pid == pid);
+        let version = version.and_then(|serving| serving.version);
+        kept = host.keep_runtime(Serving { pid, version }, selection.version);
+        host.stop(pid).await;
     }
+    let selection = Selection {
+        previous_link: kept.as_deref().or(selection.previous_link),
+        ..selection
+    };
     let reason = match start(host, service, replaced, Some(&version)).await {
         Ok(pid) => return Ok((ServiceOutcome::Running, Some(pid))),
         Err(StartFailure::Service(error)) => {
-            // The person may have turned the service off while this update ran.
-            let state = service.status()?.state;
-            if matches!(state, ServiceState::TurnedOff | ServiceState::Blocked) {
+            // The person may have turned the service off while this update ran. Without an answer,
+            // the previous runtime has to come back as after any other failure.
+            if let Ok(ServiceStatus { state, .. }) = service.status()
+                && matches!(state, ServiceState::TurnedOff | ServiceState::Blocked)
+            {
                 return outcome_of_unstartable(state);
             }
             error.to_string()
@@ -184,7 +198,7 @@ async fn roll_back<H: CutoverHost>(
     service: &ServiceController<'_>,
     selection: Selection<'_>,
     failed_link: &str,
-    detail: String,
+    mut detail: String,
 ) -> UpdateError {
     let candidate = selection.version.to_string();
     host.record_failure(&candidate, &detail);
@@ -195,7 +209,9 @@ async fn roll_back<H: CutoverHost>(
         // The service manager keeps trying a runtime that was selected before. One that this run
         // selected has never served, so a registration would only crash again.
         if selection.previous_link != Some(failed_link) {
-            let _ = service.uninstall();
+            if let Err(error) = service.uninstall() {
+                detail = format!("{detail}; {error}");
+            }
             host.clear_runtime_selection();
         }
         return UpdateError::CutoverFailed {
@@ -206,8 +222,15 @@ async fn roll_back<H: CutoverHost>(
         };
     };
     let failed_pid = host.holder_pid();
-    let previous_serves = host.select_runtime(previous).is_ok()
-        && start(host, service, failed_pid, None).await.is_ok();
+    if let Err(error) = host.select_runtime(previous) {
+        return UpdateError::CutoverFailed {
+            candidate,
+            rolled_back_to: None,
+            previous_serves: false,
+            detail: format!("{detail}; could not return to {previous}: {error}"),
+        };
+    }
+    let previous_serves = start(host, service, failed_pid, None).await.is_ok();
     UpdateError::CutoverFailed {
         candidate,
         rolled_back_to: previous.strip_prefix("versions/").map(str::to_owned),
@@ -221,6 +244,23 @@ pub(crate) struct LocalHost<'a> {
     pub(crate) tx: &'a RuntimeStoreTransaction,
     pub(crate) state_dir: &'a Path,
     pub(crate) health_timeout: Duration,
+    pub(crate) verify_platform: &'a PlatformVerifier,
+}
+
+/// The version that a verified `sigo` executable reports.
+fn version_of(executable: &Path) -> Option<SemVer> {
+    #[derive(serde::Deserialize)]
+    struct Record {
+        version: String,
+    }
+    let output = Command::new(executable)
+        .args(["version", "--json"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let record: Record = serde_json::from_slice(&output.stdout).ok()?;
+    SemVer::parse(&record.version).ok()
 }
 
 impl LocalHost<'_> {
@@ -278,6 +318,23 @@ impl CutoverHost for LocalHost<'_> {
         }
     }
 
+    fn keep_runtime(&self, daemon: Serving, candidate: SemVer) -> Option<String> {
+        let executable = executable_path(daemon.pid)?;
+        // An app update can put another version at the path of a process that still runs, so only
+        // the file itself tells which runtime it is.
+        let version = (self.verify_platform)(&executable)
+            .ok()
+            .and_then(|()| version_of(&executable))?;
+        if version >= candidate || daemon.version.is_some_and(|serving| serving != version) {
+            return None;
+        }
+        let version = version.to_string();
+        stage_bundled_release(self.tx, &version, &executable, None, self.verify_platform)
+            .inspect_err(|error| tracing::warn!(%error, "could not keep the previous runtime"))
+            .ok()?;
+        Some(format!("versions/{version}"))
+    }
+
     async fn stop(&self, pid: u32) {
         stop_process(pid, DAEMON_STOP_GRACE).await;
     }
@@ -319,7 +376,7 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::os::unix::fs::PermissionsExt;
 
-    use sigo_platform::service::{FakeServiceManager, ServiceUnit, StartPermission};
+    use sigo_platform::service::{FakeServiceManager, ServiceAction, ServiceUnit, StartPermission};
     use uuid::Uuid;
 
     use super::*;
@@ -338,6 +395,10 @@ mod tests {
         current: RefCell<Option<String>>,
         stray: Cell<Option<Serving>>,
         broken: Vec<&'static str>,
+        /// A link that the store cannot select, as when the disk is full.
+        unselectable: Option<&'static str>,
+        /// The service manager goes away while the cutover stops a stray daemon.
+        session_ends: bool,
         log: RefCell<Vec<String>>,
     }
 
@@ -361,6 +422,8 @@ mod tests {
                 current: RefCell::new(current.map(str::to_owned)),
                 stray: Cell::new(None),
                 broken: Vec::new(),
+                unselectable: None,
+                session_ends: false,
                 log: RefCell::new(Vec::new()),
             }
         }
@@ -410,6 +473,9 @@ mod tests {
 
     impl CutoverHost for FakeHost {
         fn select_runtime(&self, link: &str) -> Result<(), UpdateError> {
+            if self.unselectable == Some(link) {
+                return Err(std::io::Error::other("no space left").into());
+            }
             *self.current.borrow_mut() = Some(link.to_owned());
             Ok(())
         }
@@ -427,7 +493,7 @@ mod tests {
         }
 
         fn holder_pid(&self) -> Option<u32> {
-            let service_pid = || self.service().status().unwrap().pid;
+            let service_pid = || self.service().status().ok()?.pid;
             self.stray.get().map(|stray| stray.pid).or_else(service_pid)
         }
 
@@ -441,9 +507,17 @@ mod tests {
             std::future::ready(self.stray.get().or_else(of_service))
         }
 
+        fn keep_runtime(&self, daemon: Serving, candidate: SemVer) -> Option<String> {
+            let version = daemon.version.filter(|version| *version < candidate)?;
+            Some(format!("versions/{version}"))
+        }
+
         fn stop(&self, pid: u32) -> impl Future<Output = ()> {
             self.log.borrow_mut().push(format!("stop {pid}"));
             self.stray.set(None);
+            if self.session_ends {
+                self.manager.end_session();
+            }
             std::future::ready(())
         }
 
@@ -577,6 +651,80 @@ mod tests {
             let log = host.log.borrow();
             assert!(log.ends_with(&["RollingBack".to_owned(), "failed 0.1.31".to_owned()]));
         }
+    }
+
+    #[tokio::test]
+    async fn a_service_manager_that_goes_away_still_gets_the_previous_runtime_selected() {
+        let mut host = FakeHost::new(Some(OLD));
+        host.stray.set(Some(serving(STRAY, Some("0.1.30"))));
+        host.session_ends = true;
+        let error = host.update().await.unwrap_err();
+        assert!(
+            matches!(&error, UpdateError::CutoverFailed { rolled_back_to: Some(version), previous_serves: false, .. } if version == "0.1.30"),
+            "{error}"
+        );
+        assert_eq!(host.current.borrow().as_deref(), Some(OLD));
+    }
+
+    #[tokio::test]
+    async fn a_rollback_that_cannot_select_the_previous_runtime_does_not_claim_it() {
+        let mut host = FakeHost::new(Some(OLD));
+        host.broken.push(NEW);
+        host.unselectable = Some(OLD);
+        let error = host.update().await.unwrap_err();
+        assert!(
+            matches!(
+                &error,
+                UpdateError::CutoverFailed {
+                    rolled_back_to: None,
+                    previous_serves: false,
+                    ..
+                }
+            ),
+            "{error}"
+        );
+        assert!(error.to_string().contains("no space left"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_rollback_returns_to_the_runtime_that_served_outside_the_service() {
+        // Desktop 0.1.30 ran the runtime of its own bundle. The store has none, or an older one.
+        for selected in [None, Some("versions/0.1.25")] {
+            let mut host = FakeHost::new(selected);
+            host.broken.push(NEW);
+            host.stray.set(Some(serving(STRAY, Some("0.1.30"))));
+            let error = host.update().await.unwrap_err();
+            assert!(
+                matches!(&error, UpdateError::CutoverFailed { rolled_back_to: Some(version), previous_serves: true, .. } if version == "0.1.30"),
+                "{error}"
+            );
+            assert_eq!(host.current.borrow().as_deref(), Some(OLD));
+            assert_eq!(host.service_version(), SemVer::parse("0.1.30").ok());
+        }
+    }
+
+    #[test]
+    fn an_executable_has_a_version_only_when_it_reports_one() {
+        let host = FakeHost::new(None);
+        let executable = host.registration.home.join("sigo");
+        let script = |body: &str| {
+            fs::write(&executable, format!("#!/bin/sh\n{body}\n")).unwrap();
+            fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+            version_of(&executable)
+        };
+        let reported = script(r#"echo "{\"type\":\"$1\",\"version\":\"0.1.30\"}""#);
+        assert_eq!(reported, SemVer::parse("0.1.30").ok());
+        assert_eq!(script("echo 0.1.30"), None);
+        assert_eq!(script("exit 1"), None);
+    }
+
+    #[tokio::test]
+    async fn a_service_that_cannot_be_removed_is_named() {
+        let mut host = FakeHost::new(None);
+        host.broken.push(NEW);
+        host.manager.refuse(ServiceAction::Unregister);
+        let error = host.update().await.unwrap_err().to_string();
+        assert!(error.contains("Could not unregister"), "{error}");
     }
 
     #[tokio::test]
