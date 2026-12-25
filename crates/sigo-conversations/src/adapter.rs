@@ -144,7 +144,7 @@ pub(crate) const NEWER_THAN_KNOWN: &str =
     "Sigo does not know this version of the agent yet. You can answer and write here as always.";
 
 /// Where agents and the Host daemon keep files.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AdapterPaths {
     pub claude_home: PathBuf,
     pub codex_home: PathBuf,

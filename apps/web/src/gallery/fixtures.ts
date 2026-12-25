@@ -3,4 +3,5 @@
 // Split by surface: shell data and chat.
 
 export * from "./fixtures-shell.ts";
+export * from "./fixtures-chat-commands.ts";
 export * from "./fixtures-chat.ts";

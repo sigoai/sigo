@@ -27,7 +27,6 @@ mod reader;
 mod screen;
 mod service;
 mod session;
-mod skill_files;
 #[cfg(test)]
 mod tests;
 mod updates;

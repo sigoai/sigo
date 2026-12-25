@@ -12,6 +12,8 @@ date: 2026-12-24
 > 2026-12-25, SIGO-1304: pictures no longer close the menu, and the words for a Remote machine are gone.
 >
 > 2026-12-25, brought in line with [ADR-0102](../../adr/0102-one-chat-state-computed-by-the-host.md) and the look of [0198](./0198-everything-an-agent-asks-is-answered-in-chat.md) and [0199](./0199-one-card-at-the-bottom-of-a-chat.md): every command works in Chat, so no row has a terminal mark and nothing switches to Terminal; a row says where it comes from right beside its name; loading is words with a light, without a spinner.
+>
+> 2026-12-25, SIGO-1318: decided by the owner, Web has this whole menu too.
 
 ## Background
 
@@ -21,14 +23,16 @@ date: 2026-12-24
 - **The menu had one look for everything it could not show.** An empty list stands for loading, for no match, for a failed read and for a Remote machine.
 - **It did not open** for the full-width `／` of a Chinese keyboard, with a picture in the draft, or before the conversation had started.
 
-Boards: [ChatComposer](../ChatComposer.dc.html) on Desktop, [IOSChat](../IOSChat.dc.html) on the phone.
+Boards: [ChatComposer](../ChatComposer.dc.html) on Desktop and in the browser, [IOSChat](../IOSChat.dc.html) on the phone.
 
 ## Decision
+
+**Web has the same menu as Desktop**: what this page says of Desktop holds in the browser, down to the keys.
 
 ### 1. What is listed
 
 - The menu lists what **the agent in this terminal** reports for **this folder**: its built-in commands, the user's own commands, and every Agent skill of the project, of the user and of the agent's plugins. What is in the menu can be used.
-- It is the same list, with the same order and the same rows, for Claude Code, Codex and Antigravity, on the phone and on Desktop.
+- It is the same list, with the same order and the same rows, for Claude Code, Codex and Antigravity, on the phone, on Desktop and in the browser.
 - The glossary calls a skill that an agent owns an **Agent skill**, to keep it apart from a Bot's **Skill**. The app says `Skill` and `Skills`.
 
 ### 2. When it opens
@@ -100,16 +104,12 @@ One line of words in the menu's own surface, in `fg-muted`, without an icon tile
 
 ## Not covered
 
-- Board states for Web. Web has a Chat view and shows the same list in a flat menu; see "Open".
+- Boards of their own for Web: it is drawn as on Desktop ([ChatComposer](../ChatComposer.dc.html)).
 - A Bot conversation's `/`, and managing a Bot's **Skill**.
 - Creating, editing, installing or turning off an Agent skill from Sigo.
 - Showing a skill's name as a chip in a sent message.
 - The message field of the terminal view.
 - A board state of its own for Antigravity: its menu is the one drawn for Claude Code, with Antigravity's entries.
-
-## Open
-
-- **Whether Web gets this whole menu** (groups, source, the lines of section 6). Until that is decided, Web keeps its flat menu, and what it puts into the draft and sends stays right.
 
 ## Superseded old decisions
 

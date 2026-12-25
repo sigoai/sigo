@@ -623,6 +623,25 @@
       "status": "partial"
     },
     {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
+        "state": "command|commandMore|commandFilter|commandLoading|commandNone|commandFailed"
+      },
+      "platform": "web",
+      "target": { "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker" },
+      "fixture": "gallery:chat-composer-commands",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": { "agent": "codex", "state": "command|commandMore|skill|skillFilter" },
+      "platform": "web",
+      "target": { "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker" },
+      "fixture": "gallery:chat-composer-commands",
+      "status": "partial"
+    },
+    {
       "board": "DeskShell",
       "state": {
         "focus": "claude|zsh|dev",

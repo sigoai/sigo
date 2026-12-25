@@ -24,6 +24,7 @@ use crate::constants::may_be_typed;
 use crate::fold::{Folded, Seed, with_images};
 use crate::keys::{Miss, Seat, still_there};
 use crate::limits::{Reading, to_chat};
+use crate::lists::Lists;
 use crate::look::{Hint, Look, look, same_words};
 use crate::model::PermissionEntry;
 use crate::paint::Screen;
@@ -54,6 +55,7 @@ pub(crate) struct Host {
     pub port: Arc<dyn TerminalPort>,
     pub paths: AdapterPaths,
     pub queries: Queries,
+    pub lists: Lists,
 }
 
 /// Work that takes too long to wait for. It runs beside the reader and comes back as [`Late`].
@@ -749,6 +751,10 @@ impl Session {
             .filter_map(|left| u64::try_from(left).ok().filter(|left| *left > 0))
             .min()
             .map(|left| Duration::from_millis(left) + LOOK_AGAIN)
+    }
+
+    pub(crate) fn facts(&self) -> &TerminalFacts {
+        &self.facts
     }
 
     pub(crate) fn watched(&self) -> &[PathBuf] {
