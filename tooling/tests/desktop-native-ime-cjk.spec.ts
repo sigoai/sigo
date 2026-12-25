@@ -274,6 +274,9 @@ test.describe("native NSH desktop terminal IME & async CJK glyph cache @desktop-
     session = await launchNativeDesktop(root, {
       coreSocket,
       daemon: true,
+      // The daemon runs already, so the pane mounts while the window opens. An off-screen window never
+      // hears that it became visible, and its panes stop after the few frames of an opening window.
+      needsActiveApp: true,
     });
 
     await expect
