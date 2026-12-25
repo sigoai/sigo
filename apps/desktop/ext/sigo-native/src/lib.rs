@@ -201,6 +201,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         // Reject an invalid development launch before any state or window exists.
         #[cfg(target_os = "macos")]
         launch::current();
+        runtime::init_logging(&sigo_environment_client::default_local_state_dir());
         let runtime = ShellRuntime::new()?;
 
         // Check `--agent` launch mode before booting UI or persisting credentials (`DP-040..043`).

@@ -14,6 +14,7 @@ use sigo_records::records::{
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+use tracing::Instrument;
 
 use crate::pane::TerminalPane;
 use crate::presence::{SessionPresenceTracker, map_control_holders};
@@ -67,7 +68,9 @@ impl TerminalSession {
         let background = env
             .open_terminal_records_stream(TerminalStreamPriority::Background)
             .await?;
-        Self::from_streams(interactive, Some(background)).await
+        Self::from_streams(interactive, Some(background))
+            .instrument(streams_span(env))
+            .await
     }
 
     /// Creates a `TerminalSession` over injected [`RecordsStreamPort`] stream(s) (S2 fake-port seam).
@@ -135,7 +138,9 @@ impl TerminalSession {
             .open_terminal_records_stream(TerminalStreamPriority::Background)
             .await
             .ok();
-        self.reattach_streams(interactive, background).await
+        self.reattach_streams(interactive, background)
+            .instrument(streams_span(env))
+            .await
     }
 
     /// Reports whether a records lane ended while the session still owns its panes.
@@ -465,6 +470,16 @@ impl TerminalSession {
     }
 }
 
+/// Ties the lanes opened within it to the connection generation that carries them.
+fn streams_span(env: &EnvironmentClient) -> tracing::Span {
+    let snapshot = env.snapshot();
+    tracing::info_span!(
+        "terminal_streams",
+        environment_id = snapshot.environment_id,
+        generation = snapshot.generation
+    )
+}
+
 async fn spawn_lane(
     stream: Arc<dyn RecordsStreamPort>,
     label: &'static str,
@@ -474,6 +489,7 @@ async fn spawn_lane(
     cancel: CancellationToken,
 ) -> Result<StreamLane, TerminalClientError> {
     let cancel_on_failure = cancel.clone().drop_guard();
+    let span = tracing::info_span!("terminal_lane", lane = label);
     let (tx, mut rx) = mpsc::unbounded_channel::<UpstreamRecord>();
     let (hello_tx, hello_rx) = oneshot::channel::<Result<(), TerminalClientError>>();
 
@@ -487,12 +503,18 @@ async fn spawn_lane(
         let mut hello_tx = Some(hello_tx);
         'stream: loop {
             let raw = tokio::select! {
-                () = reader_shutdown.cancelled() => break,
+                () = reader_shutdown.cancelled() => {
+                    tracing::debug!(reason = "closed by this client", "terminal lane ended");
+                    break;
+                }
                 chunk = reader_stream.recv() => match chunk {
                     Ok(Some(bytes)) => bytes,
-                    Ok(None) => break,
+                    Ok(None) => {
+                        tracing::debug!(reason = "stream closed", "terminal lane ended");
+                        break;
+                    }
                     Err(err) => {
-                        tracing::debug!(lane = label, error = %err, "terminal records recv ended");
+                        tracing::debug!(reason = %err, "terminal lane ended");
                         break;
                     }
                 }
@@ -500,7 +522,7 @@ async fn spawn_lane(
             let records = match decoder.push(&raw) {
                 Ok(recs) => recs,
                 Err(err) => {
-                    tracing::warn!(lane = label, error = %err, "terminal records decode error");
+                    tracing::warn!(reason = %err, "terminal lane ended");
                     break;
                 }
             };
@@ -511,7 +533,6 @@ async fn spawn_lane(
                         max_record_bytes,
                     } => {
                         tracing::debug!(
-                            lane = label,
                             version,
                             max_record_bytes,
                             "terminal records hello received"
@@ -563,7 +584,7 @@ async fn spawn_lane(
                         }
                     }
                     DownstreamRecord::End { reason } => {
-                        tracing::debug!(lane = label, ?reason, "terminal records channel ended");
+                        tracing::debug!(?reason, "terminal lane ended by the Host daemon");
                         break;
                     }
                     DownstreamRecord::ResumeStarted {
@@ -619,7 +640,7 @@ async fn spawn_lane(
                 }
             }
         }
-    }));
+    }.instrument(span.clone())));
 
     // The reader drops the sender when the stream closes before `Hello`.
     tokio::time::timeout(HELLO_TIMEOUT, hello_rx)
@@ -642,16 +663,16 @@ async fn spawn_lane(
             match encode_upstream(&record) {
                 Ok(bytes) => {
                     if let Err(err) = writer_stream.send(bytes).await {
-                        tracing::debug!(lane = label, error = %err, "terminal records send ended");
+                        tracing::debug!(error = %err, "terminal records send ended");
                         break;
                     }
                 }
                 Err(err) => {
-                    tracing::warn!(lane = label, error = %err, "failed to encode upstream terminal record");
+                    tracing::warn!(error = %err, "failed to encode upstream terminal record");
                 }
             }
         }
-    }));
+    }.instrument(span)));
 
     let _ = cancel_on_failure.disarm();
     Ok(StreamLane { tx, stream, cancel })

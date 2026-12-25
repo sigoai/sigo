@@ -95,8 +95,9 @@ pub enum ChannelError {
     #[error("this computer refused access")]
     DeviceRevoked,
 
-    /// Remote computer requires new-device approval matching `verification_code`.
-    #[error("waiting for approval on this computer (verification code {verification_code})")]
+    /// Remote computer requires new-device approval matching `verification_code`. Its text omits the
+    /// code, because error texts are logged.
+    #[error("waiting for approval on this computer")]
     ApprovalPending {
         verification_code: String,
         expires_at_ms: i64,

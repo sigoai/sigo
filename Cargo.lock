@@ -3547,6 +3547,7 @@ dependencies = [
  "block2",
  "dispatch2",
  "libc",
+ "log",
  "nsh-core",
  "nsh-platform-apple",
  "nsh-platform-macos",
@@ -3859,9 +3860,11 @@ name = "sigo-terminal-client"
 version = "0.1.0"
 dependencies = [
  "sigo-environment-client",
+ "sigo-host-core",
  "sigo-records",
  "sigo-terminal-input",
  "sigo-terminal-machine",
+ "sigo-types",
  "sigo-vt",
  "thiserror",
  "tokio",

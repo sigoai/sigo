@@ -18,6 +18,7 @@ use sigo_environment_machine::{
 };
 use tokio_util::sync::CancellationToken;
 
+use super::channel_log::ChannelLog;
 use super::{EnvironmentClient, RelayStateDetail};
 use crate::error::{ChannelError, EnvironmentClientError};
 use crate::transport::{BoxFuture, ChannelClose, EnvironmentConnectionPort};
@@ -164,9 +165,10 @@ impl EnvironmentClient {
         self.inner.connection.lock().await.clone()
     }
 
-    pub(super) async fn close_active_connection(&self) {
+    pub(super) async fn close_active_connection(&self, reason: DisconnectReason) {
         let old = self.inner.connection.lock().await.take();
         if let Some(conn) = old {
+            self.channel_log().closed(reason);
             conn.close();
         }
     }
@@ -212,6 +214,7 @@ impl EnvironmentClient {
         if !self.close_connection_if_current(conn).await {
             return;
         }
+        self.channel_log().lost(err);
         self.update_relay_detail_for_error(err);
         let reason = err.disconnect_reason();
         let now = self.inner.clock.now();
@@ -227,6 +230,13 @@ impl EnvironmentClient {
         if changed {
             self.inner.wakeup.notify_one();
         }
+    }
+
+    fn channel_log(&self) -> std::sync::MutexGuard<'_, ChannelLog> {
+        self.inner
+            .channel_log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn close_error(&self, closed: ChannelClose) -> ChannelError {
@@ -544,12 +554,14 @@ impl EnvironmentClient {
                 let _ = machine.transition(
                     ConnectionEvent::HelloAccepted {
                         daemon_pid,
-                        environment_id,
+                        environment_id: environment_id.clone(),
                         protocol_version: hello.protocol_version,
                     },
                     now,
                     0,
                 );
+                self.channel_log()
+                    .established(machine.generation(), &environment_id, now);
                 self.publish_snapshot(&machine);
                 drop(machine);
                 drop(conn_slot);

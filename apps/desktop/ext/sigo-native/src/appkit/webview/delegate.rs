@@ -154,7 +154,7 @@ define_class!(
                     decide.call((0,));
                 }
                 NavigationDecision::Cancel => {
-                    tracing::warn!(url = %url, is_main, "blocked disallowed WKWebView navigation");
+                    tracing::warn!(url = %policy::url_for_log(&url), is_main, "blocked disallowed WKWebView navigation");
                     if let Ok((_, web_surface)) = crate::web_surface_handles() {
                         web_surface.record_blocked_navigation(&url);
                     }
@@ -255,7 +255,7 @@ define_class!(
                     }
                 }
                 NavigationDecision::Cancel => {
-                    tracing::warn!(url = %url, "blocked disallowed WKWebView target=_blank popup");
+                    tracing::warn!(url = %policy::url_for_log(&url), "blocked disallowed WKWebView target=_blank popup");
                     if let Ok((_, web_surface)) = crate::web_surface_handles() {
                         web_surface.record_blocked_navigation(&url);
                     }

@@ -5588,6 +5588,7 @@ dependencies = [
  "block2",
  "dispatch2",
  "libc",
+ "log",
  "nsh-core",
  "nsh-platform-macos",
  "objc2-core-foundation",
