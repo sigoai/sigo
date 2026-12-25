@@ -34,12 +34,10 @@ export const CONTROL_TOKENS: Readonly<Record<ControlColorTokenName, ColorToken>>
   "fill-scrollbar": {
     usage: "Scrollbar thumb on a transparent track.",
     values: same(foregroundWash(13), foregroundWash(16)),
-    bridge: false,
   },
   "fill-scrollbar-hover": {
     usage: "Scrollbar thumb on hover.",
     values: same(foregroundWash(24), foregroundWash(28)),
-    bridge: false,
   },
   "surface-tooltip": {
     usage: "Tooltip surface: web dark follows surface-popover, web light is an inverted dark chip.",
