@@ -3,6 +3,7 @@ import type * as React from "react";
 import type { AttachChatImage } from "./chat-composer-images.tsx";
 import type { ListChatCommands, SearchChatFiles } from "./chat-composer-pickers.tsx";
 import type { ChatSetting, SetChatSetting } from "./chat-composer-settings.tsx";
+import type { ChatDraftSlot } from "./chat-drafts.ts";
 import type { ChatUsage } from "./chat-usage-ring.tsx";
 
 /** A sent message the agent put back into its input: the stream's entry for it, and its text. */
@@ -47,10 +48,11 @@ export interface ChatComposerOptions {
    */
   suggestion?: string | undefined;
   /**
-   * The conversation the draft belongs to. With it, the draft (text, long pastes, uploaded images) outlives the composer
-   * and comes back when a composer with the same key mounts, such as after switching tabs.
+   * Where the conversation's draft is kept. With it, the draft (text, long pastes, uploaded images) outlives the composer
+   * and comes back when the next one on the same slot mounts, such as after switching tabs. The slot belongs to the
+   * composer's first render.
    */
-  draftKey?: string | undefined;
+  draftSlot?: ChatDraftSlot | undefined;
   /** Starts with the `+` menu open, as the ChatComposer board's `plus` state draws it (Gallery). */
   plusMenuOpen?: boolean | undefined;
 }

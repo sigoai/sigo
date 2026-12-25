@@ -1,4 +1,4 @@
-//! Local `AttachTerminal` raw stream handshake and bidirectional rev-7 records tunnel.
+//! Local `AttachTerminal` raw stream handshake and bidirectional records tunnel.
 
 use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};

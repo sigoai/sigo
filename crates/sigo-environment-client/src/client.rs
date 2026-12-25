@@ -19,6 +19,7 @@ use tokio::sync::{Mutex, Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::bots::{BOTS_DELETE_PATH, deleted_bot, encode_delete_bot_request};
 use crate::core_mgmt::{CorePowerEvent, CoreStateSnapshot, EnvironmentStreamEvent};
 use crate::reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot, ReconnectTracker};
 use crate::transport::local::LocalUnixConnector;
@@ -38,6 +39,9 @@ use crate::types::{
 const END_TERMINAL_TIMEOUT: Duration = Duration::from_secs(15);
 /// The daemon lets a dial over SSH take half a minute.
 const RECONNECT_MACHINE_TIMEOUT: Duration = Duration::from_secs(40);
+/// Longer than the daemon takes at most (its lock and two Service requests), so that a slow network
+/// does not report a link that was made as one that failed.
+const LINK_ACCOUNT_TIMEOUT: Duration = Duration::from_secs(35);
 
 /// Relay-side access state plus the last refused version, kept between snapshots.
 #[derive(Debug, Default, Clone)]
@@ -393,6 +397,17 @@ impl EnvironmentClient {
             .await
     }
 
+    /// Executes `BotsService/DeleteBot`, which first ends what the Bot runs. Never auto-replayed.
+    pub async fn delete_bot(&self, bot_id: &str) -> Result<(), EnvironmentClientError> {
+        let conn = self.ensure_channel().await?;
+        let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
+        let request = encode_delete_bot_request(bot_id);
+        deleted_bot(
+            conn.unary_rpc_bytes(BOTS_DELETE_PATH, request, timeout)
+                .await,
+        )
+    }
+
     /// Executes `TerminalDirectoryService/ReconnectMachine`. Never auto-replayed.
     pub async fn reconnect_machine(
         &self,
@@ -442,14 +457,23 @@ impl EnvironmentClient {
 
     /// Executes `CoreManagementService/LinkAccount` on the local Host daemon (connects the local
     /// Host daemon to the Relay immediately after Desktop sign-in, `DP-037`/`DP-038`).
+    ///
+    /// `replaces` is the generation of the link that the user agreed to replace (ADR-0100), from
+    /// [`LinkAccountResult::active_computer`] or from a duplicate in the computer list.
     pub async fn link_account(
         &self,
         service_origin: &str,
         bearer: Option<&str>,
+        replaces: Option<&str>,
     ) -> Result<LinkAccountResult, EnvironmentClientError> {
         let conn = self.ensure_channel().await?;
-        conn.link_account(service_origin, bearer, self.inner.options.rpc_timeout)
-            .await
+        conn.link_account(
+            service_origin,
+            bearer,
+            replaces,
+            self.inner.options.rpc_timeout.max(LINK_ACCOUNT_TIMEOUT),
+        )
+        .await
     }
 
     /// Lists devices and pending approvals on this Environment.
@@ -482,6 +506,28 @@ impl EnvironmentClient {
         let conn = self.ensure_channel().await?;
         conn.deny_device(device_id, self.inner.options.rpc_timeout)
             .await
+    }
+
+    /// Ends this device's own trust on a remote Environment, as signing out does (ADR-0098).
+    /// Succeeds when the Environment does not trust this device in the first place.
+    pub async fn end_own_trust(&self) -> Result<(), EnvironmentClientError> {
+        let timeout = self.inner.options.rpc_timeout;
+        let ended = async {
+            let conn = self.ensure_channel().await?;
+            let devices = conn.list_devices(timeout).await?;
+            let Some(device_id) = devices.current_device_id else {
+                return Err(EnvironmentClientError::NotConnected);
+            };
+            conn.revoke_device(&device_id, timeout).await
+        };
+        match ended.await {
+            Ok(_)
+            | Err(
+                EnvironmentClientError::DeviceRevoked
+                | EnvironmentClientError::ApprovalPending { .. },
+            ) => Ok(()),
+            Err(err) => Err(err),
+        }
     }
 
     /// Confirms an auto-trusted new device on the local Environment (`OwnerAccessService`).

@@ -212,7 +212,7 @@ mod tests {
             degraded_connectors: Vec::new(),
             ..Default::default()
         };
-        write_runtime_state(&dir, &snapshot).unwrap();
+        write_runtime_state(&dir, &snapshot, None).unwrap();
 
         let source = RuntimeStateBotPushSource::from_state_dir(dir.clone());
         let alerts = source.list_alerts();

@@ -258,7 +258,7 @@ describe("PTY size while the system keyboard is up (decision 0129 section 6)", (
     await openTerminal(renderer);
     layoutTerminal(renderer);
     channel.take.mockImplementation(async () => {
-      const taken = controlEvent("self", 3);
+      const taken = { ...controlEvent("self", 3), grid: { cols: 20, rows: 8 } };
       stream.push(taken);
       return taken;
     });
@@ -273,7 +273,7 @@ describe("PTY size while the system keyboard is up (decision 0129 section 6)", (
     await flush();
     expect(channel.take).toHaveBeenCalledExactlyOnceWith({ cols: 20, rows: 8 });
     await settle();
-    channel.resize.mockClear();
+    expect(channel.resize).not.toHaveBeenCalled();
     const keyboardUp = (up: boolean, width = 160, height = 64) => {
       // KeyboardAvoidingView lays the page out again on the same keyboard event.
       act(() => keyboard.emit(up ? "keyboardWillShow" : "keyboardWillHide"));
@@ -302,8 +302,53 @@ describe("PTY size while the system keyboard is up (decision 0129 section 6)", (
       await flush();
       act(() => renderer.unmount());
     };
-    return { renderer, keyboardUp, modes, canvas, stop };
+    return { renderer, stream, keyboardUp, modes, canvas, stop };
   }
+
+  it("puts the PTY back when another viewer's attach moved it", async () => {
+    const { stream, stop } = await control();
+    act(() => stream.push({ ...controlEvent("self", 3), grid: { cols: 200, rows: 120 } }));
+    await settle();
+    expect(channel.resize).toHaveBeenCalledExactlyOnceWith(3, {
+      kind: "resize",
+      cols: 20,
+      rows: 8,
+    });
+    act(() => stream.push({ ...controlEvent("self", 3), grid: { cols: 20, rows: 8 } }));
+    await settle();
+    expect(channel.resize).toHaveBeenCalledTimes(1);
+    await stop();
+  });
+
+  it("reclaims its size with the next key after a viewer that is not a mount moved the PTY", async () => {
+    const { renderer, stream, stop } = await control();
+    channel.input.mockClear();
+    const theirs = { cols: 100, rows: 30 };
+    act(() => stream.push({ kind: "resize", ...theirs }));
+    act(() => stream.push({ kind: "moved", ...theirs }));
+    await flush();
+    act(() =>
+      byTestID(renderer, "native-terminal").props.onResize({
+        nativeEvent: { ...theirs, cellWidth: 8, cellHeight: 16, pixel: 1 },
+      }),
+    );
+    // Neither the move nor a new layout is attention (ADR-0016).
+    layoutTerminal(renderer, 256, 80);
+    await settle();
+    expect(channel.resize).not.toHaveBeenCalled();
+
+    act(() => (byTestID(renderer, "terminal-composer").props.onSend as () => void)());
+    await flush();
+    expect(channel.resize).toHaveBeenCalledExactlyOnceWith(3, { cols: 32, rows: 5 });
+    expect(channel.input).toHaveBeenCalledTimes(1);
+    expect(channel.resize.mock.invocationCallOrder[0]).toBeLessThan(
+      channel.input.mock.invocationCallOrder[0]!,
+    );
+    act(() => stream.push({ kind: "resize", cols: 32, rows: 5 }));
+    await settle();
+    expect(channel.resize).toHaveBeenCalledTimes(1);
+    await stop();
+  });
 
   it("keeps the PTY size in the normal screen and bottom-aligns the viewport", async () => {
     const { keyboardUp, canvas, stop } = await control();

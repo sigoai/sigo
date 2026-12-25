@@ -51,7 +51,18 @@ export async function applyOwnerAccessAction(
   const device = { deviceId: input.deviceId };
   switch (input.action) {
     case "approve":
-      await rpc.unary(method.approveOwnerDevice, device, options);
+      await rpc.unary(
+        method.approveOwnerDevice,
+        input.approval
+          ? {
+              ...device,
+              expectedCode: input.approval.code,
+              hasExpectedApproval: true,
+              expectedExpiresAtMs: input.approval.expiresAt,
+            }
+          : device,
+        options,
+      );
       break;
     case "deny":
       await rpc.unary(method.denyOwnerDevice, device, options);

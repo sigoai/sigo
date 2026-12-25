@@ -248,14 +248,27 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
           .boundingBox();
         if (!card) throw new Error("Expected visible card for swipe");
         const swipe = { x: card.x + card.width / 2, y: card.y + card.height / 2 };
-        // A finger that rests 250 ms picks the card up. The browser times this gesture itself, so slow
-        // round trips between separate touch events cannot turn the swipe into a press.
-        await cdp.send("Input.synthesizeScrollGesture", {
-          ...swipe,
-          xDistance: -150,
-          gestureSourceType: "touch",
-        });
-        await expect.poll(() => scroller.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+        // A finger that rests 250 ms picks the card up, and a machine that draws slowly can rest that
+        // long. Page timers stand still during the swipe, then run: the card must stay down.
+        await page.clock.install();
+        await page.clock.pauseAt(Date.now() + 1_000);
+        // Not Input.synthesizeScrollGesture: on the Linux runner the page got no touchmove from it.
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [swipe] });
+        // The finger stays down until the board moves: a busy browser drops a swipe that ends at once.
+        let distance = 0;
+        await expect
+          .poll(async () => {
+            distance = Math.min(distance + 25, 150);
+            await cdp.send("Input.dispatchTouchEvent", {
+              type: "touchMove",
+              touchPoints: [{ x: swipe.x - distance, y: swipe.y }],
+            });
+            return scroller.evaluate((node) => node.scrollLeft);
+          })
+          .toBeGreaterThan(0);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await page.clock.runFor(300);
+        await page.clock.resume();
         await expect(page.locator("[data-dnd-overlay] article")).toHaveCount(0);
         await scroller.evaluate((node) => {
           node.scrollLeft = 0;

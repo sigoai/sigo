@@ -8,6 +8,7 @@ import {
   INPUT_REJECTIONS,
   MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
   PASTE_RESULTS,
+  statesControlGrid,
   TAKE_RESULTS,
   UNMOUNT_REASONS,
   type ControlRecord,
@@ -44,6 +45,10 @@ export function readDownstream(code: number, reader: Reader): DownstreamRecord {
       };
     case 0x45:
       return { kind: "size", mountId, ...reader.grid() };
+    case 0x4d: {
+      const seq = reader.u32();
+      return { kind: "moved", mountId, seq, ...reader.grid() };
+    }
     case 0x46:
       return readControl(mountId, reader);
     case 0x4b: {
@@ -92,17 +97,32 @@ function readControl(mountId: number, reader: Reader): ControlRecord {
   const takeId = reader.u32();
   const take = reader.code(TAKE_RESULTS, "take result", 0);
   if ((takeId === 0) !== (take === "none")) outOfRange("take result");
+  const stated = reader.u8();
+  if (stated > 1) outOfRange("grid");
+  const grid = stated ? reader.grid() : undefined;
+  if (!statesControlGrid(take, grid !== undefined)) outOfRange("grid");
   const owner = reader.code(CONTROL_OWNERS, "owner", 0);
-  const holder = owner === "other" ? reader.holder() : undefined;
+  const other = owner === "other" && {
+    sameDevice: reader.flag("same device"),
+    holder: reader.holder(),
+  };
   const count = reader.u8();
   if (count > MAX_RECORD_VIEWERS) outOfRange("viewers");
   const viewers = Array.from({ length: count }, () => reader.holder());
-  const base = { kind: "control", mountId, epoch, takeId, take, viewers } as const;
-  if (holder) return { ...base, owner: "other", holder };
+  const base = {
+    kind: "control",
+    mountId,
+    epoch,
+    takeId,
+    take,
+    ...(grid && { grid }),
+    viewers,
+  } as const;
+  if (other) return { ...base, owner: "other", ...other };
   if (owner === "other") return outOfRange("holder");
   return { ...base, owner };
 }
 
 export const DOWNSTREAM_CODES: ReadonlySet<number> = new Set([
-  0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c,
+  0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d,
 ]);

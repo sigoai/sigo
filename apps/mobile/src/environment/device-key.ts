@@ -1,6 +1,8 @@
 import type { ChannelDeviceSigner } from "@sigo/relay/channel-client";
 import { derToDeviceSignature } from "@sigo/secure-channel/device-signature";
 import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
+import { AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, getItemAsync, setItemAsync } from "expo-secure-store";
+import { z } from "zod";
 
 import { DeviceKeyNative, type NativeDeviceKey } from "../../modules/device-key/index.ts";
 import type { DeviceSigner } from "./connection.ts";
@@ -30,6 +32,53 @@ function toBase64(bytes: Uint8Array) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary);
+}
+
+/** One key per Service and computer. */
+export function deviceScope(serviceOrigin: string, environmentId: string): string {
+  return `relay:${serviceOrigin}|${environmentId}`;
+}
+
+// A hardware alias is a hash, so it cannot say which computer it belongs to. This record can: every
+// scope with a key is in it, written before the key is made and removed after the key is deleted. It
+// lives in the Keychain like the keys, which on iOS also outlive a reinstall.
+const SCOPES_SLOT = "sigo.device-scopes.v1";
+const scopesSchema = z.array(z.string());
+let scopeWrites: Promise<unknown> = Promise.resolve();
+
+async function readScopes(): Promise<string[]> {
+  const stored = await getItemAsync(SCOPES_SLOT);
+  if (!stored) return [];
+  try {
+    return scopesSchema.parse(JSON.parse(stored));
+  } catch {
+    // An unreadable record starts over; each key joins it again on its next use.
+    return [];
+  }
+}
+
+function recordScope(scope: string, held: boolean): Promise<void> {
+  const write = scopeWrites.then(async () => {
+    const scopes = await readScopes();
+    if (scopes.includes(scope) === held) return;
+    const next = held ? [...scopes, scope] : scopes.filter((known) => known !== scope);
+    await setItemAsync(SCOPES_SLOT, JSON.stringify(next), {
+      keychainAccessible: AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+    });
+  });
+  scopeWrites = write.catch(() => {
+    // The caller gets this failure; later writes still run.
+  });
+  return write;
+}
+
+/** Computers of a Service that this phone holds a device key for. */
+export async function deviceKeyEnvironments(serviceOrigin: string): Promise<string[]> {
+  await scopeWrites;
+  const prefix = deviceScope(serviceOrigin, "");
+  return (await readScopes())
+    .filter((scope) => scope.startsWith(prefix))
+    .map((scope) => scope.slice(prefix.length));
 }
 
 /** Hardware key alias: one per scope. */
@@ -67,7 +116,10 @@ function signer(alias: string, native: NativeDeviceKey): NativeDeviceSigner {
 export async function loadDevice(scope: string): Promise<NativeDeviceSigner | undefined> {
   const alias = await aliasFor(scope);
   const existing = await DeviceKeyNative.getKey(alias);
-  return existing ? signer(alias, existing) : undefined;
+  if (!existing) return;
+  // Keys made before the record existed join it here.
+  await recordScope(scope, true);
+  return signer(alias, existing);
 }
 
 /** Read or create the device key. Key generation is immediately persisted so retries after a lost receipt still use the same registered device. */
@@ -75,5 +127,12 @@ export async function loadOrCreateDevice(scope: string): Promise<NativeDeviceSig
   const existing = await loadDevice(scope);
   if (existing) return existing;
   const alias = await aliasFor(scope);
+  await recordScope(scope, true);
   return signer(alias, await DeviceKeyNative.getOrCreateKey(alias));
+}
+
+/** Delete the device key for a scope. The computer then sees this phone as a new device. */
+export async function deleteDevice(scope: string): Promise<void> {
+  await DeviceKeyNative.deleteKey(await aliasFor(scope));
+  await recordScope(scope, false);
 }

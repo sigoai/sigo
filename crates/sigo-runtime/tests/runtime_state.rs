@@ -100,6 +100,15 @@ async fn runtime_publishes_owner_only_snapshot_and_pushes_incremental_updates() 
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o600
     );
+    // The file carries the time of the store it was computed from, never a later one.
+    let modified = |name: &str| {
+        fs::metadata(state_dir.join(name))
+            .unwrap()
+            .modified()
+            .unwrap()
+    };
+    let store = modified("bots.sqlite").max(modified("bots.sqlite-wal"));
+    assert!(fs::metadata(&path).unwrap().modified().unwrap() <= store);
     let snapshot = read_runtime_state(&state_dir)
         .unwrap()
         .expect("snapshot present");

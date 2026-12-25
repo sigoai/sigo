@@ -71,7 +71,7 @@ test.describe("native NSH desktop managed Host daemon & reconnect @desktop-nativ
       site = undefined;
     }
     if (root) {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       root = undefined;
     }
   });
@@ -146,11 +146,11 @@ time.sleep(600)
     await expect
       .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 20_000 })
       .toBe("connected");
-    await expect
-      .poll(async () => (await session!.client.paneGridText("pane-0")).text.replaceAll(/\s/g, ""), {
-        timeout: 20_000,
-      })
-      .toContain("ready");
+    // The pane mounts a moment after the connection, and asking for it before that is an error.
+    await expect(async () => {
+      const { text } = await session!.client.paneGridText("pane-0");
+      expect(text.replaceAll(/\s/g, "")).toContain("ready");
+    }).toPass({ timeout: 20_000 });
 
     // Verify CJK UTF-8 input delivery over the single local Secure channel (DP-030).
     await expect
@@ -599,7 +599,7 @@ time.sleep(600)
         daemon = undefined;
         await core?.stop();
         core = undefined;
-        rmSync(root, { recursive: true, force: true });
+        rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
         root = undefined;
       }
     }

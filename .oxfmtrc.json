@@ -10,6 +10,7 @@
     "apps/web/src/routeTree.gen.ts",
     "packages/daemon-protocol/src/gen/**",
     "packages/design-tokens/src/theme.css",
+    "packages/terminal-engine/wasm/**",
     "apps/desktop/theme.json",
     "apps/desktop/types/nsh/**",
     "docs/design/sigo-desk.css",
@@ -24,7 +25,9 @@
     "docs/design/export/*.spec.md",
     "docs/design/export/*/shots.json",
     "docs/design/literal-colors.baseline.json",
-    "crates/herdr-client/contracts/**"
+    "crates/herdr-client/contracts/**",
+    "crates/sigo-vt/tests/fixtures/mouse-events.json",
+    "crates/sigo-vt/tests/fixtures/typed-keys.json"
   ],
   "overrides": [
     {

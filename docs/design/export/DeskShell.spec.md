@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:7b4b0e6254c10e2c`
+- Source hash: `sha256:4825f64c3ab87cf2`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -72,7 +72,7 @@ Manifest records (`docs/design/manifest.json`):
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
 | tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
-| platform=web | web | not-started | 1 |
+| platform=web | web | partial | 11 |
 | width=medium / narrow, platform=desktop | desktop | partial | 0 |
 | width=narrow, sidebarOver=true, platform=desktop | desktop | partial | 0 |
 | keys=sidebar / list, platform=desktop | desktop | not-started | 0 |
@@ -181,6 +181,7 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 ## Shared components
 
 - **StateMark** (theme={{theme}}, state={{r.state}})
+- **TabLight** (theme={{theme}}, count={{t.lightDots}})
 - **StateMark** (theme={{theme}}, state={{t.state}})
 - **StateMark** (theme={{theme}}, state={{m.state}})
 - **PaneCard** (theme={{theme}}, title={{p.title}}, meta={{p.meta}}, drag={{p.drag}}, status={{p.status}}, focused={{p.focused}}, solo={{p.solo}}, view={{p.view}}, chat-available={{p.chatAvailable}}, request-mode={{requestMode}}, lines={{p.lines}}, note={{p.note}}, pty-size={{p.ptySize}}, notice={{p.notice}}, fit-cols={{p.fitCols}}, exit={{p.exit}}, offline={{p.offline}}, summary={{p.summary}}, diff-stat={{p.diffStat}}, changes={{p.changes}}, changes-state={{p.changesState}}, row-focus={{p.rowFocus}}, menu={{p.menu}}, terminal-id={{p.terminalId}}, renaming={{p.renaming}}, drop={{p.drop}}, transfer={{p.transfer}}, marks={{p.marks}}, interrupted={{p.interrupted}}, on-focus={{p.onFocus}}, on-view={{p.onView}}, chat={{p.chat}}, place={{p.place}}, viewer={{p.viewer}}, tucked={{p.tucked}}, can-zoom={{p.canZoom}}, files={{p.files}}, lead={{p.lead}}, tail={{p.tail}}, siblings={{p.siblings}}, branch={{p.branch}}, more={{p.more}}, resize={{p.resize}})
@@ -288,8 +289,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - each `{{tabs}}` as `t`
         - div role=“presentation”
           - if `{{t.on}}`
-            - svg
-            - svg
+            - component **TabLight**
           - button role=“tab” aria-selected=“{{t.selected}}” type=“button” title=“{{t.tip}}”
             - if `{{t.img}}`
               - img
@@ -436,9 +436,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M10.268 21a2 2 0 0 0 3.464 0M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742M2 2l20 20M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05”
 - “M”
 - “0Z”
-- “radial-gradient(circle, currentColor”
-- “px, transparent”
-- “px) 0”
 - “needs you”
 - “need you”
 - “Claude Code”

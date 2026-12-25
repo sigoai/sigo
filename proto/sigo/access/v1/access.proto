@@ -158,8 +158,11 @@ message SetPolicyResponse {
   string policy = 1;
 }
 
+// Approves exactly the request that a person compared: a request with another code or expiry is not approved.
 message ApproveDeviceRequest {
   string device_id = 1;
+  string code = 2;
+  int64 expires_at_ms = 3 [jstype = JS_NUMBER];
 }
 
 message ApproveDeviceResponse {

@@ -379,7 +379,7 @@ impl CloudHostReporter {
         let snapshot = read_environment_snapshot(&self.inner.state_dir)
             .ok()
             .flatten()
-            .filter(|s| s.unlinked_at.is_none())?;
+            .filter(|s| s.ended.is_none())?;
         let pkcs8 = snapshot.identity_pkcs8?;
         let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).ok()?;
         let origin_str = self
@@ -480,7 +480,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        write_runtime_state(state_dir, &snapshot).unwrap();
+        write_runtime_state(state_dir, &snapshot, None).unwrap();
     }
 
     #[derive(Debug, Clone)]

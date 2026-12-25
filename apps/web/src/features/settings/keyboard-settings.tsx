@@ -11,6 +11,7 @@ import {
 } from "../keyboard/command-presentation.ts";
 import { shortcutCommandTitle } from "../keyboard/shortcut-commands.ts";
 import { useShortcutConfiguration } from "../keyboard/shortcuts.ts";
+import { webWorkbenchClosed } from "../web-workbench-closed/web-workbench-closed.ts";
 import { ClipboardSettings } from "./clipboard-settings.tsx";
 import { KeyboardBackupSettings } from "./keyboard-backup-settings.tsx";
 import { OptionSettings } from "./option-settings.tsx";
@@ -76,7 +77,7 @@ function KeyboardActionList({ desktop }: { desktop: boolean }) {
     !query.trim() &&
       (desktop
         ? "Hide, quit, edit, and window menu actions stay with the desktop app"
-        : "Tabs, windows, address bar, printing, and browser zoom stay with the browser"),
+        : "Browser tabs, windows, address bar, printing, and zoom keep their keys, so some keys here differ from the desktop app"),
   ]
     .filter(Boolean)
     .join(". ");
@@ -87,7 +88,11 @@ function KeyboardActionList({ desktop }: { desktop: boolean }) {
         <SettingsField
           label="Search shortcuts by name or key"
           htmlFor="keyboard-action-search"
-          helper={!desktop && browserKeys.length > 0 && <BrowserKeysLine impacts={browserKeys} />}
+          helper={
+            !desktop &&
+            browserKeys.length > 0 &&
+            !webWorkbenchClosed() && <BrowserKeysLine impacts={browserKeys} />
+          }
         >
           <Input
             ref={search}
@@ -155,13 +160,13 @@ function KeyboardActionList({ desktop }: { desktop: boolean }) {
   );
 }
 
-/** Web: one line on the browser keys terminal input takes over, with a disclosure that lists them (decision 0143). */
+/** Web: one line on the browser keys the workbench takes over, with a disclosure that lists them (decision 0143). */
 function BrowserKeysLine({ impacts }: { impacts: ReturnType<typeof webShortcutImpacts> }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   return (
     <>
-      In terminal input, {impacts.length}{" "}
+      In the workbench, {impacts.length}{" "}
       {impacts.length === 1 ? "shortcut takes" : "shortcuts take"} over browser keys.{" "}
       <button
         type="button"
@@ -187,8 +192,9 @@ function BrowserKeysLine({ impacts }: { impacts: ReturnType<typeof webShortcutIm
             ))}
           </span>
           <span>
-            Outside terminal input the browser keeps its keys. Tabs, windows, address bar, zoom,
-            DevTools, and printing always stay with the browser.
+            The browser never gives up its keys for tabs, windows, address bar, zoom, DevTools, and
+            printing. New tab, closing, and tab numbers therefore have other keys here than in the
+            desktop app.
           </span>
         </span>
       )}

@@ -1,3 +1,4 @@
+import { environmentHello } from "../../../contexts/environment/src/contract.ts";
 import {
   decodeDownstreamRecord,
   encodeTerminalRecords,
@@ -36,7 +37,8 @@ import { createUnixSocketCarrier } from "./unix-socket-carrier.ts";
 /** Canonical mux `OpenHeader.method` for raw binary terminal records streams (ADR-0072). */
 export const TERMINAL_RECORDS_MUX_METHOD = "/sigo.terminals.v1.TerminalService/Records";
 
-export const DEFAULT_PROTO_PROTOCOL_VERSIONS: readonly number[] = [1];
+export const DEFAULT_PROTO_PROTOCOL_VERSIONS: readonly number[] =
+  environmentHello("sigo-tests").protocolVersion;
 
 export interface ProtoRecordsChannel {
   records: DownstreamRecord[];

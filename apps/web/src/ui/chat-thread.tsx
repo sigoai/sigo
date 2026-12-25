@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 
 import { ChatBackgroundStrip, useChatBackground } from "./chat-background-strip.tsx";
 import { ChatComposer, type ChatComposerHandle } from "./chat-composer.tsx";
+import { ChatNoticeCard } from "./chat-notice.tsx";
 import { ChatTaskBoard } from "./chat-task-board.tsx";
 import { ChatEntryView } from "./chat-thread-entry.tsx";
 import { ChatMessageList } from "./chat-thread-list.tsx";
@@ -39,6 +40,8 @@ function ChatThread({
   tasksFolded,
   onTasksFolded,
   onSend,
+  notice,
+  onDismissNotice,
   view = "normal",
   onView,
   renderMarkdown,
@@ -188,6 +191,10 @@ function ChatThread({
           onTerminal={onTerminal}
         />
       )}
+      {/* A request takes no focus, so it is announced (decision 0191). */}
+      <span aria-live="polite" className="sr-only">
+        {request && !request.settled ? `Waiting for reply: ${request.question}` : ""}
+      </span>
       {/* Nobody types into, or answers for, a conversation they cannot see. */}
       {status !== "unavailable" && status !== "error" && (
         // Shares the reading column with the messages (decision 0096).
@@ -212,6 +219,9 @@ function ChatThread({
               </m.div>
             )}
           </AnimatePresence>
+          {notice && onDismissNotice && (
+            <ChatNoticeCard notice={notice} onTerminal={onTerminal} onDismiss={onDismissNotice} />
+          )}
           {send && (
             <ChatComposer
               ref={composerRef}

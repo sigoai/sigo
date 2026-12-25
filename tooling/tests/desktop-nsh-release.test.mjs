@@ -16,6 +16,7 @@ import {
   nshEnvironment,
   testEnvironment,
 } from "../../apps/desktop/scripts/nsh-cli.mjs";
+import { enforceDesktopIdleReleaseEvidence } from "../../apps/desktop/scripts/publish-nsh-idle-gate.ts";
 import {
   FEED_CACHE_CONTROL,
   IMMUTABLE_CACHE_CONTROL,
@@ -29,7 +30,10 @@ import {
   verifyMinimumVersionEnvelope,
   verifyNshManifestBytes,
 } from "../../apps/desktop/scripts/publish-nsh-update.ts";
-import { buildDesktopIdleReleaseEvidence } from "../../tooling/bench/desktop-nsh/lib/release-evidence.ts";
+import {
+  buildDesktopIdleReleaseEvidence,
+  WAIVED_DESKTOP_IDLE_RELEASE_VERSION,
+} from "../../tooling/bench/desktop-nsh/lib/release-evidence.ts";
 import {
   IDLE_RELEASE_TEST_COMMIT,
   makeCandidateIdentity,
@@ -464,6 +468,25 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       /idle-recovery-gate:[\s\S]*?--daemon-bin "\.scratch\/desktop-nsh-bench\/signed-package\/Sigo\.app\/Contents\/Resources\/host-daemon\/sigo"/,
     );
     const publishJob = workflow.slice(workflow.indexOf("  publish-nsh:"));
+    // The ADR-0093 waiver names one version, and a skipped gate publishes only for it.
+    const waivedVersions = [
+      ...workflow.matchAll(/release-tag\.outputs\.version [!=]= '([^']*)'/g),
+    ].map(([, version]) => version);
+    assert.deepEqual(waivedVersions, Array(3).fill(WAIVED_DESKTOP_IDLE_RELEASE_VERSION));
+    assert.match(
+      publishJob,
+      /\(needs\.idle-recovery-gate\.result == 'success' \|\|\s+\(needs\.release-tag\.outputs\.version == '0\.1\.30' &&\s+needs\.idle-recovery-gate\.result == 'skipped'\)\)/,
+    );
+    const publishWithoutEvidence = (version) =>
+      enforceDesktopIdleReleaseEvidence({
+        evidencePath: join(tmpdir(), "sigo-no-such-release-evidence.json"),
+        limitsPolicyPath: resolve("tooling/bench/desktop-nsh/release-limits.json"),
+        expectedCommit: "a".repeat(40),
+        version,
+        packageDigestSha256: "b".repeat(64),
+      });
+    assert.doesNotThrow(() => publishWithoutEvidence("0.1.30"));
+    assert.throws(() => publishWithoutEvidence("0.1.31"), /missing-evidence/);
     assert.match(publishJob, /needs: \[release-tag, package-macos-arm64, idle-recovery-gate\]/);
     assert.match(publishJob, /name: desktop-nsh-idle-recovery-evidence/);
     assert.match(
@@ -504,7 +527,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     assert.ok(verifyScript.includes(teamClause));
     assert.ok(readFileSync(RUNTIME_TRUST_PATH, "utf8").includes(teamClause));
     assert.ok(packageScript.includes('cp "$APP_DIR/theme.json" "$STAGE_APP/theme.json"'));
-    assert.ok(packageScript.includes("pnpm exec turbo run build --filter=@sigo/web..."));
+    assert.ok(packageScript.includes("pnpm exec turbo run build:desktop --filter=@sigo/web"));
 
     // Packaging script strictly orders: nsh package --arch arm64 -> daemon copy -> inside-out codesign -> notarytool -> stapler -> tar.gz update archive!
     const nshPkgIdx = packageScript.indexOf("--target macos --arch arm64");

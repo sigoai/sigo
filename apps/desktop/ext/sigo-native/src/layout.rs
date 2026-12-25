@@ -75,6 +75,8 @@ pub(crate) use targets::refusal;
 const CLOSED_HISTORY_FILE: &str = "closed-history.json";
 const CLOSED_HISTORY_VERSION: u32 = 2;
 const LAST_SPACES_FILE: &str = "last-spaces.json";
+const INPUT_REFUSED: &str =
+    "Your last input was not sent. Too much was waiting for control of the terminal. Try again.";
 const METADATA_COALESCE_INTERVAL: Duration = Duration::from_millis(50);
 
 /// File-backed closed-history store (`0600` on Unix) so Reopen Closed survives
@@ -2802,6 +2804,9 @@ impl LayoutController {
                             let is_published = controller.inner.scene_tx.borrow().as_ref() == Some(view);
                             if is_published {
                                 controller.inner.workbench.sync_visible_pane_input(&view.visible_pane_ids);
+                                if controller.inner.workbench.take_input_refusal(&view.visible_pane_ids) {
+                                    controller.record_pane_edit_notice(INPUT_REFUSED);
+                                }
                                 let _ = controller.publish_if_changed(view);
                             }
                         });

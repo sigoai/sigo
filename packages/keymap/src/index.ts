@@ -1,4 +1,4 @@
-import { appleKeyLabel } from "./binding-trigger.ts";
+import { appleKeyLabel, pcKeyLabel } from "./binding-trigger.ts";
 import {
   PANE_NAVIGATION_ACTIONS,
   TAB_NAVIGATION_ACTIONS,
@@ -224,12 +224,14 @@ export function shortcutChordLabel(chord: string, platform: DesktopPlatform): st
     characterNames[name] ??
     (/^Key[A-Z]$/.test(name)
       ? name.slice(3)
-      : name.startsWith("Numpad")
-        ? `Numpad ${{ Add: "+", Subtract: "-" }[name.slice(6)] ?? name.slice(6)}`
-        : /^[a-z]$/.test(name)
-          ? name.toUpperCase()
-          : name);
-  if (platform !== "macos") return [...parts, key].join("+");
+      : /^Digit\d$/.test(name)
+        ? name.slice(5)
+        : name.startsWith("Numpad")
+          ? `Numpad ${{ Add: "+", Subtract: "-" }[name.slice(6)] ?? name.slice(6)}`
+          : /^[a-z]$/.test(name)
+            ? name.toUpperCase()
+            : name);
+  if (platform !== "macos") return [...parts, pcKeyLabel(key)].join("+");
   return [
     parts.includes("Ctrl") ? "⌃" : "",
     parts.includes("Alt") ? "⌥" : "",

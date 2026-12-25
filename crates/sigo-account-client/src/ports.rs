@@ -310,6 +310,19 @@ pub trait SignOutListenerPort: Send + Sync {
     fn on_signed_out(&self, event: SignOutEvent);
 }
 
+/// Ends this device's trust when the user signs out or deletes the account (ADR-0098).
+///
+/// An expired session is not a sign-out: it never reaches this port, so the device key stays and
+/// signing in again needs no new approval.
+pub trait DeviceTrustPort: Send + Sync {
+    /// Revokes this device on every reachable computer while the session still works, and returns
+    /// the names of the computers that could not be told.
+    fn end_trust(&self) -> BoxFuture<'_, Vec<String>>;
+
+    /// Deletes the device key. Called once the session is gone, so nothing can enroll a new one.
+    fn forget_device(&self) -> BoxFuture<'_, ()>;
+}
+
 /// No-op sign-out listener for callers that do not yet host Web surfaces.
 #[derive(Debug, Default)]
 pub struct NoopSignOutListener;

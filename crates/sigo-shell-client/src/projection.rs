@@ -11,7 +11,7 @@ use sigo_environment_client::{
     BotInboxEntryInfo, BotSummaryInfo, DirectoryFreshnessKind, EnvironmentDirectoryInfo,
     EnvironmentStreamEvent, InboxEntryDetail, InboxMarkActionKind, InboxSnapshotInfo,
     InboxStreamEvent, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
-    ProjectedMachineTargetInfo, ProjectedTerminalInfo,
+    ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
 };
 use sigo_layout_client::{
     CoreLayout, LayoutSceneView, PaneContent, PaneNode, SpaceModel, SpaceRepositoryInfo,
@@ -102,15 +102,13 @@ pub struct ComputerOfflineState {
 }
 
 /// Runtime presentation metadata for a mounted terminal pane (sourced from `sigo-terminal-client`).
+///
+/// Whether its surface draws is not part of it: the shell sets that from [`PaneChromeSlice`], so
+/// feeding it back would keep a pane hidden once anything had hidden it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "projection-layer state feeding the UI slices: each flag mirrors one independent display fact (SIGO-1176 follow-up)"
-)]
 pub struct PaneRuntimeInput {
     pub cols: u16,
     pub rows: u16,
-    pub visible: bool,
     pub control_state: String,
     pub other_holder: String,
     pub viewers: Vec<String>,
@@ -239,6 +237,8 @@ struct ActiveScene {
 #[derive(Debug)]
 struct ComputerRecord {
     meta: ComputerMetadataInput,
+    /// What `meta` said before the Computer was marked offline, for when its stream is back.
+    meta_before_offline: Option<ComputerMetadataInput>,
     directory: Option<EnvironmentDirectoryInfo>,
     machines: BTreeMap<String, ProjectedMachineTargetInfo>,
     freshness: DirectoryFreshnessKind,
@@ -254,6 +254,7 @@ impl ComputerRecord {
     fn new(meta: ComputerMetadataInput) -> Self {
         Self {
             meta,
+            meta_before_offline: None,
             directory: None,
             machines: BTreeMap::new(),
             freshness: DirectoryFreshnessKind::Fresh,
@@ -262,6 +263,22 @@ impl ComputerRecord {
             inbox_entries: BTreeMap::new(),
             bots: Vec::new(),
             bot_inbox: Vec::new(),
+        }
+    }
+
+    fn mark_offline(&mut self, offline: ComputerOfflineState) {
+        if self.meta.online {
+            self.meta_before_offline = Some(self.meta.clone());
+        }
+        self.meta.online = false;
+        self.meta.service_online = false;
+        self.meta.status = String::from("offline");
+        self.meta.can_create = false;
+        if !offline.status_message.is_empty() {
+            self.meta.status_message = offline.status_message;
+        }
+        if offline.last_seen_at_ms.is_some() {
+            self.meta.last_seen_at_ms = offline.last_seen_at_ms;
         }
     }
 
@@ -424,7 +441,14 @@ impl ComputerRecord {
         let mark = &mut entry.mark;
         match action {
             InboxMarkActionKind::Read | InboxMarkActionKind::Unread if entry.turn != turn => return,
-            InboxMarkActionKind::Read => mark.read = true,
+            InboxMarkActionKind::Read => {
+                mark.read = true;
+                // A finished turn that was seen is idle, as its Host will say (`herdr.seen`).
+                if entry.state == "Done" {
+                    "Idle".clone_into(&mut entry.state);
+                    "Idle".clone_into(&mut entry.group);
+                }
+            }
             InboxMarkActionKind::Unread => mark.read = false,
             InboxMarkActionKind::Mute => mark.muted = true,
             InboxMarkActionKind::Unmute => mark.muted = false,
@@ -438,6 +462,10 @@ impl ComputerRecord {
     }
 
     fn apply_inbox_event(&mut self, event: InboxStreamEvent) {
+        // A stream that reconnects by itself is the only sign that the Computer is back.
+        if let Some(meta) = self.meta_before_offline.take() {
+            self.meta = meta;
+        }
         match event {
             InboxStreamEvent::Snapshot { snapshot, .. } => {
                 self.apply_inbox_snapshot(*snapshot);
@@ -953,6 +981,7 @@ impl WorkbenchProjection {
             }
             if let Some(existing) = state.computers.get_mut(&env_id) {
                 existing.meta = meta;
+                existing.meta_before_offline = None;
             } else {
                 state.computers.insert(env_id, ComputerRecord::new(meta));
             }
@@ -965,16 +994,7 @@ impl WorkbenchProjection {
         {
             let mut state = self.lock_state();
             if let Some(record) = state.computers.get_mut(environment_id) {
-                record.meta.online = false;
-                record.meta.service_online = false;
-                record.meta.status = String::from("offline");
-                record.meta.can_create = false;
-                if !offline.status_message.is_empty() {
-                    record.meta.status_message = offline.status_message;
-                }
-                if offline.last_seen_at_ms.is_some() {
-                    record.meta.last_seen_at_ms = offline.last_seen_at_ms;
-                }
+                record.mark_offline(offline);
             }
         }
         self.recompute_all();
@@ -1193,7 +1213,8 @@ impl WorkbenchProjection {
     /// Consumes an Inbox stream port until clean completion, cancellation, or error.
     ///
     /// If the stream terminates with an error, the Computer is marked offline while preserving
-    /// its last Inbox snapshot.
+    /// its last Inbox snapshot. The next stream that delivers an event ends that offline state:
+    /// a reconnect on the same Environment client publishes no new Computer metadata.
     pub async fn ingest_inbox_stream<P: ShellInboxStreamPort>(
         &self,
         environment_id: &str,
@@ -1209,16 +1230,18 @@ impl WorkbenchProjection {
                 res = stream.next_event() => res,
             };
             match next {
-                Ok(Some(event)) => self.apply_inbox_event(environment_id, event),
+                Ok(Some(event)) => {
+                    self.apply_inbox_event(environment_id, event);
+                }
                 Ok(None) => return Ok(()),
                 Err(err) => {
-                    self.set_computer_offline(
-                        environment_id,
-                        ComputerOfflineState {
+                    if let Some(record) = self.lock_state().computers.get_mut(environment_id) {
+                        record.mark_offline(ComputerOfflineState {
                             status_message: err.to_string(),
                             last_seen_at_ms: None,
-                        },
-                    );
+                        });
+                    }
+                    self.recompute_all();
                     return Err(ShellClientError::Environment(err));
                 }
             }
@@ -1603,24 +1626,21 @@ fn project_target_spaces(
                         let listed = terminal_lookup.get(tid);
                         let core_id = listed
                             .map_or(layout.core_id.as_str(), |(core, _)| core.core_id.as_str());
+                        let program = listed.and_then(|(_, term)| term.program.as_ref());
+                        let given = given_name(tab, &panes, pane, program);
                         projected.places.insert(
                             (core_id.to_owned(), tid.to_owned()),
                             TerminalPlace {
                                 space_id: entry.space_id.clone(),
                                 space_name: entry.display_name.clone(),
                                 pane_id: pane.id.clone(),
-                                given_name: given_name(tab, &panes, pane).map(str::to_owned),
+                                given_name: given.map(str::to_owned),
                             },
                         );
                         let state_from_inbox =
                             agent_state_for_terminal(&record.inbox_entries, &layout.core_id, tid);
                         terminals.extend(listed.and_then(|(core, term)| {
-                            sidebar_terminal(
-                                core,
-                                term,
-                                given_name(tab, &panes, pane),
-                                state_from_inbox.is_some(),
-                            )
+                            sidebar_terminal(core, term, given, state_from_inbox.is_some())
                         }));
                         highest_agent =
                             higher_agent_state(highest_agent, state_from_inbox.as_deref());
@@ -1671,14 +1691,26 @@ fn machine_online(machine: &ProjectedMachineTargetInfo) -> bool {
     )
 }
 
+/// A name that a person gave. A new agent is named after its program, which is no name: as in its
+/// tab, its live title says more.
+fn chosen_name<'a>(
+    name: Option<&'a str>,
+    program: Option<&ProjectedTerminalProgramInfo>,
+) -> Option<&'a str> {
+    name.map(str::trim)
+        .filter(|name| !name.is_empty())
+        .filter(|name| !program.is_some_and(|p| p.agent && p.name == *name))
+}
+
 /// The name a person gave a terminal: that of its pane, else that of its tab when it is alone there.
-fn given_name<'a>(tab: &'a TabModel, panes: &[&PaneNode], pane: &'a PaneNode) -> Option<&'a str> {
-    let named = |name: &'a Option<String>| {
-        name.as_deref()
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-    };
-    named(&pane.title).or_else(|| named(&tab.name).filter(|_| panes.len() == 1))
+fn given_name<'a>(
+    tab: &'a TabModel,
+    panes: &[&PaneNode],
+    pane: &'a PaneNode,
+    program: Option<&ProjectedTerminalProgramInfo>,
+) -> Option<&'a str> {
+    chosen_name(pane.title.as_deref(), program)
+        .or_else(|| chosen_name(tab.name.as_deref(), program).filter(|_| panes.len() == 1))
 }
 
 /// A terminal of a Space. It rests unless it is an agent or runs something other than its shell.
@@ -2045,11 +2077,7 @@ fn build_pane_chrome(
                     .filter(|t| !t.is_empty() && t != terminal_id)
                     .map(str::to_owned)
             };
-            let title = pane
-                .title
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
+            let title = chosen_name(pane.title.as_deref(), program)
                 .map(str::to_owned)
                 .or_else(|| telling(coalesced.and_then(|c| c.title.as_deref())))
                 .or_else(|| telling(dir_entry.map(|(_, t)| t.title.as_str())))
@@ -2110,7 +2138,7 @@ fn build_pane_chrome(
                 file_path: None,
                 cols: runtime.map_or(0, |r| r.cols),
                 rows: runtime.map_or(0, |r| r.rows),
-                visible: runtime.is_some_and(|r| r.visible),
+                visible: layout.visible_pane_ids.contains(&pane.id),
                 focused: state.active_pane_id == pane.id,
                 zoomed,
                 solo,

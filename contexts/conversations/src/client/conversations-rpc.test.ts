@@ -203,11 +203,14 @@ describe("ConversationsClient over ConversationsService/Channel", () => {
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
     const inFlight = client.send(REF, "first").then(lost);
     fail?.();
+    await vi.waitFor(async () =>
+      expect(await Promise.race([client.send(REF, "second"), Promise.resolve()])).toBe("not_open"),
+    );
+    // The conversation stays readable while the client waits to reconnect, and the message waits for its transcript.
+    expect(client.getState(REF).status).toBe("open");
+    expect(lost).not.toHaveBeenCalled();
+    client.dispose();
     await inFlight;
     expect(lost).toHaveBeenCalledWith("unknown");
-    // The conversation stays readable while the client waits to reconnect.
-    expect(client.getState(REF).status).toBe("open");
-    await expect(client.send(REF, "second")).resolves.toBe("not_open");
-    client.dispose();
   });
 });

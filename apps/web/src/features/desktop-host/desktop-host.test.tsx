@@ -13,8 +13,9 @@ import { createTestQueryClient } from "@sigo/state/testing";
 import { isRedirect, type ParsedLocation } from "@tanstack/react-router";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { readAccountBearerToken, readAccountSession, signOut } from "../account/account-api.ts";
+import { readAccountBearerToken, readAccountSession } from "../account/account-api.ts";
 import { requireAccount } from "../account/account-session.ts";
+import { signOut } from "../account/sign-out.ts";
 import { computerClient, environmentClient } from "../environment/environment-api.ts";
 import { enforceShell } from "../environment/shell-guard.ts";
 import { registerActiveDesktopHost, unregisterActiveDesktopHost } from "./carrier-opener.ts";

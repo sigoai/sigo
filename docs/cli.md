@@ -6,7 +6,7 @@ Run `sigo --help` to see the commands, or `sigo COMMAND --help` for arguments an
 
 ## Account sign-in
 
-`sigo login` opens your browser to sign in and saves the credential in the OS keychain for the selected Service and state directory. In a terminal it offers to link this Computer after sign-in. Run `sigo computer link` if you want to link it later. For a one-time link, use `sigo computer link --device-code` or `sigo computer link --token` (reads stdin when passed without a value).
+`sigo login` opens your browser to sign in and saves the credential in the OS keychain for the selected Service and state directory. In a terminal it offers to link this Computer after sign-in. Run `sigo computer link` if you want to link it later. For a one-time link, use `sigo computer link --device-code` or `sigo computer link --token` (reads stdin when passed without a value). If another running Sigo is already linked as this Computer, the command explains it and asks before it replaces that link. Without a terminal, pass `--replace`.
 
 `sigo whoami` reports the active account and Service. In CI, set `SIGO_TOKEN` to a Personal access token. It takes precedence over a stored credential and remains in the process environment. To explicitly save a Personal access token as a CLI credential, unset `SIGO_TOKEN` and pipe the token into `sigo login --token`.
 
@@ -16,11 +16,11 @@ On Linux without Secret Service, Sigo reports when it saves a credential in a mo
 
 ## Computers and devices
 
-`sigo computer list` shows the account's linked Computers and their Relay online status. `sigo computer view [computer]` shows one link. Refer to a Computer by its name, ID, or a unique prefix. Without a reference, `view` and `unlink` select this Computer when linked. `sigo computer rename [computer] <name>` changes the display name in your account. `sigo computer unlink [computer]` removes the selected link from your account and disconnects it from the Relay. For local recovery without CLI sign-in, use the Device code flow at `sigo unlink`.
+`sigo computer list` shows the account's linked Computers and their Relay online status, and marks development instances (`pnpm dev`) with `Development`; `--json` has `development`. `sigo computer view [computer]` shows one link. Refer to a Computer by its name, ID, or a unique prefix. Without a reference, `view` and `unlink` select this Computer when linked. `sigo computer rename [computer] <name>` changes the display name in your account. `sigo computer unlink [computer]` removes the selected link from your account and disconnects it from the Relay. For local recovery without CLI sign-in, use the Device code flow at `sigo unlink`.
 
 Cross-Computer rename and all Computer unlink operations require the local Host daemon to authorize the change. The daemon can reach an offline Computer through its Account link. In daemonless Account mode, you can rename this Computer. Use the Device code flow at `sigo unlink` for local recovery.
 
-Use `sigo computer connect <computer>` to connect to another Computer linked to the same account through a Secure channel over the Relay. If that Computer requires approval for new devices, check the verification code in its Devices settings or `sigo device list`, approve the Computer once, and retry the command. The originating Host daemon shares a channel across commands and uses its existing trusted identity after a restart. `sigo device list --computer <computer>` reads the selected Computer's trusted devices and pending requests. Manage device trust on the selected Computer. `sigo device revoke <device>` ends a device's active sessions and blocks further access. The previous `sigo devices` spelling remains available as an alias.
+Use `sigo computer connect <computer>` to connect to another Computer linked to the same account through a Secure channel over the Relay. A Computer requires approval for new devices unless its owner turned that off. In a terminal, the command then shows a verification code and waits. Check the code in that Computer's Devices settings or in `sigo device list` there, and approve the request once. The command continues by itself, shows a new code when a request expires, and stops on Ctrl-C. With `--json` or without a terminal, it returns `approval_required` with the code, so approve and run it again. The originating Host daemon shares a channel across commands and uses its existing trusted identity after a restart. `sigo device list --computer <computer>` reads the selected Computer's trusted devices and pending requests. Manage device trust on the selected Computer. `sigo device revoke <device>` ends a device's active sessions and blocks further access. The previous `sigo devices` spelling remains available as an alias.
 
 Use `sigo computer update <computer>` to request a signed runtime update. A Computer service started with `SIGO_ALLOW_REMOTE_WRITES=0` refuses remote updates. The request confirms admission and `sigo computer connect <computer>` reports the active version. If the target reports `Update this computer`, run `sigo update` and restart the Host daemon on that Computer. See the [Secure channel cutover](./secure-channel-cutover.md) for maintenance of older releases.
 
@@ -28,7 +28,7 @@ Use `sigo computer update <computer>` to request a signed runtime update. A Comp
 
 Run `sigo terminal list` or `sigo space list` to browse the local Computer and linked Computers, including their Remote machines. Use `--computer <name-or-id>` to limit the list. Local reads work without an Account link. Remote reads require the same Account and follow the selected Computer's device approval policy. When a list can load only some Computers, it shows the available rows and reports the remaining failures on stderr or in the JSON `issues` array.
 
-Pass a reference from the list to `sigo terminal view <reference>` to print exactly the current screen returned by core. Use `sigo space open <reference>` to open the selected Space in the browser or add `--print` to print its URL. For a remote Space, browser sign-in and device trust follow the normal Web workbench flow.
+Pass a reference from the list to `sigo terminal view <reference>` to print exactly the current screen returned by core. Use `sigo space open <reference>` to open the selected Space. See [Open in Desktop or Web](#open-in-desktop-or-web).
 
 Use `sigo terminal attach <reference>` from a TTY to follow a live Terminal. It starts in Observing at the running Terminal's size. Your first input takes control. Sigo then sizes the Terminal to fit your local window. A brief disconnect resumes at the last rendered byte where the Computer retains it. If the connection drops before input is confirmed, Sigo reports that uncertainty.
 
@@ -163,11 +163,17 @@ printf '%s\n' '{"scope":"owner","operation":{"action":"list"}}' | sigo api agent
 
 Every result and Agent stream record is validated against its procedure contract before writing JSON to stdout. Each output record has `schemaVersion: 1`, `type: "api_result"`, `procedure`, and `result`. Agent streams return one record per line. Use `--json` to receive errors as structured records on stdout. Operations that require CLI confirmation accept `--yes`. The Host daemon still applies its usual authorization and Inbox approval to the exact operation. Review approval Requests in Inbox.
 
-## Open a resource in Web
+## Open in Desktop or Web
 
-Add `--web` to `computer view`, `terminal view`, `space open`, `agent view`, `workspace view`, `task view`, `document view`, or `project view`. The CLI opens the resolved Computer, Space, Terminal, or Workspace resource in your default browser. For example, use `sigo task view PAY-41 --web` or `sigo document view "Field guide" --web`. The browser uses its own session on the same Service. Local Computer links use the local workbench owner handoff. Workspace Documents and Projects open in their browser readers.
+`sigo open` opens this Computer, `sigo space open <reference>` opens a Space, and `--open` on `computer view`, `terminal view` or `agent view` opens what the command would print. All of them use Sigo Desktop where it is installed and your default browser where it is not. Add `--web` to always use the browser; on the view commands `--web` works without `--open`.
 
-With `--json` the command emits a `web_open` record with the resource URL. Computer and Workspace selection follow the ordinary command's reference rules, including failure on ambiguous selections.
+`workspace view`, `task view`, `document view` and `project view` open only in the browser, with `--web`. For example, use `sigo task view PAY-41 --web` or `sigo document view "Field guide" --web`.
+
+A Web link leads to the Web address of the Service that the Computer is linked to, so it also works with a self-hosted Service. It carries ids and the Service, and no credential. The browser signs in with its own session and reaches the Computer through the Relay, even on the Computer it runs on. A new browser may need [approval](#computers-and-devices) first; after signing in or being approved it shows the linked place. A Computer without an account link has no Web link: run `sigo login` if you are signed out, then `sigo computer link`, or install Sigo Desktop.
+
+`sigo open` and `sigo space open` accept `--print` to print the link and open nothing. On macOS that is the Desktop link (`sigo://`), elsewhere the Web link. `--print --web` always prints the Web link. If no browser starts, the command fails and prints the address to open yourself.
+
+With `--json`, a link for the browser is a `web_open` record. A link for Desktop is an `open` record, or `space_open` from `sigo space open`. Computer and Workspace selection follow the ordinary command's reference rules, including failure on ambiguous selections.
 
 ## Output contract
 

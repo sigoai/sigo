@@ -7,7 +7,7 @@ date: 2026-12-09
 
 # 0099 Chat composer: `/` opens the agent's commands, long pastes collapse
 
-> "`/` menu" partly superseded by [0187](./0187-chat-commands-and-skills-from-the-agent.md) (2026-12-24): the project's commands and skills come first, not the built-in commands; `⏎` puts a skill or a command that takes something into the draft and runs at once only a built-in command that takes nothing; the full-width `／` opens the menu too. The terminal mark, `⇥`, `esc`, long pastes and `@` stand.
+> "`/` menu" partly superseded by [0196](./0196-chat-commands-and-skills-from-the-agent.md) (2026-12-24): the project's commands and skills come first, not the built-in commands; `⏎` puts a skill or a command that takes something into the draft and runs at once only a built-in command that takes nothing; the full-width `／` opens the menu too. The terminal mark, `⇥`, `esc`, long pastes and `@` stand.
 
 ## Background
 

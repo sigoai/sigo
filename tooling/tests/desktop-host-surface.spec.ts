@@ -266,6 +266,46 @@ test("host: desktop never touches token localStorage, never shows Web login, and
   }
 });
 
+test("host: desktop cannot open the Web terminal page, which only a browser has (ADR-0098)", async ({
+  page,
+}) => {
+  const site = await startAccountSite();
+  try {
+    await installFakeDesktopBridge(page, site.service.origin.origin, async (msg, deliver) => {
+      if (msg.payload.case !== "requestAccountToken") return;
+      await deliver({
+        requestId: msg.requestId,
+        payload: {
+          case: "accountToken",
+          value: {
+            status: AccountTokenStatus.SIGNED_OUT,
+            serviceOrigin: site.service.origin.origin,
+            token: "",
+            expiresAtMs: 0n,
+            accountId: "",
+          },
+        },
+      });
+    });
+    const workbench: string[] = [];
+    page.on("request", (request) => {
+      if (/terminal-page|\.wasm/.test(request.url())) workbench.push(request.url());
+    });
+
+    const terminal = `/computers/${crypto.randomUUID()}/terminals/${crypto.randomUUID()}/t1`;
+    await page.goto(
+      `${site.webOrigin}${terminal}?service=${encodeURIComponent(site.service.origin.origin)}`,
+      { waitUntil: "domcontentloaded" },
+    );
+    await expect(page.locator('[data-slot="desktop-host-auth-pending"]')).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/");
+    await expect(page.getByRole("region", { name: "Terminal screen" })).toHaveCount(0);
+    expect(workbench).toEqual([]);
+  } finally {
+    await site.dispose();
+  }
+});
+
 test("host: desktop loads Workspace list & Task data with bridged JWT and refreshes JWT seamlessly before expiry", async ({
   page,
 }) => {

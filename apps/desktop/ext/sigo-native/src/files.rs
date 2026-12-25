@@ -760,6 +760,16 @@ impl FilesController {
         self.projection.open_file_peek(path, mode);
     }
 
+    /// The diff of a changed file of the rail, `None` when its computer could not be asked.
+    pub async fn read_change(&self, path: String) -> Option<String> {
+        let projection = Arc::clone(&self.projection);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.runtime.spawn_tracked(async move {
+            let _ = tx.send(projection.read_change(&path).await.ok());
+        });
+        rx.await.ok().flatten()
+    }
+
     /// Entry point #3: a Chat card names the Environment and core of the pane it is in.
     pub fn open_file_from_chat(
         &self,

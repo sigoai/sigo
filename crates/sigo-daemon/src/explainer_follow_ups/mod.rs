@@ -226,7 +226,7 @@ async fn run_loop(
 fn current_link(state_dir: &Path) -> Option<LinkedEnvironmentSnapshot> {
     read_environment_snapshot(state_dir)
         .ok()?
-        .filter(|link| link.unlinked_at.is_none())
+        .filter(|link| link.ended.is_none())
 }
 
 pub(crate) async fn probe_responder(
@@ -1314,7 +1314,7 @@ mod tests {
             account_id: "test-account".into(),
             service_origin: "http://127.0.0.1:1".into(),
             linked_at: 1000,
-            unlinked_at: None,
+            ended: None,
             identity_pkcs8: None,
             trusted_devices: 1,
         };
@@ -1392,16 +1392,13 @@ mod tests {
             "3333333333333333333333333333333333333333333333333333333333333333"
                 .parse()
                 .unwrap();
-        let ticket = state.access.issue_add_device_code().unwrap().code;
-        state
-            .access
-            .redeem_channel_ticket(&device_id, &ticket, None);
+        crate::test_support::trust_device(&state_dir, &state.access, &device_id);
         let link = LinkedEnvironmentSnapshot {
             environment_id: "test-env".into(),
             account_id: "test-account".into(),
             service_origin: "http://127.0.0.1:1".into(),
             linked_at: 1000,
-            unlinked_at: None,
+            ended: None,
             identity_pkcs8: None,
             trusted_devices: 1,
         };

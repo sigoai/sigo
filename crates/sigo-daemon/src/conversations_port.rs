@@ -32,7 +32,7 @@ use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
 use sigo_inbox::{AgentContext, CallerPane};
-use sigo_inbox::{InboxHandlerRecord, InboxService};
+use sigo_inbox::{AnsweredRequest, InboxHandlerRecord, InboxService};
 
 const CORE_INPUT_TIMEOUT: Duration = Duration::from_secs(15);
 const INTERRUPT_WATCH_SECONDS: f64 = 5.0;
@@ -92,7 +92,7 @@ impl ConversationsPort {
         let Some(link) = read_environment_snapshot(&self.state_dir)
             .ok()
             .flatten()
-            .filter(|link| link.unlinked_at.is_none())
+            .filter(|link| link.ended.is_none())
         else {
             return NativeCallerInput {
                 is_native_unix,
@@ -507,14 +507,18 @@ impl InboxSeenPort for ConversationsPort {
         reference: &TerminalRef,
         turn: u64,
         blocked_at: u64,
+        question: String,
         holder: ChatHandlerHolder,
         input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
     ) {
         self.inbox.record_answered_request(
             reference.core_id.as_str(),
             reference.terminal_id.as_str(),
-            turn,
-            blocked_at,
+            AnsweredRequest {
+                turn,
+                blocked_at,
+                question,
+            },
             to_handler_holder(holder),
             input,
         );

@@ -979,6 +979,13 @@
       "x": 7240,
       "y": -2340
     },
+    "TabLight.dc.html": {
+      "h": 9,
+      "title": "Brand · TabLight light of the front tab",
+      "w": 140,
+      "x": 7820,
+      "y": -2340
+    },
     "StateMark.dc.html": {
       "h": 48,
       "title": "Component · StateMark what an agent is doing",
@@ -1044,6 +1051,20 @@
       "h": 900,
       "title": "Desktop · Someone waits in Workspaces",
       "expand": "fill"
+    },
+    "DeskChanges.dc.html": {
+      "x": 71120,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Changes sheet"
+    },
+    "DiffLines.dc.html": {
+      "x": 17000,
+      "y": -3600,
+      "w": 820,
+      "h": 300,
+      "title": "Component · DiffLines lines of a file"
     }
   },
   "createdOnFiles": {

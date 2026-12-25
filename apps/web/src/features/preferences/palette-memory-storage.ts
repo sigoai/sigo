@@ -94,7 +94,7 @@ function update(account: PaletteAccount, change: (memory: PaletteMemory) => Pale
 }
 
 /** Records one committed navigation; a repeat of the latest destination is not a new visit. */
-export function recordPaletteVisit(account: PaletteAccount, ref: ItemRef, now: number): void {
+export function recordPaletteVisit(account: PaletteAccount, ref: ItemRef, now = Date.now()): void {
   const itemId = itemRefKey(ref);
   update(account, (memory) =>
     memory.visits[0]?.itemId === itemId

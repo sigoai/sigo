@@ -1,4 +1,4 @@
-import { AddDeviceRefused } from "@sigo/access/client";
+import { AddDeviceRefused, type AddDeviceRefusal } from "@sigo/access/client";
 import type { AddDeviceCode } from "@sigo/access/contract";
 import { AccountRequestError } from "@sigo/accounts/client";
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
@@ -22,12 +22,13 @@ import {
 type Pairing = ReturnType<typeof createPhonePairing>;
 
 const scanAgain = 'Open "Add phone" on your computer and scan a new QR code.';
-const refusalMessages: Readonly<Record<string, string>> = {
+const refusalMessages: Readonly<Record<AddDeviceRefusal, string>> = {
   login_rejected: `This QR code was used, expired or cancelled. ${scanAgain}`,
   invalid_ticket: `This QR code was used, expired or cancelled. ${scanAgain}`,
   not_in_account: `This computer is missing from the selected account. ${scanAgain}`,
   key_mismatch: `This QR code does not match the computer. ${scanAgain}`,
   device_revoked: 'Open "Account and devices" on the computer to restore access for this phone.',
+  code_mismatch: `This phone and the computer have different verification codes, so the phone was not added. ${scanAgain}`,
   approval_denied: `The request was declined. ${scanAgain}`,
   approval_expired: `The request expired. ${scanAgain}`,
   approval_cancelled: `The request was cancelled. ${scanAgain}`,
@@ -35,7 +36,7 @@ const refusalMessages: Readonly<Record<string, string>> = {
 
 function pairingProblem(error: unknown) {
   if (error instanceof AddDeviceRefused)
-    return { message: refusalMessages[error.reason] ?? scanAgain, retry: false };
+    return { message: refusalMessages[error.reason], retry: false };
   if (error instanceof PairingContextChanged)
     return { message: `Your account or service changed. ${scanAgain}`, retry: false };
   if (error instanceof PairingSessionSaveFailed)

@@ -28,6 +28,8 @@ Manifest records (`docs/design/manifest.json`):
 | peek=exited | desktop | partial | 0 |
 | peek=loading | desktop | partial | 0 |
 | peek=failed | desktop | not-started | 0 |
+| peek=observing / control / exited / loading / failed | web | partial | 4 |
+| peek=fitted | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render TerminalPeek` into `docs/design/export/TerminalPeek/`, 2×, not committed):
 

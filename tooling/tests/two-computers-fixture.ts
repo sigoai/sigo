@@ -18,7 +18,12 @@ import {
 } from "./cross-computer-fixture.ts";
 import { ComputersAutomationClient } from "./desktop-native-computers-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
-import { compiledSigo, runDevices, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import {
+  compiledSigo,
+  runHostDaemon,
+  runSigoCapture,
+  trustNewDevices,
+} from "./host-daemon-fixture.ts";
 
 /** The compiled `sigo`, or `undefined` when it is not built. */
 export function resolveSigoBin(): string | undefined {
@@ -63,6 +68,8 @@ export interface TwoComputersEnv {
   launchDesktop(
     extraEnv?: Record<string, string>,
   ): Promise<{ desktop: NativeDesktopSession; computers: ComputersAutomationClient }>;
+  /** Nothing answers for the Service any more, as without a network. */
+  stopService(): Promise<void>;
   cleanup(): Promise<void>;
 }
 
@@ -144,14 +151,15 @@ export async function setupTwoComputers(options: {
   if (!row?.environment_id) throw new Error("Missing linked remote environment_id in D1.");
   const remoteEnvId = row.environment_id;
 
-  if (options.approval) {
-    expect(runDevices(remoteEnv, "approval", "on").code).toBe(0);
-  }
+  if (!options.approval) trustNewDevices(remoteEnv);
 
   let remoteDaemon = runHostDaemon(remoteEnv);
   await remoteDaemon.origin;
 
   let activeDesktop: NativeDesktopSession | undefined;
+  let serviceStopped: Promise<void> | undefined;
+  const stopService = () => (serviceStopped ??= site.dispose());
+
   return {
     root,
     localRoot,
@@ -191,11 +199,12 @@ export async function setupTwoComputers(options: {
         computers: new ComputersAutomationClient(activeDesktop.client),
       };
     },
+    stopService,
     async cleanup() {
       await cleanUp(
         () => activeDesktop?.close(),
         () => remoteDaemon.stop(),
-        () => site.dispose(),
+        stopService,
         () => local.stop(),
         () => remote.stop(),
       );

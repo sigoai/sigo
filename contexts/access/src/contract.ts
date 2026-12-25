@@ -73,7 +73,7 @@ export type TrustedDevice = z.infer<typeof trustedDeviceSchema>;
  * AccessPolicy: new-device policy for an Environment. `trust` lets new devices with an Account-signed
  * grant become trusted immediately ("New device connected"); `approve` ("New devices require approval")
  * puts new devices into PendingApproval until approved locally or by a TrustedDevice after matching
- * verification codes. Stored only on the Environment and editable only locally (`sigo devices approval`)
+ * verification codes, and applies when the Environment stored no choice. Stored only on the Environment and editable only locally (`sigo devices approval`)
  * or from a TrustedDevice.
  */
 export const accessPolicySchema: z.ZodEnum<{ trust: "trust"; approve: "approve" }> = z.enum([
@@ -179,7 +179,13 @@ export type OwnerDevices = z.infer<typeof ownerDevicesSchema>;
 export type OwnerDeviceAction = "approve" | "confirm" | "deny" | "restore" | "revoke";
 /** What the Local owner may do to a device, an approval request, or the AccessPolicy. */
 export type OwnerAccessAction =
-  | { readonly action: OwnerDeviceAction; readonly deviceId: string }
+  | {
+      readonly action: "approve";
+      readonly deviceId: string;
+      /** The request whose code the user compared; the computer refuses to approve any other. */
+      readonly approval?: Pick<PendingApproval, "code" | "expiresAt">;
+    }
+  | { readonly action: Exclude<OwnerDeviceAction, "approve">; readonly deviceId: string }
   | { readonly action: "policy"; readonly policy: AccessPolicy };
 export type OwnerDeviceCommand =
   | { action: "list" }

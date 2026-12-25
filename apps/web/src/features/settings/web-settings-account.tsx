@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
 import {
@@ -10,10 +10,10 @@ import {
   SettingsSection,
   Skeleton,
 } from "../../ui/index.ts";
-import { signOut } from "../account/account-api.ts";
-import { accountSessionQuery } from "../account/account-session.ts";
-import { leaveApp } from "../account/page-location.ts";
+import { accountSessionQuery, signedOutState } from "../account/account-session.ts";
 import { isOfficial, serviceHome } from "../account/service-choice.ts";
+import { useSignOut } from "../account/sign-out.ts";
+import { ComputersSettings } from "../computers/computers-settings.tsx";
 import { ApprovalPolicySwitch, ApprovalRequests } from "../devices/approval-views.tsx";
 import { DesktopDevices } from "../devices/desktop-devices.tsx";
 import { DeviceList, NewDeviceNotices, NOTICES_BLEED_CLASS } from "../devices/device-views.tsx";
@@ -24,15 +24,14 @@ import { AccountCard } from "./account-card.tsx";
 import { closeSettingsLink } from "./settings-links.ts";
 
 // "Account and devices" section of the Web settings dialog (DeskDevices web states, decisions 0164 and 0165): Account,
-// then "Devices that can access this computer" laid out like desktop. Shares data with desktop (account service +
-// environment Access); actions mutate only the environment and account without going through another client. Web has
-// no "My computers" list here: the account row links to it.
+// then the computers of the account, then "Devices that can access this computer" laid out like desktop. Shares data with desktop (account service +
+// environment Access); actions mutate only the environment and account without going through another client.
 
 function AccountBody({ service }: { service: URL }) {
   const account = useQuery(accountSessionQuery(service));
-  const leave = useMutation({
-    mutationFn: () => signOut(service),
-    onSuccess: () => leaveApp(serviceHome(service)),
+  const navigate = useNavigate();
+  const leave = useSignOut(service, (unreached) => {
+    void navigate({ to: "/login", state: signedOutState(unreached) });
   });
   if (account.isPending) return <Skeleton className="h-10 w-full" />;
   if (account.isError)
@@ -112,8 +111,8 @@ function RelayDevices() {
             now={notices.dataUpdatedAt}
             pending={approve.isPending || deny.isPending}
             failed={approve.isError || deny.isError}
-            onApprove={(deviceId) => approve.mutate(deviceId)}
-            onDeny={(deviceId) => deny.mutate(deviceId)}
+            onApprove={(request) => approve.mutate(request)}
+            onDeny={(request) => deny.mutate(request)}
           />
         )}
         {notices.data && (
@@ -233,6 +232,7 @@ export function WebSettingsAccount({ service }: { service: URL }) {
       <SettingsSection title="Account">
         <AccountBody service={service} />
       </SettingsSection>
+      <ComputersSettings service={service} />
       {environment?.client.target.via === "local" && <DesktopDevices />}
       {environment?.client.target.via === "relay" && <RelayDevices />}
     </>

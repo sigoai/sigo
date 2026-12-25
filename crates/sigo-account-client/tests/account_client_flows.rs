@@ -10,7 +10,7 @@ use prost::Message as _;
 use sigo_account_client::{
     ACCOUNT_JWT_REFRESH_LEAD_MS, AccountClient, AccountClientPorts, AccountError, AccountPhase,
     AccountProfile, BoxFuture, ConfirmationDecision, ConfirmationPort, ConfirmationPrompt,
-    CredentialSource, DESKTOP_KEYCHAIN_SERVICE, ExternalBrowserPort, KeychainPort,
+    CredentialSource, DESKTOP_KEYCHAIN_SERVICE, DeviceTrustPort, ExternalBrowserPort, KeychainPort,
     LinkedAccountNotice, PlatformKeychainPort, SensitiveAction, SensitiveActionResult,
     ServiceAccountPort, SignInFailure, SignOutEvent, SignOutListenerPort, StoredDesktopSession,
     desktop_keychain_account_key,
@@ -29,6 +29,7 @@ use sigo_service_client::account::{
 use sigo_service_client::cloud::{
     CloudEnvironmentState, CloudEnvironmentSummary, CloudUsageSummary,
 };
+use sigo_service_client::environment_origin::ReportedEnvironmentOrigin;
 use sigo_service_client::environments::{
     AccountEnvironments, EnvironmentLinkOutcome, EnvironmentLinkRequest,
 };
@@ -719,6 +720,71 @@ async fn sign_out_calls_service_wipes_keychain_and_notifies_listeners() {
     assert_eq!(events[0].reason, "user_action");
 }
 
+/// Records what happens to this device's trust next to the Service calls.
+struct FakeDeviceTrust {
+    service: Arc<FakeService>,
+}
+
+impl DeviceTrustPort for FakeDeviceTrust {
+    fn end_trust(&self) -> BoxFuture<'_, Vec<String>> {
+        self.service.record("end_trust");
+        Box::pin(async { vec!["Studio".to_owned()] })
+    }
+
+    fn forget_device(&self) -> BoxFuture<'_, ()> {
+        self.service.record("forget_device");
+        Box::pin(async {})
+    }
+}
+
+#[tokio::test]
+async fn sign_out_ends_device_trust_first_and_names_unreached_computers_until_dismissed() {
+    let h = TestHarness::new();
+    h.client.bind_device_trust(Arc::new(FakeDeviceTrust {
+        service: Arc::clone(&h.service),
+    }));
+    h.restore_existing_session().await;
+    h.service.calls.lock().unwrap().clear();
+
+    h.client.sign_out("web_request").await.unwrap();
+    assert_eq!(
+        h.service.calls(),
+        [
+            "end_trust".to_owned(),
+            format!("sign_out:{TEST_BEARER}"),
+            "forget_device".to_owned(),
+        ]
+    );
+    let view = h.client.view_model();
+    assert_eq!(view.phase, AccountPhase::SignedOut);
+    assert_eq!(view.unreached_computers, ["Studio"]);
+    let dismissed = h.client.dismiss_unreached_computers().await;
+    assert_eq!(dismissed.unreached_computers, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn an_expired_session_keeps_the_device_key() {
+    let h = TestHarness::new();
+    h.client.bind_device_trust(Arc::new(FakeDeviceTrust {
+        service: Arc::clone(&h.service),
+    }));
+    h.restore_existing_session().await;
+    h.service.calls.lock().unwrap().clear();
+    *h.service.bearer_revoked.lock().unwrap() = true;
+
+    assert!(matches!(
+        h.client.account_jwt(true).await,
+        Err(AccountError::SessionExpired)
+    ));
+    assert_eq!(h.client.view_model().phase, AccountPhase::SignedOut);
+    let calls = h.service.calls();
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c == "end_trust" || c == "forget_device")
+    );
+}
+
 #[tokio::test]
 async fn sensitive_actions_require_confirmation_and_cancel_makes_zero_service_calls() {
     let h = TestHarness::new();
@@ -810,13 +876,17 @@ async fn sensitive_actions_require_confirmation_and_cancel_makes_zero_service_ca
         .execute_sensitive_action(SensitiveAction::LinkEnvironment {
             environment_id: "env-1".into(),
             name: "Studio MacBook".into(),
-            proof_request: Some(EnvironmentLinkRequest {
+            proof_request: Some(Box::new(EnvironmentLinkRequest {
                 environment_id: "env-1".into(),
                 public_key: "pk".into(),
                 name: "Studio MacBook".into(),
                 proof: "sig".into(),
+                origin: ReportedEnvironmentOrigin::Installed {
+                    host_key: "key".into(),
+                },
                 channel_key_certificate: None,
-            }),
+                replaces: None,
+            })),
         })
         .await
         .unwrap();

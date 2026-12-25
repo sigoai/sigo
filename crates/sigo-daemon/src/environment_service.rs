@@ -2,7 +2,7 @@
 //! restart handoff, Environment mutation, and link refresh.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,7 +27,7 @@ use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
 use crate::rpc_server::RestartRequest;
 use crate::streams::TerminalStreamManager;
-use sigo_host_core::SupervisionRegistry;
+use sigo_host_core::{EndedLink, LinkEnd, SupervisionRegistry};
 use sigo_inbox::{
     AgentProjectionManager, ApprovalExecutionOutcome, OperationApprovalFacts, OperationApprovals,
 };
@@ -90,7 +90,7 @@ impl Environment {
 impl EnvironmentService<DaemonAuthorizer> for Environment {
     fn hello(
         &self,
-        _caller: PublicCtx,
+        caller: PublicCtx,
         request: HelloRequest,
     ) -> impl Future<Output = Result<HelloResponse, Trailer>> + Send {
         std::future::ready({
@@ -105,8 +105,12 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                     protocol_version,
                     app_version: state.app_version.clone(),
                     features,
-                    daemon: Some(state.descriptor()),
-                    degraded: state.supervision.snapshot(),
+                    daemon: caller.is_trusted().then(|| state.descriptor()),
+                    degraded: if caller.is_trusted() {
+                        state.supervision.snapshot()
+                    } else {
+                        Vec::new()
+                    },
                 }),
                 Err(domain_code) => {
                     let message = if domain_code == codes::UPDATE_CLIENT {
@@ -143,10 +147,11 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             let snapshot = read_environment_snapshot(&state.state_dir).ok().flatten();
             let (link_state, service_origin, trusted_devices) = match snapshot {
                 None => ("not_linked", String::new(), 0),
-                Some(s) if s.unlinked_at.is_some() => {
-                    ("unlinked", s.service_origin, s.trusted_devices)
-                }
-                Some(s) => ("linked", s.service_origin, s.trusted_devices),
+                Some(s) => (
+                    EndedLink::link_state(s.ended),
+                    s.service_origin,
+                    s.trusted_devices,
+                ),
             };
             Ok(StatusResponse {
                 daemon: Some(state.descriptor()),
@@ -325,6 +330,13 @@ impl EnvironmentStream {
     }
 }
 
+/// Whether the user has to take the place of this computer back (ADR-0100).
+fn is_superseded(state_dir: &Path) -> bool {
+    let link = read_environment_snapshot(state_dir).ok().flatten();
+    link.and_then(|link| link.ended)
+        .is_some_and(|ended| ended.reason == LinkEnd::Superseded)
+}
+
 fn response_revision_and_gen(resp: &StreamEnvironmentResponse) -> Option<(u64, u64)> {
     match resp.event.as_ref()? {
         stream_environment_response::Event::Snapshot(s) => Some((s.revision, s.generation)),
@@ -393,6 +405,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
                                 revision: last_revision,
                                 generation: last_generation,
                                 at_ms: SystemClock.now().0,
+                                superseded: is_superseded(&self.state.state_dir),
                             },
                         )),
                     };

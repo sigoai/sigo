@@ -10,7 +10,7 @@ import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import type { ChannelGate } from "./channel-gate.ts";
 import { cleanUp, layoutRpc, stopCoreAndWait } from "./core-fixture.ts";
-import { runDevices, runHostDaemon, runLogin } from "./host-daemon-fixture.ts";
+import { runDevices, runHostDaemon, runLogin, trustNewDevices } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 const hc = process.env.SIGO_TEST_HC;
@@ -159,7 +159,7 @@ export function createDesktopComputersFixture() {
   /**
    * Two computers linked to the same GitHub Account: local (desktop) core with an agent needing you in Space "alpha";
    * another computer with a separate state dir and core, repo beta in Space "beta" with an agent, running Host daemon after `sigo login` to the same Account.
-   * When `approval` is set, that computer turns on "Require approval for new devices" first.
+   * When `approval` is set, that computer keeps the default and asks before a new device connects.
    */
   async function twoComputers(
     page: Page,
@@ -247,7 +247,7 @@ export function createDesktopComputersFixture() {
     )
       .prepare("UPDATE environment_links SET name = 'vps-tokyo'")
       .run();
-    if (options.approval) expect(runDevices(env, "approval", "on").code).toBe(0);
+    if (!options.approval) trustNewDevices(env);
     hostDaemon = runHostDaemon(env);
     await hostDaemon.origin;
     return {

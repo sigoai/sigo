@@ -1842,7 +1842,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        sigo_protocol::runtime_state::write_runtime_state(&dir, &snapshot).unwrap();
+        sigo_protocol::runtime_state::write_runtime_state(&dir, &snapshot, None).unwrap();
         let demand = inspect_runtime_demand(&dir, 0);
         assert!(demand.wake_now);
         assert_eq!(demand.next_wake_at_ms, Some(12345));

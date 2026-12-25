@@ -65,7 +65,9 @@ test("桌面三平台逐项声明父规格的默认组合、别名与作用域",
     "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],
     "toggle-right-panel": ["workbench", "Meta+Alt+b", "Ctrl+Alt+b", "Ctrl+Alt+b"],
     "toggle-files": ["workbench", "Meta+Shift+e", "", ""],
+    "show-changes": ["workbench", "", "", ""],
     "toggle-scratch": ["workbench", "Meta+j", "Ctrl+`", "Ctrl+`"],
+    "open-scratch-as-pane": ["workbench", "", "", ""],
     "next-attention": ["workbench", "Meta+Shift+j", "", ""],
     copy: ["terminal", "Meta+c", "Ctrl+Shift+c", "Ctrl+Shift+c"],
     paste: ["terminal", "Meta+v", "Ctrl+Shift+v", "Ctrl+Shift+v"],
@@ -160,8 +162,8 @@ test("macOS labels print arrows, Backspace and Escape as a Mac keyboard does", (
   expect(desktopShortcutLabel("word-left", "macos")).toBe("⌥←");
   expect(desktopShortcutLabel("delete-line", "macos")).toBe("⌘⌫");
   expect(desktopShortcutLabel("leave-terminal-input", "macos")).toBe("⇧Esc");
-  expect(desktopShortcutLabel("focus-pane-left", "windows")).toBe("Alt+ArrowLeft");
+  expect(desktopShortcutLabel("focus-pane-left", "windows")).toBe("Alt+Left");
   const left = { kind: "named", key: "ArrowLeft", modifiers: ["Alt"] } as const;
   expect(shortcutTriggerLabel({ ...left, modifiers: ["Alt"] }, true)).toBe("⌥←");
-  expect(shortcutTriggerLabel({ ...left, modifiers: ["Alt"] }, false)).toBe("Alt+ArrowLeft");
+  expect(shortcutTriggerLabel({ ...left, modifiers: ["Alt"] }, false)).toBe("Alt+Left");
 });

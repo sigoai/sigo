@@ -140,8 +140,6 @@ export function resolveRustBinary(root: string, options: ResolveRustBinaryOption
 }
 
 export interface DevHostDaemonOptions {
-  /** Computer name shown in "My computers" (`--agent` names it after the worktree); hostname when omitted. */
-  computerName?: string | undefined;
   /** Called on every ready start/restart with the current PID, version, and socket for diagnostics. */
   onReady?: ((ready: HostDaemonReady) => void | Promise<void>) | undefined;
 }
@@ -157,7 +155,7 @@ export class DevHostDaemon {
 
   #pendingProtoRegen = false;
 
-  constructor(config: HostDaemonConfig, options: DevHostDaemonOptions = {}) {
+  constructor(config: HostDaemonConfig, options: DevHostDaemonOptions) {
     this.#config = { ...config };
     this.#options = options;
   }
@@ -210,7 +208,7 @@ export class DevHostDaemon {
   async #spawn(rebuild: boolean): Promise<HostDaemonReady> {
     const binary = resolveRustBinary(repositoryRoot, { rebuild });
     const childEnv = {
-      ...hostDaemonChildEnvironment(process.env, this.#options.computerName),
+      ...hostDaemonChildEnvironment(process.env),
       SIGO_STATE_DIR: this.#config.stateDirectory,
       HC_SOCKET: this.#config.coreSocket,
     };

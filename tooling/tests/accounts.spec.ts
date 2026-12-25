@@ -4,6 +4,7 @@ import { createEnvironment, link, unlink } from "../../apps/server/test/environm
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { sidebarOf, signOutFromSidebar } from "./web-shell-page.ts";
 
 // Web account sign-in: standalone hosted Web site + local Worker (Account Service), with a fake GitHub instead of real OAuth.
 
@@ -35,7 +36,7 @@ test("Web signs in with GitHub to empty My computers, stays signed in on reload,
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
 
   await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
-  await expect(page.getByRole("banner")).toContainText("Ada Lovelace");
+  await expect(sidebarOf(page)).toContainText("Ada Lovelace");
   await expect(page.getByRole("region", { name: "Computers" })).toHaveText(
     "No computers linked to this account yet.",
   );
@@ -57,7 +58,7 @@ test("Web signs in with GitHub to empty My computers, stays signed in on reload,
     localStorage.setItem(sibling, "B".repeat(43));
     return { owned, sibling };
   }, service!.origin.origin);
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await signOutFromSidebar(page);
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
   const session = await service!.fetch("/api/auth/get-session", {
     headers: { Authorization: `Bearer ${token}` },
@@ -122,7 +123,7 @@ test("Web My computers removes an offline computer after confirming and refuses 
   const stale = page.getByRole("alertdialog", { name: "Remove studio-linux?" });
   await stale.getByRole("button", { name: "Remove computer" }).click();
   await expect(stale.getByRole("alert")).toContainText(
-    "studio-linux signed in again since this list loaded",
+    "studio-linux came back online just now, so it was not removed.",
   );
   await stale.getByRole("button", { name: "Cancel" }).click();
   await expect(computers.getByRole("listitem", { name: "studio-linux" })).toBeVisible();

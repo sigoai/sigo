@@ -112,7 +112,7 @@ async function capture(page: Page, platform: ProjectPlatform, state: string) {
 
 async function openCommands(page: Page) {
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
   await palette.getByRole("combobox").fill("Search Commands");
   await palette.getByRole("option", { name: /^Search Commands/ }).click();
   await expect(palette.getByPlaceholder("Search Commands")).toBeVisible();

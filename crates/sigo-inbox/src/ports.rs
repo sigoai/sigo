@@ -139,4 +139,6 @@ pub trait ScreenPermissionPort: Send + Sync + 'static {
     fn checks_screen_before_send(&self, app: &str) -> bool;
     fn screen_only_permissions(&self, app: &str) -> bool;
     fn detect_screen(&self, app: &str, screen_text: &str) -> InboxScreenState;
+    /// What clients call this question in `ReplyInbox`.
+    fn question_name(&self, asked: &sigo_protocol::conversations::v1::PermissionEntry) -> String;
 }

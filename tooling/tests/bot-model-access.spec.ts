@@ -436,15 +436,17 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await expect(providerLine).toHaveText("Sign in required");
       await designShot(page, "signIn");
 
-      // Sign in opens the login terminal on this computer: the discovered Codex runs `login`.
+      // Sign in starts the login terminal on this computer: the discovered Codex runs `login`.
+      // The browser shows that terminal. Back returns to the Bot.
+      const botHref = page.url();
       await section.getByRole("button", { name: "Sign in" }).click();
-      const peek = page.locator(".terminal-peek");
-      await expect(peek).toBeVisible({ timeout: 20_000 });
+      await expect(page).toHaveURL(/\/computers\/[^/]+\/terminals\//, { timeout: 20_000 });
+      await page.goBack();
+      await expect(page).toHaveURL(botHref);
+      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await expect(providerLine).toHaveText("Sign in required");
       await expect.poll(() => existsSync(argv), { timeout: 20_000 }).toBe(true);
       expect(readFileSync(argv, "utf8")).toBe(`${codex} login\n`);
-      await expect(peek).toContainText("type to take control");
-      await page.screenshot({ path: test.info().outputPath("sign-in-terminal.png") });
-      await expect(peek).not.toContainText("Terminal connection closed");
       // The login finishes and its terminal exits: readiness turns Ready without any rescan.
       const botId = z
         .object({ bots: z.array(z.object({ id: z.string() })).length(1) })
@@ -466,16 +468,6 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
           { timeout: 20_000 },
         )
         .toBe("ready");
-      await page.goBack();
-      const capsule = page.locator('[data-slot="bot-header-capsule"]');
-      await expect(capsule).toBeVisible();
-      if ((await capsule.getAttribute("aria-expanded")) !== "true") {
-        await capsule.click();
-      }
-      await expect(homePanel).toBeVisible();
-      if (!(await section.isVisible())) {
-        await homePanel.getByRole("button", { name: "Bot settings" }).click();
-      }
       await expect(providerLine).toHaveAttribute("data-state", "ready");
     } finally {
       await localEnv?.dispose();

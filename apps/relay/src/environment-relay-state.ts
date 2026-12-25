@@ -93,6 +93,10 @@ export function retiredConnection(connection: Connection): boolean {
       return false;
   }
 }
+/** A control socket of a Host daemon, authenticated or not yet. */
+export function isHostControl({ role }: Connection): boolean {
+  return role === "pending" || role === "standby" || role === "companion" || role === "draining";
+}
 export function randomNonce() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return btoa(String.fromCharCode(...bytes))

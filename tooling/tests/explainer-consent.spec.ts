@@ -5,15 +5,18 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import {
+  DecidePublicationConsentRequest_Choice,
+  ExplainerPublicationService,
+} from "../../packages/daemon-protocol/src/index.ts";
 import { cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
-import { recordDesignShot } from "./design-shot.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
 
-const theme = process.env.SIGO_CONSENT_THEME === "dark" ? "dark" : "light";
-test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: theme });
-
-test("asks before the first Explainer without disturbing terminal input", async ({ page }) => {
+// No client shows this question yet: the browser lost its card with SIGO-1063. This covers what the
+// Host daemon keeps, and that the terminal of the agent learns nothing of the question.
+test("asks before the first Explainer, and keeps it on this computer without touching the terminal", async () => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires the isolated real herdr-core.");
   test.setTimeout(90_000);
   const root = mkdtempSync("/tmp/sigo-consent-");
@@ -27,11 +30,7 @@ test("asks before the first Explainer without disturbing terminal input", async 
   const nativeStatus = join(root, "native-status");
   const agent = join(root, "codex");
   try {
-    local = await startLocalEnvironment({
-      root,
-      coreSocket: core.socketPath,
-      env: { SIGO_WEB_ASSETS: new URL("../../apps/web/dist", import.meta.url).pathname },
-    });
+    local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const state = join(root, "state");
     // A linked Account is sufficient for a local approval; no Service credential is needed to decline.
     {
@@ -81,37 +80,27 @@ while True:
     });
     const { address } = z.object({ address: z.string() }).parse(launched.result);
     await seedSinglePaneSpace(core.socketPath, address);
-    await local.signIn(page);
-    await page.goto(local.href);
-    const input = page.getByRole("textbox", { name: "Terminal input" });
-    await input.focus();
-    await expect(input).toBeFocused();
     writeFileSync(release, "");
     await expect
       .poll(() => existsSync(nativeStatus) && readFileSync(nativeStatus, "utf8"))
       .toBe("0");
 
-    const corner = page.locator('[data-slot="explainer-publication-consent-corner"]');
-    await expect(corner.getByRole("region", { name: "Keep Explainers on Sigo?" })).toBeVisible();
-    await expect(input).toBeFocused();
-    const card = await corner.boundingBox();
-    const caret = await input.boundingBox();
-    if (!card || !caret) throw new Error("Expected a visible consent card and caret.");
-    expect(card.y >= caret.y + caret.height || card.y + card.height <= caret.y).toBe(true);
-    await expect(page.getByRole("dialog", { name: "Explainer Peek" })).toHaveCount(0);
-    await recordDesignShot(page, {
-      board: "DeskExplainerEntry",
-      state: { view: "first-publish" },
-      theme,
-    });
-
-    await input.fill("a");
-    await expect.poll(() => existsSync(inputProof) && readFileSync(inputProof, "utf8")).toBe("61");
-    await expect(corner).toHaveCount(0);
-    const confirm = page.getByRole("button", { name: "Confirm", exact: true });
-    await confirm.click();
-    await page.getByRole("button", { name: /Keep on this (Mac|Computer)/ }).click();
-    await expect(confirm).toHaveCount(0);
+    const owner = await connectProtoLocalDaemon(state);
+    try {
+      const { getPublicationConsent, decidePublicationConsent } =
+        ExplainerPublicationService.method;
+      const pending = async () =>
+        (await owner.rpc.unary(getPublicationConsent, {})).pending?.id ?? "";
+      await expect.poll(pending).not.toBe("");
+      await owner.rpc.unary(decidePublicationConsent, {
+        id: await pending(),
+        choice: DecidePublicationConsentRequest_Choice.KEEP_ON_COMPUTER,
+      });
+      await expect.poll(pending).toBe("");
+    } finally {
+      owner.close();
+    }
+    expect(existsSync(inputProof), "the terminal got no input").toBe(false);
     expect(readFileSync(draft, "utf8")).toBe(authored);
   } finally {
     await cleanUp(

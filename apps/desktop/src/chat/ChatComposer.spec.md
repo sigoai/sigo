@@ -31,7 +31,7 @@ Floating 16px squircle composer anchored below the Chat reading column ([ChatCom
 - `agent`: claude / codex
 - `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / commandRemote / skill / skillFilter / model / effort / permissions / usage
 
-The board draws the `/` and `$` menu of [decision 0187](../../../../docs/design/decisions/0187-chat-commands-and-skills-from-the-agent.md): groups, source labels, the terminal mark, and one line of words for loading, no match, a failed load and a Remote machine (`commandMore`, `commandFilter`, `commandLoading`, `commandNone`, `commandFailed`, `commandRemote`, `skillFilter`). The code still draws the menu of decisions 0099 and 0119 until SIGO-1305.
+The board draws the `/` and `$` menu of [decision 0196](../../../../docs/design/decisions/0196-chat-commands-and-skills-from-the-agent.md): groups, source labels, the terminal mark, and one line of words for loading, no match, a failed load and a Remote machine (`commandMore`, `commandFilter`, `commandLoading`, `commandNone`, `commandFailed`, `commandRemote`, `skillFilter`). The code still draws the menu of decisions 0099 and 0119 until SIGO-1305.
 
 ## Props mapping
 

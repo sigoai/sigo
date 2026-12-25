@@ -84,6 +84,7 @@ fn main() -> ExitCode {
     for rel in [
         "tooling/ghostty/ghostty.json",
         "tooling/ghostty/toolchain.ts",
+        "tooling/ghostty/pinned-archive.ts",
         "tooling/ghostty/ghostty.ts",
         "tooling/ghostty/patches/search-case-sensitive.patch",
         "tooling/ghostty/patches/wasm-output-cwd.patch",

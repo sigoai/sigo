@@ -58,10 +58,11 @@ pub struct RevokedDevice {
     pub revoked_at: UnixMs,
 }
 
-/// Access policy for new devices.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Access policy for new devices. An Environment with no stored choice asks for approval (ADR-0098).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AccessPolicy {
     Trust,
+    #[default]
     Approve,
 }
 

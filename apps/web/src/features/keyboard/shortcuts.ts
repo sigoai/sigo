@@ -35,6 +35,7 @@ import {
 import {
   desktopSystemPaste,
   dispatchPageZoom,
+  isBlockedPaneKey,
   isTerminalViewportCommand,
   matchWebAction,
   matchWebWorkbenchAction,
@@ -189,6 +190,11 @@ function onKeyDown(
   if (terminal && id && isTerminalEditShortcut(id)) {
     markEditingKey(event, id);
     forwardHostKey(event);
+    return;
+  }
+  if (terminal && !desktop && !id && isBlockedPaneKey(event, configuration)) {
+    consumedKeys.set(identity, null);
+    consume(event);
     return;
   }
   if (!id || !runShortcutTarget(id)) {

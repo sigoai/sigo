@@ -80,7 +80,7 @@ test("源文件里的同意不能代替当前设备明确确认程序输入", ()
     autoCopy: false,
     bindings: [localBinding],
   });
-  expect(backup.optionMode).toBe("native");
+  expect(backup.optionMode).toBe("bothAlt");
   expect(backup.bindings[0]).not.toHaveProperty("allowProgramInput");
   const editedBackup = { ...backup, bindings: [localBinding] };
   const unconfirmed = inspectKeyboardBackup(configuration, editedBackup, new Set(), new Set());

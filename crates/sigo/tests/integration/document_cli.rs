@@ -404,6 +404,7 @@ fn document_cli_full_lifecycle_json_cjk_web_and_conflict() {
     let run = |args: &[&str], stdin_data: Option<&str>, extra_path: Option<&str>| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_sigo"));
         cmd.args(args)
+            .env("PATH", crate::path_with_fake_opener())
             .env("HOME", &root)
             .env("SIGO_STATE_DIR", &state_dir)
             .env("SIGO_SERVICE_ORIGIN", &origin)
@@ -421,12 +422,10 @@ fn document_cli_full_lifecycle_json_cjk_web_and_conflict() {
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn().unwrap();
         if let Some(data) = stdin_data {
-            child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(data.as_bytes())
-                .unwrap();
+            // A refusal can end the program before it reads its input; the exit code then tells the result.
+            if let Err(error) = child.stdin.take().unwrap().write_all(data.as_bytes()) {
+                assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+            }
         }
         child.wait_with_output().unwrap()
     };

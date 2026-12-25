@@ -6,11 +6,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_access::{
-    AccessEvent, AccessManager, AccessPolicy, ApprovalDeferred, ApprovalFacts, ApprovalFuture,
-    ApprovalGatePort, ChannelGrantRedemption, ChannelGrantResult, Config, DaemonAuthorizer,
-    DeviceAccess, DeviceId, DeviceTrust, EnvironmentLink, EnvironmentPort, OfflineAccess,
-    OwnerAccess, PeerCredentials, RelayDeviceContext, SessionCaller, TicketRedemptionOutcome,
-    UnixMs, ValidatedDeviceLabel, validate_device_label, verification_code,
+    AccessEvent, AccessManager, AccessPolicy, ApprovalDecision, ApprovalDecisionResult,
+    ApprovalDeferred, ApprovalFacts, ApprovalFuture, ApprovalGatePort, ChannelGrantRedemption,
+    ChannelGrantResult, Config, DaemonAuthorizer, DeviceAccess, DeviceId, DeviceTrust,
+    EnvironmentLink, EnvironmentPort, OfflineAccess, OwnerAccess, PeerCredentials,
+    RelayDeviceContext, SessionCaller, TicketRedemptionOutcome, UnixMs, ValidatedDeviceLabel,
+    validate_device_label, verification_code,
 };
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
@@ -22,10 +23,12 @@ use sigo_protocol::access::v1::{
     IssueAddDeviceCodeRequest, IssueAddDeviceCodeResponse, ListDevicesRequest, ListDevicesResponse,
     ListOwnerDevicesRequest, ListOwnerDevicesResponse, LogoutRequest, LogoutResponse,
     OwnerAccessServiceServer, RedeemAddDeviceCodeRequest, RedeemAddDeviceCodeResponse,
-    SetOwnerPolicyRequest, SetOwnerPolicyResponse, device_access_service, owner_access_service,
+    RevokeDeviceRequest, RevokeDeviceResponse, SetOwnerPolicyRequest, SetOwnerPolicyResponse,
+    device_access_service, owner_access_service,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, RpcRouter, StatusCode, Trailer};
 use sigo_service_client::signing::DeviceKeyJwk;
+use sigo_types::error::codes;
 use sigo_types::time::FakeClock;
 use uuid::Uuid;
 
@@ -84,6 +87,13 @@ fn manager(
     AccessManager::new(Config::new(state_dir).with_clock(clock), environment)
 }
 
+/// Stores the owner's choice to trust new devices, which is no longer the default (ADR-0098).
+fn trust_new_devices(state_dir: &Path) {
+    OfflineAccess::new(Config::new(state_dir))
+        .set_policy(AccessPolicy::Trust)
+        .unwrap();
+}
+
 fn device_id(fill: char) -> DeviceId {
     DeviceId::try_from(fill.to_string().repeat(64)).unwrap()
 }
@@ -101,7 +111,7 @@ fn schema_plan_and_offline_facade_are_lazy_and_manage_policy() {
     assert_eq!(AccessManager::schema_plan().namespace, "access");
     assert_eq!(OfflineAccess::schema_plan().namespace, "access");
 
-    assert_eq!(offline.policy(), AccessPolicy::Trust);
+    assert_eq!(offline.policy(), AccessPolicy::Approve);
     assert_eq!(
         offline.list_devices(),
         Vec::<sigo_access::TrustedDevice>::new()
@@ -125,9 +135,54 @@ fn schema_plan_and_offline_facade_are_lazy_and_manage_policy() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_new_device_needs_approval_unless_the_owner_stored_trust() {
+    let dir = temp_state_dir("sigo-access-default");
+    let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+    let access = manager(&dir, clock, Arc::new(TestEnvironment::default()));
+    let offline = OfflineAccess::new(Config::new(&dir));
+    let known = device_id('a');
+    let phone = device_id('b');
+
+    offline.set_policy(AccessPolicy::Trust).unwrap();
+    let issued = access.issue_add_device_code().unwrap();
+    assert_eq!(
+        access.redeem_channel_ticket(&known, &issued.code, None),
+        TicketRedemptionOutcome::Trusted
+    );
+
+    // An Environment that never stored a choice, with a device it already trusts.
+    rusqlite::Connection::open(dir.join("access.sqlite"))
+        .unwrap()
+        .execute("DELETE FROM access_policy", [])
+        .unwrap();
+    assert_eq!(offline.policy(), AccessPolicy::Approve);
+    let issued = access.issue_add_device_code().unwrap();
+    assert_eq!(
+        access.redeem_channel_ticket(&phone, &issued.code, None),
+        TicketRedemptionOutcome::UpdateRequired
+    );
+    assert_eq!(access.check_device_trust(&phone), DeviceTrust::Untrusted);
+    assert_eq!(access.check_device_trust(&known), DeviceTrust::Trusted);
+    assert_eq!(
+        access.redeem_channel_ticket(&known, &issued.code, None),
+        TicketRedemptionOutcome::Trusted
+    );
+
+    offline.set_policy(AccessPolicy::Trust).unwrap();
+    let issued = access.issue_add_device_code().unwrap();
+    assert_eq!(
+        access.redeem_channel_ticket(&phone, &issued.code, None),
+        TicketRedemptionOutcome::Trusted
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn add_device_code_issue_redeem_replay_revocation_and_events() {
     let dir = temp_state_dir("sigo-access-ticket");
+    trust_new_devices(&dir);
     let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
     let env = Arc::new(TestEnvironment::default());
     let access = manager(&dir, Arc::clone(&clock), env);
@@ -234,6 +289,7 @@ async fn add_device_code_issue_redeem_replay_revocation_and_events() {
 #[test]
 fn concurrent_redemption_and_revocation_leave_the_device_revoked() {
     let dir = temp_state_dir("sigo-access-ticket-race");
+    trust_new_devices(&dir);
     let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
     let access = manager(&dir, clock, Arc::new(TestEnvironment::default()));
     let issued = access.issue_add_device_code().unwrap();
@@ -260,6 +316,7 @@ fn concurrent_redemption_and_revocation_leave_the_device_revoked() {
 #[tokio::test]
 async fn add_device_code_expiry_cancel_and_offline_mutations() {
     let dir = temp_state_dir("sigo-access-expiry");
+    trust_new_devices(&dir);
     let clock = Arc::new(FakeClock::new(UnixMs(5_000_000)));
     let env = Arc::new(TestEnvironment::default());
     let access = manager(&dir, Arc::clone(&clock), env);
@@ -286,6 +343,60 @@ async fn add_device_code_expiry_cancel_and_offline_mutations() {
     assert_eq!(offline.check_device_trust(&dev), DeviceTrust::Untrusted);
     assert!(!offline.deny_device(&dev).unwrap());
     assert!(!offline.approve_device(&dev, None).unwrap());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_approval_names_the_request_whose_code_was_compared() {
+    let dir = temp_state_dir("sigo-access-compared");
+    trust_new_devices(&dir);
+    let clock = Arc::new(FakeClock::new(UnixMs(5_000_000)));
+    // Nothing listens there: a request that matches gets as far as asking the account service.
+    let env = Arc::new(TestEnvironment::linked(
+        "env-test",
+        "http://127.0.0.1:9",
+        "owner",
+    ));
+    let access = manager(&dir, Arc::clone(&clock), env);
+    let offline = OfflineAccess::new(Config::new(&dir).with_clock(Arc::<FakeClock>::clone(&clock)));
+    let acting = device_id('a');
+    let issued = access.issue_add_device_code().unwrap();
+    access.redeem_channel_ticket(&acting, &issued.code, None);
+    let waiting = device_id('b');
+    rusqlite::Connection::open(dir.join("access.sqlite"))
+        .unwrap()
+        .execute(
+            "INSERT INTO pending_approvals (device_id, session_digest, code, requested_at, expires_at)
+             VALUES (?1, 'receipt', 'ABCD-2345', 5000000, 5600000)",
+            [waiting.as_str()],
+        )
+        .unwrap();
+    let shown = offline.pending_approvals().remove(0);
+
+    for (code, expires_at) in [
+        ("0000-0000", shown.expires_at),
+        ("", UnixMs(0)),
+        (shown.code.as_str(), UnixMs(shown.expires_at.0 + 1)),
+    ] {
+        let decision = ApprovalDecision::Approve { code, expires_at };
+        assert_eq!(
+            access
+                .decide_channel_approval(&acting, &waiting, decision)
+                .await,
+            ApprovalDecisionResult::UnknownRequest
+        );
+    }
+    let compared = ApprovalDecision::Approve {
+        code: &shown.code,
+        expires_at: shown.expires_at,
+    };
+    assert_ne!(
+        access
+            .decide_channel_approval(&acting, &waiting, compared)
+            .await,
+        ApprovalDecisionResult::UnknownRequest
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -385,6 +496,7 @@ fn relay_session(
 #[tokio::test]
 async fn generated_owner_and_device_access_services_drive_facade_ports() {
     let dir = temp_state_dir("sigo-access-rpc");
+    trust_new_devices(&dir);
     let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
     let env = Arc::new(TestEnvironment::linked(
         "env-test",
@@ -815,4 +927,143 @@ fn label_and_verification_helpers_match_wire_contract() {
     );
     assert_eq!(code.len(), 9);
     assert_eq!(&code[4..5], "-");
+}
+
+/// Signing out ends the device's own trust (ADR-0098): the computer answers the call, and the same
+/// key can no longer use this channel. It is a stranger then, which has to be approved again.
+#[tokio::test]
+async fn a_trusted_device_can_end_its_own_trust() {
+    let dir = temp_state_dir("sigo-access-self-revoke");
+    let offline = OfflineAccess::new(Config::new(&dir));
+    offline.set_policy(AccessPolicy::Trust).unwrap();
+    let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+    let env = Arc::new(TestEnvironment::linked(
+        "env-test",
+        "https://example.com",
+        "owner",
+    ));
+    let access = manager(&dir, clock, env);
+    let router = Arc::new(
+        RpcRouter::new(DaemonAuthorizer::new(access.clone(), false)).with_service(
+            DeviceAccessServiceServer::new(DeviceAccess::new(access.clone())),
+        ),
+    );
+    let id = device_id('a');
+    let enroll = |code: String| RedeemAddDeviceCodeRequest {
+        code,
+        device: None,
+        supports_approval: false,
+    };
+    let (rpc, _session, task) = relay_session(Arc::clone(&router), id.clone());
+    let redeemed: RedeemAddDeviceCodeResponse = rpc
+        .unary(
+            device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+            &enroll(access.issue_add_device_code().unwrap().code),
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(redeemed.trusted);
+
+    let revoked: RevokeDeviceResponse = rpc
+        .unary(
+            device_access_service::methods::REVOKE_DEVICE,
+            &RevokeDeviceRequest {
+                device_id: id.to_string(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(revoked.revoked);
+    assert!(
+        rpc.unary::<_, ListDevicesResponse>(
+            device_access_service::methods::LIST_DEVICES,
+            &ListDevicesRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .is_err()
+    );
+
+    assert_eq!(access.check_device_trust(&id), DeviceTrust::Untrusted);
+
+    offline.set_policy(AccessPolicy::Approve).unwrap();
+    let (rpc, _session, retry) = relay_session(router, id.clone());
+    let mut again = enroll(access.issue_add_device_code().unwrap().code);
+    again.supports_approval = true;
+    let asked: RedeemAddDeviceCodeResponse = rpc
+        .unary(
+            device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+            &again,
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(!asked.trusted, "the same key needs a new approval");
+    assert!(asked.approval.is_some());
+    assert!(!access.is_trusted(&id));
+    task.abort();
+    retry.abort();
+}
+
+/// Only the device itself leaves without a trace: one that another device revoked stays out.
+#[tokio::test]
+async fn a_device_that_another_one_revoked_stays_revoked() {
+    let dir = temp_state_dir("sigo-access-other-revoke");
+    trust_new_devices(&dir);
+    let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+    let env = Arc::new(TestEnvironment::linked(
+        "env-test",
+        "https://example.com",
+        "owner",
+    ));
+    let access = manager(&dir, clock, env);
+    let router = Arc::new(
+        RpcRouter::new(DaemonAuthorizer::new(access.clone(), false)).with_service(
+            DeviceAccessServiceServer::new(DeviceAccess::new(access.clone())),
+        ),
+    );
+    let (owner, lost) = (device_id('a'), device_id('b'));
+    let enroll = async |rpc: &RpcClient| {
+        rpc.unary::<_, RedeemAddDeviceCodeResponse>(
+            device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+            &RedeemAddDeviceCodeRequest {
+                code: access.issue_add_device_code().unwrap().code,
+                device: None,
+                supports_approval: true,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+    };
+    let revoke_lost = async |rpc: &RpcClient| {
+        rpc.unary::<_, RevokeDeviceResponse>(
+            device_access_service::methods::REVOKE_DEVICE,
+            &RevokeDeviceRequest {
+                device_id: lost.to_string(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+    };
+    let (owner_rpc, _owner_session, owner_task) = relay_session(Arc::clone(&router), owner);
+    let (lost_rpc, _lost_session, lost_task) = relay_session(Arc::clone(&router), lost.clone());
+    assert!(enroll(&owner_rpc).await.unwrap().trusted);
+    assert!(enroll(&lost_rpc).await.unwrap().trusted);
+
+    assert!(revoke_lost(&owner_rpc).await.unwrap().revoked);
+    assert_eq!(access.check_device_trust(&lost), DeviceTrust::Revoked);
+    // Signing out afterwards does not lift it, and neither does asking again.
+    assert!(revoke_lost(&lost_rpc).await.is_err());
+    let (retry_rpc, _retry_session, retry_task) = relay_session(router, lost.clone());
+    let refused = enroll(&retry_rpc).await.unwrap_err();
+    assert!(matches!(
+        refused,
+        RpcError::Status { domain_code, .. } if domain_code == codes::DEVICE_REVOKED
+    ));
+    assert_eq!(access.check_device_trust(&lost), DeviceTrust::Revoked);
+    for task in [owner_task, lost_task, retry_task] {
+        task.abort();
+    }
 }

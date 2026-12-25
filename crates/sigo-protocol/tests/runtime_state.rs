@@ -74,7 +74,7 @@ fn sample_snapshot(revision: u64) -> RuntimeStateSnapshot {
 fn writes_owner_only_snapshot_and_reads_it_back() {
     let dir = temp_dir("sigo-runtime-state");
     let snapshot = sample_snapshot(7);
-    write_runtime_state(&dir, &snapshot).unwrap();
+    write_runtime_state(&dir, &snapshot, None).unwrap();
 
     let path = runtime_state_path(&dir);
     assert_eq!(path.file_name().unwrap().to_str(), Some(RUNTIME_STATE_FILE));
@@ -93,10 +93,10 @@ fn missing_or_empty_snapshot_removes_the_file() {
     let dir = temp_dir("sigo-runtime-state-empty");
     assert!(read_runtime_state(&dir).unwrap().is_none());
 
-    write_runtime_state(&dir, &sample_snapshot(1)).unwrap();
+    write_runtime_state(&dir, &sample_snapshot(1), None).unwrap();
     assert!(runtime_state_path(&dir).exists());
 
-    write_runtime_state(&dir, &RuntimeStateSnapshot::default()).unwrap();
+    write_runtime_state(&dir, &RuntimeStateSnapshot::default(), None).unwrap();
     assert!(!runtime_state_path(&dir).exists());
     assert!(read_runtime_state(&dir).unwrap().is_none());
     let _ = fs::remove_dir_all(&dir);

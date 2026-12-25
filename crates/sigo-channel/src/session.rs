@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -268,6 +269,8 @@ struct SessionState {
     openings: VecDeque<PendingOpening>,
     control: VecDeque<Vec<u8>>,
     buffered_bytes: usize,
+    /// Calls the peer had finished when the channel ended, with the last message still unread.
+    finished_calls: HashMap<u32, Option<Vec<u8>>>,
     failure: Option<MuxError>,
     authenticated: bool,
     last_inbound: Instant,
@@ -385,6 +388,17 @@ impl SessionState {
         self.failure = Some(err.clone());
         let ids: Vec<u32> = self.streams.keys().copied().collect();
         for id in ids {
+            // Only for streams we opened: a request whose caller is gone must not run.
+            if id % 2 != self.remote_parity
+                && let Some(stream) = self.streams.get_mut(&id)
+                && stream.received_close
+            {
+                let last = stream
+                    .incoming
+                    .as_mut()
+                    .and_then(|inc| inc.completed.take());
+                self.finished_calls.insert(id, last);
+            }
             self.abort_stream(id, err.clone());
         }
         self.openings.clear();
@@ -392,7 +406,11 @@ impl SessionState {
     }
 }
 
+/// Numbers the sessions of this process in the order they opened.
+static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
+
 struct SessionInner {
+    number: u64,
     state: Mutex<SessionState>,
     write_notify: Notify,
     closer: CarrierCloser,
@@ -579,6 +597,7 @@ impl MuxSession {
         let (closed_tx, _) = watch::channel(None);
 
         let inner = Arc::new(SessionInner {
+            number: NEXT_SESSION.fetch_add(1, Ordering::Relaxed),
             state: Mutex::new(SessionState {
                 frame_size,
                 send_ack,
@@ -591,6 +610,7 @@ impl MuxSession {
                 openings: VecDeque::new(),
                 control: VecDeque::new(),
                 buffered_bytes: 0,
+                finished_calls: HashMap::new(),
                 failure: None,
                 authenticated: initially_auth,
                 last_inbound: Instant::now(),
@@ -1183,6 +1203,11 @@ impl MuxStream {
         self.id
     }
 
+    /// The number of its session in this process. A session that opened later has a higher one.
+    pub fn session_number(&self) -> u64 {
+        self.session.number
+    }
+
     pub fn options(&self) -> &StreamOptions {
         &self.options
     }
@@ -1288,12 +1313,12 @@ impl MuxStream {
 
         let pending_rx = {
             let mut state = self.session.state.lock_unpoisoned();
-            if let Some(err) = &state.failure {
-                return Err(err.clone());
-            }
             let Some(stream) = state.streams.get_mut(&self.id) else {
+                if let Some(last) = state.finished_calls.get_mut(&self.id) {
+                    return Ok(last.take());
+                }
                 if *self.cancel_rx.borrow() {
-                    return Err(MuxError::StreamReset);
+                    return Err(state.failure.clone().unwrap_or(MuxError::StreamReset));
                 }
                 return Ok(None);
             };

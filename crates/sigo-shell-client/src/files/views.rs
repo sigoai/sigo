@@ -198,6 +198,18 @@ impl FilesProjection {
         self.replace_peek(&mut guard, Some(request), slice, mode);
     }
 
+    /// Reads the diff of one file under the root of the rail, as a unified patch for the Changes
+    /// sheet. It is empty when the file has no lines to show: binary, or over the size limit.
+    pub async fn read_change(&self, path: &str) -> Result<String, EnvironmentClientError> {
+        let (connection, root_handle) = self.rail_connection().await?;
+        let operation = self.next_operation_id("read-change");
+        let diff = connection
+            .port
+            .read_diff(&root_handle, path, &operation)
+            .await?;
+        Ok(diff.to_unified_patch())
+    }
+
     /// Opens `FilePeek` for a terminal `Cmd+click` link.
     pub fn open_file_from_terminal_link(
         self: &Arc<Self>,

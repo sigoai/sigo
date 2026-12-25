@@ -7,23 +7,37 @@ import {
   keymap,
   type Point,
   signal,
-  Text,
   View,
   type ViewRef,
 } from "nsh";
 import { type FilePeekSliceVm, type FilesRailSliceVm, SigoFiles } from "sigo-native";
 
-import { copyText, Button, Icon, IconButton, popupMenu } from "../ui/index.ts";
-import { fileViewTabs, formatFileInfoFooter } from "./file-helpers.ts";
+import { copyText, popupMenu } from "../ui/index.ts";
+import { ChangesClean, ChangesOffline } from "./ChangesNotes.tsx";
+import { ChangesBody, ChangesList } from "./ChangesSheet.tsx";
 import { FileBody, type FileViewMode } from "./FileBody.tsx";
 import type { TextKeyboard } from "./FileCode.tsx";
+import { FilePeekHeader } from "./FilePeekHeader.tsx";
 import { FILE_PEEK_KEYS, readFileKey } from "./files-keyboard.ts";
 import { type FilesNavigation, moveSelection, nativeFilesNavigation } from "./files-navigation.ts";
-import type { LineRange } from "./FileSelectionToolbar.tsx";
+import { FileSelectionToolbar, type LineRange } from "./FileSelectionToolbar.tsx";
 import { FileStatusStrip } from "./FileStatusStrip.tsx";
 import { type ListKeyboard, listKeyboard } from "./list-keyboard.ts";
 import { openInEditor, revealInFinder } from "./local-file-actions.ts";
+import type { PatchSelection } from "./patch-lines.ts";
 import { insertReference, openAsPane } from "./terminal-actions.ts";
+
+interface StageBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+const EDGES = { top: 0, right: 0, bottom: 0, left: 0 } as const;
+
+/** A narrower window has no room for the list of files beside the changes. */
+const CHANGES_LIST_BREAKPOINT = 1080;
 
 export interface FilePeekOverlayProps {
   readonly peek: Accessor<FilePeekSliceVm>;
@@ -33,7 +47,10 @@ export interface FilePeekOverlayProps {
   /** Gives the keyboard to the focused terminal when the peek closes. */
   readonly onFocusTerminal?: () => void;
   readonly windowWidth?: Accessor<number>;
-  readonly wide?: boolean;
+  /** The panes, which the peek lies in the middle of. Without it that is the whole window. */
+  readonly stage?: Accessor<StageBounds | undefined> | undefined;
+  /** Shows every changed file, one under the other, in place of one file. */
+  readonly changesSheet?: Accessor<boolean> | undefined;
   /** Terminal that the selected lines go to, `null` when there is none. */
   readonly insertTarget: Accessor<string | null>;
   readonly initialSelectedRange?: LineRange | null;
@@ -44,17 +61,26 @@ export interface FilePeekOverlayProps {
 }
 
 /**
- * Floating `FilePeek` viewer (`FilePeek.dc.html`, `FilePeekWide.dc.html`, Decision 0081,
- * `DP-083`, `DP-084`, `DU-013`, `SIGO-1112`).
+ * Floating `FilePeek` viewer (`FilePeek.dc.html`, `FilePeekWide.dc.html`, Decisions 0081 and
+ * 0187, `DP-083`, `DP-084`, `DU-013`, `SIGO-1112`), and the Changes sheet (`DeskChanges.dc.html`):
+ * the same file, header and keys, with all changed files around it.
  */
 export function FilePeekOverlay(props: FilePeekOverlayProps) {
   const selectedRange = signal<LineRange | null>(props.initialSelectedRange ?? null);
 
   const isOpen = computed(() => props.peek().open);
-  const isWide = computed(() => props.wide === true || (props.windowWidth?.() ?? 1440) >= 1600);
-  const isDeleted = computed(() => props.peek().freshness === "deleted");
+  const navigation = props.navigation ?? nativeFilesNavigation;
+  const sheetRail = computed(() => (props.changesSheet?.() === true ? props.rail : undefined));
+  const narrow = computed(() => (props.windowWidth?.() ?? 1440) < CHANGES_LIST_BREAKPOINT);
+  const nothingChanged = computed(() => {
+    const rail = sheetRail()?.();
+    return rail !== undefined && rail.changesState === "ready" && rail.changes.length === 0;
+  });
+  /** The sheet shows the whole current file in place of the changes. */
+  const wholeFile = signal(false);
+  /** Lines picked in the changes, which can be of any file in view. */
+  const picked = signal<(PatchSelection & { readonly path: string }) | null>(null);
   const canPin = computed(() => props.peek().canPinAsPane);
-  const tabs = computed(() => fileViewTabs(props.peek()));
   /** Another file starts at its top; a new version of the same file keeps its place. */
   const fileKey = computed(() => `${props.peek().environmentId}:${props.peek().resolvedPath}`);
   // Lines selected in one file say nothing about the next one.
@@ -64,8 +90,10 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
     if (key === selectedIn) return;
     selectedIn = key;
     selectedRange.set(null);
+    wholeFile.set(false);
   });
   const activeMode = computed<FileViewMode>(() => {
+    if (sheetRail()) return wholeFile() ? "file" : "diff";
     const raw = props.peek().viewMode;
     if (raw === "diff") return "diff";
     if (raw === "preview") return "preview";
@@ -74,6 +102,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
 
   const handleClose = () => {
     selectedRange.set(null);
+    picked.set(null);
     if (props.onClose) {
       props.onClose();
       return;
@@ -98,6 +127,8 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
   };
 
   const setViewMode = (mode: "file" | "diff" | "preview") => {
+    wholeFile.set(mode === "file");
+    picked.set(null);
     if (props.onSetViewMode) {
       props.onSetViewMode(mode);
       return;
@@ -131,6 +162,9 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
         label: "Copy relative path",
         onSelect: () => void copyText(current.path, "the path"),
       },
+      ...(sheetRail() && narrow() && canPin()
+        ? [{ id: "peek-open-as-pane", label: "Open as pane", onSelect: handleOpenAsPane }]
+        : []),
       ...(current.canOpenExternally
         ? [
             { type: "separator" as const },
@@ -155,19 +189,19 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
   };
 
   const handleSendSelection = () => {
-    const range = selectedRange();
+    const range = picked()?.range ?? selectedRange();
     if (!range) return;
     const current = props.peek();
+    const path = picked()?.path ?? current.path;
     const ref =
-      range.start === range.end
-        ? `${current.path}:${range.start}`
-        : `${current.path}:${range.start}-${range.end}`;
+      range.start === range.end ? `${path}:${range.start}` : `${path}:${range.start}-${range.end}`;
     insertReference(current, ref);
   };
 
   // A click on a terminal takes the keyboard there, and the chord still belongs to the selection.
   const canSend = computed(
-    () => isOpen() && selectedRange() !== null && props.insertTarget() !== null,
+    () =>
+      isOpen() && (selectedRange() !== null || picked() !== null) && props.insertTarget() !== null,
   );
   effect(() => {
     if (!canSend()) return;
@@ -250,9 +284,21 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
     else if (key.kind === "move") {
       const rail = props.rail?.();
       if (rail?.open) {
-        moveSelection(rail, key.to, true, props.navigation ?? nativeFilesNavigation);
+        moveSelection(rail, key.to, true, navigation);
       }
     }
+  };
+
+  /** The sheet lies over the window, a peek in the middle of the panes. */
+  const frame = () => {
+    if (sheetRail()) {
+      const side = narrow() ? 16 : 100;
+      return { ...EDGES, paddingTop: 56, paddingBottom: 44, paddingHorizontal: side };
+    }
+    const stage = props.stage?.();
+    return stage
+      ? { left: stage.x, top: stage.y, width: stage.width, height: stage.height, padding: 32 }
+      : { ...EDGES, padding: 32 };
   };
 
   return (
@@ -260,9 +306,15 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
       <If when={isOpen()}>
         <View
           testID="file-peek-overlay-container"
-          class="absolute inset-0 z-30 flex-row items-center justify-center p-6"
-          style={{ pointerEvents: "box-none" }}
+          class="absolute z-30 flex-row justify-center"
+          style={frame()}
         >
+          <View
+            testID="file-peek-scrim"
+            focusable={false}
+            class={`absolute inset-0 bg-fill-scrim opacity-40 ${sheetRail() ? "" : "rounded-(--radius-card)"}`}
+            onPress={handleClose}
+          />
           <View
             ref={takeKeyboard}
             testID="file-peek-dialog"
@@ -274,157 +326,90 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
             onFocusIn={() => hasKeyboard.set(true)}
             onFocusOut={() => hasKeyboard.set(false)}
             onKeyDown={handleKeyDown}
-            accessibilityLabel={`${props.peek().name || "File"} peek`}
-            class="flex-col overflow-hidden rounded-(--radius-panel) corner-squircle bg-surface-popover border border-line-overlay outline-none"
+            accessibilityLabel={sheetRail() ? "Changes" : `${props.peek().name || "File"} peek`}
+            class="flex-row overflow-hidden rounded-(--radius-panel) corner-squircle bg-surface-popover shadow-xl border-[0.5px] border-line-overlay outline-none"
             style={{
-              width: isWide() ? 1160 : 820,
-              maxWidth: "92%",
-              height: "84%",
+              width: "100%",
+              maxWidth: sheetRail() ? 1240 : 832,
+              height: "100%",
               pointerEvents: "auto",
             }}
           >
-            <View
-              testID="file-peek-header"
-              class="h-[48px] shrink-0 flex-row items-center gap-2 pl-3.5 pr-2 border-b border-line-hair"
-            >
-              <Icon
-                name={props.peek().kind === "image" ? "image" : "file-code"}
-                size="md"
-                tone="muted"
-              />
-              <View class="flex-1 flex-col min-w-0">
-                <Text
-                  testID="file-peek-title"
-                  class={
-                    isDeleted()
-                      ? "text-(--text-body-sm) font-semibold text-fg-muted line-through truncate select-none"
-                      : "text-(--text-body-sm) font-semibold text-fg truncate select-none"
-                  }
-                >
-                  {props.peek().name}
-                </Text>
-                {props.peek().dir.length > 0 ? (
-                  <Text class="text-(--text-label) text-fg-subtle truncate select-none">
-                    {props.peek().dir}
-                  </Text>
-                ) : null}
-              </View>
-
-              {props.peek().hasDiff ? (
-                <View
-                  testID="file-peek-diff-counts"
-                  accessibilityLabel={`${props.peek().added} lines added, ${props.peek().removed} removed`}
-                  class="flex-row items-center gap-1.5 shrink-0"
-                >
-                  <Text class="text-(--text-label) font-mono text-fg-diff-added select-none">
-                    {`+${props.peek().added}`}
-                  </Text>
-                  <Text class="text-(--text-label) font-mono text-fg-diff-removed select-none">
-                    {`-${props.peek().removed}`}
-                  </Text>
-                </View>
-              ) : null}
-
-              {tabs().length > 0 ? (
-                <View
-                  role="tablist"
-                  accessibilityLabel="File view"
-                  class="h-[26px] p-0.5 flex-row items-center gap-0.5 rounded-(--radius-capsule) bg-fill-segment shrink-0"
-                >
-                  <Each of={tabs()} key={(tab) => tab.id}>
-                    {(tab) => (
-                      <View
-                        testID={`file-peek-tab-${tab().id}`}
-                        role="tab"
-                        accessibilityLabel={tab().label}
-                        accessibilityState={{ selected: activeMode() === tab().id }}
-                        class={
-                          activeMode() === tab().id
-                            ? "h-[22px] px-2.5 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"
-                            : "h-[22px] px-2.5 items-center justify-center rounded-(--radius-capsule) cursor-default select-none"
-                        }
-                        onPress={() => setViewMode(tab().id)}
-                      >
-                        <Text class="text-(--text-label) font-medium text-fg select-none">
-                          {tab().label}
-                        </Text>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              ) : null}
-
-              {canPin() ? (
-                <Button
-                  testID="file-peek-open-as-pane"
-                  size="sm"
-                  variant="secondary"
-                  accessibilityLabel="Open as pane"
-                  onPress={handleOpenAsPane}
-                >
-                  Open as pane
-                </Button>
-              ) : null}
-
-              <IconButton
-                testID="file-peek-more-actions"
-                icon="more-horizontal"
-                size="sm"
-                variant="ghost"
-                accessibilityLabel="More actions"
-                onPress={() => openMoreMenu()}
-              />
-
-              <IconButton
-                testID="file-peek-close"
-                icon="x"
-                size="sm"
-                variant="ghost"
-                accessibilityLabel="Close peek"
-                onPress={handleClose}
-              />
-            </View>
-
-            <FileStatusStrip testID="file-peek-status-strip" file={props.peek} />
-
-            <Each of={[fileKey()]} key={(key) => key}>
-              {() => (
-                <FileBody
-                  partTestID={(part) =>
-                    part === "diff" ? "file-peek-diff-view" : `file-peek-${part}`
-                  }
-                  file={props.peek}
-                  mode={activeMode}
-                  wide={isWide}
-                  selection={{
-                    range: selectedRange,
-                    onSelect: (next) => selectedRange.set(next),
-                    onSend: handleSendSelection,
-                    target: props.insertTarget,
-                  }}
-                  onTextKeyboardChange={(next) => textKeyboard.set(next)}
-                  onRevealInFinder={handleRevealInFinder}
-                  onCopyPath={handleCopyPath}
-                  onRetry={handleRetry}
+            <If when={!narrow() && !nothingChanged() ? sheetRail() : undefined}>
+              {(rail) => (
+                <ChangesList
+                  rail={rail()}
+                  current={() => props.peek().path}
+                  navigation={navigation}
                 />
               )}
-            </Each>
+            </If>
+            <View class="flex-1 min-w-0 flex-col">
+              <FilePeekHeader
+                peek={props.peek}
+                sheetRail={sheetRail}
+                narrow={narrow}
+                empty={nothingChanged}
+                mode={activeMode}
+                navigation={navigation}
+                onSetMode={setViewMode}
+                onOpenAsPane={handleOpenAsPane}
+                onMore={() => openMoreMenu()}
+                onClose={handleClose}
+              />
 
-            <View
-              testID="file-peek-footer"
-              class="h-[30px] shrink-0 px-3.5 flex-row items-center justify-between border-t border-line-hair"
-            >
-              <View class="flex-row items-center gap-3">
-                <Text class="text-(--text-label) text-fg-subtle select-none">Esc Close</Text>
-                {canPin() ? (
-                  <Text class="text-(--text-label) text-fg-subtle select-none">
-                    Return Open as pane
-                  </Text>
-                ) : null}
-              </View>
-              <Text testID="file-peek-info" class="text-(--text-label) text-fg-subtle select-none">
-                {formatFileInfoFooter(props.peek())}
-              </Text>
+              {sheetRail() && !wholeFile() ? (
+                <ChangesOffline offline={sheetRail()?.().offline === true} />
+              ) : (
+                <FileStatusStrip testID="file-peek-status-strip" file={props.peek} />
+              )}
+
+              {nothingChanged() ? <ChangesClean folder={sheetRail()?.().rootName ?? ""} /> : null}
+              <If when={!nothingChanged() && !wholeFile() ? sheetRail() : undefined}>
+                {(rail) => (
+                  <View class="relative flex-1">
+                    <ChangesBody
+                      rail={rail()}
+                      current={() => props.peek().path}
+                      currentPatch={() => props.peek().diffPatch}
+                      navigation={navigation}
+                      onSelect={(path, selection) =>
+                        picked.set(selection ? { ...selection, path } : null)
+                      }
+                    />
+                    {picked() ? (
+                      <FileSelectionToolbar
+                        target={props.insertTarget}
+                        onSend={handleSendSelection}
+                        onCopy={() => void copyText(picked()?.text ?? "", "the lines")}
+                      />
+                    ) : null}
+                  </View>
+                )}
+              </If>
+              <If when={!sheetRail() || (wholeFile() && !nothingChanged())}>
+                <Each of={[fileKey()]} key={(key) => key}>
+                  {() => (
+                    <FileBody
+                      partTestID={(part) =>
+                        part === "diff" ? "file-peek-diff-view" : `file-peek-${part}`
+                      }
+                      file={props.peek}
+                      mode={activeMode}
+                      selection={{
+                        range: selectedRange,
+                        onSelect: (next) => selectedRange.set(next),
+                        onSend: handleSendSelection,
+                        target: props.insertTarget,
+                      }}
+                      onTextKeyboardChange={(next) => textKeyboard.set(next)}
+                      onRevealInFinder={handleRevealInFinder}
+                      onCopyPath={handleCopyPath}
+                      onRetry={handleRetry}
+                    />
+                  )}
+                </Each>
+              </If>
             </View>
           </View>
         </View>

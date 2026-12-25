@@ -9,8 +9,10 @@ import {
   chatPrompt,
   chatPromptKeys,
   chatViewStatus,
+  promptIdentity,
   toChatEntries,
   useConversation,
+  useAgentWorking,
   useOfflineConversation,
   type ChatPrompt,
 } from "@sigo/conversations/headless";
@@ -55,6 +57,7 @@ import { ChatThread } from "./ui/index.ts";
 
 /** Replying via Relay takes two round trips (verify and send). */
 const KEY_TIMEOUT_MS = 25_000;
+const LOADING = { status: "loading" } as const;
 /** Pause before following the Inbox again after its stream ends. */
 const INBOX_RETRY_MS = 3_000;
 /** How long the system paste button may take to hand over the clipboard once tapped. */
@@ -159,10 +162,14 @@ export function TerminalChat({
       ),
     [address, coreId, environment.access, environmentId],
   );
-  const state = useConversation(client, reference, cache, true);
-  const savedEntries = useOfflineConversation(state, cache, environment.access?.signal);
+  const conversation = useConversation(client, reference, cache, true);
+  const savedEntries = useOfflineConversation(conversation, cache, environment.access?.signal);
+  // Offline, the conversation is only shown: nothing can be sent, stopped, answered or loaded until it opens again.
+  const offline = conversation.status === "open" && conversation.offline;
+  const state = offline ? LOADING : conversation;
   const saved = Boolean(savedEntries?.length);
   const { entry, others } = useTerminalInbox(environment, reference, active);
+  useAgentWorking(client, reference, entry?.state);
   const [draft, setDraft] = useTerminalDraft(draftTarget, "chat", {
     accessSignal: environment.access?.signal,
   });
@@ -329,6 +336,7 @@ export function TerminalChat({
       environment,
       request,
       key,
+      question: promptIdentity(prompt),
       signal: AbortSignal.timeout(KEY_TIMEOUT_MS),
       preview: previewInboxRequest,
       send: replyInboxRequest,

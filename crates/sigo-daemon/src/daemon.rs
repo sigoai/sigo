@@ -647,7 +647,6 @@ pub async fn start_daemon_speaking(
         "runtime-ondemand".to_owned(),
         "status".to_owned(),
         "terminal-directory".to_owned(),
-        "terminal-records-v7".to_owned(),
         "workspace-replica".to_owned(),
         "worktree".to_owned(),
     ];
@@ -737,7 +736,7 @@ pub async fn start_daemon_speaking(
         crate::relay_link::read_environment_snapshot(&options.state_dir)
             .ok()
             .flatten()
-            .is_some_and(|snapshot| snapshot.unlinked_at.is_none() && snapshot.trusted_devices > 0);
+            .is_some_and(|snapshot| snapshot.ended.is_none() && snapshot.trusted_devices > 0);
     if linked_with_trusted_devices
         || crate::runtime_supervisor::has_configured_work(&options.state_dir)
     {

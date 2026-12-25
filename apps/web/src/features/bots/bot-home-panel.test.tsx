@@ -354,6 +354,57 @@ test("renders a warm conversation on its first render while both live transports
   }
 });
 
+test("keeps the open conversation while its source changes, but never shows it for another Bot", () => {
+  const queryClient = createTestQueryClient();
+  const client = {
+    environmentKey: "local:env_local",
+    environmentId: sampleBot.environmentId,
+    rpc: createFakeRpcClient(
+      () => new Promise<unknown>(() => undefined),
+      () => new ReadableStream<unknown>(),
+    ),
+    snapshots: {
+      readPresence: () => new Promise<null>(() => undefined),
+      readConversation: () => new Promise<null>(() => undefined),
+      readArchivePage: async () => null,
+    },
+  };
+  const detail = botDetailQueryOptions(client, sampleBot.id, true, () => false);
+  queryClient.setQueryData<BotConversationRead>(detail.queryKey, {
+    source: "live",
+    conversation: {
+      bot: sampleBot,
+      items: [],
+      tasks: [],
+      decisionCards: [],
+      proofs: [],
+      delegatedAnswers: [],
+      documents: [],
+      activeTurn: null,
+    },
+  });
+  function Conversation({ botId, avoidWake }: { botId: string; avoidWake: boolean }) {
+    const { isLoading, view } = useBotConversationSubscription(client, botId, { avoidWake });
+    return <h1>{isLoading ? "Loading" : view.bot?.name}</h1>;
+  }
+  const page = (botId: string, avoidWake: boolean) => (
+    <QueryClientProvider client={queryClient}>
+      <Conversation botId={botId} avoidWake={avoidWake} />
+    </QueryClientProvider>
+  );
+  const { rerender, unmount } = renderView(page(sampleBot.id, true));
+  try {
+    expect(screen.getByRole("heading")).toHaveTextContent("Iris");
+    rerender(page(sampleBot.id, false));
+    expect(screen.getByRole("heading")).toHaveTextContent("Iris");
+    rerender(page("bot_other", false));
+    expect(screen.getByRole("heading")).toHaveTextContent("Loading");
+  } finally {
+    unmount();
+    queryClient.clear();
+  }
+});
+
 test("streams a formatted reply without rendering the timeline and announces settlement once", async () => {
   const queries = createTestQueryClient();
   const { readable, writable } = new TransformStream<unknown>();

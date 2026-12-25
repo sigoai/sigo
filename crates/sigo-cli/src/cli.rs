@@ -7,6 +7,7 @@ use crate::ProcessCommandRunner;
 use crate::codes::{ErrorCode, ExitCode};
 use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
+use crate::open_place::OpenFlags;
 use crate::output::{CliError, OutputWriter};
 use crate::{
     account, agent, api, computer, daemon, device, doctor, document, explainer, explainer_answer,
@@ -135,8 +136,12 @@ enum Command {
     /// Show the local computer using cached state.
     #[command(hide = true)]
     Overview,
-    /// Open the Sigo Desktop app.
+    /// Open Sigo Desktop, or Sigo in the browser where Desktop is not installed.
     Open {
+        /// Always use the browser.
+        #[arg(long)]
+        web: bool,
+        /// Print the link instead of opening it.
         #[arg(long)]
         print: bool,
     },
@@ -179,11 +184,15 @@ enum DaemonCommand {
 enum ComputerCommand {
     /// List Computers linked to your account and their online status.
     List,
-    /// Show the account link and online status of a Computer, or open it in Sigo Desktop.
+    /// Show the account link and online status of a Computer, or open it.
     View {
         computer: Option<String>,
+        /// Open it in Sigo Desktop, or in the browser where Desktop is not installed.
         #[arg(long)]
         open: bool,
+        /// Open it in the browser.
+        #[arg(long)]
+        web: bool,
     },
     /// Connect to another Computer through the Relay.
     Connect { computer: String },
@@ -208,6 +217,9 @@ enum ComputerCommand {
         token_stdin: bool,
         #[arg(long)]
         device_code: bool,
+        /// Replace the running Sigo that is already linked as this computer.
+        #[arg(long)]
+        replace: bool,
     },
 }
 
@@ -275,11 +287,15 @@ enum TerminalCommand {
     },
     /// Attach to a Terminal. Type to take control.
     Attach { reference: Option<String> },
-    /// Print the current Terminal screen, or open it in Sigo Desktop.
+    /// Print the current Terminal screen, or open it.
     View {
         reference: Option<String>,
+        /// Open it in Sigo Desktop, or in the browser where Desktop is not installed.
         #[arg(long)]
         open: bool,
+        /// Open it in the browser.
+        #[arg(long)]
+        web: bool,
     },
     /// Send exact text to a Terminal.
     Send { reference: String, text: String },
@@ -297,9 +313,13 @@ enum SpaceCommand {
         #[arg(long)]
         computer: Option<String>,
     },
-    /// Open a Space in Sigo Desktop.
+    /// Open a Space in Sigo Desktop, or in the browser where Desktop is not installed.
     Open {
         reference: Option<String>,
+        /// Always use the browser.
+        #[arg(long)]
+        web: bool,
+        /// Print the link instead of opening it.
         #[arg(long)]
         print: bool,
     },
@@ -312,13 +332,17 @@ enum AgentCommand {
         #[arg(long)]
         computer: Option<String>,
     },
-    /// Show an agent's state and current Request, or open it in Sigo Desktop.
+    /// Show an agent's state and current Request, or open it.
     View {
         agent: Option<String>,
         #[arg(long)]
         computer: Option<String>,
+        /// Open it in Sigo Desktop, or in the browser where Desktop is not installed.
         #[arg(long)]
         open: bool,
+        /// Open it in the browser.
+        #[arg(long)]
+        web: bool,
     },
     /// Answer an agent's current Request.
     Reply {
@@ -723,7 +747,8 @@ pub fn dispatch(
             ComputerCommand::View {
                 computer: target,
                 open,
-            } => computer::run_view(target.as_deref(), open, output),
+                web,
+            } => computer::run_view(target.as_deref(), open_flags(open, web), output),
             ComputerCommand::Rename {
                 computer_or_name,
                 name,
@@ -736,7 +761,8 @@ pub fn dispatch(
                 token,
                 token_stdin,
                 device_code,
-            } => computer::run_link(token, token_stdin, device_code, output),
+                replace,
+            } => computer::run_link(token, token_stdin, device_code, replace, output),
             ComputerCommand::Connect { computer } => computer::run_connect(&computer, output),
             ComputerCommand::Update { computer } => computer::run_update_remote(&computer, output),
         },
@@ -815,9 +841,11 @@ pub fn dispatch(
             TerminalCommand::Attach { reference } => {
                 terminal_attach::run_attach(reference.as_deref(), output)
             }
-            TerminalCommand::View { reference, open } => {
-                workbench::run_terminal_view(reference.as_deref(), open, output)
-            }
+            TerminalCommand::View {
+                reference,
+                open,
+                web,
+            } => workbench::run_terminal_view(reference.as_deref(), open_flags(open, web), output),
             TerminalCommand::Send { reference, text } => {
                 terminal::run_send(&reference, text, output)
             }
@@ -827,9 +855,11 @@ pub fn dispatch(
             SpaceCommand::List { computer } => {
                 workbench::run_space_list(computer.as_deref(), output)
             }
-            SpaceCommand::Open { reference, print } => {
-                workbench::run_space_open(reference.as_deref(), print, output)
-            }
+            SpaceCommand::Open {
+                reference,
+                web,
+                print,
+            } => workbench::run_space_open(reference.as_deref(), OpenFlags { web, print }, output),
         },
         Command::Api { procedure, yes } => api::run_api(&procedure, yes, output),
         Command::Workspace { command } => match command {
@@ -1098,7 +1128,13 @@ pub fn dispatch(
                 agent: selector,
                 computer,
                 open,
-            } => agent::run_view(selector.as_deref(), computer.as_deref(), open, output),
+                web,
+            } => agent::run_view(
+                selector.as_deref(),
+                computer.as_deref(),
+                open_flags(open, web),
+                output,
+            ),
             AgentCommand::Reply {
                 agent: selector,
                 text_arg,
@@ -1138,7 +1174,7 @@ pub fn dispatch(
             status::run_overview(output);
             ExitCode::Success
         }
-        Command::Open { print } => daemon::run_open(print, output),
+        Command::Open { web, print } => daemon::run_open(OpenFlags { web, print }, output),
         Command::Start => runner.run_foreground(output),
         Command::Daemon { command } => match command {
             DaemonCommand::Run => runner.run_foreground(output),
@@ -1159,6 +1195,11 @@ pub fn dispatch(
             DaemonCommand::Logs => daemon::run_service_action(DaemonServiceAction::Logs, output),
         },
     }
+}
+
+/// What `--open` and `--web` ask a view command for; without either it prints.
+fn open_flags(open: bool, web: bool) -> Option<OpenFlags> {
+    (open || web).then_some(OpenFlags { web, print: false })
 }
 
 fn handle_clap_error(err: &clap::Error, output: &mut OutputWriter<'_>) -> ExitCode {

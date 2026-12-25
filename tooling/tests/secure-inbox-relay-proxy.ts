@@ -52,6 +52,7 @@ export async function shapeSecureInboxRelay(
   const flights: Flight[] = [];
   let blocked = false;
   let hold = false;
+  let holdReplies = false;
   function write(socket: Socket, data: Buffer) {
     setTimeout(() => {
       if (!socket.destroyed) socket.write(data);
@@ -132,6 +133,8 @@ export async function shapeSecureInboxRelay(
         write(browser, frame);
       });
       const forward = (payload: Buffer) => {
+        // Bytes held here never reach the browser: a drop loses them, as a broken network does.
+        if (holdReplies) return;
         connected.toBrowser += payload.length;
         if (capture) captured.push(Buffer.from(payload));
         if (fault && "corruptServerFirstFrame" in fault) inbound(payload);
@@ -170,15 +173,24 @@ export async function shapeSecureInboxRelay(
         }
       }
     },
+    /** From here on the computer gets what the browser sends, and its answers are lost. Ends with `restore`. */
+    loseReplies() {
+      holdReplies = true;
+    },
     drop(retainPreviousHost = false) {
       blocked = true;
       const previous = flights.at(-1);
       if (previous && retainPreviousHost) previous.retainHost = true;
-      for (const flight of flights) flight.browser.destroy();
+      for (const flight of flights) {
+        flight.held.length = 0;
+        flight.browser.destroy();
+      }
       return previous;
     },
     restore() {
       blocked = false;
+      holdReplies = false;
+      hold = false;
     },
     close() {
       for (const socket of sockets) socket.destroy();

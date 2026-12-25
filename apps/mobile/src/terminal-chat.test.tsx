@@ -38,6 +38,7 @@ const fake = vi.hoisted(() => ({
   inbox: undefined as TerminalInbox | undefined,
   preview: vi.fn(async () => ({ status: "current", tail: ["Advance?", "  1. Yes"], agent: null })),
   reply: vi.fn(async () => ({ status: "sent" })),
+  agentWorking: vi.fn(),
   stop: vi.fn(async (): Promise<string> => "not_stopped"),
   answer: vi.fn(async (): Promise<string> => "sent"),
   commands: vi.fn(async () => [{ name: "compact", description: "Compact the conversation" }]),
@@ -74,6 +75,7 @@ vi.mock("./conversations-channel.ts", () => {
       return () => fake.listeners.delete(listener);
     },
     getState: () => fake.state,
+    agentWorking: fake.agentWorking,
     send: fake.send,
     uploadImage: fake.upload,
     stop: fake.stop,
@@ -226,6 +228,7 @@ test("draws the conversation, its request card from the Inbox, and answers throu
     entry(reference, {}).request,
     { kind: "key", key: "1" },
     expect.any(AbortSignal),
+    undefined,
     undefined,
   );
 });
@@ -638,8 +641,8 @@ test("renders agy screen permission card on Mobile, sends exact digit/esc keys, 
       entries: [
         {
           kind: "permission",
-          id: "agy-permission-1",
-          toolUseId: "agy-permission-1",
+          id: "screen-permission-1",
+          toolUseId: "screen-permission-1",
           question: "Run this command?",
           command: "touch probe.txt",
           options: [
@@ -687,6 +690,7 @@ test("renders agy screen permission card on Mobile, sends exact digit/esc keys, 
     { kind: "key", key: "4" },
     expect.any(AbortSignal),
     undefined,
+    expect.stringContaining('"Run this command?"'),
   );
 
   await act(async () => props.onKey("esc"));
@@ -696,6 +700,7 @@ test("renders agy screen permission card on Mobile, sends exact digit/esc keys, 
     { kind: "key", key: "esc" },
     expect.any(AbortSignal),
     undefined,
+    expect.stringContaining('"Run this command?"'),
   );
 
   // View-only refusal surfaces a clear reason on Mobile without warning about unknown delivery.
@@ -777,4 +782,37 @@ test("shows draft confirmation modal on has_draft with Replace and send and Open
     renderer.container.queryAll((node) => node.props.testID === "chat-draft-guard-dialog"),
   ).toHaveLength(0);
   await act(async () => renderer.unmount());
+});
+
+test("a dropped connection keeps the conversation, says it is not live, and takes no message", async () => {
+  fake.inbox = {
+    entries: [entry(reference, { state: "in_progress", request: null })],
+    fallback: null,
+  };
+  const renderer = await screen();
+  const open: ConversationState = {
+    status: "open",
+    conversationId: "c1",
+    entries: [{ kind: "user", id: "u1", text: "ship it" }],
+    older: "available",
+  };
+  const offlineNote = () =>
+    renderer.container.queryAll((node) => node.props.testID === "chat-offline-snapshot");
+  await act(async () => setState(open));
+  expect(offlineNote()).toHaveLength(0);
+  expect(thread(renderer).props.onStop).toBeTypeOf("function");
+  expect(fake.agentWorking).toHaveBeenLastCalledWith(reference, true);
+
+  await act(async () => setState({ ...open, offline: true }));
+  expect(offlineNote()).toHaveLength(1);
+  const { props } = thread(renderer);
+  expect(props.entries).toContainEqual(expect.objectContaining({ text: "ship it" }));
+  // The thread draws no message field over an offline snapshot.
+  expect(props.offlineSnapshot).toBe(true);
+  const { onStop, onLoadOlder, listCommands, readImage, attach } = props;
+  expect([onStop, onLoadOlder, listCommands, readImage, attach]).toEqual(Array(5).fill(undefined));
+
+  await act(async () => setState(open));
+  expect(offlineNote()).toHaveLength(0);
+  expect(thread(renderer).props.offlineSnapshot).toBe(false);
 });

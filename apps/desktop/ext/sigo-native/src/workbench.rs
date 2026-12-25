@@ -251,6 +251,8 @@ struct WorkbenchInner {
     connect_cancel: Mutex<CancellationToken>,
     environment_tx: watch::Sender<Option<EnvironmentClient>>,
     connected_core_tx: watch::Sender<Option<ConnectedCoreHandle>>,
+    /// The local daemon says that another Sigo took its place in the Account.
+    superseded_tx: watch::Sender<bool>,
     connection_epoch: AtomicU64,
     viewer_fit_locked: AtomicBool,
     interactions: TerminalInteractionController,
@@ -304,6 +306,7 @@ impl WorkbenchManager {
                 connect_cancel: Mutex::new(CancellationToken::new()),
                 environment_tx,
                 connected_core_tx,
+                superseded_tx: watch::channel(false).0,
                 connection_epoch: AtomicU64::new(0),
                 viewer_fit_locked: AtomicBool::new(false),
                 interactions,
@@ -691,6 +694,17 @@ impl WorkbenchManager {
     #[must_use]
     pub fn subscribe_environment(&self) -> watch::Receiver<Option<EnvironmentClient>> {
         self.inner.environment_tx.subscribe()
+    }
+
+    /// Changes when another Sigo takes the place of this Computer in the Account, or it gets it back.
+    pub(crate) fn subscribe_superseded(&self) -> watch::Receiver<bool> {
+        self.inner.superseded_tx.subscribe()
+    }
+
+    pub(crate) fn observe_superseded(&self, superseded: bool) {
+        self.inner
+            .superseded_tx
+            .send_if_modified(|known| std::mem::replace(known, superseded) != superseded);
     }
 
     /// Returns the currently connected Environment + core handle, if any.
@@ -1454,6 +1468,7 @@ impl WorkbenchManager {
                 visible: vm.visible,
                 focused: vm.focused,
                 control_state: vm.control_state.to_owned(),
+                last_take: crate::state::last_take_label(&pane),
                 render_count,
                 render_thread_alive,
                 last_present_us,
@@ -1473,6 +1488,7 @@ impl WorkbenchManager {
                 visible: false,
                 focused: false,
                 control_state: String::from("Unmounted"),
+                last_take: String::from("none"),
                 render_count: m.render_count.load(Ordering::Relaxed),
                 render_thread_alive: m.render_thread_alive(),
                 last_present_us: m.last_present_us.load(Ordering::Relaxed),
@@ -2501,6 +2517,14 @@ impl WorkbenchManager {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
             .ok_or_else(|| ShellError::Workbench(String::from("local environment not connected")))
+    }
+
+    /// Whether a visible pane refused input since the last call.
+    pub(crate) fn take_input_refusal(&self, visible: &[String]) -> bool {
+        visible.iter().any(|id| {
+            self.terminal_pane(id)
+                .is_some_and(|pane| pane.take_input_refusal())
+        })
     }
 
     /// Publishes readiness and scroll-end changes that come from the stream or the wheel, even when

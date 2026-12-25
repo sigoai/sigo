@@ -128,10 +128,18 @@ export function AccountHome({
   const viewerEmail = state.kind === "signed_in" ? state.email : undefined;
   const viewerName = state.kind === "signed_in" ? state.name : undefined;
   const reportSignedIn = useEffectEvent(onSignedIn);
+  async function leaveAccount() {
+    const unreached = await account.signOut();
+    if (unreached.length > 0)
+      Alert.alert(
+        "Signed out",
+        `Could not reach ${unreached.join(", ")}. This device can no longer connect, but it stays in the device list there until you remove it.`,
+      );
+  }
   const reportViewer = useEffectEvent((viewer: MobileJoinViewerSummary | undefined) => {
     onViewerChange?.({
       ...(viewer !== undefined && { viewer }),
-      signOut: account.signOut,
+      signOut: leaveAccount,
     });
   });
   useEffect(() => {
@@ -163,7 +171,7 @@ export function AccountHome({
 
   async function signOut() {
     try {
-      await account.signOut();
+      await leaveAccount();
     } catch {
       Alert.alert("Could not sign out", "Check your connection and try again.");
     }

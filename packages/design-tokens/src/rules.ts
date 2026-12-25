@@ -235,6 +235,7 @@ export const IOS_METRICS_USAGE: Readonly<Record<keyof typeof IOS_METRICS, string
  * Measured mobile Android (Material 3) metrics (dp), symmetric with `IOS_METRICS`.
  */
 export const ANDROID_METRICS = {
+  "hit-target": 48,
   "navigation-bar-height": 80,
   "navigation-bar-bottom": 12,
   "top-app-bar-height": 64,
@@ -242,6 +243,7 @@ export const ANDROID_METRICS = {
 } as const;
 
 export const ANDROID_METRICS_USAGE: Readonly<Record<keyof typeof ANDROID_METRICS, string>> = {
+  "hit-target": "Minimum tappable area (M3).",
   "navigation-bar-height": "M3 NavigationBar height, without the system navigation inset.",
   "navigation-bar-bottom":
     "M3 NavigationBar label-area bottom padding; replaced by a larger system inset when present.",

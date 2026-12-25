@@ -1,7 +1,7 @@
 import { environmentLinks } from "@sigo/relay/schema";
 import { and, eq, ne, sql, type SQL } from "drizzle-orm";
 
-import { pushGatewayRegistrationSchema, type WorkspacePushPayload } from "../contract.ts";
+import { accountPushRegistrationSchema, type WorkspacePushPayload } from "../contract.ts";
 import { expo, failure, json, parse, sendResponseSchema } from "./expo.ts";
 import type { PushGatewayDatabase } from "./handler.ts";
 import { accountPushTokens, pushRegistrations } from "./schema.ts";
@@ -63,7 +63,7 @@ export async function handleAccountPushDevice(
   }
   if (request.method !== "PUT") return new Response(null, { status: 405 });
 
-  const registration = parse(pushGatewayRegistrationSchema, body);
+  const registration = parse(accountPushRegistrationSchema, body);
   if (!registration) return failure("invalid_request", 400);
 
   const [, , inserted] = await db.batch([
@@ -87,6 +87,7 @@ export async function handleAccountPushDevice(
             token: sql`${registration.token}`.as("token"),
             platform: sql`${registration.platform}`.as("platform"),
             registeredAt: sql`${now}`.as("registered_at"),
+            development: sql`${Number(registration.development)}`.as("development"),
           })
           .from(sql`(select 1)`)
           .where(account.canRegister),

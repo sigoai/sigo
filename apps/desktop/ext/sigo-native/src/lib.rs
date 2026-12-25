@@ -84,8 +84,9 @@ pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
 pub use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
 pub use crate::chat::{ChatController, ChatViewModesSnapshot};
 pub use crate::computers::{
-    ComputerEntrySnapshot, ComputerInboxEntrySnapshot, ComputerSpaceSnapshot, ComputersManager,
-    ComputersSnapshot, OpenComputerTerminalRequest, OpenComputerTerminalResult,
+    ComputerConflictSnapshot, ComputerEntrySnapshot, ComputerInboxEntrySnapshot,
+    ComputerSpaceSnapshot, ComputersManager, ComputersSnapshot, OpenComputerTerminalRequest,
+    OpenComputerTerminalResult, TakePlaceResult,
 };
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 pub use crate::core_log::CoreLogEntryVm;
@@ -1207,6 +1208,16 @@ impl SigoAccount {
         Ok(active.account.snapshot())
     }
 
+    /// Clears the notice about computers the last sign-out could not reach.
+    pub fn dismiss_unreached_computers(_cx: &mut ModuleCx) -> Result<(), ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = account.dismiss_unreached_computers().await;
+        });
+        Ok(())
+    }
+
     /// Resolves the active native sensitive-action confirmation dialog.
     pub fn resolve_confirmation(
         id: u64,
@@ -1645,6 +1656,17 @@ impl SigoComputers {
             }
         });
         Ok(active.computers.snapshot())
+    }
+
+    /// Gives this computer its place in the Account. `replaces` is the `conflict.otherGeneration`
+    /// that the person agreed to replace.
+    pub async fn take_account_place(replaces: String) -> Result<TakePlaceResult, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        active
+            .runtime
+            .run_tracked(async move { computers.take_account_place(&replaces).await })
+            .await
     }
 
     /// Opens the confirmation prompt to remove an offline non-self computer (`DP-045`).
@@ -2630,6 +2652,16 @@ impl SigoInbox {
             .await?
     }
 
+    /// Deletes a Bot with what it runs, and closes its page.
+    pub async fn delete_bot(environment_id: String, bot_id: String) -> Result<(), ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active
+            .runtime
+            .run_tracked(async move { inbox.delete_bot_async(&environment_id, &bot_id).await })
+            .await?
+    }
+
     /// Applies an Environment-side mark to a terminal's entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`,
     /// `unmute`, `pin`, `unpin`).
     pub async fn mark_terminal(target: TerminalTargetVm, action: String) -> Result<(), ShellError> {
@@ -3500,6 +3532,13 @@ impl SigoFiles {
         let active = root()?;
         active.files.open_file_peek(&path, mode.as_deref());
         Ok(())
+    }
+
+    /// The diff of a changed file of the rail as a unified patch, empty when it has no lines to
+    /// show. Resolves to `null` when its computer could not be asked.
+    pub async fn read_change(path: String) -> Result<Option<String>, ShellError> {
+        let files = root()?.files.clone();
+        Ok(files.read_change(path).await)
     }
 
     /// Opens `FilePeek` from a `ChatThread` turn-change card in the pane of that Environment and

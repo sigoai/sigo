@@ -27,13 +27,8 @@ import {
   mapProtoTargetKind,
 } from "./files-codec.ts";
 import { searchFiles } from "./files-rpc-search.ts";
-import {
-  readDiff,
-  readFile,
-  watchChanges,
-  watchRoot,
-  type FilesRpcHost,
-} from "./files-rpc-streams.ts";
+import { readDiff, readFile, type FilesRpcHost } from "./files-rpc-streams.ts";
+import { watchChanges, watchRoot } from "./files-rpc-watch.ts";
 
 export interface FilesClientOptions {
   /** The Environment's shared RPC client; the first file operation opens its channel. */

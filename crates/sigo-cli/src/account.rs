@@ -208,6 +208,15 @@ pub(crate) async fn release_session_best_effort(service: &ServiceOrigin, bearer:
     }
 }
 
+/// Whether a credential for the Service is at hand. Does not ask the Service whether it is still valid.
+pub(crate) fn has_account_credential(state_dir: &Path) -> bool {
+    std::env::var_os("SIGO_TOKEN").is_some()
+        || read_service_origin().is_ok_and(|service| {
+            let store = AccountCredentialStore::open(state_dir, service.as_str());
+            store.read().is_ok_and(|saved| saved.is_some())
+        })
+}
+
 pub(crate) async fn resolve_account(
     state_dir: &Path,
     check_local: bool,

@@ -518,7 +518,8 @@ test("a click on a Space leaves the Peek for its terminal, and deleting the agen
     await type("far-pane", "k", 40);
     await expect.poll(() => readFileSync(log("far"), "utf8")).toBe("k");
 
-    // Deleting the agent takes its Peek away too.
+    // Deleting the agent takes its Peek away too. It was seen, so it is idle and folded away.
+    await clickView(client, "sidebar-fold-group:without-tab");
     await openPeek("far");
     await openMenuFrom(client, agentRow, "right");
     await chooseMenuItem(client, "Delete…");

@@ -35,7 +35,7 @@ import {
 } from "./environment-client.ts";
 import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
-import { openDeviceRecords, type RecordsChannel } from "./records-channel.ts";
+import { clientInstance, openDeviceRecords, type RecordsChannel } from "./records-channel.ts";
 
 const hex = (text: string) => Buffer.from(text).toString("hex");
 
@@ -182,7 +182,7 @@ async function openRelayTerminalToFirstFrame(
   expect(status).toBe(200);
   const records = channel!;
   const mountId = 1;
-  records.send({ kind: "mount", mountId, visible: true, reference });
+  records.send({ kind: "mount", mountId, clientInstance, visible: true, reference });
   const latestControl = () =>
     records.records.findLast(
       (record): record is ControlRecord => record.kind === "control" && record.mountId === mountId,
@@ -347,6 +347,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
       browser,
       root: join(root, "peer"),
       coreSocket: peerCore.socketPath,
+      env: { SIGO_COMPUTER_NAME: "Peer" },
       account: { site: linked.site, owner: linked.owner },
     });
     const peerSession = await peer.trust(device, { name: "Mobile SIGO-263 peer", kind: "phone" });

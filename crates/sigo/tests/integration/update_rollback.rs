@@ -18,7 +18,7 @@ use sigo_host_core::{
 };
 use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
-    ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder,
+    ClientInstanceId, ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder,
     TerminalReference, TerminalResumeCursor, UpstreamRecord, encode_upstream,
 };
 use sigo_release::{
@@ -967,6 +967,7 @@ while True:
                         .send(
                             encode_upstream(&UpstreamRecord::Mount {
                                 mount_id: 1,
+                                client: ClientInstanceId([1; 16]),
                                 visible: true,
                                 screen_only: false,
                                 reference: reference.clone(),
@@ -1088,6 +1089,7 @@ while True:
                         .send(
                             encode_upstream(&UpstreamRecord::Mount {
                                 mount_id: 1,
+                                client: ClientInstanceId([1; 16]),
                                 visible: true,
                                 screen_only: false,
                                 reference: reference.clone(),

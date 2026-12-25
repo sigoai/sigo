@@ -151,7 +151,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                     let linked = read_environment_snapshot(&machine.state_dir)
                         .ok()
                         .flatten()
-                        .filter(|link| link.unlinked_at.is_none());
+                        .filter(|link| link.ended.is_none());
                     if linked.is_none_or(|link| link.account_id != request.account_id) {
                         return Err(FilesError::new(
                             ErrorKind::PermissionDenied,
@@ -755,10 +755,7 @@ mod tests {
             "2222222222222222222222222222222222222222222222222222222222222222"
                 .parse()
                 .unwrap();
-        let ticket = state.access.issue_add_device_code().unwrap().code;
-        state
-            .access
-            .redeem_channel_ticket(&device_id, &ticket, None);
+        crate::test_support::trust_device(&state_dir, &state.access, &device_id);
         let watch = state.access.watch_device(&device_id);
         let added_at = state.access.device_enrollment(&device_id).unwrap();
         let (trusted_ctx, _logout_rx, _rev_rx) = RelayDeviceContext::new(

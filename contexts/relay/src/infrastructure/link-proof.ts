@@ -4,6 +4,7 @@ import {
   ENVIRONMENT_REQUEST_SCHEME,
   environmentLinkMessage,
   environmentRequestMessage,
+  type ReportedEnvironmentOrigin,
 } from "../contract.ts";
 import { verifyEnvironmentSignature } from "../environment-signature.ts";
 
@@ -16,12 +17,13 @@ export function verifyEnvironmentLinkProof(input: {
   accountId: string;
   environmentId: string;
   publicKey: string;
+  origin: ReportedEnvironmentOrigin;
   proof: string;
 }): Promise<boolean> {
   return verifyEnvironmentSignature(
     input.publicKey,
     input.proof,
-    environmentLinkMessage(input.serviceOrigin, input.accountId, input.environmentId),
+    environmentLinkMessage(input.serviceOrigin, input.accountId, input.environmentId, input.origin),
   );
 }
 

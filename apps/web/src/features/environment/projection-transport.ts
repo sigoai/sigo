@@ -115,7 +115,9 @@ export function webProjectionTransport(
     },
     async pollApproval(signal, approval) {
       signal.throwIfAborted();
-      const channel = await current().channel();
+      // Waiting for the answer never makes the computer the one in front: that would ask again.
+      const client = current();
+      const channel = await (client.backgroundChannel?.(signal) ?? client.channel());
       signal.throwIfAborted();
       const { review, refusal, state } = channel.approvalStatus();
       if (refusal === "approval_denied") return { state: "denied" };

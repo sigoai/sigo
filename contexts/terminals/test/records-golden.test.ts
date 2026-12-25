@@ -61,7 +61,7 @@ describe("terminal records golden vectors", () => {
     const { records } = vectors();
     const types = new Set(records.map(({ type }) => type));
     // 17 upstream codes (0x01-0x11) and 12 downstream codes (0x41-0x4c).
-    expect(types.size).toBe(29);
+    expect(types.size).toBe(30);
     for (const vector of records) {
       const decoded = decode(vector.bytes, vector.direction);
       expect({ name: vector.name, records: decoded }).toEqual({

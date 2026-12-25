@@ -14,7 +14,6 @@ import type {
   OwnerDevices,
   PendingApproval,
   TrustedDevice,
-  TrustedDevices,
 } from "../contract.ts";
 import { grantKeyId, verifyBootstrapGrant } from "../domain/bootstrap-grant.ts";
 import { identifyChannelDevice } from "../domain/device-proof.ts";
@@ -296,35 +295,6 @@ export class Access {
 
   trustedDeviceIds(): string[] {
     return this.#store.trustedDeviceIds();
-  }
-
-  channelTrustedDevices(currentDeviceId: string): TrustedDevices | undefined {
-    if (!this.#store.trustedDevice(currentDeviceId)) return undefined;
-    return {
-      currentDeviceId,
-      devices: this.listDevices(),
-      policy: this.#store.policy(),
-      approvals: this.#store.pendingApprovals(),
-    };
-  }
-
-  /** A TrustedDevice selects "This was me" for "New device connected". */
-  confirmChannelDevice(
-    actingDeviceId: string,
-    deviceId: string,
-  ): "confirmed" | "invalid_proof" | "unknown_device" {
-    if (!this.#store.trustedDevice(actingDeviceId)) return "invalid_proof";
-    return this.#store.confirmDevice(deviceId) ? "confirmed" : "unknown_device";
-  }
-
-  revokeChannelDevice(
-    currentDeviceId: string,
-    deviceId: string,
-  ): "revoked" | "invalid_proof" | "current_device" {
-    if (!this.#store.trustedDevice(currentDeviceId)) return "invalid_proof";
-    if (currentDeviceId === deviceId) return "current_device";
-    this.#revoke(deviceId);
-    return "revoked";
   }
 
   /** Devices allowed to access this Computer. `online` reflects only open connections in this process (always false in CLI processes). */

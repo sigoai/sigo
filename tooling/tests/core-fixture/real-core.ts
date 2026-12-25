@@ -202,13 +202,14 @@ export async function startRealCore(
       },
       /** Read the probe of the index-th extra terminal (`extraTerminals` order). */
       probeExtra: (index: number): Promise<ProbeReading> => readProbe(join(root, `p${index}.sock`)),
-      runChild: (parent: string | null, name: string, argv: readonly string[]) => {
+      runChild: (parent: string | null, name: string, argv: readonly string[], cwd?: string) => {
         const { address: childAddress } = parseLaunchedTerminal(
           run(
             "run",
             "--bg",
             ...(parent === null ? ["--no-parent"] : ["--parent", parent]),
             "--no-notify",
+            ...(cwd === undefined ? [] : ["--cwd", cwd]),
             "--name",
             name,
             ...argv,

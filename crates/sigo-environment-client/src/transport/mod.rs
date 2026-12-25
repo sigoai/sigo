@@ -142,6 +142,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         &'a self,
         _service_origin: &'a str,
         _bearer: Option<&'a str>,
+        _replaces: Option<&'a str>,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LinkAccountResult, EnvironmentClientError>> {
         Box::pin(async {
@@ -186,6 +187,20 @@ pub trait EnvironmentConnectionPort: Send + Sync {
             Err(EnvironmentClientError::Domain {
                 code: "unsupported".to_owned(),
                 message: "deny_device is not supported by this connection".to_owned(),
+            })
+        })
+    }
+
+    /// Revokes a trusted device on a remote Environment (`DeviceAccessService/RevokeDevice`).
+    fn revoke_device<'a>(
+        &'a self,
+        _device_id: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: "unsupported".to_owned(),
+                message: "revoke_device is not supported by this connection".to_owned(),
             })
         })
     }

@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:61b6b46aef42a46a`
+- Source hash: `sha256:b383392db91fe253`
 - Page title: Component · Chat message field
 - Group: Shared components
 - Preview size: 640 × 380
@@ -29,6 +29,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| agent=claude, state=image / imageWaiting | web | partial | 0 |
 | agent=claude, state=idle | desktop | partial | 0 |
 | agent=claude, state=typing | desktop | partial | 0 |
 | agent=claude, state=image | desktop | partial | 0 |
@@ -47,14 +48,14 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 
 | State | Theme | File |
 | --- | --- | --- |
-| agent=claude, state=idle | dark | `ChatComposer/agent-claude__state-idle.dark.png` |
-| agent=claude, state=idle | light | `ChatComposer/agent-claude__state-idle.light.png` |
-| agent=claude, state=typing | dark | `ChatComposer/agent-claude__state-typing.dark.png` |
-| agent=claude, state=typing | light | `ChatComposer/agent-claude__state-typing.light.png` |
 | agent=claude, state=image | dark | `ChatComposer/agent-claude__state-image.dark.png` |
 | agent=claude, state=image | light | `ChatComposer/agent-claude__state-image.light.png` |
 | agent=claude, state=imageWaiting | dark | `ChatComposer/agent-claude__state-imageWaiting.dark.png` |
 | agent=claude, state=imageWaiting | light | `ChatComposer/agent-claude__state-imageWaiting.light.png` |
+| agent=claude, state=idle | dark | `ChatComposer/agent-claude__state-idle.dark.png` |
+| agent=claude, state=idle | light | `ChatComposer/agent-claude__state-idle.light.png` |
+| agent=claude, state=typing | dark | `ChatComposer/agent-claude__state-typing.dark.png` |
+| agent=claude, state=typing | light | `ChatComposer/agent-claude__state-typing.light.png` |
 | agent=claude, state=mention | dark | `ChatComposer/agent-claude__state-mention.dark.png` |
 | agent=claude, state=mention | light | `ChatComposer/agent-claude__state-mention.light.png` |
 | agent=claude, state=plus | dark | `ChatComposer/agent-claude__state-plus.dark.png` |

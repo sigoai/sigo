@@ -11,12 +11,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sigo_account_client::{
     AccountClient, AccountClientPorts, AccountError, AccountPhase, AccountProfile,
-    AccountViewModel, ConfirmationDecision, CredentialSource, ExternalBrowserPort,
+    AccountViewModel, ConfirmationDecision, CredentialSource, DeviceTrustPort, ExternalBrowserPort,
     HttpServiceAccountPort, LinkedAccountNotice, SensitiveAction, SensitiveActionResult,
     ServiceAccountPort, SignInFailure, SignOutEvent, SignOutListenerPort, server_host_from_origin,
 };
 use sigo_host_core::EnvironmentStore;
 use sigo_service_client::account::{AccountProvider, DeleteUserOutcome};
+use sigo_service_client::environment_origin::ReportedEnvironmentOrigin;
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, ServiceClient, ServiceOrigin};
 use sigo_types::secret::SecretString;
@@ -64,6 +65,8 @@ pub struct AccountSnapshot {
     pub relay_origin: String,
     pub has_cached_jwt: bool,
     pub jwt_expires_at_ms: i64,
+    /// Computers the last sign-out could not reach, until the user has seen the notice.
+    pub unreached_computers: Vec<String>,
     pub has_pending_confirmation: bool,
     pub confirm_id: u64,
     pub confirm_action_kind: String,
@@ -96,6 +99,7 @@ impl Default for AccountSnapshot {
             relay_origin: String::new(),
             has_cached_jwt: false,
             jwt_expires_at_ms: 0,
+            unreached_computers: Vec::new(),
             has_pending_confirmation: false,
             confirm_id: 0,
             confirm_action_kind: String::new(),
@@ -137,6 +141,9 @@ pub enum SensitiveActionRequest {
         public_key: Option<String>,
         #[serde(default)]
         proof: Option<String>,
+        /// Origin that `proof` signs (ADR-0100).
+        #[serde(default)]
+        origin: Option<ReportedEnvironmentOrigin>,
     },
     ApproveDeviceCode {
         user_code: String,
@@ -753,6 +760,17 @@ impl AccountController {
         Ok(self.publish_now(&self.client.view_model()))
     }
 
+    /// Binds the owner of this device's trust, which every explicit sign-out ends first.
+    pub(crate) fn bind_device_trust(&self, port: Arc<dyn DeviceTrustPort>) {
+        self.client.bind_device_trust(port);
+    }
+
+    /// Clears the notice about computers the last sign-out could not reach.
+    pub async fn dismiss_unreached_computers(&self) -> AccountSnapshot {
+        let view = self.client.dismiss_unreached_computers().await;
+        self.publish_now(&view)
+    }
+
     /// Mints or returns a cached 15-minute Account JWT.
     pub async fn mint_account_jwt(
         &self,
@@ -791,15 +809,18 @@ impl AccountController {
                 name,
                 public_key,
                 proof,
+                origin,
             } => {
-                let proof_request = match (public_key, proof) {
-                    (Some(pk), Some(pr)) => Some(EnvironmentLinkRequest {
+                let proof_request = match (public_key, proof, origin) {
+                    (Some(pk), Some(pr), Some(origin)) => Some(Box::new(EnvironmentLinkRequest {
                         environment_id: environment_id.clone(),
                         public_key: pk,
                         name: name.clone(),
                         proof: pr,
+                        origin,
                         channel_key_certificate: None,
-                    }),
+                        replaces: None,
+                    })),
                     _ => None,
                 };
                 SensitiveAction::LinkEnvironment {
@@ -844,6 +865,7 @@ impl AccountController {
                     EnvironmentLinkOutcome::Linked { .. } => "linked",
                     EnvironmentLinkOutcome::QuotaReached { .. } => "quota_reached",
                     EnvironmentLinkOutcome::EnvironmentTaken { .. } => "environment_taken",
+                    EnvironmentLinkOutcome::ComputerActive { .. } => "computer_active",
                     EnvironmentLinkOutcome::UnlinkPending => "unlink_pending",
                     EnvironmentLinkOutcome::LinkPending => "link_pending",
                 },
@@ -1031,6 +1053,7 @@ fn build_snapshot(
         relay_origin: extra.relay_origin.clone(),
         has_cached_jwt: view.has_cached_account_jwt,
         jwt_expires_at_ms: view.account_jwt_expires_at_ms.unwrap_or(0),
+        unreached_computers: view.unreached_computers.clone(),
         has_pending_confirmation: pending.is_some(),
         confirm_id: pending.map_or(0, |p| p.id),
         confirm_action_kind: pending.map(|p| p.action_kind.clone()).unwrap_or_default(),

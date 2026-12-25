@@ -9,20 +9,22 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { created } from "../../apps/server/test/personal-access-tokens.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { seedWorkspaces } from "../../apps/server/test/workspaces.ts";
-import { signInAs, startLocalService } from "./account-fixture.ts";
-import { cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
-import { recordDesignShot } from "./design-shot.ts";
+import {
+  OPERATION_APPROVAL_PATH,
+  operationApprovalSchema,
+  terminalInboxSchema,
+} from "../../contexts/terminals/src/contract.ts";
+import { startLocalService } from "./account-fixture.ts";
+import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
 import { compiledSigo, startSigoCapture } from "./host-daemon-fixture.ts";
-import { readLocalEnvironmentId, startLocalEnvironment } from "./local-environment.ts";
-
-const theme = process.env.SIGO_EXPLAINER_REQUEST_THEME === "dark" ? "dark" : "light";
-test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: theme });
+import { startLocalEnvironment } from "./local-environment.ts";
 
 const cliResult = z.object({ code: z.number(), stdout: z.string(), stderr: z.string() });
+const approvalRequired = z.object({
+  error: z.object({ code: z.literal("approval_required"), requestId: z.uuid() }),
+});
 
-test("reviews exact Explainer Requests from a real agent terminal without taking focus", async ({
-  page,
-}) => {
+test("holds exact Explainer Requests from a real agent terminal until the owner approves", async () => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real herdr-core.");
   test.setTimeout(145_000);
   const root = mkdtempSync(join("/tmp", "sigo-agent-explainer-"));
@@ -171,23 +173,35 @@ while True:
       no_parent: true,
     });
     const { address } = z.object({ address: z.string() }).parse(launch.result);
-    await seedSinglePaneSpace(core.socketPath, address);
-    await local.signIn(page);
-    await signInAs(page, service, owner.sessionToken);
-    const environmentId = await readLocalEnvironmentId(local.origin);
-    const entry = new URL(`/computers/${environmentId}`, local.origin);
-    entry.searchParams.set("service", service.origin.origin);
-    await page.goto(entry.href);
-    const input = page.getByRole("textbox", { name: "Terminal input" });
-    await input.focus({ timeout: 15_000 });
     const probe = () =>
       z
         .object({ grid: z.tuple([z.number(), z.number()]), keys: z.string() })
         .parse(JSON.parse(readFileSync(terminalProbe, "utf8")));
-    await input.fill("a");
-    await expect.poll(() => probe().keys).toBe("61");
-    const baselineGrid = probe().grid;
-    const corner = page.locator('[data-slot="explainer-request-corner"]');
+    await expect.poll(() => existsSync(terminalProbe)).toBe(true);
+    const baseline = probe();
+    const reported = async () =>
+      z
+        .object({ reported: z.boolean().optional() })
+        .parse((await coreRpc(core.socketPath, "terminal.get", { terminal: address })).result)
+        .reported;
+    await expect.poll(reported).toBe(true);
+
+    const localOwner = await local.owner();
+    const approve = async (requestId: string, expected: { action: string; version: number }) => {
+      const inbox = terminalInboxSchema.parse(await (await localOwner("/api/inbox")).json());
+      expect(inbox.approvals).toContainEqual(
+        expect.objectContaining({
+          id: requestId,
+          agent: "codex",
+          state: "pending",
+          action: expected.action,
+          target: "Current architecture",
+          explainer: expect.objectContaining({ id: first.id, version: expected.version }),
+        }),
+      );
+      const decided = await localOwner(OPERATION_APPROVAL_PATH, { requestId, decision: "approve" });
+      expect(operationApprovalSchema.parse(await decided.json()).state).toBe("approved");
+    };
 
     async function inAgent(...args: string[]) {
       if (existsSync(receipt)) rmSync(receipt);
@@ -230,85 +244,42 @@ while True:
       ],
     });
 
-    const inbox = page.locator('[data-slot="sidebar-inbox"]');
-    const inboxToggle = inbox.getByRole("button", { name: "Inbox", exact: true });
-    const ensureInboxOpen = async () => {
-      if ((await inboxToggle.getAttribute("aria-expanded")) === "false") await inboxToggle.click();
-    };
-
-    await expect(input).toBeFocused();
+    // Each request waits for the owner, and the Service changes only after the approval.
+    const readShare = async () =>
+      (await (
+        await service!.fetch(`/v1/explainers/${first.id}/share`, { headers: auth })
+      ).json()) as unknown;
     const share = await inAgent("share", first.id, "--workspace", workspaceId, "--json");
     expect(share.code, share.stdout + share.stderr).toBe(6);
-    await expect(
-      corner.getByRole("heading", { name: "Codex wants to share this with Payments" }),
-    ).toBeVisible();
-    await expect(input).toBeFocused();
-    expect(probe().grid).toEqual(baselineGrid);
-    await input.fill("b");
-    await expect.poll(() => probe().keys).toBe("6162");
-    await ensureInboxOpen();
-    await expect(inbox.getByText("Codex wants to share this with Payments")).toBeVisible();
-    await recordDesignShot(page, {
-      board: "DeskExplainerEntry",
-      state: { view: "share-request" },
-      theme,
+    expect(await readShare()).toBeNull();
+    await approve(approvalRequired.parse(JSON.parse(share.stdout)).error.requestId, {
+      action: "Share Explainer",
+      version: 2,
     });
-    await corner.getByRole("button", { name: "Share", exact: true }).click();
-    await expect
-      .poll(async () => {
-        const response = await service!.fetch(`/v1/explainers/${first.id}/share`, {
-          headers: auth,
-        });
-        return (await response.json()) as unknown;
-      })
-      .toMatchObject({ workspaceId });
+    await expect.poll(readShare).toMatchObject({ workspaceId });
 
-    await input.focus({ timeout: 15_000 });
-    const request = await inAgent("share", first.id, "--public", "--json");
-    expect(request.code, request.stdout + request.stderr).toBe(6);
-    await expect(
-      corner.getByRole("heading", { name: "Codex wants to make v2 public" }),
-    ).toBeVisible();
-    await expect(input).toBeFocused();
-    expect(probe().grid).toEqual(baselineGrid);
-    await recordDesignShot(page, {
-      board: "DeskExplainerEntry",
-      state: { view: "public-request" },
-      theme,
+    // The Service holds the public Request until the owner answers it there.
+    const publicShare = await inAgent("share", first.id, "--public", "--json");
+    expect(publicShare.code, publicShare.stdout + publicShare.stderr).toBe(6);
+    const { requestId } = approvalRequired.parse(JSON.parse(publicShare.stdout)).error;
+    const declined = await service.fetch(`/v1/explainers/${first.id}/public-link`, {
+      method: "POST",
+      headers: { ...auth, Origin: local.origin },
+      body: JSON.stringify({ action: "decline", requestId, version: 2 }),
     });
-    await ensureInboxOpen();
-    await expect(inbox.getByText("Codex wants to make v2 public")).toBeVisible();
-    await inbox.getByRole("button", { name: "Review…" }).click();
-    const publicDialog = page.getByRole("dialog", { name: "Make this page public" });
-    await expect(
-      publicDialog.frameLocator('iframe[title="Public preview"]').getByText("Current architecture"),
-    ).toBeVisible();
-    await publicDialog.getByRole("button", { name: "Make v2 public" }).click();
-    await expect(publicDialog).toHaveCount(0);
-    await expect(corner).toHaveCount(0);
+    expect(declined.status, await declined.text()).toBe(200);
 
-    await input.focus({ timeout: 15_000 });
+    const readVersion = async () =>
+      (await service!.fetch(`/v1/explainers/${first.id}/versions/2`, { headers: auth })).status;
     const deletion = await inAgent("delete", first.id, "--yes", "--json");
     expect(deletion.code, deletion.stdout + deletion.stderr).toBe(6);
-    await expect(
-      corner.getByRole("heading", { name: "Codex wants to delete this Explainer" }),
-    ).toBeVisible();
-    await expect(input).toBeFocused();
-    expect(probe().grid).toEqual(baselineGrid);
-    await ensureInboxOpen();
-    await expect(inbox.getByText("Codex wants to delete this Explainer")).toBeVisible();
-    await recordDesignShot(page, {
-      board: "DeskExplainerEntry",
-      state: { view: "delete-request" },
-      theme,
+    expect(await readVersion()).toBe(200);
+    await approve(approvalRequired.parse(JSON.parse(deletion.stdout)).error.requestId, {
+      action: "Delete Explainer",
+      version: 2,
     });
-    await corner.getByRole("button", { name: "Delete", exact: true }).click();
-    await expect
-      .poll(
-        async () =>
-          (await service!.fetch(`/v1/explainers/${first.id}/versions/2`, { headers: auth })).status,
-      )
-      .toBe(404);
+    await expect.poll(readVersion).toBe(404);
+    expect(probe()).toEqual(baseline);
   } finally {
     await cleanUp(
       () => local?.dispose(),

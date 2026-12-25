@@ -98,6 +98,7 @@ const navigation: FilesNavigation = {
     });
   },
   closePeek: () => peek.set({ ...peek(), open: false }),
+  readChange: () => Promise.resolve(null),
 };
 
 mount(() => (

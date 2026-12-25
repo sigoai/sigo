@@ -8,8 +8,6 @@ import {
   MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
   MAX_TERMINAL_RECORD_BYTES,
   MAX_TERMINAL_REPLY_BYTES,
-  TERMINAL_RECORDS_COLORS_VERSION,
-  TERMINAL_RECORDS_REPLY_VERSION,
   TERMINAL_RECORDS_VERSION,
   TerminalRecordError,
   TerminalRecordReader,
@@ -53,15 +51,29 @@ test("round trips an empty upload and a landing path without adding a PTY write"
   );
 });
 
+const clientInstance = "00112233445566778899aabbccddeeff";
 const upstream: UpstreamRecord[] = [
-  { kind: "mount", mountId: 1, visible: true, reference },
-  { kind: "mount", mountId: 4, visible: true, reference, initialGrid: { cols: 108, rows: 36 } },
-  { kind: "mount", mountId: 2, visible: false, reference: { ...reference, terminalId: "dev/t3" } },
-  { kind: "mount", mountId: 3, visible: true, reference, screenOnly: true },
+  { kind: "mount", mountId: 1, clientInstance, visible: true, reference },
+  {
+    kind: "mount",
+    mountId: 4,
+    clientInstance,
+    visible: true,
+    reference,
+    initialGrid: { cols: 108, rows: 36 },
+  },
+  {
+    kind: "mount",
+    mountId: 2,
+    clientInstance,
+    visible: false,
+    reference: { ...reference, terminalId: "dev/t3" },
+  },
+  { kind: "mount", mountId: 3, clientInstance, visible: true, reference, screenOnly: true },
   { kind: "unmount", mountId: 1 },
   { kind: "visibility", mountId: 7, visible: false },
   { kind: "take", mountId: 1, takeId: 9, cols: 120, rows: 40 },
-  { kind: "resize", mountId: 1, epoch: 3, cols: 80, rows: 24 },
+  { kind: "resize", mountId: 1, epoch: 3, seq: 2, cols: 80, rows: 24 },
   {
     kind: "input",
     mountId: 1,
@@ -105,6 +117,7 @@ const downstream: DownstreamRecord[] = [
   { kind: "unmounted", mountId: 4, reason: "terminal_ended" },
   { kind: "output", mountId: 4, data: Uint8Array.from({ length: 256 }, (_, index) => index) },
   { kind: "size", mountId: 4, cols: 200, rows: 50 },
+  { kind: "moved", mountId: 4, seq: 0, cols: 200, rows: 50 },
   { kind: "control", mountId: 4, epoch: 1, takeId: 0, take: "none", owner: "none", viewers: [] },
   {
     kind: "control",
@@ -112,6 +125,7 @@ const downstream: DownstreamRecord[] = [
     epoch: 2,
     takeId: 9,
     take: "taken",
+    grid: { cols: 120, rows: 40 },
     owner: "self",
     viewers: [{ kind: "device", name: "Ada 的 iPhone" }, { kind: "computer" }],
   },
@@ -123,6 +137,7 @@ const downstream: DownstreamRecord[] = [
     take: "conflict",
     owner: "other",
     holder: { kind: "device", name: null },
+    sameDevice: true,
     viewers: [],
   },
   { kind: "paste", mountId: 4, pasteId: 5, result: "unsupported" },
@@ -148,9 +163,21 @@ describe("往返编解码", () => {
   });
 
   test("线上字节与格式定义一致", () => {
-    // Length 0x19 = type 1 + mountId 4 + flags 1 + three str16 fields (2+5, 2+6, 2+2), hand-written field by field.
-    expect(hex(encodeTerminalRecord({ kind: "mount", mountId: 1, visible: true, reference }))).toBe(
-      wire("19000000 01 01000000 01 0500656e762d31 0600636f72652d31 02007437"),
+    // Length 0x29 = type 1 + mountId 4 + clientInstance 16 + flags 1 + three str16 fields (2+5, 2+6, 2+2), hand-written field by field.
+    expect(
+      hex(
+        encodeTerminalRecord({
+          kind: "mount",
+          mountId: 1,
+          clientInstance,
+          visible: true,
+          reference,
+        }),
+      ),
+    ).toBe(
+      wire(
+        "29000000 01 01000000 00112233445566778899aabbccddeeff 01 0500656e762d31 0600636f72652d31 02007437",
+      ),
     );
     // SIGO-294: flags bit1 = screen-only (mobile).
     expect(
@@ -158,12 +185,17 @@ describe("往返编解码", () => {
         encodeTerminalRecord({
           kind: "mount",
           mountId: 1,
+          clientInstance,
           visible: false,
           reference,
           screenOnly: true,
         }),
       ),
-    ).toBe(wire("19000000 01 01000000 02 0500656e762d31 0600636f72652d31 02007437"));
+    ).toBe(
+      wire(
+        "29000000 01 01000000 00112233445566778899aabbccddeeff 02 0500656e762d31 0600636f72652d31 02007437",
+      ),
+    );
     // SIGO-300: input carries client sequence number (after epoch).
     expect(
       hex(
@@ -260,8 +292,6 @@ describe("往返编解码", () => {
         }),
       ),
     ).toBe(wire("11000000 11 02000000 efeded00 231d1d00 ffffff00"));
-    expect(TERMINAL_RECORDS_COLORS_VERSION).toBe(7);
-    expect(TERMINAL_RECORDS_VERSION).toBeGreaterThanOrEqual(TERMINAL_RECORDS_COLORS_VERSION);
   });
 
   test("流式读取：记录被拆在任意位置也能拼回", () => {
@@ -275,17 +305,28 @@ describe("往返编解码", () => {
   });
 });
 
-describe("record-set revisions (SIGO-353)", () => {
-  test("revision 2 only adds upstream types: every revision-1 record keeps its bytes", () => {
-    expect(TERMINAL_RECORDS_VERSION).toBeGreaterThanOrEqual(TERMINAL_RECORDS_REPLY_VERSION);
-    expect(TERMINAL_RECORDS_REPLY_VERSION).toBe(2);
-    // A revision-1 client reads the revision-2 hello: the decoder accepts any version >= 1 and old clients ignore the value.
-    const hello = encodeTerminalRecord({
-      kind: "hello",
-      version: TERMINAL_RECORDS_REPLY_VERSION,
-      maxRecordBytes: MAX_TERMINAL_RECORD_BYTES,
-    });
-    expect(hex(hello)).toBe(wire("07000000 41 0200 40000100"));
+describe("control grid (ADR-0095)", () => {
+  const control = { kind: "control", mountId: 4, epoch: 2, owner: "self", viewers: [] } as const;
+  const grid = { cols: 120, rows: 40 };
+
+  test("states the PTY's grid on a granted take and on a correction", () => {
+    expect(hex(encodeTerminalRecord({ ...control, takeId: 9, take: "taken", grid }))).toBe(
+      wire("15000000 46 04000000 02000000 09000000 01 01 7800 2800 01 00"),
+    );
+    expect(hex(encodeTerminalRecord({ ...control, takeId: 0, take: "none", grid }))).toBe(
+      wire("15000000 46 04000000 02000000 00000000 00 01 7800 2800 01 00"),
+    );
+  });
+
+  test("refuses a granted take without a grid and a refused take with one", () => {
+    expect(failure(() => encodeTerminalRecord({ ...control, takeId: 9, take: "taken" }))).toBe(
+      "out_of_range",
+    );
+    expect(
+      failure(() => encodeTerminalRecord({ ...control, takeId: 9, take: "conflict", grid })),
+    ).toBe("out_of_range");
+    const bare = bytes("11000000 46 04000000 02000000 09000000 01 00 01 00");
+    expect(failure(() => decodeTerminalRecords(bare, "down"))).toBe("out_of_range");
   });
 });
 
@@ -358,6 +399,7 @@ describe("非法输入一律失败，不跳过继续", () => {
         encodeTerminalRecord({
           kind: "mount",
           mountId: 1,
+          clientInstance,
           visible: true,
           reference,
           resume: {},
@@ -410,13 +452,21 @@ describe("非法输入一律失败，不跳过继续", () => {
     [
       "mount 的未定义标志位",
       "up",
-      "19000000 01 01000000 04 0500656e762d31 0600636f72652d31 02007437",
+      "29000000 01 01000000 00112233445566778899aabbccddeeff 04 0500656e762d31 0600636f72652d31 02007437",
     ],
     ["可见性不是 0/1", "up", "06000000 03 01000000 02"],
     ["结束原因越界", "down", "02000000 48 ff"],
     ["卸载原因越界", "down", "06000000 43 01000000 ff"],
-    ["终端地址不是合法引用", "up", "17000000 01 01000000 01 0500656e762d31 0600636f72652d31 0000"],
-    ["字符串不是 UTF-8", "up", "19000000 01 01000000 01 0500656e762dff 0600636f72652d31 02007437"],
+    [
+      "终端地址不是合法引用",
+      "up",
+      "27000000 01 01000000 00112233445566778899aabbccddeeff 01 0500656e762d31 0600636f72652d31 0000",
+    ],
+    [
+      "字符串不是 UTF-8",
+      "up",
+      "29000000 01 01000000 00112233445566778899aabbccddeeff 01 0500656e762dff 0600636f72652d31 02007437",
+    ],
     ["定长记录尾部多余字节", "up", "06000000 02 01000000 00"],
     ["空的输出", "down", "05000000 44 01000000"],
     ["空的输入", "up", "0d000000 06 01000000 01000000 01000000"],
@@ -426,11 +476,12 @@ describe("非法输入一律失败，不跳过继续", () => {
     ["被拒的回执没有原因", "down", "0b000000 49 01000000 01000000 02 00"],
     ["拒绝原因越界", "down", "0b000000 49 01000000 01000000 02 06"],
     ["回执序号为 0", "down", "0b000000 49 01000000 00000000 01 00"],
+    ["resize seq 0", "up", "11000000 05 01000000 01000000 00000000 5000 1800"],
     ["接管 takeId 为 0", "up", "0d000000 04 01000000 00000000 5000 1800"],
     // control: takeId is 0 yet carries a non-none take result.
     ["无 takeId 的接管结果", "down", "10000000 46 01000000 01000000 00000000 01 00 00"],
-    // control: owner is other without a holder (next byte is viewers count 0, read as holder kind 0).
-    ["持有者种类越界", "down", "10000000 46 01000000 01000000 00000000 00 02 00"],
+    // control: owner is other without a holder (the byte after sameDevice is viewers count 0, read as holder kind 0).
+    ["持有者种类越界", "down", "11000000 46 01000000 01000000 00000000 00 02 00 00"],
   ] as const)("越界：%s", (_name, direction, wire) => {
     expect(failure(() => decodeTerminalRecords(bytes(wire), direction))).toBe("out_of_range");
   });

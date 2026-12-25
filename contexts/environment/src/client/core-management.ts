@@ -170,15 +170,26 @@ export async function getAccountLinkStatus(
   return decodeProtoAccountLinkStatus(reply.linked, reply.login);
 }
 
-/** Link this computer to an Account: with `bearer` at once, otherwise by starting a device sign-in. */
+/**
+ * Link this computer to an Account: with `bearer` at once, otherwise by starting a device sign-in.
+ * `replaces` is the generation of the link that the user agreed to replace (ADR-0100).
+ */
 export async function linkAccount(
   rpc: DaemonRpcClient,
-  { service, bearer }: { service: string; bearer?: string | undefined },
+  {
+    service,
+    bearer,
+    replaces,
+  }: { service: string; bearer?: string | undefined; replaces?: string | undefined },
   signal?: AbortSignal,
 ): Promise<AccountLinkStatus> {
   const reply = await rpc.unary(
     methods.linkAccount,
-    { service, ...(bearer !== undefined && { bearer }) },
+    {
+      service,
+      ...(bearer !== undefined && { bearer }),
+      ...(replaces !== undefined && { replaces }),
+    },
     options(signal),
   );
   return decodeProtoAccountLinkStatus(reply.linked, reply.login);

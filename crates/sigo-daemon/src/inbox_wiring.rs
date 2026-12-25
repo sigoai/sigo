@@ -204,11 +204,13 @@ impl CallerClassifierPort for DaemonCallerClassifier {
     }
 }
 
-struct DaemonApprovalOriginPort;
+struct DaemonApprovalOriginPort {
+    state_dir: PathBuf,
+}
 
 impl ApprovalOriginPort for DaemonApprovalOriginPort {
     fn origin(&self) -> String {
-        crate::account_link::resolve_environment_name()
+        sigo_host_core::EnvironmentStore::new(&self.state_dir).computer_name()
     }
 }
 
@@ -357,6 +359,10 @@ impl ScreenPermissionPort for DaemonScreenPermissionPort {
             }
         }
     }
+
+    fn question_name(&self, asked: &sigo_protocol::conversations::v1::PermissionEntry) -> String {
+        sigo_conversations::question_name(asked)
+    }
 }
 
 /// Host-daemon owned Inbox stack wired with narrow ports.
@@ -400,7 +406,9 @@ pub(crate) fn build_inbox_stack(
             state_dir: state_dir.to_path_buf(),
             core: Arc::clone(&core),
         }),
-        Arc::new(DaemonApprovalOriginPort),
+        Arc::new(DaemonApprovalOriginPort {
+            state_dir: state_dir.to_path_buf(),
+        }),
         Arc::new(DaemonApprovalScopePort {
             state_dir: state_dir.to_path_buf(),
         }),

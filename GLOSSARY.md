@@ -7,12 +7,24 @@ Sigo is an AI workbench: users run and supervise coding agents in terminals on t
 ### Environments & access
 
 **Environment**:
-A computer or server that runs terminals and owns its own trust boundary. An environment links to one account, but only the environment decides which devices to trust and when to revoke them ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
+The Sigo server running on a computer, together with the state and trust boundary it owns. A computer has one **Installed environment** per OS user and account, and may also run **Development environments** ([ADR-0100](./docs/adr/0100-one-installed-environment-per-computer.md), implemented, not released yet (SIGO-1299)). An environment links to one account, but only the environment decides which devices to trust and when to revoke them ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
 _Avoid_: Machine (in architecture/API), Host (when referring to the Sigo trust domain)
 
 **Computer**:
-The user-facing name for an environment in the UI (`My computers`, `This computer`, `Add computer`, `Computer offline`). Use `Environment` in architecture, API, and cloud concepts, and `Computer` in user-facing screens ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
+The user-facing name for an installed or cloud environment in the UI (`My computers`, `This computer`, `Add computer`, `Computer offline`). Use `Environment` in architecture, API, and cloud concepts, and `Computer` in user-facing screens ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
 _Avoid_: Machine (as the primary user-facing name for a host computer)
+
+**Installed environment**:
+The environment in the default state directory of a computer. An account lists it once per computer and OS user, even after a reinstall ([ADR-0100](./docs/adr/0100-one-installed-environment-per-computer.md), implemented, not released yet (SIGO-1299)). The UI calls it a `Computer`.
+_Avoid_: Production environment, primary environment
+
+**Development environment**:
+An environment in any other state directory, such as one started by `pnpm dev`. It carries a label, and release builds show it only in Settings under `Development` ([ADR-0100](./docs/adr/0100-one-installed-environment-per-computer.md), implemented, not released yet (SIGO-1299)).
+_Avoid_: Dev computer, test computer
+
+**Host key**:
+An account-specific fingerprint of a computer and OS user, used only to recognize that two environments share a computer. It is not a credential and grants no trust ([ADR-0100](./docs/adr/0100-one-installed-environment-per-computer.md), implemented, not released yet (SIGO-1299)).
+_Avoid_: Machine ID, device ID, SSH host key
 
 **Cloud environment**:
 A 24/7 isolated environment hosted by Sigo for a user (`Running`, `Hibernated`, or `Waking`). In both the domain model and UI it behaves like any other environment, with automatic hibernation/wake. It runs within the owning account's daily **cloud computer time** ([Design Decision 0054](./docs/design/decisions/0054-cloud-environment-quota.md), [ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)). UI calls it the `Cloud computer`.
@@ -86,7 +98,7 @@ A Sigo CLI call whose process ancestry includes a coding agent (such as Claude C
 _Avoid_: Agent mode, sandbox, untrusted caller
 
 **New-device approval**:
-An environment setting that controls when an eligible new device becomes trusted. When off, eligible devices are trusted immediately. When on, the local owner or an existing Trusted device approves the new device after matching a Verification code.
+An environment setting, on by default, that controls when an eligible new device becomes trusted. When off, eligible devices are trusted immediately. When on, the local owner or an existing Trusted device approves the new device after matching a Verification code.
 
 **Verification code**:
 A short code shown simultaneously on a pending new device and on the approving side so both sides can verify they are connecting the same environment and device.
@@ -172,7 +184,7 @@ _Avoid_: Read-only, read-only mode
 The implicit transfer of input ownership so input goes from this device and the program resizes to its viewport. Triggered, as in Herdr App, by user attention on a terminal pane: typing, pasting, sending a reply, pressing on its terminal screen, or keyboard focus moving into it (clicking it, pane navigation, or opening or switching to it so it becomes the focused pane). Mounting, becoming visible, and foregrounding the window or page are passive: they only fill a vacant terminal that no other viewer resized, and never take it from a holder. Terminal Peek opens in Observing mode. A size-control core can apply the measured Peek grid to an unsized terminal before its first screen. Its first input key, paste, or screen click takes control and resizes the PTY to the Peek viewport. Scrolling, hovering, resizing, background connections, and uncommitted IME composition leave ownership unchanged. When another device takes control, the pane shows `<Device> just typed`. The displaced viewer stays Observing until it deliberately takes control again. Reconnecting is passive too: a device that held control when its Secure channel dropped gets it back on return, without resizing, only if no other device took control meanwhile ([ADR-0016](./docs/adr/0016-size-follows-attention.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
 
 **Control grace**:
-The short window after a holder's Secure channel drops in which its control waits for that same app instance to return, keeping the program's size and input path untouched. The holder gets control back on return only if the terminal is still the same program and no other device took control meanwhile; another device taking control ends the window at once, and so does the holder closing the terminal pane itself. A daemon restart is the same situation: control that was held before the restart waits the same way for its holder ([ADR-0095](./docs/adr/0095-control-survives-channel-reconnect.md)).
+The short window after a holder's Secure channel drops in which its control waits for that same running client to return, keeping the program's size and input path untouched. The holder gets control back on return only if the terminal is still the same program and no other device took control meanwhile; another device taking control ends the window at once, and so does the holder closing the terminal pane itself. A daemon restart is the same situation: control that was held before the restart waits the same way for its holder ([ADR-0095](./docs/adr/0095-control-survives-channel-reconnect.md)).
 _Avoid_: Detach grace (that keeps output, not control), lease grace
 
 **Message box**:
@@ -213,7 +225,7 @@ A choice an agent offers for its **Conversation**, such as its model, thinking l
 _Avoid_: Config option (in UI copy), preference, mode (unless the agent names it so)
 
 **Agent skill**:
-A skill that a coding agent owns and loads by itself. Sigo only reads the agent's own list and shows it in the `/` and `$` menus of the **Chat view** ([ADR-0099](./docs/adr/0099-agent-command-lists-from-short-lived-processes.md), [decision 0187](./docs/design/decisions/0187-chat-commands-and-skills-from-the-agent.md)); it never creates, edits, installs or turns one off. Each entry of that list has a source: `project` (the terminal's folder), `personal` (the user's home), `plugin` (a plugin of the agent), `system` (shipped with the agent), or `builtin` for an **Agent command** the agent has built in. Distinct from a **Skill**, which belongs to a Sigo bot and carries version provenance and taint. UI copy says `Skill`.
+A skill that a coding agent owns and loads by itself. Sigo only reads the agent's own list and shows it in the `/` and `$` menus of the **Chat view** ([ADR-0099](./docs/adr/0099-agent-command-lists-from-short-lived-processes.md), [decision 0196](./docs/design/decisions/0196-chat-commands-and-skills-from-the-agent.md)); it never creates, edits, installs or turns one off. Each entry of that list has a source: `project` (the terminal's folder), `personal` (the user's home), `plugin` (a plugin of the agent), `system` (shipped with the agent), or `builtin` for an **Agent command** the agent has built in. Distinct from a **Skill**, which belongs to a Sigo bot and carries version provenance and taint. UI copy says `Skill`.
 _Avoid_: Skill (in code and docs, where a bot's **Skill** could be meant), plugin (a plugin is where an agent skill can come from, not another word for it)
 
 **Agent command**:
@@ -230,12 +242,16 @@ _Avoid_: Workspace folder, project root
 The single transient overlay that shows one file, one terminal, or one **Explainer** over the workbench pane grid. Opening it leaves every terminal's PTY size unchanged ([Design Decision 0081](./docs/design/decisions/0081-files-rail-peek-and-file-pane.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
 _Avoid_: Preview tab, quick look, popup
 
+**Changes sheet**:
+The window over the workbench that shows every working-tree change of the Files root, one file under the other, with the list of files beside them. It only shows; nothing is staged or discarded in it ([Design Decision 0187](./docs/design/decisions/0187-changes-open-as-one-sheet.md)).
+_Avoid_: Diff popup, review window
+
 **File pane**:
 A pane in the layout that shows one file read-only, created by pinning a peek. It has no tabs and no history.
 _Avoid_: Editor, file tab
 
 **Working-tree change**:
-A file that differs from `HEAD` in a worktree: added, modified, or deleted. The Files rail and the Changes view show the same working-tree changes.
+A file that differs from `HEAD` in a worktree: added, modified, or deleted. The Files rail, the Changes view and the Changes sheet show the same working-tree changes.
 _Avoid_: Dirty file, diff (for the file itself)
 
 **Agent write**:

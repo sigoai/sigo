@@ -455,8 +455,116 @@
         "textSize": "12|14|18"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#shows the history, follows the reply, and is complete after a reload",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "result",
+            "textSize": "12|14|18"
+          },
+          "what": "A finished turn has no next steps above the field, and its changes card has no Undo or View changes",
+          "reason": "Opening files and diffs belongs to SIGO-1285, and the agents report no next steps to the browser",
+          "ticket": "SIGO-1282"
+        },
+        {
+          "state": {
+            "state": "result",
+            "textSize": "12|14|18"
+          },
+          "what": "The text has one size",
+          "reason": "Chat follows the type scale of the Web pages; the browser has no Chat text size setting",
+          "ticket": "SIGO-1282"
+        }
+      ]
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "question|terminalOnly"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#answers a permission request and a question with options, once each",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "question|terminalOnly"
+          },
+          "what": "The question and its options are rows with keys inside the message box, not buttons above it, and the field takes no answer in other words",
+          "reason": "Web keeps the request card that its other pages and the Gallery already use; Other reply opens the terminal",
+          "ticket": "SIGO-1282"
+        }
+      ]
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "sendFailed"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#a message that never arrived comes back to the field, and goes out only when sent again",
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "newMessages|older"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#a long conversation scrolls smoothly and keeps the reading position",
+      "status": "partial"
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "markdown"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/code/reply-markdown.tsx#ReplyMarkdown"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#shows the history, follows the reply, and is complete after a reload",
+      "status": "partial"
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command",
+        "status": "done",
+        "expanded": "true|false"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#shows the history, follows the reply, and is complete after a reload",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
+        "state": "image|imageWaiting"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#attaches images up to 8 MiB, and says why one was not attached",
+      "status": "partial"
     },
     {
       "board": "ChatThread",
@@ -746,18 +854,113 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
+      "target": {
+        "component": "apps/web/src/features/shell/web-shell.tsx#WebShell"
+      },
+      "fixture": "e2e:tooling/tests/web-shell.spec.ts#the sidebar switches computers, Spaces and terminals without a new page",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
             "platform": "web"
           },
-          "what": "Browser Web workbench shell retired",
-          "reason": "Browser Web workbench was retired in favor of native Desktop (ADR-0087, SIGO-1063).",
-          "ticket": "SIGO-1063"
+          "what": "There are no right-rail tools, and a dropped pane is at its new place at once instead of moving there",
+          "reason": "docs/client-capabilities.md plans the rail for the Web. Without the move, a drop resizes each program once.",
+          "ticket": "SIGO-1280"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "A button beside + starts an agent, and the menu of a tab has Rename, Move and Close only",
+          "reason": "The browser has no New terminal dialog yet, and it keeps the shortcuts for new and closed tabs to itself.",
+          "ticket": "SIGO-1280"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "Closing the page while an answer is held asks first and then does not send it (decision 0173 sends it)",
+          "reason": "A browser cannot promise that a request leaves while its page closes, and an answer that may have arrived is worse than one that did not. The card is still there when the page opens again.",
+          "ticket": "SIGO-1281"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The sidebar section is called Inbox where the board has Agents. It also holds what Workspaces, new devices and operations ask, and a computer that is away keeps its last agents under its own name",
+          "reason": "The browser has no terminal sidebar of its own computer: everything that waits on any computer comes together in one place.",
+          "ticket": "SIGO-1281"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "Spaces have no create button in the sidebar and no context menu",
+          "reason": "The page of a computer has New Space. Renaming, moving and closing Spaces are not part of SIGO-1280.",
+          "ticket": "SIGO-1280"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The address / opens a first-use page with the computers and a place for the Inbox, and the logo in the sidebar leads to it",
+          "reason": "The board has no page without an open Space. A new browser has no last location to return to.",
+          "ticket": "SIGO-1276"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "A closed sidebar leaves a 44px strip with its button above the page",
+          "reason": "The widths follow rule M15 (1080px and 820px). The tabs of a Space share that line with the button; pages without tabs have their own title row under it.",
+          "ticket": "SIGO-1276"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "A folded computer or section has no tail of dots (rule M18)",
+          "reason": "The state of agents reaches the browser with SIGO-1281. Until then nothing says that something in it works or waits.",
+          "ticket": "SIGO-1281"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The marks of Spaces take turns, whatever a person picked in Desktop",
+          "reason": "Desktop keeps the picked color and shape on that Mac only (sigo.space-icons), so no other client can read them.",
+          "ticket": "SIGO-1276"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The red dot of the folded sidebar's button counts what Workspaces ask, not agents (rule M15)",
+          "reason": "SIGO-1281 adds the agents.",
+          "ticket": "SIGO-1281"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The top row of the sidebar is 44px high",
+          "reason": "It is on one line with the 44px title rows of the pages beside it.",
+          "ticket": "SIGO-1276"
         }
       ]
+    },
+    {
+      "board": "MainUndoClose",
+      "state": {
+        "undo": "offer|several|space"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/shell/close-notice.tsx#CloseNotice"
+      },
+      "fixture": "e2e:tooling/tests/web-tabs.spec.ts#a new tab takes the keyboard; closing it can be undone, and later ends its program",
+      "status": "partial"
     },
     {
       "board": "DeskShell",
@@ -1692,7 +1895,18 @@
         "component": "apps/web/src/features/account/sign-in-page.tsx#LoginPage"
       },
       "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "mode": "web",
+            "lastUsed": "none"
+          },
+          "what": "After a sign-out that could not reach every Computer, a notice above the providers names those Computers",
+          "reason": "ADR-0098: the stale device stays in their device lists until the user removes it",
+          "ticket": "SIGO-1272"
+        }
+      ]
     },
     {
       "board": "WebPair",
@@ -1746,6 +1960,15 @@
           "what": "Retired Desktop sign-in bookmarks show an upgrade card with a download link",
           "reason": "Only active HTTPS requests can reach provider selection or account approval.",
           "ticket": "SIGO-1152"
+        },
+        {
+          "state": {
+            "mode": "desktopContinue",
+            "lastUsed": "none"
+          },
+          "what": "Use another account signs this browser out first, and a notice names Computers that could not be told",
+          "reason": "ADR-0098: the next sign-in replaces the browser's account, so its device trust ends with the old one",
+          "ticket": "SIGO-1272"
         }
       ]
     },
@@ -1868,6 +2091,15 @@
           "what": "Each known cause has its own sentence, and a version mismatch names the side that needs an update",
           "reason": "The way on depends on the cause",
           "ticket": "SIGO-1149"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "account": "signedOut"
+          },
+          "what": "After a sign-out that could not reach every Computer, one native alert names those Computers",
+          "reason": "ADR-0098: the stale device stays in their device lists until the user removes it, and sign-out can start outside Settings",
+          "ticket": "SIGO-1272"
         }
       ]
     },
@@ -2009,7 +2241,7 @@
       "board": "DeskDevices",
       "state": {
         "platform": "desktop",
-        "view": "devices|revoked|linkComputer"
+        "view": "devices|revoked|linkComputer|development|updateBy|listedTwice|notInAccount"
       },
       "platform": "desktop",
       "target": {
@@ -2097,6 +2329,19 @@
       "board": "DeskDevices",
       "state": {
         "platform": "web",
+        "view": "development|updateBy"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/computers/computers-settings.tsx#ComputersSettings"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial"
+    },
+    {
+      "board": "DeskDevices",
+      "state": {
+        "platform": "web",
         "view": "menu|linkComputer|revoked"
       },
       "platform": "web",
@@ -2114,6 +2359,19 @@
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskDevices",
+      "state": {
+        "platform": "desktop",
+        "replace": "none|ask|replacing|failed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/settings/DevicesSettingsPage.tsx#DevicesSettingsPage"
+      },
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskDevices.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskDevices",
@@ -2182,6 +2440,36 @@
       },
       "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "partial"
+    },
+    {
+      "board": "DeskPalette",
+      "state": {
+        "view": "empty|results"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/shell/browser-command-palette.tsx#BrowserCommandPalette"
+      },
+      "fixture": "e2e:tooling/tests/web-shortcuts.spec.ts#the palette finds a terminal, runs a Command and gives the keyboard back",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "empty|results"
+          },
+          "what": "No Favorites, no action panel and no way inside a Space; the footer has no keys for them",
+          "reason": "Web finds and runs in this version; these views are a follow-up",
+          "ticket": "SIGO-1284"
+        },
+        {
+          "state": {
+            "view": "empty|results"
+          },
+          "what": "Below Recent and Needs you the empty palette lists everything else that can be done now",
+          "reason": "A browser cannot offer a menu bar, so the palette is where its Commands and their keys are found",
+          "ticket": "SIGO-1284"
+        }
+      ]
     },
     {
       "board": "DeskWorktrees",
@@ -2414,6 +2702,36 @@
           "what": "On the phone top, '<device name> typed just now · sized to the other side' shows only within 10 seconds after another device last typed, not persistently; the notice bar collapses after 10 seconds or after this device sends; the draft always stays in the input box",
           "reason": "Implicit takeover: phone and desktop follow the same notice rules",
           "ticket": "SIGO-116"
+        }
+      ]
+    },
+    {
+      "board": "DeskStatePanes",
+      "state": {
+        "state": "typedElsewhere"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-pane.tsx#TerminalPane"
+      },
+      "fixture": "e2e:tooling/tests/web-terminal-input.spec.ts#after another device types, this page observes and names it",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "typedElsewhere"
+          },
+          "what": "The page shows '<device> just typed' in the capsule for 10 seconds, then '<device> has control'. There is no card and no Continue here button.",
+          "reason": "A click, a key or a paste takes control back at once, so the button would repeat what typing does. Mobile follows the same 10 second rule.",
+          "ticket": "SIGO-1275"
+        },
+        {
+          "state": {
+            "state": "typedElsewhere"
+          },
+          "what": "The page says 'Your last input was cut off' in the header when input did not reach the program, until the user types again. It does not repeat the text.",
+          "reason": "The lost input is mostly a large paste, which is too long to show.",
+          "ticket": "SIGO-1275"
         }
       ]
     },
@@ -2945,6 +3263,37 @@
     {
       "board": "IOSSpaces",
       "state": {
+        "platform": "ios",
+        "state": "offlineMenu|remove|removeFailed"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/account/spaces-computer-section-header.tsx#ComputerSectionHeader"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "ios",
+            "state": "offlineMenu|remove|removeFailed"
+          },
+          "what": "The page is the present Spaces page: its title, tab bar, status dot and the header row above the Spaces, not the Computers page around it",
+          "reason": "Removing a computer ships before the redesign of decision 0177 (SIGO-1294)"
+        },
+        {
+          "state": {
+            "platform": "ios",
+            "state": "offlineMenu|remove|removeFailed"
+          },
+          "what": "The menu and the alert are the system's own; on Android the menu is the sheet every action menu of the app uses",
+          "reason": "Decision 0190 asks for the system's alert, and the app has one action menu per platform"
+        }
+      ]
+    },
+    {
+      "board": "IOSSpaces",
+      "state": {
         "platform": "android",
         "state": "open"
       },
@@ -2953,6 +3302,37 @@
         "component": "apps/mobile/src/account/spaces-home.tsx#SpacesHome"
       },
       "status": "not-started"
+    },
+    {
+      "board": "IOSSpaces",
+      "state": {
+        "platform": "android",
+        "state": "offlineMenu|remove|removeFailed"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/account/spaces-computer-section-header.tsx#ComputerSectionHeader"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "android",
+            "state": "offlineMenu|remove|removeFailed"
+          },
+          "what": "The page is the present Spaces page: its title, tab bar, status dot and the header row above the Spaces, not the Computers page around it",
+          "reason": "Removing a computer ships before the redesign of decision 0177 (SIGO-1294)"
+        },
+        {
+          "state": {
+            "platform": "android",
+            "state": "offlineMenu|remove|removeFailed"
+          },
+          "what": "The menu and the alert are the system's own; on Android the menu is the sheet every action menu of the app uses",
+          "reason": "Decision 0190 asks for the system's alert, and the app has one action menu per platform"
+        }
+      ]
     },
     {
       "board": "IOSSpaceDetail",
@@ -3017,7 +3397,18 @@
       "target": {
         "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
       },
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "ios",
+            "state": "account"
+          },
+          "what": "After a sign-out that could not reach every Computer, one system alert names those Computers",
+          "reason": "ADR-0098: the stale device stays in their device lists until the user removes it",
+          "ticket": "SIGO-1272"
+        }
+      ]
     },
     {
       "board": "IOSSettings",
@@ -3029,7 +3420,18 @@
       "target": {
         "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
       },
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "android",
+            "state": "account"
+          },
+          "what": "After a sign-out that could not reach every Computer, one system alert names those Computers",
+          "reason": "ADR-0098: the stale device stays in their device lists until the user removes it",
+          "ticket": "SIGO-1272"
+        }
+      ]
     },
     {
       "board": "IOSPair",
@@ -3114,7 +3516,17 @@
         "component": "apps/mobile/src/account/approval-views.tsx#WaitingForApproval"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "waiting"
+          },
+          "what": "The page lists every place that can approve the phone, including the terminal commands on the computer.",
+          "reason": "New devices need approval by default (ADR-0098). A first phone has no other trusted device, and a headless computer has no Sigo window, so the page must name the command line.",
+          "ticket": "SIGO-1271"
+        }
+      ]
     },
     {
       "board": "IOSStateApproval",
@@ -3162,6 +3574,36 @@
         "handoff": "true"
       },
       "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "TerminalViewport",
+      "state": {
+        "state": "latest|history|earliest|trimmed"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-pane.tsx#TerminalPane"
+      },
+      "fixture": "e2e:tooling/tests/web-terminal.spec.ts#a burst of output keeps the page responsive and ends on the right lines",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "latest|history|earliest|trimmed"
+          },
+          "what": "A lost connection is told in the title row: `Reconnecting`, `Computer offline` or `Waiting for approval on the computer` with a Retry now button after 3 seconds, `Restoring control` until the computer answers, and `Typed while disconnected, not sent`. The last screen stays visible.",
+          "reason": "The board draws no lost connection. The page tries again by itself with a growing wait, so a full-pane message would hide output that is still correct (ADR-0095, SIGO-1277)."
+        }
+      ]
+    },
+    {
+      "board": "TerminalViewport",
+      "state": {
+        "state": "fit|original|fullscreen"
+      },
+      "platform": "web",
       "target": {},
       "status": "not-started"
     },
@@ -3246,6 +3688,54 @@
           "ticket": "SIGO-309"
         }
       ]
+    },
+    {
+      "board": "TerminalKeyboardAccess",
+      "state": {
+        "state": "input"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-pane.tsx#TerminalPane"
+      },
+      "fixture": "e2e:tooling/tests/web-terminal-input.spec.ts#keys and chords give the bytes Desktop gives",
+      "status": "partial"
+    },
+    {
+      "board": "TerminalKeyboardAccess",
+      "state": {
+        "state": "output"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-pane.tsx#TerminalPane"
+      },
+      "fixture": "e2e:tooling/tests/web-splits.spec.ts#leaving a terminal with the keyboard says how to get back, three times",
+      "status": "partial"
+    },
+    {
+      "board": "TerminalSearch",
+      "state": {
+        "state": "matches|noMatch|caseSensitive"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-search-bar.tsx#TerminalSearchBar"
+      },
+      "fixture": "e2e:tooling/tests/web-terminal-search.spec.ts#search finds old output, moves both ways, counts, and stays while output arrives",
+      "status": "partial"
+    },
+    {
+      "board": "TerminalSearch",
+      "state": {
+        "state": "empty|loading|error|largeResults"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-search-bar.tsx#TerminalSearchBar"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial"
     },
     {
       "board": "TerminalSearch",
@@ -3526,7 +4016,19 @@
     {
       "board": "MainInboxPins",
       "state": {
-        "state": "pinned|rowMenu|reminder|closed"
+        "state": "pinned|rowMenu"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/shell/sidebar/inbox-section.tsx#useInboxSection"
+      },
+      "fixture": "e2e:tooling/tests/web-inbox.spec.ts#marks made in one browser show in another, and a row opens its terminal",
+      "status": "partial"
+    },
+    {
+      "board": "MainInboxPins",
+      "state": {
+        "state": "reminder|closed"
       },
       "platform": "web",
       "target": {},
@@ -3595,6 +4097,28 @@
           },
           "what": "Reopen messages use the shared notification card",
           "reason": "Messages after a reopen keep the shared width, close button, and red error text so that every failure in the app looks the same. Copy and position match."
+        }
+      ]
+    },
+    {
+      "board": "MainInsertFile",
+      "state": {
+        "step": "observingDrop|drop|uploading|done|batch|failed|unknown"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-image-status.tsx#TerminalImageStatus"
+      },
+      "fixture": "e2e:tooling/tests/web-terminal-images.spec.ts#dropped images arrive in order, and another file is refused and never opened",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "observingDrop|drop|uploading|done|batch|failed|unknown"
+          },
+          "what": "Web takes images only, and shows one line with Cancel or Dismiss at the bottom of the pane. A finished image shows only its path. Files are not renamed or listed one by one.",
+          "reason": "Upload of other files is a follow-up. Web sends images one at a time, and the path in the line is the confirmation (decision 0111).",
+          "ticket": "SIGO-1279"
         }
       ]
     },
@@ -8373,6 +8897,242 @@
       "status": "partial"
     },
     {
+      "board": "DeskChanges",
+      "state": {
+        "changes": "ready|file|selection|live|deleted|noPreview|many|loading|failed|offline|clean",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/ChangesSheet.tsx#ChangesBody"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskChanges.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskChanges",
+      "state": {
+        "changes": "ready",
+        "width": "narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/ChangesSheet.tsx#ChangesBody"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskChanges.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DiffLines",
+      "state": {},
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/FileDiff.tsx#FileDiff"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskChanges.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
+        "files": "ready|loading",
+        "titlebar": "mac"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
+      },
+      "fixture": "e2e:tooling/tests/web-files-tree.spec.ts#folders open by mouse and keyboard, and a new file appears by itself",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
+        "files": "filter",
+        "titlebar": "mac"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
+      },
+      "fixture": "e2e:tooling/tests/web-files-tree.spec.ts#search finds files in folders that are closed, and Escape ends it",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
+        "files": "changed",
+        "titlebar": "mac"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/changes-list.tsx#ChangesList"
+      },
+      "fixture": "e2e:tooling/tests/web-files-changes.spec.ts#lists what changed in the folder of the terminal, and follows new changes",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
+        "files": "clean|nogit",
+        "titlebar": "mac",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/changes-list.tsx#ChangesList"
+      },
+      "fixture": "e2e:tooling/tests/web-files-changes.spec.ts#the rail follows the focused pane, and a folder without Git says so",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
+        "files": "menu",
+        "titlebar": "mac"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/file-row-menu.tsx#FileRowMenu"
+      },
+      "fixture": "e2e:tooling/tests/web-files-tree.spec.ts#a path is inserted into the terminal as one word, and not run",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
+        "files": "ready",
+        "titlebar": "mac",
+        "width": "narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
+      },
+      "fixture": "e2e:tooling/tests/web-files-changes.spec.ts#on a narrow window the sheet has arrows instead of a list",
+      "status": "partial"
+    },
+    {
+      "board": "DeskChanges",
+      "state": {
+        "changes": "ready|live",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/changes-sheet.tsx#ChangesSheet"
+      },
+      "fixture": "e2e:tooling/tests/web-files-changes.spec.ts#the sheet shows every diff, refreshes the open one, and steps with the arrow keys",
+      "status": "partial"
+    },
+    {
+      "board": "DeskChanges",
+      "state": {
+        "changes": "ready",
+        "width": "narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/changes-sheet.tsx#ChangesSheet"
+      },
+      "fixture": "e2e:tooling/tests/web-files-changes.spec.ts#on a narrow window the sheet has arrows instead of a list",
+      "status": "partial"
+    },
+    {
+      "board": "DiffLines",
+      "state": {},
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/changes-stack.tsx#ChangesStack"
+      },
+      "fixture": "e2e:tooling/tests/web-files-changes.spec.ts#the sheet shows every diff, refreshes the open one, and steps with the arrow keys",
+      "status": "partial"
+    },
+    {
+      "board": "FilePeek",
+      "state": {
+        "peek": "file|markdown|image"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/peek/file-peek.tsx#FilePeek"
+      },
+      "fixture": "e2e:tooling/tests/web-files-peek.spec.ts#code has colors, Markdown is laid out, and images show",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "peek": "markdown"
+          },
+          "what": "An image in a Markdown file shows as its alternative text",
+          "reason": "The file is not trusted, so it must not load anything from the network.",
+          "ticket": "SIGO-1285"
+        },
+        {
+          "state": {
+            "peek": "markdown"
+          },
+          "what": "A Markdown file with changes has a third view, Changes",
+          "reason": "Its diff would otherwise be reachable only from the Changes sheet.",
+          "ticket": "SIGO-1285"
+        },
+        {
+          "state": {
+            "peek": "image"
+          },
+          "what": "The size of the image in pixels is not shown",
+          "reason": "The computer sends only the size of the file.",
+          "ticket": "SIGO-1285"
+        }
+      ]
+    },
+    {
+      "board": "FilePeek",
+      "state": {
+        "peek": "binary|oversized|error"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/peek/file-peek.tsx#FilePeek"
+      },
+      "fixture": "e2e:tooling/tests/web-files-peek.spec.ts#a large, a binary, a damaged and an unreadable file explain themselves",
+      "status": "partial"
+    },
+    {
+      "board": "FilePeek",
+      "state": {
+        "peek": "pane"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/file-pane.tsx#FilePane"
+      },
+      "fixture": "e2e:tooling/tests/web-files-peek.spec.ts#a peek and its closing change no terminal's size; pinning adds one pane",
+      "status": "partial"
+    },
+    {
+      "board": "FilePeek",
+      "state": {
+        "peek": "fromTerminal"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/peek/file-peek.tsx#FilePeek"
+      },
+      "fixture": "e2e:tooling/tests/web-files-terminal.spec.ts#Command-click on a path opens the file at its line, and takes no control",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "peek": "fromTerminal"
+          },
+          "what": "The peek does not name the terminal it was opened from",
+          "reason": "The terminal stays visible behind it, and closing returns the keyboard to it.",
+          "ticket": "SIGO-1285"
+        }
+      ]
+    },
+    {
       "board": "TerminalPeek",
       "state": {
         "peek": "fitted"
@@ -8468,6 +9228,61 @@
         "peek": "failed"
       },
       "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "TerminalPeek",
+      "state": {
+        "peek": "observing|control|exited|loading|failed"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/peek/terminal-peek.tsx#TerminalPeek"
+      },
+      "fixture": "e2e:tooling/tests/web-terminal-peek.spec.ts#a peek observes without a new size, and a key, a paste or a click takes control",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "peek": "observing"
+          },
+          "what": "No `Fit to window`: the peek shows the terminal at its actual size and scrolls",
+          "reason": "The renderer in the browser draws whole cells of the chosen font, as in an observed pane. A smaller scale is a follow-up.",
+          "ticket": "SIGO-1286"
+        },
+        {
+          "state": {
+            "peek": "observing|control|exited|loading|failed"
+          },
+          "what": "It covers the panes, not the tabs above them",
+          "reason": "The row of tabs in the browser also holds the buttons of the shell, and a press on a tab is the way back to it.",
+          "ticket": "SIGO-1286"
+        },
+        {
+          "state": {
+            "peek": "observing"
+          },
+          "what": "`Open as pane` shows no key",
+          "reason": "Cmd+Enter belongs to Scratch and to the program in the peek; browsers have no free key for it.",
+          "ticket": "SIGO-1286"
+        },
+        {
+          "state": {
+            "peek": "loading|failed"
+          },
+          "what": "The words of a terminal pane in the browser (`Connecting…`, `Reconnecting…`, `Retry now`) instead of bars and `This terminal does not answer`",
+          "reason": "A lost connection is one state for every terminal of the page (TerminalKeyboardAccess).",
+          "ticket": "SIGO-1286"
+        }
+      ]
+    },
+    {
+      "board": "TerminalPeek",
+      "state": {
+        "peek": "fitted"
+      },
+      "platform": "web",
       "target": {},
       "status": "not-started"
     },
@@ -9357,6 +10172,44 @@
       ]
     },
     {
+      "board": "ScratchTerminal",
+      "state": {
+        "scratch": "open|running-dot|zoomed|with-peek|core-lost"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/scratch/scratch-sheet.tsx#ScratchSheet"
+      },
+      "fixture": "e2e:tooling/tests/web-scratch.spec.ts#Scratch opens over the panes, runs on while hidden, and gives the keyboard back",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "scratch": "zoomed"
+          },
+          "what": "It covers the panes, not the tabs above them",
+          "reason": "The row of tabs in the browser also holds the buttons of the shell.",
+          "ticket": "SIGO-1286"
+        },
+        {
+          "state": {
+            "scratch": "running-dot"
+          },
+          "what": "The entry is `Scratch terminal` in the menu beside the new tab button",
+          "reason": "The browser has no menu for a new tab; that menu starts agents.",
+          "ticket": "SIGO-1286"
+        },
+        {
+          "state": {
+            "scratch": "core-lost"
+          },
+          "what": "The words of a terminal pane in the browser in the header, and no dimmed screen",
+          "reason": "A lost connection is one state for every terminal of the page.",
+          "ticket": "SIGO-1286"
+        }
+      ]
+    },
+    {
       "board": "DeskSettingsGeneral",
       "state": {
         "view": "default|updateReady|attention|degraded|removeConfirm"
@@ -10179,6 +11032,16 @@
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "TabLight",
+      "state": {},
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/ui/TabLight.tsx#TabLight"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/ui/DotMarks.fixture.tsx"
     },
     {
       "board": "StateMark",

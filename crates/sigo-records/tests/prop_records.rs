@@ -1,4 +1,4 @@
-//! Property tests for the revision 8 terminal record codec (ADR-0085 section 2, P0 item 1).
+//! Property tests for the revision 9 terminal record codec (ADR-0085 section 2, P0 item 1).
 
 use std::fmt::Debug;
 
@@ -64,7 +64,7 @@ impl_wire!(
 );
 impl_wire!(
     DownstreamRecord,
-    0x41..=0x4c,
+    0x41..=0x4d,
     encode_downstream_into,
     encode_downstream,
     decode_downstream,
@@ -239,9 +239,10 @@ fn file_upload() -> impl Strategy<Value = UpstreamRecord> {
 fn upstream() -> impl Strategy<Value = UpstreamRecord> {
     let color = || 0..=0x00ff_ffffu32;
     prop_oneof![
-        3 => (id(), any::<bool>(), any::<bool>(), reference(), mount_mode()).prop_map(
-            |(mount_id, visible, screen_only, reference, mode)| UpstreamRecord::Mount {
+        3 => (id(), any::<[u8; 16]>(), any::<bool>(), any::<bool>(), reference(), mount_mode()).prop_map(
+            |(mount_id, client, visible, screen_only, reference, mode)| UpstreamRecord::Mount {
                 mount_id,
+                client: ClientInstanceId(client),
                 visible,
                 screen_only,
                 reference,
@@ -260,10 +261,11 @@ fn upstream() -> impl Strategy<Value = UpstreamRecord> {
                 resume,
             }
         ),
-        1 => (id(), id(), dimension(), dimension()).prop_map(
-            |(mount_id, epoch, cols, rows)| UpstreamRecord::Resize {
+        1 => (id(), id(), id(), dimension(), dimension()).prop_map(
+            |(mount_id, epoch, seq, cols, rows)| UpstreamRecord::Resize {
                 mount_id,
                 epoch,
+                seq,
                 cols,
                 rows,
             }
@@ -296,32 +298,35 @@ fn upstream() -> impl Strategy<Value = UpstreamRecord> {
 }
 
 fn control() -> impl Strategy<Value = DownstreamRecord> {
+    let grid = || (dimension(), dimension()).prop_map(|(cols, rows)| TerminalGrid { cols, rows });
     let take = prop_oneof![
-        Just((0, TakeResult::None)),
+        proptest::option::of(grid()).prop_map(|grid| (0, TakeResult::None, grid)),
+        (id(), grid()).prop_map(|(take_id, grid)| (take_id, TakeResult::Taken, Some(grid))),
         (
             id(),
-            select(vec![
-                TakeResult::Taken,
-                TakeResult::Conflict,
-                TakeResult::Unavailable,
-            ])
-        ),
+            select(vec![TakeResult::Conflict, TakeResult::Unavailable])
+        )
+            .prop_map(|(take_id, take)| (take_id, take, None)),
     ];
     let owner = prop_oneof![
         Just(ControlOwner::None),
         Just(ControlOwner::SelfOwned),
-        holder().prop_map(ControlOwner::Other),
+        (holder(), any::<bool>()).prop_map(|(holder, same_device)| ControlOwner::Other {
+            holder,
+            same_device,
+        }),
     ];
     let viewers = prop_oneof![
         6 => vec(holder(), 0..4),
         1 => holder().prop_map(|holder| vec![holder; MAX_RECORD_VIEWERS]),
     ];
     (id(), id(), take, owner, viewers).prop_map(
-        |(mount_id, epoch, (take_id, take), owner, viewers)| DownstreamRecord::Control {
+        |(mount_id, epoch, (take_id, take, grid), owner, viewers)| DownstreamRecord::Control {
             mount_id,
             epoch,
             take_id,
             take,
+            grid,
             owner,
             viewers,
         },
@@ -391,6 +396,9 @@ fn downstream() -> impl Strategy<Value = DownstreamRecord> {
             .prop_map(|(mount_id, data)| DownstreamRecord::Output { mount_id, data }),
         1 => (id(), dimension(), dimension())
             .prop_map(|(mount_id, cols, rows)| DownstreamRecord::Size { mount_id, cols, rows }),
+        1 => (id(), any::<u32>(), dimension(), dimension()).prop_map(
+            |(mount_id, seq, cols, rows)| DownstreamRecord::Moved { mount_id, seq, cols, rows }
+        ),
         4 => control(),
         1 => (id(), id(), paste_result).prop_map(|(mount_id, paste_id, result)| {
             DownstreamRecord::Paste { mount_id, paste_id, result }
@@ -411,6 +419,7 @@ fn invalid_upstream() -> impl Strategy<Value = UpstreamRecord> {
     let mount = |mode| {
         (reference(), mode).prop_map(|(reference, mode)| UpstreamRecord::Mount {
             mount_id: 1,
+            client: ClientInstanceId([7; 16]),
             visible: true,
             screen_only: false,
             reference,
@@ -421,6 +430,7 @@ fn invalid_upstream() -> impl Strategy<Value = UpstreamRecord> {
         reference.address = ch.to_string().repeat(MAX_STRING_BYTES + 1);
         UpstreamRecord::Mount {
             mount_id: 1,
+            client: ClientInstanceId([7; 16]),
             visible: true,
             screen_only: false,
             reference,
@@ -465,9 +475,27 @@ fn invalid_downstream() -> impl Strategy<Value = DownstreamRecord> {
                 epoch: 1,
                 take_id: 0,
                 take: TakeResult::None,
+                grid: None,
                 owner: ControlOwner::None,
                 viewers,
             }
+        }),
+        // A granted take without a grid, a refused take with one, and an empty grid.
+        select(vec![
+            (TakeResult::Taken, None),
+            (TakeResult::Conflict, Some((80, 24))),
+            (TakeResult::Unavailable, Some((80, 24))),
+            (TakeResult::Taken, Some((0, 24))),
+            (TakeResult::Taken, Some((80, 0))),
+        ])
+        .prop_map(|(take, grid)| DownstreamRecord::Control {
+            mount_id: 1,
+            epoch: 1,
+            take_id: 1,
+            take,
+            grid: grid.map(|(cols, rows)| TerminalGrid { cols, rows }),
+            owner: ControlOwner::SelfOwned,
+            viewers: Vec::new(),
         }),
         bad_time.prop_map(|written_at| DownstreamRecord::InputReceipt {
             mount_id: 1,
@@ -674,6 +702,38 @@ fn check_classification<T: Wire>(
         Some(RecordFailureCode::OutOfRange)
     );
     Ok(())
+}
+
+/// Every type code outside the assigned range fails as unknown, and none inside it does, whatever
+/// follows the code. A new record type changes `TYPE_CODES` with it.
+fn check_type_codes<T: Wire>() {
+    for code in 0..=u8::MAX {
+        let unknown =
+            code_of(T::decode(&frame_of(&[code]))) == Some(RecordFailureCode::UnknownType);
+        assert_eq!(unknown, !T::TYPE_CODES.contains(&code), "code {code:#04x}");
+    }
+}
+
+#[test]
+fn only_unassigned_type_codes_are_unknown() {
+    check_type_codes::<UpstreamRecord>();
+    check_type_codes::<DownstreamRecord>();
+}
+
+/// Seed `d27632bc`: 0x4d has been `Moved` since records revision 9, so on a `Hello` body it is a
+/// record that ends too early, not an unknown type.
+#[test]
+fn a_moved_code_on_a_hello_body_is_truncated() {
+    let hello = DownstreamRecord::Hello {
+        version: 1,
+        max_record_bytes: 1,
+    };
+    let mut frame = encode_downstream(&hello).unwrap();
+    frame[4] = 0x4d;
+    assert_eq!(
+        code_of(decode_downstream(&frame)),
+        Some(RecordFailureCode::Truncated)
+    );
 }
 
 proptest! {

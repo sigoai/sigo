@@ -208,7 +208,7 @@ test("iPad 使用独立 Web 偏好键，避免读取或覆盖 macOS 配置", asy
 
 test("Option 偏好按宿主与平台隔离，后续重绑和校准仍保留它", async () => {
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh)");
-  expect(readTerminalOptionMode("web")).toBe("native");
+  expect(readTerminalOptionMode("web")).toBe("bothAlt");
   expect(await saveTerminalOptionMode("web", "rightAlt")).toBe("saved");
   expect(await saveTerminalOptionMode("desktop", "bothAlt")).toBe("saved");
   expect(await saveTerminalKeyboardCalibration("F9")).toBe(true);
@@ -220,8 +220,8 @@ test("Option 偏好按宿主与平台隔离，后续重绑和校准仍保留它"
   expect(readTerminalOptionMode("web")).toBe("rightAlt");
   expect(readTerminalOptionMode("desktop")).toBe("bothAlt");
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
-  expect(readTerminalOptionMode("web")).toBe("native");
-  expect(readTerminalOptionMode("desktop")).toBe("native");
+  expect(readTerminalOptionMode("web")).toBe("bothAlt");
+  expect(readTerminalOptionMode("desktop")).toBe("bothAlt");
 });
 
 test("缺少跨窗口协调时拒绝整份改动，单项偏好与退出校准仍可保存", async () => {

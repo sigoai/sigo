@@ -1,6 +1,7 @@
 import {
   AccessRefused,
   AddDeviceRefused,
+  addDeviceVerificationCode,
   commitGrant,
   deviceVerificationCode,
   type GrantIssuer,
@@ -157,12 +158,15 @@ async function awaitApproval(
   }
 }
 
+/** What this device uses to derive its own Verification code. */
+export type EnrollmentIdentity = Pick<GrantEnrollmentOptions, "key" | "pin" | "sha256">;
+
 /** Redeem only after the authenticated Host advertises policy-aware enrollment. */
 export async function redeemAddDeviceCode(
   session: Session,
   { code, device }: AddDeviceCodeRedemption,
   signal: AbortSignal,
-  options: EnrollmentApproval & { readonly cancelPending?: boolean } = {},
+  options: EnrollmentIdentity & EnrollmentApproval & { readonly cancelPending?: boolean },
 ): Promise<{ approval?: Promise<void> }> {
   const callOptions = { deadlineMs: ACCESS_DEADLINE_MS, signal };
   const reply = await withRpc(session, async (rpc) => {
@@ -195,17 +199,23 @@ export async function redeemAddDeviceCode(
       throw new AddDeviceRefused("device_revoked");
   }
   const approval = reply.approval;
-  if (!approval || !/^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(approval.code) || approval.expiresAtMs <= 0)
-    throw new AddDeviceRefused("invalid_ticket");
+  if (!approval || approval.expiresAtMs <= 0) throw new AddDeviceRefused("invalid_ticket");
 
   if (options.cancelPending) {
     await withRpc(session, (rpc) => logOutDevice(rpc, signal));
     return {};
   }
 
+  const verificationCode = await addDeviceVerificationCode(options, code);
+  if (approval.code !== verificationCode) {
+    // Nobody can match these codes, so do not leave a request behind on the computer.
+    await withRpc(session, (rpc) => logOutDevice(rpc, signal)).catch(() => undefined);
+    throw new AddDeviceRefused("code_mismatch");
+  }
+
   return observeApproval(
     session,
-    { code: approval.code, expiresAt: approval.expiresAtMs },
+    { code: verificationCode, expiresAt: approval.expiresAtMs },
     signal,
     options,
     (state) =>

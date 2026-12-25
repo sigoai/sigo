@@ -11,6 +11,7 @@
 // MOBILE_SITE_COMPUTER=none (skip pre-linking a computer to verify the "No computers yet" empty state, then confirm `sigo login` code on mobile);
 // MOBILE_SITE_SECOND_COMPUTER=<name> links a second computer (multi-computer Inbox aggregation), also requiring
 // MOBILE_SITE_SECOND_CORE (second isolated core socket) and MOBILE_SITE_SECOND_STATE (second Host daemon state dir);
+// MOBILE_SITE_NEW_DEVICES=default stores no New-device approval choice, so a phone waits for approval; otherwise computers trust it.
 // `kill -USR1 <pid>` stops / restarts the second computer's Host daemon (or the primary Host daemon when no second computer is configured).
 // When a computer is linked, also prints `ADD_PHONE sigo://add?...` matching Desktop's "Add phone" QR payload
 // (a host-issued ticket + one-time login handoff for the fake Account); inject via `xcrun simctl openurl` when the simulator
@@ -23,6 +24,7 @@
 // The system browser's jump to GitHub authorization is rewritten by this script's front proxy: when the Service sends
 // the browser to github.com's authorize page, it rewrites the redirect to the callback with an auth code, simulating
 // the user clicking "Authorize" on GitHub. All other requests and WebSockets are forwarded to the Worker verbatim.
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { connect, createServer as createTcpServer } from "node:net";
@@ -34,7 +36,7 @@ import { CookieJar, startService } from "../../apps/server/test/service.ts";
 import { addDeviceLink } from "../../contexts/access/src/contract.ts";
 import { issueAddDeviceCode } from "../../contexts/environment/src/client/owner-access.ts";
 import { loginEnvironment } from "../../contexts/environment/src/infrastructure/account-login.ts";
-import { runHostDaemon, runLogin } from "./host-daemon-fixture.ts";
+import { runHostDaemon, runLogin, trustNewDevices } from "./host-daemon-fixture.ts";
 import { connectProtoLocalDaemon } from "./proto-backend/local-client.ts";
 
 const MOBILE_ORIGIN = "sigo://";
@@ -233,6 +235,7 @@ async function linkComputer() {
   const result = await login.exit;
   if (result.code !== 0) throw new Error(`sigo login failed:\n${result.output}`);
 
+  if (process.env.MOBILE_SITE_NEW_DEVICES !== "default") trustNewDevices(env);
   let primary: ReturnType<typeof runHostDaemon> | undefined;
   async function startPrimary() {
     primary = runHostDaemon({ ...env, HC_SOCKET: coreSocket, SIGO_PORT: "0" });
@@ -277,6 +280,8 @@ async function linkSecondComputer(bearer: string) {
     ...env,
     HC_SOCKET: required("MOBILE_SITE_SECOND_CORE"),
     SIGO_STATE_DIR: required("MOBILE_SITE_SECOND_STATE"),
+    // Its own label, so that it does not take the place of the first computer (ADR-0100).
+    SIGO_COMPUTER_NAME: name,
     SIGO_PORT: "0",
   };
   const authorization = { Authorization: `Bearer ${bearer}` };
@@ -286,6 +291,8 @@ async function linkSecondComputer(bearer: string) {
     service: new URL(front),
     stateDirectory: required("MOBILE_SITE_SECOND_STATE"),
     name,
+    // Stands in for a second computer; the daemon started below reports its own origin when it connects.
+    origin: { kind: "installed", hostKey: randomBytes(32).toString("base64url") },
     onCode: (code) => showCode(code.user_code),
   });
   // Same as the first computer: fake Account confirms the short code on the "web". An idle connection may have been closed by the proxy, so retry once on a fresh connection on failure.
@@ -302,6 +309,7 @@ async function linkSecondComputer(bearer: string) {
   await approve(code).catch(() => approve(code));
   const outcome = await login;
   if (outcome.kind !== "linked") throw new Error(`Second computer login failed: ${outcome.kind}`);
+  if (process.env.MOBILE_SITE_NEW_DEVICES !== "default") trustNewDevices(secondEnv);
   let second: ReturnType<typeof runHostDaemon> | undefined;
   async function start() {
     second = runHostDaemon(secondEnv);

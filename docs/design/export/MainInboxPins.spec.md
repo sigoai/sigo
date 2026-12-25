@@ -23,7 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=pinned / rowMenu | desktop | partial | 1 |
-| state=pinned / rowMenu / reminder / closed | web | not-started | 0 |
+| state=pinned / rowMenu | web | partial | 0 |
+| state=reminder / closed | web | not-started | 0 |
 | state=reminder / closed | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render MainInboxPins` into `docs/design/export/MainInboxPins/`, 2×, not committed):

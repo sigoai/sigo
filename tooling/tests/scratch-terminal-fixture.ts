@@ -38,7 +38,7 @@ export async function readCoreScreen(
 
 export async function openCommandPalette(page: Page) {
   const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-  await sidebar.getByRole("button", { name: "Jump to terminal or Space" }).click();
+  await sidebar.getByRole("button", { name: "Search", exact: true }).click();
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await expect(palette).toBeVisible();
   return palette;

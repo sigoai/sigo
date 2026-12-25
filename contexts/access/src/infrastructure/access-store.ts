@@ -158,12 +158,12 @@ export class AccessStore {
     });
   }
 
-  /** AccessPolicy; defaults to `"trust"` (trust directly) when unset. */
+  /** AccessPolicy; `"approve"` when the owner stored no choice (ADR-0098). */
   policy(): AccessPolicy {
     const parsed = accessPolicySchema.safeParse(
       this.#db.prepare("SELECT policy FROM access_policy WHERE singleton = 1").get()?.policy,
     );
-    return parsed.success ? parsed.data : "trust";
+    return parsed.success ? parsed.data : "approve";
   }
 
   setPolicy(policy: AccessPolicy): void {

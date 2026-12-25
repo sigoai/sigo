@@ -5,6 +5,7 @@ import { cwd } from "node:process";
 
 import { test } from "vitest";
 
+import { findWebWorkbench } from "../../apps/desktop/scripts/check-no-web-workbench.mjs";
 import { assertShellScriptsExternal } from "../../apps/web/shell-csp-plugin.ts";
 
 // Read the Vite manifest produced by `pnpm build`; `pnpm test` builds first and then runs vitest.
@@ -79,6 +80,66 @@ test("生产构建不含组件 Gallery 路由与 fixture（SIGO-136）", () => {
       assert.ok(!code.includes(marker), `${file} 含 Gallery 标记 ${marker}`);
     }
   }
+});
+
+test("the production build has no terminal engine test page, and pages without a terminal load no wasm", () => {
+  const manifest = readManifest();
+  const testPage = Object.keys(manifest).filter(
+    (source) => source === "terminal-engine.html" || source.startsWith("src/terminal-engine/"),
+  );
+  assert.deepEqual(testPage, []);
+  assert.ok(!existsSync(resolve(dist, "terminal-engine.html")));
+
+  // Chunks that a page loads before it asks for more: the entry and its static imports.
+  const initial = new Set(Object.keys(manifest).filter((key) => manifest[key].isEntry));
+  assert.ok(initial.size > 0, "manifest is missing an entry chunk");
+  for (const key of initial) for (const next of manifest[key].imports ?? []) initial.add(next);
+  for (const key of initial) {
+    const { file, assets = [] } = manifest[key];
+    assert.deepEqual(
+      [file, ...assets].filter((name) => name.endsWith(".wasm")),
+      [],
+      `${key} loads wasm`,
+    );
+    assert.doesNotMatch(readFileSync(resolve(dist, file), "utf8"), /[\w-]+\.wasm\b/, key);
+  }
+});
+
+/** The engine, and what is only shown beside a terminal. */
+const BESIDE_TERMINALS =
+  /^(?:\.\.\/\.\.\/packages\/terminal-engine|src\/features\/(?:workbench|files|peek))\//;
+
+test("no lazy page without a terminal loads wasm", () => {
+  const manifest = readManifest();
+  const holdsWasm = new Set(
+    Object.keys(manifest).filter((key) => {
+      const { file, assets = [] } = manifest[key];
+      return (
+        [file, ...assets].some((name) => name.endsWith(".wasm")) ||
+        /\.wasm\b/.test(readFileSync(resolve(dist, file), "utf8"))
+      );
+    }),
+  );
+  const loadsWasm = Object.keys(manifest).filter((key) => {
+    if (!manifest[key].isDynamicEntry) return false;
+    const graph = new Set([key]);
+    for (const chunk of graph) for (const next of manifest[chunk].imports ?? []) graph.add(next);
+    return [...graph].some((chunk) => holdsWasm.has(chunk));
+  });
+  // Without these two the check no longer sees wasm.
+  for (const page of ["space-page", "terminal-page"])
+    assert.ok(loadsWasm.includes(`src/features/workbench/${page}.tsx`), page);
+  assert.deepEqual(
+    loadsWasm.filter((key) => !BESIDE_TERMINALS.test(key)),
+    [],
+  );
+});
+
+test("the Desktop build has the app without the Web workbench that the browser build carries", () => {
+  const desktop = resolve(cwd(), "apps/web/dist-desktop");
+  assert.ok(existsSync(resolve(desktop, "index.html")), "run `turbo run build:desktop` first");
+  assert.deepEqual(findWebWorkbench(desktop), []);
+  assert.notDeepEqual(findWebWorkbench(dist), [], "the check no longer recognizes the workbench");
 });
 
 test("SPA 壳 index.html 没有内联脚本（CSP 只放行同源 script-src 'self'）", () => {

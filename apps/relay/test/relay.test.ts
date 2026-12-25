@@ -294,6 +294,8 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const host = await createTestHostResponder(directory);
   const access = host.access;
+  // Enrollment without approval comes first; the test turns approval on for the applicant below.
+  access.setLocalPolicy("trust");
   let transport: Promise<void> | undefined;
   let issuer: Awaited<ReturnType<typeof grantIssuer>> | undefined;
   const sessions = new Set<Session>();
@@ -617,6 +619,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
         bearer: "fixture",
         stateDirectory: directory,
         name: "Fixture",
+        origin: { kind: "development", hostKey: "h".repeat(43), label: "fixture" },
       }),
     ).toMatchObject({
       kind: "linked",

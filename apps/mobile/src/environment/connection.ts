@@ -40,6 +40,8 @@ export interface EnvironmentConnection {
   ): AsyncIterable<TopicState<unknown>>;
   openRecords(signal: AbortSignal): Promise<RecordsTunnel>;
   join(signal: AbortSignal): Promise<void>;
+  /** Call `listener` now if calls can reach the computer, and each time they can again. */
+  observeLive(listener: () => void): () => void;
   /** Explicitly allow a grant for the next admission attempt. */
   enableEnrollment?(): void;
   approvalStatus?(waiting?: WaitingApproval): ApprovalStatus | undefined;

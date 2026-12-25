@@ -12,10 +12,10 @@ use sigo_environment_client::EnvironmentClient;
 use sigo_layout_machine::{
     AgentPreset, AgentState, CloseCoalescer, CloseDisposition, ClosedEntry,
     CreateTerminalPlacement, DividerDragSession, LayoutIntent, LayoutModel, MovePaneTarget,
-    PaneContent, PaneResizeSave, PaneResizeSession, PaneResizeStop, PeekSession, PeekStackFrame,
-    SplitChildSize, SplitDirection, TerminalLaunch, ThemeMode, UndoToastState,
-    VersionedLayoutDocument, WindowChromeMetrics, WorkbenchSceneMachine, apply_topic_patch,
-    capture_closed_entry,
+    PaneContent, PaneResizeSave, PaneResizeSession, PaneResizeStop, PaneSource, PaneTransfer,
+    PaneTransferError, PeekSession, PeekStackFrame, SplitChildSize, SplitDirection, TerminalLaunch,
+    ThemeMode, UndoToastState, VersionedLayoutDocument, WindowChromeMetrics, WorkbenchSceneMachine,
+    apply_topic_patch, capture_closed_entry, plan_pane_to_new_tab, plan_pane_to_tab,
 };
 use tokio::sync::{Mutex, watch};
 use tokio_util::sync::CancellationToken;
@@ -1291,99 +1291,15 @@ impl LayoutClient {
         pane_id: String,
         target_tab_id: String,
     ) -> Result<LayoutEditResult, LayoutClientError> {
-        if source_tab_id == target_tab_id {
-            return Err(LayoutClientError::Domain {
-                code: String::from("invalid_input"),
-                message: String::from("target tab matches source tab"),
-            });
-        }
-        let (terminal_id, pane_title, target_pane_id) = {
-            let guard = self
-                .inner
-                .state
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let model = guard.machine.model();
-            let space = model
-                .space(&space_id)
-                .ok_or_else(|| LayoutClientError::Domain {
-                    code: String::from("invalid_input"),
-                    message: String::from("unknown space"),
-                })?;
-            let src_tab = space
-                .tabs
-                .iter()
-                .find(|t| t.id == source_tab_id)
-                .ok_or_else(|| LayoutClientError::Domain {
-                    code: String::from("invalid_input"),
-                    message: String::from("unknown source tab"),
-                })?;
-            let mut src_panes = Vec::new();
-            src_tab.root.collect_panes(&mut src_panes);
-            if src_panes.len() < 2 {
-                return Err(LayoutClientError::Domain {
-                    code: String::from("invalid_input"),
-                    message: String::from("cannot drag pane out of single-pane tab"),
-                });
-            }
-            let src_pane = src_panes
-                .into_iter()
-                .find(|p| p.id == pane_id)
-                .ok_or_else(|| LayoutClientError::Domain {
-                    code: String::from("invalid_input"),
-                    message: String::from("unknown pane"),
-                })?;
-            let terminal_id = src_pane
-                .terminal_id()
-                .ok_or_else(|| LayoutClientError::Domain {
-                    code: String::from("invalid_input"),
-                    message: String::from("pane has no terminal"),
-                })?
-                .to_owned();
-            let pane_title = src_pane.title.clone();
-
-            let dst_tab = space
-                .tabs
-                .iter()
-                .find(|t| t.id == target_tab_id)
-                .ok_or_else(|| LayoutClientError::Domain {
-                    code: String::from("invalid_input"),
-                    message: String::from("unknown target tab"),
-                })?;
-            let mut dst_panes = Vec::new();
-            dst_tab.root.collect_panes(&mut dst_panes);
-            let target_pane_id = dst_panes.first().map(|p| p.id.clone()).ok_or_else(|| {
-                LayoutClientError::Domain {
-                    code: String::from("invalid_input"),
-                    message: String::from("target tab has no panes"),
-                }
-            })?;
-            (terminal_id, pane_title, target_pane_id)
+        let source = PaneSource {
+            space_id: &space_id,
+            tab_id: &source_tab_id,
+            pane_id: &pane_id,
         };
-
-        let _ = self
-            .edit_cas(LayoutIntent::SplitPane {
-                id: Uuid::new_v4().to_string(),
-                space_id: space_id.clone(),
-                tab_id: target_tab_id.clone(),
-                pane_id: target_pane_id,
-                terminal: terminal_id,
-                direction: SplitDirection::Right,
-                title: pane_title,
-            })
-            .await?;
-
-        let outcome = self
-            .edit_cas(LayoutIntent::ClosePane {
-                space_id: space_id.clone(),
-                tab_id: source_tab_id,
-                pane_id,
-                disposition: CloseDisposition::Keep,
-            })
-            .await?;
-
-        self.select_tab(&space_id, &target_tab_id);
-        Ok(outcome)
+        self.transfer_pane(&space_id, |model, id| {
+            plan_pane_to_tab(model, source, &target_tab_id, id)
+        })
+        .await
     }
 
     /// Detaches a pane from a multi-pane Tab into a new Tab in the same Space without terminating
@@ -1394,107 +1310,54 @@ impl LayoutClient {
         source_tab_id: String,
         pane_id: String,
     ) -> Result<LayoutEditResult, LayoutClientError> {
-        let (space_index, tab_index, terminal_id, pane_title) = {
+        let source = PaneSource {
+            space_id: &space_id,
+            tab_id: &source_tab_id,
+            pane_id: &pane_id,
+        };
+        self.transfer_pane(&space_id, |model, id| {
+            plan_pane_to_new_tab(model, source, id)
+        })
+        .await
+    }
+
+    async fn transfer_pane(
+        &self,
+        space_id: &str,
+        plan: impl FnOnce(&LayoutModel, &str) -> Result<PaneTransfer, PaneTransferError>,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        let invalid = |message: String| LayoutClientError::Domain {
+            code: String::from("invalid_input"),
+            message,
+        };
+        let plan = {
             let guard = self
                 .inner
                 .state
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let model = guard.machine.model();
-            let (space_index, space) = model
-                .spaces
-                .iter()
-                .enumerate()
-                .find(|(_, s)| s.id == space_id)
-                .ok_or_else(|| LayoutClientError::Domain {
-                    code: String::from("invalid_input"),
-                    message: String::from("unknown space"),
-                })?;
-            let src_tab = space
-                .tabs
-                .iter()
-                .find(|t| t.id == source_tab_id)
-                .ok_or_else(|| LayoutClientError::Domain {
-                    code: String::from("invalid_input"),
-                    message: String::from("unknown source tab"),
-                })?;
-            let mut src_panes = Vec::new();
-            src_tab.root.collect_panes(&mut src_panes);
-            if src_panes.len() < 2 {
-                return Err(LayoutClientError::Domain {
-                    code: String::from("invalid_input"),
-                    message: String::from("cannot detach pane from single-pane tab"),
-                });
-            }
-            let src_pane = src_panes
-                .into_iter()
-                .find(|p| p.id == pane_id)
-                .ok_or_else(|| LayoutClientError::Domain {
-                    code: String::from("invalid_input"),
-                    message: String::from("unknown pane"),
-                })?;
-            let terminal_id = src_pane
-                .terminal_id()
-                .ok_or_else(|| LayoutClientError::Domain {
-                    code: String::from("invalid_input"),
-                    message: String::from("pane has no terminal"),
-                })?
-                .to_owned();
-            (
-                space_index,
-                space.tabs.len(),
-                terminal_id,
-                src_pane.title.clone(),
-            )
-        };
-
-        let detach_uuid = Uuid::new_v4().to_string();
-        let new_tab_id = format!("t_{}", &detach_uuid[..8]);
-        let new_pane_id = format!("p_{}", &detach_uuid[..8]);
-        let mut block = Map::new();
-        block.insert(String::from("id"), Value::String(new_pane_id.clone()));
-        block.insert(String::from("type"), Value::String(String::from("block")));
-        block.insert(String::from("weight"), Value::from(1.0));
-        block.insert(
-            String::from("content"),
-            serde_json::json!({ "terminal": terminal_id }),
-        );
-        if let Some(ref title) = pane_title {
-            block.insert(String::from("title"), Value::String(title.clone()));
+            plan(guard.machine.model(), &Uuid::new_v4().to_string())
         }
-        let closed_space = serde_json::json!({
-            "id": space_id,
-            "tabs": [{
-                "id": new_tab_id,
-                "root": Value::Object(block),
-            }],
-        });
-        let entry = ClosedEntry {
-            id: detach_uuid,
-            closed_space_json: closed_space.to_string(),
-            pane_id: None,
-            focused_pane_id: None,
-            space_index,
-            tab_index,
-            shared_terminals: vec![terminal_id.clone()],
-            label: pane_title
-                .or_else(|| self.terminal_title(&terminal_id))
-                .unwrap_or_else(|| String::from("pane")),
-            is_tab: true,
-        };
-
-        let _ = self.edit_cas(LayoutIntent::RestoreClosed { entry }).await?;
-        let outcome = self
-            .edit_cas(LayoutIntent::ClosePane {
-                space_id: space_id.clone(),
-                tab_id: source_tab_id,
-                pane_id,
-                disposition: CloseDisposition::Keep,
-            })
-            .await?;
-
-        self.select_tab(&space_id, &new_tab_id);
-        Ok(outcome)
+        .map_err(|err| invalid(err.to_string()))?;
+        let mut last = None;
+        for (index, intent) in plan.intents.into_iter().enumerate() {
+            let outcome = self.edit_cas(intent).await?;
+            // The new place is gone, so the pane must not close at the old one.
+            if index == 0
+                && !matches!(
+                    outcome,
+                    LayoutEditResult::Settled {
+                        obsolete: false,
+                        ..
+                    }
+                )
+            {
+                return Err(invalid(PaneTransferError::UnknownTarget.to_string()));
+            }
+            last = Some(outcome);
+        }
+        self.select_tab(space_id, &plan.tab_id);
+        last.ok_or_else(|| invalid(PaneTransferError::UnknownPane.to_string()))
     }
 
     /// Persists explicit split weights via `LayoutService/EditLayout`.

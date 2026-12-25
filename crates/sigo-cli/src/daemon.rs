@@ -14,10 +14,11 @@ use sigo_workspace_replica::StoredReplicaCredential;
 
 use crate::codes::ExitCode;
 use crate::credential_store::AccountCredentialStore;
-use crate::desktop_launch::{DesktopOpenRecord, desktop_open_uri, launch_desktop_uri};
 use crate::failure::{FailureContext, daemon_service_failure};
 use crate::local_state::{cli_state_dir, format_iso_utc_ms, read_environment_id_if_exists};
+use crate::open_place::{OpenFlags, Place, open_place};
 use crate::output::{CliError, OutputWriter};
+use crate::terminal::build_current_thread_runtime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DaemonServiceAction {
@@ -165,21 +166,21 @@ fn emit_service_error(err: &ServiceError, output: &mut OutputWriter<'_>) -> Exit
     ))
 }
 
-/// Runs `sigo open [--print]`.
-pub fn run_open(print_only: bool, output: &mut OutputWriter<'_>) -> ExitCode {
+/// Runs `sigo open [--web] [--print]`.
+pub fn run_open(flags: OpenFlags, output: &mut OutputWriter<'_>) -> ExitCode {
     let state_dir = cli_state_dir();
-    let environment_id = read_environment_id_if_exists(&state_dir);
-    let url = desktop_open_uri(environment_id.as_deref());
-    if !print_only && let Err(err) = launch_desktop_uri(&url) {
-        return output.failure(&err);
+    let place = read_environment_id_if_exists(&state_dir).map_or(Place::Home, |environment_id| {
+        Place::Computer { environment_id }
+    });
+    let rt = match build_current_thread_runtime() {
+        Ok(rt) => rt,
+        Err(err) => return output.failure(&err),
+    };
+    match rt.block_on(open_place(&place, &state_dir, None, flags)) {
+        Ok(opened) => {
+            opened.report(output);
+            ExitCode::Success
+        }
+        Err(err) => output.failure(&err),
     }
-    let human = format!("Sigo Desktop:\n{url}");
-    output.result(
-        &DesktopOpenRecord {
-            record_type: "open",
-            url: &url,
-        },
-        &human,
-    );
-    ExitCode::Success
 }

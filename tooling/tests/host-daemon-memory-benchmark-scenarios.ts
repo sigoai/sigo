@@ -32,6 +32,7 @@ import {
 } from "./host-daemon-memory-benchmark-helpers.ts";
 import type { LinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch } from "./local-environment.ts";
+import { clientInstance } from "./records-channel.ts";
 import { waitForScene } from "./scene-fixture.ts";
 
 type IsolatedCore = Awaited<ReturnType<typeof startCore>>;
@@ -287,11 +288,18 @@ export async function runSustainedOutputScenario(params: {
   const relay = await openMeasuredRelayChannel(environment.target, device, session);
   try {
     for (const channel of [local, relay]) {
-      channel.send({ kind: "mount", mountId: 1, visible: true, reference: probeRef });
+      channel.send({
+        kind: "mount",
+        mountId: 1,
+        clientInstance,
+        visible: true,
+        reference: probeRef,
+      });
       for (const [index, address] of core.floodAddresses.entries()) {
         channel.send({
           kind: "mount",
           mountId: index + 2,
+          clientInstance,
           visible: true,
           reference: {
             environmentId: environment.target.environmentId,
@@ -367,7 +375,13 @@ async function measureExplicitChannelReattach(params: {
 }): Promise<number> {
   const channel = await params.openChannel();
   try {
-    channel.send({ kind: "mount", mountId: 1, visible: true, reference: params.reference });
+    channel.send({
+      kind: "mount",
+      mountId: 1,
+      clientInstance,
+      visible: true,
+      reference: params.reference,
+    });
     await channel.waitForOutput(1, (buf) => buf.toString().includes("KEYS["));
     const controlPromise = channel.waitForControl(1, params.takeId);
     channel.send({ kind: "take", mountId: 1, takeId: params.takeId, cols: 80, rows: 24 });
@@ -415,7 +429,7 @@ export async function runScriptExplicitReattachScenario(params: {
 
     const before = await core.probe();
     const previous = await openMeasuredRelayChannel(environment.target, device, session);
-    previous.send({ kind: "mount", mountId: 1, visible: true, reference });
+    previous.send({ kind: "mount", mountId: 1, clientInstance, visible: true, reference });
     await previous.waitForOutput(1, (buf) => buf.toString().includes("KEYS["));
 
     const restarting = environment.restartHostDaemon();

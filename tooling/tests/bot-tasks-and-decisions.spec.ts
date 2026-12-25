@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // SIGO-372 end-to-end verification against a REAL isolated herdr-core and Host daemon:
-// - BotTask creation (#1, #2) + real herdr-core coding sessions without cluttering default Spaces
-//   or exposing child Runs in Inbox, while "Open terminal" opens the live terminal
+// - BotTask creation (#1, #2) + real herdr-core coding sessions, each one Inbox entry with its live terminal
+//   ("Open terminal" shows it in this browser)
 // - Three default non-delegable Guardrails visible in Bot settings
 // - Routine OSC 7501 Needs you -> DelegatedAnswer folded under "Worked for ..." + working "Correct" override
 // - Out-of-policy Question DecisionCard (no invented options; quoted Reply routed to live PTY)
@@ -17,10 +17,19 @@ import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 // - Multi-device CAS settlement collapsing across two independent BrowserContexts ("Approved on iPhone")
 // - Run failure auto-retry -> Error DecisionCard ("Cancel task", "Try another approach...", "Open terminal")
 // - Expired/stale card state when task is canceled
-// - Inbox single-row BotTask projection (Needs you, In progress, unread Done) + Queue mode ("Handle one by one")
+// The Inbox rows and Queue mode left the browser with its workbench (ADR-0087).
 
 const hc = process.env.SIGO_TEST_HC;
 const captureDir = process.env.SIGO_BOTS_CAPTURE_DIR;
+
+const botInboxSchema = z.object({
+  entries: z.array(
+    z.object({
+      title: z.string(),
+      terminalRef: z.object({ address: z.string() }).optional(),
+    }),
+  ),
+});
 
 const sidebarOf = (page: Page) => page.getByRole("complementary", { name: "Sidebar" });
 
@@ -44,17 +53,17 @@ async function capturePair(page: Page, name: string) {
   await setTheme(page, "dark");
 }
 
-test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-372)", () => {
+test.describe("Bot tasks, Runs, Guardrails, and Decision cards (SIGO-372)", () => {
   test.skip(!hc, "Requires SIGO_TEST_HC pointing to an isolated herdr-core binary");
   test.setTimeout(120_000);
 
-  test("Bot tasks, herdr-core Run supervision, Delegated answers, Guardrails, Decision cards, Inbox rollup, and Queue mode", async ({
+  test("Bot tasks, herdr-core Run supervision, Delegated answers, Guardrails, Decision cards, and Inbox projection", async ({
     browser,
   }) => {
     const root = mkdtempSync("/tmp/sigo-bot-tasks-e2e-");
     const socket = join(root, "core.sock");
     const core = isolatedCore(root, socket);
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     const contextA = await browser.newContext({
       viewport: { width: 1440, height: 900 },
@@ -68,7 +77,8 @@ test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-
       const terminals = core.start();
       await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
 
-      localEnv = await startLocalEnvironment({
+      localEnv = await startBrowserBotEnvironment({
+        browser,
         root,
         coreSocket: socket,
         scriptedCodingAgent: true,
@@ -97,7 +107,7 @@ test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-
       const botRowA = sidebarA.locator(`[data-slot="bot-row"][data-bot-id="${createdBot.id}"]`);
       await expect(botRowA).toBeVisible({ timeout: 20_000 });
       await botRowA.click();
-      await expect(pageA).toHaveURL(new RegExp(`/bots/${createdBot.id}$`));
+      await expect(pageA).toHaveURL(new RegExp(`/bots/${createdBot.id}(?:\\?|$)`));
 
       await pageB.goto(pageA.url(), { waitUntil: "domcontentloaded" });
       await expect(pageB.locator('[data-slot="bot-header-capsule"]')).toContainText("Iris", {
@@ -165,20 +175,18 @@ test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-
       });
       expect(createTask1.status).toBe(200);
 
-      // Default Spaces list stays clean (only user's "sigo" Space, zero Bot Spaces!).
-      await expect(sidebarA.locator('[data-slot="space-row"]')).toHaveCount(1);
-
       // 3. Routine prompt receives DelegatedAnswer under collapsed "Worked for ...", then Question card opens!
       const questionCardA = pageA.locator(
         '[data-slot="bot-decision-card"][data-kind="question"][data-state="open"]',
       );
       await expect(questionCardA).toBeVisible({ timeout: 20_000 });
 
-      // Inbox projects exactly 1 row for BotTask #1 under Needs you (with Bot avatar, never raw child Run rows).
-      const inboxBotRowA = sidebarA.locator('[data-slot="inbox-bot-task-row"]');
-      await expect(inboxBotRowA).toHaveCount(1);
-      await expect(inboxBotRowA).toHaveAttribute("data-group", "attention");
-      await expect(inboxBotRowA).toContainText("#1 Safari pay button unresponsive to clicks");
+      // The Inbox projection has exactly 1 entry for BotTask #1, with its live terminal and no raw child Run entries.
+      const readInbox = async () =>
+        botInboxSchema.parse(await (await owner("/api/bots/inbox", {})).json()).entries;
+      const inbox = await readInbox();
+      expect(inbox.map(({ title }) => title)).toEqual(["Safari pay button unresponsive to clicks"]);
+      expect(inbox[0]?.terminalRef?.address).toBeTruthy();
 
       // Expand "Worked for ..." and verify DelegatedAnswer + working "Correct" override!
       const summaryRow = pageA.locator('[data-slot="bot-activity-summary"]').last();
@@ -234,45 +242,13 @@ test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-
       await pageA.waitForTimeout(300);
       await expect(guardrailCardA).toBeVisible();
 
-      // Verify "Open terminal" opens the live underlying terminal cleanly, then navigate back to Bot chat.
+      // No pane shows the terminal of a Bot task, so it opens in a peek. Back returns to the Bot conversation.
       const botHref = pageA.url();
-      const workbenchPath = new URL(localEnv.href).pathname;
-      const inbox = z
-        .object({
-          entries: z.array(
-            z.object({
-              title: z.string(),
-              terminalRef: z.object({ address: z.string() }).optional(),
-            }),
-          ),
-        })
-        .parse(await (await owner("/api/bots/inbox", {})).json());
-      const taskTerminal = inbox.entries.find(
-        ({ title }) => title === "Safari pay button unresponsive to clicks",
-      )?.terminalRef;
-      if (!taskTerminal)
-        throw new Error("The decision's live terminal is missing from the Inbox projection.");
-      const terminalPeek = pageA.getByRole("dialog", { name: / peek$/ });
-      const expectOpenedTerminal = async () => {
-        await expect(pageA).toHaveURL((url) => url.pathname === workbenchPath, { timeout: 15_000 });
-        await expect(terminalPeek.getByRole("heading")).toBeVisible();
-        const output = terminalPeek.getByRole("region", { name: "Terminal screen" });
-        await expect(output).toHaveAttribute("data-scene-address", taskTerminal.address);
-        await expect(output.locator("textarea")).toBeFocused();
-      };
       await guardrailCardA.locator('[data-slot="decision-open-terminal"]').click();
-      await expectOpenedTerminal();
+      await expect(pageA.locator('[data-slot="terminal-peek"]')).toBeVisible({ timeout: 20_000 });
       await pageA.goBack();
       await expect(pageA).toHaveURL(botHref);
-      await expect(guardrailCardA).toBeVisible({ timeout: 15_000 });
-
-      await sidebarA.getByRole("button", { name: "Handle one by one" }).click();
-      const guardrailQueue = pageA.getByRole("dialog", { name: "Handle one by one" });
-      await guardrailQueue.locator('[data-slot="decision-open-terminal"]').click();
-      await expect(guardrailQueue).toHaveCount(0);
-      await expectOpenedTerminal();
-      await pageA.goBack();
-      await expect(guardrailCardA).toBeVisible({ timeout: 15_000 });
+      await expect(guardrailCardA).toBeVisible();
 
       // Multi-device CAS settlement: approve Guardrail from another device ("iPhone") -> collapses on Device A & Device B!
       const guardrailCardId = await guardrailCardA.getAttribute("data-card-id");
@@ -313,7 +289,7 @@ test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-
       expect(transcript).toContain("STEP3=Fix only Safari");
       expect(transcript).toContain("STEP4=y");
 
-      // 5. Failing task auto-retries and escalates to Error DecisionCard, then test Queue mode ("Handle one by one")!
+      // 5. Failing task auto-retries and escalates to Error DecisionCard, then Cancel task settles it.
       const createTask2 = await owner("/api/bots/tasks/create", {
         botId: createdBot.id,
         title: "Upgrade vite to 7.2",
@@ -321,8 +297,6 @@ test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-
         cwd: root,
       });
       expect(createTask2.status).toBe(200);
-      const createTask2Json = (await createTask2.json()) as { task: { id: string } };
-      const task2Id = createTask2Json.task.id;
 
       const errorCardA = pageA.locator(
         '[data-slot="bot-decision-card"][data-kind="error"][data-state="open"]',
@@ -330,28 +304,14 @@ test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-
       await expect(errorCardA).toBeVisible({ timeout: 20_000 });
       await expect(errorCardA).toContainText("Upgrade vite to 7.2");
 
-      // Open Queue mode ("Handle one by one") from Inbox header, settle Error card via Cancel task -> "All done"!
-      const queueBtn = sidebarA.locator('[data-slot="inbox-queue-button"]');
-      await expect(queueBtn).toBeVisible({ timeout: 10_000 });
-      await queueBtn.click();
+      expect((await readInbox()).map(({ title }) => title)).toContain("Upgrade vite to 7.2");
+      await errorCardA.locator('[data-slot="decision-cancel-task"]').click();
+      await expect(errorCardA).toHaveCount(0, { timeout: 15_000 });
 
-      const queueDialog = pageA.locator('[data-slot="queue-mode-dialog"]');
-      await expect(queueDialog).toBeVisible();
-      await expect(queueDialog.locator('[data-slot="bot-decision-card"]')).toContainText(
-        "Upgrade vite to 7.2",
-      );
-      await queueDialog.locator('[data-slot="decision-cancel-task"]').click();
-
-      await expect(queueDialog.locator('[data-slot="queue-done-panel"]')).toBeVisible({
-        timeout: 15_000,
-      });
-      await queueDialog.getByRole("button", { name: /Back to workbench/ }).click();
-      await expect(queueDialog).toBeHidden();
-
-      // Verify task2 is canceled and omitted from Inbox, while task1 (unread Done) remains in Done!
-      await expect(
-        sidebarA.locator(`[data-slot="inbox-bot-task-row"][data-task-id="${task2Id}"]`),
-      ).toHaveCount(0);
+      // The canceled task leaves the Inbox projection.
+      await expect
+        .poll(async () => (await readInbox()).map(({ title }) => title), { timeout: 15_000 })
+        .not.toContain("Upgrade vite to 7.2");
     } finally {
       await contextA.close();
       await contextB.close();

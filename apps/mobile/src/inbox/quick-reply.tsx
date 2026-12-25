@@ -279,6 +279,13 @@ export function QuickReply({
             </Callout>
           </View>
         )}
+        {reply.askedAgain && (
+          <View style={styles.inset}>
+            <Callout tone="warning" alert testID="quick-reply-asked-again">
+              The agent asks something else now. Nothing was sent; read the question again.
+            </Callout>
+          </View>
+        )}
         {reply.unconfirmed && (
           <View style={styles.inset}>
             <Callout tone="warning" alert testID="quick-reply-unconfirmed">

@@ -8,7 +8,7 @@ import { getBot, listBots } from "../../contexts/bots/src/client.ts";
 import type { DaemonRpcClient } from "../../packages/daemon-protocol/src/index.ts";
 import type { startLocalService } from "./account-fixture.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
-import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import { runHostDaemon, runSigoCapture, trustNewDevices } from "./host-daemon-fixture.ts";
 import { localOwnerFetch, type LocalOwnerFetch } from "./local-environment.ts";
 import { connectProtoLocalDaemon } from "./proto-backend/local-client.ts";
 
@@ -89,6 +89,8 @@ export async function startBlackBoxDaemonLinkedToRelay(options: {
     HOME: home,
     SIGO_STATE_DIR: stateDir,
     SIGO_SERVICE_ORIGIN: options.relayOrigin,
+    // Two computers of one test run on this Mac: the label tells them apart (ADR-0100).
+    SIGO_COMPUTER_NAME: options.name,
     HC_SOCKET: join(home, "missing-core.sock"),
     SIGO_CORE_SOCKETS: "[]",
     SIGO_PORT: "0",
@@ -110,6 +112,7 @@ export async function startBlackBoxDaemonLinkedToRelay(options: {
   ]);
   expect(link.code, link.output).toBe(0);
 
+  trustNewDevices(env);
   const daemon = runHostDaemon(env, 20_000);
   let origin: string;
   try {

@@ -5,3 +5,5 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 368c726c481d10b36f2e7a4c64310a6baae672fde675dd5c60bfc5c0103492f9 # shrinks to ops = [Connect { id: 1, n: 2, visible: true }, Connect { id: 4, n: 2, visible: true }, Take { id: 1, resume: false, same_program: true }, Finish { pick: 0, attached: true }, Leave { id: 1, departure: ChannelClosed }, Take { id: 4, resume: true, same_program: true }]
+cc 675c08ee5ea351ccea13813609135b772366795b24c9d45816c1030edf84e8f3 # shrinks to ops = [Connect { id: 3, n: 0, visible: true }, Take { id: 3, resume: true, same_program: false }, Finish { pick: 0, attached: true }]
+cc 8269a71b5b28966d5e1fa98b3886c24f7be8ceff0e532cc3bd1bdd9c723629ce # shrinks to ops = [Connect { n: 0, visible: true }, Take { back: 0, resume: false, program: None }, Finish { pick: 0, attached: true }, Connect { n: 0, visible: false }, Visibility { back: 1, visible: false }, Visibility { back: 1, visible: true }, Take { back: 1, resume: true, program: Some(PtyInstance { pid: 7, created_ms: 70 }) }]

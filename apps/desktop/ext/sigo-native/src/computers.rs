@@ -22,8 +22,12 @@ use sigo_environment_client::{
     EnvironmentDevicesInfo, EnvironmentInbox, LayoutEditOutcome, RelayAccessInfo,
     RelayCredentialPort, RelayTarget, TerminalStreamPriority,
 };
+use sigo_host_core::{EnvironmentStore, resolve_environment_origin};
 use sigo_relay_initiator::sanitize_computer_label;
-use sigo_service_client::environments::{AccountEnvironment, AccountEnvironments};
+use sigo_service_client::environment_origin::ReportedEnvironmentOrigin;
+use sigo_service_client::environments::{
+    AccountEnvironment, AccountEnvironments, EnvironmentLinkStatusRequest,
+};
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_terminal_client::{
@@ -36,10 +40,18 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::account::AccountController;
+use crate::agent_mode::agent_mode_allowed;
 use crate::runtime::ShellRuntime;
 use crate::state::{PaneGridSnapshot, PaneMetricsSnapshot, ShellError};
 use crate::window::WindowDemandWatcher;
 use crate::workbench::{ReachableComputer, WorkbenchManager, computer_offline};
+
+mod place;
+mod sign_out_trust;
+
+use place::{AccountPlace, LinkAnswer, LocalLink, PlaceConflict, PlaceStep};
+pub use place::{ComputerConflictSnapshot, TakePlaceResult};
+use sign_out_trust::SignOutTrust;
 
 const DEVICE_IDENTITY_KEY_PREFIX: &str = "desktop-device-identity:";
 const DEFAULT_OPEN_FRAME_WAIT_MS: u64 = 10_000;
@@ -82,6 +94,8 @@ pub struct ComputerEntrySnapshot {
     pub environment_id: String,
     pub name: String,
     pub is_self: bool,
+    /// It is a development instance, listed under `Development` in Settings > Devices.
+    pub development: bool,
     /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`
     /// | `"update_computer"` (it is too old for this app) | `"update_app"` (this app is too old).
     pub status: String,
@@ -97,6 +111,8 @@ pub struct ComputerEntrySnapshot {
     pub can_remove: bool,
     pub spaces: Vec<ComputerSpaceSnapshot>,
     pub terminal_count: u32,
+    /// The day (`2027-01-24`) by which Sigo on it must be updated. The Service sets it.
+    pub update_by: Option<String>,
 }
 
 /// Acyclic view-model snapshot for `SigoComputers` (zero secrets, zero terminal bytes).
@@ -122,7 +138,12 @@ pub struct ComputersSnapshot {
     pub remove_confirm_environment_id: String,
     pub remove_confirm_name: String,
     pub computers: Vec<ComputerEntrySnapshot>,
+    /// Development instances that a release build lists in Settings > Devices and nowhere else.
+    /// This app does not connect to them.
+    pub settings_only: Vec<ComputerEntrySnapshot>,
     pub inbox: Vec<ComputerInboxEntrySnapshot>,
+    /// Another Sigo on this computer has, or shares, its place in the Account.
+    pub conflict: Option<ComputerConflictSnapshot>,
     pub revision: u64,
 }
 
@@ -186,6 +207,14 @@ impl AccountRelayCredentials {
             "{DEVICE_IDENTITY_KEY_PREFIX}{}",
             self.account.service_origin().as_str()
         )
+    }
+
+    /// Whether this Desktop holds a device key, without creating one.
+    fn has_identity(&self) -> bool {
+        self.account
+            .keychain()
+            .get_secret(&self.identity_key_name())
+            .is_ok_and(|raw| raw.is_some())
     }
 
     fn clear_identity(&self) {
@@ -354,6 +383,8 @@ struct ComputerSessionEntry {
     environment_id: String,
     name: String,
     is_self: bool,
+    development: bool,
+    update_by: Option<String>,
     service_online: bool,
     last_seen_at_ms: Option<i64>,
     latency_ms: Option<u64>,
@@ -369,6 +400,11 @@ struct ComputerSessionEntry {
 }
 
 impl ComputerSessionEntry {
+    /// Whether only Settings > Devices lists it. This Computer always shows, whatever it is.
+    fn settings_only(&self, shows_development: bool) -> bool {
+        self.development && !self.is_self && !shows_development
+    }
+
     fn can_create(&self) -> bool {
         self.is_self || self.status == ComputerStatus::Online
     }
@@ -405,6 +441,7 @@ impl ComputerSessionEntry {
             environment_id: self.environment_id.clone(),
             name: self.name.clone(),
             is_self: self.is_self,
+            development: self.development,
             status: self.status.label().to_owned(),
             service_online: self.service_online,
             last_seen_at_ms: self.last_seen_at_ms,
@@ -417,11 +454,23 @@ impl ComputerSessionEntry {
             can_remove: self.can_remove(),
             spaces,
             terminal_count,
+            update_by: self.update_by.clone(),
         }
     }
 }
 
+/// Whether this app shows development instances everywhere (ADR-0100): every build but a release.
+const fn development_build() -> bool {
+    agent_mode_allowed()
+}
+
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts: build kind, sign-in, listing, and an opening terminal"
+)]
 struct ComputersState {
+    /// See [`development_build`].
+    shows_development: bool,
     signed_in: bool,
     /// See [`ComputersSnapshot::listed`].
     listed: bool,
@@ -436,6 +485,7 @@ struct ComputersState {
     history_index: usize,
     remove_confirm: Option<PendingRemoval>,
     computers: BTreeMap<String, ComputerSessionEntry>,
+    place: AccountPlace,
 }
 
 impl ComputersState {
@@ -451,6 +501,12 @@ impl ComputersState {
                 .cmp(&a.is_self)
                 .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
                 .then_with(|| a.environment_id.cmp(&b.environment_id))
+        });
+
+        let (settings_only, entries) = entries.into_iter().partition(|entry| {
+            self.computers
+                .get(&entry.environment_id)
+                .is_some_and(|session| session.settings_only(self.shows_development))
         });
 
         let mut inbox = Vec::new();
@@ -498,7 +554,9 @@ impl ComputersState {
             remove_confirm_environment_id,
             remove_confirm_name,
             computers: entries,
+            settings_only,
             inbox,
+            conflict: self.place.to_snapshot(),
             revision,
         }
     }
@@ -515,6 +573,23 @@ fn find_space_name_for_terminal(catalog: &EnvironmentCatalog, terminal_id: &str)
         }
     }
     None
+}
+
+fn relay_target(env_info: &AccountEnvironment, relay_origin: &ServiceOrigin) -> RelayTarget {
+    RelayTarget {
+        environment_id: env_info.id.clone(),
+        environment_name: env_info.name.clone(),
+        relay_origin: relay_origin.clone(),
+        public_key: env_info.public_key.clone(),
+        channel_key_certificate: env_info.channel_key_certificate.clone(),
+    }
+}
+
+fn remote_client_options() -> EnvironmentClientOptions {
+    EnvironmentClientOptions {
+        rpc_timeout: Duration::from_secs(10),
+        ..Default::default()
+    }
 }
 
 fn resolve_device_label_name() -> String {
@@ -544,12 +619,22 @@ struct ComputersInner {
     window_suspended: AtomicBool,
     /// Computers that a window beside the workbench uses, with how many use each.
     held: Mutex<BTreeMap<String, usize>>,
+    /// Held from reading the Account's list until its answer is in `state`, and while the person
+    /// takes the place of this Computer, so that a list read before that does not undo it.
+    account_sync: tokio::sync::Mutex<()>,
 }
 
 /// Process-wide multi-computer session coordinator for `sigo-native` (`SIGO-1055`).
 #[derive(Clone)]
 pub struct ComputersManager {
     inner: Arc<ComputersInner>,
+}
+
+/// What happens to the Computers that a window beside the workbench uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeldComputers {
+    Keep,
+    Release,
 }
 
 /// See [`ComputersManager::hold_while_windowless`].
@@ -613,6 +698,7 @@ impl ComputersManager {
         let credentials = Arc::new(AccountRelayCredentials::new(account.clone(), device_name));
 
         let initial_state = ComputersState {
+            shows_development: development_build(),
             signed_in: initial_signed_in,
             listed: false,
             quota: 0,
@@ -626,11 +712,12 @@ impl ComputersManager {
             history_index: 0,
             remove_confirm: None,
             computers: BTreeMap::new(),
+            place: AccountPlace::default(),
         };
         let initial_snapshot = initial_state.build_snapshot(0);
         let (snapshot_tx, _) = watch::channel(initial_snapshot);
 
-        Self {
+        let manager = Self {
             inner: Arc::new(ComputersInner {
                 account,
                 workbench,
@@ -644,8 +731,16 @@ impl ComputersManager {
                 window_pause: Mutex::new(CancellationToken::new()),
                 window_suspended: AtomicBool::new(false),
                 held: Mutex::default(),
+                account_sync: tokio::sync::Mutex::default(),
             }),
-        }
+        };
+        manager
+            .inner
+            .account
+            .bind_device_trust(Arc::new(SignOutTrust {
+                inner: Arc::downgrade(&manager.inner),
+            }));
+        manager
     }
 
     fn replace_window_pause_token(&self) -> CancellationToken {
@@ -664,6 +759,12 @@ impl ComputersManager {
             return;
         }
         self.replace_window_pause_token().cancel();
+        self.release_remote_clients(HeldComputers::Keep).await;
+        let _ = self.publish_snapshot();
+    }
+
+    /// Closes the terminals and channels of every remote computer, and leaves this computer alone.
+    async fn release_remote_clients(&self, held_computers: HeldComputers) {
         let (sessions, clients) = {
             let held = self.inner.held();
             let mut state = self
@@ -678,9 +779,9 @@ impl ComputersManager {
                     if let Some(session) = entry.terminal_session.take() {
                         sessions.push(session);
                     }
-                    if !held.contains_key(&entry.environment_id)
-                        && let Some(client) = entry.client.take()
-                    {
+                    let keep = held_computers == HeldComputers::Keep
+                        && held.contains_key(&entry.environment_id);
+                    if !keep && let Some(client) = entry.client.take() {
                         clients.push(client);
                     }
                 }
@@ -693,7 +794,6 @@ impl ComputersManager {
         for client in clients {
             client.shutdown().await;
         }
-        let _ = self.publish_snapshot();
     }
 
     /// Reconciles remote computers again after the workbench window reopens.
@@ -740,13 +840,15 @@ impl ComputersManager {
     /// - Links the local Host daemon immediately on sign-in (`DP-037`, `DP-038`).
     /// - Lists the local Host as this computer once it connects, signed in or not.
     /// - Reconciles `My computers` and opens one Relay Secure channel per remote computer.
-    /// - Tears down remote sessions and wipes device identity on sign-out.
+    /// - Tears down remote sessions once signed out. The device key stays: an expired session is not
+    ///   a sign-out (ADR-0098), and an explicit one deletes the key through `DeviceTrustPort`.
     pub fn start_background(&self, runtime: &ShellRuntime) {
         let manager = self.clone();
         let mut account_rx = self.inner.account.subscribe();
         let mut environment_rx = self.inner.workbench.subscribe_environment();
         // The local Host may have connected before this subscription.
         environment_rx.mark_changed();
+        let mut superseded_rx = self.inner.workbench.subscribe_superseded();
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
             let initial = account_rx.borrow().clone();
@@ -773,6 +875,18 @@ impl ComputersManager {
                         }
                         continue;
                     }
+                    res = superseded_rx.changed() => {
+                        if res.is_err() {
+                            break;
+                        }
+                        // Reopening the window refreshes too.
+                        if last_phase == "signedIn"
+                            && manager.inner.workbench.window_demand().is_open()
+                        {
+                            let _ = manager.refresh_computers().await;
+                        }
+                        continue;
+                    }
                     res = account_rx.changed() => {
                         if res.is_err() {
                             break;
@@ -789,6 +903,13 @@ impl ComputersManager {
                 }
                 last_phase = next.phase.clone();
                 if next.phase == "signedIn" {
+                    manager
+                        .inner
+                        .state
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .place
+                        .begin_sign_in();
                     if manager.inner.workbench.window_demand().is_open() {
                         if let Err(err) = manager.on_signed_in().await {
                             tracing::debug!(error = %err, "post-sign-in computer sync deferred");
@@ -859,6 +980,7 @@ impl ComputersManager {
             state.signed_in = false;
             state.listed = false;
             state.quota = 0;
+            state.place.sign_out();
             state.remove_confirm = None;
             state.opening = false;
             state.opening_environment_id.clear();
@@ -889,7 +1011,6 @@ impl ComputersManager {
         for client in clients_to_close {
             client.shutdown().await;
         }
-        self.inner.credentials.clear_identity();
         self.publish_snapshot();
     }
 
@@ -897,32 +1018,194 @@ impl ComputersManager {
     /// so external CLI Host daemons and dev-mode daemons connect to the Relay immediately
     /// (`DP-037`, `DP-038`).
     pub async fn link_local_daemon_if_available(&self) -> Result<bool, ShellError> {
+        let _sync = self.inner.account_sync.lock().await;
+        Ok(self.link_local_daemon(None).await == LinkAnswer::Linked)
+    }
+
+    /// `replaces` is the generation of the link that the person agreed to replace.
+    async fn link_local_daemon(&self, replaces: Option<&str>) -> LinkAnswer {
         let Ok(bearer) = self.inner.account.session_bearer().await else {
-            return Ok(false);
+            return LinkAnswer::Failed;
         };
         let local_env = match self.inner.workbench.local_environment() {
             Some(env) => env,
             None => match self.inner.workbench.ensure_local_environment().await {
                 Ok(env) => env,
-                Err(_) => return Ok(false),
+                Err(_) => return LinkAnswer::Failed,
             },
         };
         let origin = self.inner.account.service_origin();
-        let res = local_env
-            .link_account(origin.as_str(), Some(bearer.expose_secret()))
+        match local_env
+            .link_account(origin.as_str(), Some(bearer.expose_secret()), replaces)
             .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))?;
-        Ok(res.linked_account_id.is_some())
+        {
+            Ok(result) => result.into(),
+            Err(err) => {
+                tracing::debug!(error = %err, "linking this computer failed");
+                LinkAnswer::Failed
+            }
+        }
     }
 
-    /// Whether the local Host daemon considers itself linked on `service_origin`.
-    async fn local_daemon_is_linked(&self, service_origin: &str) -> bool {
-        let Some(env) = self.inner.workbench.local_environment() else {
-            return false;
+    /// The local daemon's own view of its link on `service_origin`, or `None` when it does not
+    /// answer.
+    async fn local_link(&self, service_origin: &str) -> Option<LocalLink> {
+        let local_env = match self.inner.workbench.local_environment() {
+            Some(env) => env,
+            None => self.inner.workbench.ensure_local_environment().await.ok()?,
         };
-        env.status().await.is_ok_and(|status| {
-            status.link_state == "linked" && status.service_origin == service_origin
+        let status = local_env.status().await.ok()?;
+        Some(match status.link_state.as_str() {
+            "linked" if status.service_origin == service_origin => LocalLink::Linked,
+            "superseded" if status.service_origin == service_origin => LocalLink::Superseded,
+            _ => LocalLink::Missing,
         })
+    }
+
+    /// Gives this Computer its place in the Account. `replaces` is the generation of the link that
+    /// the person agreed to replace, or empty when the place was free.
+    pub async fn take_account_place(&self, replaces: &str) -> TakePlaceResult {
+        let answer = {
+            let _sync = self.inner.account_sync.lock().await;
+            let answer = self
+                .link_local_daemon((!replaces.is_empty()).then_some(replaces))
+                .await;
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match &answer {
+                LinkAnswer::Linked => state.place.settle(None),
+                LinkAnswer::Occupied(other) => state.place.ask_about(other.clone()),
+                LinkAnswer::Full | LinkAnswer::Failed => {}
+            }
+            answer
+        };
+        self.publish_snapshot();
+        let refreshed = match self.refresh_computers().await {
+            Ok(_) => true,
+            Err(err) => {
+                tracing::debug!(error = %err, "computers refresh deferred");
+                false
+            }
+        };
+        match answer {
+            LinkAnswer::Linked => TakePlaceResult::new("done"),
+            LinkAnswer::Occupied(other) => TakePlaceResult::changed(other),
+            LinkAnswer::Full => TakePlaceResult::new("full"),
+            // The Service may have made the link although its answer was lost.
+            LinkAnswer::Failed if refreshed && self.snapshot().conflict.is_none() => {
+                TakePlaceResult::new("done")
+            }
+            LinkAnswer::Failed => TakePlaceResult::new("failed"),
+        }
+    }
+
+    /// Finds out whether this Computer has its place in the Account, and links it when nobody has
+    /// to be asked. Returns the list again when a link changed it.
+    async fn settle_place<F>(
+        &self,
+        listed: AccountEnvironments,
+        local_env_id: &str,
+        service_client: &ServiceClient,
+        list: impl Fn() -> F,
+    ) -> Result<AccountEnvironments, ShellError>
+    where
+        F: Future<Output = Result<AccountEnvironments, ShellError>>,
+    {
+        let service_origin = self.inner.account.service_origin();
+        // Without an answer nobody knows whether this Computer was replaced, and linking it could
+        // take its place back unasked.
+        let Some(link) = self.local_link(service_origin.as_str()).await else {
+            return Ok(listed);
+        };
+        let settle = |conflict| {
+            self.inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .place
+                .settle(conflict);
+        };
+        let is_listed = listed.environments.iter().any(|env| env.id == local_env_id);
+        let (step, signing_in) = {
+            let state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            (
+                state.place.next_step(link, is_listed, &listed.environments),
+                state.place.is_signing_in(),
+            )
+        };
+        let replaced = match step {
+            PlaceStep::Listed => {
+                settle(PlaceConflict::listed_twice(
+                    &listed.environments,
+                    local_env_id,
+                ));
+                return Ok(listed);
+            }
+            PlaceStep::Wait => return Ok(listed),
+            PlaceStep::Link => false,
+            PlaceStep::Replaced => true,
+            PlaceStep::AskService => {
+                let request = EnvironmentLinkStatusRequest {
+                    environment_id: local_env_id.to_owned(),
+                    account_id: self.inner.account.snapshot().account_id,
+                    include_active: None,
+                    public_key: None,
+                };
+                match service_client.environment_link_status(&request).await {
+                    Ok(status) => status.superseded,
+                    // Unknown, so the next refresh asks again instead of taking the place back.
+                    Err(err) => {
+                        tracing::debug!(error = %err, "the place of this computer is unknown");
+                        return Ok(listed);
+                    }
+                }
+            }
+        };
+        if replaced {
+            settle(Some(PlaceConflict::replaced(
+                &listed.environments,
+                self.local_origin(service_origin.as_str()).as_ref(),
+            )));
+            return Ok(listed);
+        }
+        match self.link_local_daemon(None).await {
+            LinkAnswer::Linked => {
+                let listed = list().await?;
+                settle(PlaceConflict::listed_twice(
+                    &listed.environments,
+                    local_env_id,
+                ));
+                Ok(listed)
+            }
+            LinkAnswer::Occupied(other) => {
+                settle(Some(PlaceConflict::NotInAccount {
+                    other: Some(other),
+                    // Signing in again on a computer that was replaced is no news.
+                    replaced: link != LocalLink::Missing && !signing_in,
+                }));
+                Ok(listed)
+            }
+            // No answer about the place: what this app knew still holds.
+            LinkAnswer::Full | LinkAnswer::Failed => Ok(listed),
+        }
+    }
+
+    /// What the local Environment is on this computer.
+    fn local_origin(&self, service_origin: &str) -> Option<ReportedEnvironmentOrigin> {
+        let store = EnvironmentStore::new(self.inner.workbench.state_dir());
+        let account_id = self.inner.account.snapshot().account_id;
+        resolve_environment_origin(&store, service_origin, &account_id)
+            .inspect_err(
+                |err| tracing::debug!(error = %err, "the origin of this computer is unknown"),
+            )
+            .ok()
     }
 
     /// Refreshes `My computers` from Service and reconciles local + remote Relay sessions.
@@ -973,6 +1256,8 @@ impl ComputersManager {
                             environment_id: local_env_id.clone(),
                             name: local_name.clone(),
                             is_self: true,
+                            development: false,
+                            update_by: None,
                             service_online: false,
                             last_seen_at_ms: None,
                             latency_ms: None,
@@ -1009,15 +1294,10 @@ impl ComputersManager {
                 .await
                 .map_err(|err| ShellError::Account(err.to_string()))
         };
-        let mut listed: AccountEnvironments = list().await?;
-        // Link this computer only when it is not linked yet. Linking is a write on the Service, so
-        // repeating it on every refresh runs into its rate limit.
-        let is_listed = listed.environments.iter().any(|env| env.id == local_env_id);
-        if (!is_listed || !self.local_daemon_is_linked(service_origin.as_str()).await)
-            && self.link_local_daemon_if_available().await.unwrap_or(false)
-        {
-            listed = list().await?;
-        }
+        let sync = self.inner.account_sync.lock().await;
+        let listed = self
+            .settle_place(list().await?, &local_env_id, &service_client, list)
+            .await?;
         let meta = service_client
             .discover()
             .await
@@ -1042,12 +1322,23 @@ impl ComputersManager {
             state.listed = true;
             state.quota = listed.quota;
 
+            let shows_development = state.shows_development;
             let listed_ids: Vec<String> =
                 listed.environments.iter().map(|e| e.id.clone()).collect();
             let stale_remote_ids: Vec<String> = state
                 .computers
                 .iter()
-                .filter(|(id, entry)| !entry.is_self && !listed_ids.contains(id))
+                .filter(|(id, entry)| {
+                    // One that turns out to be a development instance is listed again below,
+                    // without its connection.
+                    let disconnects = entry.client.is_some()
+                        && !shows_development
+                        && listed
+                            .environments
+                            .iter()
+                            .any(|env| env.id == **id && env.is_development());
+                    !entry.is_self && (!listed_ids.contains(id) || disconnects)
+                })
                 .map(|(id, _)| id.clone())
                 .collect();
             for stale_id in stale_remote_ids {
@@ -1070,6 +1361,8 @@ impl ComputersManager {
                         environment_id: local_env_id.clone(),
                         name: local_name.clone(),
                         is_self: true,
+                        development: false,
+                        update_by: None,
                         service_online: false,
                         last_seen_at_ms: None,
                         latency_ms: None,
@@ -1101,6 +1394,8 @@ impl ComputersManager {
                             environment_id: env_info.id.clone(),
                             name: env_info.name.clone(),
                             is_self: true,
+                            development: env_info.is_development(),
+                            update_by: env_info.update_by.clone(),
                             service_online: env_info.online,
                             last_seen_at_ms: sigo_shell_client::parse_last_seen_at_ms(
                                 env_info.last_seen_at.as_ref(),
@@ -1118,6 +1413,8 @@ impl ComputersManager {
                         });
                     entry.is_self = true;
                     entry.name.clone_from(&env_info.name);
+                    entry.development = env_info.is_development();
+                    entry.update_by.clone_from(&env_info.update_by);
                     entry.service_online = env_info.online;
                     entry.last_seen_at_ms =
                         sigo_shell_client::parse_last_seen_at_ms(env_info.last_seen_at.as_ref());
@@ -1132,11 +1429,20 @@ impl ComputersManager {
                     continue;
                 }
 
+                let connects = env_info.online && (shows_development || !env_info.is_development());
+                let without_client = if env_info.online {
+                    ComputerStatus::Online
+                } else {
+                    ComputerStatus::Offline
+                };
+
                 // Remote computer: maintain ONE `EnvironmentClient` (one Noise NK Secure channel,
                 // ADR-0066) per remote Environment!
                 let existing = state.computers.get_mut(&env_info.id);
                 if let Some(entry) = existing {
                     entry.name.clone_from(&env_info.name);
+                    entry.development = env_info.is_development();
+                    entry.update_by.clone_from(&env_info.update_by);
                     entry.service_online = env_info.online;
                     entry.last_seen_at_ms =
                         sigo_shell_client::parse_last_seen_at_ms(env_info.last_seen_at.as_ref());
@@ -1150,21 +1456,21 @@ impl ComputersManager {
                         } else if env_info.online && snap.relay_access != RelayAccessInfo::Revoked {
                             client.request_reconnect();
                         }
-                    } else if env_info.online {
+                    } else if connects {
                         let client = self.spawn_remote_client(env_info, &relay_origin);
                         entry.client = Some(client.clone());
                         entry.status = ComputerStatus::Connecting;
                         new_watchers.push((env_info.id.clone(), client));
                     } else {
-                        entry.status = ComputerStatus::Offline;
+                        entry.status = without_client;
                     }
                 } else {
-                    let (client_opt, status) = if env_info.online {
+                    let (client_opt, status) = if connects {
                         let client = self.spawn_remote_client(env_info, &relay_origin);
                         new_watchers.push((env_info.id.clone(), client.clone()));
                         (Some(client), ComputerStatus::Connecting)
                     } else {
-                        (None, ComputerStatus::Offline)
+                        (None, without_client)
                     };
                     state.computers.insert(
                         env_info.id.clone(),
@@ -1172,6 +1478,8 @@ impl ComputersManager {
                             environment_id: env_info.id.clone(),
                             name: env_info.name.clone(),
                             is_self: false,
+                            development: env_info.is_development(),
+                            update_by: env_info.update_by.clone(),
                             service_online: env_info.online,
                             last_seen_at_ms: sigo_shell_client::parse_last_seen_at_ms(
                                 env_info.last_seen_at.as_ref(),
@@ -1191,6 +1499,8 @@ impl ComputersManager {
                 }
             }
         }
+
+        drop(sync);
 
         for (session, client) in removed_clients {
             if let Some(session) = session {
@@ -1217,21 +1527,11 @@ impl ComputersManager {
         env_info: &AccountEnvironment,
         relay_origin: &ServiceOrigin,
     ) -> EnvironmentClient {
-        let target = RelayTarget {
-            environment_id: env_info.id.clone(),
-            environment_name: env_info.name.clone(),
-            relay_origin: relay_origin.clone(),
-            public_key: env_info.public_key.clone(),
-            channel_key_certificate: env_info.channel_key_certificate.clone(),
-        };
-        let options = EnvironmentClientOptions {
-            rpc_timeout: Duration::from_secs(10),
-            ..Default::default()
-        };
+        let credentials = Arc::<AccountRelayCredentials>::clone(&self.inner.credentials);
         EnvironmentClient::start_relay(
-            target,
-            Arc::<AccountRelayCredentials>::clone(&self.inner.credentials),
-            options,
+            relay_target(env_info, relay_origin),
+            credentials,
+            remote_client_options(),
         )
     }
 
@@ -1792,6 +2092,7 @@ impl ComputersManager {
             visible: vm.visible,
             focused: vm.focused,
             control_state: vm.control_state.to_owned(),
+            last_take: crate::state::last_take_label(&pane),
             render_count: 0,
             render_thread_alive: false,
             last_present_us: 0,
@@ -1977,7 +2278,7 @@ impl ComputersManager {
     }
 
     /// Confirms removal of the pending offline computer via `DELETE /v1/account/environments/:id`
-    /// guarded by `If-Match: "<generation>"` (`DP-045`).
+    /// guarded by `If-Match: "<generation>"` and only while it is offline (`DP-045`).
     pub async fn confirm_remove_computer(
         &self,
         environment_id: Option<&str>,
@@ -2006,7 +2307,7 @@ impl ComputersManager {
         let service_client = ServiceClient::new(self.inner.account.service_origin())
             .map_err(|err| ShellError::Account(err.to_string()))?;
         service_client
-            .unlink_environment(
+            .remove_offline_environment(
                 bearer.expose_secret(),
                 &pending.environment_id,
                 &pending.generation,
@@ -2093,14 +2394,19 @@ impl ComputersManager {
         })
     }
 
-    /// The Computers of the account, by Environment.
+    /// The Computers of the account that the workbench shows, by Environment.
     pub(crate) fn listed_ids(&self) -> std::collections::BTreeSet<String> {
         let state = self
             .inner
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.computers.keys().cloned().collect()
+        state
+            .computers
+            .iter()
+            .filter(|(_, entry)| !entry.settings_only(state.shows_development))
+            .map(|(id, _)| id.clone())
+            .collect()
     }
 
     /// The clients of the other Computers while the window is open, by Environment.
@@ -2216,6 +2522,8 @@ impl ComputersManager {
             environment_id: environment_id.to_owned(),
             name: environment_id.to_owned(),
             is_self: false,
+            development: false,
+            update_by: None,
             service_online: true,
             last_seen_at_ms: None,
             latency_ms: None,
@@ -2504,11 +2812,36 @@ mod tests {
     }
 
     #[test]
+    fn signing_out_releases_a_computer_that_a_window_beside_the_workbench_uses() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let store = ShellStore::new();
+        let workbench = WorkbenchManager::new(store.clone());
+        workbench.allow_local_connection(false);
+        let account =
+            AccountController::from_env_with_override(&runtime, store, None).expect("account");
+        let computers = ComputersManager::new(&runtime, account, workbench);
+        runtime.handle().block_on(async {
+            computers.add_remote_for_test(
+                "used",
+                ComputerStatus::Online,
+                Some(fake_environment().await),
+            );
+            let _hold = computers.hold_while_windowless("used");
+            computers
+                .release_remote_clients(HeldComputers::Release)
+                .await;
+            assert!(computers.remote_clients().is_empty());
+        });
+    }
+
+    #[test]
     fn offline_non_self_computer_is_removable_while_online_and_self_are_not() {
         let self_entry = ComputerSessionEntry {
             environment_id: "env-self".to_owned(),
             name: "Studio MacBook".to_owned(),
             is_self: true,
+            development: false,
+            update_by: None,
             service_online: false,
             last_seen_at_ms: None,
             latency_ms: None,
@@ -2529,6 +2862,8 @@ mod tests {
             environment_id: "env-tokyo".to_owned(),
             name: "vps-tokyo".to_owned(),
             is_self: false,
+            development: false,
+            update_by: None,
             service_online: true,
             last_seen_at_ms: None,
             latency_ms: None,
@@ -2549,6 +2884,8 @@ mod tests {
             environment_id: "env-pending".to_owned(),
             name: "studio-linux".to_owned(),
             is_self: false,
+            development: false,
+            update_by: None,
             service_online: true,
             last_seen_at_ms: None,
             latency_ms: None,
@@ -2569,6 +2906,8 @@ mod tests {
             environment_id: "env-offline".to_owned(),
             name: "home-mini".to_owned(),
             is_self: false,
+            development: false,
+            update_by: None,
             service_online: false,
             last_seen_at_ms: None,
             latency_ms: None,
@@ -2592,6 +2931,8 @@ mod tests {
             environment_id: "env-tokyo".to_owned(),
             name: "vps-tokyo".to_owned(),
             is_self: false,
+            development: false,
+            update_by: None,
             service_online: true,
             last_seen_at_ms: None,
             latency_ms: None,
@@ -2625,5 +2966,66 @@ mod tests {
         // Its update restarts it, and then it connects as before.
         apply_connection_snapshot(&mut entry, &EnvironmentConnectionSnapshot::default());
         assert_eq!(entry.status.label(), "connecting");
+    }
+
+    #[test]
+    fn a_release_build_lists_development_instances_in_settings_only() {
+        let entry = |id: &str, is_self, development| {
+            let entry = ComputerSessionEntry {
+                environment_id: id.to_owned(),
+                name: "MacBook Pro (main)".to_owned(),
+                is_self,
+                development,
+                update_by: None,
+                service_online: true,
+                last_seen_at_ms: None,
+                latency_ms: None,
+                generation: "g1".to_owned(),
+                status: ComputerStatus::Online,
+                verification_code: String::new(),
+                pending_expires_at_ms: 0,
+                client: None,
+                terminal_session: None,
+                catalog: None,
+                inbox: EnvironmentInbox::default(),
+                panes: BTreeMap::new(),
+            };
+            (id.to_owned(), entry)
+        };
+        let mut state = ComputersState {
+            shows_development: false,
+            signed_in: true,
+            listed: true,
+            quota: 10,
+            active_environment_id: String::new(),
+            active_space_id: String::new(),
+            active_pane_id: String::new(),
+            active_terminal_id: String::new(),
+            opening: false,
+            opening_environment_id: String::new(),
+            history: Vec::new(),
+            history_index: 0,
+            remove_confirm: None,
+            computers: BTreeMap::from([
+                entry("self", true, true),
+                entry("studio", false, false),
+                entry("worktree", false, true),
+            ]),
+            place: AccountPlace::default(),
+        };
+        let ids = |list: &[ComputerEntrySnapshot]| {
+            list.iter()
+                .map(|computer| computer.environment_id.clone())
+                .collect::<Vec<_>>()
+        };
+
+        let release = state.build_snapshot(1);
+        assert_eq!(ids(&release.computers), ["self", "studio"]);
+        assert_eq!(ids(&release.settings_only), ["worktree"]);
+
+        state.shows_development = true;
+        let development = state.build_snapshot(2);
+        assert_eq!(ids(&development.computers), ["self", "studio", "worktree"]);
+        assert_eq!(ids(&development.settings_only), Vec::<String>::new());
     }
 }

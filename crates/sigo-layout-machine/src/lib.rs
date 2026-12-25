@@ -15,6 +15,7 @@ pub mod geometry;
 pub mod model;
 pub mod pane_resize;
 pub mod scene;
+pub mod transfer;
 
 #[cfg(test)]
 mod proptest_convergence;
@@ -50,4 +51,7 @@ pub use scene::{
     DividerDragSession, MAX_CLOSED_HISTORY, MIN_SPLIT_FRACTION, PeekControlMode, PeekFitMode,
     PeekSession, PeekStackFrame, ThemeMode, UndoToastState, WindowChromeMetrics,
     WorkbenchSceneMachine,
+};
+pub use transfer::{
+    PaneSource, PaneTransfer, PaneTransferError, plan_pane_to_new_tab, plan_pane_to_tab,
 };

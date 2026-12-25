@@ -9,7 +9,7 @@ import {
 import type { TopicCursor } from "@sigo/relay/contract";
 import { inboxChannelTopic } from "@sigo/terminals/client";
 
-import { serveTerminalRecords } from "./channel-operation.ts";
+import { refuseTerminalRecords, serveTerminalRecords } from "./channel-operation.ts";
 import {
   channelPortInputSchema,
   channelPortPhaseSchema,
@@ -23,8 +23,12 @@ import {
   IDLE_MS,
   HIDDEN_MS,
   noOp,
+  follows,
   foreground,
   hasForeground,
+  mayAsk,
+  seatOf,
+  servesCalls,
   syncTopics,
   scopeKey,
   send,
@@ -52,7 +56,7 @@ export function createChannelWorkerHost(
     mark,
     retryPendingTrust: (key) => {
       const binding = bindings.get(key);
-      return binding !== undefined && hasForeground(binding);
+      return binding !== undefined && [...binding.owners].some(mayAsk);
     },
   });
 
@@ -94,9 +98,9 @@ export function createChannelWorkerHost(
                 if (bindings.get(key) === binding) mark(key, phase);
               },
               {
-                allowed: () => hasForeground(binding),
+                allowed: () => [...binding.owners].some(mayAsk),
                 async issueGrant(publicKey, signal) {
-                  const owner = [...binding.owners].find(foreground);
+                  const owner = [...binding.owners].find(mayAsk);
                   if (!owner) throw new Error("No Account attachment for device enrollment.");
                   const { reply } = await requestOwner(
                     owner,
@@ -177,8 +181,7 @@ export function createChannelWorkerHost(
 
   function syncInbox(owner: Attachment) {
     const binding = owner.binding;
-    const active = foreground(owner) || (binding.warm && !owner.activity.signal.aborted);
-    if (active && !owner.inbox) {
+    if (follows(owner) && !owner.inbox) {
       owner.inbox = manager.subscribe(
         binding.key,
         inboxChannelTopic,
@@ -190,7 +193,7 @@ export function createChannelWorkerHost(
         },
         owner.inboxSeed,
       );
-    } else if (!active) {
+    } else if (!follows(owner)) {
       owner.inbox?.();
       owner.inbox = undefined;
     }
@@ -207,9 +210,12 @@ export function createChannelWorkerHost(
       );
     }
     if (owner.activity.signal.aborted) prewarm.delete(owner.id);
-    else prewarm.set(owner.id, binding.key, owner.demand);
-    syncInbox(owner);
-    syncTopics(owner);
+    else prewarm.set(owner.id, binding.key, seatOf(owner.demand));
+    // Another tab that only follows the Inbox reads through the one in front.
+    for (const attachment of new Set([...binding.owners, owner])) {
+      syncInbox(attachment);
+      syncTopics(attachment);
+    }
     if (!hasForeground(binding) && !binding.warm) manager.pause(binding.key);
   }
 
@@ -270,7 +276,7 @@ export function createChannelWorkerHost(
           id: input.id,
           port,
           binding,
-          demand: input.warm ?? "current",
+          demand: input.demand ?? "current",
           activity: new AbortController(),
           pending: new Map(),
           topics: new Map(),
@@ -304,6 +310,9 @@ export function createChannelWorkerHost(
       if (input.kind === "demand") {
         owner.demand = input.demand;
         sync(owner);
+        // A computer that did not trust this browser was left alone until a person opened it.
+        if (mayAsk(owner) && manager.state(owner.binding.key).status === "pending-approval")
+          manager.probe(owner.binding.key);
         return;
       }
       if (input.kind === "topic-close") {
@@ -343,13 +352,16 @@ export function createChannelWorkerHost(
         return;
       }
       if (input.kind === "terminal-records") {
-        if (peer && foreground(owner) && bindings.get(owner.binding.key) === owner.binding)
-          serveTerminalRecords(manager, owner.binding.key, input, peer, owner.activity.signal);
-        else peer?.close();
+        if (!peer) return;
+        if (bindings.get(owner.binding.key) !== owner.binding)
+          refuseTerminalRecords(peer, "closed");
+        else if (!foreground(owner)) refuseTerminalRecords(peer, "hidden");
+        else serveTerminalRecords(manager, owner.binding.key, input, peer, owner.activity.signal);
         return;
       }
       if (input.kind === "proto-stream") {
-        if (peer && foreground(owner) && bindings.get(owner.binding.key) === owner.binding)
+        const { status } = manager.state(owner.binding.key);
+        if (peer && servesCalls(owner, bindings, status === "live"))
           serveProtoStream(manager, owner.binding.key, input, peer, owner.activity.signal);
         else if (peer) refuseProtoStream(peer);
         return;

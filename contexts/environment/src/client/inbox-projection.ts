@@ -1,8 +1,9 @@
 import { createStore } from "@sigo/state";
 
-import { pauseWithWake } from "./stream-recovery.ts";
+import { pauseWithWake, withJitter } from "./stream-recovery.ts";
 
 const RESUBSCRIBE_MS = 3_000;
+const MAX_REFUSED_WAIT_MS = 5 * 60_000;
 
 export interface InboxProjection<T> {
   readonly inbox: T | undefined;
@@ -25,6 +26,8 @@ export interface InboxProjectionOptions<T> {
   onSnapshot?(inbox: T): void;
   onRefused?(): void;
   retryMs?: number;
+  /** Asks a computer that refused again after this long, then less and less often. Without it only `retry` does. */
+  refusedRetryMs?: number | undefined;
   graceMs?: number;
   preserveSnapshot?: boolean;
 }
@@ -131,7 +134,8 @@ export class InboxProjectionStore<T> {
   }
 
   #start(): void {
-    if (this.#controller || this.#blocked || this.getState().refused) return;
+    if (this.#controller || this.#blocked) return;
+    if (this.getState().refused && this.#options.refusedRetryMs === undefined) return;
     const controller = new AbortController();
     this.#controller = controller;
     void this.#run(controller.signal).finally(() => {
@@ -140,6 +144,8 @@ export class InboxProjectionStore<T> {
   }
 
   async #run(signal: AbortSignal): Promise<void> {
+    const { refusedRetryMs } = this.#options;
+    let refusedWait = refusedRetryMs;
     const releaseMode = this.#options.subscribeMode?.(() => this.#cycle?.abort());
     try {
       while (!signal.aborted) {
@@ -161,6 +167,7 @@ export class InboxProjectionStore<T> {
             });
             this.#options.onSnapshot?.(inbox);
             updated = true;
+            refusedWait = refusedRetryMs;
           }
         } catch (error) {
           if (reading.aborted) continue;
@@ -169,20 +176,30 @@ export class InboxProjectionStore<T> {
         if (reading.aborted) continue;
         if (!snapshotOnly || !updated) {
           const current = this.getState();
-          if (refused) this.#controller = undefined;
+          if (refused && refusedWait === undefined) this.#controller = undefined;
           this.#state.setState({
             connected: false,
             failure: {
               disconnectedAt:
                 current.failure?.disconnectedAt ?? (current.connected ? Date.now() : null),
             },
-            refused,
+            // Until it answers again, a computer that refused is not merely out of reach.
+            refused: refused ?? current.refused,
             ...(refused && { inbox: undefined }),
           });
           if (refused) this.#options.onRefused?.();
         }
-        if (refused) return;
-        await pauseWithWake(this.#options.retryMs ?? RESUBSCRIBE_MS, signal, cycle.signal);
+        if (this.getState().refused) {
+          if (refusedWait === undefined) return;
+          await pauseWithWake(withJitter(refusedWait), signal, cycle.signal);
+          refusedWait = Math.min(refusedWait * 2, Math.max(MAX_REFUSED_WAIT_MS, refusedWait));
+          continue;
+        }
+        await pauseWithWake(
+          withJitter(this.#options.retryMs ?? RESUBSCRIBE_MS),
+          signal,
+          cycle.signal,
+        );
       }
     } finally {
       releaseMode?.();
@@ -223,6 +240,7 @@ export class AccountInboxStore<T> {
   readonly #refusalOf: RefusalOf;
   readonly #retryMs: number;
   readonly #cache: InboxSnapshotCache<T> | undefined;
+  readonly #refusedRetryMs: number | undefined;
 
   readonly subscribe: (listener: () => void) => () => void = this.#state.subscribe;
   readonly snapshot: () => readonly ComputerInbox<T>[] = this.#state.getState;
@@ -233,11 +251,13 @@ export class AccountInboxStore<T> {
     refusalOf: RefusalOf,
     retryMs: number = RESUBSCRIBE_MS,
     cache?: InboxSnapshotCache<T>,
+    refusedRetryMs?: number,
   ) {
     this.#follow = follow;
     this.#refusalOf = refusalOf;
     this.#retryMs = retryMs;
     this.#cache = cache;
+    this.#refusedRetryMs = refusedRetryMs;
   }
 
   sync(
@@ -291,6 +311,14 @@ export class AccountInboxStore<T> {
     this.#computers.get(environmentId)?.store.retry();
   }
 
+  /** Saves the Inbox of every connected computer again: a quiet one reports nothing for days, and copies expire. */
+  renewCache(): void {
+    for (const { computer, store } of this.#computers.values()) {
+      const { connected, inbox } = store.getState();
+      if (connected && inbox !== undefined) this.#saveCached(computer.id, inbox);
+    }
+  }
+
   connectionToken(environmentId: string): symbol | undefined {
     return this.#computers.get(environmentId)?.store.connectionToken();
   }
@@ -318,6 +346,7 @@ export class AccountInboxStore<T> {
       onSnapshot: (inbox) => this.#saveCached(computer.id, inbox),
       onRefused: () => this.#removeCached(computer.id),
       retryMs: this.#retryMs,
+      refusedRetryMs: this.#refusedRetryMs,
       preserveSnapshot: true,
     });
     const entry: ComputerProjection<T> = { computer, store, release: undefined, hydrated: false };

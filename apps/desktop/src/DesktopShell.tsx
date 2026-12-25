@@ -1,36 +1,17 @@
-import { type Accessor, cleanup, computed, effect, signal, View } from "nsh";
-import {
-  type AccountSnapshot,
-  type ComputerSnapshot,
-  type ComputersSnapshot,
-  type FilePeekSliceVm,
-  type FilesRailSliceVm,
-  type InboxDeviceApproval,
-  type LayoutShellSnapshot,
-  type PaletteIndexSliceVm,
-  type ScratchSnapshot,
-  type ShellSnapshot,
-  type ShortcutsSnapshot,
-  type SidebarChromeSnapshot,
-  type SidebarBotsSliceVm,
-  type SidebarInboxSliceVm,
-  type SidebarSpacesSliceVm,
-  SigoFiles,
-  SigoShortcuts,
-  type TabBarSliceVm,
-  type UpdaterSnapshot,
-  type WebSurfaceSnapshot,
-  type WindowChromeSliceVm,
-} from "sigo-native";
+import { cleanup, computed, effect, signal, View } from "nsh";
+import { SigoFiles, SigoShortcuts } from "sigo-native";
 
 import { watchDeviceApprovals } from "./account/device-approvals.ts";
+import { watchUnreachedComputers } from "./account/sign-out-notice.ts";
 import { hasComputerNotice } from "./computer/computer-format.ts";
 import { StartupRecoveryView } from "./computer/StartupRecoveryView.tsx";
+import type { DesktopShellProps } from "./desktop-shell-props.ts";
 import {
   DeskOverlayRoot,
   resolveMainStageSlots,
   resolveRightRailSlot,
 } from "./desktop-shell-slots.tsx";
+import { behindFile, watchChangesSheet } from "./files/index.ts";
 import { countNeedsYou, inFront, nextWaiting } from "./inbox/needs-you.ts";
 import { openSettings } from "./settings/index.ts";
 import {
@@ -41,7 +22,6 @@ import {
   DeskMainStage,
   DeskRightRailHost,
   type DeskShellChromeContext,
-  type DeskShellSlots,
   DeskSidebarDrawer,
   DeskSidebarToggle,
   type EmptyWorkKind,
@@ -51,7 +31,6 @@ import {
   resolveNarrowWindowLayout,
   resolveTabInset,
   resolveWorkArea,
-  type ShellChromeActions,
   TAB_STRIP_HEIGHT,
 } from "./shell/index.ts";
 import { spaceRefKey } from "./shell/space-ref.ts";
@@ -61,36 +40,6 @@ import { DeskSidebar } from "./sidebar/index.ts";
 import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 import { type StripFiles, TabStrip } from "./workbench/tabs/index.ts";
-
-export interface DesktopShellProps {
-  readonly snapshot: Accessor<ShellSnapshot>;
-  readonly windowChrome?: Accessor<WindowChromeSliceVm>;
-  /** What the person chose for the sidebar and the Files rail. The native controller owns it. */
-  readonly sidebarChrome?: Accessor<SidebarChromeSnapshot>;
-  readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
-  readonly sidebarBots?: Accessor<SidebarBotsSliceVm>;
-  readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
-  readonly paletteIndex?: Accessor<PaletteIndexSliceVm>;
-  readonly filesRail?: Accessor<FilesRailSliceVm>;
-  readonly filePeek?: Accessor<FilePeekSliceVm>;
-  readonly layout?: Accessor<LayoutShellSnapshot>;
-  /** The tabs of the Space in front. */
-  readonly tabBar?: Accessor<TabBarSliceVm>;
-  readonly account?: Accessor<AccountSnapshot>;
-  readonly computers?: Accessor<ComputersSnapshot>;
-  readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
-  readonly computerSnapshot?: Accessor<ComputerSnapshot>;
-  readonly shortcuts?: Accessor<ShortcutsSnapshot>;
-  readonly scratch?: Accessor<ScratchSnapshot>;
-  readonly webSurface?: Accessor<WebSurfaceSnapshot>;
-  readonly windowWidth?: Accessor<number>;
-  readonly fullScreen?: Accessor<boolean>;
-  /** Asks for the devices that wait for approval on this computer. */
-  readonly loadDeviceApprovals?: () => Promise<readonly InboxDeviceApproval[]>;
-  /** Replaces the native owner of `sidebarChrome` in tests and fixtures. */
-  readonly chromeActions?: ShellChromeActions;
-  readonly slots?: DeskShellSlots;
-}
 
 /**
  * Single persistent native `DeskShell` (`DeskShell.dc.html`, decisions 0058, 0159, 0168 and 0179,
@@ -229,17 +178,13 @@ export function DesktopShell(props: DesktopShellProps) {
     chromeActions.setFilesRailOpen(next, spaceId);
   };
 
+  // Files is the only right rail surface, so both commands toggle it.
   const handleToggleRightRail = () => {
     if (railArea()) setRightRailOpenState(!chrome().filesRailOpen);
-  };
-
-  // Files is the only right rail surface, so both commands toggle it.
-  const toggleRightRailCommand = () => {
-    handleToggleRightRail();
     return true;
   };
-  cleanup(registerComponentCommand("toggle-files", toggleRightRailCommand));
-  cleanup(registerComponentCommand("toggle-right-panel", toggleRightRailCommand));
+  cleanup(registerComponentCommand("toggle-files", handleToggleRightRail));
+  cleanup(registerComponentCommand("toggle-right-panel", handleToggleRightRail));
 
   const handleOpenSearch = () => {
     void SigoShortcuts.openPalette("all", props.windowChrome?.().activePaneId ?? "").catch(() => {
@@ -268,6 +213,8 @@ export function DesktopShell(props: DesktopShellProps) {
     onOpenSettings: openSettings,
     onOpenSearch: handleOpenSearch,
   };
+
+  watchUnreachedComputers(props.account);
 
   // Devices are let in on the Devices page of Settings; the account row leads there.
   const devices = watchDeviceApprovals(props.loadDeviceApprovals);
@@ -336,6 +283,8 @@ export function DesktopShell(props: DesktopShellProps) {
   });
 
   const resolvedRightRailSlot = resolveRightRailSlot(props);
+  const changesSheet = watchChangesSheet(props.filesRail, props.filePeek);
+  const behind = behindFile(props.filePeek, changesSheet, webSurfaceActive);
 
   return (
     <View
@@ -346,7 +295,7 @@ export function DesktopShell(props: DesktopShellProps) {
         if (width > 0 && height > 0) shellSize.set({ width, height });
       }}
     >
-      <View class="flex-1 flex-col">
+      <View class="flex-1 flex-col" style={{ filter: behind.window() ? "blur(8px)" : "none" }}>
         <View testID="desk-shell-body" class="relative flex-1 flex-row overflow-hidden">
           <DeskSidebarDrawer
             context={chromeContext}
@@ -377,6 +326,7 @@ export function DesktopShell(props: DesktopShellProps) {
           </DeskSidebarDrawer>
 
           <DeskMainStage
+            blurred={behind.panes}
             mode={activeStageMode}
             dimWorkbench={dimWorkbench}
             slots={resolvedMainStageSlots}
@@ -421,34 +371,35 @@ export function DesktopShell(props: DesktopShellProps) {
           </View>
         </View>
         <DeskSidebarToggle context={chromeContext} needsYou={needsYou} />
-
-        <DeskOverlayRoot
-          overlays={props.slots?.overlays}
-          snapshot={props.snapshot}
-          layout={props.layout}
-          scratch={props.scratch}
-          webSurface={props.webSurface}
-          sidebarSpaces={props.sidebarSpaces}
-          sidebarBots={props.sidebarBots}
-          sidebarInbox={props.sidebarInbox}
-          paletteIndex={props.paletteIndex}
-          filePeek={props.filePeek}
-          filesRail={props.filesRail}
-          shortcuts={props.shortcuts}
-          account={props.account}
-          computerSnapshot={props.computerSnapshot}
-          computers={props.computers}
-          updaterSnapshot={props.updaterSnapshot}
-          sidebarCollapsed={() => sidebarMode() !== "inline"}
-          rightRailInlineWidth={() => (webPeekActive() ? narrowLayout().rightRailInlineWidth : 0)}
-          coreLost={dimWorkbench}
-          newTerminalOpen={newTerminalOpen}
-          onNewTerminalOpenChange={handleNewTerminalOpenChange}
-          resolvedTheme={resolvedTheme}
-          windowWidth={windowWidth}
-          stageBounds={stageBounds}
-        />
       </View>
+
+      <DeskOverlayRoot
+        overlays={props.slots?.overlays}
+        snapshot={props.snapshot}
+        layout={props.layout}
+        scratch={props.scratch}
+        webSurface={props.webSurface}
+        sidebarSpaces={props.sidebarSpaces}
+        sidebarBots={props.sidebarBots}
+        sidebarInbox={props.sidebarInbox}
+        paletteIndex={props.paletteIndex}
+        filePeek={props.filePeek}
+        filesRail={props.filesRail}
+        changesSheet={changesSheet}
+        shortcuts={props.shortcuts}
+        account={props.account}
+        computerSnapshot={props.computerSnapshot}
+        computers={props.computers}
+        updaterSnapshot={props.updaterSnapshot}
+        sidebarCollapsed={() => sidebarMode() !== "inline"}
+        rightRailInlineWidth={() => (webPeekActive() ? narrowLayout().rightRailInlineWidth : 0)}
+        coreLost={dimWorkbench}
+        newTerminalOpen={newTerminalOpen}
+        onNewTerminalOpenChange={handleNewTerminalOpenChange}
+        resolvedTheme={resolvedTheme}
+        windowWidth={windowWidth}
+        stageBounds={stageBounds}
+      />
     </View>
   );
 }

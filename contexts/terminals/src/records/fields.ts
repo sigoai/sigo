@@ -32,6 +32,7 @@ export const TYPE_CODES: Readonly<Record<TerminalRecord["kind"], number>> = {
   input_receipt: 0x49,
   file_uploaded: 0x4b,
   resume_started: 0x4c,
+  moved: 0x4d,
 };
 
 export const UPSTREAM_CODES: ReadonlySet<number> = new Set([

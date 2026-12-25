@@ -17,9 +17,13 @@ import {
 } from "@sigo/accounts/contract";
 import type { AccountEnvironments, DeviceKey } from "@sigo/relay/contract";
 
+import { clearChatViews } from "../conversations/chat-view-choices.ts";
 import { hasDesktopHostTransport, type DesktopHost } from "../desktop-host/desktop-host.ts";
 import { authorizeWebService, clearWebService } from "../security/access-scopes.ts";
+import { reopenListedComputers } from "../security/reopen-listed-computers.ts";
+import { clearLastLocation } from "../shell/last-location.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
+import { forgetDeviceKeys } from "./forget-device-keys.ts";
 import { pageOrigin } from "./page-location.ts";
 
 export {
@@ -196,7 +200,8 @@ export async function readAccountSession(
   return account;
 }
 
-export async function signOut(service: URL, desktopHost?: DesktopHost): Promise<void> {
+/** Ends the account session only. Pages sign out through `sign-out.ts`, which also ends device trust. */
+export async function endAccountSession(service: URL, desktopHost?: DesktopHost): Promise<void> {
   if (desktopHost) {
     desktopHost.signOut(service.origin);
     await clearWebService(service.origin);
@@ -204,16 +209,28 @@ export async function signOut(service: URL, desktopHost?: DesktopHost): Promise<
   }
   await api(service).signOut();
   saveToken(service, undefined);
+  clearLastLocation(service.origin);
+  clearChatViews(service.origin);
   await clearWebService(service.origin);
 }
 
 /** Account computer quota and linked environments ("My computers"). */
-export function readAccountEnvironments(
+export async function readAccountEnvironments(
   service: URL,
   signal?: AbortSignal,
   desktopHost?: DesktopHost,
 ): Promise<AccountEnvironments> {
-  return withSession(service, (account) => account.readEnvironments(signal), desktopHost);
+  const listed = await withSession(
+    service,
+    (account) => account.readEnvironments(signal),
+    desktopHost,
+  );
+  // The list does not wait for the erasure of local data.
+  void reopenListedComputers(
+    service.origin,
+    listed.environments.map(({ id }) => id),
+  );
+  return listed;
 }
 
 /** "My computers": remove an offline computer, guarded by the link generation read from the list (decision 0103). */
@@ -266,7 +283,7 @@ export function decideDevice(
 }
 
 /**
- * Delete the account: the service unlinks all computers under the account, removes sessions and sign-in identities, then clears the local token.
+ * Delete the account: the service unlinks all computers under the account, removes sessions and sign-in identities, then clears the local token and device keys.
  * Do not auto-retry when the outcome is unknown; let the user act again on the page.
  */
 export async function deleteAccount(service: URL, desktopHost?: DesktopHost): Promise<void> {
@@ -277,7 +294,12 @@ export async function deleteAccount(service: URL, desktopHost?: DesktopHost): Pr
   }
   await withSession(service, (account) => account.deleteAccount());
   saveToken(service, undefined);
+  clearLastLocation(service.origin);
+  clearChatViews(service.origin);
   await clearWebService(service.origin);
+  await forgetDeviceKeys(service.origin).catch(() => {
+    // The account is gone already; a key left behind opens nothing without one.
+  });
 }
 
 /** "Add phone": issue a one-time sign-in handoff credential (5 min) using this page's account session for the QR code. */

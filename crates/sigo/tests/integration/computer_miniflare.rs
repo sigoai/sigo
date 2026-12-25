@@ -112,6 +112,7 @@ fn run_sigo_json(
     let mut cmd = StdCommand::new(sigo_bin());
     cmd.args(args)
         .arg("--json")
+        .env("PATH", crate::path_with_fake_opener())
         .env_remove("SIGO_TOKEN")
         .env("SIGO_STATE_DIR", state_dir)
         .env("SIGO_SERVICE_ORIGIN", service_origin)
@@ -226,6 +227,25 @@ async fn run_device_code_command(
     (code, parsed)
 }
 
+/// The platform ID is an input of the host key only (ADR-0100): neither doctor nor a log shows it.
+fn assert_platform_id_absent(state_dir: &Path, doctor: &Value) {
+    let Some(platform_id) = sigo_platform::host::platform_id() else {
+        return;
+    };
+    let platform_id = platform_id.expose_secret().to_ascii_lowercase();
+    let mut output = doctor.to_string();
+    let logs = sigo_host_core::daemon_log_path(state_dir);
+    for entry in fs::read_dir(logs.parent().unwrap()).unwrap() {
+        output.push_str(&fs::read_to_string(entry.unwrap().path()).unwrap());
+    }
+    let output = output.to_ascii_lowercase();
+    // No values in the message: the ID must not reach a test log either.
+    assert!(
+        !output.contains(&platform_id) && !output.contains(&platform_id.replace('-', "")),
+        "sigo doctor or a daemon log contains the platform ID"
+    );
+}
+
 #[tokio::test]
 #[ignore = "requires built apps/server and apps/relay Worker bundles"]
 async fn blackbox_device_code_link_and_unlink_without_a_cli_session() {
@@ -257,6 +277,64 @@ async fn blackbox_device_code_link_and_unlink_without_a_cli_session() {
     );
     worker.stop().await;
     fs::remove_dir_all(state).expect("remove temporary Sigo state dir");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires built apps/server and apps/relay Worker bundles"]
+async fn blackbox_two_computers_never_share_a_name_and_a_rename_survives_linking_again() {
+    let worker = RunningWorker::start().await;
+    let service = worker.fixture.service_origin.as_str();
+    let pat = worker.fixture.pat.as_str();
+    let root = temp_dir("sigo-bb-name");
+    let clone = |name: &str| {
+        let state = root.join(name).join("state");
+        fs::create_dir_all(root.join(name).join(".git")).expect("create a clone");
+        sigo_store::ensure_private_dir(&state).expect("create a state dir");
+        state
+    };
+    // Two clones both report `main`. Their directories have different names, so neither takes the
+    // place of the other.
+    let (first_dir, second_dir) = (clone("first"), clone("second"));
+    let link = |dir: &Path| {
+        let env = [("SIGO_TOKEN", pat)];
+        let (code, body, _) = run_sigo_json(dir, service, &env, &["computer", "link"]);
+        assert_eq!(code, 0, "link failed: {body}");
+    };
+    let names = || {
+        let env = [("SIGO_TOKEN", pat)];
+        let (code, body, _) = run_sigo_json(&first_dir, service, &env, &["computer", "list"]);
+        assert_eq!(code, 0, "list failed: {body}");
+        let mut names: Vec<String> = body["computers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|computer| computer["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    // No daemon runs, so a computer renames itself without an approval.
+    let rename = |dir: &Path, name: &str| {
+        let env = [("SIGO_TOKEN", pat)];
+        let (code, body, _) = run_sigo_json(dir, service, &env, &["computer", "rename", name]);
+        assert_eq!(code, 0, "rename failed: {body}");
+        body["name"].as_str().unwrap().to_owned()
+    };
+
+    link(&first_dir);
+    let default_name = names().remove(0);
+    assert!(default_name.ends_with(" (main)"), "{default_name}");
+    link(&second_dir);
+    assert_eq!(names(), [default_name.clone(), format!("{default_name} 2")]);
+
+    // The command says which name the computer really got.
+    assert_eq!(rename(&second_dir, "Studio"), "Studio");
+    assert_eq!(rename(&first_dir, "Studio"), "Studio 2");
+    link(&first_dir);
+    link(&second_dir);
+    assert_eq!(names(), ["Studio", "Studio 2"]);
+
+    let _ = fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
@@ -317,6 +395,7 @@ async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() 
         .env("SIGO_SERVICE_ORIGIN", service)
         .env("SIGO_PORT", "0")
         .env("SIGO_ALLOW_REMOTE_WRITES", "1")
+        .env("SIGO_LOG", "debug")
         .env("HC_SOCKET", source_dir.join("missing.sock"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -351,6 +430,7 @@ async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() 
             .find(|c| c["id"] == "relay")
             .unwrap();
         if relay_check["status"] == "pass" && relay_check["code"] == "connected" {
+            assert_platform_id_absent(&source_dir, &doc_body);
             break;
         }
         assert!(
@@ -432,4 +512,52 @@ async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() 
     worker.stop().await;
     let _ = fs::remove_dir_all(&source_dir);
     let _ = fs::remove_dir_all(&target_dir);
+}
+
+#[tokio::test]
+#[ignore = "requires built apps/server and apps/relay Worker bundles"]
+async fn blackbox_link_replaces_a_running_computer_only_when_told_to() {
+    let worker = RunningWorker::start().await;
+    let service = worker.fixture.service_origin.as_str();
+    let pat = worker.fixture.pat.as_str();
+    let first_dir = temp_dir("sigo-cli-replaced");
+    let second_dir = temp_dir("sigo-cli-replacing");
+    // Both state directories have one label, so they are the same place on this computer.
+    let env = [("SIGO_TOKEN", pat), ("SIGO_COMPUTER_NAME", "Studio")];
+    let run = |dir: &Path, args: &[&str]| {
+        let (code, body, _) = run_sigo_json(dir, service, &env, args);
+        (code, body)
+    };
+
+    let (code, linked) = run(&first_dir, &["computer", "link"]);
+    assert_eq!(code, 0, "first link failed: {linked}");
+
+    // A link that is seconds old counts as running until its daemon had time to connect.
+    let (code, refused) = run(&second_dir, &["computer", "link"]);
+    assert_eq!(code, 2, "expected a usage error: {refused}");
+    let refused = refused.to_string();
+    assert!(refused.contains("already linked as Studio"), "{refused}");
+    assert!(
+        refused.contains("sigo computer link --replace"),
+        "{refused}"
+    );
+    let (_, status) = run(&first_dir, &["status"]);
+    assert_eq!(status["link"], "linked");
+
+    let (code, replaced) = run(&second_dir, &["computer", "link", "--replace"]);
+    assert_eq!(code, 0, "replacement failed: {replaced}");
+    let (_, listed) = run(&second_dir, &["computer", "list"]);
+    assert_eq!(listed["computers"].as_array().unwrap().len(), 1);
+
+    let (code, status) = run(&first_dir, &["status"]);
+    assert_eq!(code, 0, "status failed: {status}");
+    assert_eq!(status["link"], "superseded");
+    let (_, doctor) = run(&first_dir, &["doctor", "--offline"]);
+    let checks = doctor["checks"].as_array().unwrap();
+    let link = checks.iter().find(|check| check["id"] == "link").unwrap();
+    assert_eq!(link["code"], "superseded");
+
+    worker.stop().await;
+    let _ = fs::remove_dir_all(first_dir);
+    let _ = fs::remove_dir_all(second_dir);
 }

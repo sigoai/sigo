@@ -8,7 +8,7 @@ import {
   type ConversationDisplaySnapshot,
 } from "../offline-display.ts";
 
-/** A display-only copy; interactive resume continues to use the authenticated client. */
+/** A display-only copy: what was read before the connection was lost, else the saved snapshot; interactive resume continues to use the authenticated client. */
 export function useOfflineConversation(
   state: ConversationState,
   cache: ConversationDisplayCache | undefined,
@@ -43,6 +43,7 @@ export function useOfflineConversation(
     };
   }, [cache, signal]);
 
+  if (state.status === "open" && state.offline && !signal?.aborted) return state.entries;
   if (
     state.status === "open" ||
     state.status === "notStarted" ||

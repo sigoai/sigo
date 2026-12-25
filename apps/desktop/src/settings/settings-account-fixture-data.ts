@@ -22,6 +22,7 @@ export function makeSettingsAccountSnap(signedIn: boolean, canManagePats = true)
     failureCode: "",
     linkedNoticeServer: "",
     linkedNoticeAccount: "",
+    unreachedComputers: [],
     credentialSource: signedIn
       ? canManagePats
         ? "interactiveSession"

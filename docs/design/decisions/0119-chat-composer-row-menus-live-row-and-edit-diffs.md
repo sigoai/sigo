@@ -11,7 +11,7 @@ date: 2026-12-11
 
 > §3 partly superseded by [0120](./0120-chat-working-text-only-and-settings-after-the-turn.md) (2026-12-11): while the agent works, finished runs no longer stay as quiet lines; the turn shows only its text, and the live row opens to all its calls.
 
-> §2 partly superseded by [0187](./0187-chat-commands-and-skills-from-the-agent.md) (2026-12-24): Codex's `/` lists its skills as well as its built-in commands, `$` lists the skills Codex itself reports, and Claude Code's built-in commands come from Claude Code, not from a list Sigo keeps.
+> §2 partly superseded by [0196](./0196-chat-commands-and-skills-from-the-agent.md) (2026-12-24): Codex's `/` lists its skills as well as its built-in commands, `$` lists the skills Codex itself reports, and Claude Code's built-in commands come from Claude Code, not from a list Sigo keeps.
 
 > §8 "What Chat sends is what the composer holds" revised by [ADR-0086](../../adr/0086-chat-view-over-the-agents-own-program.md) (2026-12-17): Sigo clears the agent's input only when it holds a message the agent handed back. Other text there makes Chat ask first (`Replace and send` or `Open terminal`), so text typed in the terminal view is never dropped silently.
 

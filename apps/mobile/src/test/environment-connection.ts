@@ -24,6 +24,7 @@ export function fakeEnvironmentConnection(
     topic: ({ name }) => unexpected(`the ${name} topic`),
     openRecords: async () => unexpected("terminal records"),
     join: async () => undefined,
+    observeLive: () => () => undefined,
     ...overrides,
   };
 }

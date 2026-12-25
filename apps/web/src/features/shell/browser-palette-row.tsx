@@ -1,7 +1,7 @@
 import type { BotSummary } from "@sigo/bots/contract";
 import type { PaletteItem, PaletteItemStatus, PaletteResult } from "@sigo/commands";
 import { TASK_LABEL_COLORS } from "@sigo/tasks/contract";
-import { ChevronRight, FileText, Hash } from "lucide-react";
+import { ChevronRight, FileText, Folder, Hash, Laptop, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -103,6 +103,24 @@ function Lead({ result, bot }: { result: PaletteResult; bot: BotSummary | undefi
           <FileText className="size-3.5" />
         </GlyphTile>
       );
+    case "terminal":
+      return (
+        <GlyphTile>
+          <SquareTerminal className="size-3.5" />
+        </GlyphTile>
+      );
+    case "space":
+      return (
+        <GlyphTile>
+          <Folder className="size-3.5" />
+        </GlyphTile>
+      );
+    case "computer":
+      return (
+        <GlyphTile>
+          <Laptop className="size-3.5" />
+        </GlyphTile>
+      );
     case "command":
       return (
         <GlyphTile>
@@ -126,6 +144,7 @@ export function BrowserPaletteResultRow({
   readonly onSelect: () => void;
 }) {
   const { item, kind, highlight, subtitleMatch, id } = result;
+  const unavailable = item.accessories?.unavailable !== undefined;
   const status = item.accessories?.agentState;
   const label = item.accessories?.label;
   const parent = item.accessories?.parent;
@@ -134,7 +153,7 @@ export function BrowserPaletteResultRow({
   return (
     <CommandItem
       value={id}
-      disabled={item.accessories?.unavailable !== undefined}
+      disabled={unavailable}
       onSelect={onSelect}
       data-kind={item.ref.kind}
       className="gap-3 px-3 py-0 data-[disabled=true]:opacity-100"
@@ -152,7 +171,11 @@ export function BrowserPaletteResultRow({
         )}
         <span
           data-slot="palette-title"
-          className={cn("truncate font-medium", label && "max-w-[32ch] min-w-0")}
+          className={cn(
+            "truncate font-medium",
+            unavailable && "text-fg-subtle",
+            label && "max-w-[32ch] min-w-0",
+          )}
           title={label ? item.title : undefined}
         >
           <Highlighted text={item.title} positions={highlight} />
@@ -217,9 +240,11 @@ export function searchCommandsEntry(): PaletteItem {
 export function buildCommandItems({
   taskParentCommands,
   onNewBot,
+  onShowBots,
 }: {
   taskParentCommands: ReturnType<typeof activeTaskParentCommands.getState>["commands"];
   onNewBot?: (() => void) | undefined;
+  onShowBots?: (() => void) | undefined;
 }): PaletteItem[] {
   const items: PaletteItem[] = [];
   for (const command of taskMoveCommands) {
@@ -240,6 +265,15 @@ export function buildCommandItems({
       title: "New Bot",
       searchTerms: ["create bot", "bot"],
       primaryCommand: "new-bot",
+      enterable: false,
+    });
+  }
+  if (onShowBots) {
+    items.push({
+      ref: { kind: "command", commandId: "show-bots" },
+      title: "Show Bots in sidebar",
+      searchTerms: ["restore the hidden Bots section", "sidebar"],
+      primaryCommand: "show-bots",
       enterable: false,
     });
   }

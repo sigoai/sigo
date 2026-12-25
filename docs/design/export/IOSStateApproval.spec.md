@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=waiting | ios | partial | 0 |
+| state=waiting | ios | partial | 1 |
 | state=notSeen / offline / declined / approved | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSStateApproval` into `docs/design/export/IOSStateApproval/`, 2×, not committed):

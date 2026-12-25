@@ -2,6 +2,7 @@ import {
   desktopPageZoomAction,
   explicitlyPassesShortcut,
   isAppleKeyboard,
+  isPaletteEntry,
   isTerminalEditShortcut,
   isTerminalViewShortcut,
   matchEffectiveShortcut,
@@ -10,6 +11,7 @@ import {
 import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
 
 import { toast } from "../../ui/index.ts";
+import { isTabOrPaneCommand, isWebWorkbenchCommand } from "./shortcut-commands.ts";
 import type { ShortcutConfiguration } from "./shortcut-configuration.ts";
 import { canRunShortcut, shortcutPress } from "./shortcut-key-ownership.ts";
 import { shortcutAvailableNow } from "./shortcut-registry.ts";
@@ -54,11 +56,65 @@ export function isTerminalViewportCommand(id: ShortcutId) {
   );
 }
 
+const SCRATCH = '[data-slot="scratch-sheet"]';
+const PEEK = '[data-slot="terminal-peek"], [data-slot="file-peek"]';
+const EDITOR =
+  "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]";
+const PALETTE = "[data-command-palette]";
+const PEEK_KEEPS: ReadonlySet<ShortcutId> = new Set<ShortcutId>([
+  "toggle-files",
+  "show-changes",
+  "toggle-right-panel",
+  "rename-pane",
+]);
+const MODAL = "[role=dialog], [role=alertdialog], [role=menu]";
+
+/** What the focus is in. Scratch and Peek lie over the tabs, which their keys must not change. */
+type Surface = "workbench" | "scratch" | "peek" | "modal";
+
+function surfaceOf(target: EventTarget | null): Surface {
+  if (!(target instanceof Element)) return "workbench";
+  const root = target.closest(`${MODAL}, ${SCRATCH}, ${PEEK}`);
+  if (!root) return "workbench";
+  if (root.matches(SCRATCH)) return "scratch";
+  return root.matches(PEEK) ? "peek" : "modal";
+}
+
+/** Whether the surface in focus lets this Command run. It still has to be available. */
+function runsOn(surface: Surface, id: ShortcutId): boolean {
+  if (id === "open-scratch-as-pane") return surface === "scratch";
+  return surface === "workbench" || !isTabOrPaneCommand(id);
+}
+
+/** Whether Commands on tabs and panes may run while the focus is here, and not in something over them. */
+export function reachesPanes(focus: Element | null): boolean {
+  return surfaceOf(focus) === "workbench";
+}
+
+/** A key of the tabs or panes, in a terminal that lies over them. It runs nothing, and no program gets it. */
+export function isBlockedPaneKey(
+  event: KeyboardEvent,
+  configuration: ShortcutConfiguration,
+): boolean {
+  const surface = surfaceOf(event.target);
+  if (surface !== "scratch" && surface !== "peek") return false;
+  return (
+    matchEffectiveShortcut(
+      configuration.effective,
+      configuration.environment,
+      "terminal",
+      shortcutPress(event),
+      isTabOrPaneCommand,
+    ) !== undefined
+  );
+}
+
 export function matchWebAction(
   event: KeyboardEvent,
   configuration: ShortcutConfiguration,
   viewportOnly = false,
 ) {
+  const surface = surfaceOf(event.target);
   return matchEffectiveShortcut(
     configuration.effective,
     configuration.environment,
@@ -67,56 +123,49 @@ export function matchWebAction(
     (id) =>
       viewportOnly
         ? isTerminalViewportCommand(id) && shortcutAvailableNow(id)
-        : isTerminalEditShortcut(id) || shortcutAvailableNow(id),
+        : isTerminalEditShortcut(id) || (runsOn(surface, id) && shortcutAvailableNow(id)),
   );
 }
 
-/** Web workbench shortcuts outside editors: root search, Next needs you while Peek is loading, and Scratch controls. */
+/** Keys that move in, select or delete text. Control+Command is never one of them on a Mac. */
+function editsText(event: KeyboardEvent): boolean {
+  if (event.metaKey && event.ctrlKey) return false;
+  return /^(?:Arrow\w+|Backspace|Delete|Home|End)$/.test(event.key);
+}
+
+/** Web workbench shortcuts outside a terminal. Text fields keep their keys, and so do dialogs. */
 export function matchWebWorkbenchAction(
   event: KeyboardEvent,
   configuration: ShortcutConfiguration,
 ) {
-  const target = event.target;
-  const peekRoot = target instanceof Element && target.matches(".terminal-peek");
-  const inScratch = target instanceof Element && target.closest(".scratch-sheet") !== null;
-  const inPeek =
-    target instanceof Element &&
-    target.closest('.file-peek-sheet, [data-slot="file-peek"], .terminal-peek') !== null;
-  if (
-    !peekRoot &&
-    !inPeek &&
-    target instanceof Element &&
-    target.closest(
-      "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=dialog]:not(.scratch-sheet):not(.file-peek-sheet):not(.terminal-peek), [role=menu], [role=alertdialog]",
-    )
-  )
-    return undefined;
-  if (
-    inPeek &&
-    target instanceof Element &&
-    target.closest(
-      "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=menu], [role=alertdialog]",
-    )
-  )
-    return undefined;
+  const element = event.target instanceof Element ? event.target : undefined;
+  const surface = surfaceOf(event.target);
+  const editor = element?.closest(EDITOR);
+  const composer = editor?.closest('[data-slot="chat-composer"]');
+
+  function runsHere(id: ShortcutId): boolean {
+    // The key that opened the palette closes it again.
+    if (surface === "modal") return isPaletteEntry(id) && Boolean(element?.closest(PALETTE));
+    if (editor) {
+      if (surface !== "workbench") return false;
+      return isPaletteEntry(id) || (Boolean(composer) && isTabOrPaneCommand(id));
+    }
+    if (surface === "scratch" && (id === "toggle-pane-zoom" || id === "open-scratch-as-pane"))
+      return true;
+    if (surface === "peek") {
+      if (id === "next-attention") return element?.matches(PEEK) ?? false;
+      if (PEEK_KEEPS.has(id)) return false;
+    }
+    return runsOn(surface, id) && isWebWorkbenchCommand(id);
+  }
+
+  if (editor && editsText(event)) return undefined;
   return matchEffectiveShortcut(
     configuration.effective,
     configuration.environment,
     "terminal",
     shortcutPress(event),
-    (id) =>
-      (id === "toggle-scratch" ||
-        id === "copy-terminal-id" ||
-        // Root search (ADR-0065) works from anywhere outside editors and dialogs, Workspaces included.
-        id === "command-palette" ||
-        // A close can leave nothing focused, or no workbench at all.
-        id === "reopen-closed" ||
-        (inScratch && id === "toggle-pane-zoom") ||
-        (peekRoot
-          ? id === "next-attention"
-          : !inPeek &&
-            (id === "toggle-files" || id === "toggle-right-panel" || id === "rename-pane"))) &&
-      shortcutAvailableNow(id),
+    (id) => runsHere(id) && shortcutAvailableNow(id),
   );
 }
 

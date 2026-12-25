@@ -7,10 +7,11 @@ use std::collections::{BTreeMap, VecDeque};
 use sigo_environment_client::{
     BotAvatarInfo, BotInboxEntryInfo, DirectoryFreshnessKind, EnvironmentClientError,
     EnvironmentDirectoryInfo, EnvironmentStreamEvent, ExplainerOperationApprovalInfo,
-    InboxAgentRequestInfo, InboxEntryDetail, InboxFallbackTerminalInfo, InboxMarkInfo,
-    InboxPermissionOptionInfo, InboxPermissionPromptInfo, InboxSnapshotInfo, InboxStreamEvent,
-    OperationApprovalInfo, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
-    ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
+    InboxAgentRequestInfo, InboxEntryDetail, InboxFallbackTerminalInfo, InboxMarkActionKind,
+    InboxMarkInfo, InboxPermissionOptionInfo, InboxPermissionPromptInfo, InboxSnapshotInfo,
+    InboxStreamEvent, OperationApprovalInfo, OperationApprovalStateKind,
+    ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo, ProjectedTerminalInfo,
+    ProjectedTerminalProgramInfo,
 };
 use sigo_layout_client::{
     CoreLayout, LayoutModel, LayoutSceneView, PaneContent, PaneNode, PaneResizeStop,
@@ -143,6 +144,9 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
         latency_ms: Some(14),
         last_seen_at: Some(serde_json::json!(1_734_567_890_123_i64)),
         generation: None,
+        origin: None,
+        duplicate_of: None,
+        update_by: None,
         channel_key_certificate: None,
     };
     projection.upsert_computer(ComputerMetadataInput::from_account_environment(
@@ -840,6 +844,76 @@ fn a_terminal_has_the_name_of_its_pane_or_of_the_tab_it_is_alone_in() {
     assert_eq!(title("term-shell"), Some("~/sigo"));
 }
 
+#[tokio::test]
+async fn a_computer_is_online_again_once_its_inbox_stream_is_back() {
+    let projection = projection_with_tabs();
+    let online = || projection.sidebar_spaces().computers[0].online;
+    let ingest = async |event| {
+        let mut stream = FakeInboxStream {
+            events: VecDeque::from([event]),
+        };
+        projection
+            .ingest_inbox_stream("env-1", &mut stream, CancellationToken::new())
+            .await
+    };
+    let before = projection.sidebar_spaces().computers[0].clone();
+
+    let lost = EnvironmentClientError::Transport(String::from("daemon restarted"));
+    assert!(ingest(Err(lost)).await.is_err());
+    assert!(!online());
+
+    let back = InboxStreamEvent::Resumed { cursor: None };
+    assert!(ingest(Ok(Some(back))).await.is_ok());
+    assert_eq!(projection.sidebar_spaces().computers[0], before);
+}
+
+#[test]
+fn a_finished_turn_that_was_seen_is_idle_at_once() {
+    let projection = projection_with_tabs();
+    set_agent_states(&projection, &[("term-a", "Done", false)]);
+    let state = || projection.tab_bar().tabs[0].agent_state.clone();
+    let target = TerminalTarget {
+        environment_id: String::from("env-1"),
+        core_id: String::from("core-1"),
+        terminal_id: String::from("term-a"),
+    };
+    // Another turn finished meanwhile, so what was seen is not this one.
+    projection.mark_inbox_entry(&target, 0, InboxMarkActionKind::Read);
+    assert_eq!(state().as_deref(), Some("Done"));
+
+    projection.mark_inbox_entry(&target, 1, InboxMarkActionKind::Read);
+    assert_eq!(state().as_deref(), Some("Idle"));
+}
+
+#[test]
+fn an_agent_named_after_its_program_shows_its_live_title() {
+    let projection = projection_with_tabs();
+    projection.set_active_scene(
+        "env-1",
+        empty_layout_scene(
+            "core-1",
+            vec![SpaceModel {
+                id: String::from("sp-1"),
+                name: None,
+                folder: None,
+                tabs: vec![tab(
+                    "tab-new",
+                    Some("claude"),
+                    vec![PaneNode {
+                        title: Some(String::from("claude")),
+                        ..terminal_pane("pane-a", "term-a")
+                    }],
+                )],
+            }],
+        ),
+    );
+    let spaces = projection.sidebar_spaces();
+    let row = &spaces.computers[0].spaces[0].terminals[0];
+    assert_eq!(row.given_name, None);
+    assert_eq!(row.title, "⠋ Fix the layout");
+    assert_eq!(projection.pane_chrome("pane-a").title, "⠋ Fix the layout");
+}
+
 #[test]
 fn tab_bar_shows_the_most_urgent_agent_and_unread_results() {
     let projection = projection_with_tabs();
@@ -1238,7 +1312,6 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
         PaneRuntimeInput {
             cols: 120,
             rows: 40,
-            visible: true,
             control_state: String::from("Observing"),
             other_holder: String::from("iPhone"),
             viewers: vec![String::from("iPad")],
@@ -1262,6 +1335,10 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
     assert!(term_pane.is_remote_machine);
     assert_eq!(term_pane.machine_name.as_deref(), Some("devbox"));
     assert_eq!(term_pane.file_path, None);
+    assert!(
+        term_pane.visible,
+        "the scene says what shows, not the surface"
+    );
 
     let file_pane = projection.pane_chrome("pane-file");
     assert_eq!(
@@ -1269,12 +1346,12 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
         Some("/Users/dev/sigo/README.md")
     );
     assert_eq!(file_pane.title, "README.md");
-    // No terminal runtime reports a file pane, so its visibility comes from the scene.
     assert_eq!(file_pane.core_id, "core-1");
     assert!(file_pane.visible);
     scene.visible_pane_ids.clear();
     projection.set_active_scene("env-1", scene);
     assert!(!projection.pane_chrome("pane-file").visible);
+    assert!(!projection.pane_chrome("pane-term").visible);
 
     // 50ms title coalescing & 16ms frame-coalesced cwd/progress.
     assert!(projection.push_pane_title("pane-term", String::from("t0"), 1000));
@@ -1376,7 +1453,6 @@ fn zero_notifications_on_unrelated_updates() {
         PaneRuntimeInput {
             cols: 90,
             rows: 30,
-            visible: true,
             control_state: String::from("Observing"),
             other_holder: String::from("iPhone"),
             ..PaneRuntimeInput::default()
@@ -1406,7 +1482,6 @@ fn zero_notifications_on_unrelated_updates() {
         PaneRuntimeInput {
             cols: 90,
             rows: 30,
-            visible: true,
             control_state: String::from("Observing"),
             other_holder: String::from("iPhone"),
             ..PaneRuntimeInput::default()
@@ -2010,4 +2085,48 @@ fn mute_stops_pushes_only_and_an_offline_computer_does_not_wait() {
 
     projection.set_computer_offline("env-remote", ComputerOfflineState::default());
     assert_eq!(projection.sidebar_inbox().needs_you_count, 1);
+}
+
+#[tokio::test]
+async fn an_inbox_stream_that_opens_again_ends_the_offline_state_of_its_loss() {
+    let projection = WorkbenchProjection::new();
+    let online = ComputerMetadataInput {
+        environment_id: String::from("env-self"),
+        name: String::from("Mac"),
+        is_self: true,
+        status: String::from("online"),
+        online: true,
+        service_online: false,
+        last_seen_at_ms: None,
+        latency_ms: None,
+        status_message: String::from("Online"),
+        can_create: true,
+        can_remove: false,
+    };
+    projection.upsert_computer(online);
+    let before = projection.sidebar_spaces();
+
+    // The channel drops twice before the Host daemon answers again.
+    for _ in 0..2 {
+        let mut lost = FakeInboxStream {
+            events: VecDeque::from([Err(EnvironmentClientError::Transport(String::from("gone")))]),
+        };
+        let ended = projection
+            .ingest_inbox_stream("env-self", &mut lost, CancellationToken::new())
+            .await;
+        assert!(ended.is_err());
+        assert_eq!(projection.sidebar_spaces().computers[0].status, "offline");
+    }
+
+    let mut reopened = FakeInboxStream {
+        events: VecDeque::from([Ok(Some(InboxStreamEvent::Snapshot {
+            cursor: None,
+            snapshot: Box::default(),
+        }))]),
+    };
+    projection
+        .ingest_inbox_stream("env-self", &mut reopened, CancellationToken::new())
+        .await
+        .expect("the reopened stream ends cleanly");
+    assert_eq!(projection.sidebar_spaces().computers, before.computers);
 }
