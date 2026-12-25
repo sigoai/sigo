@@ -6,11 +6,14 @@ const live: Reconnect[] = [];
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // The longest wait that the jitter allows.
+  vi.spyOn(Math, "random").mockReturnValue(1);
 });
 afterEach(() => {
   for (const reconnect of live.splice(0)) reconnect.dispose();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** Every try fails at once. `tries` holds the time of each, in milliseconds after the first loss. */
@@ -36,6 +39,15 @@ test("the wait grows to a second while the computer keeps control, and then to 3
     100, 200, 400, 800, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 2000, 4000,
     8000, 16_000, 30_000, 30_000, 30_000,
   ]);
+});
+
+test("panes that lost the computer together do not come back at the same moment", () => {
+  vi.mocked(Math.random).mockReturnValueOnce(0);
+  const early = failing();
+  const late = failing();
+  vi.advanceTimersByTime(100);
+  expect(early.tries[0]).toBe(50);
+  expect(late.tries[0]).toBe(100);
 });
 
 test("a network that returns ends the wait, and the next waits are short again", () => {
