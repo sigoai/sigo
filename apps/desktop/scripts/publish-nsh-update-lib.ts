@@ -72,9 +72,20 @@ export const NSH_STABLE_MIN_VERSION_KEY = "nsh/stable/minimum-version.json";
 export const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 export const FEED_CACHE_CONTROL = "public, max-age=60, must-revalidate";
 
+/** The archive passed between jobs, so its own files cannot vouch for it: the build job must. */
+function assertPackagedArchive(actualSha256: string, packagedSha256: string): void {
+  if (actualSha256 !== packagedSha256) {
+    throw new Error(
+      `Archive SHA-256 ${actualSha256} does not match the package job digest ${packagedSha256}. Publish the archive that the package job built.`,
+    );
+  }
+}
+
 export interface StageNshUpdateOptions {
   readonly version: string;
   readonly archivePath: string;
+  /** SHA-256 reported by the job that built and signed the archive. */
+  readonly packagedArchiveSha256: string;
   readonly outputDir: string;
   readonly signingKeyPkcs8Base64: string;
   readonly notes?: string;
@@ -114,6 +125,7 @@ export function stageNshUpdateArtifacts(options: StageNshUpdateOptions): StagedN
   }
   const archiveBytes = readFileSync(options.archivePath);
   const archiveSha256 = createHash("sha256").update(archiveBytes).digest("hex");
+  assertPackagedArchive(archiveSha256, options.packagedArchiveSha256);
   const relativeAssetPath = `../releases/v${version}/${archiveName}`;
   const assetUrl = options.baseUrl
     ? `${options.baseUrl.replace(/\/+$/, "")}/nsh/releases/v${version}/${archiveName}`
@@ -161,6 +173,8 @@ export interface PublishNshReleaseOptions {
   readonly transport: R2Transport;
   readonly version: string;
   readonly archivePath: string;
+  /** SHA-256 reported by the job that built and signed the archive. */
+  readonly packagedArchiveSha256: string;
   readonly manifestPath: string;
   readonly signaturePath: string;
   readonly publicKeyPin: string;
@@ -215,6 +229,9 @@ export async function publishNshRelease(
   const signatureBytes = new Uint8Array(readFileSync(options.signaturePath));
   const signatureText = new TextDecoder().decode(signatureBytes).trim();
 
+  const actualSha = createHash("sha256").update(archiveBytes).digest("hex");
+  assertPackagedArchive(actualSha, options.packagedArchiveSha256);
+
   // Fail closed before any upload: verify Ed25519 signature, schema, and archive digest.
   const manifest = verifyNshManifestBytes(manifestBytes, signatureText, options.publicKeyPin);
   if (manifest.version !== version) {
@@ -222,7 +239,6 @@ export async function publishNshRelease(
       `Manifest version ${manifest.version} does not match release version ${version}.`,
     );
   }
-  const actualSha = createHash("sha256").update(archiveBytes).digest("hex");
   const asset = manifest.platforms[NSH_MACOS_ARM64_PLATFORM];
   if (asset.sha256 !== actualSha || asset.size !== archiveBytes.byteLength) {
     throw new Error("Archive SHA-256 or byte size does not match signed latest.json.");
