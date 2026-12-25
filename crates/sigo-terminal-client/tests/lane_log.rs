@@ -143,8 +143,8 @@ impl EnvironmentConnector for FakeConnector {
     }
 }
 
-fn record(record: &DownstreamRecord) -> Downstream {
-    Ok(Some(encode_downstream(record).unwrap()))
+fn record(record: &DownstreamRecord) -> Vec<u8> {
+    encode_downstream(record).unwrap()
 }
 
 /// Uses a terminal whose interactive lane then receives `last`, and returns `desktop.log`.
@@ -158,10 +158,10 @@ async fn log_of_lane(name: &str, filter: &str, last: Downstream) -> String {
     let mut lanes = Vec::new();
     for _ in 0..2 {
         let (tx, rx) = mpsc::unbounded_channel();
-        tx.send(record(&DownstreamRecord::Hello {
+        tx.send(Ok(Some(record(&DownstreamRecord::Hello {
             version: TERMINAL_RECORDS_VERSION,
             max_record_bytes: 65_536,
-        }))
+        }))))
         .unwrap();
         let stream: Box<dyn RecordsStreamPort> = Box::new(FakeStream(AsyncMutex::new(rx)));
         streams.lock().unwrap().push_back(stream);
@@ -206,7 +206,7 @@ async fn log_of_lane(name: &str, filter: &str, last: Downstream) -> String {
             data: format!("\x1b]0;{SCREEN}\x07{SCREEN}").into_bytes(),
         },
     ] {
-        interactive.send(record(&downstream)).unwrap();
+        interactive.send(Ok(Some(record(&downstream)))).unwrap();
     }
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(pane.grid_text().unwrap().text.contains(SCREEN));

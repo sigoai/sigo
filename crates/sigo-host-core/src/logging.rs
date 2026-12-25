@@ -1163,7 +1163,7 @@ mod tests {
             .write(true)
             .open(&log_path)
             .unwrap()
-            .set_modified(SystemTime::now() - Duration::from_secs(24 * 60 * 60))
+            .set_modified(SystemTime::now() - Duration::from_hours(24))
             .unwrap();
         log("today");
         log("later today");
