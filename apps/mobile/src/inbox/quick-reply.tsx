@@ -18,7 +18,7 @@ import { useWaitingChat } from "./waiting-answer.tsx";
 
 // Quick reply (IOSQuickReply): opened by long-pressing a Needs you entry in Inbox. The end of the terminal, which opens
 // it, then the answers in the agent's own words from the same service as the chat, or `Open chat` where they cannot be
-// read (rule A4), then what does no harm: Mark as read, Remind in 1 hour, Show in Spaces, Mute. A request that was
+// read (rule A4), then what does no harm: Mark as read, Remind in 1 hour, Show in Computers, Mute. A request that was
 // handled meanwhile shows as Stale request (IOSStateStale). In wide windows (iPad split), `inline` renders inside the
 // right pane without a modal sheet.
 
@@ -32,7 +32,7 @@ export function QuickReply({
   onClose,
   onOpenTerminal,
   onMark,
-  onShowInSpaces,
+  onShowInComputers,
   inline = false,
 }: {
   service: URL;
@@ -44,7 +44,7 @@ export function QuickReply({
   onClose: () => void;
   onOpenTerminal: () => void;
   onMark: (action: InboxMarkAction) => void;
-  onShowInSpaces: () => void;
+  onShowInComputers: () => void;
   /** Render inline in the iPad right pane instead of using a Modal. */
   inline?: boolean;
 }) {
@@ -68,7 +68,7 @@ export function QuickReply({
   function choose(action: QuickReplyMenuAction) {
     if (action !== "space" && !connected()) return;
     onClose();
-    if (action === "space") onShowInSpaces();
+    if (action === "space") onShowInComputers();
     else onMark(action);
   }
 

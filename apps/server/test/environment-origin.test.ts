@@ -207,6 +207,10 @@ describe("the origin of an EnvironmentLink", () => {
     assert.equal((await link(service, owner, provisionedFirst)).status, 200);
     assert.deepEqual(await originOf(owner, provisionedFirst.id), { kind: "cloud" });
 
+    // Its daemon has not reported an origin since the Service began to ask for one.
+    await forgetOrigin(linkedFirst);
+    assert.deepEqual(await originOf(owner, linkedFirst.id), { kind: "cloud" });
+
     // Its user cannot update it, so one from before origins has no day either.
     await forgetOrigin(provisionedFirst);
     assert.equal(await updateByOf(owner, provisionedFirst.id), undefined);

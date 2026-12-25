@@ -33,7 +33,8 @@ use sigo_protocol::environment::v1::{
     ReplyRemoteAgentRequest, ReplyRemoteAgentResponse, SendRemoteTerminalInputRequest,
     SendRemoteTerminalInputResponse, StatusRequest, StatusResponse, StopRemoteAgentRequest,
     StopRemoteAgentResponse, UpdatePeerEnvironmentRequest, UpdatePeerEnvironmentResponse,
-    WaitRemoteAgentRequest, WaitRemoteAgentResponse, environment_service,
+    WaitRemoteAgentRequest, WaitRemoteAgentResponse, WatchActivityRequest, WatchActivityResponse,
+    environment_service,
 };
 use sigo_protocol::explainers::v1::{AnswerRequest, AnswerResponse, explainer_service};
 use sigo_protocol::terminals::v1::{
@@ -254,6 +255,16 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(native_explainer_service::methods::EXECUTE, request, options)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Watches `EnvironmentService/WatchActivity`: the current activity, then every change of it.
+    pub async fn watch_activity(
+        &self,
+    ) -> Result<ServerResponseStream<WatchActivityResponse>, LocalClientError> {
+        EnvironmentServiceClient::new(self.rpc.clone())
+            .watch_activity(&WatchActivityRequest {}, RpcCallOptions::default())
             .await
             .map_err(map_rpc_error)
     }

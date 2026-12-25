@@ -29,7 +29,7 @@ export interface DetailContentProps {
   readonly headerHidden: boolean;
   readonly onPopDetail: () => void;
   readonly onGoToInbox: () => void;
-  readonly onGoToSpaces: () => void;
+  readonly onGoToComputers: () => void;
   readonly terminalDetails: {
     readonly openChanges: (title: string, path?: string) => void;
     readonly openDiff: (path: string) => void;
@@ -65,7 +65,7 @@ export function DetailContent(props: DetailContentProps) {
     headerHidden,
     onPopDetail,
     onGoToInbox,
-    onGoToSpaces,
+    onGoToComputers,
     terminalDetails,
     onOpenBotTerminal,
     onOpenSpaceTerminal,
@@ -166,8 +166,7 @@ export function DetailContent(props: DetailContentProps) {
       headerHidden={headerHidden}
       visible={entryVisible}
       onInbox={onGoToInbox}
-      onSpaces={onGoToSpaces}
-      keyboardInput={split && entryVisible}
+      onComputers={onGoToComputers}
       onOpenChanges={terminalDetails.openChanges}
       onSelectPane={terminalDetails.selectPane}
       now={now}

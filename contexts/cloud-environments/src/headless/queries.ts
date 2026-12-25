@@ -40,6 +40,8 @@ export function cloudUsageQueryOptions(
       : skipToken,
     staleTime: timing?.staleTime ?? 15_000,
     refetchInterval: timing?.refetchInterval ?? 30_000,
+    // Many views show the usage. After a failure the timer asks again; each view that mounts does not.
+    retryOnMount: false,
   };
 }
 

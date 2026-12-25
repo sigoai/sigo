@@ -58,6 +58,8 @@ export {
   unreadLabel,
   unreadTitleClassName,
 } from "./primitives/unread-title/UnreadTitle.tsx";
+export { AgentMark } from "./primitives/agent-mark/AgentMark.tsx";
+export { StateMark, type AgentMarkState } from "./primitives/state-mark/StateMark.tsx";
 export { InitialTile } from "./primitives/initial-tile/InitialTile.tsx";
 export {
   BotAvatar,
@@ -208,13 +210,11 @@ export type {
   RichInline,
 } from "./patterns/chat/chatTypes.ts";
 export {
-  ChatComposer,
-  type ChatComposerAttachment,
-  type ChatComposerAttachmentAction,
-  type ChatComposerHistory,
-  type ChatComposerProps,
-  type ChatComposerSendOption,
-} from "./patterns/chat-composer/ChatComposer.tsx";
+  TerminalMessageBox,
+  type TerminalAttachmentSource,
+  type TerminalDictation,
+} from "./patterns/terminal-message-box/TerminalMessageBox.tsx";
+export { TerminalArrowPad } from "./patterns/terminal-key-bar/TerminalArrowPad.tsx";
 export { TerminalKeyBar } from "./patterns/terminal-key-bar/TerminalKeyBar.tsx";
 export {
   DEFAULT_TERMINAL_MODES,
@@ -225,7 +225,7 @@ export {
   encodeTerminalArrow,
   encodeTerminalKey,
   nextModifiers,
-  TERMINAL_ARROW_DEFAULTS,
+  NO_TERMINAL_MODIFIERS,
   TERMINAL_ENTER_KEY,
   TERMINAL_KEY_PAGES,
   type TerminalArrowDirection,

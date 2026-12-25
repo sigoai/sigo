@@ -23,6 +23,8 @@ export const motionDurations = {
   toggle: D.moderate,
   /** Skeleton pulse cycle (aligned with Tailwind `animate-pulse` 2s) */
   skeletonPulse: D.pulse,
+  /** The light of a working agent going one way; there and back is 1.6 s (decision 0179). */
+  stateMark: 800,
   /** The light that goes once through the words of what an agent does now. */
   workingText: D.pulse,
   /** Sigo halftone loading wave. */
@@ -31,8 +33,8 @@ export const motionDurations = {
   sheetExit: D.base,
   /** Sheet enter */
   sheetEnter: D.moderate,
-  /** Terminal input switch: message box and switch glyph crossfade (IOSTerminal `overlay=switching`, about 200 ms). */
-  inputSwitch: D.base,
+  /** Terminal message box and arrow pad fading in and out above the key bar (decision 0200). */
+  terminalInput: D.fast,
   /**
    * Chat composer: its text lifting above the toolbar row and the pill growing or shrinking with the draft's lines,
    * paired with `motionWorkletEasings.composerResize`.

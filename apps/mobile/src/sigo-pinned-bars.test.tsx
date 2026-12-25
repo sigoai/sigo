@@ -156,9 +156,8 @@ vi.mock("./app-signals.ts", () => ({
   },
 }));
 
-vi.mock("./inbox/inbox-screen.tsx", () => ({
-  useNow: () => 1_000,
-}));
+vi.mock("./inbox/use-now.ts", () => ({ useNow: () => 1_000 }));
+vi.mock("./inbox/inbox-screen.tsx", () => ({}));
 
 vi.mock("./inbox/quick-reply.tsx", () => ({
   QuickReply: "QuickReply",
@@ -316,8 +315,8 @@ vi.mock("./terminal-observer.tsx", async () => {
         status: "observing",
         draft: "",
         canRead: true,
-        draftRetry: undefined,
-      } as Parameters<typeof useObserverControls>[1]);
+        inputSurface: { messageBoxOpen: false },
+      } as unknown as Parameters<typeof useObserverControls>[1]);
       useEffect(() => {
         mocks.observerMounts += 1;
         return () => {

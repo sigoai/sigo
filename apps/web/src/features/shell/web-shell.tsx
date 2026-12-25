@@ -206,7 +206,14 @@ function ShellFrame({
   const places = placesInFront(inFront, params.botId);
   useRecordedVisits(places[0], known);
   const { palette, setPalette, controller: paletteController } = usePaletteState();
-  const bots = useBotsOfAccount(service, session, opened, computers, trusted, activeBot?.botId);
+  const bots = useBotsOfAccount(
+    service,
+    session,
+    opened,
+    { computers, failed: list.isError, retry: () => void list.refetch() },
+    trusted,
+    activeBot?.botId,
+  );
   const onSearch = () => paletteController.open();
   const workspaceItems = useAccountWorkspaceInbox(true).items.length;
   const needsYou = workspaceItems + inbox.needsYou > 0;
@@ -337,7 +344,7 @@ function useBotsOfAccount(
   service: URL,
   session: EnvironmentSession | undefined,
   opened: string | undefined,
-  computers: Parameters<typeof useSidebarBots>[2] | undefined,
+  directory: Parameters<typeof useSidebarBots>[2],
   trusted: readonly string[],
   selectedBotId: string | undefined,
 ) {
@@ -346,6 +353,7 @@ function useBotsOfAccount(
   const [open, setOpen] = useState(true);
   const [creating, setCreating] = useState(false);
   const { hidden, hide } = useBotsSidebarHidden();
+  const { computers } = directory;
   const maker =
     computers?.find(({ id }) => id === opened) ??
     computers?.find(({ id, online }) => online && trusted.includes(id));
@@ -354,10 +362,10 @@ function useBotsOfAccount(
   const reach = useWebAccessState(() =>
     anyId ? environmentSessionForRoute(context, service, anyId) : undefined,
   );
-  const { bots, presenceByEnv, unavailable } = useSidebarBots(
+  const { bots, presenceByEnv, unavailable, status, retry } = useSidebarBots(
     session ?? reach,
     opened,
-    computers ?? [],
+    directory,
   );
   const onNewBot = makerId ? () => setCreating(true) : undefined;
   return {
@@ -367,6 +375,8 @@ function useBotsOfAccount(
       ? undefined
       : buildBotsSidebarSection({
           bots,
+          status,
+          onRetry: retry,
           presenceByEnv,
           unavailable,
           selectedBotId,

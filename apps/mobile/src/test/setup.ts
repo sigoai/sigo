@@ -62,7 +62,10 @@ vi.mock("../terminal-history-keys.tsx", async () => {
 // The hardware keyboard signal is a native module; tests see no keyboard unless they mock `../hardware-keyboard.ts`.
 vi.mock("../../modules/hardware-keyboard/index.ts", () => ({ HardwareKeyboardNative: null }));
 
-// Haptics are a native module; the terminal input switch plays one per switch, Chat's Jump to latest one per tap.
+// Dictation is a native module; tests cannot dictate unless they pass their own backend.
+vi.mock("../../modules/voice-dictation/index.ts", () => ({ VoiceDictationNative: null }));
+
+// Haptics are a native module: Chat's Jump to latest one per tap.
 vi.mock("expo-haptics", () => ({
   impactAsync: vi.fn(async () => undefined),
   selectionAsync: vi.fn(async () => undefined),
@@ -109,6 +112,10 @@ vi.mock("react", async (importOriginal) => {
 vi.mock("expo-clipboard", () => ({
   getImageAsync: vi.fn(),
   setStringAsync: vi.fn(async () => true),
+}));
+vi.mock("expo-image-manipulator", () => ({
+  ImageManipulator: { manipulate: vi.fn() },
+  SaveFormat: { JPEG: "jpeg" },
 }));
 vi.mock("expo-image-picker", () => ({
   launchImageLibraryAsync: vi.fn(async () => ({ canceled: true, assets: null })),

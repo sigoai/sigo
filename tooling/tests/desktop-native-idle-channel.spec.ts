@@ -70,7 +70,7 @@ test.describe("native NSH desktop on a healthy connection @desktop-native", () =
     daemon = runHostDaemon(env, 20_000);
     await daemon.origin;
     gate = await gateDaemonSocket(stateDir);
-    app = await launchNativeDesktop(root, { coreSocket, env: { SIGO_MANAGE_HOST_DAEMON: "0" } });
+    app = await launchNativeDesktop(root, { coreSocket });
     const { client } = app;
     const paneText = async () => (await client.paneGridText(PANE)).text;
     await expect(async () => expect(await paneText()).toContain("KEYS[]")).toPass({

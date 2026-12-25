@@ -3,7 +3,7 @@ import { useChat } from "@sigo/conversations/headless";
 import { relativePathSchema } from "@sigo/files/contract";
 import { useStore } from "@sigo/state/react";
 import { shownTitle, type TerminalReference } from "@sigo/terminals/contract";
-import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useEffectEvent, useState, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 
 import { ComputerUpdateCallout } from "./account/computer-screen.tsx";
@@ -12,9 +12,10 @@ import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
 import { reconnectMobileEnvironment, relayConnectionFor } from "./environment/relay.ts";
-import { useNow, type InlineQuickReply } from "./inbox/inbox-screen.tsx";
+import type { InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { folderName } from "./inbox/inbox-view.ts";
 import { QuickReply } from "./inbox/quick-reply.tsx";
+import { useNow } from "./inbox/use-now.ts";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { clearMobileEnvironment } from "./security/access-scopes.ts";
@@ -27,7 +28,6 @@ import {
 } from "./storage/preferences-storage.ts";
 import { useTerminalChanges } from "./terminal-changes.tsx";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
-import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import { terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";
@@ -55,9 +55,8 @@ export function TerminalScreen({
   headerHidden,
   visible,
   onInbox,
-  onSpaces,
+  onComputers,
   onViewing,
-  keyboardInput,
   onOpenChanges,
   onSelectPane,
   now,
@@ -69,18 +68,16 @@ export function TerminalScreen({
   resume: number;
   networkEpoch: number;
   fromInbox: boolean;
-  /** iPad split layout (no phone key bar or Spaces jump; the detail column bar has no back button). */
+  /** iPad split layout (no Spaces jump; the detail column bar has no back button). */
   tablet: boolean;
   /** Hide the phone bar in landscape when the keyboard is shown. */
   headerHidden: boolean;
   visible: boolean;
   /** Chat after an answer, when nothing else waits: clears the detail stack and switches to Inbox. */
   onInbox: () => void;
-  /** Disconnected / identity-mismatch banner recovery action: clears the detail stack and switches to Spaces. */
-  onSpaces: () => void;
+  /** Disconnected / identity-mismatch banner recovery action: clears the detail stack and switches to Computers. */
+  onComputers: () => void;
   onViewing: (viewing: boolean) => void;
-  /** iPad split layout: terminal view receives hardware keyboard directly; first keypress triggers implicit take control. */
-  keyboardInput: boolean;
   onOpenChanges: (title: string, path?: string) => void;
   onSelectPane: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
   now: number;
@@ -103,7 +100,6 @@ export function TerminalScreen({
   const chatAvailable =
     projection.terminal?.state === "live" && hasChatSource(projection.terminal.program);
   // Terminal screen mounts per link; paste operations and notices stay on the screen, preserving feedback across disconnects and background switches.
-  const latestPaste = useRef<TerminalClipboardOperation | undefined>(undefined);
   const folder = folderName(projection.terminal?.cwd ?? null);
   const [pasteNotice, setPasteNotice] = useState("");
   const accessSignal = environment.access?.signal;
@@ -111,7 +107,6 @@ export function TerminalScreen({
   const resetTransientState = useEffectEvent(() => {
     setReplyUnconfirmed(false);
     setPasteNotice("");
-    latestPaste.current = undefined;
   });
   useEffect(() => {
     accessSignal?.addEventListener("abort", resetTransientState, { once: true });
@@ -274,15 +269,11 @@ export function TerminalScreen({
         clipboardFeedback={{
           pasteNotice,
           setPasteNotice,
-          isCurrentPaste: (paste) => latestPaste.current === paste,
-          rememberPaste: (paste) => {
-            latestPaste.current = paste;
-          },
         }}
         pageHeader={pageHeader}
         viewSwitch={chatAvailable ? { current: "terminal", onSelect: selectView } : undefined}
         destinations={destinations}
-        onSpaces={onSpaces}
+        onComputers={onComputers}
         onViewing={onViewing}
         tablet={tablet}
         headerHidden={headerHidden}
@@ -298,7 +289,6 @@ export function TerminalScreen({
           setAttempt((current) => current + 1);
         }}
         reconnectToken={attempt + resume + networkEpoch}
-        keyboardInput={keyboardInput}
       />
     );
   return (
@@ -387,9 +377,9 @@ export function InlineReplyPanel({
       onClose={onClose}
       onOpenTerminal={onOpenTerminal}
       onMark={reply.onMark}
-      onShowInSpaces={() => {
+      onShowInComputers={() => {
         onClose();
-        reply.onShowInSpaces();
+        reply.onShowInComputers();
       }}
     />
   );

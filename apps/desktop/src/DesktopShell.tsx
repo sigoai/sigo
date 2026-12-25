@@ -3,7 +3,7 @@ import { SigoShortcuts } from "sigo-native";
 
 import { watchDeviceApprovals } from "./account/device-approvals.ts";
 import { watchUnreachedComputers } from "./account/sign-out-notice.ts";
-import { hasComputerNotice } from "./computer/computer-format.ts";
+import { describeService, hasComputerNotice } from "./computer/computer-format.ts";
 import { StartupRecoveryView } from "./computer/StartupRecoveryView.tsx";
 import type { DesktopShellProps } from "./desktop-shell-props.ts";
 import {
@@ -54,7 +54,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const chrome = computed(() => props.sidebarChrome?.() ?? DEFAULT_SIDEBAR_CHROME);
   const chromeActions = props.chromeActions ?? nativeShellChromeActions;
   const sidebarManualOverlayOpen = signal(false);
-  const newTerminalOpen = signal(false);
+  const newTerminalOpen = signal(Boolean(props.shortcuts?.().newTerminalDialogOpen));
   const shellSize = signal({ width: 0, height: 0 });
 
   // Sync `DeskNewTerminal` visibility with Rust `SigoShortcuts` state (driven by the native
@@ -74,7 +74,18 @@ export function DesktopShell(props: DesktopShellProps) {
   );
   const webSurfaceActive = computed(() => stageKind(props.webSurface?.()) === "page");
   const webPeekActive = computed(() => props.webSurface?.().presentation.kind === "peek");
-  const recovering = computed(() => Boolean(props.computerSnapshot?.().startupRecovery));
+  /** Another computer in front works on, whatever this one does. */
+  const service = computed(() => {
+    const spaces = props.sidebarSpaces?.();
+    const front = spaces?.computers.find(
+      ({ environmentId }) => environmentId === spaces.activeEnvironmentId,
+    );
+    return front && !front.isSelf ? undefined : props.computerSnapshot?.().service;
+  });
+  const recovering = computed(() => {
+    const now = service();
+    return Boolean(now && describeService(now)?.page);
+  });
 
   const narrowLayout = computed(() =>
     resolveNarrowWindowLayout({
@@ -96,6 +107,8 @@ export function DesktopShell(props: DesktopShellProps) {
 
   /** Why there are no panes to show, or null when there are. */
   const emptyWork = computed<EmptyWorkKind | null>(() => {
+    const kind = service()?.kind;
+    if (kind === "loading" || kind === "starting") return "loading";
     if (props.computerSnapshot?.().corePhase === "not_found") return "noCore";
     const layout = props.layout?.();
     // A terminal that belongs to no Space is mounted but drawn nowhere, so only Spaces count.
@@ -351,7 +364,6 @@ export function DesktopShell(props: DesktopShellProps) {
               props.computerSnapshot ? (
                 <StartupRecoveryView
                   snapshot={props.computerSnapshot}
-                  inMainStage
                   {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
                 />
               ) : null

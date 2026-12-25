@@ -10,23 +10,18 @@ export function useObserverGrid(ctx: {
   readonly viewer: MutableRefObject<Viewer | undefined>;
   readonly fontScale: number;
   readonly setPreferredGrid: Dispatch<SetStateAction<TerminalGrid | undefined>>;
-  readonly setRestLayout: Dispatch<SetStateAction<TerminalGrid | undefined>>;
 }) {
-  const { bounds, metrics, viewer, fontScale, setPreferredGrid, setRestLayout } = ctx;
-  /** Extra height of the message box above one line (expanded, menus); the normal screen's PTY ignores it. */
-  const inputGrowth = useRef(0);
+  const { bounds, metrics, viewer, fontScale, setPreferredGrid } = ctx;
+  /** The grid measured last, also while the frame is covered or hidden. */
   const lastGrid = useRef<TerminalGrid>(undefined);
   /** A grid was measured once. */
   const [ready, setReady] = useState(false);
 
-  function frameGrid(extraHeight = 0): TerminalGrid | undefined {
+  function frameGrid(): TerminalGrid | undefined {
     const frame = bounds.current;
     const cells = metrics.current;
     const cols = frame && cells ? Math.floor(frame.width / (cells.cellWidth * fontScale)) : 0;
-    const rows =
-      frame && cells
-        ? Math.floor((frame.height + extraHeight) / (cells.cellHeight * fontScale))
-        : 0;
+    const rows = frame && cells ? Math.floor(frame.height / (cells.cellHeight * fontScale)) : 0;
     return cols > 0 && rows > 0 ? { cols, rows } : undefined;
   }
 
@@ -44,8 +39,6 @@ export function useObserverGrid(ctx: {
     const grid = measureGridForConnection(viewer.current);
     if (grid) setReady(true);
     setPreferredGrid((current) => (grid && fitsGrid(current, grid) ? current : grid));
-    const rest = frameGrid(inputGrowth.current);
-    setRestLayout((current) => (rest && fitsGrid(current, rest) ? current : rest));
   }
 
   function initializeConnection(connection: Viewer) {
@@ -53,11 +46,5 @@ export function useObserverGrid(ctx: {
     return lastGrid.current;
   }
 
-  function changeInputGrowth(points: number) {
-    if (inputGrowth.current === points) return;
-    inputGrowth.current = points;
-    measureGrid();
-  }
-
-  return { ready, measureGrid, initializeConnection, changeInputGrowth };
+  return { ready, measureGrid, initializeConnection };
 }

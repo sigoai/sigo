@@ -4,15 +4,18 @@ import computerDark from "./assets/empty/computer-dark.svg";
 import computerLight from "./assets/empty/computer-light.svg";
 import markDark from "./assets/empty/mark-dark.svg";
 import markLight from "./assets/empty/mark-light.svg";
+import powerDark from "./assets/empty/power-dark.svg";
+import powerLight from "./assets/empty/power-light.svg";
 import terminalDark from "./assets/empty/terminal-dark.svg";
 import terminalLight from "./assets/empty/terminal-light.svg";
 
-export type EmptyArtShape = "mark" | "terminal" | "computer";
+export type EmptyArtShape = "mark" | "terminal" | "computer" | "power";
 
 const ART: Readonly<Record<EmptyArtShape, Readonly<Record<"light" | "dark", ImageAsset>>>> = {
   mark: { light: markLight, dark: markDark },
   terminal: { light: terminalLight, dark: terminalDark },
   computer: { light: computerLight, dark: computerDark },
+  power: { light: powerLight, dark: powerDark },
 };
 
 /** One breath of the mark, as slow as a sleeping light. */

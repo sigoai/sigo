@@ -165,7 +165,7 @@ function Screen({
   readonly label: string;
   readonly whole: boolean;
 }) {
-  const terminal = useTerminalPalette();
+  const theme = useTerminalPalette();
   const scroll = useRef<ScrollViewInstance>(null);
   const lines = screenLines(screen);
   return (
@@ -194,7 +194,7 @@ function Screen({
               {line > 0 && "\n"}
               {spans.map((span, index) => (
                 // oxlint-disable-next-line react/no-array-index-key -- a screen is drawn by position
-                <Text key={index} className={spanClass(span)} style={spanStyle(span, terminal)}>
+                <Text key={index} className={spanClass(span)} style={spanStyle(span, theme)}>
                   {span.text}
                 </Text>
               ))}
@@ -216,13 +216,13 @@ function spanClass({ bold, dim, color, underline }: ChatSpan): string {
     .join(" ");
 }
 
-function spanStyle({ color, background, inverse }: ChatSpan, terminal: TerminalPalette) {
+function spanStyle({ color, background, inverse }: ChatSpan, theme: TerminalPalette) {
   const front = color === undefined ? undefined : cssColor(color);
   const back = background === undefined ? undefined : cssColor(background);
   if (inverse)
     return {
-      color: back ?? terminal.background,
-      backgroundColor: front ?? terminal.foreground,
+      color: back ?? theme.background,
+      backgroundColor: front ?? theme.foreground,
     };
   return { ...(front && { color: front }), ...(back && { backgroundColor: back }) };
 }

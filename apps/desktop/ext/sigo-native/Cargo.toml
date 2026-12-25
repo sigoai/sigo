@@ -42,7 +42,7 @@ sigo-terminal-client = { workspace = true }
 sigo-terminal-renderer = { workspace = true }
 sigo-types = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["process", "rt-multi-thread", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "process", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 unicode-general-category = { workspace = true }
@@ -62,9 +62,12 @@ objc2-core-foundation = { workspace = true, features = [
   "CFArray",
   "CFAttributedString",
   "CFCGTypes",
+  "CFDate",
   "CFDictionary",
   "CFNumber",
   "CFString",
+  "CFURL",
+  "CFUserNotification",
 ] }
 objc2-core-graphics = { workspace = true, features = [
   "std",

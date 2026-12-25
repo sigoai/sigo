@@ -3,6 +3,7 @@ import {
   botActions,
   botMutationPolicy,
   createBotOnEnvironment,
+  botListStatus,
   useAccountBotQueries,
   useBotConversationSubscription,
   useBotMutations,
@@ -127,36 +128,31 @@ export function useAccountBotsFrom(
   live = true,
 ) {
   const desktopHost = useDesktopHost();
-  const cloudUsage = useCloudUsage();
-  const usage = cloudUsage.data;
+  const usage = useCloudUsage().data;
   const cloudById = new Map(usage?.environments.map((env) => [env.environmentId, env]));
   const metaById = new Map(envMeta.map((item) => [item.environmentId, item]));
-  const targets = (workbench ? environmentIds : [])
-    .filter(
-      (id) =>
-        id === workbench?.localEnvironmentId || !(cloudUsage.signedIn && cloudUsage.isPending),
-    )
-    .flatMap((id) => {
-      if (!workbench) return [];
-      const meta = metaById.get(id);
-      const cloud = cloudById.get(id);
-      const isCloud = Boolean(meta?.isCloud || cloud);
-      const cloudState = meta?.cloudState ?? cloud?.state;
-      const quotaExhausted = Boolean(meta?.quotaExhausted || (isCloud && usage?.exhausted));
-      const avoidWake =
-        (live && id !== openEnvironmentId && id !== workbench.localEnvironmentId) ||
-        Boolean(meta?.offline) ||
-        quotaExhausted ||
-        (cloudState !== undefined && cloudState !== "running");
-      return Object.assign(webBotTarget(workbench, desktopHost, id), {
-        name: meta?.name ?? cloud?.name ?? "This computer",
-        isCloud,
-        cloudState,
-        quotaExhausted,
-        avoidWake,
-      });
+  // The usage only adds quota and cloud state. Bots never wait for it: opening a computer does not wake its container.
+  const targets = environmentIds.flatMap((id) => {
+    if (!workbench) return [];
+    const meta = metaById.get(id);
+    const cloud = cloudById.get(id);
+    const isCloud = Boolean(meta?.isCloud || cloud);
+    const cloudState = meta?.cloudState ?? cloud?.state;
+    const quotaExhausted = Boolean(meta?.quotaExhausted || (isCloud && usage?.exhausted));
+    const avoidWake =
+      (live && id !== openEnvironmentId && id !== workbench.localEnvironmentId) ||
+      Boolean(meta?.offline) ||
+      quotaExhausted ||
+      (cloudState !== undefined && cloudState !== "running");
+    return Object.assign(webBotTarget(workbench, desktopHost, id), {
+      name: meta?.name ?? cloud?.name ?? "This computer",
+      isCloud,
+      cloudState,
+      quotaExhausted,
+      avoidWake,
     });
-  const { catalogs, entries, problems, retry } = useAccountBotQueries(targets, live);
+  });
+  const { catalogs, entries, problems, retry, retryComputer } = useAccountBotQueries(targets, live);
   const unavailable: UnavailableBots[] = [];
   const presenceByEnv = new Map<string, EnvironmentBotPresenceMeta>();
   const bots = targets.flatMap((target, index) => {
@@ -173,7 +169,7 @@ export function useAccountBotsFrom(
         environmentId: target.environmentId,
         computerName,
         problem,
-        retry: () => retry(target.environmentKey),
+        retry: () => retryComputer(target.environmentKey),
       });
     presenceByEnv.set(target.environmentId, {
       environmentId: target.environmentId,
@@ -187,7 +183,15 @@ export function useAccountBotsFrom(
     return data?.bots ?? [];
   });
   bots.sort((a, b) => b.lastActivityAt - a.lastActivityAt || b.createdAt - a.createdAt);
-  return { bots, entries, presenceByEnv, unavailable };
+  return {
+    bots,
+    entries,
+    presenceByEnv,
+    unavailable,
+    // `unavailable` already speaks for the computers that it names.
+    status: botListStatus(catalogs.filter((_catalog, index) => !problems[index])),
+    retry,
+  };
 }
 
 export function useBotInboxActions() {
@@ -306,10 +310,10 @@ export function useCreateBotMutation(environmentId: string) {
   });
 }
 
-export function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean, active: boolean) {
+export function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean) {
   const workbench = useEnvironmentContext();
   const client = computerClient(workbench, environmentId);
-  const topology = useEnvironmentTopology(client, workbench.host, active && !cloudAvoidWake);
+  const topology = useEnvironmentTopology(client, workbench.host, !cloudAvoidWake);
   return (
     cloudAvoidWake ||
     topology.streamDisconnected ||
@@ -319,17 +323,12 @@ export function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean, 
   );
 }
 
-export function useBotConversation(
-  environmentId: string,
-  botId: string,
-  { avoidWake, active }: { readonly avoidWake: boolean; readonly active: boolean },
-) {
+export function useBotConversation(environmentId: string, botId: string, avoidWake: boolean) {
   const workbench = useEnvironmentContext();
   const desktopHost = useDesktopHost();
   const target = { ...webBotTarget(workbench, desktopHost, environmentId), avoidWake };
   const subscription = useBotConversationSubscription(target, botId, {
     avoidWake,
-    active,
     includeLiveReplyParts: false,
   });
   const mutations = useBotMutations(
@@ -342,7 +341,6 @@ export function useBotConversation(
   return {
     ...subscription,
     ...mutations,
-    isLoading: !active || subscription.isLoading,
     readOnlySource: avoidWake || snapshot ? ("snapshot" as const) : ("live" as const),
     offlineComputerName:
       snapshot?.presence?.plaintext?.environmentName ?? snapshot?.snapshot.environmentName,

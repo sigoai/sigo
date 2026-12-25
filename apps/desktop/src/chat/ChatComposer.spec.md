@@ -27,19 +27,19 @@ None.
 
 ## Props mapping
 
-| Board         | Code                                | Notes                                                                                            |
-| ------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `agent`       | `chat.agent`                        | Settings, commands and skills all come from the computer; Sigo has no list of them               |
-| `state`       | `chat.compose`, `chat.status`       | `notSent` and `settingFailed` are the refusal of the action                                      |
-| `bare`        | -                                   | Always in a conversation                                                                         |
-| `who`         | `chat.agentName`                    |                                                                                                  |
-| `placeholder` | `compose.target`, `chat.suggestion` | A message, an answer or the agent's screen; the agent's own suggestion while there is one (0127) |
-| `off`         | `chat.mayType`                      | The text stays and `Send` is quiet                                                               |
-| `text`        | `compose.value`                     |                                                                                                  |
-| `part`        | -                                   | The field and the settings row are components of their own: `ChatField` and `ChatSettingsRow`    |
-| `ticked`      | `answers.ticked`                    | `Send 2`                                                                                         |
-| `limit`       | `status.limits`                     | `ChatLimits`                                                                                     |
-| `textSize`    | -                                   | Desktop has no text size for Chat                                                                |
+| Board         | Code                                | Notes                                                                                                                                  |
+| ------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent`       | `chat.agent`                        | Settings, commands and skills all come from the computer; Sigo has no list of them                                                     |
+| `state`       | `chat.compose`, `chat.status`       | `notSent` and `settingFailed` are the refusal of the action                                                                            |
+| `bare`        | -                                   | Always in a conversation                                                                                                               |
+| `who`         | `chat.agentName`                    |                                                                                                                                        |
+| `placeholder` | `compose.target`, `chat.suggestion` | A message, an answer or the agent's screen; the agent's own suggestion while there is one, or its example in a new conversation (0127) |
+| `off`         | `chat.mayType`                      | The text stays and `Send` is quiet                                                                                                     |
+| `text`        | `compose.value`                     |                                                                                                                                        |
+| `part`        | -                                   | The field and the settings row are components of their own: `ChatField` and `ChatSettingsRow`                                          |
+| `ticked`      | `answers.ticked`                    | `Send 2`                                                                                                                               |
+| `limit`       | `status.limits`                     | `ChatLimits`                                                                                                                           |
+| `textSize`    | -                                   | Desktop has no text size for Chat                                                                                                      |
 
 ## Tokens
 

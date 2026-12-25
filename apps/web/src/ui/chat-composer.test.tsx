@@ -129,6 +129,15 @@ test("Tab takes the agent's suggestion", async () => {
   expect(box()).toHaveValue("Run the tests");
 });
 
+test("a new conversation shows the agent's own example, which Tab does not take", async () => {
+  const example = 'Try "fix lint errors"';
+  show({ status: { phase: { case: "notStarted", value: { example } } } });
+  await screen.findByPlaceholderText(example);
+  expect(box()).toHaveAccessibleName("Message Claude Code");
+  press("Tab");
+  expect(box()).toHaveValue("");
+});
+
 test("a message waits for its images, and both come back when it does not go in", async () => {
   let upload: (reply: unknown) => void = () => undefined;
   const { sent } = show({

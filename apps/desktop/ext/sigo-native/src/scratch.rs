@@ -32,6 +32,7 @@ use crate::files_root::{
     FilesRootTarget, FilesRootTargetKind, TerminalCwdIndex, resolve_files_root_target,
     resolve_target_from_scene, target_root_hint, workspace_space_target,
 };
+use crate::host_service::HostService;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::numeric::{f32_from_u32, narrow_f32, saturating_u16, saturating_u32};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
@@ -1230,28 +1231,20 @@ impl ScratchCore {
     )]
     fn apply_connectivity(
         &mut self,
-        connected: bool,
+        disabled_reason: &str,
         environment_id: &str,
         core_id: &str,
         epoch: u64,
         input_allowed: bool,
         core_phase: &str,
-        service_phase: &str,
         root_available_hint: bool,
     ) {
-        let disabled_reason = if connected {
-            String::new()
-        } else if matches!(service_phase, "offline" | "removed") {
-            String::from("offline")
-        } else {
-            String::from("core_lost")
-        };
         self.connectivity = Connectivity {
-            connected,
+            connected: disabled_reason.is_empty(),
             environment_id: environment_id.to_owned(),
             core_id: core_id.to_owned(),
             epoch,
-            disabled_reason,
+            disabled_reason: disabled_reason.to_owned(),
             input_allowed,
             core_phase: core_phase.to_owned(),
         };
@@ -1849,13 +1842,12 @@ impl ScratchController {
             self.web_surface.suspend_web_focus_for_native();
             let ((), snap) = self.update_core(|core| {
                 core.apply_connectivity(
-                    true,
+                    "",
                     &environment_id,
                     &core_id,
                     connected.epoch,
                     true,
                     "connected",
-                    "running",
                     false,
                 );
                 core.refresh_root_available(None);
@@ -1887,13 +1879,12 @@ impl ScratchController {
 
         let (_, snap) = self.update_core(|core| {
             core.apply_connectivity(
-                true,
+                "",
                 &environment_id,
                 &core_id,
                 connected.epoch,
                 true,
                 "connected",
-                "running",
                 true,
             );
             core.start_open(
@@ -3209,10 +3200,9 @@ impl ScratchController {
         let epoch = connected.as_ref().map_or(0, |h| h.epoch);
         let input_allowed = computer.input_allowed;
         let is_connected = connected.is_some() && input_allowed;
-        let service_disabled = matches!(computer.service_phase.as_str(), "offline" | "removed");
         let disabled_reason = if is_connected {
             ""
-        } else if service_disabled {
+        } else if computer.service == HostService::TurnedOff {
             "offline"
         } else {
             "core_lost"
@@ -3222,13 +3212,12 @@ impl ScratchController {
             let (lost_open, _) = self.update_core(|core| {
                 let had_live = core.phase.is_shown() || !core.sessions.is_empty();
                 core.apply_connectivity(
-                    false,
+                    disabled_reason,
                     &env_id,
                     &core_id,
                     epoch,
                     false,
                     &computer.core_phase,
-                    &computer.service_phase,
                     core.retained_target.is_some(),
                 );
                 if had_live {
@@ -3249,13 +3238,12 @@ impl ScratchController {
             let was_open = self
                 .update_core(|core| {
                     core.apply_connectivity(
-                        true,
+                        "",
                         &env_id,
                         &core_id,
                         epoch,
                         input_allowed,
                         &computer.core_phase,
-                        &computer.service_phase,
                         core.retained_target.is_some(),
                     );
                     core.on_core_replaced()
@@ -3290,13 +3278,12 @@ impl ScratchController {
                 core.record_retained_target(target);
             }
             core.apply_connectivity(
-                true,
+                "",
                 &env_id,
                 &core_id,
                 epoch,
                 input_allowed,
                 &computer.core_phase,
-                &computer.service_phase,
                 root_available,
             );
         });
@@ -3621,16 +3608,7 @@ mod tests {
 
     fn connected_core() -> ScratchCore {
         let mut core = ScratchCore::default();
-        core.apply_connectivity(
-            true,
-            "env-1",
-            "core-1",
-            1,
-            true,
-            "connected",
-            "running",
-            true,
-        );
+        core.apply_connectivity("", "env-1", "core-1", 1, true, "connected", true);
         core
     }
 
@@ -3972,16 +3950,7 @@ mod tests {
         assert!(!snap.has_live_session);
         assert_eq!(snap.terminal_id, "term-1");
         assert_eq!(snap.pane_id, pane);
-        core.apply_connectivity(
-            true,
-            "env-1",
-            "core-1",
-            2,
-            true,
-            "connected",
-            "running",
-            true,
-        );
+        core.apply_connectivity("", "env-1", "core-1", 2, true, "connected", true);
         let recovered = core.begin_recovery().expect("recovery");
         assert!(recovered.0 > snap.generation);
         assert_eq!(core.snapshot().phase, "opening");

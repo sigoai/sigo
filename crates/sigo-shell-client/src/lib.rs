@@ -30,7 +30,7 @@ pub use files::{
 };
 pub use inbox::{
     INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, operation_approval_state,
-    project_unified_inbox,
+    project_unified_inbox, shown_agent_state,
 };
 pub use palette::{
     PaletteCommandInput, PaletteInsidePaneInput, PaletteInsideTabInput, PaletteQueryRequest,

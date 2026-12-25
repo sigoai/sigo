@@ -13,10 +13,17 @@ import { coreRpc, layoutRpc, seedSinglePaneSpace, startCore } from "./core-fixtu
 import { computerClient } from "./desktop-native-computer-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
-import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import {
+  compiledSigo,
+  readInstanceHolder,
+  runHostDaemon,
+  runSigoCapture,
+} from "./host-daemon-fixture.ts";
 
-// Native NSH Desktop managed Host daemon, reconnect, planned restart, login item, and process
-// isolation E2E suite (SIGO-1054, ADR-0087).
+// The Host daemon under native NSH Desktop: reconnect, planned restart, service states, quit and
+// login item (SIGO-1054, SIGO-1312, ADR-0101). An automation build never changes a service, so the
+// test starts and replaces the daemon the way the service manager does. The release gate
+// `tooling/tests/desktop-upgrade-gate.spec.ts` covers launchd and the upgrade itself.
 // Covers DP-003..009, DP-016..017, DP-019..025, DP-030 against real isolated `herdr-core`,
 // real compiled Rust `sigo` Host daemon, and the packaged automation `.app`.
 
@@ -46,7 +53,19 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
-test.describe("native NSH desktop managed Host daemon & reconnect @desktop-native", () => {
+/** Environment of the daemon that `launchNativeDesktop(root)` connects to. */
+function hostEnv(root: string, coreSocket: string) {
+  return {
+    PATH: process.env.PATH ?? "",
+    HOME: root,
+    XDG_RUNTIME_DIR: root,
+    SIGO_STATE_DIR: join(root, "state"),
+    HC_SOCKET: coreSocket,
+    SIGO_PORT: "0",
+  };
+}
+
+test.describe("native NSH desktop Host daemon & reconnect @desktop-native", () => {
   test.skip(
     process.platform !== "darwin" || process.arch !== "arm64",
     "Native NSH Desktop targets Apple Silicon macOS 14+ (ADR-0087 section 1).",
@@ -143,10 +162,7 @@ time.sleep(600)
     });
     expect(layout.result).toEqual({ version: 1 });
 
-    session = await launchNativeDesktop(root, {
-      coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
-    });
+    session = await launchNativeDesktop(root, { coreSocket, daemon: true });
 
     await expect
       .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 20_000 })
@@ -222,9 +238,14 @@ time.sleep(600)
       .poll(async () => (await core!.probe()).keys, { timeout: 10_000 })
       .toContain(hex("OK"));
 
-    // Quitting Desktop stops the replacement daemon too (Desktop retains ownership).
-    await session.close();
-    session = undefined;
+    // The replacement serves on after Desktop quits. The fixture did not start it, so stop it here.
+    try {
+      await session.client.requestQuit();
+      await expect.poll(() => isPidAlive(session!.pid), { timeout: 10_000 }).toBe(false);
+      expect(isPidAlive(handoff.newPid)).toBe(true);
+    } finally {
+      process.kill(handoff.newPid, "SIGTERM");
+    }
     await expect.poll(() => isPidAlive(handoff.newPid), { timeout: 10_000 }).toBe(false);
   });
 
@@ -240,14 +261,11 @@ time.sleep(600)
     core = await startCore(join(root, "core"), "iso-probe", coreSocket);
     await seedSinglePaneSpace(coreSocket);
 
-    session = await launchNativeDesktop(root, {
-      coreSocket,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-        SIGO_TEST_HOST_DAEMON_RESTART_MS: "2500",
-      },
-    });
+    const env = hostEnv(root, coreSocket);
+    mkdirSync(env.SIGO_STATE_DIR, { mode: 0o700 });
+    daemon = runHostDaemon(env, 20_000, false, sigoBin);
+    await daemon.origin;
+    session = await launchNativeDesktop(root, { coreSocket });
 
     await expect
       .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 20_000 })
@@ -293,7 +311,11 @@ time.sleep(600)
     await new Promise((r) => setTimeout(r, 400));
     expect((await core.probe()).keys).toBe(keysWhileDown);
 
-    // Managed supervisor respawns replacement daemon -> banner clears, window preserved, panes resume.
+    await daemon.stop();
+    daemon = runHostDaemon(env, 20_000, false, sigoBin);
+    await daemon.origin;
+
+    // A replacement daemon serves -> banner clears, window preserved, panes resume.
     await expect
       .poll(
         async () => {
@@ -315,15 +337,14 @@ time.sleep(600)
     expect(finalProbe.keys).not.toContain(hex("LEAK"));
   });
 
-  test("DP-003, DP-004, DP-017 & DP-019: CLI-first daemon avoids duplicate host, renders split panes, takes over on CLI exit, and blocks second CLI start", async () => {
+  test("DP-003, DP-004, DP-017 & DP-019: Desktop uses the running daemon, starts none of its own, renders split panes, and quits without a question", async () => {
     const sigoBin = resolveSigoBin();
     test.skip(!hc || !sigoBin, "Requires SIGO_TEST_HC and compiled Rust sigo binary.");
     test.setTimeout(120_000);
 
     root = mkdtempSync("/tmp/sigo-n1054-cli-");
     chmodSync(root, 0o700);
-    const stateDir = join(root, "state");
-    mkdirSync(stateDir, { mode: 0o700 });
+    mkdirSync(join(root, "state"), { mode: 0o700 });
     mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
     const coreSocket = join(root, "herdr-core", "default.sock");
     core = await startCore(join(root, "core"), "cli-left", coreSocket, {
@@ -357,28 +378,11 @@ time.sleep(600)
       },
     });
 
-    const cliEnv = {
-      PATH: process.env.PATH ?? "",
-      HOME: root,
-      XDG_RUNTIME_DIR: root,
-      SIGO_STATE_DIR: stateDir,
-      HC_SOCKET: coreSocket,
-      SIGO_PORT: "0",
-    };
-
-    // 1. Start CLI Host daemon first.
-    daemon = runHostDaemon(cliEnv, 20_000, false, sigoBin);
+    const env = hostEnv(root, coreSocket);
+    daemon = runHostDaemon(env, 20_000, false, sigoBin);
     await daemon.origin;
-    const cliPid = daemon.pid;
-
-    session = await launchNativeDesktop(root, {
-      coreSocket,
-      env: {
-        SIGO_STATE_DIR: stateDir,
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
-    });
+    const { pid } = daemon;
+    session = await launchNativeDesktop(root, { coreSocket });
 
     await expect
       .poll(async () => (await session!.client.snapshot()).panes.length, { timeout: 20_000 })
@@ -386,44 +390,45 @@ time.sleep(600)
     const comp = computerClient(session.client);
     await comp.computerSync();
 
-    // Desktop connects to CLI daemon without spawning a second daemon; tray shows CLI holder (DP-017, DP-019).
-    const cliSnap = await comp.computerSnapshot();
-    expect(cliSnap.daemonHolder).toBe("cli");
-    expect(cliSnap.daemonPid).toBe(cliPid);
-    expect((await session.client.traySnapshot()).status).toBe("Computer service running via CLI");
+    expect(await comp.computerSnapshot()).toMatchObject({
+      service: { kind: "running" },
+      daemonPid: pid,
+    });
+    expect((await session.client.traySnapshot()).labels).toEqual([
+      "Sign in…",
+      "Open Sigo",
+      "New agent",
+      "Turn off on this computer",
+      "Quit Sigo",
+    ]);
 
-    // Split panes deliver keyboard input accurately through external CLI daemon (DP-019).
+    // Split panes deliver keyboard input accurately (DP-019).
     await session.client.dispatchIntent({ type: "sendPaneInput", paneId: "pane-0", text: "A" });
     await expect
       .poll(async () => (await core!.probe()).keys, { timeout: 10_000 })
       .toContain(hex("A"));
 
-    // 2. CLI exits -> Desktop cleanly takes over hosting (DP-003).
+    // One daemon per state directory: a second start fails and says who serves (DP-004).
+    expect(runSigoCapture(env, ["daemon", "run"], "", sigoBin).code).not.toBe(0);
+
+    // A daemon that ended stays ended: Desktop has no child to put in its place (DP-003).
     await daemon.stop();
     daemon = undefined;
-
     await expect
-      .poll(
-        async () => {
-          const snap = await comp.computerSnapshot();
-          return snap.daemonHolder === "desktop" && snap.daemonPid > 0 && snap.daemonPid !== cliPid;
-        },
-        { timeout: 25_000 },
-      )
-      .toBe(true);
+      .poll(async () => (await comp.computerSnapshot()).service.kind, { timeout: 25_000 })
+      .toBe("startFailed");
+    expect(await readInstanceHolder(env.SIGO_STATE_DIR, { waitForHolder: false })).toBeUndefined();
 
-    // 3. With Desktop hosting first, a second CLI start exits non-zero and `sigo status` reports Desktop holder (DP-004).
-    const secondCli = runSigoCapture(cliEnv, ["daemon", "run"], "", sigoBin);
-    expect(secondCli.code).not.toBe(0);
-    const statusOut = runSigoCapture(cliEnv, ["status"], "", sigoBin);
-    expect(statusOut.code).toBe(0);
-    expect(statusOut.output.toLowerCase()).toContain("desktop");
-
-    // 4. Signed-out tray quit skips confirmation (DP-017).
-    expect(await session.client.quitDialogs()).toHaveLength(0);
-    const quitRes = await comp.requestQuitWithOutcome(false);
-    expect(quitRes.quit).toBe(true);
-    expect(quitRes.dialogId).toBeUndefined();
+    // Quit asks nothing and leaves the daemon alone (DP-017).
+    daemon = runHostDaemon(env, 20_000, false, sigoBin);
+    await daemon.origin;
+    await expect
+      .poll(async () => (await comp.computerSnapshot()).service.kind, { timeout: 20_000 })
+      .toBe("running");
+    const replacement = daemon.pid ?? 0;
+    await session.client.requestQuit();
+    await expect.poll(() => isPidAlive(session!.pid), { timeout: 10_000 }).toBe(false);
+    expect(isPidAlive(replacement)).toBe(true);
   });
 
   test("DP-005 & DP-006: surfaces startup failure diagnostics until recovery and lists degraded modules while terminals keep working", async () => {
@@ -454,25 +459,16 @@ time.sleep(600)
     expect(runSigoCapture(failEnv, ["daemon", "run"], "", sigoBin).code).toBe(1);
     expect(runSigoCapture(failEnv, ["daemon", "run"], "", sigoBin).code).toBe(1);
 
-    session = await launchNativeDesktop(root, {
-      coreSocket,
-      env: { SIGO_STATE_DIR: stateDir, SIGO_DESKTOP_DAEMON_MODE: "external" },
-    });
+    session = await launchNativeDesktop(root, { coreSocket });
 
     const comp = computerClient(session.client);
     await expect
-      .poll(async () => (await comp.computerSnapshot()).servicePhase, {
-        timeout: 15_000,
-      })
-      .toBe("startFailed");
-    const failedSnap = await comp.computerSnapshot();
-    expect(failedSnap.startupFailureCount).toBeGreaterThanOrEqual(2);
-    expect(failedSnap.startupFailureCode).toContain("store_corrupt");
-    await expect
-      .poll(async () => (await comp.computerSnapshot()).startupRecovery, {
-        timeout: 15_000,
-      })
-      .toBe(true);
+      .poll(async () => (await comp.computerSnapshot()).service, { timeout: 30_000 })
+      .toMatchObject({ kind: "startFailed", damaged: false });
+    const { service } = await comp.computerSnapshot();
+    if (service.kind !== "startFailed") throw new Error(`Unexpected service ${service.kind}`);
+    expect(service.attempts).toBeGreaterThanOrEqual(2);
+    expect(service.details).toContain("store_corrupt");
     expect(await session.client.settingsWindowSnapshot()).toBeNull();
     await session.client.windowScreenshot({ path: test.info().outputPath("startup-failed.png") });
     await session.client.call("shortcuts.dispatchKey", {
@@ -509,11 +505,8 @@ time.sleep(600)
     await daemon.origin;
 
     await expect
-      .poll(async () => (await comp.computerSnapshot()).servicePhase, {
-        timeout: 15_000,
-      })
-      .toBe("degraded");
-    expect((await comp.computerSnapshot()).startupRecovery).toBe(false);
+      .poll(() => comp.computerSnapshot(), { timeout: 20_000 })
+      .toMatchObject({ service: { kind: "running" }, degradedCount: 1 });
     await session.client.windowScreenshot({
       path: test.info().outputPath("startup-recovered.png"),
     });
@@ -542,9 +535,9 @@ time.sleep(600)
     ).toBe(true);
     test.setTimeout(120_000);
 
-    for (const [direction, phase, version] of [
-      ["desktop", "updateDesktop", "99.0.0"],
-      ["computer", "updateComputer", "0.0.1"],
+    for (const [direction, service] of [
+      ["desktop", { kind: "updateDesktop" }],
+      ["computer", { kind: "updateFailed", terminalsOpen: false }],
     ] as const) {
       root = mkdtempSync("/tmp/sigo-version-mismatch-");
       chmodSync(root, 0o700);
@@ -559,29 +552,19 @@ time.sleep(600)
           env: {
             SIGO_STATE_DIR: stateDir,
             HC_SOCKET: coreSocket,
-            SIGO_DESKTOP_DAEMON_MODE: "external",
             SIGO_DISABLE_AUTO_UPDATE: "1",
           },
         });
         const computer = computerClient(session.client);
-        await expect
-          .poll(() => computer.computerSnapshot())
-          .toMatchObject({
-            startupRecovery: true,
-            servicePhase: phase,
-            incompatibleDaemonVersion: version,
-            canUpdateComputer: false,
-          });
+        await expect.poll(() => computer.computerSnapshot()).toMatchObject({ service });
         expect(await session.client.settingsWindowSnapshot()).toBeNull();
-        await session.client.windowScreenshot({ path: test.info().outputPath(phase + ".png") });
+        await session.client.windowScreenshot({
+          path: test.info().outputPath(`${service.kind}.png`),
+        });
         const peerExit = once(peer, "exit");
         peer.kill();
         await peerExit;
         rmSync(join(stateDir, "daemon.sock"), { force: true });
-        await expect
-          .poll(() => computer.computerSnapshot())
-          .toMatchObject({ incompatibleDaemonVersion: "" });
-        expect((await computer.computerSnapshot()).servicePhase).not.toBe(phase);
         daemon = runHostDaemon(
           {
             PATH: process.env.PATH ?? "",
@@ -595,10 +578,9 @@ time.sleep(600)
           sigoBin,
         );
         await daemon.origin;
-        await computer.computerRetry();
         await expect
-          .poll(() => computer.computerSnapshot(), { timeout: 15_000 })
-          .toMatchObject({ startupRecovery: false, servicePhase: "running" });
+          .poll(() => computer.computerSnapshot(), { timeout: 20_000 })
+          .toMatchObject({ service: { kind: "running" } });
       } finally {
         if (peer.exitCode === null && peer.signalCode === null) {
           const exited = once(peer, "exit");
@@ -617,64 +599,7 @@ time.sleep(600)
     }
   });
 
-  test("a managed incompatible service can be updated and the main window recovers", async () => {
-    const fixture =
-      process.env.SIGO_TEST_MISMATCH_FIXTURE ??
-      fileURLToPath(new URL("../../target/debug/examples/local_version_mismatch", import.meta.url));
-    const sigoBin = resolveSigoBin();
-    test.skip(!hc || !sigoBin, "Requires real hc and the compiled Host daemon.");
-    expect(
-      existsSync(fixture),
-      "Build cargo build -p sigo-environment-client --example local_version_mismatch",
-    ).toBe(true);
-    test.setTimeout(90_000);
-    root = mkdtempSync("/tmp/sigo-managed-mismatch-");
-    chmodSync(root, 0o700);
-    const stateDir = join(root, "state");
-    mkdirSync(stateDir, { mode: 0o700 });
-    const coreSocket = join(root, "core.sock");
-    core = await startCore(join(root, "core"), "managed-mismatch-probe", coreSocket);
-    const peer = spawn(fixture, [stateDir, "computer"], {
-      env: { ...process.env, SIGO_DAEMON_HOST: "desktop" },
-      stdio: "inherit",
-    });
-    try {
-      await expect.poll(() => existsSync(join(stateDir, "daemon.sock"))).toBe(true);
-      session = await launchNativeDesktop(root, {
-        env: {
-          SIGO_STATE_DIR: stateDir,
-          HC_SOCKET: coreSocket,
-          SIGO_HOST_DAEMON_BIN: sigoBin!,
-          SIGO_MANAGE_HOST_DAEMON: "1",
-        },
-      });
-      const computer = computerClient(session.client);
-      await expect
-        .poll(() => computer.computerSnapshot(), { timeout: 15_000 })
-        .toMatchObject({
-          servicePhase: "updateComputer",
-          startupRecovery: true,
-          canUpdateComputer: true,
-        });
-      await session.client.windowScreenshot({
-        path: test.info().outputPath("update-managed-computer.png"),
-      });
-      await computer.computerUpdateComputer();
-      await expect
-        .poll(() => computer.computerSnapshot(), { timeout: 20_000 })
-        .toMatchObject({ servicePhase: "running", startupRecovery: false });
-      expect((await computer.computerSnapshot()).daemonPid).not.toBe(peer.pid);
-      expect(existsSync(join(root, ".sigo-host", "runtime", "current", "sigo"))).toBe(true);
-    } finally {
-      if (peer.exitCode === null && peer.signalCode === null) {
-        const exited = once(peer, "exit");
-        peer.kill();
-        await exited;
-      }
-    }
-  });
-
-  test("DP-007, DP-008, DP-009, DP-016 & DP-022: offline launch, Go offline/online, Remove Sigo, window close, and online quit confirmation", async () => {
+  test("DP-007, DP-008, DP-009, DP-016 & DP-022: launch without a daemon, Turn off and on, Remove Sigo, window close, and quit without a question", async () => {
     const sigoBin = resolveSigoBin();
     test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
     test.setTimeout(120_000);
@@ -682,68 +607,62 @@ time.sleep(600)
     root = mkdtempSync("/tmp/sigo-n1054-life-");
     chmodSync(root, 0o700);
 
-    // 1. Offline Desktop without Local or Account services opens This computer cleanly (DP-008, DP-009).
-    session = await launchNativeDesktop(root, {
-      env: { SIGO_MANAGE_HOST_DAEMON: "0" },
-    });
-    const offlineSnap = await computerClient(session.client).computerSnapshot();
-    expect(offlineSnap.windowOpen).toBe(true);
-    expect(offlineSnap.servicePhase).toBeTruthy();
+    // 1. Without a daemon or an account the window opens and says what is wrong (DP-008, DP-009).
+    session = await launchNativeDesktop(root);
+    const alone = computerClient(session.client);
+    expect((await alone.computerSnapshot()).windowOpen).toBe(true);
+    await expect
+      .poll(async () => (await alone.computerSnapshot()).service.kind, { timeout: 30_000 })
+      .toBe("startFailed");
     await session.close();
     session = undefined;
 
-    // 2. Signed-in Desktop with managed daemon: window close keeps daemon alive; quit requires confirmation (DP-016, DP-022).
+    // 2. Signed in, the other devices reach this computer, and the menu bar says it stays online.
     const github = fakeGitHub();
     site = await startAccountSite({ github });
-
     session = await launchNativeDesktop(root, {
       serviceOrigin: site.service.origin.origin,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
-
     await expect
       .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 20_000 })
       .toBe("connected");
     const comp = computerClient(session.client);
-    await comp.computerSync();
     await signInNativeDesktop(session, site.service, github);
-
     await expect
       .poll(async () => (await session!.client.traySnapshot()).status, { timeout: 15_000 })
       .toBe("Online");
+    const daemonPid = (await comp.daemonProcessInfo()).daemonPid ?? 0;
+    expect(daemonPid).toBeGreaterThan(0);
 
-    const managedPid = (await comp.daemonProcessInfo()).activeDaemonPid ?? 0;
-    expect(managedPid).toBeGreaterThan(0);
+    expect((await comp.computerCloseWindow()).windowOpen).toBe(false);
+    expect(isPidAlive(daemonPid)).toBe(true);
 
-    // Closing the main window keeps app and managed Host daemon alive (DP-016).
-    const closedWin = await comp.computerCloseWindow();
-    expect(closedWin.windowOpen).toBe(false);
-    expect(isPidAlive(managedPid)).toBe(true);
-
-    // Quitting while online requires confirmation; cancelling keeps daemon alive.
-    await comp.setQuitDialogAnswer("cancel");
-    const cancelledQuit = await comp.requestQuitWithOutcome(false);
-    expect(cancelledQuit.quit).toBe(false);
-    expect(cancelledQuit.message).toContain(
-      "Your phone will not be able to connect to this computer after quitting.",
-    );
-    expect(isPidAlive(managedPid)).toBe(true);
-
-    // Go offline stops the managed daemon; Go online restarts it; Remove Sigo marks removed & disables login item (DP-007).
-    const wentOffline = await comp.computerGoOffline();
-    expect(wentOffline.servicePhase).toBe("offline");
-    await expect.poll(() => isPidAlive(managedPid), { timeout: 10_000 }).toBe(false);
-
-    const wentOnline = await comp.computerGoOnline();
-    expect(["running", "degraded"]).toContain(wentOnline.servicePhase);
-    expect(wentOnline.daemonPid).toBeGreaterThan(0);
+    // 3. Turned off it stays off, until the person turns it on (DP-007).
+    expect((await comp.computerTurnOff()).service.kind).toBe("turnedOff");
+    expect((await session.client.traySnapshot()).labels).toEqual([
+      "Turn on",
+      "Open Sigo",
+      "Quit Sigo",
+    ]);
+    expect((await comp.computerSync()).service.kind).toBe("turnedOff");
+    expect((await comp.computerTurnOn()).service.kind).toBe("running");
+    await expect
+      .poll(async () => (await comp.computerSnapshot()).daemonPid, { timeout: 15_000 })
+      .toBe(daemonPid);
 
     const removed = await comp.computerRemoveSigo();
-    expect(removed.servicePhase).toBe("removed");
+    expect(removed.service.kind).toBe("turnedOff");
     expect(removed.openAtLogin).toBe(false);
+    await comp.computerTurnOn();
+
+    // 4. Quit asks nothing, and the same daemon process goes on (DP-016, DP-022).
+    await session.client.requestQuit();
+    await expect.poll(() => isPidAlive(session!.pid), { timeout: 10_000 }).toBe(false);
+    expect(isPidAlive(daemonPid)).toBe(true);
   });
 
-  test("DP-020 & DP-021: login item follows account state until manual override, rejects invalid values, and --hidden starts daemon without window", async () => {
+  test("DP-020 & DP-021: login item follows account state until manual override, rejects invalid values, and --hidden starts without a window", async () => {
     const sigoBin = resolveSigoBin();
     test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
     test.setTimeout(120_000);
@@ -755,7 +674,7 @@ time.sleep(600)
 
     session = await launchNativeDesktop(root, {
       serviceOrigin: site.service.origin.origin,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
 
     const comp = computerClient(session.client);
@@ -796,14 +715,11 @@ time.sleep(600)
     await session.close();
     session = undefined;
 
-    // DP-021: Start-at-login (--hidden / SIGO_DESKTOP_START_HIDDEN=1) starts Host daemon in background with no window until Dock activation.
+    // DP-021: Start-at-login (--hidden / SIGO_DESKTOP_START_HIDDEN=1) connects in the background with no window until Dock activation.
     session = await launchNativeDesktop(root, {
       serviceOrigin: site.service.origin.origin,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-        SIGO_DESKTOP_START_HIDDEN: "1",
-      },
+      daemon: true,
+      env: { SIGO_DESKTOP_START_HIDDEN: "1" },
     });
     const hiddenComp = computerClient(session.client);
     await expect

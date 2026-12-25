@@ -7,7 +7,6 @@ import { z } from "zod";
 import { cleanUp, coreRpc, linkCoreMachine, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { clickView, expectViewVisible } from "./desktop-native-ui.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 import { hc, space, writeSpaces } from "./worktree-entry-fixture.ts";
 
 // The sidebar, the Files rail and the folds of Computers outlive the app (SIGO-1212). Two Spaces on
@@ -43,9 +42,8 @@ test("the sidebar, the Files rail and a folded Computer stay as they were after 
   const launch = async () => {
     app = await launchNativeDesktop(join(root, "desktop"), {
       coreSocket: socket,
+      daemon: true,
       env: {
-        SIGO_HOST_DAEMON_BIN: compiledSigo(),
-        SIGO_MANAGE_HOST_DAEMON: "1",
         SIGO_DISABLE_AUTO_UPDATE: "1",
       },
     });

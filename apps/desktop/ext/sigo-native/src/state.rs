@@ -283,11 +283,6 @@ pub enum ShellIntent {
         /// Target URL.
         url: String,
     },
-    /// Request quitting the app (captured by quit dialog stub in test mode).
-    RequestQuit {
-        /// Optional reason describing why quit confirmation was triggered.
-        reason: Option<String>,
-    },
     /// Trigger a tray menu action by item identifier.
     TriggerTrayItem {
         /// Tray menu item identifier.
@@ -478,24 +473,15 @@ pub struct PaneMetricsSnapshot {
     pub input_bytes: u64,
 }
 
-/// Captured quit dialog prompt for test-mode confirmation assertions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuitDialogRecord {
-    /// Monotonic prompt identifier.
-    pub id: u64,
-    /// Reason or prompt text shown to the user.
-    pub reason: String,
-    /// Recorded user answer (`"quit"` or `"cancel"`), or `None` while pending.
-    pub answer: Option<String>,
-}
-
 /// Stable action keys carried by tray projection items.
 pub mod tray_action {
     pub const NONE: &str = "none";
     pub const OPEN_WINDOW: &str = "open-window";
-    pub const GO_OFFLINE: &str = "go-offline";
-    pub const GO_ONLINE: &str = "go-online";
+    pub const TURN_OFF: &str = "turn-off";
+    pub const TURN_ON: &str = "turn-on";
+    pub const RECONNECT: &str = "reconnect";
+    pub const SIGN_IN: &str = "sign-in";
+    pub const NEW_AGENT: &str = "new-agent";
     pub const UPDATE_DOWNLOAD: &str = "update-download";
     pub const UPDATE_INSTALL: &str = "update-install";
     pub const UPDATE_OPEN_DOWNLOAD: &str = "update-open-download";
@@ -522,6 +508,8 @@ pub struct TrayItemProjection {
 pub struct TrayProjection {
     /// Current tray status line shown in the menu and tooltip.
     pub status: String,
+    /// The terminals of this computer are off, or not there yet.
+    pub dimmed: bool,
     /// Ordered displayed menu items.
     pub items: Vec<TrayItemProjection>,
 }
@@ -530,6 +518,7 @@ impl Default for TrayProjection {
     fn default() -> Self {
         Self {
             status: String::from("idle"),
+            dimmed: true,
             items: vec![
                 TrayItemProjection {
                     id: String::from("open-sigo"),
@@ -552,6 +541,7 @@ impl From<&TraySnapshot> for TrayProjection {
     fn from(snapshot: &TraySnapshot) -> Self {
         Self {
             status: snapshot.status.clone(),
+            dimmed: snapshot.dimmed,
             items: snapshot.items.clone(),
         }
     }
@@ -563,6 +553,8 @@ impl From<&TraySnapshot> for TrayProjection {
 pub struct TraySnapshot {
     /// Current tray status indicator (`"idle"`, `"attention"`, `"offline"`).
     pub status: String,
+    /// The terminals of this computer are off, or not there yet.
+    pub dimmed: bool,
     /// Ordered menu labels matching `trayLabels()` in the Electron fixture.
     pub labels: Vec<String>,
     /// Structured menu items.
@@ -590,6 +582,7 @@ impl Default for TraySnapshot {
         let labels = items.iter().map(|item| item.label.clone()).collect();
         Self {
             status: String::from("idle"),
+            dimmed: true,
             labels,
             items,
             clicked_ids: Vec::new(),
@@ -612,12 +605,8 @@ pub struct AutomationHooksState {
     pub local_file_opens: Vec<Vec<String>>,
     /// Answer of the file picker of `Insert file...`; `None` cancels it.
     pub open_panel_file: Option<PathBuf>,
-    /// Captured quit confirmation prompts.
-    pub quit_dialogs: Vec<QuitDialogRecord>,
     /// Tray status and menu items probe state.
     pub tray: TraySnapshot,
-    /// Next quit dialog sequence id.
-    pub next_quit_dialog_id: u64,
 }
 
 #[derive(Debug)]
@@ -747,15 +736,6 @@ impl ShellStore {
                 validate_link_url(&url)?;
                 guard.hooks.opened_urls.push(url.clone());
                 guard.snapshot.last_external_url = url;
-            }
-            ShellIntent::RequestQuit { reason } => {
-                guard.hooks.next_quit_dialog_id = guard.hooks.next_quit_dialog_id.saturating_add(1);
-                let id = guard.hooks.next_quit_dialog_id;
-                guard.hooks.quit_dialogs.push(QuitDialogRecord {
-                    id,
-                    reason: reason.unwrap_or_else(|| String::from("Quit Sigo?")),
-                    answer: None,
-                });
             }
             ShellIntent::TriggerTrayItem { id } => {
                 guard.hooks.tray.clicked_ids.push(id.clone());

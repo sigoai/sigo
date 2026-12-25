@@ -98,6 +98,7 @@ function followCatalog(
       if (!previous?.online) return;
       store.disconnect(key);
       invalidateInbox(true);
+      if (!previous.catalog) return;
       const catalogKey = [...botQueryKeys.list(key), "live"];
       const cached = client.getQueryData(catalogKey);
       void readBotCatalogSnapshot(target, previous.catalog)

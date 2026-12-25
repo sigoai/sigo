@@ -4,24 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { openTerminalChannel } from "./terminal-channel.ts";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
-/** A hardware keyboard the tests attach and detach. */
-const hardwareKeyboard = vi.hoisted(() => {
-  const listeners = new Set<(event: unknown) => void>();
-  const state = { connected: false };
-  return {
-    native: {
-      isConnected: () => state.connected,
-      addListener: (_name: "onChange", listener: (event: unknown) => void) => {
-        listeners.add(listener);
-        return { remove: () => listeners.delete(listener) };
-      },
-    },
-    set(connected: boolean) {
-      state.connected = connected;
-      for (const listener of listeners) listener({ connected });
-    },
-  };
-});
 const tools = vi.hoisted(() => ({ open: vi.fn() }));
 /** System keyboard events (`Keyboard.addListener`): `emit("keyboardWillShow")` plays one event to every listener. */
 const keyboard = vi.hoisted(() => {
@@ -55,6 +37,11 @@ vi.mock("react-native-reanimated", async () => {
   return createReanimatedMock();
 });
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+vi.mock("expo-image-picker", () => ({}));
+
 vi.mock("react-native-gesture-handler", () => ({
   usePinchGesture: (gesture: unknown) => gesture,
   GestureDetector: "GestureDetector",
@@ -64,15 +51,6 @@ vi.mock("react-native-quick-base64", () => ({
   toByteArray: (data: string) => Uint8Array.from(Buffer.from(data, "base64")),
   fromByteArray: (data: Uint8Array) => Buffer.from(data).toString("base64"),
 }));
-vi.mock("./hardware-keyboard.ts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./hardware-keyboard.ts")>();
-  const signal = actual.createHardwareKeyboardSignal(hardwareKeyboard.native);
-  return {
-    ...actual,
-    hardwareKeyboard: signal,
-    useHardwareKeyboard: () => actual.useHardwareKeyboard(signal),
-  };
-});
 vi.mock("./terminal-system-paste.tsx", () => ({ TerminalSystemPaste: "TerminalSystemPaste" }));
 
 vi.mock("expo", async () => {
@@ -89,6 +67,8 @@ vi.mock("expo", async () => {
             write: writeTerminal,
             viewportText: async () => "",
             readObserverSnapshot,
+            focusObservedInput: async () => true,
+            blurObservedInput: async () => undefined,
           }),
           [],
         );
@@ -175,18 +155,23 @@ vi.mock("./ui/index.ts", async () => {
   const { createElement } = await import("react");
   const { DEFAULT_TERMINAL_MODES, decodeTerminalModes } =
     await import("./ui/patterns/terminal-key-bar/terminalModes.ts");
+  const keys = await import("./ui/patterns/terminal-key-bar/terminalKeys.ts");
   return {
+    ...keys,
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Text", props, children),
-    ChatComposer: ({
+    TerminalMessageBox: ({
       header,
-      leadingAction,
-      footer,
+      paste,
       ...props
-    }: { header?: ReactNode; leadingAction?: ReactNode; footer?: ReactNode } & Record<
-      string,
-      unknown
-    >) => createElement("ChatComposer", props, header, leadingAction, footer),
+    }: { header?: ReactNode; paste?: ReactNode } & Record<string, unknown>) =>
+      createElement(
+        "TerminalMessageBox",
+        { testID: "terminal-message-box", ...props },
+        header,
+        paste,
+      ),
+    TerminalArrowPad: "TerminalArrowPad",
     DEFAULT_TERMINAL_MODES,
     decodeTerminalModes,
     Divider: "Divider",
@@ -194,11 +179,6 @@ vi.mock("./ui/index.ts", async () => {
     StatePanel: "StatePanel",
     Tag: ({ children }: { children?: ReactNode }) => createElement("Text", null, children),
     TerminalKeyBar: "TerminalKeyBar",
-    TERMINAL_KEY_PAGES: [
-      { id: "common", keys: [] },
-      { id: "control", keys: [] },
-      { id: "symbols", keys: [] },
-    ],
     Callout: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
       createElement("Text", { testID }, children),
   };
@@ -302,7 +282,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
     expect(
       renderer.container.queryAll(({ props }) => props.testID === "terminal-loading"),
     ).toHaveLength(0);
-    const composerBeforeFrame = byTestID(renderer, "terminal-composer");
+    const composerBeforeFrame = byTestID(renderer, "terminal-message-box");
     expect(composerBeforeFrame.props.ready).toBe(false);
     act(() => (composerBeforeFrame.props.onSend as () => void)());
     await flush();
@@ -315,7 +295,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
     expect(channel.input).not.toHaveBeenCalled(); // Never auto-replay
 
     // Manually send draft after first frame is ready: implicit take control runs on the new channel and input carries the new epoch
-    const composerReady = byTestID(renderer, "terminal-composer");
+    const composerReady = byTestID(renderer, "terminal-message-box");
     expect(composerReady.props.ready).toBe(true);
     act(() => (composerReady.props.onSend as () => void)());
     await flush();
@@ -359,7 +339,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
     expect(
       renderer.container.queryAll((el) => el.props.testID === "terminal-connection-banner"),
     ).toHaveLength(0);
-    act(() => (byTestID(renderer, "terminal-composer").props.onSend as () => void)());
+    act(() => (byTestID(renderer, "terminal-message-box").props.onSend as () => void)());
     await flush();
     expect(channel.input).toHaveBeenCalledTimes(1);
     act(() => renderer.unmount());
@@ -441,7 +421,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
     expect(
       renderer.container.queryAll(({ props }) => props.testID === "terminal-connection-banner"),
     ).toHaveLength(0);
-    const machineOutageComposer = byTestID(renderer, "terminal-composer");
+    const machineOutageComposer = byTestID(renderer, "terminal-message-box");
     expect(machineOutageComposer.props.ready).toBe(false);
     expect(machineOutageComposer.props.readOnly).toBe(false);
     expect(machineOutageComposer.props.statusLabel).toBeUndefined();
@@ -470,7 +450,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
     expect(
       renderer.container.queryAll((el) => el.props.testID === "terminal-connection-banner"),
     ).toHaveLength(0);
-    expect(byTestID(renderer, "terminal-composer").props.statusLabel).toBeUndefined();
+    expect(byTestID(renderer, "terminal-message-box").props.statusLabel).toBeUndefined();
     expect(channel.input).not.toHaveBeenCalled();
     act(() => renderer.unmount());
   });
@@ -586,7 +566,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
             },
           )}
           onAccessRequired={vi.fn()}
-          onSpaces={vi.fn()}
+          onComputers={vi.fn()}
         />,
       ),
     );
@@ -624,7 +604,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
             },
           )}
           onAccessRequired={vi.fn()}
-          onSpaces={vi.fn()}
+          onComputers={vi.fn()}
         />,
       ),
     );
@@ -634,12 +614,12 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
       "Remote machine identity changed",
     );
     expect(byTestID(renderer, "terminal-connection-banner-button").props.accessibilityLabel).toBe(
-      "Back to Spaces",
+      "Back to Computers",
     );
     const mismatchNotice = textOf(byTestID(renderer, "terminal-draft-notice"));
-    expect(mismatchNotice).toContain("return to Spaces");
+    expect(mismatchNotice).toContain("return to Computers");
     expect(mismatchNotice).not.toContain("Unsent");
-    const mismatchComposer = byTestID(renderer, "terminal-composer");
+    const mismatchComposer = byTestID(renderer, "terminal-message-box");
     expect(mismatchComposer.props.readOnly).toBe(true);
     expect(mismatchComposer.props.statusLabel).toBe("Unsent");
     expect(openTerminalChannel).toHaveBeenCalledTimes(1);
@@ -679,7 +659,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
             },
           )}
           onAccessRequired={vi.fn()}
-          onSpaces={vi.fn()}
+          onComputers={vi.fn()}
         />,
       ),
     );
@@ -689,7 +669,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
       "Remote machine identity changed",
     );
     expect(
-      renderer.container.queryAll((element) => element.props.testID === "terminal-composer"),
+      renderer.container.queryAll((element) => element.props.testID === "terminal-message-box"),
     ).toHaveLength(0);
     expect(
       renderer.container.queryAll((element) => element.props.testID === "terminal-draft-notice"),
@@ -737,7 +717,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
     expect(
       renderer.container.queryAll(({ props }) => props.testID === "terminal-connection-banner"),
     ).toHaveLength(0);
-    const localCoreComposer = byTestID(renderer, "terminal-composer");
+    const localCoreComposer = byTestID(renderer, "terminal-message-box");
     expect(localCoreComposer.props.ready).toBe(false);
     expect(localCoreComposer.props.readOnly).toBe(false);
     expect(localCoreComposer.props.statusLabel).toBeUndefined();

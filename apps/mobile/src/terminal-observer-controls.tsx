@@ -1,4 +1,4 @@
-// Terminal observer controls: composer visibility, draft notices, phone key bar, and the native More menu.
+// Terminal observer controls: what the input area shows, draft notices, and the native More menu.
 import { Text, View } from "react-native";
 
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
@@ -7,32 +7,26 @@ import type { ObserverSession } from "./terminal-observer-session.ts";
 import { holderLabel } from "./terminal-other-input.tsx";
 import { useTerminalTools } from "./terminal-tools-menu.tsx";
 import { terminalToolId } from "./terminal-tools.ts";
-import { Button, Tag, TerminalKeyBar } from "./ui/index.ts";
+import { Button, Tag } from "./ui/index.ts";
 
 export function useObserverControls(props: TerminalObserverProps, session: ObserverSession) {
-  const { link, place, tablet = false } = props;
+  const { link, place } = props;
   const {
     status,
     inputBlocked,
     connectionNotice,
     attaching,
     connectionInterrupted,
-    reconnectingWithFrame,
-    connectionIssue,
     identityMismatch,
     draft,
-    draftRetry,
+    rejectedDraft,
     sendDraft,
     lastFrameAt,
-    terminalModes,
-    enabledKeyBarPages,
-    sendPanelKeys,
     control,
     controlling,
     preferredGrid,
     keysDuringReconnect,
-    inputWay,
-    switchInputWay,
+    inputSurface,
     readScreen,
     failed,
     otherInput,
@@ -44,74 +38,56 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
   } = session;
 
   const sendDisabled = inputBlocked;
-  // Editable composer shows only while observing or during recoverable disconnects/reconnection; never show an
-  // editable input when the terminal is unavailable or remote identity mismatches. Keep any existing draft
-  // read-only and note it will not replay; hide the composer completely when no draft exists in those states.
   const unavailable = status === "unavailable";
   const bannerVisible = connectionNotice === "reconnecting" || connectionNotice === "warning";
   const showCenteredLoading = attaching && lastFrameAt === undefined && !connectionInterrupted;
   const loadingLabel = "Opening terminal...";
-  const composerVisible =
-    (!unavailable &&
-      !identityMismatch &&
-      (status === "observing" || reconnectingWithFrame || Boolean(connectionIssue?.blocking))) ||
-    draft !== "";
-  const composerReadOnly = (unavailable || identityMismatch) && draft !== "";
+  // The key bar and its message box are there from the first moment, so nothing moves once the terminal connects or
+  // drops. Once the terminal is gone for good only a draft that was never sent is left, to read and not to edit.
+  const inputVisible = !unavailable && !identityMismatch;
+  const keysDisabled =
+    !keysDuringReconnect &&
+    (status !== "observing" ||
+      sendDisabled ||
+      control === undefined ||
+      (!controlling && preferredGrid === undefined));
+  const draftLeft = !inputVisible && draft !== "";
+  const messageBoxVisible = draftLeft || (inputVisible && inputSurface.messageBoxOpen);
   const showUnsentDraftNotice = connectionNotice === "warning" && draft !== "";
   const draftNotice = showUnsentDraftNotice ? (
     <View testID="terminal-draft-notice" className="px-1">
       <Text className="text-label text-fg-muted">
         {status === "unavailable"
-          ? "Draft kept here. This terminal is no longer available—return to Spaces to reopen it and check the screen. The draft will not be replayed automatically."
+          ? "Draft kept here. This terminal is no longer available—return to Computers to reopen it and check the screen. The draft will not be replayed automatically."
           : identityMismatch
-            ? "Draft kept here. This remote machine's identity changed—return to Spaces to check the target before continuing. The draft will not be replayed automatically."
+            ? "Draft kept here. This remote machine's identity changed—return to Computers to check the target before continuing. The draft will not be replayed automatically."
             : "Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically."}
       </Text>
     </View>
   ) : undefined;
-  // Reply rejected (SIGO-300): guaranteed not written to terminal; keep draft and allow Retry. An insert whose
-  // outcome is unknown keeps the draft too, and its Retry inserts again without Enter.
-  const rejected = draftRetry?.outcome === "rejected";
+  // Reply rejected (SIGO-300): guaranteed not written to the terminal; keep the draft and allow Retry.
   const retryNotice =
-    !draftNotice && draftRetry && draft !== "" ? (
-      <View
-        testID={rejected ? "terminal-draft-rejected" : "terminal-draft-unconfirmed"}
-        className="gap-1 px-1"
-      >
+    !draftNotice && rejectedDraft && draft !== "" ? (
+      <View testID="terminal-draft-rejected" className="gap-1 px-1">
         <View className="flex-row items-center justify-between gap-2">
-          <Tag tone="warning">{rejected ? "Unsent" : "Unconfirmed"}</Tag>
+          <Tag tone="warning">Unsent</Tag>
           {status === "observing" && (
             <Button
               size="regular"
               variant="secondary"
-              onPress={() => sendDraft(draftRetry.submission.enter)}
+              onPress={() => sendDraft(rejectedDraft.enter)}
             >
               Retry
             </Button>
           )}
         </View>
         <Text className="text-label text-fg-muted">
-          {rejected
-            ? "Control moved to another device while sending, so the reply was not written to the terminal. Draft kept—check the screen and tap Retry."
-            : "Could not confirm whether the text was inserted. Draft kept—check the terminal, then tap Retry to insert it again without Enter."}
+          Control moved to another device while sending, so the reply was not written to the
+          terminal. Draft kept—check the screen and tap Retry.
         </Text>
       </View>
     ) : undefined;
-  // Phone bottom row (decision 0129 section 4): the input switch and the key bar, shown with the keyboard up or down.
-  const keyBar =
-    !tablet && ((status === "observing" && !sendDisabled) || keysDuringReconnect) ? (
-      <TerminalKeyBar
-        disabled={
-          !keysDuringReconnect &&
-          (control === undefined || (!controlling && preferredGrid === undefined))
-        }
-        modes={terminalModes}
-        pages={enabledKeyBarPages}
-        onKeys={sendPanelKeys}
-        inputSwitch={{ way: inputWay, onPress: switchInputWay }}
-      />
-    ) : undefined;
-  const composerHeader = draftNotice ?? retryNotice;
+  const messageBoxHeader = draftNotice ?? retryNotice;
 
   const tools = useTerminalTools({
     address: link.reference.terminalId,
@@ -144,13 +120,12 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     bannerVisible,
     showCenteredLoading,
     loadingLabel,
-    composerVisible,
-    composerReadOnly,
+    inputVisible,
+    keysDisabled,
+    messageBoxVisible,
+    messageBoxReadOnly: draftLeft,
     showUnsentDraftNotice,
-    draftNotice,
-    retryNotice,
-    keyBar,
-    composerHeader,
+    messageBoxHeader,
     tools,
     notice,
     nativeBar,

@@ -13,7 +13,6 @@ import {
   expectViewVisible,
   openMenuFrom,
 } from "./desktop-native-ui.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // From Files to a terminal or a pane (`DU-017`, SIGO-1196) on a real isolated core: a path, a line
 // reference or a picked file lands at the prompt of the focused terminal without Enter, and a file
@@ -80,7 +79,7 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
 
     app = await launchNativeDesktop(join(temp, "desktop"), {
       coreSocket: socket,
-      env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = app;
 

@@ -1,4 +1,5 @@
 import { act, createElement, Fragment, useImperativeHandle, type ReactNode, type Ref } from "react";
+import type { Root } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PageHeaderSlotProvider, type PageHeaderPatch } from "./page-header/page-header-slot.tsx";
@@ -7,24 +8,6 @@ import { terminalFontSizeStore } from "./storage/preferences-storage.ts";
 import { InputRejected, openTerminalChannel, TakeRefused } from "./terminal-channel.ts";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
-/** A hardware keyboard the tests attach and detach. */
-const hardwareKeyboard = vi.hoisted(() => {
-  const listeners = new Set<(event: unknown) => void>();
-  const state = { connected: false };
-  return {
-    native: {
-      isConnected: () => state.connected,
-      addListener: (_name: "onChange", listener: (event: unknown) => void) => {
-        listeners.add(listener);
-        return { remove: () => listeners.delete(listener) };
-      },
-    },
-    set(connected: boolean) {
-      state.connected = connected;
-      for (const listener of listeners) listener({ connected });
-    },
-  };
-});
 const tools = vi.hoisted(() => ({ open: vi.fn() }));
 /** System keyboard events (`Keyboard.addListener`): `emit("keyboardWillShow")` plays one event to every listener. */
 const keyboard = vi.hoisted(() => {
@@ -58,6 +41,11 @@ vi.mock("react-native-reanimated", async () => {
   return createReanimatedMock();
 });
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+vi.mock("expo-image-picker", () => ({}));
+
 vi.mock("react-native-gesture-handler", () => ({
   usePinchGesture: (gesture: unknown) => gesture,
   GestureDetector: "GestureDetector",
@@ -67,15 +55,6 @@ vi.mock("react-native-quick-base64", () => ({
   toByteArray: (data: string) => Uint8Array.from(Buffer.from(data, "base64")),
   fromByteArray: (data: Uint8Array) => Buffer.from(data).toString("base64"),
 }));
-vi.mock("./hardware-keyboard.ts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./hardware-keyboard.ts")>();
-  const signal = actual.createHardwareKeyboardSignal(hardwareKeyboard.native);
-  return {
-    ...actual,
-    hardwareKeyboard: signal,
-    useHardwareKeyboard: () => actual.useHardwareKeyboard(signal),
-  };
-});
 vi.mock("./terminal-system-paste.tsx", () => ({ TerminalSystemPaste: "TerminalSystemPaste" }));
 
 vi.mock("expo", async () => {
@@ -92,6 +71,8 @@ vi.mock("expo", async () => {
             write: writeTerminal,
             viewportText: async () => "",
             readObserverSnapshot,
+            focusObservedInput: async () => true,
+            blurObservedInput: async () => undefined,
           }),
           [],
         );
@@ -178,18 +159,23 @@ vi.mock("./ui/index.ts", async () => {
   const { createElement } = await import("react");
   const { DEFAULT_TERMINAL_MODES, decodeTerminalModes } =
     await import("./ui/patterns/terminal-key-bar/terminalModes.ts");
+  const keys = await import("./ui/patterns/terminal-key-bar/terminalKeys.ts");
   return {
+    ...keys,
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Text", props, children),
-    ChatComposer: ({
+    TerminalMessageBox: ({
       header,
-      leadingAction,
-      footer,
+      paste,
       ...props
-    }: { header?: ReactNode; leadingAction?: ReactNode; footer?: ReactNode } & Record<
-      string,
-      unknown
-    >) => createElement("ChatComposer", props, header, leadingAction, footer),
+    }: { header?: ReactNode; paste?: ReactNode } & Record<string, unknown>) =>
+      createElement(
+        "TerminalMessageBox",
+        { testID: "terminal-message-box", ...props },
+        header,
+        paste,
+      ),
+    TerminalArrowPad: "TerminalArrowPad",
     DEFAULT_TERMINAL_MODES,
     decodeTerminalModes,
     Divider: "Divider",
@@ -197,11 +183,6 @@ vi.mock("./ui/index.ts", async () => {
     StatePanel: "StatePanel",
     Tag: ({ children }: { children?: ReactNode }) => createElement("Text", null, children),
     TerminalKeyBar: "TerminalKeyBar",
-    TERMINAL_KEY_PAGES: [
-      { id: "common", keys: [] },
-      { id: "control", keys: [] },
-      { id: "symbols", keys: [] },
-    ],
     Callout: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
       createElement("Text", { testID }, children),
   };
@@ -224,6 +205,9 @@ import {
   textOf,
   toolsMenu,
 } from "./test/terminal-observer-harness.tsx";
+
+const messageBoxes = (renderer: Root) =>
+  renderer.container.queryAll((node) => node.type === "TerminalMessageBox");
 
 describe("TerminalObserver 断线保帧", () => {
   beforeEach(() => {
@@ -265,7 +249,7 @@ describe("TerminalObserver 断线保帧", () => {
     expect(vi.mocked(openTerminalChannel).mock.calls).toHaveLength(1);
     expect(mounts.count).toBe(1);
     // Still writable: take-control receipt was not cleared, no re-take needed.
-    expect(byTestID(renderer, "terminal-composer").props.sendLabel).toBe("Send");
+    expect(byTestID(renderer, "terminal-message-box").props.sendLabel).toBe("Send");
   });
 
   it("按键触发的接管失败丢掉排队草稿，后续控制事件不会补发", async () => {
@@ -283,7 +267,7 @@ describe("TerminalObserver 断线保帧", () => {
     });
     await flush();
 
-    const composer = byTestID(renderer, "terminal-composer");
+    const composer = byTestID(renderer, "terminal-message-box");
     act(() => (composer.props.onSend as () => void)());
     await flush();
     expect(channel.take).toHaveBeenCalledTimes(1);
@@ -326,14 +310,14 @@ describe("TerminalObserver 断线保帧", () => {
     expect(channel.take).not.toHaveBeenCalled();
     expect(vi.mocked(openTerminalChannel).mock.calls[0]?.[3]).toBe(true);
 
-    act(() => (byTestID(renderer, "terminal-composer").props.onSend as () => void)());
+    act(() => (byTestID(renderer, "terminal-message-box").props.onSend as () => void)());
     await flush();
     await flush();
     expect(channel.take).toHaveBeenCalledExactlyOnceWith({ cols: 20, rows: 8 });
     expect(channel.input).toHaveBeenCalledExactlyOnceWith(2, [
       new TextEncoder().encode("中文\r第二行\r"),
     ]);
-    expect(byTestID(renderer, "terminal-composer").props.value).toBe("");
+    expect(messageBoxes(renderer)).toHaveLength(0);
     act(() => stream.end());
     await flush();
   });
@@ -374,7 +358,7 @@ describe("TerminalObserver 断线保帧", () => {
         },
       });
     });
-    act(() => (byTestID(renderer, "terminal-composer").props.onSend as () => void)());
+    act(() => (byTestID(renderer, "terminal-message-box").props.onSend as () => void)());
     await flush();
     await flush();
     return { renderer, stream };
@@ -389,7 +373,7 @@ describe("TerminalObserver 断线保帧", () => {
     expect(channel.input).toHaveBeenCalledExactlyOnceWith(2, [
       new TextEncoder().encode("\x1b[200~explain this error\rthen fix it\x1b[201~\r"),
     ]);
-    expect(byTestID(renderer, "terminal-composer").props.value).toBe("");
+    expect(messageBoxes(renderer)).toHaveLength(0);
     act(() => stream.end());
     await flush();
   });
@@ -405,7 +389,7 @@ describe("TerminalObserver 断线保帧", () => {
     const decoder = new TextDecoder("utf-8", { fatal: true });
     const text = chunks.map((chunk) => decoder.decode(chunk));
     expect(text.join("")).toBe(`\x1b[200~${line}\r${line}\x1b[201~\r`);
-    expect(byTestID(renderer, "terminal-composer").props.value).toBe("");
+    expect(messageBoxes(renderer)).toHaveLength(0);
     expect(renderer.container.queryAll((node) => textOf(node).includes("too long"))).toEqual([]);
     act(() => stream.end());
     await flush();
@@ -415,21 +399,8 @@ describe("TerminalObserver 断线保帧", () => {
     channel.input.mockRejectedValueOnce(new InputRejected("stale_epoch"));
     const { renderer, stream } = await sendDraftAfter("$ ", "a\nb");
     expect(channel.input).toHaveBeenCalledExactlyOnceWith(2, [new TextEncoder().encode("a\rb\r")]);
-    expect(byTestID(renderer, "terminal-composer").props.value).toBe("a\nb");
+    expect(byTestID(renderer, "terminal-message-box").props.value).toBe("a\nb");
     byTestID(renderer, "terminal-draft-rejected");
-    act(() => stream.end());
-    await flush();
-  });
-
-  it("configures the message box for literal text: no autocorrect, autocapitalize, spell check or smart punctuation", async () => {
-    const { renderer, stream } = await sendDraftAfter("$ ", "");
-    const composer = byTestID(renderer, "terminal-composer");
-    expect(composer.props).toMatchObject({
-      autoCorrect: false,
-      autoCapitalize: "none",
-      spellCheck: false,
-      smartPunctuation: false,
-    });
     act(() => stream.end());
     await flush();
   });
@@ -452,7 +423,7 @@ describe("TerminalObserver 断线保帧", () => {
     await flush();
   });
 
-  it("declares the phone native bar with More, keeps Back to Spaces out of More, and declares the same bar in the iPad detail column", async () => {
+  it("declares the phone native bar with More, keeps Back to Computers out of More, and declares the same bar in the iPad detail column", async () => {
     vi.mocked(openTerminalChannel).mockImplementation(
       openWith(async function* () {
         yield* [];
@@ -470,7 +441,7 @@ describe("TerminalObserver 断线保帧", () => {
             onAccessRequired={vi.fn()}
             pageHeader={{ title: "demo", contentBehindBar: false, hidden: headerHidden }}
             headerHidden={headerHidden}
-            onSpaces={vi.fn()}
+            onComputers={vi.fn()}
           />
         </PageHeaderSlotProvider>,
       );
@@ -483,7 +454,7 @@ describe("TerminalObserver 断线保帧", () => {
     expect(tools.open).toHaveBeenCalledTimes(1);
     // Phone draws no in-content glass trigger; the native bar owns back, title, and More.
     expect(phone.container.queryAll((element) => element.type === "ToolsTrigger")).toHaveLength(0);
-    expect("onSpaces" in toolsMenu(phone).props).toBe(false);
+    expect("onComputers" in toolsMenu(phone).props).toBe(false);
 
     // Landscape with the keyboard up: the bar hides and More stays reachable in the compact row.
     act(() => render(true));
@@ -502,7 +473,7 @@ describe("TerminalObserver 断线保帧", () => {
             onAccessRequired={vi.fn()}
             pageHeader={{ title: "demo", contentBehindBar: false, hideBackButton: true }}
             tablet
-            onSpaces={vi.fn()}
+            onComputers={vi.fn()}
           />
         </PageHeaderSlotProvider>,
       ),

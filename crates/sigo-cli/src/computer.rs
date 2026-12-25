@@ -46,8 +46,8 @@ use crate::open_place::{OpenFlags, Place, open_place};
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{RemoteConnectError, RemoteConnectInfo, connect_remote_computer};
 use crate::table::format_table;
+use crate::update::current_app_version;
 
-const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const LOCAL_RPC_TIMEOUT: Duration = Duration::from_secs(16);
 const REMOTE_CONNECT_TIMEOUT: Duration = Duration::from_secs(16);
 /// Each poll also checks the account link with the Service.
@@ -662,7 +662,7 @@ async fn notify_daemon_refresh_link_best_effort(state_dir: &Path) {
     if let Ok(client) = LocalDaemonClient::connect(state_dir, REFRESH_LINK_TIMEOUT).await {
         let _ = client
             .hello(
-                APP_VERSION,
+                &current_app_version(),
                 vec!["computer".to_owned()],
                 REFRESH_LINK_TIMEOUT,
             )
@@ -734,7 +734,7 @@ async fn connect_async(selector: &str, output: &mut OutputWriter<'_>) -> Result<
         other => other.map_err(RemoteConnectError::into_cli_error)?,
     };
 
-    let app_version = crate::update::current_app_version();
+    let app_version = current_app_version();
     let id = &selected.computer.id;
     let name = sanitize_computer_name(&selected.computer.name);
     let version = &info.version;
@@ -970,7 +970,11 @@ async fn mutate_computer(
                     )
                 })?;
             let _hello = client
-                .hello(APP_VERSION, vec!["computer".to_owned()], LOCAL_RPC_TIMEOUT)
+                .hello(
+                    &current_app_version(),
+                    vec!["computer".to_owned()],
+                    LOCAL_RPC_TIMEOUT,
+                )
                 .await
                 .map_err(map_local_rpc_err)?;
             let reply = client
@@ -1943,7 +1947,11 @@ async fn device_list_async(
 async fn query_local_devices(state_dir: &Path) -> Result<ListOwnerDevicesResponse, CliError> {
     if let Ok(client) = LocalDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT).await {
         let _ = client
-            .hello(APP_VERSION, vec!["computer".to_owned()], LOCAL_RPC_TIMEOUT)
+            .hello(
+                &current_app_version(),
+                vec!["computer".to_owned()],
+                LOCAL_RPC_TIMEOUT,
+            )
             .await;
         if let Ok(resp) = client.list_owner_devices(LOCAL_RPC_TIMEOUT).await {
             client.close();

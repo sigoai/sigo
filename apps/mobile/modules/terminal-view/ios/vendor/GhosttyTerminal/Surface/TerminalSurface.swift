@@ -58,6 +58,19 @@ public final class TerminalSurface {
         return true
     }
 
+    /// Sends text from the keyboard as a key press. ``sendText(_:)`` is a paste: a program in bracketed paste mode
+    /// would get every letter as one.
+    func sendTypedText(_ text: String) {
+        var event = ghostty_input_key_s()
+        event.action = GHOSTTY_ACTION_PRESS
+        event.keycode = TerminalHardwareKeyRouter.unidentifiedAppKitKeyCode
+        event.unshifted_codepoint = text.unicodeScalars.first?.value ?? 0
+        text.withCString { pointer in
+            event.text = pointer
+            _ = sendKeyEvent(event)
+        }
+    }
+
     @discardableResult
     func sendMouseButton(
         state: ghostty_input_mouse_state_e,

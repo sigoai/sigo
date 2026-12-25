@@ -12,7 +12,7 @@ use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc};
 use tokio_util::task::TaskTracker;
 
-use crate::records::{ChannelOutboundTx, OutboundFrame};
+use crate::records::{ChannelOutboundTx, FrameKind, OutboundFrame};
 use crate::stream::SharedTerminalStream;
 use crate::tracer::LatencyTracer;
 
@@ -77,7 +77,7 @@ pub(crate) fn spawn_mount_forwarder(
                                         && fwd_tx
                                             .send(OutboundFrame {
                                                 bytes: ctrl_buf.clone(),
-                                                is_output: false,
+                                                kind: FrameKind::Control,
                                             })
                                             .is_err()
                                     {
@@ -133,7 +133,7 @@ pub(crate) fn spawn_mount_forwarder(
                                         {
                                             let _ = fwd_tx.send(OutboundFrame {
                                                 bytes: ctrl_buf.clone(),
-                                                is_output: false,
+                                                kind: FrameKind::Control,
                                             });
                                         }
                                     }
@@ -159,7 +159,7 @@ pub(crate) fn spawn_mount_forwarder(
                                         && fwd_tx
                                             .send(OutboundFrame {
                                                 bytes: ctrl_buf.clone(),
-                                                is_output: false,
+                                                kind: FrameKind::Control,
                                             })
                                             .is_err()
                                     {
@@ -198,7 +198,7 @@ pub(crate) fn spawn_mount_forwarder(
                                                             if encode_downstream_into(&ctrl_rec, &mut ctrl_buf).is_ok()
                                                                 && fwd_tx.send(OutboundFrame {
                                                                     bytes: ctrl_buf.clone(),
-                                                                    is_output: false,
+                                                                    kind: FrameKind::Control,
                                                                 }).is_err()
                                                             {
                                                                 return;
@@ -251,7 +251,7 @@ pub(crate) fn spawn_mount_forwarder(
                                         if fwd_tx
                                             .send(OutboundFrame {
                                                 bytes: frame_buf.clone(),
-                                                is_output: true,
+                                                kind: FrameKind::Output,
                                             })
                                             .is_err()
                                         {
@@ -274,7 +274,7 @@ pub(crate) fn spawn_mount_forwarder(
                                     {
                                         let _ = fwd_tx.send(OutboundFrame {
                                             bytes: ctrl_buf.clone(),
-                                            is_output: false,
+                                            kind: FrameKind::Control,
                                         });
                                     }
                                     return;
@@ -300,7 +300,7 @@ pub(crate) fn spawn_mount_forwarder(
                                                 if encode_downstream_into(&ctrl_rec, &mut ctrl_buf).is_ok()
                                                     && fwd_tx.send(OutboundFrame {
                                                         bytes: ctrl_buf.clone(),
-                                                        is_output: false,
+                                                        kind: FrameKind::Control,
                                                     }).is_err()
                                                 {
                                                     return;

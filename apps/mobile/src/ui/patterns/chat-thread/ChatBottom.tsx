@@ -110,6 +110,7 @@ export function ChatBottom(props: ChatBottomProps) {
               onSelectionChange={({ nativeEvent }) => picks.onSelection(nativeEvent.selection.end)}
               onFocusChange={onFieldFocus}
               placeholder={compose.placeholder}
+              example={compose.example}
               onSend={compose.submit}
               ticked={compose.ticked}
               onStop={compose.stop}

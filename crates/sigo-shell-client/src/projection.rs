@@ -25,8 +25,8 @@ use crate::coalesce::MetadataCoalescer;
 use crate::error::ShellClientError;
 use crate::features::{Feature, FeatureProblem};
 use crate::inbox::{
-    ComputerInboxSource, InboxProjectionOptions, agent_state_for_terminal, canonical_agent_state,
-    higher_agent_state, inbox_entry_for_terminal, project_unified_inbox,
+    ComputerInboxSource, InboxProjectionOptions, agent_state_for_terminal, higher_agent_state,
+    inbox_entry_for_terminal, project_unified_inbox, shown_agent_state,
 };
 use crate::ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 use crate::slices::{
@@ -451,8 +451,8 @@ impl ComputerRecord {
             InboxMarkActionKind::Read => {
                 mark.read = true;
                 // A finished turn that was seen is idle, as its Host will say (`herdr.seen`).
-                if entry.state == "Done" {
-                    "Idle".clone_into(&mut entry.state);
+                // The reported state stays: the Host matches later marks by it.
+                if entry.group == "Done" {
                     "Idle".clone_into(&mut entry.group);
                 }
             }
@@ -1999,8 +1999,9 @@ fn build_tab_item(
         });
         let core_id = dir_entry.map_or(layout.core_id.as_str(), |(c, _)| c.core_id.as_str());
         if let Some(entry) = inbox_entry_for_terminal(&record.inbox_entries, core_id, terminal_id) {
-            unread |= !entry.mark.read && canonical_agent_state(&entry.state) == Some("Done");
-            agent_state = higher_agent_state(agent_state, Some(&entry.state));
+            let shown = shown_agent_state(entry);
+            unread |= !entry.mark.read && shown == Some("Done");
+            agent_state = higher_agent_state(agent_state, shown);
         }
     }
 

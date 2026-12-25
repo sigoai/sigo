@@ -4,6 +4,7 @@ export {
   type BotConversationViewState,
 } from "../client/conversation-reducer.ts";
 export {
+  BotCatalogLockedError,
   botCatalogQueryOptions,
   botDetailQueryOptions,
   botInboxQueryOptions,
@@ -12,9 +13,11 @@ export {
   type BotEnvironmentTarget,
 } from "./bot-query-options.ts";
 export {
+  botListStatus,
   useAccountBotQueries,
   useEnvironmentBot,
   type AccountBotQueries,
+  type BotListStatus,
 } from "./use-account-bots.ts";
 export {
   useBotConversationSubscription,

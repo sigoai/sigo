@@ -32,7 +32,7 @@ Amended 2026-12-19, after Desktop 0.1.24 kept talking to a 0.1.20 Host daemon wh
 
 ### Startup never blocks a client
 
-- **Desktop never shows a blank window.** A window waits a short grace period for the managed Host daemon, then shows This computer Settings, which reports the service state and offers Go online, until the service serves. The workbench then loads in place.
+- **Desktop never shows a blank window.** A window shows the loading shape for one second, then what the service does or needs, with the action that helps, until the service serves ([ADR-0101](./0101-one-os-managed-daemon-that-follows-desktop.md)). The workbench then loads in place.
 - **The supervisor always comes up.** Startup validation of one capability's stores belongs to that capability's worker. A failure degrades that capability instead of ending the process. `hello` and status report degraded capabilities with a stable code and a recovery action so every client can explain them.
 - **Connector credentials that cannot be decrypted are quarantined, not fatal.** The affected connections are marked as needing reauthorization. Their rows and the vault key are kept unchanged so a restored key can recover them. Connectors keep working for every other connection.
 - **Crash loops are bounded and visible.** The daemon records each startup failure (version, stable code, consecutive count, first and last time) in an owner-only health file in the state directory, classifies its exit status, and backs off. The service definition throttles restarts. Logs are structured and repeated failures are counted instead of repeated. `sigo doctor` reports runtime skew, broken selections, crash loops, and degraded capabilities.

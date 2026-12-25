@@ -56,11 +56,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let first = args.next().ok_or("state directory required")?;
     let state_dir = PathBuf::from(first);
     let update_desktop = args.next().ok_or("update direction required")? == "desktop";
-    // Hold the same live instance lock as the real daemon so Desktop can establish ownership
-    // without relying on a compatible Hello response.
-    let host = std::env::var("SIGO_DAEMON_HOST").unwrap_or_else(|_| String::from("cli"));
+    // Hold the same live instance lock as the real daemon so Desktop sees a live daemon that it
+    // cannot talk to.
     let sigo_store::AcquireOutcome::Acquired(_instance) =
-        sigo_store::InstanceLock::acquire(&state_dir, &host)?
+        sigo_store::InstanceLock::acquire(&state_dir, "cli")?
     else {
         return Err("state directory already has a live instance".into());
     };

@@ -268,6 +268,7 @@ mod tests {
             trusted_devices: 2,
             workbench_origin: "http://127.0.0.1:41234".to_owned(),
             degraded: vec![],
+            activity: None,
         };
         assert_eq!(
             StatusResponse::decode(status.encode_to_vec().as_slice()).unwrap(),

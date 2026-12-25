@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::{InboxEntryDetail, InboxMarkActionKind, InboxMarkTarget};
 use sigo_layout_client::AgentState as LayoutAgentState;
 use sigo_shell_client::{
-    BotTaskTarget, InboxTarget, TerminalTarget, WorkbenchProjection, bot_route,
+    BotTaskTarget, InboxTarget, TerminalTarget, WorkbenchProjection, bot_route, shown_agent_state,
 };
 use tokio::sync::watch;
 
@@ -343,7 +343,7 @@ impl InboxController {
                 let status = entry_opt
                     .as_ref()
                     .map_or(LayoutAgentState::InProgress, |e| {
-                        parse_layout_agent_state(&e.state)
+                        parse_layout_agent_state(shown_agent_state(e).unwrap_or("Idle"))
                     });
                 let _ = self
                     .inner
@@ -481,13 +481,6 @@ impl InboxController {
     }
 }
 
-fn is_entry_unread(entry: &InboxEntryDetail) -> bool {
-    if entry.group == "Idle" || entry.state == "Idle" {
-        return false;
-    }
-    !entry.mark.read
-}
-
 /// The finished turns the user sees now and has not acknowledged yet. Requests (`Needs you`) stay
 /// unread until the user acts on them.
 fn seen_targets(
@@ -519,8 +512,7 @@ fn seen_targets(
             };
             let entry = inbox.inbox_entry(&target)?;
             let unsettled = settled.get(&target) != Some(&entry.turn);
-            (entry.group == "Done" && is_entry_unread(&entry) && unsettled)
-                .then_some((target, entry))
+            (entry.group == "Done" && !entry.mark.read && unsettled).then_some((target, entry))
         })
         .collect()
 }

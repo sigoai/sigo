@@ -5,7 +5,7 @@ component: apps/desktop/src/ui/StateMark.tsx#StateMark
 
 # StateMark (Native macOS NSH)
 
-What an agent is doing, drawn the same in the sidebar, on a tab and in a menu ([StateMark.dc.html](../../../../docs/design/StateMark.dc.html), [decision 0179](../../../../docs/design/decisions/0179-tabs-on-top-places-and-agents.md)). Web and the phone still draw a spinner and a red dot of their own.
+What an agent is doing, drawn the same in the sidebar, on a tab and in a menu ([StateMark.dc.html](../../../../docs/design/StateMark.dc.html), [decision 0179](../../../../docs/design/decisions/0179-tabs-on-top-places-and-agents.md)). The phone draws it too, on its Computers page. Web still draws a spinner and a red dot of its own.
 
 ## Structure
 

@@ -27,8 +27,8 @@ use crate::reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot, ReconnectTr
 use crate::transport::local::LocalUnixConnector;
 use crate::transport::relay::{RelayConnector, RelayCredentialPort};
 use crate::transport::{
-    CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
-    RpcResponseStreamPort,
+    ActivityStreamPort, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
+    RecordsStreamPort, RpcResponseStreamPort,
 };
 use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
@@ -366,6 +366,20 @@ impl EnvironmentClient {
             Box::pin(async move { conn.status(options.rpc_timeout).await })
         })
         .await
+    }
+
+    /// Watches the Host daemon activity on the Secure channel that is open now, so a client learns
+    /// that it became idle without polling. It never dials: the watch comes back with
+    /// [`Self::next_generation`].
+    pub async fn watch_activity(
+        &self,
+    ) -> Result<Box<dyn ActivityStreamPort>, EnvironmentClientError> {
+        let conn = self
+            .current_connection()
+            .await
+            .ok_or(ChannelError::NotConnected)?;
+        let opened = conn.watch_activity().await;
+        self.heed_access_verdict(&conn, opened).await
     }
 
     /// Executes `EnvironmentService/Diagnostics` (retries once after silent reconnect on drop).
@@ -1267,6 +1281,7 @@ mod tests {
                     trusted_devices: 0,
                     workbench_origin: String::new(),
                     degraded: vec![],
+                    activity: None,
                 })
             })
         }
@@ -1698,6 +1713,28 @@ mod tests {
         client.shutdown().await;
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn an_activity_watch_neither_dials_nor_ends_the_generation() {
+        let connector = Arc::new(FakeConnector::new());
+        let client = connect_fake(&connector).await;
+        // This daemon does not offer the call.
+        let refused = client.watch_activity().await.err().unwrap();
+        assert!(refused.as_call().is_some(), "{refused}");
+        assert_eq!(client.snapshot().generation, 1);
+
+        // The daemon left, and the next attempt of the client waits for its pause.
+        let mut snapshots = client.subscribe();
+        connector.simulate_daemon_restart();
+        snapshots.wait_for(|snap| !snap.connected).await.unwrap();
+        let away = client.watch_activity().await.err().unwrap();
+        assert!(matches!(
+            away,
+            EnvironmentClientError::Channel(ChannelError::NotConnected)
+        ));
+        assert_eq!(connector.connects.load(Ordering::Relaxed), 1);
+        client.shutdown().await;
+    }
+
     #[tokio::test]
     async fn fake_port_handles_planned_restart_and_power_events() {
         let connector = Arc::new(FakeConnector::new());
@@ -1815,6 +1852,7 @@ mod tests {
                         trusted_devices: 1,
                         workbench_origin: String::new(),
                         degraded: vec![],
+                        activity: None,
                     })
                 })
             }

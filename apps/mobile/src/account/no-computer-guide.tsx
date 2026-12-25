@@ -36,16 +36,64 @@ async function shareDesktopDownloadLink(fallbackCopy: (value: string) => void): 
   }
 }
 
+/** The ways to add a computer, for the empty page and for the Add computer sheet. */
+export function AddComputerSteps({
+  onConfirmDevice,
+}: {
+  /** Confirm the `sigo computer link --device-code` device code on this phone. */
+  readonly onConfirmDevice: () => void;
+}) {
+  const { copy, isCopied, error } = useCopy();
+  const copiedLink = isCopied(DESKTOP_DOWNLOAD_URL);
+  const copiedCommand = isCopied(LINK_COMMAND);
+  return (
+    <SettingsGroup footer={`CLI sign-in shows a device code. Confirm it on this ${phoneName()}.`}>
+      <SettingsRow
+        label="Send the download link to your computer"
+        sub="macOS · Windows · Linux desktop"
+        leading={<RowIcon name="download-outline" tone="accent" />}
+        {...(copiedLink
+          ? { value: "Copied link" }
+          : error === DESKTOP_DOWNLOAD_URL && { value: "Copy failed" })}
+        accessibilityRole="button"
+        onPress={() => void shareDesktopDownloadLink(copy)}
+        testID="share-download-link"
+      />
+      <SettingsRow
+        label="Server has no GUI"
+        sub={<Text className="font-mono text-label text-fg-muted">{LINK_COMMAND}</Text>}
+        leading={<RowIcon name="terminal-outline" />}
+        control={
+          <Button
+            size="small"
+            variant="ghost"
+            leftIcon={copiedCommand ? "checkmark" : "copy-outline"}
+            accessibilityLabel="Copy command"
+            testID="copy-sigo-login"
+            onPress={() => copy(LINK_COMMAND)}
+          >
+            {copiedCommand ? "Copied" : error === LINK_COMMAND ? "Copy failed" : "Copy"}
+          </Button>
+        }
+      />
+      <SettingsRow
+        label="Enter device code from computer"
+        leading={<RowIcon name="key-outline" />}
+        chevron
+        accessibilityRole="button"
+        onPress={onConfirmDevice}
+        testID="confirm-device-code"
+      />
+    </SettingsGroup>
+  );
+}
+
 export interface NoComputerGuideProps {
   readonly name: string;
-  /** Confirm the `sigo computer link --device-code` device code on this phone. */
   readonly onConfirmDevice: () => void;
 }
 
 export function NoComputerGuide({ name, onConfirmDevice }: NoComputerGuideProps) {
-  const { copy, isCopied, error } = useCopy();
-  const copiedLink = isCopied(DESKTOP_DOWNLOAD_URL);
-  const copiedCommand = isCopied(LINK_COMMAND);
   return (
     <View style={styles.empty} testID="no-computer">
       <IconHero
@@ -58,44 +106,7 @@ export function NoComputerGuide({ name, onConfirmDevice }: NoComputerGuideProps)
         Install Sigo on a computer and sign in as {name}.{"\n"}It appears here automatically once
         the computer is online.
       </IconHero>
-      <SettingsGroup footer={`CLI sign-in shows a device code. Confirm it on this ${phoneName()}.`}>
-        <SettingsRow
-          label="Send the download link to your computer"
-          sub="macOS · Windows · Linux desktop"
-          leading={<RowIcon name="download-outline" tone="accent" />}
-          {...(copiedLink
-            ? { value: "Copied link" }
-            : error === DESKTOP_DOWNLOAD_URL && { value: "Copy failed" })}
-          accessibilityRole="button"
-          onPress={() => void shareDesktopDownloadLink(copy)}
-          testID="share-download-link"
-        />
-        <SettingsRow
-          label="Server has no GUI"
-          sub={<Text className="font-mono text-label text-fg-muted">{LINK_COMMAND}</Text>}
-          leading={<RowIcon name="terminal-outline" />}
-          control={
-            <Button
-              size="small"
-              variant="ghost"
-              leftIcon={copiedCommand ? "checkmark" : "copy-outline"}
-              accessibilityLabel="Copy command"
-              testID="copy-sigo-login"
-              onPress={() => copy(LINK_COMMAND)}
-            >
-              {copiedCommand ? "Copied" : error === LINK_COMMAND ? "Copy failed" : "Copy"}
-            </Button>
-          }
-        />
-        <SettingsRow
-          label="Enter device code from computer"
-          leading={<RowIcon name="key-outline" />}
-          chevron
-          accessibilityRole="button"
-          onPress={onConfirmDevice}
-          testID="confirm-device-code"
-        />
-      </SettingsGroup>
+      <AddComputerSteps onConfirmDevice={onConfirmDevice} />
       <View accessibilityLiveRegion="polite" style={styles.waiting}>
         <Spinner tone="neutral" />
         <Text className="text-body text-fg-muted">Waiting for computer to come online…</Text>

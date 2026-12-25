@@ -162,7 +162,7 @@ export const PHASE = {
   }),
   asking: (asked: ChatRequest): ChatPhase => ({ case: "asking", value: { request: asked } }),
   panel: (shown: ChatPanel): ChatPhase => ({ case: "panel", value: shown }),
-  notStarted: { case: "notStarted", value: {} } as ChatPhase,
+  notStarted: { case: "notStarted", value: { example: 'Try "fix lint errors"' } } as ChatPhase,
   unavailable: (text: string, shown: ChatPanel | null = null): ChatPhase => ({
     case: "unavailable",
     value: { text, panel: shown },

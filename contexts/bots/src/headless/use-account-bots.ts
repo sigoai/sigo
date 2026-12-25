@@ -9,16 +9,37 @@ import { acquireBotCatalog, retryBotCatalog } from "./bot-catalog-stream.ts";
 import {
   botCatalogQueryOptions,
   botInboxQueryOptions,
+  BotCatalogLockedError,
   type BotCatalogRead,
   type BotEnvironmentTarget,
 } from "./bot-query-options.ts";
+
+/**
+ * What an empty list of Bots means. Only `ready` means that there are none; `locked` is solved by
+ * opening the computer, and `failed` by a retry.
+ */
+export type BotListStatus = "loading" | "failed" | "locked" | "ready";
+
+/** The status of an empty list that these catalogs make. */
+export function botListStatus(catalogs: readonly UseQueryResult<BotCatalogRead>[]): BotListStatus {
+  if (catalogs.some((catalog) => catalog.isPending)) return "loading";
+  const failures = catalogs.filter((catalog) => catalog.isError);
+  if (failures.length === 0) return "ready";
+  return failures.every(({ error }) => error instanceof BotCatalogLockedError)
+    ? "locked"
+    : "failed";
+}
 
 export interface AccountBotQueries {
   readonly catalogs: readonly UseQueryResult<BotCatalogRead>[];
   readonly entries: readonly BotTaskInboxEntry[];
   /** By target: why its computer answers but its Bots do not. */
   readonly problems: readonly (BotsProblem | undefined)[];
-  readonly retry: (environmentKey: string) => void;
+  readonly status: BotListStatus;
+  /** Reads the catalogs that failed again. */
+  readonly retry: () => void;
+  /** Asks one computer for its Bots now instead of after the pause between two tries. */
+  readonly retryComputer: (environmentKey: string) => void;
 }
 
 export function useAccountBotQueries(
@@ -83,7 +104,16 @@ export function useAccountBotQueries(
   const problems = targets.map((target) =>
     target.avoidWake ? undefined : failing.get(target.environmentKey),
   );
-  return { catalogs, entries, problems, retry: (key) => retryBotCatalog(queryClient, key) };
+  return {
+    catalogs,
+    entries,
+    problems,
+    status: botListStatus(catalogs),
+    retry: () => {
+      for (const catalog of catalogs) if (catalog.isError) void catalog.refetch();
+    },
+    retryComputer: (key) => retryBotCatalog(queryClient, key),
+  };
 }
 
 export function useEnvironmentBot<T>(

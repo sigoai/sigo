@@ -21,8 +21,8 @@ use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::list_remote_devices;
 use crate::table::format_table;
 use crate::terminal::build_current_thread_runtime;
+use crate::update::current_app_version;
 
-const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const LOCAL_RPC_TIMEOUT: Duration = Duration::from_secs(5);
 const MIN_DEVICE_PREFIX: usize = 6;
 const SHORT_ID_LEN: usize = 12;
@@ -219,7 +219,11 @@ async fn connect_daemon_for_access(state_dir: &Path) -> Option<LocalDaemonClient
         .await
         .ok()?;
     let _ = client
-        .hello(APP_VERSION, vec!["access".to_owned()], LOCAL_RPC_TIMEOUT)
+        .hello(
+            &current_app_version(),
+            vec!["access".to_owned()],
+            LOCAL_RPC_TIMEOUT,
+        )
         .await;
     Some(client)
 }

@@ -118,7 +118,11 @@ test.describe("native NSH desktop updates @desktop-native", () => {
         state: "upToDate",
         toastVisible: false,
       });
-    expect((await session.client.traySnapshot()).labels).toEqual(["Open Sigo", "Quit Sigo"]);
+    expect((await session.client.traySnapshot()).labels).toEqual([
+      "Open Sigo",
+      "New agent",
+      "Quit Sigo",
+    ]);
 
     // Publish 0.2.0 and check: tray inserts Download Update right after Open Sigo and toast appears.
     feed.state.version = "0.2.0";
@@ -133,7 +137,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
       });
     await expect
       .poll(async () => (await session!.client.traySnapshot()).labels)
-      .toEqual(["Open Sigo", "Download Update (v0.2.0)", "Quit Sigo"]);
+      .toEqual(["Open Sigo", "Download Update (v0.2.0)", "New agent", "Quit Sigo"]);
 
     // Clicking the tray update action opens the validated release URL.
     await session.client.clickTray("desktop-update-action");
@@ -169,6 +173,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     expect((await session.client.traySnapshot()).labels).toEqual([
       "Open Sigo",
       "Download Update (v0.2.0)",
+      "New agent",
       "Quit Sigo",
     ]);
 
@@ -185,6 +190,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     expect((await session.client.traySnapshot()).labels).toEqual([
       "Open Sigo",
       "Download Update (v0.3.0)",
+      "New agent",
       "Quit Sigo",
     ]);
   });
@@ -463,8 +469,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     expect(afterFailure.suppressConnectionNotices).toBe(false);
     expect(afterFailure.errorMessage).toBe("Could not install the update. Please try again.");
 
-    // Retry with working install: suppresses connection notices, skips quit dialogs, exits cleanly.
-    expect(await session.client.quitDialogs()).toEqual([]);
+    // Retry with working install: suppresses connection notices and exits cleanly.
     await session.client.updaterSetInstallBehavior("succeedAndQuit");
     const restarting = await session.client.updaterInstall(false);
     expect(restarting.restarting).toBe(true);
@@ -508,9 +513,10 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     const dataDir = join(root, "app-data");
     const app = await launchWithReadyUpdate(dataDir);
 
-    expect(await app.client.applicationMenuItem(["Sigo", "Restart to Update (v0.2.0)..."])).toBe(
-      true,
-    );
+    // The menu follows the updater state on the next render.
+    await expect
+      .poll(() => app.client.applicationMenuItem(["Sigo", "Restart to Update (v0.2.0)..."]))
+      .toBe(true);
     // The window is open and in use, so the update waits past two looks at the idle time.
     await new Promise((resolveWait) => setTimeout(resolveWait, 11_000));
     expect(recordedInstalls(dataDir)).toEqual([]);
@@ -571,11 +577,8 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     const launch = (extra: Record<string, string> = {}) =>
       launchNativeDesktop(root!, {
         coreSocket,
-        env: updateEnv(dataDir, feed!, {
-          SIGO_HOST_DAEMON_BIN: sigoBin!,
-          SIGO_MANAGE_HOST_DAEMON: "1",
-          ...extra,
-        }),
+        daemon: true,
+        env: updateEnv(dataDir, feed!, extra),
       });
 
     session = await launch();

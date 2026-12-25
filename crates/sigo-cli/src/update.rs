@@ -3,34 +3,35 @@
 
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 
 use reqwest::redirect::Policy;
-use serde::Serialize;
 use sigo_host_core::{
-    CutoverOptions, LocalClientError, LocalDaemonClient, RuntimeInstallResult, UpdateError,
-    daemon_registration, default_platform_verifier, install_bundled_runtime,
-    install_verified_archive_release, installed_runtime_version, noop_platform_verifier,
-    run_internal_runtime_cutover as execute_internal_cutover, spawn_detached_runtime_cutover,
-    stage_and_rehearse_verified_archive, unregister_legacy_ts_services,
+    CutoverOptions, DaemonOwner, LocalClientError, LocalDaemonClient, RuntimeInstallResult,
+    ServiceOutcome, UpdateError, UpdateLine, UpdateProgress, account_state_dir, canonical_path,
+    daemon_registration, default_platform_verifier, install_bundled_runtime, install_command_shim,
+    install_verified_archive_release, installed_runtime_version, installed_state_dir,
+    noop_platform_verifier, run_internal_runtime_cutover as execute_internal_cutover,
+    spawn_detached_runtime_cutover, stage_and_rehearse_verified_archive,
+    unregister_legacy_ts_services,
 };
 use sigo_release::{
     ReleaseArtifact, ReleaseError, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
     VerifyOptions, verify_manifest,
 };
 use sigo_store::read_instance_holder;
-use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use url::Url;
 use uuid::Uuid;
 
 use crate::codes::{ErrorCode, ExitCode};
-use crate::failure::FailureContext;
+use crate::failure::{FailureContext, daemon_service_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 
@@ -39,52 +40,6 @@ const DEFAULT_UPDATE_ORIGIN: &str = "https://updates.sigo.sh";
 const MANIFEST_FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 const ARCHIVE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_MANIFEST_ENVELOPE_BYTES: usize = 32 * 1024;
-
-const COMMAND_SHIM_CONTENTS: &str = r#"#!/bin/sh
-# Installed by Sigo. Resolve current once before executing it.
-unset CDPATH
-
-unavailable() {
-  printf '%s\n' 'The Sigo runtime is unavailable. Restore it with sigo update from a trusted Sigo installer.' >&2
-  exit 1
-}
-
-if [ -n "${SIGO_RUNTIME_DIR:-}" ]; then
-  runtime_root="$SIGO_RUNTIME_DIR"
-else
-  case "${HOME:-}" in
-    /*) runtime_root="$HOME/.sigo-host/runtime" ;;
-    *) printf '%s\n' 'Set HOME to an absolute path before starting Sigo.' >&2; exit 1 ;;
-  esac
-fi
-
-store=$(cd -P -- "$runtime_root" 2>/dev/null && pwd -P) || unavailable
-[ -d "$store/versions" ] && [ ! -L "$store/versions" ] && [ -L "$store/current" ] || unavailable
-target=$(cd -P -- "$store/current" 2>/dev/null && pwd -P) || unavailable
-case "$target" in
-  "$store/versions/"*) version=${target#"$store/versions/"} ;;
-  *) unavailable ;;
-esac
-case "$version" in
-  ""|[!A-Za-z0-9]*|*[!A-Za-z0-9.+_-]*) unavailable ;;
-esac
-[ -f "$target/sigo" ] && [ ! -L "$target/sigo" ] && [ -x "$target/sigo" ] || unavailable
-exec "$target/sigo" "$@"
-"#;
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct RuntimeUpdateRecord<'a> {
-    #[serde(rename = "type")]
-    record_type: &'static str,
-    version: &'a str,
-    changed: bool,
-    active: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    migration_duration_ms: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    command_path: Option<&'a str>,
-}
 
 /// Resolved release feed configuration for signed updates.
 #[derive(Debug, Clone)]
@@ -230,6 +185,11 @@ impl IntoDomainError for SignedUpdateError {
     fn into_domain_error(self) -> DomainError {
         let (kind, code) = match self {
             Self::Release(err) => return err.into(),
+            Self::Runtime(UpdateError::Service(err)) => return daemon_service_failure(&err),
+            Self::Runtime(UpdateError::CutoverFailed {
+                previous_serves: true,
+                ..
+            }) => (ErrorKind::FailedPrecondition, codes::UPDATE_ROLLED_BACK),
             Self::ManifestUnavailable
             | Self::ManifestStatus(_)
             | Self::ManifestInterrupted
@@ -257,47 +217,7 @@ impl IntoDomainError for SignedUpdateError {
 }
 
 fn update_failure(err: SignedUpdateError) -> CliError {
-    CliError::from_domain(err.into(), FailureContext::Verbatim { next: UPDATE_NEXT })
-}
-
-/// A failure to install the `sigo` command into a directory.
-#[derive(Debug, thiserror::Error)]
-pub enum CommandShimError {
-    #[error("Choose an absolute path for the Sigo command.")]
-    PathNotAbsolute,
-    #[error("A different command already exists at the selected path.")]
-    Occupied,
-    #[error("Could not create command directory: {0}")]
-    CreateDirectory(std::io::Error),
-    #[error("Could not inspect target command path: {0}")]
-    Inspect(std::io::Error),
-    #[error("Could not prepare command installation directory: {0}")]
-    Prepare(std::io::Error),
-    #[error("Could not write command shim: {0}")]
-    Write(std::io::Error),
-    #[error("Could not set command shim permissions: {0}")]
-    SetPermissions(std::io::Error),
-    #[error("Could not sync command shim: {0}")]
-    Sync(std::io::Error),
-    #[error("Could not publish command shim: {0}")]
-    Publish(std::io::Error),
-}
-
-impl IntoDomainError for CommandShimError {
-    fn into_domain_error(self) -> DomainError {
-        let (kind, code) = match self {
-            Self::PathNotAbsolute => (ErrorKind::InvalidArgument, "command_path_invalid"),
-            Self::Occupied => (ErrorKind::AlreadyExists, "command_path_occupied"),
-            Self::CreateDirectory(_)
-            | Self::Inspect(_)
-            | Self::Prepare(_)
-            | Self::Write(_)
-            | Self::SetPermissions(_)
-            | Self::Sync(_)
-            | Self::Publish(_) => (ErrorKind::Internal, "command_install_failed"),
-        };
-        DomainError::new(kind, code, self.to_string())
-    }
+    CliError::from_domain(err.into(), FailureContext::Update)
 }
 
 fn home_dir() -> Result<PathBuf, CliError> {
@@ -415,68 +335,6 @@ async fn download_archive_bounded(
         let _ = fs::remove_file(dest_path);
     }
     write_res
-}
-
-/// Installs the Sigo command shim into `directory` without clobbering any unrelated command.
-pub fn install_command_shim(directory: &Path) -> Result<PathBuf, CommandShimError> {
-    if !directory.is_absolute() || directory.to_string_lossy().chars().any(char::is_control) {
-        return Err(CommandShimError::PathNotAbsolute);
-    }
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    builder.mode(0o755);
-    builder
-        .create(directory)
-        .map_err(CommandShimError::CreateDirectory)?;
-
-    let target = directory.join("sigo");
-    match fs::symlink_metadata(&target) {
-        Ok(meta) => {
-            if meta.file_type().is_file()
-                && fs::read_to_string(&target).ok().as_deref() == Some(COMMAND_SHIM_CONTENTS)
-            {
-                return Ok(target);
-            }
-            return Err(CommandShimError::Occupied);
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(err) => return Err(CommandShimError::Inspect(err)),
-    }
-
-    let tmp_dir = directory.join(format!(
-        ".sigo-install-{}",
-        &Uuid::new_v4().simple().to_string()[..12]
-    ));
-    fs::create_dir(&tmp_dir).map_err(CommandShimError::Prepare)?;
-    let staging = tmp_dir.join("sigo");
-
-    let install_res = (|| -> Result<(), CommandShimError> {
-        let mut opts = OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        opts.mode(0o755);
-        let mut file = opts.open(&staging).map_err(CommandShimError::Write)?;
-        file.write_all(COMMAND_SHIM_CONTENTS.as_bytes())
-            .map_err(CommandShimError::Write)?;
-        #[cfg(unix)]
-        file.set_permissions(fs::Permissions::from_mode(0o755))
-            .map_err(CommandShimError::SetPermissions)?;
-        file.sync_all().map_err(CommandShimError::Sync)?;
-        drop(file);
-        // Publish via hard_link so we never overwrite an entry created concurrently by another installer.
-        fs::hard_link(&staging, &target).map_err(|err| {
-            if err.kind() == std::io::ErrorKind::AlreadyExists {
-                CommandShimError::Occupied
-            } else {
-                CommandShimError::Publish(err)
-            }
-        })?;
-        Ok(())
-    })();
-
-    let _ = fs::remove_dir_all(&tmp_dir);
-    install_res.map(|()| target)
 }
 
 fn build_cli_runtime() -> Result<tokio::runtime::Runtime, CliError> {
@@ -637,6 +495,81 @@ pub async fn trigger_remote_signed_update(
     )?)
 }
 
+/// Opts an unsigned build into the service policy of a signed one, for tests in a private home.
+const ENV_BOOTSTRAP_SERVICE: &str = "SIGO_BOOTSTRAP_SERVICE";
+
+/// The directories that decide who owns the Host daemon after `--bootstrap`.
+struct BootstrapTarget {
+    signed: bool,
+    /// Whether an unsigned build asks for the service policy.
+    opted_in: bool,
+    state_dir: PathBuf,
+    /// The default state directory of this process, which follows `HOME`.
+    default_dir: PathBuf,
+    /// The default state directory of the account, whatever `HOME` says. `None` when unknown.
+    account_dir: Option<PathBuf>,
+}
+
+impl BootstrapTarget {
+    fn from_env(state_dir: &Path) -> Self {
+        let canonical = |path: PathBuf| canonical_path(&path).unwrap_or(path);
+        Self {
+            signed: is_signed_release(),
+            opted_in: std::env::var(ENV_BOOTSTRAP_SERVICE).as_deref() == Ok("1"),
+            state_dir: canonical(state_dir.to_path_buf()),
+            default_dir: canonical(installed_state_dir()),
+            account_dir: account_state_dir().ok().map(canonical),
+        }
+    }
+}
+
+/// Only a signed release in the default state directory makes the service the owner (ADR-0101).
+/// Everything else keeps the daemon with whatever runs it.
+fn bootstrap_owner(target: &BootstrapTarget) -> Result<DaemonOwner, CliError> {
+    if target.signed {
+        return Ok(if target.state_dir == target.default_dir {
+            DaemonOwner::Service
+        } else {
+            DaemonOwner::Unchanged
+        });
+    }
+    if !target.opted_in {
+        return Ok(DaemonOwner::Unchanged);
+    }
+    // The runtime store follows `HOME`, so a separate state directory alone is not enough.
+    let is_private = target.account_dir.as_ref().is_some_and(|account_dir| {
+        *account_dir != target.state_dir && *account_dir != target.default_dir
+    });
+    if !is_private {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            "An unsigned Sigo build must not replace the installed Host daemon.",
+            "Set HOME and SIGO_STATE_DIR to a private directory.",
+        ));
+    }
+    Ok(DaemonOwner::Service)
+}
+
+/// Desktop may quit, and take its process group with it, while this process replaces the daemon.
+/// A person who runs the command in a terminal keeps job control.
+fn leave_the_callers_process_group() {
+    if !std::io::stdin().is_terminal() {
+        // This fails only for a session leader, which already leads a group of its own.
+        let _ = sigo_platform::process::lead_own_process_group();
+    }
+}
+
+fn report_progress(output: &mut OutputWriter<'_>, progress: UpdateProgress) {
+    if output.is_json() {
+        output.record(&UpdateLine::UpdateProgress {
+            stage: progress.stage,
+            message: progress.message,
+        });
+    } else {
+        output.progress(&progress.message);
+    }
+}
+
 /// Executes `sigo update [--bootstrap] [--install-command] [--bin-dir <dir>] [--computer <computer>]`.
 pub fn run_update(
     bootstrap: bool,
@@ -701,13 +634,16 @@ pub fn run_update(
         } else {
             noop_platform_verifier()
         };
-        let mut progress_msgs = Vec::<String>::new();
+        let owner = match bootstrap_owner(&BootstrapTarget::from_env(&state_dir)) {
+            Ok(owner) => owner,
+            Err(err) => return output.failure(&err),
+        };
+        leave_the_callers_process_group();
         let cutover_options = CutoverOptions {
-            activate_desktop: std::env::var("SIGO_DAEMON_HOST").as_deref() == Ok("desktop"),
+            owner,
             ..CutoverOptions::default()
         };
         let res = rt.block_on(async {
-            let mut collect = |msg: &str| progress_msgs.push(msg.to_owned());
             install_bundled_runtime(
                 &home,
                 &state_dir,
@@ -716,13 +652,10 @@ pub fn run_update(
                 None,
                 &verifier,
                 &cutover_options,
-                Some(&mut collect),
+                &mut |progress| report_progress(output, progress),
             )
             .await
         });
-        for msg in progress_msgs {
-            output.progress(&msg);
-        }
         match res {
             Ok(installed) => installed,
             Err(err) => {
@@ -780,13 +713,19 @@ pub fn run_update(
         None
     };
 
-    let base_message = if result.active {
-        format!("Sigo {} is active.", result.version)
-    } else {
-        format!(
+    let base_message = match result.service {
+        _ if result.active => format!("Sigo {} is active.", result.version),
+        Some(ServiceOutcome::TurnedOff) => format!(
+            "Sigo {} is installed. The Host daemon service stays turned off. Use sigo daemon start to turn it on.",
+            result.version
+        ),
+        Some(ServiceOutcome::NewerDaemon) => {
+            "A newer Host daemon is running, so Sigo kept it.".to_owned()
+        }
+        _ => format!(
             "Sigo {} is ready for the next Host daemon start.",
             result.version
-        )
+        ),
     };
     let mut human = match &command_path {
         Some(path) => format!("{base_message}\nCommand installed at {path}."),
@@ -804,13 +743,13 @@ pub fn run_update(
     }
 
     output.result(
-        &RuntimeUpdateRecord {
-            record_type: "runtime_update",
-            version: &result.version,
+        &UpdateLine::RuntimeUpdate {
+            version: result.version,
             changed: result.changed,
             active: result.active,
+            service: result.service,
             migration_duration_ms: result.migration_duration_ms,
-            command_path: command_path.as_deref(),
+            command_path,
         },
         &human,
     );
@@ -987,5 +926,93 @@ pub fn run_internal_runtime_cutover(args: &[String]) -> i32 {
             crate::output::error_line(err);
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn target(signed: bool, opted_in: bool, state: &str, default: &str) -> BootstrapTarget {
+        BootstrapTarget {
+            signed,
+            opted_in,
+            state_dir: PathBuf::from(state),
+            default_dir: PathBuf::from(default),
+            account_dir: Some(PathBuf::from("/Users/ada/.sigo-host")),
+        }
+    }
+
+    #[test]
+    fn only_a_signed_release_in_the_default_directory_owns_the_service() {
+        let account = "/Users/ada/.sigo-host";
+        let private = "/tmp/home/.sigo-host";
+        let owner = |signed, opted_in, state, default| {
+            bootstrap_owner(&target(signed, opted_in, state, default)).ok()
+        };
+        assert_eq!(
+            owner(true, false, account, account),
+            Some(DaemonOwner::Service)
+        );
+        assert_eq!(
+            owner(true, true, "/tmp/state", account),
+            Some(DaemonOwner::Unchanged)
+        );
+        assert_eq!(
+            owner(false, false, account, account),
+            Some(DaemonOwner::Unchanged)
+        );
+
+        // An unsigned build has to ask, and never gets the installed daemon.
+        assert_eq!(
+            owner(false, true, private, private),
+            Some(DaemonOwner::Service)
+        );
+        assert_eq!(owner(false, true, account, account), None);
+        assert_eq!(owner(false, true, account, private), None);
+        assert_eq!(owner(false, true, "/tmp/state", account), None);
+        let unknown_account = BootstrapTarget {
+            account_dir: None,
+            ..target(false, true, private, private)
+        };
+        assert!(bootstrap_owner(&unknown_account).is_err());
+    }
+
+    #[test]
+    fn a_blocked_service_and_a_rollback_have_their_own_error_codes() {
+        let code = |error: UpdateError| update_failure(error.into()).code;
+        let cutover = |previous_serves| UpdateError::CutoverFailed {
+            candidate: "0.1.31".to_owned(),
+            rolled_back_to: Some("0.1.30".to_owned()),
+            previous_serves,
+            detail: "no hello".to_owned(),
+        };
+        assert_eq!(code(cutover(true)), ErrorCode::UpdateRolledBack);
+        assert_eq!(code(cutover(false)), ErrorCode::Failed);
+        assert_eq!(code(UpdateError::LockBusy), ErrorCode::Failed);
+
+        let blocked =
+            update_failure(UpdateError::from(sigo_host_core::ServiceError::Blocked).into());
+        assert_eq!(blocked.code, ErrorCode::ServiceBlocked);
+        assert!(blocked.next.contains("Login Items"), "{}", blocked.next);
+    }
+
+    #[test]
+    fn json_lines_parse_with_the_shared_types() {
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        let mut output = OutputWriter::new(true, false, true, &mut stdout, &mut stderr);
+        let progress = UpdateProgress::new(sigo_host_core::UpdateStage::Starting, "Starting.");
+        report_progress(&mut output, progress);
+        output.failure(&update_failure(UpdateError::LockBusy.into()));
+        let lines: Vec<UpdateLine> = std::str::from_utf8(&stdout)
+            .unwrap()
+            .lines()
+            .map(|line| UpdateLine::parse(line).unwrap())
+            .collect();
+        assert!(matches!(
+            lines.as_slice(),
+            [UpdateLine::UpdateProgress { .. }, UpdateLine::Error { .. }]
+        ));
+        assert_eq!(stderr, b"");
     }
 }

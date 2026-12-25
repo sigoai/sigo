@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use sigo_environment_machine::{BackoffConfig, CoreHealthConfig, DisconnectReason};
+use sigo_environment_machine::{BackoffConfig, CoreHealthConfig, DisconnectReason, HostActivity};
 use sigo_service_client::ServiceOrigin;
 use sigo_service_client::signing::ChannelKeyCertificate;
 
@@ -216,6 +216,8 @@ pub struct DaemonStatus {
     pub trusted_devices: u32,
     pub workbench_origin: String,
     pub degraded: Vec<DegradedCapabilityInfo>,
+    /// `None` when the daemon is too old to report it.
+    pub activity: Option<HostActivity>,
 }
 
 /// Reachability state of the local `herdr-core` reported by `Diagnostics`.

@@ -1,4 +1,5 @@
 import { formatBotRelativeTime, partitionSidebarBots, type BotSummary } from "@sigo/bots/contract";
+import type { BotListStatus } from "@sigo/bots/headless";
 import { Link } from "@tanstack/react-router";
 import { EyeOff, Pause, Plus } from "lucide-react";
 import { useState } from "react";
@@ -11,6 +12,7 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
+  Skeleton,
   UnreadTitle,
   type SplitSidebarSection,
 } from "../../ui/index.ts";
@@ -158,6 +160,8 @@ function BotsUnavailable({ bots }: { readonly bots: UnavailableBots }) {
 /** Content inside the sidebar `Bots` section (DeskShell `bots` axis, Decisions 0051 / 0080). */
 export function BotsSidebarContent({
   bots,
+  status,
+  onRetry,
   presenceByEnv,
   unavailable,
   selectedBotId,
@@ -165,6 +169,9 @@ export function BotsSidebarContent({
   onNewBot,
 }: {
   bots: readonly BotSummary[];
+  /** What an empty list means. Bots that are known show in every status. */
+  status: BotListStatus;
+  onRetry: () => void;
   presenceByEnv?: ReadonlyMap<string, EnvironmentBotPresenceMeta> | undefined;
   /** Computers that are online while their Bots are not. */
   unavailable?: readonly UnavailableBots[] | undefined;
@@ -194,6 +201,42 @@ export function BotsSidebarContent({
   const notices = (unavailable ?? []).map((item) => (
     <BotsUnavailable key={item.environmentId} bots={item} />
   ));
+
+  if (bots.length === 0 && status === "loading")
+    return (
+      <>
+        {notices}
+        <div role="status" aria-label="Loading Bots" className="flex h-7.5 items-center gap-2 px-2">
+          <Skeleton className="size-4.5 flex-none rounded-capsule" />
+          <Skeleton className="h-3 w-24" />
+        </div>
+      </>
+    );
+
+  if (bots.length === 0 && status === "failed")
+    return (
+      <>
+        {notices}
+        <div
+          role="status"
+          className="flex items-center gap-2 px-2 py-1 text-caption text-fg-subtle"
+        >
+          <span className="min-w-0 flex-1">Could not load your Bots</span>
+          <Button type="button" variant="secondary" size="small" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
+      </>
+    );
+
+  if (bots.length === 0 && status === "locked")
+    return (
+      <>
+        {notices}
+        <p className="m-0 px-2 py-1 text-caption text-fg-subtle">Open a computer to see its Bots</p>
+      </>
+    );
+
   if (bots.length === 0) {
     if (notices.length > 0) return notices;
     if (!onNewBot) return <p className="m-0 px-2 py-1 text-caption text-fg-subtle">No Bots yet</p>;
@@ -257,6 +300,8 @@ export function BotsSidebarContent({
 /** Build the collapsible `SplitSidebarSection` descriptor for the sidebar `Bots` section. */
 export function buildBotsSidebarSection({
   bots,
+  status,
+  onRetry,
   presenceByEnv,
   unavailable,
   selectedBotId,
@@ -267,6 +312,9 @@ export function buildBotsSidebarSection({
   onHide,
 }: {
   bots: readonly BotSummary[];
+  /** What an empty list means. Bots that are known show in every status. */
+  status: BotListStatus;
+  onRetry: () => void;
   presenceByEnv?: ReadonlyMap<string, EnvironmentBotPresenceMeta> | undefined;
   /** Computers that are online while their Bots are not. */
   unavailable?: readonly UnavailableBots[] | undefined;
@@ -322,6 +370,8 @@ export function buildBotsSidebarSection({
     content: (
       <BotsSidebarContent
         bots={signedOut ? [] : bots}
+        status={status}
+        onRetry={onRetry}
         presenceByEnv={presenceByEnv}
         unavailable={signedOut ? undefined : unavailable}
         selectedBotId={selectedBotId}

@@ -75,6 +75,11 @@ impl RuntimeStatePublisher {
     pub(crate) fn spawn_loop(&self, tracker: &TaskTracker, token: CancellationToken) {
         let publisher = self.clone();
         let mut bot_events = publisher.subscribe_bot_events();
+        let mut bot_turn_running = publisher
+            .inner
+            .bots
+            .as_ref()
+            .map(|bots| bots.turns.watch_running());
         tracker.spawn(async move {
             publisher.publish_now();
             loop {
@@ -82,6 +87,7 @@ impl RuntimeStatePublisher {
                     biased;
                     () = token.cancelled() => break,
                     () = publisher.inner.notify.notified() => {}
+                    () = turn_running_changed(&mut bot_turn_running) => {}
                     evt = next_bot_event(&mut bot_events) => {
                         if matches!(evt, Err(broadcast::error::RecvError::Closed)) {
                             bot_events = publisher.subscribe_bot_events();
@@ -234,6 +240,11 @@ impl RuntimeStatePublisher {
             push_alerts,
             live_activity: Some(live_activity),
             degraded_connectors,
+            bot_turn_running: self
+                .inner
+                .bots
+                .as_ref()
+                .is_some_and(|bots| *bots.turns.watch_running().borrow()),
         }
     }
 }
@@ -246,6 +257,16 @@ pub(crate) async fn next_bot_event(
         Some(events) => events.recv().await,
         None => std::future::pending().await,
     }
+}
+
+/// Returns when a Bot turn started or ended; never while the `bots` namespace has migration drift.
+async fn turn_running_changed(running: &mut Option<watch::Receiver<bool>>) {
+    if let Some(running) = running
+        && running.changed().await.is_ok()
+    {
+        return;
+    }
+    std::future::pending::<()>().await;
 }
 
 fn parse_push_category(kind: &str) -> Option<&'static str> {

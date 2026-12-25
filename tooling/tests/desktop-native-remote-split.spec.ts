@@ -7,7 +7,6 @@ import { z } from "zod";
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import { cleanUp, coreRpc, layoutRpc, linkCoreMachine, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 
 const hc = process.env.SIGO_TEST_HC;
 const probeIdentity = z.object({ core: z.object({ id: z.string() }) });
@@ -67,7 +66,7 @@ test("native Remote machine splits keep input ownership across confirmation and 
 
     desktop = await launchNativeDesktop(root, {
       coreSocket: frontWire.socketPath,
-      env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = desktop;
     await expect.poll(async () => (await client.layoutSnapshot()).coreId).toBe(frontCore);

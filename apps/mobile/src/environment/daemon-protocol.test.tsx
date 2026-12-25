@@ -58,7 +58,10 @@ vi.mock("../environment/relay.ts", () => ({
   relayConnectionFor: () => ({ id: "relay:https://example.test|env-1" }),
 }));
 
-vi.mock("../account/terminal-tile.tsx", () => ({ TerminalTile: () => null }));
+vi.mock("../account/computer-tree-rows.tsx", () => ({
+  OutsideTreeRow: "OutsideTreeRow",
+  SpaceTreeRow: "SpaceTreeRow",
+}));
 
 vi.mock("../ui/index.ts", async () => {
   const { createElement } = await import("react");

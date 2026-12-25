@@ -16,9 +16,9 @@ export default function HomeTabLayout() {
   const router = useRouter();
   const pathname = usePathname();
 
-  // Keep native navigation in sync when push notifications, terminal back navigation, or "View in Spaces" switches tabs from the shell.
+  // Keep native navigation in sync when push notifications, terminal back navigation, or "View in Computers" switches tabs from the shell.
   useEffect(() => {
-    const target = selected === "bots" ? "/bots" : selected === "spaces" ? "/spaces" : "/";
+    const target = selected === "bots" ? "/bots" : selected === "computers" ? "/computers" : "/";
     if (pathname !== target) router.navigate(target);
   }, [selected, pathname, router]);
 

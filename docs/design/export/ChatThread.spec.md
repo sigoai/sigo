@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:f22685fcaf38cb27`
+- Source hash: `sha256:6f1daa631fc86244`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 720 × 720
@@ -320,3 +320,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Also add it to the changelog when you are done.”
 - “Type into this screen”
 - “Or answer in your own words”
+- “Try "fix lint errors"”

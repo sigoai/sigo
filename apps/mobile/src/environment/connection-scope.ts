@@ -116,8 +116,7 @@ export function resolveComputerBanner(
     return {
       scope: "transport",
       title: "Could not reconnect",
-      detail:
-        "Showing the last loaded Spaces and terminals. They will sync automatically once reconnected.",
+      detail: "This is what was here last. Sigo keeps trying.",
       tone: "warning",
     };
   }
