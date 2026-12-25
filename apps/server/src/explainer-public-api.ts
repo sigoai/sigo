@@ -33,7 +33,7 @@ export async function handlePublicLink(
     store,
     accountId,
     interactive,
-    authenticateAppSession,
+    appSession,
   }: {
     id: string;
     origin: string | undefined;
@@ -43,7 +43,8 @@ export async function handlePublicLink(
     accountId: string;
     /** False for a personal access token and for a JWT it minted. */
     interactive: boolean;
-    authenticateAppSession: () => Promise<string | undefined>;
+    /** True for an app session and for a JWT it minted; false for a CLI session in either form. */
+    appSession: boolean;
   },
 ): Promise<Response> {
   if (!origin || !z.uuid().safeParse(id).success) return fail(404, "NOT_FOUND");
@@ -78,7 +79,7 @@ export async function handlePublicLink(
     })
     .safeParse(raw);
   if (decline.success) {
-    if ((await authenticateAppSession()) !== accountId) return appSessionRequired();
+    if (!appSession) return appSessionRequired();
     const { requestId, version } = decline.data;
     const result = await store.declinePublicRequest({ id, requestId, version });
     if (!result.ok) return fail(409, result.code);
@@ -87,10 +88,7 @@ export async function handlePublicLink(
   const parsed = publicLinkCommandSchema.safeParse(raw);
   if (!parsed.success) return fail(400, "INVALID_REQUEST");
   const command = parsed.data;
-  if (
-    (command.action === "review" || command.action === "approve") &&
-    (await authenticateAppSession()) !== accountId
-  )
+  if ((command.action === "review" || command.action === "approve") && !appSession)
     return appSessionRequired();
   const author =
     command.action === "review" && command.author
