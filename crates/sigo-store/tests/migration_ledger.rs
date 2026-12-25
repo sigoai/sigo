@@ -305,7 +305,6 @@ fn a_renamed_migration_is_drift() {
         assert!(drift.message.contains(value), "{}", drift.message);
     }
     let next = &drift.details["recovery_action"];
-    assert!(next.contains(db.path.to_str().unwrap()), "{next}");
     assert!(drift.message.contains(next), "{}", drift.message);
 }
 
@@ -468,4 +467,76 @@ fn migrations_newer_than_the_build_are_not_drift() {
 
     db.edit("UPDATE schema_migrations SET name = 'other' WHERE version = 1;");
     assert_eq!(db.drift(&NOTES_V2).details["version"], "1");
+}
+
+/// Runs `command` in a POSIX shell with a `sigo` that does nothing.
+#[cfg(unix)]
+fn run_with_stub_sigo(root: &Path, command: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let bin = root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let sigo = bin.join("sigo");
+    fs::write(&sigo, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&sigo, fs::Permissions::from_mode(0o755)).unwrap();
+    std::process::Command::new("/bin/sh")
+        .args(["-c", command])
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .output()
+        .unwrap()
+        .status
+        .success()
+}
+
+#[cfg(unix)]
+#[test]
+fn the_recovery_command_keeps_every_page_and_every_earlier_copy() {
+    let root = std::env::temp_dir().join(format!("sigo-ledger-{}", Uuid::new_v4()));
+    let state = root.join("Zoe's $HOME `state` dir");
+    fs::create_dir_all(&state).unwrap();
+    let path = state.join("notes.sqlite");
+    let drift = sigo_store::MigrationDrift {
+        namespace: "notes".to_owned(),
+        path,
+        version: 1,
+        mismatch: sigo_store::LedgerMismatch::NotInPlan {
+            actual: "other".to_owned(),
+        },
+    };
+    let write = |round: &str, suffixes: &[&str]| {
+        for suffix in suffixes {
+            fs::write(state.join(format!("notes.sqlite{suffix}")), round).unwrap();
+        }
+    };
+    fs::write(state.join("other.sqlite"), "other").unwrap();
+    // A copy that the command of an earlier release made.
+    fs::write(state.join("notes.sqlite.drift"), "zero").unwrap();
+
+    write("one", &["", "-wal", "-shm"]);
+    let first = drift.recovery_action();
+    assert!(run_with_stub_sigo(&root, &first), "{first}");
+    // A clean stop leaves no log.
+    write("two", &[""]);
+    assert!(
+        !run_with_stub_sigo(&root, &first),
+        "the same command must not run over its own copy"
+    );
+    let second = drift.recovery_action();
+    assert!(run_with_stub_sigo(&root, &second), "{second}");
+
+    let read = |name: &str| fs::read_to_string(state.join(name)).ok();
+    assert_eq!(read("notes.sqlite.drift").as_deref(), Some("zero"));
+    for suffix in ["", "-wal", "-shm"] {
+        assert_eq!(read(&format!("notes.sqlite{suffix}")), None);
+        assert_eq!(
+            read(&format!("notes.sqlite.drift-2/notes.sqlite{suffix}")).as_deref(),
+            Some("one")
+        );
+    }
+    assert_eq!(
+        read("notes.sqlite.drift-3/notes.sqlite").as_deref(),
+        Some("two")
+    );
+    assert_eq!(read("other.sqlite").as_deref(), Some("other"));
+    let _ = fs::remove_dir_all(&root);
 }
