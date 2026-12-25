@@ -219,7 +219,7 @@ On startup, Desktop discovers local `herdr-core` instances from the system runti
 
 Desktop and Mobile share the same core layout. Select a terminal to create a tab or split right/down, and navigate panes with native keyboard shortcuts or the Command palette (`⌘K`). Typing in a terminal implicitly takes control and resizes the PTY to the active pane. Closing a pane, closing a window, or quitting Sigo only disconnects the viewer—core keeps the program running so you can reopen it later. To stop a program inside core, run `hc kill <terminal-address>`.
 
-Desktop supervises the bundled Rust Host daemon (`Contents/Resources/host-daemon/sigo`) in the background over `daemon.sock` with zero loopback HTTP listeners. When signed in via the system browser (`sh.sigo.desktop:` / `sigo:` deep links), Desktop links the computer to your account, Host daemon connects to the relay, and the computer appears online in **My computers**. Closing all windows keeps Sigo and Host daemon running in the macOS menu bar and Dock; quitting stops the desktop-managed Host daemon (prompting when online, skipping the prompt on OS shutdown/logout). If a CLI `sigo daemon run` is already running against the same state directory, Desktop attaches to it without taking ownership and leaves it running when Desktop quits.
+Desktop installs the bundled Rust Host daemon (`Contents/Resources/host-daemon/sigo`) as a launchd service and connects to it over `daemon.sock` with zero loopback HTTP listeners. At launch it upgrades an older daemon ([ADR-0101](./docs/adr/0101-one-os-managed-daemon-that-follows-desktop.md)). When signed in via the system browser (`sh.sigo.desktop:` / `sigo:` deep links), Desktop links the computer to your account, Host daemon connects to the relay, and the computer appears online in **My computers**. Closing all windows keeps Sigo and Host daemon running in the macOS menu bar and Dock; quitting closes only Desktop, so the computer stays reachable until you choose **Turn off on this computer**. A daemon that someone started by hand in the same state directory is replaced by the service. Development, automation and preview builds never change the service: they connect to a daemon that runs in a state directory of their own (`SIGO_STATE_DIR`), and a preview build does not open the installed one.
 
 The native Desktop shell holds no domain state—`herdr-core` owns terminals and Host daemon owns environment state, Inbox, layout, and device trust ([ADR-0014](./docs/adr/0014-one-environment-service-per-computer.md)).
 
@@ -255,7 +255,7 @@ In environments with a graphical session, you can run native desktop E2E accepta
 SIGO_TEST_HC="$(command -v hc)" pnpm test:e2e --project=desktop-native
 ```
 
-`desktop-native-host-daemon.spec.ts` covers the Desktop-managed Host daemon (reconnect, planned restart, login item, and process isolation) against an isolated `herdr-core`, the compiled `sigo` binary, and the packaged automation app. Set `SIGO_TEST_NATIVE_DESKTOP_APP` to reuse an existing automation app; otherwise the fixture builds it with `pnpm --filter @sigo/desktop package:automation`.
+`desktop-native-host-daemon.spec.ts` covers Desktop beside a Host daemon that the test starts (reconnect, planned restart, startup failures, login item, and quit) against an isolated `herdr-core`, the compiled `sigo` binary, and the packaged automation app. Set `SIGO_TEST_NATIVE_DESKTOP_APP` to reuse an existing automation app; otherwise the fixture builds it with `pnpm --filter @sigo/desktop package:automation`.
 
 ## Viewing and typing on mobile
 

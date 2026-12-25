@@ -95,6 +95,7 @@ pub const ROOT_NOT_FOUND: &str = "root_not_found";
 pub const ROUTINE_NOT_FOUND: &str = "routine_not_found";
 pub const RUNTIME_UNAVAILABLE: &str = "runtime_unavailable";
 pub const SENSITIVE_PREFETCH_DENIED: &str = "sensitive_prefetch_denied";
+pub const SERVICE_BLOCKED: &str = "service_blocked";
 pub const SERVICE_CONFLICT: &str = "service_conflict";
 pub const SERVICE_FORBIDDEN: &str = "service_forbidden";
 pub const SERVICE_NOT_FOUND: &str = "service_not_found";
@@ -134,6 +135,7 @@ pub const UPDATE_DOWNLOAD_FAILED: &str = "update_download_failed";
 pub const UPDATE_FAILED: &str = "update_failed";
 pub const UPDATE_NOT_CONFIGURED: &str = "update_not_configured";
 pub const UPDATE_RELEASE_INVALID: &str = "update_release_invalid";
+pub const UPDATE_ROLLED_BACK: &str = "update_rolled_back";
 pub const UPDATE_UNAVAILABLE: &str = "update_unavailable";
 pub const UPSTREAM_ERROR: &str = "upstream_error";
 pub const USAGE: &str = "usage";
@@ -241,6 +243,7 @@ pub const ALL: &[&str] = &[
     ROUTINE_NOT_FOUND,
     RUNTIME_UNAVAILABLE,
     SENSITIVE_PREFETCH_DENIED,
+    SERVICE_BLOCKED,
     SERVICE_CONFLICT,
     SERVICE_FORBIDDEN,
     SERVICE_NOT_FOUND,
@@ -280,6 +283,7 @@ pub const ALL: &[&str] = &[
     UPDATE_FAILED,
     UPDATE_NOT_CONFIGURED,
     UPDATE_RELEASE_INVALID,
+    UPDATE_ROLLED_BACK,
     UPDATE_UNAVAILABLE,
     UPSTREAM_ERROR,
     USAGE,

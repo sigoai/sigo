@@ -300,8 +300,6 @@ export async function launchPackagedNshApp(params: {
       XDG_CACHE_HOME: params.stack.root,
       SIGO_STATE_DIR: params.stack.stateDir,
       HC_SOCKET: params.stack.core.socketPath,
-      SIGO_MANAGE_HOST_DAEMON: "0",
-      SIGO_DESKTOP_DAEMON_MODE: "external",
       SIGO_DISABLE_AUTO_UPDATE: "1",
       SIGO_RELAY_ORIGIN: "https://127.0.0.1:1",
       ...(params.mode === "automation"

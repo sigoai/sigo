@@ -295,8 +295,6 @@ def launch_desktop_app(
     token = secrets.token_hex(16)
     env = {
         **stack_env,
-        "SIGO_MANAGE_HOST_DAEMON": "0",
-        "SIGO_DESKTOP_DAEMON_MODE": "external",
         "SIGO_DISABLE_AUTO_UPDATE": "1",
         "SIGO_PRESENT_MODE": "immediate",
         "SIGO_AUTOMATION_SOCKET": str(socket_path),

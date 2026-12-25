@@ -1,154 +1,149 @@
-import type { ComputerSnapshot, LoginItemIssue, UpdaterSnapshot } from "sigo-native";
+import type { ComputerSnapshot, HostService, LoginItemIssue, UpdaterSnapshot } from "sigo-native";
 
-export function hasComputerNotice(snap: ComputerSnapshot | undefined): boolean {
-  return Boolean(
-    snap &&
-    (snap.degradedCount > 0 ||
-      snap.startupFailureCode ||
-      snap.actionError ||
-      ["attention", "startFailed", "updateDesktop", "updateComputer"].includes(snap.servicePhase)),
-  );
-}
+import { type EmptyArtShape, timeAgo } from "../ui/index.ts";
 
 export type ServiceAction =
-  | "goOffline"
-  | "goOnline"
-  | "retry"
-  | "updateComputer"
+  | "turnOff"
+  | "turnOn"
+  | "tryAgain"
+  | "reconnect"
+  | "openLoginItems"
   | "updateDesktop"
   | "restartDesktop";
 
+/** What the service needs from the person, in the words of the `DeskComputer*` boards. */
 export interface ServiceProblem {
   readonly title: string;
-  readonly why?: string;
+  /** What it means for the terminals, when it takes the place of them in the main window. */
+  readonly page?: { readonly detail: string; readonly shape: EmptyArtShape };
+  /** The same in Settings. Without it, Settings says so with its switch. */
+  readonly note?: string;
   readonly actionLabel?: string;
   readonly action?: ServiceAction;
-  /** Text for a bug report, when Sigo could not start. */
+  /** Text for a bug report. */
   readonly details?: string;
+}
+
+const COUNTS = ["", "once", "twice", "three times", "four times", "five times"] as const;
+
+function startFailed(service: Extract<HostService, { kind: "startFailed" }>): ServiceProblem {
+  const { attempts, damaged, details } = service;
+  const tried = attempts > 0 ? `It tried ${COUNTS[attempts] ?? `${attempts} times`}. ` : "";
+  const reinstall = "Sigo is damaged or was changed. Reinstall it, then try again.";
+  return {
+    title: "Sigo could not start on this computer",
+    page: {
+      detail: damaged ? reinstall : "Your files and saved conversations are not affected.",
+      shape: "computer",
+    },
+    note: damaged ? reinstall : `${tried}Your files are not affected.`,
+    actionLabel: "Try again",
+    action: "tryAgain",
+    ...(details ? { details } : {}),
+  };
 }
 
 function updateDesktopAction(updater: UpdaterSnapshot | undefined) {
   if (!updater || updater.disabled) return {};
-  return updater.state === "readyToRestart"
-    ? { actionLabel: "Restart", action: "restartDesktop" as const }
-    : { actionLabel: "Update", action: "updateDesktop" as const };
-}
-
-function startFailure(snap: ComputerSnapshot): ServiceProblem {
-  const failed = snap.startupFailureCount;
-  const message = snap.startupFailureMessage.replace(/\.$/, "");
-  const problem = {
-    title: "Sigo couldn't start on this computer",
-    actionLabel: "Try again",
-    action: "goOnline" as const,
-  };
-  // Desktop refused to run a damaged or changed computer service, so there are no attempts to count.
-  if (snap.startupFailureCode === "runtime_rejected") return { ...problem, why: message };
-  if (failed === 0) return problem;
-  const at = new Date(snap.startupFailureAtMs);
-  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const times = `${failed} ${failed === 1 ? "time" : "times"}`;
+  const ready = updater.state === "readyToRestart";
   return {
-    ...problem,
-    why: `${message}. Failed ${times}, last at ${time}`,
-    details: [
-      `Sigo ${snap.startupFailureVersion} failed to start ${times}`,
-      snap.startupFailureMessage,
-      snap.startupFailureCode,
-      at.toISOString(),
-    ].join(" | "),
+    actionLabel: "Update Sigo",
+    action: ready ? ("restartDesktop" as const) : ("updateDesktop" as const),
   };
 }
 
-/** What stops this computer, in the words of `DeskComputerService.dc.html`. Nothing while it works. */
-export function describeServiceProblem(
-  snap: ComputerSnapshot,
+/** Nothing while the service works, or gets there by itself in less than a second. */
+export function describeService(
+  service: HostService,
   updater?: UpdaterSnapshot,
 ): ServiceProblem | undefined {
-  const version = snap.incompatibleDaemonVersion || "a version";
-  if (snap.servicePhase === "updateDesktop") {
-    return {
-      title: "Update Sigo to reach this computer",
-      why: `It runs ${version}, newer than this app`,
-      ...updateDesktopAction(updater),
-    };
+  switch (service.kind) {
+    case "loading":
+    case "starting":
+    case "running":
+      return undefined;
+    case "updating":
+      return {
+        title: "Updating Sigo on this computer",
+        page: {
+          detail: "Your terminals keep running and will be here in a moment.",
+          shape: "computer",
+        },
+      };
+    case "unreachable":
+      return {
+        title: "Your other devices cannot reach this computer",
+        note: `The connection was lost ${timeAgo(service.lostAtMs)}. Your terminals here are not affected.`,
+        actionLabel: "Reconnect",
+        action: "reconnect",
+      };
+    case "updateFailed":
+      return {
+        title: "Sigo could not finish its update",
+        ...(service.terminalsOpen
+          ? {}
+          : {
+              page: {
+                detail: "Your terminals keep running, but this app cannot show them yet.",
+                shape: "computer",
+              },
+            }),
+        note: "The previous version still runs your terminals.",
+        actionLabel: "Try again",
+        action: "tryAgain",
+        details: service.details,
+      };
+    case "blocked": {
+      const closed = "macOS has turned it off, so your terminals cannot open here.";
+      return {
+        title: "Allow Sigo to run in the background",
+        ...(service.terminalsOpen
+          ? { note: "macOS has turned it off. Your open terminals are not affected." }
+          : { page: { detail: closed, shape: "power" }, note: closed }),
+        actionLabel: "Open Login Items",
+        action: "openLoginItems",
+      };
+    }
+    case "turnedOff":
+      return {
+        title: "Sigo is turned off on this computer",
+        page: {
+          detail: "Turn it on to use your terminals here and on your phone.",
+          shape: "power",
+        },
+        actionLabel: "Turn on",
+        action: "turnOn",
+      };
+    case "startFailed":
+      return startFailed(service);
+    case "updateDesktop":
+      return {
+        title: "Update Sigo to open your terminals",
+        page: { detail: "It takes a minute, and your agents keep running.", shape: "computer" },
+        note: "The app is older than what runs your terminals. Your agents keep running.",
+        ...updateDesktopAction(updater),
+      };
   }
-  if (snap.servicePhase === "updateComputer") {
-    const title = "This computer needs an update";
-    return snap.canUpdateComputer
-      ? {
-          title,
-          why: `It runs ${version}, too old for this app`,
-          actionLabel: "Update",
-          action: "updateComputer",
-        }
-      : {
-          title,
-          why: "Run sigo update in a terminal on this computer",
-          actionLabel: "Try again",
-          action: "retry",
-        };
-  }
-  if (snap.servicePhase === "startFailed" || snap.startupFailureCount > 0) {
-    return startFailure(snap);
-  }
-  if (snap.servicePhase === "attention") {
-    return {
-      title: "Your other devices can't reach this computer",
-      actionLabel: "Go online",
-      action: "goOnline",
-    };
-  }
-  return undefined;
 }
 
-/** The main window's words until the workbench can open (`DeskComputerOffline.dc.html`). */
-export function describeStartupRecovery(
-  snap: ComputerSnapshot,
-  updater?: UpdaterSnapshot,
-): ServiceProblem {
-  const why = "Your terminals are here once it is back";
-  const problem = describeServiceProblem(snap, updater);
-  if (!problem) {
-    return ["offline", "removed"].includes(snap.servicePhase)
-      ? { title: "This computer is offline", why, actionLabel: "Go online", action: "goOnline" }
-      : { title: "Going online…", why };
-  }
-  if (snap.servicePhase === "attention" && !problem.why) {
-    return { ...problem, title: "Sigo can't reach this computer", why, actionLabel: "Try again" };
-  }
-  return snap.servicePhase === "updateDesktop"
-    ? { ...problem, title: "Update Sigo to continue" }
-    : problem;
+/** Settings has something to say about this computer. */
+export function hasComputerNotice(snap: ComputerSnapshot | undefined): boolean {
+  if (!snap) return false;
+  return Boolean(snap.degradedCount > 0 || snap.actionError || describeService(snap.service)?.note);
 }
 
 export interface ReachState {
   /** What the person asked for, so it stays on while Sigo is getting there or cannot. */
   readonly on: boolean;
   readonly note: string;
-  /** Another program keeps this computer online, so the switch cannot turn it off. */
-  readonly locked: boolean;
 }
 
-export function describeReach(snap: ComputerSnapshot): ReachState {
-  const phase = snap.servicePhase;
-  if (snap.daemonHolder === "cli" && phase === "running") {
-    return {
-      on: true,
-      locked: true,
-      note: "Started from your terminal. Stop it there to go offline",
-    };
-  }
-  const notes: Readonly<Record<string, string>> = {
-    starting: "Going online…",
-    restarting: "Going online…",
+export function describeReach({ kind }: HostService): ReachState {
+  const notes: Partial<Record<HostService["kind"], string>> = {
+    starting: "Starting…",
     updating: "Updating…",
   };
-  return {
-    on: phase !== "offline" && phase !== "removed",
-    locked: false,
-    note: notes[phase] ?? "Even after you quit Sigo",
-  };
+  return { on: kind !== "turnedOff", note: notes[kind] ?? "Even after you quit Sigo" };
 }
 
 /** Why Start at login is not what the person chose. The way out is always Login Items. */

@@ -166,6 +166,8 @@ verify_bundle_dir() {
       "SIGO_TEST_IDLE_SECONDS_FILE" \
       "SIGO_DEV_LAUNCH" \
       "SIGO_HOST_DAEMON_BIN" \
+      "SIGO_MANAGE_HOST_DAEMON" \
+      "SIGO_DESKTOP_DAEMON_MODE" \
       "SIGO_WEB_INSPECTABLE"; do
       if LC_ALL=C grep -qF "$forbidden" "$main_bin"; then
         echo "$label release binary must not contain dev/test-only marker: $forbidden" >&2

@@ -268,6 +268,8 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
     }));
     let state = Arc::new(BotsServiceState::open(config).unwrap());
     let bot_id = create_blank_bot(&state, "SlowBot");
+    let mut running = state.turns.watch_running();
+    assert!(!*running.borrow_and_update());
 
     state
         .turns
@@ -288,6 +290,9 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+
+    assert!(running.has_changed().unwrap());
+    assert!(*running.borrow_and_update());
 
     // Drain cancels active turns through active_turns_token; the turn settles at its durable
     // checkpoint with the Stopped notice instead of leaking an active session.
@@ -316,6 +321,7 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
         stopped,
         "turn did not settle to a durable Stopped checkpoint"
     );
+    assert!(!*running.borrow_and_update());
 
     state.shutdown();
     state.close();
