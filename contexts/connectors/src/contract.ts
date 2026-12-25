@@ -99,3 +99,4 @@ export {
   type McpToolDriftItem,
   type McpToolDriftKind,
 } from "./contract/types.ts";
+export { revealHiddenCharacters } from "./contract/display-text.ts";

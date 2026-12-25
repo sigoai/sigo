@@ -96,7 +96,9 @@ export function BotChatTimeline({
       onNotice(
         res.reason === "expired"
           ? "This request has expired."
-          : "Already handled on another device.",
+          : res.reason === "invalid_answer"
+            ? (res.detail ?? "Could not submit decision. Please try again.")
+            : "Already handled on another device.",
       );
     } catch {
       onNotice(DECISION_NOT_SENT);

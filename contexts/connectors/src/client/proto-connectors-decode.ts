@@ -110,7 +110,9 @@ export function decodeProtoMcpManifest(proto: ProtoMcpFrozenManifest): McpFrozen
         liveInputSchema: parseJsonObject(tool.liveInputSchemaJson),
       }),
       ...(tool.liveSchemaHash !== undefined && { liveSchemaHash: tool.liveSchemaHash }),
+      ...(tool.liveEffect !== undefined && { liveEffect: tool.liveEffect }),
     })),
+    ...(proto.liveManifestHash !== undefined && { liveManifestHash: proto.liveManifestHash }),
   });
 }
 
@@ -124,6 +126,8 @@ export function decodeProtoMcpDiff(proto: ProtoMcpManifestDiff): McpManifestDiff
       ...(item.liveDescription !== undefined && { liveDescription: item.liveDescription }),
       ...(item.frozenSchemaHash !== undefined && { frozenSchemaHash: item.frozenSchemaHash }),
       ...(item.liveSchemaHash !== undefined && { liveSchemaHash: item.liveSchemaHash }),
+      ...(item.frozenEffect !== undefined && { frozenEffect: item.frozenEffect }),
+      ...(item.liveEffect !== undefined && { liveEffect: item.liveEffect }),
     })),
   });
 }

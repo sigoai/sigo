@@ -19,7 +19,8 @@ Unified interactive DecisionCard rendered inside Bot conversations, Inbox attent
 ## Variants
 
 - `question`: 1–3 quick options as 32px `fill-faint` rows (`radius-row`, `fill-hover` on hover, no outline; decision [0148](../../../../docs/design/decisions/0148-chat-quality-pass-light-composer-and-copy-check.md)) + free-text quoted reply.
-- `guardrail`: amber attention outline (`ring-status-attention-ring`), neutral rule box (`bg-fill-faint`; the header and ring carry the alert, decision 0148), terminal command block (`bg-surface-terminal`), and `"Open terminal"`, `"Decline with note…"`, `"Approve ⌘⏎"` actions.
+- `guardrail`: amber attention outline (`ring-status-attention-ring`), neutral rule box (`bg-fill-faint`; the header and ring carry the alert, decision 0148), one labelled block for each value that the approval uses (`bg-surface-terminal`, `"Pending action"` from an older Host daemon), and `"Open terminal"`, `"Decline with note…"`, `"Approve ⌘⏎"` actions.
+  A value over 12 lines or 600 characters is cut with a mark; `Approve` and its key wait until `"Show full text"` was pressed, and the footer says so (board state `longText`). A new card version closes the text again.
 - `error` (`failed`): danger header, failure summary, `"Tried so far"` bullet list, log link, and `"Cancel task"`, `"Try another approach…"`, `"Open terminal"` actions.
 - `delivery`: review summary, acceptance criteria checklist (filled green check for met, dashed circle for unverified), check chips, clickable QA screenshots/recordings thumbnail grid, authenticated live preview strip (`ready` | `unavailable` with reason | `asleep` with `"Wake and preview"`), clickable read-only change list (`+N −M`, `binary`/`oversized` markers, `"N more files"`), and `"Request changes…"`, `"Approve merge ⌘⏎"` (guarded against bare `Enter` under the main-branch Guardrail).
 - `setting`: inline Bot configuration prompt with secondary `"Later"` and primary confirm buttons.

@@ -1,6 +1,7 @@
 import {
   formatDecisionResolvedLine,
   isTurnErrorCard,
+  reviewApproval,
   type BotDecisionAnswer,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
@@ -86,7 +87,12 @@ export function BotDecisionCard({
 }: BotDecisionCardProps) {
   const [composeMode, setComposeMode] = useState<InlineComposeMode>(null);
   const [draft, setDraft] = useState("");
+  const [openedText, setOpenedText] = useState<string | null>(null);
 
+  // A new version of the card can hold other text, so it has to be opened again.
+  const textKey = `${card.id}:${card.version}`;
+  const review =
+    card.kind === "guardrail" ? reviewApproval(card.payload, openedText === textKey) : undefined;
   const resolvedInfo = formatDecisionResolvedLine(card, currentDeviceLabel);
   const visualState = visualStateOf(card, resolvedInfo.elsewhere);
   const isStale = visualState === "stale";
@@ -147,13 +153,18 @@ export function BotDecisionCard({
     setComposeMode(null);
   }
 
+  function approve() {
+    if (disabled || review?.state !== "ready") return;
+    onAnswer?.({ decision: "approve", fullTextOpened: true });
+  }
+
   function handleCardKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (disabled) return;
     const isExplicitCmdEnter = (event.metaKey || event.ctrlKey) && event.key === "Enter";
     if (card.kind === "guardrail") {
       if (isExplicitCmdEnter && composeMode === null) {
         event.preventDefault();
-        onAnswer?.({ decision: "approve" });
+        approve();
       }
       return;
     }
@@ -259,6 +270,8 @@ export function BotDecisionCard({
 
       <DecisionBody
         card={card}
+        review={review}
+        onShowFullText={() => setOpenedText(textKey)}
         isStale={isStale}
         disabled={disabled}
         botName={botName}
@@ -326,6 +339,8 @@ export function BotDecisionCard({
 
       <DecisionActions
         card={card}
+        review={review}
+        onApprove={approve}
         isStale={isStale}
         disabled={disabled}
         hasTerminal={hasTerminal}

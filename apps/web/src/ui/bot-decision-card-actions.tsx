@@ -1,9 +1,11 @@
 import type {
+  ApprovalReview,
   BotDecisionAnswer,
   BotDecisionCardView,
   ErrorDecisionPayload,
 } from "@sigo/bots/contract";
 import { Reply } from "lucide-react";
+import { useId } from "react";
 import type * as React from "react";
 
 import { BTN_BASE, type InlineComposeMode } from "./bot-decision-card-shared.tsx";
@@ -11,6 +13,9 @@ import { cn } from "./lib/utils.ts";
 
 export interface DecisionActionsProps {
   readonly card: BotDecisionCardView;
+  /** Only on a guardrail card. */
+  readonly review: ApprovalReview | undefined;
+  readonly onApprove: () => void;
   readonly isStale: boolean;
   readonly disabled: boolean;
   readonly hasTerminal: boolean;
@@ -25,6 +30,8 @@ export interface DecisionActionsProps {
 /** Reply plus the card-kind actions at the bottom of an open Bot Decision card. */
 export function DecisionActions({
   card,
+  review,
+  onApprove,
   isStale,
   disabled,
   hasTerminal,
@@ -35,13 +42,16 @@ export function DecisionActions({
   onStartReply,
   setComposeMode,
 }: DecisionActionsProps) {
+  const reasonId = useId();
+  const waitsFor =
+    !isStale && review !== undefined && review.state !== "ready" ? review.reason : undefined;
+
   function handleGuardrailApproveKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
     // Decision 0050: Guardrail approval requires explicit click or Cmd+Enter; bare Enter never approves.
     if (event.key === "Enter") {
       event.preventDefault();
-      if ((event.metaKey || event.ctrlKey) && !disabled) {
-        onAnswer?.({ decision: "approve" });
-      }
+      event.stopPropagation();
+      if (event.metaKey || event.ctrlKey) onApprove();
     }
   }
 
@@ -56,7 +66,16 @@ export function DecisionActions({
   }
 
   return (
-    <footer className="flex items-center gap-2 pt-1">
+    <footer className="flex flex-wrap items-center gap-2 pt-1">
+      {waitsFor !== undefined && (
+        <p
+          id={reasonId}
+          data-slot="decision-approve-reason"
+          className="m-0 w-full text-right text-label text-fg-muted"
+        >
+          {waitsFor}
+        </p>
+      )}
       <button
         type="button"
         disabled={disabled}
@@ -107,14 +126,15 @@ export function DecisionActions({
             </button>
             <button
               type="button"
-              disabled={disabled}
+              disabled={disabled || waitsFor !== undefined}
               data-slot="decision-approve-button"
               aria-keyshortcuts="Meta+Enter"
+              aria-describedby={waitsFor === undefined ? undefined : reasonId}
               onKeyDown={handleGuardrailApproveKeyDown}
-              onClick={() => onAnswer?.({ decision: "approve" })}
+              onClick={onApprove}
               className={cn(
                 BTN_BASE,
-                isStale
+                isStale || waitsFor !== undefined
                   ? "bg-fill-faint text-fg-disabled"
                   : "bg-fill-primary text-fg-on-primary hover:opacity-90",
               )}

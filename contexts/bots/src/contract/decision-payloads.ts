@@ -127,13 +127,24 @@ export const questionDecisionAnswerSchema: z.ZodType<QuestionDecisionAnswer> = z
   ],
 );
 
+/** One value that approving uses, whole; hidden characters stand as code points. */
+export interface ApprovalField {
+  readonly label: string;
+  readonly value: string;
+}
+
 export interface GuardrailDecisionPayload {
   readonly taskId?: string | undefined;
   readonly taskNumber?: number | undefined;
   readonly title: string;
   readonly ruleId: string;
   readonly ruleLabel: string;
+  /** The action as one text, for clients that do not read `fields`; a cut text says so at its end. */
   readonly actionCommand: string;
+  /** Everything that approving uses. Absent from older Host daemons and on answered cards. */
+  readonly fields?: readonly ApprovalField[] | undefined;
+  /** `actionCommand` is cut: the Host daemon takes an approval only with `fullTextOpened`. */
+  readonly fullTextRequired?: boolean | undefined;
   readonly detail?: string | undefined;
   readonly terminalRef?: BotTerminalRef | undefined;
   readonly runId?: string | undefined;
@@ -151,6 +162,12 @@ export const guardrailDecisionPayloadSchema: z.ZodType<GuardrailDecisionPayload>
   ruleId: z.string().min(1).max(64),
   ruleLabel: z.string().min(1).max(240),
   actionCommand: z.string().min(1).max(2000),
+  fields: z
+    .array(z.object({ label: z.string().min(1).max(200), value: z.string().max(200_000) }))
+    .min(1)
+    .max(64)
+    .optional(),
+  fullTextRequired: z.boolean().optional(),
   detail: z.string().max(400).optional(),
   terminalRef: botTerminalRefSchema.optional(),
   runId: z.string().min(1).max(128).optional(),
@@ -161,12 +178,13 @@ export const guardrailDecisionPayloadSchema: z.ZodType<GuardrailDecisionPayload>
 });
 
 export type GuardrailDecisionAnswer =
-  | { readonly decision: "approve" }
+  /** `fullTextOpened`: the device showed every field whole before it let the user approve. */
+  | { readonly decision: "approve"; readonly fullTextOpened?: boolean | undefined }
   | { readonly decision: "reject"; readonly note?: string | undefined };
 
 export const guardrailDecisionAnswerSchema: z.ZodType<GuardrailDecisionAnswer> =
   z.discriminatedUnion("decision", [
-    z.object({ decision: z.literal("approve") }),
+    z.object({ decision: z.literal("approve"), fullTextOpened: z.boolean().optional() }),
     z.object({
       decision: z.literal("reject"),
       note: z.string().trim().max(2000).optional(),

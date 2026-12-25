@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
+use crate::approval_text::ApprovalTextTooLong;
 pub use crate::turns::compaction::ConstraintCandidate;
 pub(crate) use crate::turns::compaction::ConstraintLedgerEntry;
 pub use crate::turns::taint::ToolEffect;
@@ -535,6 +536,8 @@ pub enum TurnError {
     },
     #[error("Tool call {call_id} approval is not bound to these arguments.")]
     ApprovalMismatch { call_id: String },
+    #[error("{}", ApprovalTextTooLong)]
+    ApprovalTextTooLong,
     #[error("Turn {turn_id} already has an in-flight tool call awaiting commit.")]
     ToolCallInFlight { turn_id: String },
     #[error("Turn {turn_id} has not ended, so its context cannot be replaced.")]

@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:61f23cc7d43e8927`
+- Source hash: `sha256:77e71f745ecdb922`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -18,7 +18,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
 | `kind` | enum | question / guardrail / delivery / failed / setting | "delivery" |
-| `state` | enum | open / longOptions / note / notSent / resolved / resolvedElsewhere / stale | "open" |
+| `state` | enum | open / longOptions / longText / note / notSent / resolved / resolvedElsewhere / stale | "open" |
 | `preview` | enum | ready / unavailable | "ready" |
 | `cause` | enum | task / model / interrupted | "task" |
 | `focused` | boolean | true / false | false |
@@ -38,9 +38,11 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, kind=delivery, state=open, preview=ready / unavailable | ios | partial | 0 |
 | platform=desk, kind=failed, state=open, cause=model / interrupted | desktop | partial | 1 |
 | platform=ios, kind=failed, state=open, cause=model / interrupted | ios | partial | 1 |
+| platform=desk, kind=guardrail, state=longText | desktop | partial | 0 |
 | platform=desk, kind=question, state=longOptions | desktop | not-started | 0 |
 | platform=desk, kind=guardrail / delivery, state=note | desktop | not-started | 0 |
 | platform=desk, kind=guardrail, state=notSent | desktop | not-started | 0 |
+| platform=ios, kind=guardrail, state=longText | ios | partial | 0 |
 | platform=ios, kind=question, state=longOptions | ios | not-started | 0 |
 | platform=ios, kind=guardrail / delivery, state=note | ios | not-started | 0 |
 | platform=ios, kind=guardrail, state=notSent | ios | not-started | 0 |
@@ -119,6 +121,8 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 | platform=ios, kind=failed, state=open, cause=model | light | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-model.light.png` |
 | platform=ios, kind=failed, state=open, cause=interrupted | dark | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-interrupted.dark.png` |
 | platform=ios, kind=failed, state=open, cause=interrupted | light | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-interrupted.light.png` |
+| platform=desk, kind=guardrail, state=longText | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-longText.dark.png` |
+| platform=desk, kind=guardrail, state=longText | light | `BotDecisionCard/platform-desk__kind-guardrail__state-longText.light.png` |
 | platform=desk, kind=question, state=longOptions | dark | `BotDecisionCard/platform-desk__kind-question__state-longOptions.dark.png` |
 | platform=desk, kind=question, state=longOptions | light | `BotDecisionCard/platform-desk__kind-question__state-longOptions.light.png` |
 | platform=desk, kind=guardrail, state=note | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-note.dark.png` |
@@ -127,6 +131,8 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 | platform=desk, kind=delivery, state=note | light | `BotDecisionCard/platform-desk__kind-delivery__state-note.light.png` |
 | platform=desk, kind=guardrail, state=notSent | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-notSent.dark.png` |
 | platform=desk, kind=guardrail, state=notSent | light | `BotDecisionCard/platform-desk__kind-guardrail__state-notSent.light.png` |
+| platform=ios, kind=guardrail, state=longText | dark | `BotDecisionCard/platform-ios__kind-guardrail__state-longText.dark.png` |
+| platform=ios, kind=guardrail, state=longText | light | `BotDecisionCard/platform-ios__kind-guardrail__state-longText.light.png` |
 | platform=ios, kind=question, state=longOptions | dark | `BotDecisionCard/platform-ios__kind-question__state-longOptions.dark.png` |
 | platform=ios, kind=question, state=longOptions | light | `BotDecisionCard/platform-ios__kind-question__state-longOptions.light.png` |
 | platform=ios, kind=guardrail, state=note | dark | `BotDecisionCard/platform-ios__kind-guardrail__state-note.dark.png` |
@@ -180,7 +186,11 @@ Only semantic elements, control flow (if / each) and component references are ke
     - h3 “{{card.title}}”
     - p “{{card.about}}”
     - if `{{card.code}}`
-      - pre aria-label=“{{card.codeLabel}}” “{{card.code}}”
+      - pre aria-label=“{{card.codeLabel}}”
+        - “{{card.code}}”
+        - if `{{cut}}` “{{cut}}”
+    - if `{{cut}}`
+      - button type=“button” “Show full text”
     - if `{{card.facts}}`
       - p “{{card.facts}}”
     - if `{{card.message}}`
@@ -233,6 +243,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - textarea “{{note.text}}”
     - if `{{problem}}`
       - p role=“status” “{{problem}}”
+    - if `{{cut}}`
+      - p “Show the full text to approve.”
     - if `{{effect}}`
       - p “{{effect}}”
     - if `{{hasFoot}}`
@@ -252,6 +264,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Guardrail”
 - “Error”
+- “Show full text”
 - “Your message”
 - “What you asked for”
 - “Checked”
@@ -266,6 +279,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Connect {{v.name}}”
 - “Connect”
 - “Options”
+- “Show the full text to approve.”
 
 ### Script (default data and state-switched copy)
 
@@ -320,6 +334,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “It is the repository open in sigo. Iris makes branches and pull requests there and nowhere else.”
 - “Use this one”
 - “Choose another…”
+- “psql "$PROD_DATABASE_URL" <<'SQL'”
+- “UPDATE orders SET region = 'eu-”
+- “' WHERE shard =”
 - “Approved”
 - “Accepted”
 - “Stopped”
@@ -340,6 +357,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Tested”
 - “Options”
 - “Actions”
+- “Cut here. 1,083 more characters”
 - “Not sent. The Cloud computer did not reply.”
 - “GitHub Issues”
 - “Issues assigned to Iris”

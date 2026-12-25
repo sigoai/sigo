@@ -66,6 +66,7 @@ export interface McpFrozenTool {
   readonly liveDescription?: string | undefined;
   readonly liveInputSchema?: Record<string, unknown> | undefined;
   readonly liveSchemaHash?: string | undefined;
+  readonly liveEffect?: ConnectorEffectClass | undefined;
 }
 
 /** Owner-reviewed frozen manifest for an owner-added remote MCP server. */
@@ -79,9 +80,19 @@ export interface McpFrozenManifest {
   readonly lastCheckedAt: number;
   readonly hasDrift: boolean;
   readonly tools: readonly McpFrozenTool[];
+  /**
+   * Hash of what approving the drift would freeze. Absent without drift, and for a drift that an
+   * older Host daemon recorded: checking the server again sets it.
+   */
+  readonly liveManifestHash?: string | undefined;
 }
 
-export type McpToolDriftKind = "added" | "removed" | "description_changed" | "schema_changed";
+export type McpToolDriftKind =
+  | "added"
+  | "removed"
+  | "description_changed"
+  | "schema_changed"
+  | "effect_changed";
 
 /** Individual schema or description drift item surfaced for user review. */
 export interface McpToolDriftItem {
@@ -91,6 +102,8 @@ export interface McpToolDriftItem {
   readonly liveDescription?: string | undefined;
   readonly frozenSchemaHash?: string | undefined;
   readonly liveSchemaHash?: string | undefined;
+  readonly frozenEffect?: ConnectorEffectClass | undefined;
+  readonly liveEffect?: ConnectorEffectClass | undefined;
 }
 
 /** Comparison result between a frozen MCP manifest and a live `tools/list` response. */
