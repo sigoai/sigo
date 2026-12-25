@@ -3115,6 +3115,7 @@ dependencies = [
  "sigo-daemon",
  "sigo-host-core",
  "sigo-inbox",
+ "sigo-notifications",
  "sigo-platform",
  "sigo-protocol",
  "sigo-records",

@@ -16,6 +16,7 @@ use sigo_notifications::{
     Config, LiveActivityKeyInput, NOTIFICATIONS_DB_FILE, NotificationsManager, OpenTarget,
     PushPlatform, PushRegistrationInput, PushTransportConfig, schema_plan,
 };
+use sigo_types::error::{DomainError, codes};
 use sigo_types::id::DeviceId;
 use sigo_types::time::{Clock, FakeClock, UnixMs};
 use tokio::sync::watch;
@@ -224,5 +225,135 @@ async fn startup_reconcile_cleans_registration_left_by_revoke_during_restart() {
     let _ = shutdown_tx.send(true);
     let _ = notif_task.await;
     inbox2.close();
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn manager_at(state_dir: &Path, now_ms: i64) -> (NotificationsManager, FakeInbox) {
+    let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(UnixMs(now_ms)));
+    let tasks = TaskTracker::new();
+    let inbox = FakeInbox::new(state_dir, tasks.clone(), Arc::clone(&clock), 60_000);
+    let manager = NotificationsManager::new(
+        direct_expo_config(state_dir, clock, tasks),
+        Arc::new(inbox.clone()),
+        Arc::new(FakeAccess::new()),
+        Arc::new(FakeTerminal::new()),
+        Arc::new(FakeLink::new()),
+    );
+    (manager, inbox)
+}
+
+fn ledger(conn: &Connection) -> Vec<(u32, String, Option<String>)> {
+    conn.prepare(
+        "SELECT version, name, checksum FROM schema_migrations WHERE namespace = 'notifications'",
+    )
+    .unwrap()
+    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+    .unwrap()
+    .map(Result::unwrap)
+    .collect()
+}
+
+/// The first schema that a release wrote, before the columns that later releases added in place.
+const FIRST_SCHEMA: &str = "
+    CREATE TABLE registrations (
+      device TEXT PRIMARY KEY, registration TEXT NOT NULL, key TEXT NOT NULL, token TEXT NOT NULL
+    );
+    CREATE TABLE deliveries (
+      id TEXT PRIMARY KEY, device TEXT NOT NULL REFERENCES registrations(device) ON DELETE CASCADE,
+      request_key TEXT NOT NULL, request TEXT NOT NULL, state TEXT NOT NULL,
+      ticket TEXT, receipt_due INTEGER, sent_to TEXT NOT NULL, sent_at INTEGER NOT NULL,
+      read_at INTEGER, handled_at INTEGER,
+      UNIQUE (device, request_key)
+    );
+    INSERT INTO registrations VALUES ('old', 'r', 'k', 't');
+    INSERT INTO deliveries VALUES ('d', 'old', 'q', '{}', 'sent', NULL, NULL, 't', 5, NULL, NULL);
+";
+
+#[tokio::test]
+async fn a_database_from_before_the_ledger_becomes_its_baseline() {
+    let root = temp_dir("sigo-notif-baseline");
+    let state_dir = root.join("state");
+    fs::create_dir_all(&state_dir).unwrap();
+    let path = state_dir.join(NOTIFICATIONS_DB_FILE);
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(FIRST_SCHEMA)
+        .unwrap();
+
+    let device = device_id('c');
+    for now_ms in [1_700_000_000_000, 1_800_000_000_000] {
+        let (manager, inbox) = manager_at(&state_dir, now_ms);
+        manager
+            .register_push(&device, &sample_registration(true))
+            .unwrap();
+        inbox.close();
+    }
+
+    let conn = Connection::open(&path).unwrap();
+    let expected = &schema_plan().migrations[0];
+    assert_eq!(
+        ledger(&conn),
+        [(1, expected.name.to_owned(), Some(expected.checksum()))]
+    );
+    let kept: (String, i64, i64, String, String) = conn
+        .query_row(
+            "SELECT platform, registered_at, done_only_when_away, alert, via
+             FROM registrations JOIN deliveries USING (device) WHERE device = 'old'",
+            [],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        kept,
+        (
+            "unknown".to_owned(),
+            1_700_000_000_000,
+            1,
+            "blocked".to_owned(),
+            String::new()
+        )
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn a_drifted_database_is_refused_and_left_alone() {
+    let root = temp_dir("sigo-notif-drift");
+    let state_dir = root.join("state");
+    fs::create_dir_all(&state_dir).unwrap();
+    let device = device_id('c');
+    let (manager, inbox) = manager_at(&state_dir, 1);
+    manager
+        .register_push(&device, &sample_registration(false))
+        .unwrap();
+    inbox.close();
+    drop(manager);
+    let conn = Connection::open(state_dir.join(NOTIFICATIONS_DB_FILE)).unwrap();
+    conn.execute("UPDATE schema_migrations SET checksum = 'other'", [])
+        .unwrap();
+
+    let (manager, inbox) = manager_at(&state_dir, 2);
+    let refused = manager
+        .register_push(&device, &sample_registration(true))
+        .unwrap_err();
+    assert_eq!(
+        DomainError::from(refused).code,
+        codes::STORE_MIGRATION_DRIFT
+    );
+    let live_activity_keys: i64 = conn
+        .query_row("SELECT COUNT(*) FROM live_activity_keys", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(live_activity_keys, 0);
+    inbox.close();
     let _ = fs::remove_dir_all(&root);
 }

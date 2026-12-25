@@ -194,6 +194,7 @@ fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
                 SqliteStore::open(&path, Some(&plan), StoreConfig::default())
                     .map(|store| store.close())
             }
+            "notifications.sqlite" => sigo_notifications::rehearse_store(&path),
             _ => verify_existing_wal_database(&path),
         };
         // Drift is as old as the installed release and stops only its own namespace, so it must not

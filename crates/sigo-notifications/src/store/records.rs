@@ -152,10 +152,18 @@ pub enum NotificationsStoreError {
 
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
+
+    #[error(transparent)]
+    Store(#[from] sigo_store::StoreError),
 }
 
 impl IntoDomainError for NotificationsStoreError {
     fn into_domain_error(self) -> DomainError {
-        DomainError::new(ErrorKind::Internal, "", self.to_string())
+        match self {
+            Self::Store(err) => err.into_domain_error(),
+            Self::Io(_) | Self::Sqlite(_) => {
+                DomainError::new(ErrorKind::Internal, "", self.to_string())
+            }
+        }
     }
 }

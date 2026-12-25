@@ -73,7 +73,7 @@ pub(crate) const ENV_RUNTIME_DRAIN_MS: &str = "SIGO_RUNTIME_DRAIN_MS";
 /// Environment override for the SIGTERM grace window in milliseconds (default 2000).
 pub(crate) const ENV_RUNTIME_SIGTERM_GRACE_MS: &str = "SIGO_RUNTIME_SIGTERM_GRACE_MS";
 
-const RUNTIME_MODULE_NAME: &str = "runtime_host";
+pub(crate) const RUNTIME_MODULE_NAME: &str = "runtime_host";
 const RUNTIME_BOOT_TIMEOUT: Duration = Duration::from_secs(10);
 const RUNTIME_IDLE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_RUNTIME_DRAIN_TIMEOUT_MS: u64 = 3_000;
