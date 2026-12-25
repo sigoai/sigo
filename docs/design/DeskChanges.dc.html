@@ -26,20 +26,21 @@ body{margin:0}
   <!-- Changes sheet (decision 0187): everything that differs from the last commit, one file under the other. The header names the file at the top of the view, and its row is the selected one. It never resizes a terminal. Up and Down go to the file before and after, Return opens a file pane, Esc and Space close. -->
   <section role="dialog" aria-modal="true" aria-label="Changes in sigo" style="{{sheetStyle}}">
     <sc-if value="{{hasList}}" hint-placeholder-val="{{ true }}">
-    <nav aria-label="Changed files" style="flex: none; width: 272px; box-sizing: border-box; padding: 0 10px; display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--line-hair)">
+    <nav aria-label="Changed files" style="flex: none; width: 272px; box-sizing: border-box; padding: 0 10px; display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--line-hair); position: relative">
+      <sc-if value="{{scrolls}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; z-index: 1; top: 58px; right: 2px; width: 8px"><dc-import name="Scrollbar" theme="{{theme}}" height="330" hint-size="8px,330px"></dc-import></span></sc-if>
       <div style="height: 56px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; white-space: nowrap">
         <h2 style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Changes</h2>
         <span style="flex: 1; color: var(--fg-subtle)">{{total.files}}</span>
-        <span style="{{countStyle}}"><span style="color: var(--fg-diff-added)">{{total.add}}</span><span style="color: var(--fg-diff-removed)">{{total.del}}</span></span>
+        <span style="flex: none"><dc-import name="ChangeCounts" theme="{{theme}}" added="{{total.add}}" removed="{{total.del}}" hint-size="64px,16px"></dc-import></span>
       </div>
       <sc-for list="{{files}}" as="f" hint-placeholder-count="5">
         <button type="button" title="{{f.path}}" aria-current="{{f.on}}" style="{{f.style}}">
           <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left">
-            <span style="{{f.nameStyle}}">{{f.name}}</span>
-            <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.dir}}</span>
+            <span style="{{f.nameStyle}}">{{f.short}}</span>
+            <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.folder}}</span>
           </span>
           <sc-if value="{{f.live}}" hint-placeholder-val="{{ false }}"><dc-import name="StateMark" theme="{{theme}}" state="working" size="12" hint-size="7px,12px"></dc-import></sc-if>
-          <span style="{{countStyle}}"><sc-if value="{{f.add}}" hint-placeholder-val="{{ true }}"><span style="color: var(--fg-diff-added)">{{f.add}}</span></sc-if><sc-if value="{{f.del}}" hint-placeholder-val="{{ true }}"><span style="color: var(--fg-diff-removed)">{{f.del}}</span></sc-if></span>
+          <span style="flex: none"><dc-import name="ChangeCounts" theme="{{theme}}" added="{{f.add}}" removed="{{f.del}}" hint-size="64px,16px"></dc-import></span>
         </button>
       </sc-for>
     </nav>
@@ -51,7 +52,7 @@ body{margin:0}
           <sc-if value="{{hasFile}}" hint-placeholder-val="{{ true }}">
           <div style="display: flex; align-items: center; gap: 10px">
             <h2 style="{{current.nameStyle}}">{{current.name}}</h2>
-            <span style="{{countStyle}}"><sc-if value="{{current.add}}" hint-placeholder-val="{{ true }}"><span style="color: var(--fg-diff-added)">{{current.add}}</span></sc-if><sc-if value="{{current.del}}" hint-placeholder-val="{{ true }}"><span style="color: var(--fg-diff-removed)">{{current.del}}</span></sc-if></span>
+            <span style="flex: none"><dc-import name="ChangeCounts" theme="{{theme}}" added="{{current.add}}" removed="{{current.del}}" hint-size="64px,16px"></dc-import></span>
           </div>
           <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{current.dir}}</span>
           </sc-if>
@@ -84,6 +85,7 @@ body{margin:0}
       </sc-if>
 
       <div role="region" aria-label="What changed" style="flex: 1; min-height: 0; position: relative; overflow: hidden">
+        <sc-if value="{{scrolls}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; z-index: 1; top: 2px; right: 2px; width: 8px"><dc-import name="Scrollbar" theme="{{theme}}" height="64" state="hover" hint-size="8px,64px"></dc-import></span></sc-if>
         <sc-if value="{{hasLines}}" hint-placeholder-val="{{ true }}">
           <dc-import name="DiffLines" theme="{{theme}}" lines="{{lines}}" marked="{{marked}}" tone="{{tone}}" hint-size="100%,640px"></dc-import>
         </sc-if>
@@ -161,7 +163,7 @@ class Component extends DCLogic {
       ['+', 48, 'export { toGridTracks };']
     ];
     const next = [
-      { file: 'pane-drop.ts', add: '+11', del: '', dir: 'apps/web/src/features/workbench' },
+      { file: 'pane-drop.ts', add: 11, dir: 'apps/web/src/features/workbench' },
       ['+', 1, "import type { PaneLayout, PaneNode } from '@sigo/layout/contract';"],
       ['+', 2, ''],
       ['+', 3, 'export function resolvePaneDrop(layout: PaneLayout, from: PaneNode, to: PaneNode) {'],
@@ -173,7 +175,7 @@ class Component extends DCLogic {
       ['-', 3, 'export function PaneLegacy(props: PaneLegacyProps) {'],
       ['-', 4, '  return <PaneFrame {...props} />;'],
       ['-', 5, '}'],
-      { file: 'package.json', add: '+5', dir: 'Folder root' },
+      { file: 'package.json', add: 5, dir: 'Folder root' },
       { gap: '11 unchanged lines' },
       [' ', 12, '  "scripts": {'],
       ['+', 13, '    "dev:web": "vite --host 127.0.0.1",'],
@@ -195,30 +197,38 @@ class Component extends DCLogic {
       ...L2.filter((r) => Array.isArray(r) && r[0] !== '-' && r[1] > 35)].map(([, n, t]) => [' ', n, t]);
 
     const wf = 'apps/web/src/features/workbench', ui = 'apps/web/src/ui';
-    const base = [['workbench-layout.tsx', wf, '+18', '\u22124'], ['pane-drop.ts', wf, '+11', ''], ['pane-frame.tsx', ui, '+12', '\u22123'], ['pane-legacy.tsx', ui, '', '\u22125'], ['package.json', 'Folder root', '+5', '']];
-    const more = ['pane-title-row.tsx', 'pane-focus-ring-when-the-window-is-in-the-background.test.tsx', 'pane-grid.ts', 'pane-menu.tsx', 'pane-resize.ts', 'pane-store.ts', 'pane-tabs.tsx', 'pane-zoom.ts'].map((n) => [n, wf, '+6', '\u22122']);
-    const defs = state === 'many' ? [...base, ...more, ...['space', 'agent'].flatMap((k) => more.map(([n]) => [n.replace('pane', k), ui, '+4', '']))]
-      : state === 'noPreview' ? [['orders.sqlite', 'tooling/fixtures', '', ''], ['pnpm-lock.yaml', 'Folder root', '+4,120', '\u22122,980'], ...base] : base;
-    const at = state === 'deleted' ? 3 : 0;
+    const base = [['workbench-layout.tsx', wf, 18, 4], ['pane-drop.ts', wf, 11, 0], ['pane-frame.tsx', ui, 12, 3], ['pane-legacy.tsx', ui, 0, 5], ['package.json', 'Folder root', 5, 0]];
+    // As many files, names and lines as a branch gets: the long state of DeskFiles
+    const wb = 'apps/desktop/src/workbench', side = 'apps/desktop/src/sidebar', kept = 'apps/desktop/src/files';
+    const many = [['terminal-session-with-scrollback-and-resize.fixture.json', 'apps/desktop/src/terminal/fixtures/recordings', 12408, 0], ['pane-focus-ring-when-the-window-is-in-the-background.test.tsx', wb + '/panes/focus', 318, 0], ['workbench-layout.tsx', wf, 18, 1],
+      ['desktop-native-computer-update-and-restart.spec.ts', 'tooling/tests', 246, 0], ['0195-files-and-agents-read-at-a-glance.md', 'docs/design/decisions', 96, 0], ['pane-drop.ts', wf, 11, 0], ['pane-title-row.tsx', wb + '/chrome', 42, 0], ['pane-title-menu.ts', wb + '/chrome', 27, 0],
+      ['tab-strip-with-more-tabs-than-fit.fixture.tsx', wb + '/tabs', 164, 0], ['tab-strip-menus.ts', wb + '/tabs', 19, 0], ['tab-strip-menus.test.ts', wb + '/tabs', 88, 0], ['sidebar-agent-groups.ts', side, 31, 0], ['sidebar-agent-groups.test.ts', side, 120, 0], ['SidebarAgentGroupHead.tsx', side, 24, 0],
+      ['file-helpers.ts', kept, 36, 0], ['file-helpers.test.ts', kept, 74, 0], ['package.json', 'Folder root', 5, 0]];
+    const defs = state === 'many' ? many : state === 'noPreview' ? [['orders.sqlite', 'tooling/fixtures', 0, 0], ['pnpm-lock.yaml', 'Folder root', 4120, 2980], ...base] : base;
+    // As in DeskFiles: a name that is too long is cut in the middle, so its start, its end and its extension stay; a folder loses its first parts. The board guesses the width of the letters, the app measures them
+    const wide = (text) => [...text].reduce((sum, c) => sum + ('ijl.,'.includes(c) ? 0.27 : 'frt/-'.includes(c) ? 0.42 : 'mw'.includes(c) ? 0.86 : /[A-Z]/.test(c) ? 0.68 : 0.58), 0);
+    const cutName = (name, px) => { let at = name.length - 11; if (wide(name) * 13 <= px) return name; while (wide(name.slice(0, at) + name.slice(-11)) * 13 + 11 > px) at -= 1; return name.slice(0, at) + '\u2026' + name.slice(-11); };
+    const cutDir = (dir, px) => { let rest = dir; while (wide(rest) * 12 + 14 > px && rest.includes('/')) rest = rest.slice(rest.indexOf('/') + 1); return rest === dir ? dir : '\u2026/' + rest; };
+    const room = (px, ...counts) => px - counts.filter(Boolean).reduce((sum, n) => sum + 14 + n.toLocaleString('en-US').length * 7.5, 2);
+    const at = state === 'deleted' ? 3 : state === 'many' ? 2 : 0;
     const strike = ' text-decoration: line-through; color: var(--fg-muted);';
-    const files = defs.map(([name, dir, add, del], i) => ({ name, dir, add, del, path: dir === 'Folder root' ? name : dir + '/' + name, on: String(i === at), live: state === 'live' && i === 2,
+    const files = defs.map(([name, dir, add, del], i) => ({ name, dir, add, del, short: cutName(name, room(state === 'live' && i === 2 ? 213 : 228, add, del)), folder: cutDir(dir, room(228, add, del)), path: dir === 'Folder root' ? name : dir + '/' + name, on: String(i === at), live: state === 'live' && i === 2,
       style: 'height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); font: inherit; color: var(--fg); background: ' + (i === at ? 'var(--fill-selected)' : 'transparent') + ';',
       nameStyle: 'line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (i === at ? ' font-weight: 500;' : '') + (name === 'pane-legacy.tsx' ? strike : '') }));
     const stop = { failed: { title: 'The changes could not be read', text: 'MacBook Pro took too long to answer.', action: 'Try again' },
       clean: { title: 'Everything is committed', text: 'What you or an agent changes in sigo next is shown here.', action: '' } }[state] ?? null;
     const lines = { file: whole, deleted: legacy, many: [...L1, ...L2],
-      noPreview: [{ note: 'This file has no preview. It is not text or an image.' }, { file: 'pnpm-lock.yaml', add: '+4,120', del: '\u22122,980', dir: 'Folder root' }, { note: 'A large change.', action: 'Show it' },
-        { file: 'workbench-layout.tsx', add: '+18', del: '\u22124', dir: wf }, ...L1, ...L2] }[state] ?? (narrow ? [...L1, ...L2] : [...L2, ...next]);
+      noPreview: [{ note: 'This file has no preview. It is not text or an image.' }, { file: 'pnpm-lock.yaml', add: 4120, del: 2980, dir: 'Folder root' }, { note: 'A large change.', action: 'Show it' },
+        { file: 'workbench-layout.tsx', add: 18, del: 4, dir: wf }, ...L1, ...L2] }[state] ?? (narrow ? [...L1, ...L2] : [...L2, ...next]);
     const clean = state === 'clean', on = state === 'file' ? 'File' : 'Changes', plain = state === 'deleted' || state === 'noPreview';
     const quietBtn = 'height: 28px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap;';
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', width, filesState: clean ? 'clean' : 'changed',
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', width, filesState: clean ? 'clean' : state === 'many' ? 'long' : 'changed',
       veilStyle: 'position: absolute; z-index: 19; top: 0; bottom: 0; left: 0; ' + (narrow ? 'width: 720px;' : 'right: 0;') + ' background: color-mix(in oklch, transparent, var(--fill-scrim) 40%); backdrop-filter: blur(8px);',
       sheetStyle: 'position: absolute; z-index: 20; box-sizing: border-box; display: flex; overflow: hidden; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-overlay); top: 56px; bottom: 44px; ' + (narrow ? 'left: 16px; width: 688px;' : 'left: 100px; right: 100px; max-width: 1240px; margin: 0 auto;'),
-      countStyle: 'flex: none; display: flex; gap: 6px; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums;',
       iconBtn: 'flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted);',
       quietBtn, files, hasList: !narrow && !clean, hasPager: narrow && !clean, hasFile: !clean,
-      total: state === 'many' ? { files: files.length + ' files', add: '+158', del: '\u221228' } : state === 'noPreview' ? { files: '7 files', add: '+4,166', del: '\u22122,992' } : { files: '5 files', add: '+46', del: '\u221212' },
+      total: state === 'many' ? { files: '32 files', add: 14366, del: 1 } : state === 'noPreview' ? { files: '7 files', add: 4166, del: 2992 } : { files: '5 files', add: 46, del: 12 }, scrolls: state === 'many',
       current: { ...files[at], nameStyle: 'margin: 0; min-width: 0; font-size: 15px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (at === 3 ? strike : '') },
       hasSeg: !clean && !plain && state !== 'failed',
       seg: ['File', 'Changes'].map((label) => ({ label, selected: String(label === on),

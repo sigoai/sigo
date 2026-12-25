@@ -1,9 +1,10 @@
-import { type Accessor, openUrl, signal, Text, View } from "nsh";
+import { type Accessor, signal, Text, View } from "nsh";
 
 import {
   Dialog,
   DialogBody,
   Icon,
+  openLink,
   ProviderMark,
   SettingsButton,
   SettingsField,
@@ -234,7 +235,7 @@ export function ManageProviderStep(props: ManageProviderStepProps) {
             <SettingsButton
               external
               label={`${name} Console`}
-              onPress={() => void openUrl(consoleUrl)}
+              onPress={() => void openLink(consoleUrl)}
             />
           </SettingsRow>
         ) : null}

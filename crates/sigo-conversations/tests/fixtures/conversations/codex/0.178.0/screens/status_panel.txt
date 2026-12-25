@@ -1,0 +1,14 @@
+› fix the flaky retry test
+
+• Done. The retry test waits for the server now.
+
+  Worked for 8s • 11:18 AM
+
+  >_ Session status                                        v0.178.0
+
+   Overview   Configuration   Session
+
+  Model:               GPT-6.3-Astra (reasoning low, summaries auto)
+  Context window:      [██████████████████░░] 90% left (36.5K used / 258K)
+
+  ←/→ tabs · ↑/↓/j/k select · c copy all · u usage settings · esc close

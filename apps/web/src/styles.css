@@ -1179,6 +1179,21 @@ html:has(.workbench-shell[data-right-rail="open"]:not([data-right-rail-overlay])
   padding: 0 calc(42px + var(--window-controls-width)) 0
     calc(42px + (1 - var(--shell-left-progress, 1)) * 42px);
 }
+/* The Desktop window lifts the page over itself for New Bot and puts the rest out of focus itself, so only the dialog is drawn. The page that comes next waits until it is back in its place. */
+html[data-sigo-dialog],
+html[data-sigo-dialog]
+  :is(
+    body,
+    [data-slot="desktop-web-tab-pool"],
+    [data-slot="desktop-new-bot-surface"],
+    [data-slot="dialog-overlay"]
+  ) {
+  background: transparent;
+}
+html[data-sigo-dialog]
+  [data-slot="desktop-web-tab"]:not(:has([data-slot="desktop-new-bot-surface"])) {
+  visibility: hidden;
+}
 [data-host="desktop"] .bot-chat-header {
   padding-inline-start: max(
     calc(42px + (1 - var(--shell-left-progress, 1)) * 42px),

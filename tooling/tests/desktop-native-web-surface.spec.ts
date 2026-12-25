@@ -704,7 +704,13 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       .toEqual({ value: "Unsaved Task B", scrollTop: tabBScrollBefore });
 
     // The front tab can veto close for an unsaved draft before AppKit evicts it.
-    await session.client.webviewFocus({ target: "webview", restoreCaret: true });
+    await expect
+      .poll(
+        async () =>
+          (await session!.client.webviewFocus({ target: "webview", restoreCaret: true })).focused,
+        { intervals: [10], timeout: 5_000 },
+      )
+      .toBe(true);
     const focusedPane = (await session.client.layoutSnapshot()).focusedPaneId;
     const pressClose = () =>
       session!.client.call("test.window.keyDown", {

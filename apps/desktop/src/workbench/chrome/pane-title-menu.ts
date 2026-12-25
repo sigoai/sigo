@@ -52,6 +52,7 @@ function branchEntry(
       ...worktrees.map(({ spaceId, label, current }) => ({
         id: `worktree-${spaceId}`,
         label,
+        icon: "git-branch" as const,
         checked: current,
         onSelect: () => actions.openWorktree(spaceId),
       })),
@@ -65,7 +66,7 @@ function branchEntry(
       {
         id: "open-worktree",
         label: menuLabel("Open worktree…", reason),
-        icon: "folder-open",
+        icon: "git-branch",
         ...pick("open"),
       },
       ...(folder
@@ -90,12 +91,14 @@ function chatViewEntries(
     {
       id: "chat-normal",
       label: "Normal",
+      icon: "message-circle",
       checked: view === "normal",
       onSelect: () => setChatView("normal"),
     },
     {
       id: "chat-detailed",
       label: "Detailed",
+      icon: "chevrons-up-down",
       checked: view === "detailed",
       onSelect: () => setChatView("detailed"),
     },
@@ -115,6 +118,7 @@ function moreEntries(ctx: PaneMenuContext, actions: PaneMenuActions): readonly D
     {
       id: "resize-pane",
       label: menuLabel("Resize pane", unavailable),
+      icon: "arrow-left-right",
       disabled: unavailable !== null,
       onSelect: actions.resize,
     },
@@ -123,6 +127,7 @@ function moreEntries(ctx: PaneMenuContext, actions: PaneMenuActions): readonly D
     {
       id: "font-increase",
       label: "Increase font size",
+      icon: "zoom-in",
       shortcut: "mod+=",
       disabled: ctx.fontSizePx >= MAX_PANE_FONT_SIZE_PX,
       onSelect: () => actions.stepFontSize(1),
@@ -130,6 +135,7 @@ function moreEntries(ctx: PaneMenuContext, actions: PaneMenuActions): readonly D
     {
       id: "font-decrease",
       label: "Decrease font size",
+      icon: "zoom-out",
       shortcut: "mod+-",
       disabled: ctx.fontSizePx <= MIN_PANE_FONT_SIZE_PX,
       onSelect: () => actions.stepFontSize(-1),
@@ -137,6 +143,7 @@ function moreEntries(ctx: PaneMenuContext, actions: PaneMenuActions): readonly D
     {
       id: "font-reset",
       label: "Reset font size",
+      icon: "rotate-ccw",
       shortcut: "mod+0",
       onSelect: () => actions.stepFontSize(0),
     },
@@ -157,6 +164,7 @@ export function buildPaneTitleMenu(
     ...ctx.tucked.map(({ paneId, title }) => ({
       id: `show-${paneId}`,
       label: `Show ${title}`,
+      icon: "eye" as const,
       onSelect: () => actions.show(paneId),
     })),
     ctx.tucked.length > 0 ? { type: "separator" } : null,

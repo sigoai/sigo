@@ -181,6 +181,10 @@ const layout = signal({
 /** The Files card was open when Sigo closed, and its computer is away now. */
 const keptFiles = (await Storage.getItem("sigo_fixture_kept_files")) !== null;
 
+const keptChrome = keptFiles
+  ? makeFixtureSidebarChrome({ filesRailOpen: true }, makeFixtureFilesRailSlice("offline"))
+  : {};
+
 mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
@@ -196,10 +200,7 @@ mount(() => (
         sidebarBots={() => makeFixtureBotsSlice("signedOut", "off", false, false, false)}
         sidebarInbox={sidebarInbox}
         computerSnapshot={computerSnap}
-        {...(keptFiles && {
-          ...makeFixtureSidebarChrome({ filesRailOpen: true }),
-          filesRail: () => makeFixtureFilesRailSlice("offline"),
-        })}
+        {...keptChrome}
         {...(isReady && { layout, tabBar: () => makeFixtureTabBar(0) })}
         {...(initialKind === "loadingLong" && {
           // Ten seconds are too long for a picture.

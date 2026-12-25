@@ -125,9 +125,9 @@ test.describe("native NSH desktop sidebar menus @desktop-native", () => {
     const before = pasteboard();
     try {
       expect(await openMenuFrom(client, rowOf("sp-b"), "right")).toEqual([
+        "Reveal in Finder",
         "Rename",
         "Icon…",
-        "Open in Finder",
         "Copy path",
         "---",
         "New worktree…",
@@ -144,9 +144,9 @@ test.describe("native NSH desktop sidebar menus @desktop-native", () => {
     }
 
     expect(await openMenuFrom(client, rowOf("sp-notes"), "right")).toEqual([
+      "Reveal in Finder",
       "Rename",
       "Icon…",
-      "Open in Finder",
       "Copy path",
       "---",
       "New worktree… (not a Git repository) (off)",
