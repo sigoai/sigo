@@ -1148,6 +1148,6 @@ mod tests {
             lines.as_slice(),
             [UpdateLine::UpdateProgress { .. }, UpdateLine::Error { .. }]
         ));
-        assert!(stderr.is_empty());
+        assert_eq!(stderr, b"");
     }
 }

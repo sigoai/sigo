@@ -431,18 +431,20 @@ mod tests {
             self.stray.get().map(|stray| stray.pid).or_else(service_pid)
         }
 
-        async fn serving(&self) -> Option<Serving> {
-            self.stray.get().or_else(|| {
+        fn serving(&self) -> impl Future<Output = Option<Serving>> {
+            let of_service = || {
                 Some(Serving {
                     pid: std::process::id(),
                     version: Some(self.service_version()?),
                 })
-            })
+            };
+            std::future::ready(self.stray.get().or_else(of_service))
         }
 
-        async fn stop(&self, pid: u32) {
+        fn stop(&self, pid: u32) -> impl Future<Output = ()> {
             self.log.borrow_mut().push(format!("stop {pid}"));
             self.stray.set(None);
+            std::future::ready(())
         }
 
         async fn wait_until_serving(
@@ -511,8 +513,8 @@ mod tests {
         let result = host.update().await.unwrap();
         assert_eq!(result, (ServiceOutcome::NewerDaemon, Some(STRAY)));
         assert_eq!(host.current.borrow().as_deref(), Some(OLD));
-        assert!(host.manager.calls().is_empty());
-        assert!(host.log.borrow().is_empty());
+        assert_eq!(host.manager.calls(), Vec::<String>::new());
+        assert_eq!(*host.log.borrow(), Vec::<String>::new());
     }
 
     #[tokio::test]
@@ -545,7 +547,7 @@ mod tests {
             "{error}"
         );
         // The daemon that still serves keeps running.
-        assert!(host.log.borrow().is_empty());
+        assert_eq!(*host.log.borrow(), Vec::<String>::new());
         assert_eq!(host.current.borrow().as_deref(), Some(NEW));
     }
 
