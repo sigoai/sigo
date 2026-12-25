@@ -83,9 +83,10 @@ pub use model_access::{
 };
 pub use reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot};
 pub use sigo_environment_machine::{
-    BackoffConfig, ComputerServicePhase, CoreDisconnectCause, CoreHealthConfig, CoreHealthEvent,
-    CoreHealthKind, DaemonEvent, DaemonHolder, DisconnectReason, LoginItemMachine, LoginItemPolicy,
-    QUIT_ONLINE_CONFIRMATION_MESSAGE, QuitPolicy, TrayStatusProjection, evaluate_quit_policy,
+    BackoffConfig, ComputerServicePhase, Convergence, CoreDisconnectCause, CoreHealthConfig,
+    CoreHealthEvent, CoreHealthKind, DaemonEvent, DaemonHolder, DisconnectReason, HostActivity,
+    HostDaemonObservation, LoginItemMachine, LoginItemPolicy, QUIT_ONLINE_CONFIRMATION_MESSAGE,
+    QuitPolicy, ServingDaemon, TrayStatusProjection, decide_convergence, evaluate_quit_policy,
     project_tray_status,
 };
 pub use sigo_host_core::SocketEndpoint;
@@ -94,8 +95,8 @@ pub use transport::local::{
 };
 pub use transport::relay::{RelayConnector, RelayCredentialPort};
 pub use transport::{
-    BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
-    RecordsStreamPort, RpcResponseStreamPort,
+    ActivityStreamPort, BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort,
+    EnvironmentConnector, RecordsStreamPort, RpcResponseStreamPort,
 };
 pub use types::{
     CarrierStreamPriority, CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo,

@@ -1017,7 +1017,7 @@ mod tests {
         EnvironmentServiceServer, HelloRequest, HelloResponse, MutateEnvironmentRequest,
         MutateEnvironmentResponse, PingRequest, PingResponse, PrepareRestartRequest,
         PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse, StatusRequest,
-        StatusResponse,
+        StatusResponse, WatchActivityRequest, WatchActivityResponse,
     };
     use sigo_protocol::terminals::v1::{
         CatalogTarget, CatalogTerminal, EnvironmentCatalog as ProtoCatalog, GetCatalogRequest,
@@ -1252,6 +1252,19 @@ mod tests {
             _caller: TestCap,
             _request: StatusRequest,
         ) -> impl Future<Output = Result<StatusResponse, Trailer>> + Send {
+            std::future::ready(Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                codes::OWNER_ONLY,
+                "owner only",
+            )))
+        }
+
+        fn watch_activity(
+            &self,
+            _caller: TestCap,
+            _request: WatchActivityRequest,
+            _responses: sigo_rpc::ResponseSink<WatchActivityResponse>,
+        ) -> impl Future<Output = Result<(), Trailer>> + Send {
             std::future::ready(Err(Trailer::error(
                 StatusCode::PermissionDenied,
                 codes::OWNER_ONLY,

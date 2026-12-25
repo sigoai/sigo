@@ -242,6 +242,7 @@ impl DaemonRouter {
             restart_tx: wiring.restart_tx.clone(),
             allow_remote_writes: wiring.allow_remote_writes,
             agents: wiring.agents.clone(),
+            activity: wiring.runtime.activity(),
         });
         let core_deps = Arc::new(CoreManagementDeps {
             app_version: wiring.app_version.clone(),

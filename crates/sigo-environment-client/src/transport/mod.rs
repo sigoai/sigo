@@ -7,6 +7,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
+use sigo_environment_machine::HostActivity;
+
 use crate::conversations_port::ConversationsChannelStream;
 use crate::core_mgmt::{
     AccountLinkStatusInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
@@ -51,6 +53,12 @@ pub trait RpcResponseStreamPort: Send {
 
     /// Cancels the server-streaming RPC cleanly.
     fn cancel(&self);
+}
+
+/// Changes of the Host daemon activity (`EnvironmentService/WatchActivity`). Dropping it cancels.
+pub trait ActivityStreamPort: Send {
+    /// Receives the current activity first, then each change; `None` when the daemon ends it.
+    fn next(&mut self) -> BoxFuture<'_, Result<Option<HostActivity>, EnvironmentClientError>>;
 }
 
 /// Bidirectional raw mux stream port used by the Web surface Environment carrier (`ADR-0087 §5`).
@@ -438,6 +446,18 @@ pub trait EnvironmentConnectionPort: Send + Sync {
                 message: String::from(
                     "CoreManagementService is only supported on local connections",
                 ),
+            })
+        })
+    }
+
+    /// Opens an `EnvironmentService/WatchActivity` server stream, which only the owner may use.
+    fn watch_activity(
+        &self,
+    ) -> BoxFuture<'_, Result<Box<dyn ActivityStreamPort>, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("WatchActivity is not implemented on this transport"),
             })
         })
     }
