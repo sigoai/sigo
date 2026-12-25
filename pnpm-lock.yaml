@@ -156,6 +156,9 @@ importers:
       '@sigo/accounts':
         specifier: workspace:*
         version: link:../../contexts/accounts
+      '@sigo/agent-icons':
+        specifier: workspace:*
+        version: link:../../packages/agent-icons
       '@sigo/bots':
         specifier: workspace:*
         version: link:../../contexts/bots
@@ -593,6 +596,9 @@ importers:
       '@dnd-kit/react':
         specifier: 0.5.4
         version: 0.5.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@sigo/agent-icons':
+        specifier: workspace:*
+        version: link:../../packages/agent-icons
     devDependencies:
       '@fontsource-variable/inter':
         specifier: ^5.3.0
@@ -1480,6 +1486,12 @@ importers:
       react:
         specifier: 19.3.0
         version: 19.3.0
+
+  packages/agent-icons:
+    devDependencies:
+      '@sigo/typescript-config':
+        specifier: workspace:*
+        version: link:../../tooling/typescript-config
 
   packages/brand:
     devDependencies:
@@ -15639,7 +15651,7 @@ snapshots:
       pathe: 2.0.3
       sirv: 3.0.2
       tinyrainbow: 3.2.0
-      vitest: 5.1.1(@types/node@26.6.11)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(vite@8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@1.21.7)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+      vitest: 5.1.1(@types/node@26.6.11)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(vite@8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
 
   '@vitest/utils@5.1.1':
     dependencies:

@@ -2,8 +2,8 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import type { OpenedSpaceTarget } from "../account/space-list.tsx";
-import type { IndexedSpace } from "../account/spaces-home.tsx";
+import type { OpenedSpaceTarget } from "../account/computer-tree-section.tsx";
+import type { IndexedSpace } from "../account/computers-home.tsx";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import type { BackAction } from "../page-header/page-header.ts";
@@ -21,10 +21,10 @@ export function SplitSidebar({
   inboxes,
   indexedSpaces,
   inbox,
-  spaces,
-  spacesOpen,
-  onSpacesOpen,
-  spacesBack,
+  computersNode,
+  computersOpen,
+  onComputersOpen,
+  computersBack,
   onOpenSpace,
   onOpenTerminal,
   onOpenComputer,
@@ -33,11 +33,11 @@ export function SplitSidebar({
   readonly indexedSpaces?: readonly IndexedSpace[] | undefined;
   /** Sidebar Inbox; its ScrollView must come first in the column. */
   readonly inbox: ReactNode;
-  readonly spaces: ReactNode;
-  readonly spacesOpen: boolean;
-  readonly onSpacesOpen: (open: boolean) => void;
+  readonly computersNode: ReactNode;
+  readonly computersOpen: boolean;
+  readonly onComputersOpen: (open: boolean) => void;
   /** Optional back action in the docked Spaces section (e.g. device confirmation). */
-  readonly spacesBack?: BackAction | undefined;
+  readonly computersBack?: BackAction | undefined;
   readonly onOpenSpace?: ((target: OpenedSpaceTarget) => void) | undefined;
   readonly onOpenTerminal: (
     reference: TerminalReference,
@@ -57,49 +57,49 @@ export function SplitSidebar({
       onOpenSpace={onOpenSpace}
       onOpenTerminal={onOpenTerminal}
       onOpenComputer={(computer) => {
-        onSpacesOpen(true);
+        onComputersOpen(true);
         onOpenComputer(computer);
       }}
     >
       <View style={styles.fill}>{inbox}</View>
-      <View testID="sidebar-spaces" style={styles.docked}>
-        <View style={[styles.spacesHeader, { borderTopColor: colors.line }]}>
-          {spacesBack !== undefined && (
+      <View testID="sidebar-computers" style={styles.docked}>
+        <View style={[styles.computersHeader, { borderTopColor: colors.line }]}>
+          {computersBack !== undefined && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Back to ${spacesBack.title}`}
-              testID="sidebar-spaces-back"
+              accessibilityLabel={`Back to ${computersBack.title}`}
+              testID="sidebar-computers-back"
               hitSlop={8}
-              onPress={spacesBack.onPress}
+              onPress={computersBack.onPress}
               style={styles.back}
             >
               <Icon accessible={false} name="chevron-back" size={16} color={colors.accent} />
-              <Text className="text-body text-accent">{spacesBack.title}</Text>
+              <Text className="text-body text-accent">{computersBack.title}</Text>
             </Pressable>
           )}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Spaces"
-            accessibilityState={{ expanded: spacesOpen }}
-            testID="sidebar-spaces-toggle"
-            onPress={() => onSpacesOpen(!spacesOpen)}
+            accessibilityLabel="Computers"
+            accessibilityState={{ expanded: computersOpen }}
+            testID="sidebar-computers-toggle"
+            onPress={() => onComputersOpen(!computersOpen)}
             style={styles.toggle}
           >
-            <Text className="flex-1 text-title-lg font-semibold text-fg">Spaces</Text>
+            <Text className="flex-1 text-title-lg font-semibold text-fg">Computers</Text>
             <Icon
               accessible={false}
-              name={spacesOpen ? "chevron-down" : "chevron-up"}
+              name={computersOpen ? "chevron-down" : "chevron-up"}
               size={14}
               color={colors.fgMuted}
             />
           </Pressable>
         </View>
-        {/* Spaces in the iPad sidebar scrolls independently. */}
+        {/* Computers in the iPad sidebar scrolls independently. */}
         <View
           className="bg-surface-grouped"
-          style={spacesOpen ? styles.spacesContent : styles.hidden}
+          style={computersOpen ? styles.computersContent : styles.hidden}
         >
-          {spaces}
+          {computersNode}
         </View>
       </View>
     </JumpSearchLayout>
@@ -109,7 +109,7 @@ export function SplitSidebar({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   hidden: { display: "none" },
-  spacesHeader: {
+  computersHeader: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
@@ -122,5 +122,5 @@ const styles = StyleSheet.create({
   toggle: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
   /** Spaces is docked at the bottom up to 45% of sidebar height (design decision); content scrolls inside. */
   docked: { maxHeight: "45%", flexShrink: 1 },
-  spacesContent: { flexShrink: 1 },
+  computersContent: { flexShrink: 1 },
 });

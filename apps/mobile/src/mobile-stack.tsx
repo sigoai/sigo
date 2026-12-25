@@ -36,7 +36,7 @@ export function MobileScreenStack({
   onDismiss,
 }: {
   readonly root: ReactNode;
-  /** Active root tab title (`Inbox` / `Bots` / `Spaces`): the system back title of the first pushed detail. */
+  /** Active root tab title (`Inbox` / `Bots` / `Computers`): the system back title of the first pushed detail. */
   readonly rootTitle: string;
   /**
    * Pad top and bottom safe areas on the root screen (signed out). Signed in, tab pages own the top inset through

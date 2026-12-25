@@ -72,34 +72,6 @@ export interface UnplacedTerminal {
   terminal: Terminal;
 }
 
-/**
- * Rows for online remote machines with no Spaces yet: cores whose layout failed to load are excluded
- * so the same machine does not show both "layout unavailable" and "Online · No Spaces yet" (SIGO-195 review A8).
- */
-export function emptyMachineCores(
-  directory: TerminalDirectory,
-  layouts: readonly (LayoutView | undefined)[],
-  spaces: readonly ComputerSpace[],
-  failedCoreIds: ReadonlySet<string>,
-): Core[] {
-  const layoutByCore = new Map(
-    directory.cores.map(({ coreId }, index) => [coreId, layouts[index]]),
-  );
-  return directory.cores.filter(
-    (core) =>
-      core.machine?.state === "connected" &&
-      !failedCoreIds.has(core.coreId) &&
-      Boolean(layoutByCore.get(core.coreId)) &&
-      !spaces.some((space) => space.coreId === core.coreId),
-  );
-}
-
-/** A Space card: linked worktree Spaces indent under the primary checkout Space card. */
-export interface SpaceCard {
-  space: ComputerSpace;
-  worktrees: ComputerSpace[];
-}
-
 export function terminalLabel(terminal: Pick<Terminal, "name" | "title" | "terminalId">): string {
   return terminal.name?.trim() || terminal.title || terminal.terminalId;
 }
@@ -238,28 +210,4 @@ export function unplacedTerminals(
         terminal,
       }));
   });
-}
-
-/** Groups flat rows into cards: linked worktree rows attach to the preceding card, or form their own card if no primary checkout exists. */
-export function spaceCards(spaces: readonly ComputerSpace[]): SpaceCard[] {
-  const cards: SpaceCard[] = [];
-  for (const space of spaces) {
-    const card = cards.at(-1);
-    if (space.nested && card) card.worktrees.push(space);
-    else cards.push({ space, worktrees: [] });
-  }
-  return cards;
-}
-
-/** Tab and pane counts for a Space, used for list metadata. */
-export function spaceCounts(
-  layout: LayoutView | undefined,
-  spaceId: string,
-): { tabs: number; panes: number } {
-  const space = layout?.value?.spaces.find(({ id }) => id === spaceId);
-  if (!space) return { tabs: 0, panes: 0 };
-  return {
-    tabs: space.tabs.length,
-    panes: space.tabs.reduce((total, tab) => total + nodeTerminals(tab.root).length, 0),
-  };
 }

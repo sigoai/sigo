@@ -2,7 +2,7 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { Dispatch, SetStateAction } from "react";
 
-import type { OpenedSpaceTarget } from "./account/space-list.tsx";
+import type { OpenedSpaceTarget } from "./account/computer-tree-section.tsx";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import {
   dismissMobileDetail,
@@ -40,7 +40,7 @@ export function useMobileNavigationActions({
       openTerminalFromHome(current, {
         link: next,
         fromInbox: viaInbox,
-        originTab: viaInbox ? "inbox" : "spaces",
+        originTab: viaInbox ? "inbox" : "computers",
         title,
         place,
       }),
@@ -81,8 +81,8 @@ export function useMobileNavigationActions({
     clearInlineReply();
   }
 
-  function goToSpaces() {
-    setNav((current) => resetMobileNavigationToTab(current, "spaces"));
+  function goToComputers() {
+    setNav((current) => resetMobileNavigationToTab(current, "computers"));
     clearInlineReply();
   }
 
@@ -95,7 +95,7 @@ export function useMobileNavigationActions({
     popDetail,
     dismissDetail,
     goToInbox,
-    goToSpaces,
+    goToComputers,
     terminalDetails: {
       openChanges: (title: string, path?: string) =>
         setNav((current) => {

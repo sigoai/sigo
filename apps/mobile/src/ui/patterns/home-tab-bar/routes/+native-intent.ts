@@ -6,5 +6,5 @@ export function redirectSystemPath({
   path: string;
   initial: boolean;
 }): string | null {
-  return initial && (path === "/" || path === "/bots" || path === "/spaces") ? path : null;
+  return initial && (path === "/" || path === "/bots" || path === "/computers") ? path : null;
 }

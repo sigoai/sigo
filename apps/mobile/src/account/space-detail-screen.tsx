@@ -22,11 +22,11 @@ import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Button, Callout, EmptyState, FormScrollView, SkeletonList } from "../ui/index.ts";
 import { ComputerUpdateCallout, refusalMessages } from "./computer-screen.tsx";
+import type { OpenedSpaceTarget } from "./computer-tree-section.tsx";
+import { ComputersScrollContext } from "./computers-scroll.tsx";
 import { nextSplitTarget } from "./pane-geometry.ts";
 import { SpaceDetail, spaceDetailPageHeader } from "./space-detail.tsx";
-import type { OpenedSpaceTarget } from "./space-list.tsx";
 import { findOpenedSpace } from "./space-views.ts";
-import { SpacesScrollContext } from "./spaces-scroll.tsx";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
 import { useComputerAccess, useComputerConnectionNotice } from "./use-computer.ts";
 import { useTerminalPreviews } from "./use-terminal-previews.ts";
@@ -101,6 +101,7 @@ export function SpaceDetailScreen({
     banner,
     projection,
     retry,
+    active,
   );
   const layoutsActive = active && state.kind === "ready" && !interrupted;
   const layouts = useComputerLayouts(connection, queryCores, layoutsActive);
@@ -269,7 +270,7 @@ export function SpaceDetailScreen({
   return (
     <View style={styles.screen}>
       <PageHeaderDeclaration header={header} />
-      <SpacesScrollContext value={scrollProps}>
+      <ComputersScrollContext value={scrollProps}>
         {state.kind === "refused" ? (
           <FormScrollView className="bg-surface-grouped" contentContainerClassName="gap-3 p-4">
             <Callout tone="destructive" alert testID="space-detail-refused">
@@ -299,7 +300,7 @@ export function SpaceDetailScreen({
               text="This Space was closed on another device."
             />
             <Button variant="secondary" full onPress={onBack}>
-              Back to Spaces
+              Back to Computers
             </Button>
           </FormScrollView>
         ) : !directory || !space ? (
@@ -335,7 +336,7 @@ export function SpaceDetailScreen({
             onOpenTerminal={onOpenTerminal}
           />
         )}
-      </SpacesScrollContext>
+      </ComputersScrollContext>
     </View>
   );
 }

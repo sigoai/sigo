@@ -2,12 +2,12 @@ import { createContext, use, type ReactNode } from "react";
 
 import type { TabBarProps } from "./tabBarProps.ts";
 
-export type HomeTabKey = "inbox" | "bots" | "spaces";
+export type HomeTabKey = "inbox" | "bots" | "computers";
 
 export interface HomeTabBarProps extends TabBarProps<HomeTabKey> {
   readonly inbox: ReactNode;
   readonly bots: ReactNode;
-  readonly spaces: ReactNode;
+  readonly computers: ReactNode;
   readonly hidden?: boolean;
 }
 

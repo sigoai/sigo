@@ -88,13 +88,17 @@ vi.mock("./computer-screen.tsx", () => ({
   refusalMessages: { device_revoked: "This phone was removed." },
 }));
 vi.mock("./no-computer-guide.tsx", () => ({ NoComputerGuide: "NoComputerGuide" }));
-vi.mock("./space-list.tsx", () => ({ SpaceListSectionContent: "SpaceListSectionContent" }));
-vi.mock("./spaces-computer-section-header.tsx", () => ({
+vi.mock("./computer-directory-note.tsx", () => ({
+  DirectoryNote: "DirectoryNote",
+  DirectoryShape: "DirectoryShape",
+}));
+vi.mock("./computer-tree-section.tsx", () => ({ ComputerTreeSection: "ComputerTreeSection" }));
+vi.mock("./computer-section-header.tsx", () => ({
   ComputerSectionHeader: "ComputerSectionHeader",
 }));
-vi.mock("./spaces-scroll.tsx", () => ({ SpacesScrollView: "SpacesScrollView" }));
+vi.mock("./computers-scroll.tsx", () => ({ ComputersScrollView: "ComputersScrollView" }));
 
-import { SpacesHome } from "./spaces-home.tsx";
+import { ComputersHome } from "./computers-home.tsx";
 
 const props = {
   service: new URL("https://api.sigo.sh"),
@@ -105,11 +109,11 @@ const props = {
   onOpenSpace: vi.fn(),
   onOpenTerminal: vi.fn(),
   onExpired: vi.fn(),
-} satisfies ComponentProps<typeof SpacesHome>;
+} satisfies ComponentProps<typeof ComputersHome>;
 
 function mount() {
   const root = createRoot({ textComponentTypes: ["Callout"] });
-  const render = () => act(() => root.render(<SpacesHome {...props} />));
+  const render = () => act(() => root.render(<ComputersHome {...props} />));
   render();
   const find = (key: "testID" | "type", value: string) =>
     root.container.queryAll((node) =>
@@ -126,13 +130,15 @@ beforeEach(() => {
   mocks.access = { kind: "waiting", waiting: { code: "123456", expiresAt: 60_000 } };
 });
 
-it("shows that Retry is reading the computer list again", () => {
+it("says that the list is old and that Try again reads it", () => {
   mocks.computers.failed = true;
   mocks.computers.checking = true;
   const { root, find } = mount();
-  expect(find("testID", "spaces-computers-failed")[0]?.props.action).toMatchObject({
-    label: "Retry",
-    loading: true,
+  expect(find("type", "DirectoryNote")[0]?.props).toMatchObject({
+    readAt: 1,
+    failed: true,
+    checking: true,
+    onRetry: mocks.computers.retry,
   });
   act(() => root.unmount());
 });

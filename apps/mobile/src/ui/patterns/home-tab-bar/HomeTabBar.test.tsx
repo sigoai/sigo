@@ -37,7 +37,7 @@ vi.mock("../../../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({ fg: "foreground", surfaceCanvas: "canvas", fillRegular: "regular" }),
 }));
 
-function props(selected: "inbox" | "bots" | "spaces" = "inbox"): HomeTabBarProps {
+function props(selected: "inbox" | "bots" | "computers" = "inbox"): HomeTabBarProps {
   return {
     items: [
       {
@@ -52,13 +52,13 @@ function props(selected: "inbox" | "bots" | "spaces" = "inbox"): HomeTabBarProps
         label: "Bots",
         icon: { sf: "circle.hexagongrid.fill", md: "hub" },
       },
-      { key: "spaces", label: "Spaces", icon: { sf: "square.stack.fill", md: "view_agenda" } },
+      { key: "computers", label: "Computers", icon: { sf: "laptopcomputer", md: "computer" } },
     ],
     selected,
     onSelect: vi.fn(),
     inbox: null,
     bots: null,
-    spaces: null,
+    computers: null,
   };
 }
 
@@ -69,7 +69,7 @@ beforeEach(() => {
 });
 
 describe("HomeTabBar native tab navigation", () => {
-  it("delegates glass and selection to iOS, forwards Bots and Spaces tab presses, and caps badge at 99+", () => {
+  it("delegates glass and selection to iOS, forwards Bots and Computers tab presses, and caps badge at 99+", () => {
     const input = props();
     const root = createRoot();
     act(() =>
@@ -86,7 +86,7 @@ describe("HomeTabBar native tab navigation", () => {
     expect(bar?.props.disableTransparentOnScrollEdge).toBe(true);
     const triggers = root.container.queryAll((node) => node.type === "NativeTabTrigger");
     expect(triggers).toHaveLength(3);
-    expect(triggers.map((trigger) => trigger.props.name)).toEqual(["index", "bots", "spaces"]);
+    expect(triggers.map((trigger) => trigger.props.name)).toEqual(["index", "bots", "computers"]);
     expect(triggers[0]?.props.accessibilityLabel).toBe("Inbox, 102 items need you");
     // Re-tapping the selected tab pops its native stack to the root, then scrolls the page to the top and expands
     // the large title (decision 0126, US23): the native repeated-selection effects stay enabled.
@@ -100,7 +100,7 @@ describe("HomeTabBar native tab navigation", () => {
     act(() => triggers[1]?.props.listeners.tabPress());
     expect(input.onSelect).toHaveBeenCalledWith("bots");
     act(() => triggers[2]?.props.listeners.tabPress());
-    expect(input.onSelect).toHaveBeenCalledWith("spaces");
+    expect(input.onSelect).toHaveBeenCalledWith("computers");
     act(() => root.unmount());
   });
 
@@ -143,7 +143,7 @@ describe("HomeTabBar native tab navigation", () => {
 
   it("accepts only internal initial tab paths and blocks external deep links", () => {
     expect(redirectSystemPath({ path: "/bots", initial: true })).toBe("/bots");
-    expect(redirectSystemPath({ path: "/spaces", initial: true })).toBe("/spaces");
+    expect(redirectSystemPath({ path: "/computers", initial: true })).toBe("/computers");
     for (const path of [
       "sigo://add-device?code=test",
       "sigo://inbox",
