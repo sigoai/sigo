@@ -12,6 +12,7 @@ import {
 import { CHAT_IMAGE_TYPES, ComposerImages } from "./chat-composer-images.tsx";
 import {
   ComposerPicker,
+  composerRowId,
   useComposerMenu,
   type ComposerMenuItem,
   type SearchChatFiles,
@@ -169,11 +170,13 @@ export function ChatComposer({
   function onMenuKey(event: React.KeyboardEvent): boolean {
     if (!menu) return false;
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    const item = menu.items[menu.selected];
-    if (step) menu.move(step);
-    else if (event.key === "Escape") menu.close();
-    else if (item && event.key === "Enter" && !event.shiftKey) pick(item, "run");
-    else if (item && event.key === "Tab") pick(item, "complete");
+    const { chosen } = menu;
+    // Without a list only Esc is the menu's: the field works as if there were none.
+    if (event.key === "Escape") menu.close();
+    else if (!chosen) return false;
+    else if (step) menu.move(step);
+    else if (event.key === "Enter" && !event.shiftKey) pick(chosen, "run");
+    else if (event.key === "Tab" && !event.shiftKey) pick(chosen, "complete");
     else return false;
     return true;
   }
@@ -262,7 +265,14 @@ export function ChatComposer({
           event.stopPropagation();
         }}
       >
-        {menu && <ComposerPicker id={listId} menu={menu} onPick={(item) => pick(item, "run")} />}
+        {menu && (
+          <ComposerPicker
+            id={listId}
+            menu={menu}
+            onPick={(item) => pick(item, "run")}
+            onRetry={() => input.current?.focus()}
+          />
+        )}
         <div
           data-slot="chat-composer-card"
           onMouseDown={(event) => {
@@ -311,8 +321,8 @@ export function ChatComposer({
                   placeholder={suggestion || example || label}
                   aria-describedby={suggestion && !text ? suggestionHint : undefined}
                   aria-autocomplete="list"
-                  aria-controls={menu ? listId : undefined}
-                  aria-activedescendant={menu ? `${listId}-${menu.selected}` : undefined}
+                  aria-controls={menu?.chosen && listId}
+                  aria-activedescendant={menu?.chosen && composerRowId(listId, menu.chosen)}
                   onChange={({ target: field }) => draft.type(field.value, field.selectionStart)}
                   onSelect={(event) => draft.setCaret(event.currentTarget.selectionStart)}
                   onPaste={(event) => {

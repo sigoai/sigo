@@ -13,7 +13,7 @@ A conversation with an agent, over its terminal: the rows, and one card at the b
 - Rows (`ChatStream`, `chat-rows.tsx`), by the kind of `ChatRow`, on the text of [ChatBlocks](../../../../docs/design/ChatBlocks.dc.html): `you` is a bubble at the right under its images, or a monospace line for a command; `reply` is Markdown; `steps` and `agent` are one line that opens; `notice` is a line, or a rule across the list for `divider`. The last row of a finished turn has the changed files with `Undo` and `View changes`, then the time and `Copy`.
 - A line that opens (`chat-step.tsx`, board [ChatToolRow](../../../../docs/design/ChatToolRow.dc.html)) reads `ReadDetail` when it opens, and again when its row changes. Counts and the chevron stand right after the words.
 - What runs now is the last line: the computer's words with a light over them, then the time (`.chat-light`). Reduced motion leaves the words still in `fg-muted`.
-- The card: [ChatComposer](../../../../docs/design/ChatComposer.dc.html), with one of these above its field: a problem, a [request](./request-card.spec.md), the agent's own screen (`ChatPanel`, board [ChatPanel](../../../../docs/design/ChatPanel.dc.html)), or tasks and background work (`ChatSide`). Under the card stand the agent's settings, a note and the limits (`ChatLimits`, board [ChatLimits](../../../../docs/design/ChatLimits.dc.html)).
+- The card: [ChatComposer](../../../../docs/design/ChatComposer.dc.html), with one of these above its field: a problem, a [request](./request-card.spec.md), the agent's own screen (`ChatPanel`, board [ChatPanel](../../../../docs/design/ChatPanel.dc.html)), or tasks and background work (`ChatSide`). Its menus open above the card (`chat-composer-menu.tsx`): files after `@`, and the agent's commands and skills after `/` or `$` (decision [0201](../../../../docs/design/decisions/0201-chat-commands-and-skills-from-the-agent.md)), with the rules of `@sigo/commands/agent`: groups or one ranked list, or one line of words that takes no key but Esc. A newer list keeps the chosen row. Under the card stand the agent's settings, a note and the limits (`ChatLimits`, board [ChatLimits](../../../../docs/design/ChatLimits.dc.html)).
 
 ## Variants
 
@@ -52,6 +52,7 @@ Connection and access: `failed` shows `This conversation did not load`, ten seco
 
 - The list is a region named `Conversation`. A request or panel that arrives moves no focus and is announced (rule A17). What runs now is not announced every second.
 - When the person opens a chat that waits, the focus goes to the card, never to a button in it (rule A16); otherwise to the message field.
+- The field keeps the focus while a menu is open and points at the chosen row. A row reads out its name, its source and what it does; the line in place of a list is a `status`, and `Try again` in it is a button beside it, not a row.
 - A line that opens is a `button` with `aria-expanded`.
 - A refusal is a `status` where the thing was done.
 

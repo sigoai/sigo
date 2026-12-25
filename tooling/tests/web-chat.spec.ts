@@ -204,7 +204,7 @@ test.describe("across a lost connection", () => {
     const { page, relay } = await openThroughProxy(browser, agent);
     try {
       await field(page).fill("/context");
-      await expect(page.getByRole("option", { name: /context/ })).toBeVisible();
+      await expect(page.getByRole("option", { name: /^\/context / })).toBeVisible();
       relay.loseReplies();
       await field(page).press("Enter");
       await expect.poll(() => agent.messages()).toEqual(["/context"]);
@@ -286,22 +286,84 @@ test.describe("across a lost connection", () => {
   });
 });
 
+/** The Host daemon starts the agent's program for its list, and gives up after 15 seconds itself. */
+const LIST = { timeout: 20_000 };
+
 test("a skill of the project goes into the message, and one of the agent's own commands runs", async ({
   browser,
 }) => {
   const agent = core.agent([agentRecord("a1", "Ready.")]);
   const page = await openChat(browser, agent);
   await field(page).fill("/de");
-  await expect(page.getByRole("option", { name: /design/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /^\/design / })).toBeVisible(LIST);
   await field(page).press("Enter");
   await expect(field(page)).toHaveValue("/design ");
   await field(page).pressSequentially("the menu");
   await field(page).press("Enter");
   await expect.poll(() => agent.messages()).toEqual(["/design the menu"]);
   await field(page).fill("/con");
-  await expect(page.getByRole("option", { name: /context/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /^\/context / })).toBeVisible();
   await field(page).press("Enter");
   await expect.poll(() => agent.messages()).toEqual(["/design the menu", "/context"]);
+});
+
+test("the menu groups what the agent has, and the keys alone work it", async ({ browser }) => {
+  const agent = core.agent([agentRecord("a1", "Ready.")]);
+  const page = await openChat(browser, agent);
+  await field(page).pressSequentially("/");
+  const list = page.getByRole("listbox", { name: "Commands and skills" });
+  await expect(list.getByRole("group")).toHaveCount(4, LIST);
+  const order = await list
+    .getByRole("group")
+    .evaluateAll((groups) => groups.map((group) => group.getAttribute("aria-label")));
+  expect(order).toEqual(["Project", "Commands", "Personal", "Plugins"]);
+  const chosen = list.getByRole("option", { selected: true });
+  await expect(chosen).toHaveAccessibleName("/design Project Draw a screen");
+  await field(page).press("ArrowUp");
+  await expect(chosen).toHaveAccessibleName("/acme:review Plugin Review a change");
+  await expect(chosen).toBeInViewport();
+  await field(page).press("ArrowUp");
+  await expect(chosen).toHaveAccessibleName("/research Personal Search many sources");
+  await field(page).press("Tab");
+  await expect(field(page)).toHaveValue("/research ");
+  await expect(field(page)).toBeFocused();
+
+  await field(page).fill("/dpl");
+  await expect(page.getByText("No command or skill matches /dpl.")).toBeVisible();
+  await field(page).fill("\uFF0Fres");
+  await expect(list).toBeVisible();
+  await field(page).press("Escape");
+  await expect(list).toHaveCount(0);
+  await expect(field(page)).toHaveValue("\uFF0Fres");
+  // `$` is plain text for Claude Code.
+  await field(page).fill("it costs $de");
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  expect(agent.messages()).toEqual([]);
+});
+
+test("a list that does not load says so, can be read again, and does not stop a message", async ({
+  browser,
+}) => {
+  const agent = core.agent([agentRecord("a1", "Ready.")]);
+  core.failCommands(true);
+  try {
+    const page = await openChat(browser, agent);
+    await field(page).fill("/context");
+    const again = page.getByRole("button", { name: "Try again" });
+    await expect(page.getByText(/^Commands and skills did not load\. ./)).toBeVisible(LIST);
+    await field(page).press("Enter");
+    await expect.poll(() => agent.messages()).toEqual(["/context"]);
+
+    await field(page).fill("/de");
+    await expect(again).toBeVisible(LIST);
+    core.failCommands(false);
+    await again.click();
+    await expect(page.getByRole("option", { name: /^\/design / })).toBeVisible(LIST);
+    await expect(field(page)).toBeFocused();
+  } finally {
+    core.failCommands(false);
+  }
 });
 
 test("answers a permission request and a question with options, once each", async ({ browser }) => {
@@ -433,6 +495,30 @@ test("Enter that ends an input method's composition does not send", async ({ bro
 
   await field(page).press("Enter");
   await expect.poll(() => agent.messages()).toEqual(["\u4f60\u597d"]);
+});
+
+test("Enter that ends a composition takes no row of the menu", async ({ browser }) => {
+  const agent = core.agent([agentRecord("a1", "Ready.")]);
+  const page = await openChat(browser, agent);
+  await field(page).pressSequentially("/");
+  const list = page.getByRole("listbox", { name: "Commands and skills" });
+  await expect(list).toBeVisible(LIST);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: "con", selectionStart: 3, selectionEnd: 3 });
+  await expect(list.getByRole("option", { selected: true })).toHaveAccessibleName(/^\/context /);
+  await cdp.send("Input.dispatchKeyEvent", {
+    type: "rawKeyDown",
+    key: "Process",
+    code: "Enter",
+    windowsVirtualKeyCode: 229,
+  });
+  await cdp.send("Input.insertText", { text: "con" });
+  await expect(field(page)).toHaveValue("/con");
+  await page.waitForTimeout(500);
+  expect(agent.messages()).toEqual([]);
+
+  await field(page).press("Enter");
+  await expect.poll(() => agent.messages()).toEqual(["/context"]);
 });
 
 test("a long conversation scrolls smoothly and keeps the reading position", async ({ browser }) => {

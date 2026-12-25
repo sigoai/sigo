@@ -34,6 +34,7 @@ export const GALLERY_ENTRIES = [
   { id: "card", title: "Card" },
   { id: "carousel", title: "Carousel" },
   { id: "chat-card", title: "Chat Bottom Card" },
+  { id: "chat-composer-commands", title: "ChatComposer Commands and Skills Menu" },
   { id: "chat-composer-plus", title: "ChatComposer Plus Menu", open: "click" },
   { id: "chat-thread", title: "ChatThread" },
   { id: "checkbox", title: "Checkbox" },
