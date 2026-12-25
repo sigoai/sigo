@@ -213,7 +213,14 @@ export function BotDecisionCard({
       )}
     >
       {/* Header */}
-      <header data-slot="bot-decision-card-header" className="flex min-w-0 items-center gap-2">
+      <header
+        data-slot="bot-decision-card-header"
+        className={cn(
+          "flex min-w-0 items-center gap-2",
+          // The title names what is approved, so it wraps instead of being cut.
+          card.kind === "guardrail" && "flex-wrap",
+        )}
+      >
         <span
           className={cn(
             "inline-flex flex-none items-center gap-1.5 text-label font-semibold",
@@ -228,7 +235,8 @@ export function BotDecisionCard({
         )}
         <h3
           className={cn(
-            "m-0 min-w-0 truncate text-body font-semibold",
+            "m-0 min-w-0 text-body font-semibold",
+            card.kind === "guardrail" ? "wrap-anywhere" : "truncate",
             isStale ? "text-fg-muted" : "text-fg",
           )}
         >

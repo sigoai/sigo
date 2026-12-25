@@ -247,7 +247,7 @@ function BotDecisionCardGallery() {
           onOpenTerminal={noopGalleryAction}
         />
       </GalleryState>
-      <GalleryState title="Guardrail, long text" code="kind=guardrail, state=longText">
+      <GalleryState title="Guardrail, long text" code="kind=guardrail state=longText">
         <BotDecisionCard
           card={longGuardrailCard}
           timeLabel="waiting 1 min"

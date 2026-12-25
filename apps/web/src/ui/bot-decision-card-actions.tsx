@@ -95,7 +95,7 @@ export function DecisionActions({
 
       <span className="flex-1" />
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {card.kind === "guardrail" && (
           <>
             {hasTerminal && (
