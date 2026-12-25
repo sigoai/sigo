@@ -22,7 +22,7 @@ import {
   type AccountProvider,
 } from "../contract.ts";
 import { isPersonalAccessTokenBearer } from "../personal-access-token.ts";
-import { accountJwt, verifyAccountJwt } from "./account-jwt.ts";
+import { accountJwt, accountJwtClaims, verifyAccountJwt } from "./account-jwt.ts";
 import { addDeviceLogin } from "./add-device-login.ts";
 import { AppleRevokeFailed, revokeAppleTokens, type AppleConfig } from "./apple.ts";
 import type { AuthenticatedAccount } from "./credential.ts";
@@ -117,8 +117,8 @@ function jwtOptions(config: AccountServiceConfig): JwtOptions {
       issuer: config.serviceOrigin,
       audience: config.serviceOrigin,
       expirationTime: ACCOUNT_JWT_TTL,
-      // Include only standard claims such as sub (account id); do not leak email or avatar to Relay.
-      definePayload: () => ({}),
+      // Besides standard claims such as sub (account id), include only the credential source; do not leak email or avatar to Relay.
+      definePayload: ({ session }) => accountJwtClaims(session),
     },
   };
 }
@@ -424,7 +424,11 @@ export function createAuthRuntime(
             token,
           );
           return verified
-            ? { accountId: verified.accountId, credentialClass: "account_jwt", appSession: false }
+            ? {
+                accountId: verified.accountId,
+                credentialClass: verified.credentialClass,
+                appSession: false,
+              }
             : undefined;
         }
       }
