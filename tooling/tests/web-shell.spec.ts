@@ -157,7 +157,7 @@ test("a computer that asks first gets a request only when it is opened, and its 
   await expect(branch(page, other).getByRole("button")).toHaveCount(0);
   // A computer that answered can be given a Bot from any page.
   await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
-  await expect(page.locator('[data-slot="bots-empty-new"]')).toBeVisible();
+  await expect(page.locator('[data-slot="bots-add-button"]')).toBeVisible();
   expect(pendingRequests()).toEqual([]);
 
   await computerRow(page, other).click();
@@ -195,7 +195,7 @@ test("a request that expires is asked again only while its computer is in front"
   await expect(homeHeading(page)).toBeVisible();
   await expect(branch(page, other)).toBeVisible();
   await page.waitForTimeout(3_000);
-  await expect(page.locator('[data-slot="bots-empty-new"]')).toHaveCount(0);
+  await expect(page.locator('[data-slot="bots-add-button"]')).toHaveCount(0);
   await expect(branch(page, other).getByRole("button")).toHaveCount(0);
   expect(asked().filter((code) => !first.includes(code))).toEqual([]);
 
