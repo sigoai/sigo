@@ -282,6 +282,19 @@ async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_e
             .expect("cjk row"),
     )
     .unwrap();
+    // A click selects nothing, so there is nothing to draw or to copy.
+    pane.begin_selection(0, cjk_row, SelectionMode::Char);
+    assert!(!pane.has_selection());
+    assert!(!pane.finish_selection());
+    assert_eq!(pane.selected_text(), None);
+    // A drag selects, and the next click ends that selection.
+    pane.begin_selection(0, cjk_row, SelectionMode::Char);
+    pane.update_selection(3, cjk_row);
+    assert!(pane.finish_selection());
+    assert_eq!(pane.selected_text().as_deref(), Some("中文"));
+    pane.begin_selection(6, cjk_row, SelectionMode::Char);
+    assert!(!pane.finish_selection());
+    assert!(!pane.has_selection());
     pane.begin_selection(0, cjk_row, SelectionMode::Word);
     assert_eq!(pane.selected_text().as_deref(), Some("中文世界"));
     let ax = pane.accessibility_snapshot().unwrap();
@@ -338,7 +351,8 @@ async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
         UpstreamRecord::Input { ref data, .. } if data == "\x1b[200~你好\rworld\x1b[201~".as_bytes()
     ));
 
-    // Mouse press reports SGR 1006 directly to PTY; Shift+click stays local.
+    // Mouse press reports SGR 1006 directly to PTY and ends the local selection; Shift+click stays local.
+    pane.select_viewport_range(0, 0, 3, 0, false);
     let mouse_out = pane.handle_mouse_event(&MouseInput {
         action: MouseAction::Press,
         button: Some(MouseButton::Left),
@@ -353,6 +367,7 @@ async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
         mouse_out,
         MouseRouteOutcome::ReportToPty(b"\x1b[<0;3;3M".to_vec())
     );
+    assert!(!pane.has_selection());
     let mouse_rec = next_upstream(&mut up_rx, &mut dec).await;
     assert!(matches!(
         mouse_rec,

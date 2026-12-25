@@ -31,6 +31,12 @@ export interface WebSurfaceSnapshot {
   readonly peekTabId: string;
   readonly peekRoute: string;
   readonly peekTitle: string;
+  /**
+   * The page in front is a dialog over the whole window (New Bot), so the stage keeps showing what
+   * was open before: the page at `behindRoute`, or the terminals when that is empty.
+   */
+  readonly dialog: boolean;
+  readonly behindRoute: string;
   readonly theme: string;
   readonly resolvedTheme: string;
   readonly density: string;

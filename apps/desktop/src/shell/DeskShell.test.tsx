@@ -175,6 +175,22 @@ test("Files is a card beside the panes, then over them, and the sidebar folds in
   await app.waitFor("id:desk-right-rail-inline");
 });
 
+test("Files and Changes above the cards open the card, change its view and close it", async () => {
+  const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
+  const filled = () =>
+    ["files", "changes"].filter((view) => app.viewStyle(`id:tab-${view}`)?.backgroundColor);
+
+  await app.press("id:tab-changes");
+  await app.waitFor("id:desk-right-rail-inline");
+  expect(filled()).toEqual(["changes"]);
+  await app.press("id:tab-files");
+  expect(app.shows("id:desk-right-rail-inline")).toBe(true);
+  expect(filled()).toEqual(["files"]);
+  await app.press("id:tab-files");
+  await app.waitUntil(() => !app.shows("id:desk-right-rail-inline"));
+  expect(filled()).toEqual([]);
+});
+
 test("the sidebar command in a narrow window shows the sidebar without changing what is stored", async () => {
   const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
 

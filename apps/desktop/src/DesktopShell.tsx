@@ -1,5 +1,5 @@
 import { cleanup, computed, effect, signal, View } from "nsh";
-import { SigoFiles, SigoShortcuts } from "sigo-native";
+import { SigoShortcuts } from "sigo-native";
 
 import { watchDeviceApprovals } from "./account/device-approvals.ts";
 import { watchUnreachedComputers } from "./account/sign-out-notice.ts";
@@ -11,7 +11,7 @@ import {
   resolveMainStageSlots,
   resolveRightRailSlot,
 } from "./desktop-shell-slots.tsx";
-import { behindFile, watchChangesSheet } from "./files/index.ts";
+import { behindFile, type FilesView, FilesViewButtons, watchChangesSheet } from "./files/index.ts";
 import { countNeedsYou, inFront, nextWaiting } from "./inbox/needs-you.ts";
 import { openSettings } from "./settings/index.ts";
 import {
@@ -38,6 +38,7 @@ import { terminalInFront } from "./shell/terminal-ref.ts";
 import { registerComponentCommand } from "./shortcuts/index.ts";
 import { DeskSidebar } from "./sidebar/index.ts";
 import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
+import { stageKind, stageRoute } from "./web-surface/index.ts";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 import { type StripFiles, TabStrip } from "./workbench/tabs/index.ts";
 
@@ -71,7 +72,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const fullScreen = computed(
     () => Boolean(props.fullScreen?.()) || Boolean(props.layout?.().fullScreen),
   );
-  const webSurfaceActive = computed(() => props.webSurface?.().presentation.kind === "page");
+  const webSurfaceActive = computed(() => stageKind(props.webSurface?.()) === "page");
   const webPeekActive = computed(() => props.webSurface?.().presentation.kind === "peek");
   const recovering = computed(() => Boolean(props.computerSnapshot?.().startupRecovery));
 
@@ -224,20 +225,30 @@ export function DesktopShell(props: DesktopShellProps) {
   cleanup(
     registerComponentCommand("next-attention", () => {
       const here = terminalInFront(props.layout?.(), paneArea());
-      const page = webSurfaceActive() ? (props.webSurface?.().activeRoute ?? "") : "";
+      const page = stageRoute(props.webSurface?.());
       const next = nextWaiting(props.sidebarInbox?.(), inFront(here, page, props.sidebarBots?.()));
       if (next) nativeSidebarActions.openTarget(next.target);
       return true;
     }),
   );
 
+  const filesView = computed<FilesView | null>(() => {
+    if (rightRailMode() === "closed") return null;
+    return props.filesRail?.().activeTab === "changes" ? "changes" : "files";
+  });
+  const showFilesView = (view: FilesView) => {
+    chromeActions.setFilesRailView(view);
+    if (!filesView()) setRightRailOpenState(true);
+  };
   const files: StripFiles = {
-    open: () => rightRailMode() !== "closed",
-    toggle: handleToggleRightRail,
-    showChanges: () => {
-      setRightRailOpenState(true);
-      SigoFiles.setRailTab("changes");
+    view: filesView,
+    changedFiles: () => (filesView() ? (props.filesRail?.().changesFileCount ?? 0) : 0),
+    press: (view) => {
+      if (!railArea()) return;
+      if (filesView() === view) setRightRailOpenState(false);
+      else showFilesView(view);
     },
+    showChanges: () => showFilesView("changes"),
     changes: () => {
       const rail = props.filesRail?.();
       if (!rail || rail.changesFileCount === 0) return null;
@@ -354,7 +365,7 @@ export function DesktopShell(props: DesktopShellProps) {
             {...(resolvedRightRailSlot ? { slot: resolvedRightRailSlot } : {})}
           />
 
-          {/* Above the Files card too, whose button is at the end of it. */}
+          {/* Above the Files card too, whose buttons are at the end of it. */}
           <View
             testID="desk-tab-strip-host"
             class="absolute"
@@ -369,6 +380,22 @@ export function DesktopShell(props: DesktopShellProps) {
           >
             {resolvedMainStageSlots.tabs?.()}
           </View>
+          {/* A computer that is away has no tabs, but its kept files still have two views. */}
+          {() =>
+            railArea() && !tabsShown() ? (
+              <View
+                class="absolute flex-row items-center"
+                style={{ top: CARD_GAP, right: CARD_GAP, height: TAB_STRIP_HEIGHT }}
+              >
+                <FilesViewButtons
+                  view={files.view}
+                  changedFiles={files.changedFiles}
+                  words={() => true}
+                  onPress={files.press}
+                />
+              </View>
+            ) : null
+          }
         </View>
         <DeskSidebarToggle context={chromeContext} needsYou={needsYou} />
       </View>

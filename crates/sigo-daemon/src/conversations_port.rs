@@ -251,7 +251,7 @@ impl TerminalInputPort for ConversationsPort {
         reference: &'a TerminalRef,
         text: String,
         clear_lines: Option<usize>,
-    ) -> PortFuture<'a, Result<(), SendFailureReason>> {
+    ) -> PortFuture<'a, Result<Option<bool>, SendFailureReason>> {
         Box::pin(async move {
             let Some(session) = self.find_live_local_core_for_terminal(reference).await else {
                 return Err(SendFailureReason::Unavailable);
@@ -295,7 +295,7 @@ impl TerminalInputPort for ConversationsPort {
                 )
                 .await
             {
-                Ok(_) => Ok(()),
+                Ok(sent) => Ok(sent.started),
                 Err(err) => Err(map_send_core_error(&err)),
             }
         })

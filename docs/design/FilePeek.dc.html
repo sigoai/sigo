@@ -137,7 +137,7 @@ body{margin:0}
         <h2 style="{{file.nameStyle}}">{{file.name}}</h2>
         <span style="flex: 1; min-width: 0; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis"></span>
         <sc-if value="{{hasSeg}}" hint-placeholder-val="{{ true }}">
-        <span aria-label="18 lines added, 4 removed" style="flex: none; display: flex; gap: 6px; font-size: 12px; font-variant-numeric: tabular-nums"><span style="color: var(--fg-diff-added)">+18</span><span style="color: var(--fg-diff-removed)">−4</span></span>
+        <span style="flex: none"><dc-import name="ChangeCounts" theme="{{theme}}" added="18" removed="4" hint-size="52px,16px"></dc-import></span>
         <div role="tablist" aria-label="View" style="flex: none; height: 26px; box-sizing: border-box; padding: 2px; display: flex; align-items: center; gap: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment)">
           <sc-for list="{{seg}}" as="s" hint-placeholder-count="2">
             <button type="button" role="tab" aria-selected="{{s.selected}}" style="{{s.style}}">{{s.label}}</button>

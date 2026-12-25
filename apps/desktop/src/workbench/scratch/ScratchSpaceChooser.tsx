@@ -186,7 +186,7 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
     <Dialog
       open={props.scratch().needsSpace}
       size="form"
-      scrim
+      overMain
       closeOnEscape
       closeOnBackdropPress
       accessibilityLabel="Choose a Space for Scratch"

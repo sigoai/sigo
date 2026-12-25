@@ -69,7 +69,7 @@ export function WorktreePickerOverlay(props: WorktreePickerOverlayProps) {
       <Dialog
         open={isOpen()}
         size="form"
-        scrim
+        overMain
         closeOnEscape
         closeOnBackdropPress
         accessibilityLabel={isNew() ? "New worktree" : "Open worktree"}

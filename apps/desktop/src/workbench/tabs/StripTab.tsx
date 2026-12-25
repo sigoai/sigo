@@ -1,4 +1,4 @@
-import { type Accessor, computed, type Point, signal, Text, View } from "nsh";
+import { type Accessor, computed, type Point, signal, View } from "nsh";
 import { Button as NshButton, Input, Tab as NshTab } from "nsh/base";
 import type { TabItemSliceVm } from "sigo-native";
 
@@ -6,6 +6,8 @@ import {
   AGENT_STATE_WORDS,
   AgentMark,
   agentMarkState,
+  CutText,
+  CutTooltip,
   Icon,
   StateMark,
   Tooltip,
@@ -34,8 +36,6 @@ export interface TabFrame {
 export interface StripTabProps {
   readonly tab: Accessor<TabItemSliceVm>;
   readonly spaceId: Accessor<string>;
-  /** Its keys, `⌘1` to `⌘8`, or nothing for the ones after that. */
-  readonly keys: Accessor<string>;
   /** So many tabs are open that all of them have at least the smallest width. */
   readonly crowded: Accessor<boolean>;
   readonly renaming: Accessor<boolean>;
@@ -84,6 +84,7 @@ export function StripTab(props: StripTabProps) {
   const front = computed(() => props.tab().active);
   const pressedAt = signal(0);
   const hovered = signal(false);
+  const nameCut = signal(false);
   const dropSide = signal<"before" | "after" | null>(null);
   const mark = computed(() => tabMark(props.tab()));
   const closable = computed(() => (front() || hovered()) && !props.renaming());
@@ -119,11 +120,7 @@ export function StripTab(props: StripTabProps) {
         }),
       }}
       desktop={{ windowDrag: false }}
-      tooltip={
-        <Tooltip placement="bottom">
-          {[props.tab().title, props.keys()].filter(Boolean).join(" ")}
-        </Tooltip>
-      }
+      tooltip={<CutTooltip placement="bottom" cut={nameCut()} text={props.tab().title} />}
       dragValue={
         props.renaming()
           ? undefined
@@ -163,11 +160,12 @@ export function StripTab(props: StripTabProps) {
           fallback={props.tab().isAgent ? "agent" : "shell"}
           size="sm"
         />
-        <Text
+        <CutText
+          text={props.tab().title}
           class={`min-w-0 flex-1 truncate text-(--text-body-sm) font-medium ${nameColor()} ${props.renaming() ? "opacity-0" : ""}`}
-        >
-          {props.tab().title}
-        </Text>
+          hovered={hovered()}
+          onCut={(cut) => nameCut.set(cut)}
+        />
         {() => {
           const state = shownMark();
           return state ? (
