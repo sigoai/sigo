@@ -244,7 +244,7 @@ fn duration_minutes_round_half_up_with_a_one_minute_floor() {
     assert_eq!(format_duration_minutes(i64::MAX), "2562047788015h 12m");
 }
 
-fn permission(tool: &str, input: Value) -> RunRequest {
+fn permission(tool: &str, input: &Value) -> RunRequest {
     RunRequest::Asked(Box::new(RunAsked {
         permission: Some(RunPermission {
             tool: tool.to_owned(),
@@ -287,7 +287,7 @@ fn approve() -> Value {
 fn a_card_shows_the_command_and_not_only_the_words_of_the_agent() {
     let push = permission(
         "Bash",
-        json!({ "command": "git push origin main", "description": "Run tests", "timeout": 5 }),
+        &json!({ "command": "git push origin main", "description": "Run tests", "timeout": 5 }),
     );
     // The words of the agent alone match no rule and would be answered by the Bot.
     let shown = card("Run tests", 1_000, &push);
@@ -313,7 +313,7 @@ fn a_card_shows_the_command_and_not_only_the_words_of_the_agent() {
 fn a_time_limit_card_also_shows_the_request_that_approving_it_answers() {
     let push = permission(
         "Bash",
-        json!({ "command": "make deploy", "description": "Build" }),
+        &json!({ "command": "make deploy", "description": "Build" }),
     );
     let shown = card("Build", PAST_LIMIT_MS, &push);
     assert_eq!(shown["fields"][0]["label"], "Time limit");
@@ -379,7 +379,7 @@ fn a_patch_a_network_access_and_an_edit_are_shown_whole() {
     let shown = card(
         "Would you like to make the following edits?",
         PAST_LIMIT_MS,
-        &permission("apply_patch", json!({ "command": patch })),
+        &permission("apply_patch", &json!({ "command": patch })),
     );
     assert_eq!(
         shown["fields"][1],
@@ -391,7 +391,7 @@ fn a_patch_a_network_access_and_an_edit_are_shown_whole() {
         PAST_LIMIT_MS,
         &permission(
             "Bash",
-            json!({ "command": "curl example.com", "description": "network-access example.com" }),
+            &json!({ "command": "curl example.com", "description": "network-access example.com" }),
         ),
     );
     assert_eq!(
@@ -407,7 +407,7 @@ fn a_patch_a_network_access_and_an_edit_are_shown_whole() {
     let shown = card(
         "Make this edit to a.rs?",
         PAST_LIMIT_MS,
-        &permission("Edit", edit),
+        &permission("Edit", &edit),
     );
     let labels: Vec<&str> = shown["fields"]
         .as_array()
@@ -430,7 +430,7 @@ fn a_patch_a_network_access_and_an_edit_are_shown_whole() {
 
 #[test]
 fn a_question_under_a_guardrail_names_the_answer_that_approving_picks() {
-    let RunRequest::Asked(mut asked) = permission("Bash", json!({})) else {
+    let RunRequest::Asked(mut asked) = permission("Bash", &json!({})) else {
         unreachable!()
     };
     asked.permission = None;
@@ -454,7 +454,7 @@ fn a_question_about_a_command_shows_it_or_offers_no_yes() {
     let ask = |command: &str| {
         let request = permission(
             "Bash",
-            json!({ "command": command, "description": "Tidy up" }),
+            &json!({ "command": command, "description": "Tidy up" }),
         );
         match evaluate_run_interruption("ask_everything", &rules, "Tidy up", 1_000, &request) {
             RunInterruptionDecision::Question { prompt, options } => (prompt, options),
