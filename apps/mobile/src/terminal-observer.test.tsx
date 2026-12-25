@@ -261,7 +261,7 @@ describe("TerminalObserver 断线保帧", () => {
 
       render(1);
       await flush();
-      expect(vi.mocked(openTerminalChannel).mock.calls.at(-1)?.[4]).toEqual({
+      expect(vi.mocked(openTerminalChannel).mock.calls.at(-1)?.[5]).toEqual({
         id: "stream",
         offset: 5,
       });
@@ -483,6 +483,24 @@ describe("TerminalObserver 断线保帧", () => {
     for (const fn of Object.values(channel)) fn.mockClear();
     channel.take.mockReset();
     vi.mocked(openTerminalChannel).mockReset();
+  });
+
+  it("mounts with the grid that the laid out frame fits, and not before", async () => {
+    const stream = new TerminalStream();
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() => renderer.render(<Harness environment={environment()} onAccessRequired={vi.fn()} />));
+    act(() =>
+      byTestID(renderer, "native-terminal").props.onResize({
+        nativeEvent: { cols: 20, rows: 8, cellWidth: 8, cellHeight: 16, pixel: 1 },
+      }),
+    );
+    await flush();
+    expect(openTerminalChannel).not.toHaveBeenCalled();
+
+    layoutTerminal(renderer, 416, 480);
+    await flush();
+    expect(vi.mocked(openTerminalChannel).mock.calls[0]?.[2]).toEqual({ cols: 52, rows: 30 });
   });
 
   it("drops parser replies and only sends deliberate composer input", async () => {

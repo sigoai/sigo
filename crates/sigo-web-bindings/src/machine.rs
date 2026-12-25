@@ -9,7 +9,7 @@ use wasm_bindgen::prelude::*;
 const TYPES: &str = r#"
 /** A record to send upstream. `epoch`, `seq` and `takeId` come only from the machine. */
 export type TerminalAction =
-  | { readonly kind: "mount"; readonly visible: boolean }
+  | { readonly kind: "mount"; readonly cols: number; readonly rows: number; readonly visible: boolean }
   | { readonly kind: "visibility"; readonly visible: boolean }
   | { readonly kind: "take"; readonly takeId: number; readonly cols: number; readonly rows: number; readonly resume: boolean }
   | { readonly kind: "resize"; readonly epoch: number; readonly seq: number; readonly cols: number; readonly rows: number }
@@ -81,7 +81,14 @@ fn bytes(kind: &str, epoch: u32, seq: u32, data: &[u8]) -> JsValue {
 fn action(action: engine::TerminalAction) -> JsValue {
     use engine::TerminalAction as Action;
     match action {
-        Action::SendMount { visible } => object("mount", &[("visible", visible.into())]),
+        Action::SendMount { grid, visible } => object(
+            "mount",
+            &[
+                ("cols", grid.cols.into()),
+                ("rows", grid.rows.into()),
+                ("visible", visible.into()),
+            ],
+        ),
         Action::SendVisibility { visible } => object("visibility", &[("visible", visible.into())]),
         Action::SendTake {
             take_id,
@@ -150,15 +157,24 @@ impl TerminalMachine {
         Self::default()
     }
 
-    /// The user opened the pane. With `autoTake` it takes control once mounted and measured;
-    /// without it the pane stays Observing. Report the size with `resized`, before or after.
+    /// The pane was opened and measured: its grid, and the cell size in device pixels (0 when
+    /// unknown). With `autoTake` it takes control once mounted; without it the pane stays Observing.
     #[wasm_bindgen(unchecked_return_type = "TerminalAction[]")]
     pub fn mount(
         &mut self,
+        cols: u16,
+        rows: u16,
+        #[wasm_bindgen(js_name = cellWidth)] width: u16,
+        #[wasm_bindgen(js_name = cellHeight)] height: u16,
         visible: bool,
         #[wasm_bindgen(js_name = autoTake)] auto_take: bool,
     ) -> Vec<JsValue> {
-        let mut actions = self.run(TerminalEvent::UnmeasuredMountRequested { visible });
+        let mut actions = self.run(TerminalEvent::MountRequested {
+            grid: GridSize::new(cols, rows),
+            // The machine ignores a zero cell size.
+            cell: Some(CellSize { width, height }),
+            visible,
+        });
         if auto_take {
             actions.extend(self.run(TerminalEvent::TakeRequested));
         }

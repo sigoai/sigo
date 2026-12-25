@@ -146,6 +146,8 @@ export async function openObserveTunnel(environment: EnvironmentConnection, sign
 export async function openTerminalChannel(
   environment: EnvironmentConnection,
   reference: TerminalReference,
+  /** What this screen measured. It takes no control (ADR-0095). */
+  grid: TerminalGrid,
   visible: boolean,
   signal: AbortSignal,
   cursor?: TerminalResumeCursor,
@@ -229,6 +231,7 @@ export async function openTerminalChannel(
       clientInstance,
       visible,
       reference,
+      grid,
       resume: cursor ? { cursor } : {},
     });
   } catch (error) {

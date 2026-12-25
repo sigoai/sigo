@@ -1,3 +1,4 @@
+import type { TerminalGrid } from "@sigo/terminals/contract";
 import { type MutableRefObject } from "react";
 
 import type { TerminalPaneStatus } from "./environment/connection-scope.ts";
@@ -25,6 +26,7 @@ export interface ObserverConnectionOptions {
   readonly waiting: MutableRefObject<((metrics: GridMetrics) => void) | undefined>;
   readonly lastFrameAtRef: MutableRefObject<number | undefined>;
   readonly unavailableTries: MutableRefObject<number>;
+  /** The view has been measured once; without a grid nothing mounts (ADR-0095). */
   readonly ready: boolean;
   readonly active: boolean;
   readonly visible: boolean;
@@ -34,7 +36,8 @@ export interface ObserverConnectionOptions {
   readonly link: TerminalLink;
   readonly autoReconnect: number;
   readonly reconnectToken: number;
-  readonly initializeConnectionGrid: (connection: Viewer | undefined) => void;
+  /** Measures for a new connection. Returns the grid to mount with: the one measured last, also while the frame is covered. */
+  readonly initializeConnectionGrid: (connection: Viewer) => TerminalGrid | undefined;
   readonly currentVisible: () => boolean;
   readonly currentReference: () => TerminalLink["reference"];
   readonly syncControl: (connection: Viewer) => void;

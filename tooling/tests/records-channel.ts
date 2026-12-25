@@ -192,7 +192,7 @@ export async function takeFromOtherViewer(
   const channel = await openRecordsChannel(new URL(page.url()).origin, await pageCookie(page));
   try {
     channel.send(
-      { kind: "mount", mountId: 1, clientInstance, visible: true, reference },
+      { kind: "mount", mountId: 1, clientInstance, visible: true, reference, grid },
       { kind: "take", mountId: 1, takeId: 1, ...grid },
     );
     return { control: await channel.control(1, 1), channel };
@@ -209,7 +209,14 @@ export async function takeFromOtherViewer(
 export async function watchControl(page: Page, address: string) {
   const reference = await referenceFor(page, address);
   const channel = await openRecordsChannel(new URL(page.url()).origin, await pageCookie(page));
-  channel.send({ kind: "mount", mountId: 1, clientInstance, visible: false, reference });
+  channel.send({
+    kind: "mount",
+    mountId: 1,
+    clientInstance,
+    visible: false,
+    reference,
+    grid: { cols: 80, rows: 24 },
+  });
   try {
     await channel.control(1, 0);
   } catch (error) {

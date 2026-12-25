@@ -279,7 +279,7 @@ impl TerminalStreams {
         resume_scope: &str,
         cursor: Option<&TerminalResumeCursor>,
         screen_only: bool,
-        initial_grid: Option<TerminalGrid>,
+        grid: TerminalGrid,
     ) -> Result<(Arc<SharedTerminalStream>, u64, bool), UnmountReason> {
         if reference.environment_id != self.local_environment_id() {
             return Err(UnmountReason::TerminalUnavailable);
@@ -331,7 +331,7 @@ impl TerminalStreams {
             .await
             .ok_or(UnmountReason::CoreUnavailable)?;
 
-        let params = observing_attach(routed_address.clone(), initial_grid, screen_only);
+        let params = observing_attach(routed_address.clone(), grid, screen_only);
 
         let channel = session
             .attach_terminal(params, Some(Duration::from_secs(5)))
@@ -633,23 +633,22 @@ impl TerminalStreams {
 }
 
 /// The core attach that feeds every viewer of a terminal. It only watches: size control stays off
-/// whatever the core supports, so a mount can never move the PTY (ADR-0095).
+/// whatever the core supports, so a mount can never move the PTY (ADR-0095). `grid` is what the
+/// client measured.
 fn observing_attach(
     terminal: String,
-    grid: Option<TerminalGrid>,
+    grid: TerminalGrid,
     screen_only: bool,
 ) -> TerminalAttachParams {
-    // Core needs a size in the request; zero names none, where a placeholder could be applied.
-    let (cols, rows) = grid.map_or((0, 0), |grid| (grid.cols, grid.rows));
     TerminalAttachParams {
         caller: None,
-        cols,
+        cols: grid.cols,
         display: None,
         history: Some(if screen_only { 0 } else { HISTORY_LINES }),
         observe: Some(true),
         resize_notifications: Some(true),
         resumed: None,
-        rows,
+        rows: grid.rows,
         terminal,
         size_control: None,
     }
@@ -665,12 +664,10 @@ mod tests {
             cols: 132,
             rows: 41,
         };
-        for (grid, size) in [(None, (0, 0)), (Some(measured), (132, 41))] {
-            let params = observing_attach(String::from("t1"), grid, false);
-            assert_eq!(params.observe, Some(true));
-            assert_eq!(params.size_control, None);
-            assert_eq!(params.resumed, None);
-            assert_eq!((params.cols, params.rows), size, "no placeholder size");
-        }
+        let params = observing_attach(String::from("t1"), measured, false);
+        assert_eq!(params.observe, Some(true));
+        assert_eq!(params.size_control, None);
+        assert_eq!(params.resumed, None);
+        assert_eq!((params.cols, params.rows), (132, 41), "no placeholder size");
     }
 }

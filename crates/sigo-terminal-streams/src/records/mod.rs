@@ -261,7 +261,7 @@ impl TerminalStreams {
             interactive_yield_until_ms: Arc::new(AtomicU64::new(0)),
         };
 
-        // Send initial `0x41 hello` (revision 9, maxRecordBytes = 65600).
+        // Send initial `0x41 hello` (`TERMINAL_RECORDS_VERSION`, maxRecordBytes = 65600).
         send_record(
             &DownstreamRecord::Hello {
                 version: TERMINAL_RECORDS_VERSION,
@@ -384,6 +384,7 @@ impl TerminalStreams {
                         visible,
                         screen_only,
                         reference,
+                        grid,
                         mode,
                     } => {
                         if state.mounts.contains_key(&mount_id) {
@@ -410,10 +411,9 @@ impl TerminalStreams {
                             continue;
                         }
 
-                        let (resumable, requested_cursor, initial_grid) = match &mode {
-                            MountMode::Standard => (false, None, None),
-                            MountMode::Resume(cursor) => (true, cursor.clone(), None),
-                            MountMode::InitialGrid(grid) => (false, None, visible.then_some(*grid)),
+                        let (resumable, requested_cursor) = match mode {
+                            MountMode::Standard => (false, None),
+                            MountMode::Resume(cursor) => (true, cursor),
                         };
 
                         let open_res = self
@@ -422,7 +422,7 @@ impl TerminalStreams {
                                 &resume_scope,
                                 requested_cursor.as_ref(),
                                 screen_only,
-                                initial_grid,
+                                grid,
                             )
                             .await;
 

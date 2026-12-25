@@ -142,7 +142,7 @@ test("the page gets one screen at a time, and the next one holds everything sinc
   const stream = connect();
   await stream.receive(hello);
   feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
-  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", cols: 80, rows: 24, visible: true }] });
   await stream.receive(
     { kind: "mounted", mountId: 1 },
     { kind: "size", mountId: 1, cols: 3, rows: 1 },
@@ -163,7 +163,7 @@ test("output sent again with fewer lines than before says that earlier output is
   const stream = connect();
   await stream.receive(hello);
   const replay = async (mountId: number, output: string) => {
-    feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+    feed.handle({ kind: "send", actions: [{ kind: "mount", cols: 80, rows: 24, visible: true }] });
     await stream.receive(
       { kind: "size", mountId, cols: 3, rows: 1 },
       { kind: "resume_started", mountId, id: `stream-${mountId}`, offset: 0, snapshot: true },
@@ -183,7 +183,7 @@ test("a new stream resumes after the last byte parsed, and a snapshot replaces t
   feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
   const first = connect();
   await first.receive(hello);
-  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", cols: 80, rows: 24, visible: true }] });
   await first.receive(
     { kind: "size", mountId: 1, cols: 3, rows: 1 },
     { kind: "resume_started", mountId: 1, id: "stream", offset: 10, snapshot: true },
@@ -197,6 +197,7 @@ test("a new stream resumes after the last byte parsed, and a snapshot replaces t
         clientInstance: "11".repeat(16),
         visible: true,
         reference,
+        grid: { cols: 80, rows: 24 },
         resume: {},
       },
     ]),
@@ -206,7 +207,7 @@ test("a new stream resumes after the last byte parsed, and a snapshot replaces t
 
   const second = connect();
   await second.receive(hello);
-  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", cols: 80, rows: 24, visible: true }] });
   await vi.waitFor(() =>
     expect(second.sent).toMatchObject([
       { kind: "mount", mountId: 2, resume: { cursor: { id: "stream", offset: 13 } } },
@@ -245,7 +246,7 @@ test("typed input is resolved after the output before it, and moves keep their p
   const { feed, events, connect } = setup();
   const stream = connect();
   await stream.receive(hello);
-  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", cols: 80, rows: 24, visible: true }] });
   const paste = { kind: "paste", text: "p" } as const;
   feed.handle({ kind: "type", input: paste });
   await stream.receive(
@@ -275,7 +276,7 @@ test("a large paste goes out as the computer confirms it, and later actions wait
   feed.handle({
     kind: "send",
     actions: [
-      { kind: "mount", visible: true },
+      { kind: "mount", cols: 80, rows: 24, visible: true },
       ...inputs,
       { kind: "resize", epoch: 1, seq: 1, cols: 90, rows: 20 },
     ],
@@ -295,7 +296,7 @@ test("lines keep their numbers when older ones are dropped, for screens, reads a
   const stream = connect();
   await stream.receive(hello);
   feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
-  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", cols: 80, rows: 24, visible: true }] });
   dropping = 5;
   await stream.receive(
     { kind: "size", mountId: 1, cols: 3, rows: 1 },
@@ -316,7 +317,7 @@ test("another width gives the lines new numbers, and output alone does not", asy
   const stream = connect();
   await stream.receive(hello);
   feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
-  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", cols: 80, rows: 24, visible: true }] });
   for (const cols of [3, 3, 4]) {
     await stream.receive(
       { kind: "size", mountId: 1, cols, rows: 1 },
@@ -333,7 +334,7 @@ test("a program's copy reaches the page only after stored output, and mouse repo
   const { feed, events, connect } = setup();
   const stream = connect();
   await stream.receive(hello);
-  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", cols: 80, rows: 24, visible: true }] });
   copied.push("old");
   await stream.receive({ kind: "output", mountId: 1, data: bytes("a") });
   await stream.receive({ kind: "input_receipt", mountId: 1, seq: 1, result: "accepted" } as never);
@@ -349,7 +350,7 @@ test("image chunks go out in order with the program's paste mode, and the page h
   const { feed, events, connect } = setup();
   const stream = connect();
   await stream.receive(hello);
-  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", cols: 80, rows: 24, visible: true }] });
   await stream.receive({ kind: "output", mountId: 1, data: bytes("x") });
   const chunk = {
     kind: "image",
@@ -390,7 +391,7 @@ test("a program's question about images is answered once, and never one in store
   const { feed, events, connect } = setup();
   const stream = connect();
   await stream.receive(hello);
-  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", cols: 80, rows: 24, visible: true }] });
   answers.push(bytes("old"));
   await stream.receive({ kind: "output", mountId: 1, data: bytes("a") });
   await stream.receive({ kind: "input_receipt", mountId: 1, seq: 1, result: "accepted" });
@@ -407,7 +408,7 @@ test("a screen has the channel's times of its first new output, and none without
   const stream = connect();
   await stream.receive(hello);
   feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
-  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", cols: 80, rows: 24, visible: true }] });
   await stream.receive(
     { kind: "mounted", mountId: 1 },
     { kind: "size", mountId: 1, cols: 3, rows: 1 },
@@ -430,7 +431,7 @@ test("reporting the same window again composes no screen, so the next output is 
   const stream = connect();
   await stream.receive(hello);
   feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
-  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", cols: 80, rows: 24, visible: true }] });
   await stream.receive(
     { kind: "mounted", mountId: 1 },
     { kind: "size", mountId: 1, cols: 3, rows: 1 },

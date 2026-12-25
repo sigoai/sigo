@@ -13,7 +13,7 @@ use sigo_protocol::access::v1::{ListOwnerDevicesRequest, OwnerAccessServiceClien
 use sigo_protocol::bots::v1::{BotsServiceClient, ListBotsRequest};
 use sigo_protocol::skills::v1::{ListSkillsRequest, SkillsServiceClient};
 use sigo_records::{
-    ClientInstanceId, DownstreamRecord, MountMode, RecordDecoder, TerminalReference,
+    ClientInstanceId, DownstreamRecord, MountMode, RecordDecoder, TerminalGrid, TerminalReference,
     UpstreamRecord, encode_upstream,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
@@ -118,6 +118,10 @@ async fn assert_terminal_streams(client: &LocalDaemonClient) {
             environment_id: catalog.environment_id.clone(),
             core_id,
             address,
+        },
+        grid: TerminalGrid {
+            cols: 100,
+            rows: 30,
         },
         mode: MountMode::Resume(None),
     };

@@ -10,8 +10,8 @@ import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { sidebarOf, signOutFromSidebar } from "./web-shell-page.ts";
 
-// Web is released before people update their computers (ADR-0098): a computer on Environment protocol 1
-// keeps all that Web offered before the workbench. The stand-in is this build speaking protocol 1. Set
+// Web is released before people update their computers (ADR-0098): a computer on Environment protocol 2
+// keeps all that Web offered before the workbench. The stand-in is this build speaking protocol 2. Set
 // SIGO_TEST_RELEASED_CLI to the `sigo` of a release that speaks it to run the same steps against that.
 
 const released = process.env.SIGO_TEST_RELEASED_CLI;
@@ -35,14 +35,14 @@ let core: Awaited<ReturnType<typeof startCore>> | undefined;
 let linked: LinkedEnvironment | undefined;
 
 test.beforeEach(async ({ browser }) => {
-  root = mkdtempSync("/tmp/hb-protocol-1-");
-  core = await startCore(join(root, "core"), "protocol-1-probe");
+  root = mkdtempSync("/tmp/hb-protocol-2-");
+  core = await startCore(join(root, "core"), "protocol-2-probe");
   linked = await startLinkedEnvironment({
     browser,
     root,
     coreSocket: core.socketPath,
     hostDaemonExecutable: executable,
-    env: { SIGO_FIXTURE_PROTOCOL_VERSION: "1" },
+    env: { SIGO_FIXTURE_PROTOCOL_VERSION: "2" },
   });
 });
 

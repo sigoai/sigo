@@ -273,6 +273,7 @@ test("SIGKILLing Runtime leaves live attached local terminal output byte-for-byt
         mountId: 1,
         clientInstance,
         visible: true,
+        grid: { cols: 80, rows: 24 },
         reference,
         resume: {},
       });

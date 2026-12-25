@@ -30,7 +30,6 @@ export function TerminalObserverTerminalView({
     metrics: metricsRef,
     bounds: boundsRef,
     waiting: waitingRef,
-    setReady,
     measureGrid,
     fontGesture,
     previewFontSize,
@@ -138,7 +137,6 @@ export function TerminalObserverTerminalView({
                     metricsRef.current = nativeEvent;
                     waitingRef.current?.(nativeEvent);
                     measureGrid();
-                    setReady(true);
                   }}
                   onTextSelection={({ nativeEvent }) => setScreenText(nativeEvent.text)}
                   onTerminalModes={({ nativeEvent }) => {

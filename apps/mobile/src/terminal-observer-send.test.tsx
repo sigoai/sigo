@@ -324,7 +324,7 @@ describe("TerminalObserver 断线保帧", () => {
     await flush();
     // Opening and viewing alone do not take control (mobile: only sending triggers implicit take control); mounted as visible.
     expect(channel.take).not.toHaveBeenCalled();
-    expect(vi.mocked(openTerminalChannel).mock.calls[0]?.[2]).toBe(true);
+    expect(vi.mocked(openTerminalChannel).mock.calls[0]?.[3]).toBe(true);
 
     act(() => (byTestID(renderer, "terminal-composer").props.onSend as () => void)());
     await flush();

@@ -78,7 +78,6 @@ export function useObserverSession(props: TerminalObserverProps) {
   const metrics = useRef<GridMetrics | undefined>(undefined);
   const bounds = useRef<{ width: number; height: number }>(undefined);
   const waiting = useRef<((metrics: GridMetrics) => void) | undefined>(undefined);
-  const [ready, setReady] = useState(false);
   const [viewport, setViewport] = useState(initialViewport);
   const [observedGrid, setObservedGrid] = useState<GridMetrics>();
   const fontSize = useStore(terminalFontSizeStore, (value) => value);
@@ -123,8 +122,6 @@ export function useObserverSession(props: TerminalObserverProps) {
   const [terminalModes, setTerminalModes] = useState<TerminalModes>(DEFAULT_TERMINAL_MODES);
   /** Latest native modes for async send paths that outlive the render that started them (image paste). */
   const latestModes = useRef<TerminalModes>(DEFAULT_TERMINAL_MODES);
-  /** Extra height of the message box above one line (expanded, menus); the normal screen's PTY ignores it. */
-  const inputGrowth = useRef(0);
   /** The grid that fits the frame with the message box at one line. */
   const [restLayout, setRestLayout] = useState<TerminalGrid>();
   /**
@@ -189,17 +186,16 @@ export function useObserverSession(props: TerminalObserverProps) {
   } = model;
 
   const fontGesture = useTerminalFontGesture(baseFontPoints !== undefined, setPreviewFontSize);
-  const { measureGrid, measureGridForConnection, changeInputGrowth } = useObserverGrid({
+  const { ready, measureGrid, initializeConnection, changeInputGrowth } = useObserverGrid({
     bounds,
     metrics,
     viewer,
     fontScale,
-    inputGrowth,
     setPreferredGrid,
     setRestLayout,
   });
 
-  const initializeConnectionGrid = useEffectEvent(measureGridForConnection);
+  const initializeConnectionGrid = useEffectEvent(initializeConnection);
   const accessRequired = useEffectEvent(onAccessRequired);
 
   const terminalInput = useTerminalInput({
@@ -367,7 +363,6 @@ export function useObserverSession(props: TerminalObserverProps) {
     metrics,
     bounds,
     waiting,
-    setReady,
     // Observed screen state.
     viewport,
     observedGrid,

@@ -57,22 +57,14 @@ fn parse_upstream_value(v: &Value) -> Option<UpstreamRecord> {
     let kind = v["kind"].as_str()?;
     let rec = match kind {
         "mount" => {
-            if v.get("resume").is_some() && v.get("initialGrid").is_some() {
-                return None;
-            }
-            let mode = if let Some(grid) = v.get("initialGrid") {
-                MountMode::InitialGrid(TerminalGrid {
-                    cols: u16::try_from(grid["cols"].as_u64()?).ok()?,
-                    rows: u16::try_from(grid["rows"].as_u64()?).ok()?,
-                })
-            } else if let Some(resume) = v.get("resume") {
-                let cursor = resume.get("cursor").map(|c| TerminalResumeCursor {
-                    id: c["id"].as_str().unwrap().to_owned(),
-                    offset: c["offset"].as_u64().unwrap(),
-                });
-                MountMode::Resume(cursor)
-            } else {
-                MountMode::Standard
+            let mode = match v.get("resume") {
+                Some(resume) => {
+                    MountMode::Resume(resume.get("cursor").map(|c| TerminalResumeCursor {
+                        id: c["id"].as_str().unwrap().to_owned(),
+                        offset: c["offset"].as_u64().unwrap(),
+                    }))
+                }
+                None => MountMode::Standard,
             };
             UpstreamRecord::Mount {
                 mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
@@ -86,6 +78,10 @@ fn parse_upstream_value(v: &Value) -> Option<UpstreamRecord> {
                     environment_id: v["reference"]["environmentId"].as_str()?.to_owned(),
                     core_id: v["reference"]["coreId"].as_str()?.to_owned(),
                     address: v["reference"]["terminalId"].as_str()?.to_owned(),
+                },
+                grid: TerminalGrid {
+                    cols: u16::try_from(v["grid"]["cols"].as_u64()?).ok()?,
+                    rows: u16::try_from(v["grid"]["rows"].as_u64()?).ok()?,
                 },
                 mode,
             }
@@ -382,10 +378,28 @@ fn terminal_records_golden_vectors_current_revision() {
                 .expect_err(&format!("expected upstream encode failure for {name}"));
             assert_eq!(err.code, expected_err, "encode failure mismatch for {name}");
         } else {
-            // Structurally unrepresentable cases (mutually exclusive resume+initialGrid, negative u32)
-            // are prevented at the Rust type boundary (MountMode enum / u32).
+            // Structurally unrepresentable cases (such as a negative u32) are prevented at the Rust
+            // type boundary.
             assert_eq!(expected_err, RecordFailureCode::OutOfRange);
         }
+    }
+}
+
+#[test]
+fn a_mount_without_a_grid_does_not_decode() {
+    let body = "0100000000112233445566778899aabbccddeeff010500656e762d310600636f72652d3102007437";
+    for (record, code) in [
+        (format!("2900000001{body}"), RecordFailureCode::Truncated),
+        // Resume, without a cursor.
+        (format!("2a0000000e{body}00"), RecordFailureCode::Truncated),
+        // A grid of zero columns is not a measured one.
+        (
+            format!("2d00000001{body}00001800"),
+            RecordFailureCode::OutOfRange,
+        ),
+    ] {
+        let failure = decode_upstream(&from_hex(&record)).expect_err(&record);
+        assert_eq!(failure.code, code, "{record}");
     }
 }
 

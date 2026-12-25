@@ -58,13 +58,13 @@ test.describe("native NSH desktop and a computer of another version @desktop-nat
 
     for (const { version, label, refusal, menu } of [
       {
-        version: "1",
+        version: "2",
         label: "Needs an update",
         refusal: "update_computer",
         menu: ["Try again", "Update Sigo on vps-tokyo (off)"],
       },
       {
-        version: "3",
+        version: "4",
         label: "Update Sigo",
         refusal: "update_app",
         menu: [

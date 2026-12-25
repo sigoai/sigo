@@ -327,7 +327,14 @@ test("DP-051: native desktop handoff ignores brief glance, surfaces >30s dwell o
     const { status: recStatus, channel: viewer } = await openDeviceRecords(target, phone, session);
     try {
       expect(recStatus).toBe(200);
-      viewer!.send({ kind: "mount", mountId: 1, clientInstance, visible: true, reference });
+      viewer!.send({
+        kind: "mount",
+        mountId: 1,
+        clientInstance,
+        visible: true,
+        reference,
+        grid: { cols: 80, rows: 24 },
+      });
       await expect.poll(handoff, { timeout: 10_000 }).toBeUndefined();
     } finally {
       viewer?.close();

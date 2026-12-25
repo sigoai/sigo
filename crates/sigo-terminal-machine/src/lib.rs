@@ -170,8 +170,6 @@ pub enum TerminalEvent {
         cell: Option<CellSize>,
         visible: bool,
     },
-    /// The Web client mounts before its layout reports a grid. Its first take waits for one.
-    UnmeasuredMountRequested { visible: bool },
     /// The records stream was replaced (a new connection generation). Mounts again with the
     /// pane's own visibility and grid; resumes control only if this pane held it (ADR-0095).
     Remount,
@@ -236,8 +234,8 @@ pub enum TerminalEvent {
 /// Commands emitted by [`TerminalMachine::transition`] for the Layer 3 client.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminalAction {
-    /// Send `UpstreamRecord::Mount`.
-    SendMount { visible: bool },
+    /// Send `UpstreamRecord::Mount` with the grid measured last. It never resizes the PTY.
+    SendMount { grid: GridSize, visible: bool },
     /// Send `UpstreamRecord::Visibility`.
     SendVisibility { visible: bool },
     /// Send `UpstreamRecord::Take`. The Host daemon answers `Taken` with the PTY's actual grid; a
@@ -488,23 +486,20 @@ impl TerminalMachine {
                 cell,
                 visible,
             } => {
-                self.grid = Some(GridSize::new(grid.cols, grid.rows));
+                let grid = GridSize::new(grid.cols, grid.rows);
+                self.grid = Some(grid);
                 if let Some(cell) = cell.filter(|c| c.width > 0 && c.height > 0) {
                     self.cell = Some(cell);
                 }
-                self.first_mount(visible, &mut actions);
-            }
-            TerminalEvent::UnmeasuredMountRequested { visible } => {
-                self.first_mount(visible, &mut actions);
+                self.first_mount(grid, visible, &mut actions);
             }
             TerminalEvent::Remount => {
-                // A pane that was never measured still waits for its first mount.
                 let waiting = self.awaits_first_mount();
                 self.end_stream();
-                if waiting {
-                    self.phase = Phase::Opening;
-                } else {
-                    self.mount(&mut actions);
+                match self.grid {
+                    Some(grid) if !waiting => self.mount(grid, &mut actions),
+                    // A pane that was never measured still waits for its first mount.
+                    _ => self.phase = Phase::Opening,
                 }
             }
             TerminalEvent::MountedAck => {
@@ -756,7 +751,7 @@ impl TerminalMachine {
     }
 
     /// Mounts with the attention and the input that waited for it.
-    fn first_mount(&mut self, visible: bool, actions: &mut Vec<TerminalAction>) {
+    fn first_mount(&mut self, grid: GridSize, visible: bool, actions: &mut Vec<TerminalAction>) {
         self.visible = visible;
         self.pending_take.resume = None;
         let waiting = if self.awaits_first_mount() {
@@ -764,7 +759,7 @@ impl TerminalMachine {
         } else {
             PendingInput::default()
         };
-        self.mount(actions);
+        self.mount(grid, actions);
         self.pending_inputs = waiting;
     }
 
@@ -777,7 +772,7 @@ impl TerminalMachine {
     }
 
     /// Sends `Mount` with this pane's own visibility; control waits for `MountedAck`.
-    fn mount(&mut self, actions: &mut Vec<TerminalAction>) {
+    fn mount(&mut self, grid: GridSize, actions: &mut Vec<TerminalAction>) {
         self.clear_mount();
         self.pending_cell = match self.pending_take.resume {
             // The PTY kept the cell metrics it had; report only a change.
@@ -786,6 +781,7 @@ impl TerminalMachine {
         };
         self.state = ControlState::Mounting;
         actions.push(TerminalAction::SendMount {
+            grid,
             visible: self.visible,
         });
     }
@@ -919,7 +915,13 @@ mod tests {
             }),
             visible: true,
         });
-        assert_eq!(a1, vec![TerminalAction::SendMount { visible: true }]);
+        assert_eq!(
+            a1,
+            vec![TerminalAction::SendMount {
+                grid: GridSize::new(100, 32),
+                visible: true
+            }]
+        );
 
         let a2 = machine.transition(TerminalEvent::MountedAck);
         assert_eq!(a2, Vec::<TerminalAction>::new());
@@ -1341,7 +1343,10 @@ mod tests {
         let _ = machine.transition(TerminalEvent::StreamReset);
         assert_eq!(
             machine.transition(TerminalEvent::Remount),
-            vec![TerminalAction::SendMount { visible: true }]
+            vec![TerminalAction::SendMount {
+                grid: GridSize::new(100, 30),
+                visible: true
+            }]
         );
         assert_eq!(
             machine.transition(TerminalEvent::MountedAck),
@@ -1423,7 +1428,10 @@ mod tests {
         let _ = machine.transition(TerminalEvent::StreamReset);
         assert_eq!(
             machine.transition(TerminalEvent::Remount),
-            vec![TerminalAction::SendMount { visible: false }]
+            vec![TerminalAction::SendMount {
+                grid: GridSize::new(100, 30),
+                visible: false
+            }]
         );
         assert_eq!(
             machine.transition(TerminalEvent::MountedAck),
@@ -1459,27 +1467,39 @@ mod tests {
     }
 
     #[test]
-    fn an_unmeasured_mount_takes_control_only_once_measured() {
+    fn a_pane_that_was_never_measured_does_not_mount() {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::TakeRequested);
         assert_eq!(
-            machine.transition(TerminalEvent::UnmeasuredMountRequested { visible: true }),
-            vec![TerminalAction::SendMount { visible: true }]
-        );
-        assert_eq!(
-            machine.transition(TerminalEvent::MountedAck),
+            machine.transition(TerminalEvent::Remount),
             Vec::<TerminalAction>::new()
         );
-        assert!(machine.is_observing());
         assert_eq!(
-            machine.transition(TerminalEvent::GridResized {
+            machine.transition(TerminalEvent::MountRequested {
                 grid: GridSize::new(132, 41),
                 cell: None,
+                visible: true,
             }),
-            vec![TerminalAction::SendTake {
-                take_id: 1,
+            vec![TerminalAction::SendMount {
                 grid: GridSize::new(132, 41),
-                resume: false,
+                visible: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_remount_states_the_grid_measured_last() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        let _ = machine.transition(TerminalEvent::GridResized {
+            grid: GridSize::new(72, 22),
+            cell: None,
+        });
+        assert_eq!(
+            machine.transition(TerminalEvent::Remount),
+            vec![TerminalAction::SendMount {
+                grid: GridSize::new(72, 22),
+                visible: true,
             }]
         );
     }
@@ -1960,7 +1980,6 @@ mod tests {
                     visible,
                 }
             }),
-            any::<bool>().prop_map(|visible| TerminalEvent::UnmeasuredMountRequested { visible }),
             Just(TerminalEvent::Remount),
             Just(TerminalEvent::MountedAck),
             any::<bool>().prop_map(|visible| TerminalEvent::VisibilityChanged { visible }),

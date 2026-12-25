@@ -167,6 +167,7 @@ test("高吞吐多客户端并发：单共享控制连接、单事件订阅、�
       mountId,
       clientInstance,
       visible: true,
+      grid: { cols: 80, rows: 24 },
       reference: { environmentId: snapshot!.directory.environmentId, coreId, terminalId: "t7" },
     });
     records.send({ kind: "take", mountId, takeId: 1, cols: 80, rows: 24 });
