@@ -3346,7 +3346,15 @@
         "component": "apps/mobile/src/account/welcome-screen.tsx#WelcomeScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "welcome" },
+          "what": "On a self-hosted server, one line pointing to Add phone replaces the sign-in buttons",
+          "reason": "The browser callback does not name the Service that issued the session, so browser sign-in is limited to the official Service. The board draws the official Service only.",
+          "ticket": "SIGO-1262"
+        }
+      ]
     },
     {
       "board": "IOSStateEmpty",
