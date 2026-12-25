@@ -9,6 +9,8 @@ use serde_json::{Map, Value, json};
 use sigo_types::reveal::{has_hidden_characters, reveal_hidden_characters};
 use thiserror::Error;
 
+use crate::tasks::RunPermission;
+
 /// Clients reject a whole Bot when `actionCommand` is longer, counted in UTF-16 units.
 const MAX_ACTION_COMMAND_UNITS: usize = 2000;
 const CUT_MARKER: &str = "\n[Cut here. Update Sigo on this device to read all of it and approve.]";
@@ -16,6 +18,13 @@ const CUT_MARKER: &str = "\n[Cut here. Update Sigo on this device to read all of
 const MAX_TOTAL_BYTES: usize = 128 * 1024;
 const MAX_LABEL_CHARS: usize = 60;
 const MAX_FIELDS: usize = 40;
+const SIGO_LABELS: &[&str] = &[
+    "Tool",
+    "Connection",
+    "Arguments",
+    "Network access",
+    "Working directory",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error(
@@ -41,14 +50,44 @@ impl ApprovalText {
         connection_id: Option<&str>,
         args: &Value,
     ) -> Result<Self, ApprovalTextTooLong> {
-        let known = known_arguments(tool_name);
+        let first = connection_id.map(|id| field("Connection", id));
+        Self::of_arguments(tool_name, known_arguments(tool_name), first, args).fitting()
+    }
+
+    /// The tool call that a coding agent asks permission for.
+    pub(crate) fn for_permission(permission: &RunPermission) -> Result<Self, ApprovalTextTooLong> {
+        let RunPermission { tool, cwd, input } = permission;
+        let mut input = input.clone();
+        let network = permission.network_target().map(|target| {
+            input.remove("description");
+            field("Network access", target)
+        });
+        let known: &[(&str, &str)] = match tool.as_str() {
+            "Bash" => &[
+                ("command", "Command"),
+                ("description", "Description by the agent"),
+            ],
+            "apply_patch" => &[("command", "Patch")],
+            _ => &[],
+        };
+        let mut text = Self::of_arguments(tool, known, network, &Value::Object(input));
+        if let Some(cwd) = cwd {
+            text.fields.push(field("Working directory", cwd));
+        }
+        text.fitting()
+    }
+
+    fn of_arguments(
+        tool_name: &str,
+        known: &[(&str, &str)],
+        first: Option<Field>,
+        args: &Value,
+    ) -> Self {
         let mut fields = Vec::new();
         if known.is_empty() {
             fields.push(field("Tool", tool_name));
         }
-        if let Some(connection_id) = connection_id {
-            fields.push(field("Connection", connection_id));
-        }
+        fields.extend(first);
         let empty = Map::new();
         let arguments = args.as_object().unwrap_or(&empty);
         for (key, label) in known {
@@ -67,7 +106,7 @@ impl ApprovalText {
                     && !key.contains('\n')
                     && !has_hidden_characters(key)
                     // The model chose this name, so it cannot repeat one of Sigo's labels.
-                    && !["Tool", "Connection", "Arguments"].contains(&key.as_str())
+                    && !SIGO_LABELS.contains(&key.as_str())
                     && known.iter().all(|(_, label)| label != key)
             });
         if !args.is_object() && !args.is_null() {
@@ -87,10 +126,32 @@ impl ApprovalText {
         if fields.is_empty() {
             fields.push(field("Tool", tool_name));
         }
-        Self { fields }.fitting()
+        Self { fields }
     }
 
-    /// Text of a coding agent's own request, which its terminal holds in full.
+    /// A question of a coding agent, and the option that approving picks.
+    pub(crate) fn for_question(question: &str, answer: &str) -> Result<Self, ApprovalTextTooLong> {
+        Self {
+            fields: vec![
+                field("Question", question),
+                field("Approve answers", answer),
+            ],
+        }
+        .fitting()
+    }
+
+    pub(crate) fn for_time_limit(limit: &str) -> Self {
+        Self {
+            fields: vec![field("Time limit", limit)],
+        }
+    }
+
+    pub(crate) fn followed_by(mut self, other: Self) -> Result<Self, ApprovalTextTooLong> {
+        self.fields.extend(other.fields);
+        self.fitting()
+    }
+
+    /// The whole request of a program that says it in its own words.
     pub(crate) fn for_agent_request(text: &str) -> Result<Self, ApprovalTextTooLong> {
         Self {
             fields: vec![field("Pending action", text)],
@@ -153,9 +214,8 @@ impl ApprovalText {
 
 /// Makes a card that only its terminal, or a decline, can settle: the request cannot be shown whole.
 pub(crate) fn mark_unreadable(payload: &mut Value) {
-    payload["actionCommand"] = json!(
-        "This request is too long to show here. Read it in the terminal, or decline it and ask again."
-    );
+    payload["actionCommand"] =
+        json!("Sigo cannot show the whole request here. Read it in the terminal, or decline it.");
     payload["fullTextRequired"] = Value::Bool(true);
     if let Some(card) = payload.as_object_mut() {
         card.remove("fields");

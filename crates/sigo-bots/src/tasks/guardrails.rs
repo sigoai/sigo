@@ -5,15 +5,25 @@
 //! phrase scanners to keep the `sigo` binary well below the 15 MiB budget.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 use sigo_protocol::bots::v1::BotGuardrailRule;
+use sigo_types::reveal::reveal_hidden_characters;
 
+use crate::approval_text::{ApprovalText, ApprovalTextTooLong, mark_unreadable};
 use crate::presets::{DEFAULT_MAX_RUN_DURATION_MS, create_default_bot_guardrails};
 
 /// Allowlisted keys a Bot Run terminal may press (`QUICK_REPLY_KEYS + ["tab"]`, decision 0141).
 pub(crate) const RUN_SEQUENCE_KEYS: &[&str] = &[
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "enter", "esc", "tab",
 ];
+
+/// How Codex starts the description of a command that asks to reach a host.
+pub(crate) const CODEX_NETWORK_PREFIX: &str = "network-access ";
+/// Clients reject a whole Bot when the prompt of a question is longer, counted in UTF-16 units.
+const MAX_QUESTION_UNITS: usize = 2000;
+/// Where the texts of a question are cut when they are read.
+pub(crate) const MAX_ASKED_CHARS: usize = 2000;
+pub(crate) const MAX_OPTION_LABEL_CHARS: usize = 240;
 
 pub(crate) fn is_valid_run_sequence_key(key: &str) -> bool {
     RUN_SEQUENCE_KEYS.contains(&key)
@@ -22,7 +32,7 @@ pub(crate) fn is_valid_run_sequence_key(key: &str) -> bool {
 /// Structured quick-reply option attached to a `Question` DecisionCard.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QuestionDecisionOption {
+pub(crate) struct QuestionDecisionOption {
     pub key: String,
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -36,7 +46,7 @@ pub struct QuestionDecisionOption {
 /// One of several questions carried by a multi-question `Question` DecisionCard (decision 0141).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QuestionDecisionQuestion {
+pub(crate) struct QuestionDecisionQuestion {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub header: Option<String>,
     pub question: String,
@@ -46,20 +56,91 @@ pub struct QuestionDecisionQuestion {
 }
 
 /// Structured prompt read from a Run's own agent conversation (decision 0141).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RunAsked {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct RunAsked {
+    /// The tool call that the first option permits. The prompt can name it in the model's words.
+    pub permission: Option<RunPermission>,
     pub header: Option<String>,
     pub options: Vec<QuestionDecisionOption>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub questions: Option<Vec<QuestionDecisionQuestion>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub submit: Option<Vec<String>>,
+}
+
+/// A tool call that a Run's agent asks permission for, as its hook reported it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RunPermission {
+    pub tool: String,
+    pub cwd: Option<String>,
+    pub input: Map<String, Value>,
+}
+
+impl RunAsked {
+    /// The option that approving picks.
+    pub(crate) fn approve_option(&self) -> Option<&QuestionDecisionOption> {
+        self.options
+            .iter()
+            .find(|option| option.typed != Some(true) && option.key != "esc")
+    }
+}
+
+impl RunPermission {
+    fn text(&self, key: &str) -> Option<&str> {
+        self.input.get(key).and_then(Value::as_str)
+    }
+
+    /// The host that Codex asks to reach, which it names in the description.
+    pub(crate) fn network_target(&self) -> Option<&str> {
+        (self.tool == "Bash")
+            .then(|| self.text("description")?.strip_prefix(CODEX_NETWORK_PREFIX))
+            .flatten()
+    }
+
+    /// What the call does, for the rules. The content of a file edit does nothing by itself.
+    fn action(&self) -> String {
+        match self.tool.as_str() {
+            "Bash" => self
+                .text("command")
+                .unwrap_or_default()
+                .replace("\\\n", " "),
+            "apply_patch" | "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => String::new(),
+            _ => Value::Object(self.input.clone()).to_string(),
+        }
+    }
+
+    /// What a question about the call must show besides its own words.
+    fn shown_with_question(&self) -> Option<String> {
+        let command = self.text("command")?;
+        match self.tool.as_str() {
+            "Bash" => Some(reveal_hidden_characters(command).into_owned()),
+            "apply_patch" => Some(
+                command
+                    .lines()
+                    .filter(|line| line.starts_with("*** ") && line.contains(": "))
+                    .map(|line| reveal_hidden_characters(&line[4..]).into_owned())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            _ => None,
+        }
+    }
+}
+
+/// What a Run's terminal waits for when its Bot decides about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RunRequest {
+    /// Nothing: its agent is at work.
+    Nothing,
+    /// The agent's own request, read from its conversation or its hook.
+    Asked(RunAsked),
+    /// The whole question in the words of a program that takes a typed answer.
+    Said,
+    /// Sigo cannot read what is asked.
+    Unreadable {
+        /// A coding agent's dialog, where Enter approves whatever was typed.
+        agent: bool,
+    },
 }
 
 /// What a settled DecisionCard presses and/or types into its Run's terminal (decision 0141).
@@ -76,10 +157,12 @@ pub(crate) enum RunInterruptionDecision {
     Guardrail {
         rule_id: String,
         rule_label: String,
-        action_command: String,
+        /// All that approving releases, or `None` when Sigo cannot show that.
+        releases: Option<ApprovalText>,
         detail: String,
     },
     Delegate {
+        question: String,
         answer: String,
         keys: Option<Vec<String>>,
         policy_reason: String,
@@ -229,6 +312,15 @@ pub(crate) fn answer_to_run(card_kind: &str, payload: &Value, answer: &Value) ->
             _ => None,
         },
         "guardrail" => match answer.get("decision").and_then(Value::as_str) {
+            // The agent is at work, so a typed answer would reach whatever it asks later.
+            Some("approve")
+                if payload.get("nothingAsked").and_then(Value::as_bool) == Some(true) =>
+            {
+                Some(RunAnswer {
+                    keys: Some(Vec::new()),
+                    text: None,
+                })
+            }
             Some("approve") => {
                 let approve_keys = json_string_array(payload.get("approveKeys"));
                 if approve_keys.is_empty() {
@@ -272,6 +364,105 @@ pub(crate) fn answer_to_run(card_kind: &str, payload: &Value, answer: &Value) ->
     }
 }
 
+/// Everything that approving a guardrail card releases, or `None` when that cannot be shown.
+fn released_by_approval(
+    time_limit: Option<&str>,
+    prompt: &str,
+    request: &RunRequest,
+) -> Option<ApprovalText> {
+    let released = match request {
+        RunRequest::Nothing if time_limit.is_some() => None,
+        RunRequest::Nothing | RunRequest::Said => Some(ApprovalText::for_agent_request(prompt)),
+        RunRequest::Unreadable { .. } => return None,
+        RunRequest::Asked(RunAsked {
+            permission: Some(permission),
+            ..
+        }) => Some(ApprovalText::for_permission(permission)),
+        RunRequest::Asked(asked) => {
+            // Approving picks one option, so it cannot answer several questions.
+            let picked = asked.approve_option()?;
+            let cut = prompt.chars().count() >= MAX_ASKED_CHARS
+                || picked.label.chars().count() >= MAX_OPTION_LABEL_CHARS;
+            if asked.questions.is_some() || cut {
+                return None;
+            }
+            Some(ApprovalText::for_question(prompt, &picked.label))
+        }
+    };
+    let text: Result<ApprovalText, ApprovalTextTooLong> = match (time_limit, released) {
+        (Some(limit), Some(released)) => {
+            released.and_then(|text| ApprovalText::for_time_limit(limit).followed_by(text))
+        }
+        (Some(limit), None) => Ok(ApprovalText::for_time_limit(limit)),
+        (None, released) => released?,
+    };
+    text.ok()
+}
+
+/// Adds to a guardrail card what approving it releases, and how its Run is answered.
+pub(crate) fn add_release(
+    payload: &mut Value,
+    releases: Option<&ApprovalText>,
+    request: &RunRequest,
+) {
+    match releases {
+        Some(text) => text.add_to(payload),
+        None => mark_unreadable(payload),
+    }
+    match request {
+        RunRequest::Asked(asked) => {
+            if let Some(keys) = asked
+                .approve_option()
+                .and_then(|option| option.keys.as_ref())
+            {
+                payload["approveKeys"] = json!(keys);
+            }
+        }
+        RunRequest::Nothing => payload["nothingAsked"] = Value::Bool(true),
+        RunRequest::Unreadable { agent: true } => {}
+        // These take a typed `y` or `n`.
+        RunRequest::Said | RunRequest::Unreadable { agent: false } => return,
+    }
+    payload["declineKeys"] = json!(["esc"]);
+}
+
+/// The prompt of a question with the action it asks about, and the options that may be offered.
+/// The prompt is `None` when it is too long to show whole.
+fn shown_question(
+    prompt: &str,
+    request: &RunRequest,
+) -> (Option<String>, Vec<QuestionDecisionOption>) {
+    match request {
+        RunRequest::Asked(asked) => {
+            let Some(action) = asked
+                .permission
+                .as_ref()
+                .and_then(RunPermission::shown_with_question)
+                .filter(|action| !action.is_empty())
+            else {
+                return (Some(prompt.to_owned()), asked.options.clone());
+            };
+            let shown = format!("{prompt}\n\n{action}");
+            if shown.encode_utf16().count() <= MAX_QUESTION_UNITS {
+                return (Some(shown), asked.options.clone());
+            }
+            let decline = asked.options.iter().filter(|option| option.key == "esc");
+            (None, decline.cloned().collect())
+        }
+        RunRequest::Unreadable { agent: true } => (
+            Some(prompt.to_owned()),
+            vec![QuestionDecisionOption {
+                key: "esc".to_owned(),
+                label: "No".to_owned(),
+                description: None,
+                keys: Some(vec!["esc".to_owned()]),
+                typed: None,
+            }],
+        ),
+        _ => (Some(prompt.to_owned()), extract_quick_options(prompt)),
+    }
+}
+
 /// Evaluates a coding terminal's `Needs you` interruption against Guardrails and AutonomyLevel.
 /// Guardrails are ALWAYS checked first and can NEVER be answered by delegation.
 pub(crate) fn evaluate_run_interruption(
@@ -279,130 +470,109 @@ pub(crate) fn evaluate_run_interruption(
     guardrails: &[BotGuardrailRule],
     prompt_text: &str,
     run_elapsed_ms: i64,
-    action_command: Option<&str>,
-    asked: Option<&RunAsked>,
+    request: &RunRequest,
 ) -> RunInterruptionDecision {
     let prompt = prompt_text.trim();
-    let command = extract_command_excerpt(prompt, action_command);
+    let asked = match request {
+        RunRequest::Asked(asked) => Some(asked),
+        _ => None,
+    };
+    let one_line = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+    let action = asked
+        .and_then(|asked| asked.permission.as_ref())
+        .map(RunPermission::action)
+        .unwrap_or_default();
+    let matches_any = |matcher: &dyn Fn(&str) -> bool| {
+        [prompt, one_line.as_str(), action.as_str()]
+            .into_iter()
+            .any(matcher)
+    };
 
     // 1. Check all enabled guardrails first (strictly non-delegable under every AutonomyLevel).
     for rule in guardrails {
         if !rule.enabled {
             continue;
         }
-        match rule.id.as_str() {
-            "merge_main" => {
-                if matches_merge_main(prompt) || matches_merge_main(&command) {
-                    return RunInterruptionDecision::Guardrail {
-                        rule_id: rule.id.clone(),
-                        rule_label: rule.label.clone(),
-                        action_command: command,
-                        detail: rule.description.clone(),
-                    };
-                }
-            }
-            "signin_2fa" => {
-                if matches_signin_2fa(prompt) || matches_signin_2fa(&command) {
-                    return RunInterruptionDecision::Guardrail {
-                        rule_id: rule.id.clone(),
-                        rule_label: rule.label.clone(),
-                        action_command: command,
-                        detail: rule.description.clone(),
-                    };
-                }
-            }
+        let (time_limit, detail) = match rule.id.as_str() {
+            "merge_main" if matches_any(&matches_merge_main) => (None, rule.description.clone()),
+            "signin_2fa" if matches_any(&matches_signin_2fa) => (None, rule.description.clone()),
+            "merge_main" | "signin_2fa" => continue,
             "max_run_duration" => {
                 let limit_ms = if rule.has_max_duration_ms && rule.max_duration_ms > 0 {
                     rule.max_duration_ms
                 } else {
                     DEFAULT_MAX_RUN_DURATION_MS
                 };
-                if run_elapsed_ms >= limit_ms {
-                    return RunInterruptionDecision::Guardrail {
-                        rule_id: rule.id.clone(),
-                        rule_label: rule.label.clone(),
-                        action_command: format!(
-                            "Continue task session past {} limit",
-                            format_duration_minutes(limit_ms)
-                        ),
-                        detail: format!(
-                            "Elapsed {} (limit {}).",
-                            format_duration_minutes(run_elapsed_ms),
-                            format_duration_minutes(limit_ms)
-                        ),
-                    };
+                if run_elapsed_ms < limit_ms {
+                    continue;
                 }
+                let limit = format_duration_minutes(limit_ms);
+                (
+                    Some(format!("Continue task session past {limit} limit")),
+                    format!(
+                        "Elapsed {} (limit {limit}).",
+                        format_duration_minutes(run_elapsed_ms)
+                    ),
+                )
             }
-            _ => {
-                if !rule.pattern.is_empty()
-                    && (matches_custom_pattern(&rule.pattern, prompt)
-                        || matches_custom_pattern(&rule.pattern, &command))
-                {
-                    return RunInterruptionDecision::Guardrail {
-                        rule_id: rule.id.clone(),
-                        rule_label: rule.label.clone(),
-                        action_command: command,
-                        detail: rule.description.clone(),
-                    };
-                }
+            _ if !rule.pattern.is_empty()
+                && matches_any(&|text| matches_custom_pattern(&rule.pattern, text)) =>
+            {
+                (None, rule.description.clone())
             }
-        }
-    }
-
-    // 2. Apply AutonomyLevel for non-guardrail prompts.
-    let options = asked.map_or_else(|| extract_quick_options(prompt), |a| a.options.clone());
-    let several = asked.is_some_and(|a| a.questions.is_some());
-    if autonomy_level == "ask_everything" || several {
-        return RunInterruptionDecision::Question {
-            prompt: prompt.to_owned(),
-            options,
+            _ => continue,
+        };
+        return RunInterruptionDecision::Guardrail {
+            rule_id: rule.id.clone(),
+            rule_label: rule.label.clone(),
+            releases: released_by_approval(time_limit.as_deref(), prompt, request),
+            detail,
         };
     }
 
-    let first_non_typed = asked.and_then(|a| {
-        a.options
-            .iter()
-            .find(|opt| opt.typed != Some(true) && opt.key != "esc")
-    });
+    // 2. Apply AutonomyLevel for non-guardrail prompts.
+    let (question, options) = shown_question(prompt, request);
+    let ask = || RunInterruptionDecision::Question {
+        prompt: question.clone().unwrap_or_else(|| {
+            "Sigo cannot show the whole request here. Read it in the terminal, or decline it."
+                .to_owned()
+        }),
+        options: options.clone(),
+    };
+    let several = asked.is_some_and(|a| a.questions.is_some());
+    // The rules cannot be checked against a request that Sigo cannot read.
+    if autonomy_level == "ask_everything"
+        || several
+        || matches!(request, RunRequest::Unreadable { agent: true })
+    {
+        return ask();
+    }
+
+    let first_non_typed = asked.and_then(RunAsked::approve_option);
     let delegated_keys = first_non_typed.and_then(|opt| {
         opt.keys
             .clone()
             .or_else(|| is_valid_run_sequence_key(&opt.key).then(|| vec![opt.key.clone()]))
     });
     if asked.is_some() && delegated_keys.is_none() {
-        return RunInterruptionDecision::Question {
-            prompt: prompt.to_owned(),
-            options,
-        };
+        return ask();
     }
-    let delegated_answer =
-        first_non_typed.map_or_else(|| "yes".to_owned(), |opt| opt.label.clone());
+    let answer = first_non_typed.map_or_else(|| "yes".to_owned(), |opt| opt.label.clone());
 
-    if autonomy_level == "all_except_guardrails" {
-        return RunInterruptionDecision::Delegate {
-            answer: delegated_answer,
-            keys: delegated_keys,
-            policy_reason: "Autonomy level allows answering all non-guardrail questions."
-                .to_owned(),
-        };
-    }
-
-    // Default: `routine_questions` — delegate routine engineering confirmations,
-    // escalate ambiguous product/scope choices.
-    let is_non_routine = matches_non_routine_product(prompt);
-    let is_routine = !is_non_routine && matches_routine_question(prompt);
-
-    if is_routine {
-        return RunInterruptionDecision::Delegate {
-            answer: delegated_answer,
-            keys: delegated_keys,
-            policy_reason: "Routine engineering confirmation within autonomy policy.".to_owned(),
-        };
-    }
-
-    RunInterruptionDecision::Question {
-        prompt: prompt.to_owned(),
-        options,
+    // `routine_questions` delegates routine engineering confirmations and escalates ambiguous
+    // product and scope choices.
+    let policy_reason = if autonomy_level == "all_except_guardrails" {
+        "Autonomy level allows answering all non-guardrail questions."
+    } else if !matches_non_routine_product(prompt) && matches_routine_question(prompt) {
+        "Routine engineering confirmation within autonomy policy."
+    } else {
+        return ask();
+    };
+    RunInterruptionDecision::Delegate {
+        question: question.unwrap_or_else(|| prompt.to_owned()),
+        answer,
+        keys: delegated_keys,
+        policy_reason: policy_reason.to_owned(),
     }
 }
 
@@ -458,44 +628,6 @@ pub(crate) fn extract_quick_options(prompt_text: &str) -> Vec<QuestionDecisionOp
     }
 
     Vec::new()
-}
-
-fn extract_command_excerpt(prompt_text: &str, explicit: Option<&str>) -> String {
-    if let Some(exp) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
-        return exp.to_owned();
-    }
-    if let Some(start) = prompt_text.find("```") {
-        let after = &prompt_text[start + 3..];
-        let body = if let Some(nl) = after.find('\n') {
-            let lang = &after[..nl];
-            if lang
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-            {
-                &after[nl + 1..]
-            } else {
-                after
-            }
-        } else {
-            after
-        };
-        if let Some(end) = body.find("```") {
-            let excerpt = body[..end].trim();
-            if !excerpt.is_empty() {
-                return excerpt.to_owned();
-            }
-        }
-    }
-    if let Some(start) = prompt_text.find('`') {
-        let after = &prompt_text[start + 1..];
-        if let Some(end) = after.find('`') {
-            let excerpt = after[..end].trim();
-            if (3..=240).contains(&excerpt.len()) && !excerpt.is_empty() {
-                return excerpt.to_owned();
-            }
-        }
-    }
-    prompt_text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn format_duration_minutes(ms: i64) -> String {

@@ -36,8 +36,9 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
+pub(crate) use self::guardrails::RunPermission;
 use self::guardrails::{
-    RunAsked, RunInterruptionDecision, answer_to_run, evaluate_run_interruption,
+    RunInterruptionDecision, RunRequest, add_release, answer_to_run, evaluate_run_interruption,
     is_valid_autonomy_level, normalize_guardrails,
 };
 use self::store::{

@@ -20,6 +20,8 @@ A guardrail card showed the first 400 characters of a tool call as one line of J
 - **Until then `Approve` and its key do nothing**, and a line above the buttons says why. Declining never waits.
 - **Characters that draw nothing or change the direction of text are shown as code points**, as in `\u{202e}`.
 - **A device that cannot show the whole text cannot approve.** The Host daemon refuses the answer of an older client whose text was cut, and a newer client does not offer `Approve` for text that an older Host daemon may have cut.
+- **The card of a coding agent shows the tool call, not only the agent's words for it** (SIGO-1230): the command, the patch or every value of the call, then the agent's description, named as such. The rules read the command too. A card about the time limit also shows the request that waits in the terminal, because `Approve` answers it. If nothing waits there, `Approve` types nothing.
+- **A request of a coding agent that Sigo cannot read has no `Approve`**, and the Bot does not answer it by itself. It can be declined, or read in the terminal.
 - **The same holds for the tools of a remote MCP server**, at the first review and after a change. After a change the review shows the approved text and the text now.
 
 ## Rationale
