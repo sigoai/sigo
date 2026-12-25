@@ -99,3 +99,18 @@ test("New Bot keeps its draft while its tab is hidden, and closing it shows My c
   expect(surface.routeOf("bot:new")).toBe("/");
   expect(surface.routeOf("other")).toBe("/?bot=bot_123456abcdef&env=env-local");
 });
+
+test("My computers is on one card, and a Bot page draws its own", async () => {
+  const surface = renderSurface();
+  const heading = await screen.findByRole("heading", { name: "My computers" });
+  expect(heading.closest('[data-slot="desktop-page-card"]')).not.toBeNull();
+  expect(document.querySelectorAll('[data-slot="desktop-page-card"]')).toHaveLength(1);
+
+  await surface.open("bot", "/?bot=bot_123456abcdef&env=env-local");
+  const bot = await waitFor(() => {
+    const found = document.querySelector('[data-slot="desktop-bot-surface"]');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  expect(bot.closest('[data-slot="desktop-page-card"]')).toBeNull();
+});

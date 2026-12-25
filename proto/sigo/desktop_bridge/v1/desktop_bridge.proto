@@ -29,6 +29,7 @@ message WebToNative {
     ReportExplainerSummary report_explainer_summary = 17;
     PaletteSearchResponse palette_search_response = 18;
     OpenLivePreviewIntent open_live_preview = 19;
+    ReportRightPanel report_right_panel = 20;
   }
 }
 
@@ -55,6 +56,7 @@ message NativeToWeb {
     PaletteSearchRequest palette_search_request = 16;
     // Scratch and related overlays notify the page when native owns page focus or returns it.
     WebFocusState web_focus_state = 17;
+    ToggleRightPanel toggle_right_panel = 18;
   }
 }
 
@@ -224,6 +226,27 @@ message ReportWebRoute {
   string route = 2;
   string title = 3;
   bool peek = 4;
+}
+
+// What a page has at its right edge, for the one command that shows and hides it.
+enum RightPanelState {
+  RIGHT_PANEL_STATE_UNSPECIFIED = 0;
+  // The page has nothing to show there.
+  RIGHT_PANEL_STATE_NONE = 1;
+  RIGHT_PANEL_STATE_BOT_HOME_CLOSED = 2;
+  RIGHT_PANEL_STATE_BOT_HOME_OPEN = 3;
+}
+
+// Sent when the right panel of a Web tab opens, closes, appears or goes away. The page owns the
+// panel; native keeps the last report to name and enable the command.
+message ReportRightPanel {
+  string tab_id = 1;
+  RightPanelState state = 2;
+}
+
+// Asks the page of `tab_id` to show its right panel, or to hide it.
+message ToggleRightPanel {
+  string tab_id = 1;
 }
 
 // Sent when the user changes appearance preferences inside a Web surface (e.g. Appearance settings).

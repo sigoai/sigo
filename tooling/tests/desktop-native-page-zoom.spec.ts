@@ -187,9 +187,9 @@ test.describe("native Desktop page zoom @desktop-native", () => {
     await press(KEY.reset, "webview");
     await expect.poll(pageZoom).toBe(1);
     await expect.poll(reservedWidth).toBeGreaterThan(60);
-    // The page is a card that fills the window once the sidebar has finished sliding away.
+    // The page fills the window once the sidebar has finished sliding away.
     const windowWidth = (await client().windowPlacement()).bounds?.width ?? 0;
-    await expect.poll(innerWidth).toBeGreaterThan(windowWidth - 24);
+    await expect.poll(innerWidth).toBe(windowWidth);
     const controlsWidth = await reservedWidth();
     for (const [key, limit] of [
       [KEY.zoomIn, 2],

@@ -1,9 +1,5 @@
 import { decodeNativeToWeb, encodeWebToNative, type WebToNativeInit } from "./codec.ts";
-import {
-  createDesktopBridgeEventBus,
-  createWebSurfaceSenders,
-  dispatchOwnerAccessAction,
-} from "./events.ts";
+import { createDesktopBridgeEventBus } from "./events.ts";
 import {
   AccountTokenStatus,
   SensitiveActionErrorCode,
@@ -19,6 +15,7 @@ import {
   isAccountTokenUsable,
   type DesktopBridgeTransport,
 } from "./protocol.ts";
+import { createWebSurfaceSenders, dispatchOwnerAccessAction } from "./senders.ts";
 import {
   DesktopBridgeActionError,
   DesktopBridgeProtocolError,
@@ -401,6 +398,7 @@ export function createDesktopBridgeClient(
     onSyncShortcuts(listener) {
       return events.onSyncShortcuts(listener);
     },
+    onToggleRightPanel: (listener) => events.onToggleRightPanel(listener),
     onFocusSurface: (listener) => events.onFocusSurface(listener),
     onFocusState: (listener) => events.onFocusState(listener),
     onPaletteSearchRequest(listener) {
