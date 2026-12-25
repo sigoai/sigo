@@ -192,11 +192,11 @@ The short window after a holder's Secure channel drops in which its control wait
 _Avoid_: Detach grace (that keeps output, not control), lease grace
 
 **Message box**:
-A card above the key bar of the mobile terminal, opened and closed by the person, for writing a prompt before it is sent: text is edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0195](./docs/design/decisions/0195-terminal-input-like-herdr.md)).
+A card above the key bar of the mobile terminal, opened and closed by the person, for writing a prompt before it is sent: text is edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0200](./docs/design/decisions/0200-terminal-input-like-herdr.md)).
 _Avoid_: Reply bar, compose box, input field (for this surface)
 
 **Direct typing**:
-The default way of typing into a terminal: every key goes to the terminal as it is pressed, with IME composition drawn at the terminal cursor ([Design Decision 0195](./docs/design/decisions/0195-terminal-input-like-herdr.md)).
+The default way of typing into a terminal: every key goes to the terminal as it is pressed, with IME composition drawn at the terminal cursor ([Design Decision 0200](./docs/design/decisions/0200-terminal-input-like-herdr.md)).
 _Avoid_: Raw mode, live input, keystroke mode
 
 **Key bar**:

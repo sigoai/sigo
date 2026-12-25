@@ -140,9 +140,8 @@ vi.mock("./app-signals.ts", () => ({
   },
 }));
 
-vi.mock("./inbox/inbox-screen.tsx", () => ({
-  useNow: () => 1_000,
-}));
+vi.mock("./inbox/use-now.ts", () => ({ useNow: () => 1_000 }));
+vi.mock("./inbox/inbox-screen.tsx", () => ({}));
 
 vi.mock("./inbox/quick-reply.tsx", () => ({
   QuickReply: "QuickReply",

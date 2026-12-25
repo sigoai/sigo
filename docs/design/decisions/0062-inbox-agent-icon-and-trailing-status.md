@@ -21,7 +21,7 @@ date: 2026-12-04
 
 ### Leading Agent mark (Desktop and Web)
 
-- **Bare SVG icons, no tile background.** Replace the 16px monogram tile with bare SVG marks (`AgentMark`, 16px for top-level Inbox rows, Inbox fallback rows, and `PaneCard` headers; 14px for nested sub-agent rows), ported from `herdr-app`'s agent icon catalog (~24 coding agents plus generic Agent and Shell fallbacks, with third-party license notices in `apps/web/licenses/agent-icons/LICENSES.md`).
+- **Bare SVG icons, no tile background.** Replace the 16px monogram tile with bare SVG marks (`AgentMark`, 16px for top-level Inbox rows, Inbox fallback rows, and `PaneCard` headers; 14px for nested sub-agent rows), ported from `herdr-app`'s agent icon catalog (~24 coding agents plus generic Agent and Shell fallbacks, with third-party license notices in `packages/agent-icons/licenses/LICENSES.md`).
 - **Color vs. monochrome split.** Colored brand marks (`claude`, `codex`, `antigravity`, `amp`, `kimi`, `kiro`, `crush`, `pig`) keep their brand colors; monochrome marks (`opencode`, `cursor`, `copilot`, `gemini`, `pi`, `grok`, `goose`, `dsh-tui`, `hermes`, `mastracode`, `qoder`, `muse`, `command-code`, `prime-agent`, `ollama`, `omp`, `agent`, `shell`) tint with `fg-muted` (`currentColor`).
 - **Light-theme adaptations.** `kimi` replaces its white `K` fill with `currentColor` (`fg`) while keeping its blue dot; `codex` drops its upstream white rounded-square background so the blue-purple mark sits bare on both dark and light surfaces.
 - **Fallback semantics.**

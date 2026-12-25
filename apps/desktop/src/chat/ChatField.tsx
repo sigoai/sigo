@@ -63,6 +63,7 @@ export function ChatField(props: ChatFieldProps) {
 
   const secret = computed(() => chat.panel()?.secret ?? false);
   const idle = phaseOf(chat.status, "idle");
+  const notStarted = phaseOf(chat.status, "notStarted");
   const suggestion = bindSuggestionField({
     suggestion: () => (compose.target() === "message" ? (idle()?.suggestion ?? "") || null : null),
     draft: compose.value,
@@ -78,6 +79,8 @@ export function ChatField(props: ChatFieldProps) {
     }
     return `Message ${agentName()}`;
   };
+  // Only shown, as in the agent's own field: Tab does not take it.
+  const example = () => (compose.target() === "message" ? notStarted()?.example : "");
   const submit = () => {
     if (!tooSoon()) compose.submit();
   };
@@ -164,7 +167,7 @@ export function ChatField(props: ChatFieldProps) {
               onSubmit={() => {
                 if (!menu.pickSelected("run")) submit();
               }}
-              placeholder={suggestion() ?? label()}
+              placeholder={suggestion() ?? (example() || label())}
               // AppKit draws a line two points above the middle of its height.
               class={`${TEXT} min-h-[32px] max-h-[200px] pt-1.5 pb-0.5`}
             />

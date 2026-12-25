@@ -134,6 +134,17 @@ enum Axis {
     Vertical,
 }
 
+impl Axis {
+    /// The axis with more travel; `x` and `y` share one unit.
+    fn dominant(x: f64, y: f64) -> Self {
+        if x.abs() > y.abs() {
+            Self::Horizontal
+        } else {
+            Self::Vertical
+        }
+    }
+}
+
 /// Per-view wheel accumulator. A trackpad sends many small moves: they add up to whole rows
 /// before the program sees a step, each gesture starts from nothing, and turning back is
 /// immediate.
@@ -158,7 +169,7 @@ impl WheelAccumulator {
             self.reset();
             self.route = Some(route);
         }
-        let Some((cols, rows)) = self.lock_axis(input, cell) else {
+        let Some((cols, rows)) = travel(input, cell) else {
             return WheelMotion::None;
         };
         let limit = i32::from(limit_rows.max(1));
@@ -174,13 +185,17 @@ impl WheelAccumulator {
                     }
                 }
             }
-            WheelRoute::CursorKeys => match take_whole(&mut self.remainder_rows, rows, limit) {
-                0 => WheelMotion::None,
-                rows => WheelMotion::CursorKeys { rows },
-            },
+            WheelRoute::CursorKeys => {
+                accumulate(&mut self.remainder_rows, rows);
+                match take_whole(&mut self.remainder_rows, limit) {
+                    0 => WheelMotion::None,
+                    rows => WheelMotion::CursorKeys { rows },
+                }
+            }
             WheelRoute::MouseReport => {
-                let cols = take_whole(&mut self.remainder_cols, cols, limit);
-                let rows = take_whole(&mut self.remainder_rows, rows, limit);
+                self.accumulate_on_axis(input, cell, cols, rows);
+                let cols = take_whole(&mut self.remainder_cols, limit);
+                let rows = take_whole(&mut self.remainder_rows, limit);
                 if cols == 0 && rows == 0 {
                     WheelMotion::None
                 } else {
@@ -194,33 +209,50 @@ impl WheelAccumulator {
         *self = Self::default();
     }
 
-    /// Converts the delta to (cols, rows) and keeps only the gesture's dominant axis.
-    fn lock_axis(&mut self, input: &WheelInput, cell: CellPoints) -> Option<(f64, f64)> {
-        let (cols, rows) = match input.delta {
-            WheelDelta::Pixels { x, y } => (
-                x / f64::from(cell.width.max(1.0)),
-                y / f64::from(cell.height.max(1.0)),
-            ),
-            WheelDelta::Lines { x, y } => (notch(x, 1.0), notch(y, LINES_PER_WHEEL_NOTCH)),
+    /// Adds travel for a program that takes both axes, keeping only the gesture's dominant one.
+    ///
+    /// The axis locks when the first whole step completes, from the distance travelled so far:
+    /// fingers often land with a point or two of sideways motion, which must not decide the rest
+    /// of the gesture. Scrollback and cursor keys only move vertically, so they never lock.
+    fn accumulate_on_axis(&mut self, input: &WheelInput, cell: CellPoints, cols: f64, rows: f64) {
+        let discrete = input.phase == WheelPhase::Discrete;
+        let axis = if discrete {
+            let (WheelDelta::Pixels { x, y } | WheelDelta::Lines { x, y }) = input.delta;
+            Some(Axis::dominant(x, y))
+        } else {
+            self.axis
         };
-        if !cols.is_finite() || !rows.is_finite() || (cols == 0.0 && rows == 0.0) {
-            return None;
+        if axis != Some(Axis::Vertical) {
+            accumulate(&mut self.remainder_cols, cols);
         }
-        let dominant = if cols.abs() > rows.abs() {
-            Axis::Horizontal
-        } else {
-            Axis::Vertical
-        };
-        let axis = if input.phase == WheelPhase::Discrete {
-            dominant
-        } else {
-            *self.axis.get_or_insert(dominant)
-        };
-        match axis {
-            Axis::Horizontal => Some((cols, 0.0)),
-            Axis::Vertical => Some((0.0, rows)),
+        if axis != Some(Axis::Horizontal) {
+            accumulate(&mut self.remainder_rows, rows);
+        }
+        if axis.is_none() && (self.remainder_cols.abs() >= 1.0 || self.remainder_rows.abs() >= 1.0)
+        {
+            let axis = Axis::dominant(
+                self.remainder_cols * f64::from(cell.width.max(1.0)),
+                self.remainder_rows * f64::from(cell.height.max(1.0)),
+            );
+            match axis {
+                Axis::Horizontal => self.remainder_rows = 0.0,
+                Axis::Vertical => self.remainder_cols = 0.0,
+            }
+            self.axis = Some(axis);
         }
     }
+}
+
+/// Converts the delta to (cols, rows); `None` when nothing moved.
+fn travel(input: &WheelInput, cell: CellPoints) -> Option<(f64, f64)> {
+    let (cols, rows) = match input.delta {
+        WheelDelta::Pixels { x, y } => (
+            x / f64::from(cell.width.max(1.0)),
+            y / f64::from(cell.height.max(1.0)),
+        ),
+        WheelDelta::Lines { x, y } => (notch(x, 1.0), notch(y, LINES_PER_WHEEL_NOTCH)),
+    };
+    (cols.is_finite() && rows.is_finite() && (cols != 0.0 || rows != 0.0)).then_some((cols, rows))
 }
 
 /// A discrete notch moves at least `per_notch` units even when the system shrinks it.
@@ -232,16 +264,19 @@ fn notch(value: f64, per_notch: f64) -> f64 {
     }
 }
 
-/// Adds `delta` to `remainder` and takes the whole units reached, clamped to `limit`.
-/// A reversal drops the opposite-direction remainder first.
-fn take_whole(remainder: &mut f64, delta: f64, limit: i32) -> i32 {
+/// Adds `delta` to `remainder`. A reversal drops the opposite-direction remainder first.
+fn accumulate(remainder: &mut f64, delta: f64) {
     if delta == 0.0 {
-        return 0;
+        return;
     }
     if remainder.signum() != delta.signum() {
         *remainder = 0.0;
     }
     *remainder += delta;
+}
+
+/// Takes the whole units reached in `remainder`, clamped to `limit`.
+fn take_whole(remainder: &mut f64, limit: i32) -> i32 {
     let fraction = *remainder % 1.0;
     let whole = *remainder - fraction;
     *remainder = fraction;
@@ -408,6 +443,38 @@ mod tests {
             report(&mut acc, pixels(WheelPhase::Changed, 0.0, 64.0)),
             (0, 0)
         );
+    }
+
+    #[test]
+    fn a_sideways_first_move_never_blocks_vertical_travel() {
+        // Fingers rarely land perfectly straight: the first move of an upward swipe is often a
+        // point or two sideways.
+        for (x, y) in [(-1.0, 0.0), (1.0, 2.0), (3.0, 1.0)] {
+            for route in [
+                WheelRoute::Scrollback,
+                WheelRoute::CursorKeys,
+                WheelRoute::MouseReport,
+            ] {
+                let mut acc = WheelAccumulator::default();
+                let mut travelled = 0.0;
+                let moves = core::iter::once(pixels(WheelPhase::Changed, x, y))
+                    .chain((0..16).map(|_| pixels(WheelPhase::Changed, 0.0, 10.0)));
+                let _ = acc.push(&pixels(WheelPhase::Began, 0.0, 0.0), route, CELL, 24);
+                for input in moves {
+                    travelled += match acc.push(&input, route, CELL, 24) {
+                        WheelMotion::Scroll { rows } => rows,
+                        WheelMotion::CursorKeys { rows }
+                        | WheelMotion::Report { cols: 0, rows } => f64::from(rows),
+                        WheelMotion::None => 0.0,
+                        other @ WheelMotion::Report { .. } => panic!("sideways report {other:?}"),
+                    };
+                }
+                assert!(
+                    travelled >= 10.0,
+                    "{route:?} after ({x}, {y}) moved {travelled} rows of 10"
+                );
+            }
+        }
     }
 
     #[test]

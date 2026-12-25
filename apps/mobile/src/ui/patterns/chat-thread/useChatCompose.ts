@@ -132,6 +132,11 @@ export function useChatCompose({
           ? "Or your own words"
           : "Or answer in your own words"
         : `Message ${agentName}`,
+    /** What one could write first, in the agent's own words: shown in place of the placeholder. */
+    example:
+      !panel && !question && snapshot.state?.status.phase.case === "notStarted"
+        ? snapshot.state.status.phase.value.example
+        : "",
     stop:
       live && snapshot.state?.status.phase.case === "working" && text === "" && items.length === 0
         ? () => {

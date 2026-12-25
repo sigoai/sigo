@@ -215,7 +215,7 @@ class Component extends DCLogic {
       row: { agent: talker, state: state === 'settingFailed' ? 'settingFailed' : state === 'sendFailed' ? 'notSent' : 'idle' },
       field: { agent: talker, ticked: waiting === 'many' ? 2 : 0, text: { password: '••••••••', sendFailed: undefined, unsent: 'Also add it to the changelog when you are done.' }[state],
         state: state === 'sendFailed' ? 'notSent' : state === 'settingFailed' ? 'settingFailed' : busy && !panel || answered || state === 'sent' || state === 'newMessages' ? 'working' : 'idle',
-        placeholder: panel ? 'Type into this screen' : waiting && state !== 'answeredElsewhere' ? 'Or answer in your own words' : undefined },
+        placeholder: panel ? 'Type into this screen' : waiting && state !== 'answeredElsewhere' ? 'Or answer in your own words' : state === 'notStarted' ? 'Try "fix lint errors"' : undefined },
       s: {
         root: 'height: ' + (bare ? '100%' : '100vh') + '; min-height: 0; display: flex; flex-direction: column; background: ' + (bare ? 'transparent' : 'var(--surface-pane)') + '; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased;',
         // The list stands at its end, where a conversation is read; loading earlier messages is the one state at the top

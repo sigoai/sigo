@@ -6,7 +6,7 @@ import { Text, View } from "react-native";
 
 import { Button, Callout, Card, Field, IconHero } from "../ui/index.ts";
 import { accountApi, AccountSessionExpired } from "./account-api.ts";
-import { SpacesScrollView } from "./spaces-scroll.tsx";
+import { ComputersScrollView } from "./computers-scroll.tsx";
 
 // Confirm `sigo computer link --device-code` on mobile: enter the device code shown in the computer's Terminal, then approve or deny after verification.
 // No dedicated board (the IOSStateNoMachine footnote points here); reuses Web confirmation copy and iOS grouped styling.
@@ -93,7 +93,7 @@ export function DeviceConfirmScreen({
 
   if (step.kind === "done")
     return (
-      <SpacesScrollView
+      <ComputersScrollView
         className="bg-surface-grouped"
         contentContainerClassName="gap-8 p-6"
         testID="device-confirm-done"
@@ -111,12 +111,12 @@ export function DeviceConfirmScreen({
         <Button full size="large" variant="secondary" onPress={onDone}>
           Back to My computers
         </Button>
-      </SpacesScrollView>
+      </ComputersScrollView>
     );
 
   if (step.kind === "confirm")
     return (
-      <SpacesScrollView
+      <ComputersScrollView
         className="bg-surface-grouped"
         contentContainerClassName="gap-6 p-4"
         testID="device-confirm"
@@ -163,7 +163,7 @@ export function DeviceConfirmScreen({
           If the device code does not match your terminal or you did not run this command, choose
           deny.
         </Text>
-      </SpacesScrollView>
+      </ComputersScrollView>
     );
 
   function submit() {
@@ -174,7 +174,7 @@ export function DeviceConfirmScreen({
     run("review", review(code, queryClient.fetchQuery({ ...options, staleTime: 0 })));
   }
   return (
-    <SpacesScrollView
+    <ComputersScrollView
       className="bg-surface-grouped"
       contentContainerClassName="gap-6 p-4"
       testID="device-code-entry"
@@ -208,6 +208,6 @@ export function DeviceConfirmScreen({
       >
         Continue
       </Button>
-    </SpacesScrollView>
+    </ComputersScrollView>
   );
 }

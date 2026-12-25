@@ -72,7 +72,9 @@ vi.mock("../environment-api.ts", async (importOriginal) => {
   };
 });
 
-vi.mock("./terminal-tile.tsx", () => ({ TerminalTile: () => null }));
+vi.mock("react-native-reanimated", async () =>
+  (await import("../test/reanimated.ts")).createReanimatedMock(),
+);
 
 vi.mock("../ui/index.ts", async () => {
   const { createElement } = await import("react");
@@ -94,11 +96,11 @@ vi.mock("../ui/index.ts", async () => {
     EmptyState: "EmptyState",
     FormScrollView: "FormScrollView",
     Icon: "Icon",
-    SettingsGroup: ({ children, caption }: { children?: ReactNode; caption?: string }) =>
-      createElement("View", { caption }, children),
-    SettingsRow: ({ label, sub, testID }: { label?: string; sub?: string; testID?: string }) =>
-      createElement("Text", { testID }, `${label ?? ""} ${sub ?? ""}`),
     SkeletonList: "SkeletonList",
+    AgentMark: "AgentMark",
+    StateMark: "StateMark",
+    motionDurations: {},
+    motionEasings: {},
     Spinner: "Spinner",
     StatusDot: "StatusDot",
     statusColor: (status: string) =>
@@ -360,7 +362,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
 
     // Local core is healthy and only alpha shows a machine status row without a computer-wide banner.
     expect(byTestID(renderer, "space-machine-alpha")).toBeDefined();
-    expect(byTestID(renderer, "unplaced-terminal-core-local-t1")).toBeDefined();
+    expect(byTestID(renderer, "tree-agent-core-local-t1")).toBeDefined();
     expect(
       renderer.container.queryAll((el) =>
         String(el.props.testID ?? "").startsWith("computer-banner-"),
@@ -376,7 +378,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
       upserts: [{ terminalId: "t2", name: "worker", title: "node", state: "live" }],
     });
     await flush();
-    expect(byTestID(renderer, "unplaced-terminal-core-local-t2")).toBeDefined();
+    expect(byTestID(renderer, "tree-agent-core-local-t2")).toBeDefined();
 
     // Directory stale: shows the syncing-directory neutral banner while preserving the existing Terminal list.
     stream.push({
@@ -390,7 +392,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
     expect(textOf(byTestID(renderer, "computer-banner-directory_stale"))).toContain(
       "Syncing directory",
     );
-    expect(byTestID(renderer, "unplaced-terminal-core-local-t1")).toBeDefined();
+    expect(byTestID(renderer, "tree-agent-core-local-t1")).toBeDefined();
 
     // Local core lost: switches to local_core banner while preserving the directory.
     stream.push({
@@ -404,7 +406,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
     expect(
       renderer.container.queryAll(({ props }) => props.testID === "computer-banner-local_core"),
     ).toHaveLength(0);
-    expect(byTestID(renderer, "unplaced-terminal-core-local-t1")).toBeDefined();
+    expect(byTestID(renderer, "tree-agent-core-local-t1")).toBeDefined();
 
     // Environment transport lost: switches to transport banner while preserving the directory.
     stream.fail(new Error("relay closed"));
@@ -412,7 +414,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
     expect(
       renderer.container.queryAll(({ props }) => props.testID === "computer-banner-transport"),
     ).toHaveLength(0);
-    expect(byTestID(renderer, "unplaced-terminal-core-local-t1")).toBeDefined();
+    expect(byTestID(renderer, "tree-agent-core-local-t1")).toBeDefined();
 
     act(() => renderer.unmount());
   });
@@ -464,7 +466,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
       },
     });
     await flush();
-    expect(byTestID(renderer, "unplaced-terminal-core-local-t1")).toBeDefined();
+    expect(byTestID(renderer, "tree-agent-core-local-t1")).toBeDefined();
 
     // Server proactively closes the stream after session revocation.
     stream.end();
@@ -474,7 +476,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
       "This phone was revoked on the computer",
     );
     expect(
-      renderer.container.queryAll((el) => el.props.testID === "unplaced-terminal-core-local-t1"),
+      renderer.container.queryAll((el) => el.props.testID === "tree-agent-core-local-t1"),
     ).toHaveLength(0);
     expect(subscribeMock).toHaveBeenCalledTimes(1);
 

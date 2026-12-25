@@ -313,7 +313,7 @@ class Component extends DCLogic {
     const works = is('next', 'home', 'working', 'plan', 'agents', 'queued', 'steps');
     const agent = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[who.who];
     // While a question waits, the field takes an answer in the person's own words, and Send leaves with the ticked options
-    const hint = is('question', 'notSent', 'menu', 'largeText') || readable ? (is('many') ? 'Or your own words' : 'Or answer in your own words') : panel ? 'Type into this screen' : 'Message ' + agent;
+    const hint = is('question', 'notSent', 'menu', 'largeText') || readable ? (is('many') ? 'Or your own words' : 'Or answer in your own words') : panel ? 'Type into this screen' : is('notStarted') ? 'Try "fix lint errors"' : 'Message ' + agent;
     const ticked = is('many') ? 2 : 0;
     const line = { commands: '/re', image: 'Make the list look like these', offline: 'Also count failed requests', password: '••••••••', unsent: 'Also add it to the changelog when you are done' }[state] ?? (tall ? '' : hint);
     const style = { filled: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);', plain: capsule + ' background: transparent; color: var(--fg); font-weight: 500;' };

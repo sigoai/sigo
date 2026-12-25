@@ -98,6 +98,8 @@ export function ChatComposer({
   const phase = status?.phase;
   const working = phase?.case === "working";
   const suggestion = message && phase?.case === "idle" ? phase.value.suggestion : "";
+  // Only shown, as in the agent's own field: Tab does not take it.
+  const example = message && phase?.case === "notStarted" ? phase.value.example : "";
   const unsent = refusal?.code === ChatRefusalCode.DRAFT ? refusal : undefined;
   const typed = text.trim() !== "";
   const menu = useComposerMenu({
@@ -305,7 +307,7 @@ export function ChatComposer({
                   rows={1}
                   value={text}
                   aria-label={label}
-                  placeholder={suggestion || label}
+                  placeholder={suggestion || example || label}
                   aria-describedby={suggestion && !text ? suggestionHint : undefined}
                   aria-autocomplete="list"
                   aria-controls={menu ? listId : undefined}

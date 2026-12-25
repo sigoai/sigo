@@ -13,10 +13,10 @@ import type { PageHeader } from "../page-header/page-header.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Callout, EmptyState, Icon, SkeletonList, Spinner } from "../ui/index.ts";
+import { ComputersScrollView } from "./computers-scroll.tsx";
 import { buildPaneStatusLookup, countLayoutPanes, tabUrgencyStatus } from "./pane-geometry.ts";
 import { LivePaneMap, PaneStatusDot } from "./pane-map.tsx";
 import { spaceDetailStyles as styles } from "./space-detail-styles.ts";
-import { SpacesScrollView } from "./spaces-scroll.tsx";
 
 // Mobile Space detail (IOSSpaceDetail, decision 0061):
 // - Native pinned navigation bar with Space title, branch · computer subtitle, and More menu
@@ -77,7 +77,7 @@ export function spaceDetailPageHeader({
   return {
     title,
     titleMode: "standard",
-    backTitle: "Spaces",
+    backTitle: "Computers",
     contentBehindBar: false,
     titleView: (
       <View style={styles.barTitleBox}>
@@ -187,7 +187,7 @@ export function SpaceDetail({
     : `${space.name}, no panes`;
 
   return (
-    <SpacesScrollView
+    <ComputersScrollView
       className="bg-surface-grouped"
       contentContainerClassName="pb-8"
       testID="space-detail"
@@ -197,12 +197,12 @@ export function SpaceDetail({
           {onBack && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Back to Spaces"
+              accessibilityLabel="Back to Computers"
               onPress={onBack}
               style={styles.inlineBack}
             >
               <Icon name="chevron-back" size={18} color={colors.accent} />
-              <Text className="text-body text-accent">Spaces</Text>
+              <Text className="text-body text-accent">Computers</Text>
             </Pressable>
           )}
           <View style={styles.inlineTitleGroup}>
@@ -301,7 +301,8 @@ export function SpaceDetail({
                 accessibilityLabel={`${title}, ${count === 1 ? "1 pane" : `${count} panes`}`}
                 testID={`space-tab-chip-${tab.id}`}
                 onPress={() => chooseTab(tab.id)}
-                style={({ pressed }) => [
+                className="active:opacity-60"
+                style={[
                   styles.tabChip,
                   selected
                     ? {
@@ -310,7 +311,6 @@ export function SpaceDetail({
                         borderColor: colors.line,
                       }
                     : { backgroundColor: colors.fillKey },
-                  pressed && styles.pressed,
                 ]}
               >
                 <PaneStatusDot status={urgency} pingKey={`tab:${space.coreId}:${tab.id}`} />
@@ -361,11 +361,8 @@ export function SpaceDetail({
             disabled={creatingTerminal}
             testID="space-add-terminal"
             onPress={() => onAddTerminal(currentTab.id)}
-            style={({ pressed }) => [
-              styles.addButton,
-              { borderColor: colors.line },
-              (pressed || creatingTerminal) && styles.pressed,
-            ]}
+            className={creatingTerminal ? "opacity-60" : "active:opacity-60"}
+            style={[styles.addButton, { borderColor: colors.line }]}
           >
             {creatingTerminal ? (
               <>
@@ -389,6 +386,6 @@ export function SpaceDetail({
           )}
         </View>
       )}
-    </SpacesScrollView>
+    </ComputersScrollView>
   );
 }

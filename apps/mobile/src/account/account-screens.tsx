@@ -4,8 +4,8 @@ import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Callout, SettingsGroup, SettingsRow, SkeletonList } from "../ui/index.ts";
 import { DeleteAccountGroup } from "./account-deletion.tsx";
 import { computerStatus } from "./computer-status.ts";
+import { ComputersScrollView } from "./computers-scroll.tsx";
 import { NoComputerGuide } from "./no-computer-guide.tsx";
-import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { useComputers, type Computer } from "./use-computers.ts";
 
 // Account-route screens: "Account" and "Computers" groups in IOSSettings, and IOSStateNoMachine (NoComputerGuide;
@@ -35,7 +35,7 @@ export function ComputersScreen({
   const { computers, readAt: now, failed, retry } = useComputers(service, onExpired);
   return (
     // Settings-style grouped screen (IOSSettings): fill grouped-background so grouped cards separate from the canvas in light mode.
-    <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="gap-6 p-4">
+    <ComputersScrollView className="bg-surface-grouped" contentContainerClassName="gap-6 p-4">
       {computers?.environments.length !== 0 && (
         <SettingsGroup caption="Account">
           <SettingsRow label={name} sub={`${email} · ${service.host}`} />
@@ -93,7 +93,7 @@ export function ComputersScreen({
         <SettingsRow label="Sign out" destructive onPress={onSignOut} accessibilityRole="button" />
       </SettingsGroup>
       <DeleteAccountGroup service={service} name={name} onDelete={onDelete} />
-    </SpacesScrollView>
+    </ComputersScrollView>
   );
 }
 

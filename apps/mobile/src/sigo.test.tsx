@@ -148,9 +148,8 @@ vi.mock("./app-signals.ts", () => ({
   },
 }));
 
-vi.mock("./inbox/inbox-screen.tsx", () => ({
-  useNow: () => 1_000,
-}));
+vi.mock("./inbox/use-now.ts", () => ({ useNow: () => 1_000 }));
+vi.mock("./inbox/inbox-screen.tsx", () => ({}));
 
 vi.mock("./inbox/quick-reply.tsx", () => ({
   QuickReply: "QuickReply",
@@ -398,8 +397,8 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(accountHome(renderer).props.tab).toBe("inbox");
     expect(terminalObserver(renderer)).toBeUndefined();
 
-    // Open terminal from Spaces tab and save a draft in memory.
-    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("spaces"));
+    // Open terminal from Computers tab and save a draft in memory.
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("computers"));
     const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
     const link = terminalLink(SERVICE, "env-1", ref);
     const target = terminalDraftTargetFromLink(link);
@@ -414,14 +413,14 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(mocks.observerMounts).toBe(1);
     expect(mocks.observerUnmounts).toBe(0);
     // Terminal uses the system back button, titled by the root item ("Spaces").
-    expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Spaces" });
+    expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Computers" });
     terminalDrafts.set(target, "terminal", "git status");
 
-    // Pop back: TerminalScreen unmounts completely, Home returns to Spaces without any Back to terminal bar.
+    // Pop back: TerminalScreen unmounts completely, Home returns to Computers without any Back to terminal bar.
     nativeBack(renderer);
     expect(terminalObserver(renderer)).toBeUndefined();
     expect(mocks.observerUnmounts).toBe(1);
-    expect(accountHome(renderer).props.tab).toBe("spaces");
+    expect(accountHome(renderer).props.tab).toBe("computers");
     expect(findAllText(renderer).join(" ")).not.toContain("Back to terminal");
     expect(terminalDrafts.get(target, "terminal")).toBe("git status");
 
@@ -443,7 +442,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
 
   it("clears the draft of a pane the fresh directory no longer lists and keeps the open pane's draft (SIGO-716)", () => {
     const { renderer } = renderShell();
-    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("spaces"));
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("computers"));
     const open = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
     const closed = { environmentId: "env-1", coreId: "core-1", terminalId: "t2" };
     const openTarget = terminalDraftTargetFromLink(terminalLink(SERVICE, "env-1", open));
@@ -505,7 +504,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() => renderer.unmount());
   });
 
-  it("goes Home from Chat after an answer, and to Spaces from the connection banner", () => {
+  it("goes Home from Chat after an answer, and to Computers from the connection banner", () => {
     mocks.projectionChatAvailable = true;
     const { renderer } = renderShell();
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
@@ -530,7 +529,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(botChat(renderer)).toBeUndefined();
     expect(accountHome(renderer).props.tab).toBe("inbox");
 
-    // In terminal view, TerminalConnectionBanner "Back to Spaces" calls onSpaces -> clears stack and switches to Spaces.
+    // In terminal view, TerminalConnectionBanner "Back to Computers" calls onComputers -> clears stack and switches to Computers.
     mocks.projectionChatAvailable = false;
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
@@ -540,15 +539,15 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
       ),
     );
     expect(terminalObserver(renderer)).toBeDefined();
-    act(() => (terminalObserver(renderer)?.props.onSpaces as () => void)());
+    act(() => (terminalObserver(renderer)?.props.onComputers as () => void)());
     expect(terminalObserver(renderer)).toBeUndefined();
-    expect(accountHome(renderer).props.tab).toBe("spaces");
+    expect(accountHome(renderer).props.tab).toBe("computers");
     act(() => renderer.unmount());
   });
 
   it("resets the detail stack on foreground terminal deep link or bot push without piling stale terminals", () => {
     const { renderer } = renderShell();
-    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("spaces"));
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("computers"));
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
         { environmentId: "env-1", coreId: "core-1", terminalId: "t-old" },
