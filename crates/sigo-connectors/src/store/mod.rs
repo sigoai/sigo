@@ -212,6 +212,8 @@ struct StoredMcpFrozenTool {
     live_input_schema: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     live_schema_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    live_effect: Option<String>,
 }
 
 impl From<&McpFrozenTool> for StoredMcpFrozenTool {
@@ -234,6 +236,7 @@ impl From<&McpFrozenTool> for StoredMcpFrozenTool {
             live_description: tool.live_description.clone(),
             live_input_schema,
             live_schema_hash: tool.live_schema_hash.clone(),
+            live_effect: tool.live_effect.clone(),
         }
     }
 }
@@ -257,6 +260,7 @@ impl From<StoredMcpFrozenTool> for McpFrozenTool {
             live_description: tool.live_description,
             live_input_schema_json,
             live_schema_hash: tool.live_schema_hash,
+            live_effect: tool.live_effect,
         }
     }
 }

@@ -24,7 +24,73 @@ const baseGuardrail: BotDecisionCardView = {
   updatedAt: 1_000,
 };
 
+const longCommand = `echo ${"a".repeat(800)}; rm -rf ~/work`;
+const longGuardrail: BotDecisionCardView = {
+  ...baseGuardrail,
+  payload: {
+    ...baseGuardrail.payload,
+    actionCommand: "Cut here.",
+    fullTextRequired: true,
+    fields: [
+      { label: "Command", value: longCommand },
+      { label: "Task title", value: "Tidy up" },
+    ],
+  },
+};
+
 describe("BotDecisionCard", () => {
+  test("Guardrail with a long action cannot be approved before the full text was shown", () => {
+    const onAnswer = vi.fn();
+    const { rerender } = render(<BotDecisionCard card={longGuardrail} onAnswer={onAnswer} />);
+    const cardEl = screen.getByRole("region", { name: /Guardrail/i });
+    const approve = () => screen.getByRole<HTMLButtonElement>("button", { name: /Approve/i });
+
+    expect(screen.queryByText(/rm -rf/)).toBeNull();
+    expect(screen.getByText("Cut here. 220 more characters")).toBeTruthy();
+    expect(approve().disabled).toBe(true);
+    fireEvent.keyDown(cardEl, { key: "Enter", metaKey: true });
+    expect(onAnswer).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show full text" }));
+    expect(screen.getByText(longCommand)).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Pending action" }));
+
+    // Another version can hold other text.
+    rerender(<BotDecisionCard card={{ ...longGuardrail, version: 2 }} onAnswer={onAnswer} />);
+    expect(approve().disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show full text" }));
+    fireEvent.click(approve());
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
+      decision: "approve",
+      fullTextOpened: true,
+    });
+  });
+
+  test("Cmd+Enter on the Approve button answers once", () => {
+    const onAnswer = vi.fn();
+    render(<BotDecisionCard card={baseGuardrail} onAnswer={onAnswer} />);
+    fireEvent.keyDown(screen.getByRole("button", { name: /Approve/i }), {
+      key: "Enter",
+      metaKey: true,
+    });
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  test("Guardrail whose text an older computer may have cut can only be declined", () => {
+    const card = {
+      ...baseGuardrail,
+      payload: { ...baseGuardrail.payload, actionCommand: "a".repeat(400) },
+    } as BotDecisionCardView;
+    render(<BotDecisionCard card={card} onAnswer={vi.fn()} />);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /Approve/i }).disabled).toBe(true);
+    expect(screen.getByText(/may be cut/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show full text" })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /Decline/i }).disabled).toBe(
+      false,
+    );
+  });
+
   test("Guardrail approves on click or Cmd+Enter and never approves on bare Enter", () => {
     const onAnswer = vi.fn();
     render(
@@ -42,7 +108,7 @@ describe("BotDecisionCard", () => {
     // Cmd+Enter (Meta+Enter) approves explicitly.
     fireEvent.keyDown(cardEl, { key: "Enter", metaKey: true });
     expect(onAnswer).toHaveBeenCalledTimes(1);
-    expect(onAnswer).toHaveBeenCalledWith({ decision: "approve" });
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "approve", fullTextOpened: true });
 
     // Explicit click approves as well.
     fireEvent.click(approveBtn);

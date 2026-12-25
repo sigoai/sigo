@@ -495,13 +495,7 @@ fn extract_command_excerpt(prompt_text: &str, explicit: Option<&str>) -> String 
             }
         }
     }
-    let normalized: String = prompt_text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if normalized.chars().count() > 240 {
-        let head: String = normalized.chars().take(237).collect();
-        format!("{head}...")
-    } else {
-        normalized
-    }
+    prompt_text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn format_duration_minutes(ms: i64) -> String {

@@ -139,7 +139,7 @@ export function useBotChatHandlers({
                   : "Already handled on another device.",
               );
             } else {
-              toast.error("Could not submit decision.");
+              toast.error(res.detail ?? "Could not submit decision.");
             }
             return;
           }

@@ -1,6 +1,7 @@
 // Bot DecisionCard details: turn-error output and the per-kind card body.
 import {
   isTurnErrorCard,
+  type ApprovalReview,
   type BotDecisionAnswer,
   type BotDecisionCardView,
   type ErrorDecisionPayload,
@@ -14,6 +15,7 @@ import { Pressable, Text, View } from "react-native";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { Checkbox } from "../../primitives/checkbox/Checkbox.tsx";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { ApprovalText } from "./ApprovalText.tsx";
 import { botDecisionCardStyles as styles } from "./BotDecisionCard.styles.ts";
 import { DeliveryEvidence } from "./BotDecisionCardDelivery.tsx";
 
@@ -70,6 +72,8 @@ function TurnErrorBody({
 
 export function DecisionCardBody({
   card,
+  review,
+  onShowFullText,
   isStale,
   disabled,
   previewBusy,
@@ -84,6 +88,9 @@ export function DecisionCardBody({
   testID,
 }: {
   readonly card: BotDecisionCardView;
+  /** Only on a guardrail card. */
+  readonly review: ApprovalReview | undefined;
+  readonly onShowFullText: () => void;
   readonly isStale: boolean;
   readonly disabled: boolean;
   readonly previewBusy: boolean;
@@ -143,17 +150,14 @@ export function DecisionCardBody({
             <Text className="text-body font-semibold text-fg">{card.payload.ruleLabel}</Text>
           </View>
           <View className="gap-1.5">
-            <Text className="text-label text-fg-subtle">Pending action</Text>
-            <View className="rounded-xl bg-surface-terminal px-3 py-2.5">
-              <Text
-                selectable
-                className={`font-mono text-label ${
-                  isStale ? "text-fg-terminal-dim" : "text-fg-terminal"
-                }`}
-              >
-                {card.payload.actionCommand}
-              </Text>
-            </View>
+            {review && (
+              <ApprovalText
+                review={review}
+                stale={isStale}
+                onShowFullText={onShowFullText}
+                testID={testID}
+              />
+            )}
             {card.payload.detail !== undefined && (
               <Text className="text-label text-fg-subtle">{card.payload.detail}</Text>
             )}
