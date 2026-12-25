@@ -11,7 +11,6 @@ pub mod carrier;
 mod client;
 pub mod conversations_port;
 pub mod core_mgmt;
-pub mod daemon_host;
 pub mod files;
 pub mod inbox_handoff;
 mod live_preview;
@@ -44,9 +43,6 @@ pub use core_mgmt::{
     LocalCoreStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo, ProjectedCoreDirectoryInfo,
     ProjectedMachineTargetInfo, ProjectedShellCompletionInfo, ProjectedTerminalInfo,
     ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo, ReadyExplainer,
-};
-pub use daemon_host::{
-    DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot, StartupHealthSummary,
 };
 pub use files::{
     FilesAgentWriteInfo, FilesChangeEntryInfo, FilesChangeStatusInfo, FilesChangesSnapshotInfo,
@@ -83,11 +79,9 @@ pub use model_access::{
 };
 pub use reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot};
 pub use sigo_environment_machine::{
-    BackoffConfig, ComputerServicePhase, Convergence, CoreDisconnectCause, CoreHealthConfig,
-    CoreHealthEvent, CoreHealthKind, DaemonEvent, DaemonHolder, DisconnectReason, HostActivity,
-    HostDaemonObservation, LoginItemMachine, LoginItemPolicy, QUIT_ONLINE_CONFIRMATION_MESSAGE,
-    QuitPolicy, ServingDaemon, TrayStatusProjection, decide_convergence, evaluate_quit_policy,
-    project_tray_status,
+    BackoffConfig, Convergence, CoreDisconnectCause, CoreHealthConfig, CoreHealthEvent,
+    CoreHealthKind, DisconnectReason, HostActivity, HostDaemonObservation, LoginItemMachine,
+    LoginItemPolicy, ServingDaemon, decide_convergence,
 };
 pub use sigo_host_core::SocketEndpoint;
 pub use transport::local::{

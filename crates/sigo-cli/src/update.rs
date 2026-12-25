@@ -774,7 +774,6 @@ pub fn run_update(
         };
         leave_the_callers_process_group();
         let cutover_options = CutoverOptions {
-            activate_desktop: std::env::var("SIGO_DAEMON_HOST").as_deref() == Ok("desktop"),
             owner,
             ..CutoverOptions::default()
         };
