@@ -223,6 +223,7 @@ test("Files entry points read the pane's own core and follow the disk @desktop-n
       const before = (await files()).rail.rootHandle;
       process.kill(pid, "SIGKILL");
       writeFileSync(file, "fn written_while_away() {}\n");
+      await app!.startDaemon();
       // The new daemon names the same folder with a new handle.
       await expect
         .poll(async () => (await files()).rail.rootHandle, { timeout: 40_000 })

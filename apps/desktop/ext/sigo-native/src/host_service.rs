@@ -222,7 +222,7 @@ impl HostServiceStore {
     }
 
     /// Converges the service on the bundled runtime. Run it once per launch: a failure is not
-    /// tried again until the person asks for it with [`Self::try_again`].
+    /// tried again until the person asks for it with `try_again`.
     pub async fn converge_at_launch(&self) {
         if self.converge(self.inner.launched_at + ANNOUNCE_AFTER).await {
             self.update_when_idle().await;
