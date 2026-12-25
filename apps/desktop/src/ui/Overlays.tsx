@@ -1,4 +1,12 @@
-import { computed, Overlay as NshOverlay, type JSX, Text, type ViewRef } from "nsh";
+import {
+  cleanup,
+  computed,
+  Overlay as NshOverlay,
+  type JSX,
+  signal,
+  Text,
+  type ViewRef,
+} from "nsh";
 import {
   Command as NshCommand,
   Dialog as NshDialog,
@@ -87,6 +95,8 @@ export interface DialogProps {
   open?: boolean;
   size?: DialogSize;
   scrim?: boolean;
+  /** Over the main window, which goes out of focus behind it (rule D1). Not for Settings. */
+  overMain?: boolean;
   role?: "dialog" | "alertdialog";
   animation?: "slide" | "fade" | "none";
   closeOnEscape?: boolean;
@@ -110,6 +120,13 @@ const DIALOG_SIZES: Readonly<Record<DialogSize, string>> = {
   palette: "w-[680px] overflow-hidden",
 };
 
+const overMain = signal<readonly (() => boolean)[]>([]);
+
+/** A dialog is over the main window. `OutOfFocus` draws what that means. */
+export function dialogOverMain(): boolean {
+  return overMain().some((isOpen) => isOpen());
+}
+
 /**
  * Centered modal dialog wrapping `nsh/base` `Dialog`: one surface, with `DialogBody` inside.
  */
@@ -117,6 +134,11 @@ export function Dialog(props: DialogProps) {
   // Closed dialogs are mounted with the shell. Building their content only once one opens keeps
   // its text fields and layout out of the startup path; it then stays for the close animation.
   const opened = computed<boolean>((previous) => previous === true || props.open !== false);
+  if (props.overMain) {
+    const isOpen = () => props.open !== false;
+    overMain.update((dialogs) => [...dialogs, isOpen]);
+    cleanup(() => overMain.update((dialogs) => dialogs.filter((dialog) => dialog !== isOpen)));
+  }
   const popupClasses = () => {
     const size = DIALOG_SIZES[props.size ?? "question"];
     const surface = props.size === "palette" ? "bg-surface-modal" : "bg-surface-popover shadow-xl";
@@ -127,7 +149,7 @@ export function Dialog(props: DialogProps) {
   return (
     <NshDialog
       class={popupClasses()}
-      backdropClass={props.scrim === false ? "bg-transparent" : "bg-fill-scrim"}
+      backdropClass={props.scrim === false || props.overMain ? "bg-transparent" : "bg-fill-scrim"}
       {...(props.open !== undefined && { open: props.open })}
       {...(props.role !== undefined && { role: props.role })}
       {...(props.animation !== undefined && { animation: props.animation })}
@@ -220,6 +242,7 @@ export interface TooltipProps {
   class?: string;
   testID?: string;
   children?: JSX.Element;
+  onOpenChange?: (event: { open: boolean; reason: OpenChangeReason }) => void;
 }
 
 /**
@@ -228,8 +251,7 @@ export interface TooltipProps {
  */
 export function Tooltip(props: TooltipProps) {
   const classes = () => {
-    const base =
-      "px-2 py-1 bg-surface-popover border border-line rounded-(--radius-inner) corner-squircle text-(--text-label) text-fg-on-popover select-none";
+    const base = "px-[7px] py-[3px] bg-surface-tooltip rounded-(--radius-inner) corner-squircle";
     return props.class ? `${base} ${props.class}` : base;
   };
 
@@ -243,9 +265,12 @@ export function Tooltip(props: TooltipProps) {
       {...(props.delay !== undefined && { delay: props.delay })}
       {...(props.disabled !== undefined && { disabled: props.disabled })}
       {...(props.testID !== undefined && { testID: props.testID })}
+      {...(props.onOpenChange !== undefined && { onOpenChange: props.onOpenChange })}
     >
       {/* A string handed on as `children` draws nothing outside a `Text`: the bubble was an empty dot. */}
-      <Text class="select-none">{props.children}</Text>
+      <Text class="text-(--text-caption) leading-[16px] text-fg-on-tooltip select-none">
+        {props.children}
+      </Text>
     </NshTooltip>
   );
 }

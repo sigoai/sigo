@@ -1,19 +1,31 @@
 import { Text, View } from "nsh";
 
-import { Button } from "../ui/index.ts";
+import { Button, Tooltip } from "../ui/index.ts";
 
-export function ChangeCounts(props: { readonly added: number; readonly removed: number }) {
+const says = (lines: number) => lines.toLocaleString("en-US");
+
+/** Lines added and removed, with one look everywhere (`ChangeCounts.dc.html`, decision 0195). */
+export function ChangeCounts(props: {
+  readonly added: number;
+  readonly removed: number;
+  readonly tooltip?: string;
+  readonly testID?: string;
+}) {
   return (
     <View
-      accessibilityLabel={`${props.added} lines added, ${props.removed} removed`}
+      accessibilityLabel={`${says(props.added)} lines added, ${says(props.removed)} removed`}
       class="shrink-0 flex-row items-center gap-1.5"
+      {...(props.testID !== undefined && { testID: props.testID })}
+      {...(props.tooltip !== undefined && { tooltip: <Tooltip>{props.tooltip}</Tooltip> })}
     >
       {props.added > 0 ? (
-        <Text class="text-(--text-label) text-fg-diff-added select-none">{`+${props.added}`}</Text>
+        <Text class="text-(--text-label) text-fg-diff-added tabular-nums select-none">
+          {`+${says(props.added)}`}
+        </Text>
       ) : null}
       {props.removed > 0 ? (
-        <Text class="text-(--text-label) text-fg-diff-removed select-none">
-          {`−${props.removed}`}
+        <Text class="text-(--text-label) text-fg-diff-removed tabular-nums select-none">
+          {`−${says(props.removed)}`}
         </Text>
       ) : null}
     </View>

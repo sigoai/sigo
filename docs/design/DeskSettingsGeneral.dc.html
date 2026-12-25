@@ -123,7 +123,9 @@ body{margin:0}
             <div class="set-row two"><span class="set-text">macOS keeps Sigo quiet<span class="set-sub">Allow notifications for Sigo to hear when an agent needs you.</span></span><button type="button" class="set-btn fix">Open System Settings</button></div>
           </sc-if>
         </section>
+        <!-- Off once the question was told not to come again (decision 0197). Undo brings a closed one back for 5 seconds either way -->
         <section class="set-group">
+          <div class="set-row"><span class="set-text"><label for="ask-close">Ask before closing an agent at work</label></span><button type="button" id="ask-close" class="set-sw" role="switch" aria-checked="{{asks}}"></button></div>
           <sc-if value="{{upToDate}}" hint-placeholder-val="{{ true }}">
             <div class="set-row"><span class="set-text">Sigo 0.2.0</span><button type="button" class="set-btn">Check for updates</button></div>
           </sc-if>
@@ -155,7 +157,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["default","advanced","updateReady","notificationsOff","attention","degraded","removeConfirm"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["default","advanced","updateReady","notificationsOff","attention","degraded","removeConfirm","neverAsks"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -164,7 +166,7 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', sceneKind: '',
       service: { attention: 'attention', degraded: 'degraded' }[view] ?? 'running', degraded: view === 'degraded',
-      canNotify: view !== 'notificationsOff', noNotify: view === 'notificationsOff',
+      asks: String(view !== 'neverAsks'), canNotify: view !== 'notificationsOff', noNotify: view === 'notificationsOff',
       upToDate: view !== 'updateReady', updateReady: view === 'updateReady',
       advanced, advancedOpen: String(advanced), advancedTurn: advanced ? 90 : 0,
       coreOk: view !== 'attention', coreDown: view === 'attention', removing: view === 'removeConfirm'

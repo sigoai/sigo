@@ -1,6 +1,7 @@
 import {
   accountAcceptsRegistration,
   evaluateCredential,
+  SESSION_ONLY_CREDENTIAL,
   SESSION_OR_JWT_CREDENTIAL,
   WebCors,
   type AccountService,
@@ -143,7 +144,7 @@ export async function handleExplainersApi(
 
   const receiptId = /^\/v1\/explainers\/([0-9a-f-]{36})\/read-receipts$/i.exec(pathname)?.[1];
   if (receiptId && request.method === "GET") {
-    if (!auth.appSession)
+    if (!evaluateCredential(auth, SESSION_ONLY_CREDENTIAL, { appSessionOnly: true }).ok)
       return respond(Response.json({ code: "APP_SESSION_REQUIRED" }, { status: 403 }));
     return respond(
       Response.json({ items: await stores.getByName(accountId).listReadReceipts(receiptId) }),
@@ -161,10 +162,8 @@ export async function handleExplainersApi(
         store: stores.getByName(accountId),
         accountId,
         interactive,
-        authenticateAppSession: () =>
-          Promise.resolve(
-            auth.appSession || auth.credentialClass === "account_jwt" ? accountId : undefined,
-          ),
+        appSession: evaluateCredential(auth, SESSION_OR_JWT_CREDENTIAL, { appSessionOnly: true })
+          .ok,
       }),
     );
 

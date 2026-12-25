@@ -423,13 +423,7 @@ export function createAuthRuntime(
             async (candidate) => (await auth.api.verifyJWT({ body: { token: candidate } })).payload,
             token,
           );
-          return verified
-            ? {
-                accountId: verified.accountId,
-                credentialClass: verified.credentialClass,
-                appSession: false,
-              }
-            : undefined;
+          return verified?.account;
         }
       }
       const session = await readSession(headers);

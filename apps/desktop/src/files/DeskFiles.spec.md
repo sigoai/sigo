@@ -10,23 +10,23 @@ Files of the Space in front, as a card at the right of the panes ([DeskFiles.dc.
 ## Structure
 
 - A 264px card on `surface-pane` with `radius-card`, 8px from the panes and the window edges. `DeskRightRailHost` draws the card. It has no resize handle.
-- Header (`role="tablist"`): `Files` and `Changes` with the number of changed files. The selected word is `fg` and semibold, without a fill.
-- Root bar: the folder, its branch or computer, the filter (`/`) and `Keep this folder`.
+- Above the card, at the end of the tabs: `Files` and `Changes` with the number of changed files (`FilesViewButtons`, `aria-pressed`). A press on the open one closes the card.
+- Header, 44px: the folder, its branch or computer, in `Changes` the sum of the changed lines ([ChangeCounts](./ChangeCounts.spec.md)), compared with the last commit, then the filter (`/`) and `Keep this folder`.
 - `Files`: a virtual list of the lazy `FilesService/ListDir` tree.
-- `Changes`: the total against `HEAD`, then one 44px row for each file with its name, its folder (`Folder root` when it has none) and `+N −M`. An added name is green; a removed one is red with a line through it. A dot after the name says that an agent works on the file. Without rows it says `No working-tree changes` or `Not a Git repository`, and it shows skeleton rows until the computer has answered.
+- `Changes`: one 44px row for each file with its name, its folder (`Folder root` when it has none) and its counts. A long name is cut in the middle and its folder at the start, so the counts keep their column and are never cut; the tooltip has the whole path ([decision 0195](../../../../docs/design/decisions/0195-files-and-agents-read-at-a-glance.md)). An added name is green; a removed one is red with a line through it. A dot after the name says that an agent works on the file. Without rows it says `No working-tree changes` or `Not a Git repository`, and it shows skeleton rows until the computer has answered.
 - Filter: asks Host for up to 2,000 files and shows how many match, with `Showing the first 2,000` when there are more. Without a query there is no number.
 - Error notice (`role="alert"`) with the failure, the next step, and `Try again`, which opens the same folder again.
-- The row menu is a native macOS menu (`popupMenu`).
+- The row menu is a native macOS menu (`popupMenu`): open, then copy, each row with its icon (M11). The lists reach the edge of the card, where their [scroll bar](../ui/Scrollbar.spec.md) is.
 
 ## Variants
 
-- `files`: `ready` / `changed` / `clean` / `nogit` / `filter` / `truncated` / `loading` / `drag` / `menu` / `offline` / `refused` / `error`
+- `files`: `ready` / `changed` / `long` / `clean` / `nogit` / `filter` / `truncated` / `loading` / `drag` / `menu` / `offline` / `refused` / `error`
 - `titlebar`: `mac` (Windows out of scope for SIGO-1101)
 - `mode`: `inline` (>= 1080px with >= 480px stage) / `overlay` (narrow window with scrim + `Escape` close)
 
 ## States
 
-- `files`: ready / changed / clean / nogit / filter / truncated / loading / drag / menu / offline / refused / error
+- `files`: ready / changed / long / clean / nogit / filter / truncated / loading / drag / menu / offline / refused / error
 - `titlebar`: mac / windows
 - `width`: wide / narrow
 

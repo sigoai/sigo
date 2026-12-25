@@ -654,6 +654,62 @@ fn agent_state_strictly_from_inbox() {
     assert_eq!(projection.pane_chrome("pane-shell").agent_state, None);
 }
 
+#[test]
+fn every_supported_agent_has_chat_however_it_was_started() {
+    // No terminal here carries a launch hook, as when the agent is typed into a shell.
+    for (key, agent, state, chat) in [
+        ("claude", true, "live", true),
+        ("codex", true, "live", true),
+        ("antigravity", true, "live", true),
+        ("opencode", true, "live", false),
+        ("zsh", false, "live", false),
+        ("claude", true, "finished", false),
+    ] {
+        let projection = WorkbenchProjection::new();
+        projection.upsert_computer(ComputerMetadataInput {
+            environment_id: String::from("env-1"),
+            name: String::from("Workstation"),
+            is_self: true,
+            ..ComputerMetadataInput::default()
+        });
+        let space = SpaceModel {
+            id: String::from("sp-1"),
+            name: None,
+            folder: None,
+            tabs: vec![TabModel {
+                id: String::from("tab-1"),
+                name: None,
+                root: SplitNode::Pane(terminal_pane("pane-1", "term-1")),
+            }],
+        };
+        projection.set_active_scene("env-1", empty_layout_scene("core-1", vec![space]));
+        projection.set_directory(
+            "env-1",
+            EnvironmentDirectoryInfo {
+                environment_id: String::from("env-1"),
+                name: String::from("Workstation"),
+                freshness: DirectoryFreshnessKind::Fresh,
+                core_status: None,
+                cores: vec![ProjectedCoreDirectoryInfo {
+                    core_id: String::from("core-1"),
+                    name: String::from("local"),
+                    machine: None,
+                    freshness: DirectoryFreshnessKind::Fresh,
+                    terminals: vec![ProjectedTerminalInfo {
+                        state: state.to_owned(),
+                        ..directory_terminal("term-1", "Title", key, agent)
+                    }],
+                }],
+            },
+        );
+        assert_eq!(
+            projection.pane_chrome("pane-1").chat_available,
+            chat,
+            "{key} {state}"
+        );
+    }
+}
+
 fn directory_terminal(id: &str, title: &str, key: &str, agent: bool) -> ProjectedTerminalInfo {
     ProjectedTerminalInfo {
         shell_completion: None,
@@ -1329,7 +1385,7 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
     assert_eq!(term_pane.program_key.as_deref(), Some("codex"));
     assert_eq!(term_pane.program_name.as_deref(), Some("Codex"));
     assert!(term_pane.is_agent);
-    assert!(term_pane.chat_available);
+    assert!(!term_pane.chat_available, "Remote machines have no Chat");
     assert_eq!(term_pane.other_holder, "iPhone");
     assert_eq!(term_pane.viewer_presence, "iPad is observing");
     assert!(term_pane.is_remote_machine);

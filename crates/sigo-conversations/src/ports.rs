@@ -99,12 +99,14 @@ pub trait TerminalInputPort: Send + Sync {
         reference: &'a TerminalRef,
     ) -> PortFuture<'a, Option<String>>;
 
+    /// Pastes `text` and presses Enter. Returns whether the agent went to work within a few seconds,
+    /// or `None` when it does not report its status.
     fn send_chat_message<'a>(
         &'a self,
         reference: &'a TerminalRef,
         text: String,
         clear_lines: Option<usize>,
-    ) -> PortFuture<'a, Result<(), SendFailureReason>>;
+    ) -> PortFuture<'a, Result<Option<bool>, SendFailureReason>>;
 
     fn stop_turn<'a>(
         &'a self,

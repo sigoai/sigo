@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:4825f64c3ab87cf2`
+- Source hash: `sha256:83c0f585340d2e25`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -41,6 +41,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `panes` | data | — | — |
 | `viewer` | data | — | — |
 | `filesToggle` | data | — | — |
+| `changeCount` | data | — | — |
 | `headerEnd` | data | — | — |
 | `offlineMachine` | data | — | — |
 | `offlineFor` | data | — | — |
@@ -180,6 +181,7 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 
 ## Shared components
 
+- **Scrollbar** (theme={{theme}}, height={{region.thumb}})
 - **StateMark** (theme={{theme}}, state={{r.state}})
 - **TabLight** (theme={{theme}}, count={{t.lightDots}})
 - **StateMark** (theme={{theme}}, state={{t.state}})
@@ -206,9 +208,14 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
     - nav aria-label=“Bots, Spaces and agents”
       - each `{{regions}}` as `region`
+        - if `{{region.thumb}}`
+          - component **Scrollbar**
         - each `{{region.groups}}` as `g`
           - section aria-label=“{{g.label}}”
             - if `{{g.hasHead}}`
+              - if `{{g.none}}`
+                - “{{g.label}}”
+                - “0”
               - if `{{g.folds}}`
                 - button aria-expanded=“{{g.expanded}}” type=“button”
                   - “{{g.label}}”
@@ -335,8 +342,12 @@ Only semantic elements, control flow (if / each) and component references are ke
               - “{{c.label}}”
               - “{{c.note}}”
     - if `{{stripFiles}}`
-      - button aria-label=“Files” aria-pressed=“{{railPressed}}” type=“button” title=“Files of {{tabSpace}}”
-        - svg
+      - div role=“group” aria-label=“Beside the panes”
+        - each `{{railTabs}}` as `v`
+          - button aria-label=“{{v.label}}” aria-pressed=“{{v.pressed}}” type=“button” title=“{{v.tip}}”
+            - svg
+            - if `{{v.word}}` “{{v.word}}”
+            - if `{{v.count}}` “{{v.count}}”
   - each `{{panes}}` as `p`
     - component **PaneCard**
   - each `{{dividers}}` as `dv`
@@ -388,6 +399,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Search”
 - “Search ⌘K”
 - “Bots, Spaces and agents”
+- “0”
 - “·”
 - “Reminder set”
 - “Unread”
@@ -400,8 +412,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Close ⌘W”
 - “New in {{tabSpace}}”
 - “New in {{tabSpace}} ⌘T”
-- “Files”
-- “Files of {{tabSpace}}”
+- “Beside the panes”
 - “{{dv.a}}%”
 - “{{dv.b}}%”
 
@@ -421,7 +432,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M5 12h14M12 5v14”
 - “M18 6 6 18M6 6l12 12”
 - “M5 12h.01M12 12h.01M19 12h.01”
-- “M4 6h9M4 12h6M4 18h4M17 5v14M13.500 15.500 17 19l3.500-3.500”
+- “M6 4.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 1 0 0-4.8M6 6.1a.9.9 0 1 0 0 1.8a.9.9 0 1 0 0-1.8M6 14.4a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2M13 7h8M13 17h8”
+- “M5 4a1 1 0 1 0 0 2a1 1 0 1 0 0-2M12 4a1 1 0 1 0 0 2a1 1 0 1 0 0-2M19 4a1 1 0 1 0 0 2a1 1 0 1 0 0-2M5 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2M19 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2M5 18a1 1 0 1 0 0 2a1 1 0 1 0 0-2M12 18a1 1 0 1 0 0 2a1 1 0 1 0 0-2M19 18a1 1 0 1 0 0 2a1 1 0 1 0 0-2”
+- “M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z”
 - “M6 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 6a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 8v8M18 10c0 3-3 4-6 4”
 - “m9 18 6-6-6-6”
 - “m6 9 6 6 6-6”
@@ -487,7 +500,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “整理设计评审里的待办事项”
 - “Move the pairing page to the new dialog”
 - “Update dependencies”
-- “Check the Android build”
+- “Check what is not pushed yet”
 - “Explain the layout machine”
 - “Trim the desktop bundle”
 - “Reading powermetrics needs sudo.”
@@ -501,25 +514,25 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Run e2e regression”
 - “e2e shard 2”
 - “Compare API docs”
+- “Files”
+- “M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5”
+- “Changes”
+- “M15 6a9 9 0 0 0-9 9V3M18 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6”
 - “Terminal”
 - “⌘T”
 - “Start an agent”
-- “OpenCode”
-- “Not installed”
+- “OpenCode (Not installed)”
 - “M16 6H8v12h8V6zm4 16H4V2h16v20z”
 - “New terminal…”
 - “New scratch terminal”
-- “Running”
+- “(Running)”
 - “⌘J”
 - “New worktree…”
-- “M6 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 8v8m0-4h6m5-5v10m-5-5h10”
 - “Open worktree…”
-- “M12 10v6m-3-3h6m5 7H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2Z”
 - “New Space on”
 - “Offline”
 - “No Spaces”
 - “New in training”
-- “training on”
 - “Needs an update”
 - “Update Sigo on vps-tokyo”
 - “Update Sigo”
@@ -549,16 +562,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The folders you work in.”
 - “New Space or computer”
 - “Agents”
-- “Sorted by Space”
-- “Sorted by what needs you”
+- “Whoever works in your Spaces.”
+- “Group by: Space”
+- “Group by: State”
 - “Pinned”
 - “Unpin”
 - “Pin”
 - “Mark as unread”
 - “Cancel reminder”
 - “Remind in 1 hour”
-- “Mute”
-- “Push only”
+- “Mute (push only)”
 - “thing needs you”
 - “things need you”
 - “Sign in”

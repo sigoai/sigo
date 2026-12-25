@@ -17,6 +17,8 @@ import {
   AGENT_STATE_WORDS,
   AgentMark,
   BotMark,
+  CutText,
+  CutTooltip,
   FoldTail,
   foldTailLabel,
   Icon,
@@ -186,6 +188,8 @@ function describe(row: SidebarRow): string {
     .join(", ");
 }
 
+const wholeName = ({ lead, name }: SidebarRow) => (lead ? `${lead} · ${name}` : name);
+
 /**
  * One row of the sidebar (`DeskShell.dc.html`, rules M3 and M4): a 16px mark, the name with the
  * place before it, and one thing at the right end. The `+` of a computer always shows; the one of
@@ -193,6 +197,8 @@ function describe(row: SidebarRow): string {
  */
 export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const hovered = signal(false);
+  const leadCut = signal(false);
+  const nameCut = signal(false);
   const view = signal<ViewRef | null>(null);
   const row = props.row;
   effect(() => {
@@ -230,7 +236,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
         selected: selected(),
         ...(row().expanded !== null && { expanded: row().expanded === true }),
       }}
-      tooltip={<Tooltip>{() => row().tip}</Tooltip>}
+      tooltip={<CutTooltip cut={leadCut() || nameCut()} text={wholeName(row())} />}
       class={`relative shrink-0 pr-2.5 flex-row items-center rounded-(--radius-row) corner-squircle cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus ${
         selected() ? "bg-fill-selected" : "hover:bg-fill-hover"
       }`}
@@ -266,18 +272,23 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
             {() =>
               lead() ? (
                 <>
-                  <Text
+                  <CutText
+                    text={lead()}
                     class={`shrink-0 max-w-[104px] text-(--text-body) ${row().off ? "text-fg-subtle" : "text-fg"} select-none truncate`}
-                  >
-                    {lead()}
-                  </Text>
+                    hovered={hovered()}
+                    onCut={(cut) => leadCut.set(cut)}
+                  />
                   <Text class="shrink-0 px-1 text-(--text-body) text-fg-subtle select-none">·</Text>
                 </>
               ) : null
             }
-            <Text testID={`sidebar-name-${row().key}`} class={nameClass(row())}>
-              {() => row().name}
-            </Text>
+            <CutText
+              testID={`sidebar-name-${row().key}`}
+              text={row().name}
+              class={nameClass(row())}
+              hovered={hovered()}
+              onCut={(cut) => nameCut.set(cut)}
+            />
           </View>
         )
       }
