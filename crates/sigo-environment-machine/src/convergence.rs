@@ -29,6 +29,9 @@ pub struct ServingDaemon {
 pub struct HostDaemonObservation {
     /// `None` when no daemon runs or the installed one cannot start.
     pub serving: Option<ServingDaemon>,
+    /// Whether the service runs the serving daemon. A child of Desktop 0.1.30 or a daemon started
+    /// by hand is not the service.
+    pub service_owned: bool,
     /// The person turned the service off.
     pub turned_off: bool,
 }
@@ -36,7 +39,7 @@ pub struct HostDaemonObservation {
 /// What to do so that the local Host daemon matches the bundled runtime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Convergence {
-    /// The bundled version already serves.
+    /// The service already serves the bundled version.
     Current,
     /// Install the bundled runtime and restart the service.
     UpgradeNow,
@@ -53,7 +56,8 @@ pub enum Convergence {
     InstallOnly,
 }
 
-/// Decides how the local Host daemon converges on the `bundled` version. It never downgrades.
+/// Decides how the local Host daemon converges on the `bundled` version, run by the service. It
+/// never downgrades.
 #[must_use]
 pub fn decide_convergence(bundled: SemVer, observed: &HostDaemonObservation) -> Convergence {
     let Some(serving) = &observed.serving else {
@@ -63,7 +67,7 @@ pub fn decide_convergence(bundled: SemVer, observed: &HostDaemonObservation) -> 
             Convergence::InstallAndStart
         };
     };
-    if serving.version == Some(bundled) {
+    if serving.version == Some(bundled) && observed.service_owned {
         return Convergence::Current;
     }
     if serving.version.is_some_and(|version| version > bundled) {

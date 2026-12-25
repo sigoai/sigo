@@ -11,7 +11,6 @@
 //! - `Turn on`, `Turn off`, `Remove Sigo` and quit (`DP-007..009`, `DP-016..017`, `DP-022`)
 
 use std::path::Path;
-use std::process::ExitStatus;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
@@ -24,13 +23,13 @@ use sigo_environment_client::{
     EnvironmentConnectionSnapshot, EnvironmentStreamEvent, HostDaemonStatusInfo,
     LocalEnvironmentInfo, PrepareRestartInfo, resolve_local_socket_endpoint,
 };
+use sigo_host_core::ServiceError;
 use sigo_platform::fs_watch::{FsEvent, FsWatch, FsWatcherBackend, SystemFsWatcher, WatchScope};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::account::AccountController;
-use crate::bundled_runtime::VerifiedRuntime;
 use crate::computers::ComputersManager;
 use crate::explainer_ready::ExplainerReadyController;
 use crate::host_service::{HostService, HostServiceStore, UpdateFailure};
@@ -49,7 +48,6 @@ const LOST_CONNECTION_DELAY: Duration = Duration::from_secs(10);
 const CONNECT_RETRY: Duration = Duration::from_secs(1);
 /// A daemon that restarts leaves the Account for a moment. Longer than this is worth a word.
 const UNREACHABLE_DELAY: Duration = Duration::from_secs(30);
-const INSTALL_COMMAND_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// Result of "Install sigo command". The dialog text for each one is fixed, so the reason goes to
 /// the log only.
@@ -264,21 +262,20 @@ impl ComputerController {
         runtime.spawn_tracked(async move {
             tokio::select! {
                 () = shutdown.cancelled() => {}
-                () = service.converge_at_launch() => {}
+                () = service.run() => {}
             }
         });
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
-        let spawner = runtime.spawner();
         runtime.spawn_tracked(async move {
             tokio::select! {
                 () = shutdown.cancelled() => {}
-                () = controller.follow_service(&spawner) => {}
+                () = controller.follow_service() => {}
             }
         });
     }
 
-    async fn follow_service(&self, spawner: &RuntimeSpawner) {
+    async fn follow_service(&self) {
         let mut service = self.service.subscribe();
         loop {
             let state = service.borrow_and_update().clone();
@@ -298,7 +295,7 @@ impl ComputerController {
             tokio::select! {
                 changed = service.changed() => if changed.is_err() { return },
                 () = self.service.wait_until_allowed(), if blocked => {
-                    self.try_service_again(spawner).await;
+                    self.try_service_again().await;
                 }
             }
         }
@@ -640,31 +637,33 @@ impl ComputerController {
 
     /// `Turn off on this computer` (`DP-007`). It stays off until `turn_on`.
     pub async fn turn_off(&self) -> ComputerSnapshot {
-        self.leave_service(self.service.turn_off()).await
+        self.request_service(self.service.turn_off(), true).await
     }
 
     /// Uninstalls the service and disables the login item (`DP-007`).
     pub async fn remove_sigo(&self) -> ComputerSnapshot {
         let _ = self.login_item.on_remove_sigo();
-        self.leave_service(self.service.remove()).await
+        self.request_service(self.service.remove(), true).await
     }
 
-    async fn leave_service(
+    /// Runs a request whose failure the state alone does not tell.
+    async fn request_service(
         &self,
-        leave: impl Future<Output = Result<(), UpdateFailure>>,
+        request: impl Future<Output = Result<(), UpdateFailure>>,
+        leaves: bool,
     ) -> ComputerSnapshot {
         if !self.begin_action() {
             return self.snapshot();
         }
-        let result = leave.await.map_err(|failure| {
+        let result = request.await.map_err(|failure| {
             ShellError::Workbench(match failure {
-                UpdateFailure::Blocked => String::from(
-                    "macOS does not allow Sigo to run in the background. Allow it in Login Items.",
-                ),
+                UpdateFailure::Blocked => {
+                    format!("{} {}", ServiceError::Blocked, ServiceError::Blocked.next())
+                }
                 UpdateFailure::Failed { details } => details,
             })
         });
-        if result.is_ok() {
+        if leaves && result.is_ok() {
             self.workbench.disconnect_local().await;
         }
         self.finish_action(result.as_ref().err());
@@ -673,7 +672,7 @@ impl ComputerController {
 
     /// `Turn on` (`DP-007`).
     pub async fn turn_on(&self) -> ComputerSnapshot {
-        self.change_service(self.service.turn_on()).await
+        self.request_service(self.service.turn_on(), false).await
     }
 
     /// `Reconnect`, when the other devices lost this computer.
@@ -681,17 +680,9 @@ impl ComputerController {
         self.change_service(self.service.reconnect()).await
     }
 
-    /// `Try again` after a failed start or update. Returns once the attempt is over; an update that
-    /// waits for a Bot continues on `spawner`.
-    pub async fn try_service_again(&self, spawner: &RuntimeSpawner) -> ComputerSnapshot {
-        let service = self.service.clone();
-        self.change_service(async {
-            if service.try_again().await {
-                let service = service.clone();
-                spawner.spawn_tracked(async move { service.update_when_idle().await });
-            }
-        })
-        .await
+    /// `Try again` after a failed start or update.
+    pub async fn try_service_again(&self) -> ComputerSnapshot {
+        self.change_service(self.service.try_again()).await
     }
 
     async fn change_service(&self, change: impl Future<Output = ()>) -> ComputerSnapshot {
@@ -703,51 +694,17 @@ impl ComputerController {
         self.refresh_projection()
     }
 
-    /// Runs `update --bootstrap --install-command`. After `limit` it is stopped.
-    async fn run_install_command(
-        &self,
-        runtime: &VerifiedRuntime,
-        limit: Duration,
-    ) -> std::io::Result<ExitStatus> {
-        let state_dir = self.workbench.state_dir();
-        let mut command = tokio::process::Command::from(runtime.command(&state_dir));
-        let mut child = command
-            .args(["update", "--bootstrap", "--install-command"])
-            .spawn()?;
-        if let Ok(status) = tokio::time::timeout(limit, child.wait()).await {
-            return status;
-        }
-        child.kill().await?;
-        Err(std::io::ErrorKind::TimedOut.into())
-    }
-
     /// Whether this app ships a runtime to install. Development builds may have none.
     pub fn can_install_sigo_command(&self) -> bool {
         self.workbench.bundled_runtime().is_present()
     }
 
-    /// Installs the bundled CLI as `~/.local/bin/sigo`.
+    /// Installs `~/.local/bin/sigo`, which runs the installed runtime.
     pub async fn install_sigo_command(&self) -> InstallCommandOutcome {
-        self.install_sigo_command_within(INSTALL_COMMAND_TIMEOUT)
-            .await
-    }
-
-    async fn install_sigo_command_within(&self, limit: Duration) -> InstallCommandOutcome {
-        let runtime = match self.workbench.bundled_runtime().verify().await {
-            Ok(runtime) => runtime,
+        match self.service.install_command().await {
+            Ok(()) => InstallCommandOutcome::Installed,
             Err(error) => {
-                tracing::warn!(%error, "could not install the sigo command");
-                return InstallCommandOutcome::Failed;
-            }
-        };
-        match self.run_install_command(&runtime, limit).await {
-            Ok(status) if status.success() => InstallCommandOutcome::Installed,
-            Ok(status) => {
-                tracing::warn!(%status, "could not install the sigo command");
-                InstallCommandOutcome::Failed
-            }
-            Err(error) => {
-                tracing::warn!(%error, "could not install the sigo command");
+                tracing::warn!(?error, "could not install the sigo command");
                 InstallCommandOutcome::Failed
             }
         }
@@ -1745,70 +1702,6 @@ async fn handle_supervisor_environment_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bundled_runtime::BundledRuntime;
-    use crate::bundled_runtime::testing::FakeRuntime;
-
-    fn computer_controller(
-        runtime: &ShellRuntime,
-        fake: &FakeRuntime,
-        trusted: bool,
-    ) -> ComputerController {
-        let store = ShellStore::new();
-        let workbench = WorkbenchManager::with_runtime(
-            store.clone(),
-            BundledRuntime::enforcing(fake.executable(), move |_| trusted),
-        );
-        workbench.set_state_dir(fake.state_dir());
-        let account = AccountController::from_env_with_override(runtime, store.clone(), None)
-            .expect("account");
-        ComputerController::from_env(
-            workbench,
-            account,
-            store.clone(),
-            UpdaterStore::disabled(store),
-        )
-    }
-
-    #[test]
-    fn install_sigo_command_runs_the_bundled_runtime_and_reports_its_result() {
-        let runtime = ShellRuntime::new().expect("runtime");
-        let install = |then: &str, limit| {
-            let fake = FakeRuntime::new(then);
-            let controller = computer_controller(&runtime, &fake, true);
-            assert!(controller.can_install_sigo_command());
-            let outcome = runtime
-                .handle()
-                .block_on(controller.install_sigo_command_within(limit));
-            (outcome, fake.recorded())
-        };
-        let ran = Some(String::from("update --bootstrap --install-command"));
-        let limit = Duration::from_secs(20);
-
-        assert_eq!(
-            install("exit 0", limit),
-            (InstallCommandOutcome::Installed, ran.clone())
-        );
-        assert_eq!(
-            install("exit 1", limit),
-            (InstallCommandOutcome::Failed, ran.clone())
-        );
-        assert_eq!(
-            install("exec sleep 60", Duration::from_secs(2)),
-            (InstallCommandOutcome::Failed, ran)
-        );
-    }
-
-    #[test]
-    fn install_sigo_command_never_runs_a_rejected_runtime() {
-        let fake = FakeRuntime::new("exit 0");
-        let runtime = ShellRuntime::new().expect("runtime");
-        let controller = computer_controller(&runtime, &fake, false);
-        assert_eq!(
-            runtime.handle().block_on(controller.install_sigo_command()),
-            InstallCommandOutcome::Failed
-        );
-        assert_eq!(fake.recorded(), None);
-    }
 
     #[test]
     fn a_core_phase_read_before_a_newer_one_is_not_projected() {

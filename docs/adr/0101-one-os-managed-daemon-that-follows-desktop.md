@@ -31,7 +31,8 @@ A daemon that is older but still compatible is worse: Desktop connects to it and
 
 | Serving daemon                           | Result                                                                                           |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Same version                             | `Current`                                                                                        |
+| Same version, run by the service         | `Current`                                                                                        |
+| Same version, outside the service        | As an older one: `UpgradeNow`, or `UpgradeWhenIdle` while a Bot turn runs                        |
 | Older, protocols do not match            | `UpgradeNow`                                                                                     |
 | Older, compatible, no Bot turn runs      | `UpgradeNow`                                                                                     |
 | Older, compatible, a Bot turn runs       | `UpgradeWhenIdle`: open the workbench, upgrade when the turns end                                |
@@ -96,7 +97,7 @@ A release gate installs the new Desktop over **published** 0.1.25 and 0.1.30 run
 - a LaunchAgent that is older and incompatible, and one that is older and compatible;
 - a child left by an older Desktop, and one started by hand;
 - a running Bot turn, which finishes before the upgrade;
-- a candidate that does not start: the previous runtime serves again;
+- a candidate that does not start: the previous runtime serves again, also when only a child of an older Desktop ran it;
 - Desktop quit during the upgrade;
 - a computer that was turned off stays off;
 - a newer daemon is not downgraded;

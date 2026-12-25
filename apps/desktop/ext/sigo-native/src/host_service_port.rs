@@ -2,7 +2,7 @@
 //!
 //! [`HostServiceStore`]: crate::host_service::HostServiceStore
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -13,8 +13,9 @@ use sigo_environment_client::{
 };
 use sigo_host_core::{
     ServiceError, ServiceState, ServiceStatus, StartupHealth, UpdateErrorCode, UpdateLine,
-    daemon_registration, installed_state_dir, query_service_status, read_startup_health,
-    restart_service, start_service, stop_service, uninstall_service,
+    daemon_registration, install_command_shim, installed_runtime_version, installed_state_dir,
+    query_service_status, read_startup_health, restart_service, start_service, stop_service,
+    uninstall_service,
 };
 use sigo_types::version::SemVer;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -56,8 +57,8 @@ fn decide_role(build: Build, installed_directory: bool) -> ServiceRole {
     }
 }
 
-fn service_role(state_dir: &std::path::Path) -> ServiceRole {
-    let real = |path: &std::path::Path| path.canonicalize().unwrap_or_else(|_| path.into());
+fn service_role(state_dir: &Path) -> ServiceRole {
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.into());
     decide_role(BUILD, real(state_dir) == real(&installed_state_dir()))
 }
 
@@ -203,10 +204,7 @@ fn failure(error: &impl std::fmt::Display) -> UpdateFailure {
 
 /// Runs `update --bootstrap` and reads its typed lines. The updater leads its own process group, so
 /// it finishes or rolls back even when Desktop quits first.
-async fn run_updater(
-    runtime: &VerifiedRuntime,
-    state_dir: &std::path::Path,
-) -> Result<(), UpdateFailure> {
+async fn run_updater(runtime: &VerifiedRuntime, state_dir: &Path) -> Result<(), UpdateFailure> {
     let mut command = tokio::process::Command::from(runtime.command(state_dir));
     command
         .args(["update", "--bootstrap", "--json"])
@@ -243,17 +241,33 @@ async fn run_updater(
     })
 }
 
-/// What launchd says, and whether its process is the one that serves.
-fn read_status(status: &ServiceStatus, serving_pid: Option<u64>) -> (ServicePermission, bool) {
-    let permission = match status.state {
+const fn permission_of(state: ServiceState) -> ServicePermission {
+    match state {
         ServiceState::TurnedOff => ServicePermission::TurnedOff,
         ServiceState::Blocked => ServicePermission::Blocked,
         _ => ServicePermission::Allowed,
-    };
+    }
+}
+
+/// What launchd says, and whether its process is the one that serves.
+fn read_status(status: &ServiceStatus, serving_pid: Option<u64>) -> (ServicePermission, bool) {
     let owned = status
         .pid
         .is_some_and(|pid| serving_pid == Some(u64::from(pid)));
-    (permission, owned)
+    (permission_of(status.state), owned)
+}
+
+/// Writes `~/.local/bin/sigo`. The command runs whatever runtime is installed, so this touches
+/// neither the runtime store nor the service, and any build may do it.
+fn install_command(home: &Path) -> Result<(), UpdateFailure> {
+    if installed_runtime_version(home).is_none() {
+        return Err(UpdateFailure::Failed {
+            details: String::from("No Sigo runtime is installed."),
+        });
+    }
+    install_command_shim(&home.join(".local").join("bin"))
+        .map(drop)
+        .map_err(|error| failure(&error))
 }
 
 impl HostServicePort for SystemHostService {
@@ -278,6 +292,8 @@ impl HostServicePort for SystemHostService {
                 ServiceRole::Converge(_) => match self.service(query_service_status).await {
                     Ok(status) => read_status(&status, pid),
                     Err(error) => {
+                        // The updater would fail on the same question, so an unknown owner is no
+                        // reason to run it. It asks again before it changes anything.
                         tracing::warn!(?error, "could not read the Host daemon service");
                         (ServicePermission::Allowed, true)
                     }
@@ -291,6 +307,13 @@ impl HostServicePort for SystemHostService {
                 service_owned,
                 permission,
             }
+        })
+    }
+
+    fn permission(&self) -> PortFuture<'_, Option<ServicePermission>> {
+        Box::pin(async {
+            let status = self.service(query_service_status).await.ok()?;
+            Some(permission_of(status.state))
         })
     }
 
@@ -323,17 +346,11 @@ impl HostServicePort for SystemHostService {
 
     fn turn_on(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
         Box::pin(async {
-            if !self.manages() {
-                return Ok(());
-            }
-            let status = self.service(query_service_status).await?;
-            if status.installed {
+            if self.manages() && self.service(query_service_status).await?.installed {
                 self.service(start_service).await?;
                 let _ = self.serving_within(SERVE_TIMEOUT).await;
-                Ok(())
-            } else {
-                self.run_updater().await
             }
+            Ok(())
         })
     }
 
@@ -362,6 +379,18 @@ impl HostServicePort for SystemHostService {
                 self.service(uninstall_service).await?;
             }
             Ok(())
+        })
+    }
+
+    fn install_command(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+        Box::pin(async {
+            tokio::task::spawn_blocking(|| {
+                let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
+                let home = home.ok_or_else(|| failure(&"HOME is not set."))?;
+                install_command(Path::new(&home))
+            })
+            .await
+            .map_err(|error| failure(&error))?
         })
     }
 

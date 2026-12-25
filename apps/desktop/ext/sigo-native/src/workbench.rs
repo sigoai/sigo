@@ -784,15 +784,6 @@ impl WorkbenchManager {
             .unwrap_or_default()
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_state_dir(&self, state_dir: PathBuf) {
-        *self
-            .inner
-            .state_dir
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = state_dir;
-    }
-
     /// Returns the configured local state directory.
     #[must_use]
     pub fn state_dir(&self) -> PathBuf {
