@@ -459,6 +459,7 @@ mod tests {
                 TerminalStreamPriority::Interactive,
             )
             .unwrap();
+        pane.take_control();
         send_down(&down1, &DownstreamRecord::Mounted { mount_id: 1 });
         send_down(
             &down1,
@@ -486,11 +487,11 @@ mod tests {
                     ..
                 }
             )),
-            "the opened pane takes control at its measured grid: {first:?}"
+            "the focused pane takes control at its measured grid: {first:?}"
         );
         assert_eq!(pane.view_model().control_state, "Controlled");
         if hide_before_reconnect {
-            pane.set_upstream_visible(false);
+            pane.set_visible(false);
         }
 
         let (stream2, down2, mut up2) = fake_stream();

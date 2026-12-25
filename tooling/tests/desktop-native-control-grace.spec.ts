@@ -158,6 +158,14 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     ).toBe(expected);
   }
 
+  /** Opening Desktop only observes (ADR-0095); the click is what takes control. */
+  async function clickPane() {
+    await expect
+      .poll(async () => (await paneControl())?.controlState, { timeout: 20_000 })
+      .toBe("Observing");
+    await app!.client.call("test.window.clickTerminal", { paneId: PANE });
+  }
+
   async function openControllingPane() {
     await startGatedDesktop({
       PATH: process.env.PATH ?? "",
@@ -165,6 +173,7 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
       XDG_RUNTIME_DIR: root,
       HC_SOCKET: coreSocket,
     });
+    await clickPane();
     await expect
       .poll(async () => (await paneControl())?.controlState, { timeout: 20_000 })
       .toBe("Controlled");
@@ -255,6 +264,7 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     daemon = runHostDaemon(env, 20_000);
     await daemon.origin;
     app = await launchNativeDesktop(root, { coreSocket, env: { SIGO_MANAGE_HOST_DAEMON: "0" } });
+    await clickPane();
     await expect
       .poll(async () => (await paneControl())?.controlState, { timeout: 20_000 })
       .toBe("Controlled");

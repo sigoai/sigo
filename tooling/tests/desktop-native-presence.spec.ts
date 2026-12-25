@@ -189,7 +189,7 @@ test("SIGO-1056: two-client Take control vs Observing contention enforces presiz
         .poll(async () => (await core!.probe()).grid, { timeout: 10_000 })
         .toEqual([72, 22]);
 
-      // 2. Desktop mounts the same terminal in Observing mode (autoTake = false, 96x30).
+      // 2. Desktop mounts the same terminal at 96x30. Mounting is passive.
       //    Must stay Observing with holder "Ada's iPhone", never steal PTY size (stays 72x22).
       await app.client.dispatchIntent({
         type: "mountPane",
@@ -199,7 +199,6 @@ test("SIGO-1056: two-client Take control vs Observing contention enforces presiz
         rows: 30,
         visible: true,
         focused: true,
-        autoTake: false,
       });
       await expect
         .poll(

@@ -2,7 +2,7 @@
 
 use js_sys::{Object, Reflect, Uint8Array};
 use sigo_terminal_machine as engine;
-use sigo_terminal_machine::{CellSize, DefaultColors, GridSize, TakePolicy, TerminalEvent};
+use sigo_terminal_machine::{CellSize, DefaultColors, GridSize, TerminalEvent};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -158,12 +158,11 @@ impl TerminalMachine {
         visible: bool,
         #[wasm_bindgen(js_name = autoTake)] auto_take: bool,
     ) -> Vec<JsValue> {
-        self.run(TerminalEvent::MountRequested {
-            grid: None,
-            cell: None,
-            visible,
-            take: TakePolicy::from_auto_take(auto_take),
-        })
+        let mut actions = self.run(TerminalEvent::UnmeasuredMountRequested { visible });
+        if auto_take {
+            actions.extend(self.run(TerminalEvent::TakeRequested));
+        }
+        actions
     }
 
     /// A new records stream replaced the old one. Resumes control only if this pane held it.

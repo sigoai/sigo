@@ -56,6 +56,7 @@ export function TerminalPeekBody(props: TerminalPeekBodyProps) {
           {/* The Peek holds the keyboard while Observing too: focus never takes control. */}
           <TerminalSurface
             paneId={props.peek().paneId}
+            mountKey={props.pane()?.mountKey}
             visible
             focused
             minHeight={240}

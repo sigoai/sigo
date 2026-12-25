@@ -656,15 +656,14 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     await expect
       .poll(async () => (await session!.client.paneGridText("p-left")).text, { timeout: 20_000 })
       .toContain("KEYS[]");
+    await session.client.call("test.window.clickTerminal", { paneId: "p-left" });
     await expect
       .poll(
         async () => {
           const grid = await session!.client.paneGridText("p-left");
-          const metrics = await session!.client.paneMetrics("p-left");
+          const { renderCount } = await session!.client.paneMetrics("p-left");
           const probe = await core!.probe();
-          return (
-            metrics.renderCount > 0 && probe.grid[0] === grid.cols && probe.grid[1] === grid.rows
-          );
+          return renderCount > 0 && probe.grid[0] === grid.cols && probe.grid[1] === grid.rows;
         },
         { timeout: 15_000 },
       )
@@ -773,8 +772,10 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       },
     });
 
-    // A pane has its real size only once it is measured and takes control (ADR-0095).
+    // A pane has its real size only once it is measured and the user turns to it (ADR-0095).
     const control = async () => (await session!.client.layoutSnapshot()).panes[0]?.controlState;
+    await expect.poll(control, { timeout: 20_000 }).toBe("Observing");
+    await session.client.call("test.window.clickTerminal", { paneId: "p-main" });
     await expect.poll(control, { timeout: 20_000 }).toBe("Controlled");
     await expect
       .poll(async () => (await session!.client.paneGridText("p-main")).text, { timeout: 20_000 })

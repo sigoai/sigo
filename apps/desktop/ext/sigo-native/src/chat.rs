@@ -211,7 +211,7 @@ impl ChatController {
         // pauses while Chat is shown and resumes in < 10 ms on switch back (ADR-0087 §4).
         self.inner
             .workbench
-            .set_pane_visibility_if_present(pane_id, mode == "terminal");
+            .set_pane_drawn(pane_id, mode == "terminal");
 
         let rev = self
             .inner
