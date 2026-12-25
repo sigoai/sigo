@@ -172,7 +172,7 @@ pub(crate) async fn handle_get_catalog_for_caller(
 
     EnvironmentCatalog {
         environment_id,
-        name: crate::account_link::resolve_environment_name(),
+        name: streams.account_linker().local_environment().name,
         targets,
     }
 }

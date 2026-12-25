@@ -36,6 +36,13 @@ message LinkedAccountInfo {
   optional string account_name = 3;
 }
 
+// The running link that has the place of this computer in the Account (ADR-0100).
+message ActiveComputer {
+  string id = 1;
+  string name = 2;
+  string generation = 3;
+}
+
 message AccountLinkLogin {
   string state = 1;
   string service = 2;
@@ -44,6 +51,8 @@ message AccountLinkLogin {
   optional int64 expires_at_ms = 5 [jstype = JS_NUMBER];
   optional uint32 quota = 6;
   optional string reason = 7;
+  // Set when `state` is `computer_active`: linking changed nothing and needs `LinkAccountRequest.replaces`.
+  optional ActiveComputer computer = 8;
 }
 
 message GetAccountLinkStatusRequest {}
@@ -56,6 +65,8 @@ message GetAccountLinkStatusResponse {
 message LinkAccountRequest {
   string service = 1;
   optional string bearer = 2;
+  // Generation of the link that the user agreed to replace.
+  optional string replaces = 3;
 }
 
 message LinkAccountResponse {

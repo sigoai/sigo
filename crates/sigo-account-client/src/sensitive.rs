@@ -22,7 +22,7 @@ pub enum SensitiveAction {
         name: String,
         /// Signed proof request when executing the link directly against Service; if `None`,
         /// returns `AccountError::Unsupported` after confirmation only if caller cannot supply proof.
-        proof_request: Option<EnvironmentLinkRequest>,
+        proof_request: Option<Box<EnvironmentLinkRequest>>,
     },
     /// Approve or deny an RFC 8628 CLI device authorization code (`POST /api/auth/device/{approve,deny}`).
     ApproveDeviceCode { user_code: String, approve: bool },

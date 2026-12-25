@@ -12,19 +12,21 @@ export interface SettingsNoticeProps {
   children?: JSX.Element;
 }
 
-/** Tinted block, only while something needs you. Its text stays on the rows' line. */
+/** Says what needs you, above the groups of a page. No tint: its place and its button are enough. */
 export function SettingsNotice(props: SettingsNoticeProps) {
   return (
     <View
       role={props.role ?? "status"}
-      class="-mx-3.5 flex-row items-center gap-2.5 px-3.5 py-3 rounded-(--radius-card) corner-squircle bg-fill-faint"
+      class="flex-row items-center gap-2.5"
       {...(props.testID !== undefined && { testID: props.testID })}
     >
       <View class="flex-1 min-w-0 flex-col">
-        <Text class="text-(--text-body) text-fg">{props.title}</Text>
+        <Text class="text-(--text-body) font-semibold text-fg">{props.title}</Text>
         {() =>
           props.description ? (
-            <Text class="text-(--text-label) text-fg-subtle">{props.description}</Text>
+            <Text class="mt-0.5 text-(--text-label) leading-[16px] text-fg-muted">
+              {props.description}
+            </Text>
           ) : null
         }
       </View>

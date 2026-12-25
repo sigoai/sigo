@@ -18,7 +18,7 @@ import {
   showAlertDialog,
 } from "../ui/index.ts";
 import { parseTokenListJson } from "./access-tokens-helpers.ts";
-import { deviceName } from "./owner-devices-format.ts";
+import { deviceName, linkedComputers } from "./owner-devices-format.ts";
 import { createOwnerDevicesModel } from "./owner-devices-model.ts";
 import { OwnerDecisionFailed } from "./OwnerDecisionFailed.tsx";
 import { formatPlanName, parseCloudUsageJson } from "./plan-usage-helpers.ts";
@@ -121,7 +121,7 @@ function YourThings(props: AccountSettingsPageProps) {
   const unconfirmed = computed(() => (data()?.devices ?? []).filter((d) => !d.confirmed));
   const deviceCount = computed(() => {
     const devices = data()?.devices.length;
-    const computers = props.computers?.().computers.length ?? 0;
+    const computers = linkedComputers(props.computers?.()).length;
     return devices === undefined ? undefined : String(devices + computers);
   });
   const summary = signal<AccountSummary>({});

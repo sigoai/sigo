@@ -99,7 +99,7 @@ export function useComputerRemoval(
 function errorText(error: RemoveError, name: string) {
   switch (error) {
     case "link_changed":
-      return `${name} signed in again since this list loaded. Close this, check My computers, then try again.`;
+      return `${name} came back online just now, so it was not removed.`;
     case "unlink_pending":
       return `Sigo is still disconnecting ${name}. Try again in a moment.`;
     case "failed":
