@@ -7,9 +7,16 @@ public final class TerminalPasteModule: Module {
     Name("SigoTerminalPaste")
     View(TerminalPasteView.self) {
       Events("onPaste")
-      // Plain: a bare glyph in the label color, for a control sitting inside a surface of its own (the Chat composer).
-      Prop("plain") { (view: TerminalPasteView, plain: Bool) in
-        view.setPlain(plain)
+      // The surface the control sits on and the color of its glyph: a bare glyph instead of the system's filled button.
+      // The system paints a control without a background black, so it takes the color of what is behind it.
+      Prop("surfaceColor") { (view: TerminalPasteView, color: UIColor?) in
+        view.surfaceColor = color
+      }
+      Prop("glyphColor") { (view: TerminalPasteView, color: UIColor?) in
+        view.glyphColor = color
+      }
+      OnViewDidUpdateProps { (view: TerminalPasteView) in
+        view.mountControl()
       }
       AsyncFunction("cancel") { (view: TerminalPasteView, id: String) in
         view.cancel(id: id)
@@ -21,7 +28,9 @@ public final class TerminalPasteModule: Module {
 final class TerminalPasteView: ExpoView {
   private var active: (id: String, reader: TerminalPasteReader, deadline: DispatchWorkItem)?
   private var control: UIPasteControl?
-  private var plain = false
+  var surfaceColor: UIColor?
+  var glyphColor: UIColor?
+  private var mounted: (surface: UIColor?, glyph: UIColor?)?
   let onPaste = EventDispatcher()
 
   required init(appContext: AppContext? = nil) {
@@ -36,21 +45,17 @@ final class TerminalPasteView: ExpoView {
     mountControl()
   }
 
-  func setPlain(_ plain: Bool) {
-    guard plain != self.plain else { return }
-    self.plain = plain
-    mountControl()
-  }
-
   /// A control's configuration is frozen once it is created, so a new look means a new control.
-  private func mountControl() {
+  func mountControl() {
+    if let mounted, mounted.surface == surfaceColor, mounted.glyph == glyphColor { return }
+    mounted = (surfaceColor, glyphColor)
     control?.removeFromSuperview()
     let configuration = UIPasteControl.Configuration()
     configuration.displayMode = .iconOnly
-    if plain {
+    if let surfaceColor, let glyphColor {
       configuration.cornerStyle = .capsule
-      configuration.baseBackgroundColor = .clear
-      configuration.baseForegroundColor = .label
+      configuration.baseBackgroundColor = surfaceColor
+      configuration.baseForegroundColor = glyphColor
     }
     let control = UIPasteControl(configuration: configuration)
     control.translatesAutoresizingMaskIntoConstraints = false
@@ -63,7 +68,6 @@ final class TerminalPasteView: ExpoView {
       control.leadingAnchor.constraint(equalTo: leadingAnchor),
       control.trailingAnchor.constraint(equalTo: trailingAnchor)
     ])
-    self.control = control
   }
 
   override func didMoveToWindow() {

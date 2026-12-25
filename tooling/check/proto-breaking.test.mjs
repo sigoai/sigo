@@ -42,15 +42,15 @@ function createBreakingProtoFixture({ withWaiver = false } = {}) {
   );
   if (withWaiver) {
     writeFileSync(
-      path.join(dir, "proto", "ADR-0081-BREAKING-CUTOVER.json"),
-      JSON.stringify({ adr: "0081", reason: "Test cutover waiver" }),
+      path.join(dir, "proto", "ADR-0102-BREAKING-CUTOVER.json"),
+      JSON.stringify({ adr: "0102", reason: "Test cutover waiver" }),
     );
   }
   return dir;
 }
 
 describe("proto:breaking fail-closed enforcement (ADR-0084)", () => {
-  test("fails closed with real buf breaking when the ADR-0081 waiver is absent", () => {
+  test("fails closed with real buf breaking when the ADR-0102 waiver is absent", () => {
     const dir = createBreakingProtoFixture();
     try {
       const warnings = [];
@@ -83,7 +83,7 @@ describe("proto:breaking fail-closed enforcement (ADR-0084)", () => {
     expect(warnings).toEqual([]);
   });
 
-  test("allows breaking changes only when an explicit ADR-0081 waiver is present", () => {
+  test("allows breaking changes only when an explicit ADR-0102 waiver is present", () => {
     const dir = createBreakingProtoFixture({ withWaiver: true });
     try {
       const warnings = [];
@@ -96,7 +96,7 @@ describe("proto:breaking fail-closed enforcement (ADR-0084)", () => {
       });
 
       expect(result.exitCode).toBe(0);
-      expect(warnings.some((msg) => msg.includes("ADR-0081"))).toBe(true);
+      expect(warnings.some((msg) => msg.includes("ADR-0102"))).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -121,7 +121,7 @@ describe("proto:breaking fail-closed enforcement (ADR-0084)", () => {
     }
   });
 
-  test("rejects malformed or non-ADR-0081 waiver files", () => {
+  test("rejects malformed or non-ADR-0102 waiver files", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "sigo-proto-breaking-"));
     try {
       const badJson = path.join(dir, "bad.json");

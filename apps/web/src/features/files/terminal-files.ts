@@ -4,7 +4,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { use } from "react";
 
-import type { ChatThreadProps } from "../../ui/index.ts";
+import type { OpenChatFile } from "../../ui/index.ts";
 import { usePeek } from "../peek/peek-slot.tsx";
 import { joinPath } from "./file-paths.ts";
 import { rememberFileRoot } from "./file-queries.ts";
@@ -17,8 +17,6 @@ export interface TerminalFiles {
   /** Shows it in a peek, at its line. */
   readonly open: (file: TerminalFile) => Promise<void>;
 }
-
-type OpenFile = NonNullable<ChatThreadProps["onOpenFile"]>;
 
 /** Files named in a terminal or in its Chat. Undefined outside a Space, where nothing can show them. */
 export function useNamedFiles(reference: TerminalReference) {
@@ -59,7 +57,7 @@ export function useNamedFiles(reference: TerminalReference) {
   };
 
   /** Opens what a message of the agent names. A file that is gone says so in the peek. */
-  function openNamed(cwd: string | undefined): OpenFile {
+  function openNamed(cwd: string | undefined): OpenChatFile {
     return ({ file, line, diff }) => {
       if (file.startsWith("~/")) {
         const target = { kind: "path", value: file, rawValue: file } as const;
@@ -76,6 +74,7 @@ export function useNamedFiles(reference: TerminalReference) {
     files,
     terminal,
     openNamed,
+    viewChanges: () => open({ kind: "changes" }),
     search: (cwd: string | undefined) => chatFileSearch(client, reference, cwd),
   };
 }

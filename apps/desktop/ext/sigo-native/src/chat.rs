@@ -1,33 +1,21 @@
-//! Safe native Chat bridge (`SigoChat`) bridging `sigo-conversation-client` to NSH TSX
-//! without `!Send` callbacks or `sigo-protocol` leakage (ADR-0086, ADR-0087).
-//!
-//! Streaming transcript updates flow per-session over `tokio::sync::watch` awaited via
-//! `SigoChat::next_snapshot(session_id, after_version)`, so streaming replies NEVER re-render
-//! terminal panes or mutate global shell/layout signals.
+//! Chat views of the panes (`SigoChat`): which pane shows Chat instead of its terminal, and the
+//! open views over `sigo-chat-client` (ADR-0102).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, RwLock};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
+use std::time::Instant;
 
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, SharedString, Signal, signal, spawn};
 use serde::{Deserialize, Serialize};
-use sigo_conversation_client::{
-    AgentLimits, AnswerFailureKind, AnswerPermissionOutcome, ConfigFailureKind,
-    ConversationSession, ConversationSessionOptions, ConversationSnapshot, ConversationTarget,
-    ConversationTransportPort, EnvironmentConversationTransport, ImageFailureKind,
-    LoadOlderOutcome, SendFailureKind, SendMessageOutcome, SetConfigOutcome, StopFailureKind,
-    StopTurnOutcome, UploadImageOutcome,
-};
+use sigo_chat_client::{ChatPort, ChatRow, ChatTarget, ChatTerminal, ChatTerminals, ChatWatch};
+use tokio::runtime::Handle;
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
-use crate::runtime::ShellRuntime;
 use crate::state::ShellError;
 use crate::workbench::WorkbenchManager;
-
-/// Monotonic process clock origin for sub-millisecond toggle latency measurements.
-static MONOTONIC_ORIGIN: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 const VIEW_PREFS_FILE: &str = "chat-view-prefs.json";
 
@@ -52,22 +40,47 @@ struct PersistedViewPrefs {
     terminals: BTreeMap<String, String>,
 }
 
-struct ChatSessionRecord {
-    session_id: String,
+/// One row of a Chat for a view: `json` is its `sigo.chat.v1.ChatRow`.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatRowVm {
+    pub id: SharedString,
+    pub json: SharedString,
+}
+
+impl From<&ChatRow> for ChatRowVm {
+    fn from(row: &ChatRow) -> Self {
+        Self {
+            id: Arc::clone(&row.id).into(),
+            json: Arc::clone(&row.json).into(),
+        }
+    }
+}
+
+/// One open Chat view. Dropping it ends its signals and lets its terminal go.
+struct OpenView {
+    id: String,
     pane_id: String,
-    terminal_id: String,
-    session: ConversationSession,
+    chat: ChatTerminal,
+    closed: CancellationToken,
+    _watch: ChatWatch,
+}
+
+impl Drop for OpenView {
+    fn drop(&mut self) {
+        self.closed.cancel();
+    }
 }
 
 struct ChatControllerInner {
     workbench: WorkbenchManager,
     prefs_path: PathBuf,
-    sessions: RwLock<BTreeMap<String, Arc<ChatSessionRecord>>>,
-    pane_to_session: RwLock<BTreeMap<String, String>>,
+    terminals: ChatTerminals,
+    /// The one opened last at the end.
+    open: Mutex<Vec<OpenView>>,
     pane_modes: RwLock<BTreeMap<String, String>>,
     terminal_prefs: RwLock<BTreeMap<String, String>>,
     view_modes_tx: watch::Sender<ChatViewModesSnapshot>,
-    next_session_id: AtomicU64,
+    next_view_id: AtomicU64,
     view_mode_revision: AtomicU64,
 }
 
@@ -86,25 +99,27 @@ impl ChatController {
         let terminal_prefs = load_view_prefs(&prefs_path);
         let initial = build_view_modes_snapshot(&BTreeMap::new(), &terminal_prefs, 0);
         let (view_modes_tx, _) = watch::channel(initial);
+        let connections = workbench.clone();
+        let terminals = ChatTerminals::new(Arc::new(move |target| {
+            let connected = connections
+                .connected_core()
+                .filter(|core| core.environment_id == target.environment_id)?;
+            let port: Arc<dyn ChatPort> = Arc::new(connected.env);
+            Some(port)
+        }));
         Self {
             inner: Arc::new(ChatControllerInner {
                 workbench,
                 prefs_path,
-                sessions: RwLock::new(BTreeMap::new()),
-                pane_to_session: RwLock::new(BTreeMap::new()),
+                terminals,
+                open: Mutex::default(),
                 pane_modes: RwLock::new(BTreeMap::new()),
                 terminal_prefs: RwLock::new(terminal_prefs),
                 view_modes_tx,
-                next_session_id: AtomicU64::new(1),
+                next_view_id: AtomicU64::new(1),
                 view_mode_revision: AtomicU64::new(0),
             }),
         }
-    }
-
-    /// Monotonic milliseconds elapsed since module initialization (high-res toggle timer).
-    #[must_use]
-    pub fn now_ms() -> f64 {
-        MONOTONIC_ORIGIN.elapsed().as_secs_f64() * 1000.0
     }
 
     /// Returns the latest per-pane Terminal <-> Chat view-mode snapshot.
@@ -127,7 +142,7 @@ impl ChatController {
             .inner
             .terminal_prefs
             .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+            .unwrap_or_else(PoisonError::into_inner);
         if let Some(saved) = prefs.get(terminal_id) {
             (saved.clone(), true)
         } else {
@@ -143,7 +158,7 @@ impl ChatController {
             .inner
             .pane_modes
             .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .get(pane_id)
             .cloned()
         {
@@ -193,7 +208,7 @@ impl ChatController {
                 .inner
                 .pane_modes
                 .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                .unwrap_or_else(PoisonError::into_inner);
             pane_modes.insert(pane_id.to_owned(), mode.clone());
         }
 
@@ -202,7 +217,7 @@ impl ChatController {
                 .inner
                 .terminal_prefs
                 .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                .unwrap_or_else(PoisonError::into_inner);
             prefs.insert(tid, mode.clone());
             save_view_prefs(&self.inner.prefs_path, &prefs);
         }
@@ -223,12 +238,12 @@ impl ChatController {
                 .inner
                 .pane_modes
                 .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                .unwrap_or_else(PoisonError::into_inner);
             let prefs = self
                 .inner
                 .terminal_prefs
                 .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                .unwrap_or_else(PoisonError::into_inner);
             build_view_modes_snapshot(&pane_modes, &prefs, rev)
         };
         let _ = self.inner.view_modes_tx.send_replace(snapshot.clone());
@@ -236,465 +251,135 @@ impl ChatController {
         Ok((snapshot, elapsed_ms))
     }
 
-    /// Opens (or reuses) a live `ConversationSession` for `pane_id` over the active
-    /// `EnvironmentClient` (zero duplicate sockets, survives Host daemon restarts).
-    pub fn open_session(
+    /// Opens a Chat view for a pane and returns its id. Empty parts of `target` come from the
+    /// terminal mounted in the pane.
+    pub fn open(
         &self,
-        runtime: &ShellRuntime,
+        runtime: &Handle,
         pane_id: &str,
-        explicit_terminal_id: Option<&str>,
-        explicit_core_id: Option<&str>,
-        explicit_env_id: Option<&str>,
+        target: ChatTarget,
     ) -> Result<String, ShellError> {
-        self.open_session_on_handle(
-            &runtime.handle(),
-            pane_id,
-            explicit_terminal_id,
-            explicit_core_id,
-            explicit_env_id,
-        )
-    }
-
-    /// Opens (or reuses) a live `ConversationSession` on an explicit Tokio runtime handle.
-    pub fn open_session_on_handle(
-        &self,
-        handle: &tokio::runtime::Handle,
-        pane_id: &str,
-        explicit_terminal_id: Option<&str>,
-        explicit_core_id: Option<&str>,
-        explicit_env_id: Option<&str>,
-    ) -> Result<String, ShellError> {
-        let (target, label) = self.resolve_target(
-            pane_id,
-            explicit_terminal_id,
-            explicit_core_id,
-            explicit_env_id,
-        )?;
-
-        // Reuse existing session if already open for the same pane and terminal.
-        if let Some(existing_id) = self
-            .inner
-            .pane_to_session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(pane_id)
-            .cloned()
-            && let Some(rec) = self
-                .inner
-                .sessions
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .get(&existing_id)
-                .cloned()
-            && rec.terminal_id == target.terminal_id
-        {
-            return Ok(existing_id);
+        let connected = self.inner.workbench.connected_core();
+        let mounted = self.inner.workbench.terminal_pane(pane_id);
+        let mounted = mounted.as_ref().map(|pane| pane.address());
+        let or = |given: String, mounted: Option<&String>| {
+            if given.is_empty() {
+                mounted.cloned().unwrap_or_default()
+            } else {
+                given
+            }
+        };
+        let target = ChatTarget {
+            environment_id: or(target.environment_id, mounted.map(|at| &at.environment_id)),
+            core_id: or(target.core_id, mounted.map(|at| &at.core_id)),
+            terminal_id: or(target.terminal_id, mounted.map(|at| &at.terminal_id)),
+        };
+        if target.terminal_id.is_empty() {
+            return Err(ShellError::PaneNotFound(format!(
+                "no terminal in pane '{pane_id}'"
+            )));
         }
-
-        // Close any previous session bound to this pane for a different terminal.
-        self.close_pane_session(pane_id);
-
-        let connected = self.inner.workbench.connected_core().ok_or_else(|| {
-            ShellError::Workbench(String::from("local environment not connected"))
-        })?;
-
-        let transport: Arc<dyn ConversationTransportPort> =
-            Arc::new(EnvironmentConversationTransport::new(connected.env));
-        let agent_name = infer_agent_name(&label);
-        let options = ConversationSessionOptions {
-            coalesce_interval: Duration::from_millis(33),
-            reopen_delay: Duration::from_millis(400),
-            terminal_label: label,
-            agent_name,
-        };
-
-        let session = {
-            let _guard = handle.enter();
-            ConversationSession::open(target.clone(), transport, options)
-        };
-
-        let seq = self.inner.next_session_id.fetch_add(1, Ordering::Relaxed);
-        let session_id = format!("chat-{seq}");
-        let record = Arc::new(ChatSessionRecord {
-            session_id: session_id.clone(),
+        let computer = connected
+            .map(|core| core.computer_name)
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| String::from("The computer"));
+        let chat = self.inner.terminals.open(target, computer);
+        let view = OpenView {
+            id: format!(
+                "chat-{}",
+                self.inner.next_view_id.fetch_add(1, Ordering::Relaxed)
+            ),
             pane_id: pane_id.to_owned(),
-            terminal_id: target.terminal_id,
-            session,
-        });
-        self.inner
-            .sessions
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(session_id.clone(), record);
-        if !pane_id.is_empty() {
-            self.inner
-                .pane_to_session
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(pane_id.to_owned(), session_id.clone());
-        }
-        Ok(session_id)
-    }
-
-    /// Returns the latest `ConversationSnapshot` for `session_id` (or by `pane_id`).
-    pub fn snapshot(&self, session_or_pane: &str) -> Result<ConversationSnapshot, ShellError> {
-        let rec = self.resolve_session(session_or_pane)?;
-        Ok(rec.session.snapshot())
-    }
-
-    /// Waits asynchronously until `session_id`'s snapshot version exceeds `after_version` without
-    /// polling or `!Send` callbacks.
-    pub async fn next_snapshot(
-        &self,
-        session_id: &str,
-        after_version: u64,
-    ) -> Result<Option<ConversationSnapshot>, ShellError> {
-        let Ok(rec) = self.resolve_session(session_id) else {
-            return Ok(None);
+            closed: CancellationToken::new(),
+            _watch: chat.watch(runtime),
+            chat,
         };
-        let mut rx = rec.session.subscribe();
-        loop {
-            {
-                let current = rx.borrow();
-                if current.version > after_version {
-                    return Ok(Some(current.clone()));
-                }
-            }
-            if rx.changed().await.is_err() {
-                return Ok(None);
-            }
-        }
+        let id = view.id.clone();
+        self.views().push(view);
+        Ok(id)
     }
 
-    /// Sends a user message to the agent terminal.
-    pub async fn send_message(
-        &self,
-        session_or_pane: &str,
-        text: String,
-        replace_draft: bool,
-    ) -> SendMessageOutcome {
-        let Ok(rec) = self.resolve_session(session_or_pane) else {
-            return SendMessageOutcome::Failed(SendFailureKind::NotOpen.into());
-        };
-        rec.session.send_message(text, replace_draft).await
+    /// The Chat of an open view, by the view's id or its pane's.
+    pub fn chat(&self, view_or_pane: &str) -> Result<ChatTerminal, ShellError> {
+        self.find(view_or_pane, |view| view.chat.clone())
     }
 
-    /// Answers an active permission or question prompt (hybrid Inbox/Conversation routing).
-    pub async fn answer_permission(
-        &self,
-        session_or_pane: &str,
-        entry_id: String,
-        keys: Vec<String>,
-        label: Option<String>,
-    ) -> AnswerPermissionOutcome {
-        let Ok(rec) = self.resolve_session(session_or_pane) else {
-            return AnswerPermissionOutcome::Failed(AnswerFailureKind::NotOpen.into());
-        };
-        rec.session.answer_permission(entry_id, keys, label).await
+    /// The rows of an open view, until it closes. Called where NSH's reactive graph runs.
+    pub fn rows(&self, view_id: &str) -> Result<Signal<Vec<ChatRowVm>>, ShellError> {
+        self.find(view_id, |view| {
+            show_while_open(view.chat.rows(), view.closed.clone(), |rows| {
+                rows.iter().map(ChatRowVm::from).collect()
+            })
+        })
     }
 
-    /// Requests stopping the agent's active turn.
-    pub async fn stop_turn(&self, session_or_pane: &str) -> StopTurnOutcome {
-        let Ok(rec) = self.resolve_session(session_or_pane) else {
-            return StopTurnOutcome::Failed(StopFailureKind::NotOpen.into());
-        };
-        rec.session.stop_turn().await
+    /// Everything else of an open view as JSON, until it closes.
+    pub fn view(&self, view_id: &str) -> Result<Signal<SharedString>, ShellError> {
+        self.find(view_id, |view| {
+            show_while_open(view.chat.view(), view.closed.clone(), |json| {
+                Arc::clone(json).into()
+            })
+        })
     }
 
-    /// Loads an older page of transcript entries.
-    pub async fn load_older(&self, session_or_pane: &str) -> Result<LoadOlderOutcome, ShellError> {
-        let rec = self.resolve_session(session_or_pane)?;
-        rec.session
-            .load_older()
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+    /// Closes the views with this id, or of this pane.
+    pub fn close(&self, view_or_pane: &str) {
+        self.views()
+            .retain(|view| view.id != view_or_pane && view.pane_id != view_or_pane);
     }
 
-    /// Updates an agent setting (Model, Effort, Permissions).
-    pub async fn set_config(
-        &self,
-        session_or_pane: &str,
-        config_id: String,
-        value: String,
-    ) -> SetConfigOutcome {
-        let Ok(rec) = self.resolve_session(session_or_pane) else {
-            return SetConfigOutcome::Failed(ConfigFailureKind::NotOpen.into());
-        };
-        rec.session.set_config(config_id, value).await
-    }
-
-    /// Uploads an image for a message to the terminal's computer.
-    pub async fn upload_image(
-        &self,
-        session_or_pane: &str,
-        upload_id: String,
-        media_type: String,
-        bytes: Vec<u8>,
-    ) -> UploadImageOutcome {
-        let Ok(rec) = self.resolve_session(session_or_pane) else {
-            return UploadImageOutcome::Failed(ImageFailureKind::NotOpen.into());
-        };
-        rec.session.upload_image(upload_id, media_type, bytes).await
-    }
-
-    /// Cancels an upload that has not finished; a closed session has none.
-    pub fn cancel_image(&self, session_or_pane: &str, upload_id: String) {
-        if let Ok(rec) = self.resolve_session(session_or_pane) {
-            rec.session.cancel_image(upload_id);
-        }
-    }
-
-    /// Reads what the terminal's agent last reported about its limits (ADR-0053).
-    pub async fn read_agent_limits(
-        &self,
-        session_or_pane: &str,
-    ) -> Result<Option<AgentLimits>, ShellError> {
-        let rec = self.resolve_session(session_or_pane)?;
-        rec.session
-            .read_agent_limits()
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))
-    }
-
-    /// Reads the next message that the terminal's agent suggests now (decision 0127).
-    pub async fn read_suggestion(
-        &self,
-        session_or_pane: &str,
-    ) -> Result<Option<String>, ShellError> {
-        let rec = self.resolve_session(session_or_pane)?;
-        Ok(rec.session.read_suggestion().await)
-    }
-
-    /// Clears a `HasDraft` conflict banner without sending.
-    pub fn clear_draft_conflict(&self, session_or_pane: &str) -> Result<(), ShellError> {
-        let rec = self.resolve_session(session_or_pane)?;
-        rec.session.clear_draft_conflict();
-        Ok(())
-    }
-
-    /// Forces an immediate channel reopen ("Try again").
-    pub fn retry(&self, session_or_pane: &str) -> Result<(), ShellError> {
-        let rec = self.resolve_session(session_or_pane)?;
-        rec.session.retry();
-        Ok(())
-    }
-
-    /// Closes a session by session ID or pane ID.
-    pub fn close_session(&self, session_or_pane: &str) {
-        let target_id = if self
-            .inner
-            .sessions
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .contains_key(session_or_pane)
-        {
-            Some(session_or_pane.to_owned())
-        } else {
-            self.inner
-                .pane_to_session
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .get(session_or_pane)
-                .cloned()
-        };
-        let Some(sid) = target_id else {
-            return;
-        };
-        let removed = self
-            .inner
-            .sessions
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&sid);
-        if let Some(rec) = removed {
-            let mut pane_map = self
-                .inner
-                .pane_to_session
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if pane_map
-                .get(&rec.pane_id)
-                .is_some_and(|v| v == &rec.session_id)
-            {
-                pane_map.remove(&rec.pane_id);
-            }
-            rec.session.close_nowait();
-        }
-    }
-
-    fn close_pane_session(&self, pane_id: &str) {
-        if let Some(sid) = self
-            .inner
-            .pane_to_session
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(pane_id)
-            && let Some(rec) = self
-                .inner
-                .sessions
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .remove(&sid)
-        {
-            rec.session.close_nowait();
-        }
-    }
-
-    /// Gracefully closes all active chat sessions during application shutdown.
+    /// Closes every view during application shutdown.
     pub fn shutdown(&self) {
-        let drained: Vec<Arc<ChatSessionRecord>> = self
-            .inner
-            .sessions
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .values()
-            .cloned()
-            .collect();
-        self.inner
-            .sessions
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
-        self.inner
-            .pane_to_session
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
-        for rec in drained {
-            rec.session.close_nowait();
-        }
+        self.views().clear();
     }
 
-    fn resolve_session(&self, session_or_pane: &str) -> Result<Arc<ChatSessionRecord>, ShellError> {
-        {
-            let sessions = self
-                .inner
-                .sessions
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(rec) = sessions.get(session_or_pane) {
-                return Ok(Arc::clone(rec));
-            }
-        }
-        let sid = self
-            .inner
-            .pane_to_session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(session_or_pane)
-            .cloned();
-        if let Some(sid) = sid {
-            let sessions = self
-                .inner
-                .sessions
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(rec) = sessions.get(&sid) {
-                return Ok(Arc::clone(rec));
-            }
-        }
-        Err(ShellError::PaneNotFound(session_or_pane.to_owned()))
+    fn views(&self) -> MutexGuard<'_, Vec<OpenView>> {
+        self.inner
+            .open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn resolve_target(
+    fn find<T>(
         &self,
-        pane_id: &str,
-        explicit_terminal_id: Option<&str>,
-        explicit_core_id: Option<&str>,
-        explicit_env_id: Option<&str>,
-    ) -> Result<(ConversationTarget, String), ShellError> {
-        let connected = self.inner.workbench.connected_core().ok_or_else(|| {
-            ShellError::Workbench(String::from("local environment not connected"))
-        })?;
-
-        let mounted_pane = (!pane_id.is_empty())
-            .then(|| self.inner.workbench.terminal_pane(pane_id))
-            .flatten();
-
-        let env_id = explicit_env_id
-            .filter(|s| !s.trim().is_empty())
-            .map(str::to_owned)
-            .or_else(|| {
-                mounted_pane
-                    .as_ref()
-                    .map(|p| p.address().environment_id.clone())
-                    .filter(|s| !s.is_empty())
-            })
-            .or_else(|| {
-                let snap = connected.env.snapshot();
-                (!snap.environment_id.is_empty()).then_some(snap.environment_id)
-            })
-            .unwrap_or_default();
-
-        let core_id = explicit_core_id
-            .filter(|s| !s.trim().is_empty())
-            .map(str::to_owned)
-            .or_else(|| {
-                mounted_pane
-                    .as_ref()
-                    .map(|p| p.address().core_id.clone())
-                    .filter(|s| !s.is_empty())
-            })
-            .unwrap_or_else(|| connected.core_id.clone());
-
-        let terminal_id = explicit_terminal_id
-            .filter(|s| !s.trim().is_empty())
-            .map(str::to_owned)
-            .or_else(|| {
-                mounted_pane
-                    .as_ref()
-                    .map(|p| p.address().terminal_id.clone())
-                    .filter(|s| !s.is_empty())
-            })
-            .or_else(|| {
-                let terminals = self.inner.workbench.catalog_terminals();
-                terminals
-                    .iter()
-                    .find(|(_, name, _, _)| {
-                        let lower = name.to_ascii_lowercase();
-                        lower.contains("claude") || lower.contains("codex") || lower.contains("agy")
-                    })
-                    .or_else(|| terminals.first())
-                    .map(|(id, _, _, _)| id.clone())
-            })
-            .ok_or_else(|| {
-                ShellError::PaneNotFound(format!("no terminal resolved for pane '{pane_id}'"))
-            })?;
-
-        let catalog_name = self
-            .inner
-            .workbench
-            .catalog_terminals()
-            .into_iter()
-            .find(|(id, _, _, _)| id == &terminal_id)
-            .map(|(_, name, _, _)| name)
-            .filter(|name| !name.trim().is_empty());
-
-        let label = match catalog_name {
-            Some(name) => format!("{name} ({terminal_id})"),
-            None => terminal_id.clone(),
-        };
-
-        Ok((
-            ConversationTarget {
-                environment_id: env_id,
-                core_id,
-                terminal_id,
-            },
-            label,
-        ))
+        view_or_pane: &str,
+        read: impl FnOnce(&OpenView) -> T,
+    ) -> Result<T, ShellError> {
+        self.views()
+            .iter()
+            .rev()
+            .find(|view| view.id == view_or_pane || view.pane_id == view_or_pane)
+            .map(read)
+            .ok_or_else(|| ShellError::PaneNotFound(view_or_pane.to_owned()))
     }
 }
 
-fn infer_agent_name(label: &str) -> String {
-    let lower = label.to_ascii_lowercase();
-    if lower.contains("codex") {
-        String::from("Codex")
-    } else if lower.contains("agy") || lower.contains("antigravity") {
-        String::from("Antigravity")
-    } else {
-        String::from("Claude Code")
-    }
+/// An NSH signal of what `receiver` holds, as `show` gives it, until `closed`.
+fn show_while_open<T, V>(
+    mut receiver: watch::Receiver<T>,
+    closed: CancellationToken,
+    show: fn(&T) -> V,
+) -> Signal<V>
+where
+    T: Send + Sync + 'static,
+    V: Clone + PartialEq + 'static,
+{
+    let shown = signal(show(&receiver.borrow_and_update()));
+    drop(spawn(async move {
+        loop {
+            tokio::select! {
+                () = closed.cancelled() => return,
+                changed = receiver.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                }
+            }
+            let next = show(&receiver.borrow_and_update());
+            shown.set(next);
+        }
+    }));
+    shown
 }
 
 fn build_view_modes_snapshot(
@@ -753,103 +438,55 @@ pub async fn handle_automation_method(
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
     };
-    let target_key = || -> Result<String, (i32, String)> {
-        opt_str("sessionId")
-            .or_else(|| opt_str("paneId"))
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| (-32602, String::from("missing sessionId or paneId")))
+    let opened = || {
+        let key = opt_str("viewId").or_else(|| opt_str("paneId"));
+        chat.chat(&key.unwrap_or_default())
+            .map_err(|err| (-32000, err.to_string()))
+    };
+    let parsed = |text: &str| {
+        serde_json::from_str::<serde_json::Value>(text).map_err(|err| (-32000, err.to_string()))
     };
 
     match method {
         "chat.open" => {
             let pane_id = opt_str("paneId").unwrap_or_else(|| String::from("pane-0"));
-            let term_id = opt_str("terminalId");
-            let core_id = opt_str("coreId");
-            let env_id = opt_str("environmentId");
-            let handle = tokio::runtime::Handle::current();
-            let sid = chat
-                .open_session_on_handle(
-                    &handle,
-                    &pane_id,
-                    term_id.as_deref(),
-                    core_id.as_deref(),
-                    env_id.as_deref(),
-                )
+            let target = ChatTarget {
+                environment_id: opt_str("environmentId").unwrap_or_default(),
+                core_id: opt_str("coreId").unwrap_or_default(),
+                terminal_id: opt_str("terminalId").unwrap_or_default(),
+            };
+            let id = chat
+                .open(&Handle::current(), &pane_id, target)
                 .map_err(|err| (-32000, err.to_string()))?;
-            let snap = chat
-                .snapshot(&sid)
-                .map_err(|err| (-32000, err.to_string()))?;
-            Ok(json!({ "sessionId": sid, "snapshot": snap }))
+            Ok(json!({ "viewId": id }))
         }
         "chat.snapshot" => {
-            let key = target_key()?;
-            let snap = chat
-                .snapshot(&key)
-                .map_err(|err| (-32000, err.to_string()))?;
-            Ok(json!(snap))
+            let opened = opened()?;
+            let rows = Arc::clone(&opened.rows().borrow());
+            let rows: Result<Vec<_>, _> = rows.iter().map(|row| parsed(&row.json)).collect();
+            let view = Arc::clone(&opened.view().borrow());
+            Ok(json!({ "rows": rows?, "view": parsed(&view)? }))
         }
-        "chat.sendMessage" => {
-            let key = target_key()?;
+        "chat.send" => {
             let text = opt_str("text").ok_or_else(|| (-32602, String::from("missing text")))?;
             let replace_draft = params
                 .get("replaceDraft")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false);
-            let outcome = chat.send_message(&key, text, replace_draft).await;
-            Ok(json!({ "outcome": outcome }))
+            let refusal = opened()?.send(text, Vec::new(), replace_draft).await;
+            Ok(json!({ "refusal": parsed(&refusal)? }))
         }
-        "chat.answerPermission" => {
-            let key = target_key()?;
-            let entry_id = opt_str("entryId").unwrap_or_default();
-            let keys: Vec<String> = params
-                .get("keys")
-                .and_then(serde_json::Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(serde_json::Value::as_str)
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default();
-            let label = opt_str("label");
-            let outcome = chat.answer_permission(&key, entry_id, keys, label).await;
-            Ok(json!(outcome))
-        }
-        "chat.stopTurn" => {
-            let key = target_key()?;
-            let outcome = chat.stop_turn(&key).await;
-            Ok(json!(outcome))
-        }
-        "chat.loadOlder" => {
-            let key = target_key()?;
-            let outcome = chat
-                .load_older(&key)
-                .await
-                .map_err(|err| (-32000, err.to_string()))?;
-            Ok(json!(outcome))
-        }
-        "chat.setConfig" => {
-            let key = target_key()?;
-            let config_id =
-                opt_str("configId").ok_or_else(|| (-32602, String::from("missing configId")))?;
-            let value = opt_str("value").ok_or_else(|| (-32602, String::from("missing value")))?;
-            let outcome = chat.set_config(&key, config_id, value).await;
-            Ok(json!(outcome))
-        }
-        "chat.clearDraftConflict" => {
-            let key = target_key()?;
-            chat.clear_draft_conflict(&key)
-                .map_err(|err| (-32000, err.to_string()))?;
-            Ok(json!({ "ok": true }))
-        }
-        "chat.retry" => {
-            let key = target_key()?;
-            chat.retry(&key).map_err(|err| (-32000, err.to_string()))?;
-            Ok(json!({ "ok": true }))
+        "chat.answer" => {
+            let answers = params.get("answers").cloned().unwrap_or_default();
+            let answers =
+                serde_json::from_value(answers).map_err(|err| (-32602, err.to_string()))?;
+            let request_id = opt_str("requestId").unwrap_or_default();
+            let refusal = opened()?.answer(request_id, answers).await;
+            Ok(json!({ "refusal": parsed(&refusal)? }))
         }
         "chat.close" => {
-            let key = target_key()?;
-            chat.close_session(&key);
+            let key = opt_str("viewId").or_else(|| opt_str("paneId"));
+            chat.close(&key.unwrap_or_default());
             Ok(json!({ "ok": true }))
         }
         "chat.getViewMode" => {

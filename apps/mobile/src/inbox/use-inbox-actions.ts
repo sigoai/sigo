@@ -117,12 +117,6 @@ export function useInboxActions({
     });
   }
 
-  function showEntryInSpaces(entry: InboxEntry) {
-    verification.cancel();
-    const computer = computers.get(entry.reference.environmentId);
-    showInSpaces({ id: entry.reference.environmentId, name: computer?.name ?? "" });
-  }
-
   return {
     isConnected,
     decide,
@@ -131,6 +125,5 @@ export function useInboxActions({
     open,
     openDirect,
     quickReply,
-    showEntryInSpaces,
   };
 }

@@ -1,114 +1,57 @@
-//! Claude Code slash command discovery for the Chat composer `/` menu.
+//! The `/` list: an agent's own commands, then the person's commands and skills (ADR-0102).
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Read as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use sigo_protocol::conversations::v1::ConversationCommand;
+use sigo_protocol::chat::v1::ChatCommand;
 
-use crate::claude::read_claude_session_file;
+use crate::claude::transcript::cut_ellipsis;
 
-/// Max commands offered in the `/` menu.
-pub(crate) const CONVERSATIONS_MAX_COMMANDS: usize = 400;
-/// Max characters for command description.
-pub(crate) const CONVERSATION_COMMAND_DESCRIPTION_CHARS: usize = 300;
-
-/// Validated slash command name (`^\w[\w:.-]{0,127}$`).
-pub(crate) fn is_valid_command_name(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    if bytes.is_empty() || bytes.len() > 128 {
-        return false;
-    }
-    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    let Some((&first, rest)) = bytes.split_first() else {
-        return false;
-    };
-    if !is_word(first) {
-        return false;
-    }
-    rest.iter()
-        .all(|&b| is_word(b) || matches!(b, b':' | b'.' | b'-'))
-}
-
+const MAX_COMMANDS: usize = 400;
+const DESCRIPTION_CHARS: usize = 300;
 const HEAD_BYTES: usize = 8 * 1024;
 
-const CLAUDE_BUILT_IN_COMMANDS: &[(&str, &str, bool)] = &[
-    ("clear", "Start a new conversation", false),
-    (
-        "compact",
-        "Summarize the conversation to free up context",
-        false,
-    ),
-    ("init", "Write a CLAUDE.md about this codebase", false),
-    ("review", "Review a pull request", false),
-    (
-        "security-review",
-        "Check the changes on this branch for security issues",
-        false,
-    ),
-    ("pr-comments", "Read the comments on a pull request", false),
-    ("model", "Choose the model", true),
-    ("resume", "Resume an earlier conversation", true),
-    (
-        "rewind",
-        "Go back to an earlier point in the conversation",
-        true,
-    ),
-    ("context", "Show how much context is used", true),
-    ("cost", "Show what this conversation cost", true),
-    ("status", "Show version, model and account", true),
-    ("config", "Open settings", true),
-    ("permissions", "Manage tool permissions", true),
-    ("memory", "Edit memory files", true),
-    ("agents", "Manage subagents", true),
-    ("mcp", "Manage MCP servers", true),
-    ("hooks", "Manage hooks", true),
-    ("doctor", "Check the installation", true),
-    ("help", "Show help", true),
-];
+/// `^\w[\w:.-]{0,127}$`
+fn is_valid_command_name(name: &str) -> bool {
+    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    name.len() <= 128
+        && name.bytes().next().is_some_and(is_word)
+        && name
+            .bytes()
+            .all(|b| is_word(b) || matches!(b, b':' | b'.' | b'-'))
+}
 
-/// Lists Claude Code's built-in commands followed by user commands/skills (project first, then `~/.claude`).
-pub(crate) fn list_claude_commands(
-    claude_home: &Path,
-    pid: Option<u32>,
-) -> Vec<ConversationCommand> {
-    let mut result: Vec<ConversationCommand> = CLAUDE_BUILT_IN_COMMANDS
+/// `folders` hold `commands` and `skills`, the nearest first: its command hides one of the same
+/// name further away. `skill_mark` starts the name of a skill.
+pub(crate) fn list_commands(
+    built_in: &[(&str, &str)],
+    skill_mark: char,
+    folders: &[PathBuf],
+) -> Vec<ChatCommand> {
+    let mut list: Vec<ChatCommand> = built_in
         .iter()
-        .map(|&(name, desc, terminal)| ConversationCommand {
-            name: name.to_owned(),
-            description: desc.to_owned(),
-            terminal,
-            hint: None,
+        .map(|(name, description)| ChatCommand {
+            name: format!("/{name}"),
+            description: (*description).to_owned(),
+            hint: String::new(),
         })
         .collect();
-    let mut names: HashSet<String> = result.iter().map(|c| c.name.clone()).collect();
-
-    let project_dir = read_claude_session_file(claude_home, pid)
-        .ok()
-        .and_then(|s| s.cwd)
-        .map(|cwd| Path::new(&cwd).join(".claude"));
-
-    let mut folders = Vec::new();
-    if let Some(proj) = project_dir {
-        folders.push(proj);
-    }
-    folders.push(claude_home.to_path_buf());
-
-    let mut own = Vec::new();
-    for folder in folders {
-        let mut found = command_files(&folder);
-        found.extend(skill_files(&folder));
-        for cmd in found {
-            if names.insert(cmd.name.clone()) {
-                own.push(cmd);
-            }
-        }
-    }
+    let mut names: HashSet<String> = list.iter().map(|command| command.name.clone()).collect();
+    let mut own: Vec<ChatCommand> = folders
+        .iter()
+        .flat_map(|folder| {
+            let mut found = command_files(folder);
+            found.extend(skill_files(folder, skill_mark));
+            found
+        })
+        .filter(|command| names.insert(command.name.clone()))
+        .collect();
     own.sort_by(|a, b| a.name.cmp(&b.name));
-    result.extend(own);
-    result.truncate(CONVERSATIONS_MAX_COMMANDS);
-    result
+    list.extend(own);
+    list.truncate(MAX_COMMANDS);
+    list
 }
 
 fn read_head(path: &Path) -> Option<String> {
@@ -119,12 +62,12 @@ fn read_head(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-fn collect_md_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+fn collect_md_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
-        if out.len() >= CONVERSATIONS_MAX_COMMANDS {
+        if out.len() >= MAX_COMMANDS {
             break;
         }
         let path = entry.path();
@@ -136,17 +79,17 @@ fn collect_md_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-fn command_files(folder: &Path) -> Vec<ConversationCommand> {
+fn command_files(folder: &Path) -> Vec<ChatCommand> {
     let dir = folder.join("commands");
     let mut paths = Vec::new();
     collect_md_files(&dir, &mut paths);
     let mut out = Vec::new();
-    for path in paths.into_iter().take(CONVERSATIONS_MAX_COMMANDS) {
+    for path in paths.into_iter().take(MAX_COMMANDS) {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
         if let Some(head) = read_head(&path)
-            && let Some(cmd) = to_command(stem, &head)
+            && let Some(cmd) = to_command('/', stem, &head)
         {
             out.push(cmd);
         }
@@ -154,13 +97,13 @@ fn command_files(folder: &Path) -> Vec<ConversationCommand> {
     out
 }
 
-fn skill_files(folder: &Path) -> Vec<ConversationCommand> {
+fn skill_files(folder: &Path, mark: char) -> Vec<ChatCommand> {
     let dir = folder.join("skills");
     let Ok(entries) = fs::read_dir(&dir) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for entry in entries.flatten().take(CONVERSATIONS_MAX_COMMANDS) {
+    for entry in entries.flatten().take(MAX_COMMANDS) {
         let Some(dir_name) = entry.file_name().to_str().map(ToOwned::to_owned) else {
             continue;
         };
@@ -176,14 +119,14 @@ fn skill_files(folder: &Path) -> Vec<ConversationCommand> {
             .get("name")
             .filter(|s| !s.is_empty())
             .map_or(dir_name.as_str(), String::as_str);
-        if let Some(cmd) = to_command(name, &head) {
+        if let Some(cmd) = to_command(mark, name, &head) {
             out.push(cmd);
         }
     }
     out
 }
 
-fn to_command(name: &str, head: &str) -> Option<ConversationCommand> {
+fn to_command(mark: char, name: &str, head: &str) -> Option<ChatCommand> {
     if !is_valid_command_name(name) {
         return None;
     }
@@ -197,22 +140,11 @@ fn to_command(name: &str, head: &str) -> Option<ConversationCommand> {
         .get("description")
         .filter(|s| !s.is_empty())
         .map_or(first_line, String::as_str);
-    let collapsed = collapse_whitespace(raw);
-    let description = if collapsed.chars().count() > CONVERSATION_COMMAND_DESCRIPTION_CHARS {
-        let mut s: String = collapsed
-            .chars()
-            .take(CONVERSATION_COMMAND_DESCRIPTION_CHARS - 1)
-            .collect();
-        s.push('…');
-        s
-    } else {
-        collapsed
-    };
-    Some(ConversationCommand {
-        name: name.to_owned(),
+    let description = cut_ellipsis(&collapse_whitespace(raw), DESCRIPTION_CHARS);
+    Some(ChatCommand {
+        name: format!("{mark}{name}"),
         description,
-        terminal: false,
-        hint: None,
+        hint: fields.get("argument-hint").cloned().unwrap_or_default(),
     })
 }
 
@@ -321,12 +253,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn validates_slash_command_names() {
-        assert!(is_valid_command_name("compact"));
-        assert!(is_valid_command_name("review:pr-1.2_ok"));
-        assert!(!is_valid_command_name(""));
-        assert!(!is_valid_command_name("-leading-dash"));
-        assert!(!is_valid_command_name("has space"));
-        assert!(!is_valid_command_name(&"a".repeat(129)));
+    fn lists_the_persons_commands_and_skills_after_the_agents_own() {
+        let dir = crate::log::tests::TestDir::new();
+        let (near, far) = (dir.join("project"), dir.join("home"));
+        let write = |path: PathBuf, text: &str| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        write(
+            near.join("commands/ship.md"),
+            "---\ndescription: Ship it\nargument-hint: [file]\n---\n",
+        );
+        write(far.join("commands/ship.md"), "Another one");
+        write(far.join("skills/draw/SKILL.md"), "# Draw a picture\n");
+        write(
+            far.join("skills/quiet/SKILL.md"),
+            "---\nuser-invocable: false\n---\n",
+        );
+        write(far.join("commands/has space.md"), "No");
+        let list = list_commands(&[("model", "Choose the model")], '$', &[near, far]);
+        let shown: Vec<_> = list
+            .iter()
+            .map(|c| (c.name.as_str(), c.description.as_str(), c.hint.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("/model", "Choose the model", ""),
+                ("$draw", "Draw a picture", ""),
+                ("/ship", "Ship it", "[file]"),
+            ]
+        );
     }
 }

@@ -5,14 +5,20 @@
 //  Created by Lakr233 on 2026/3/16.
 //
 
+import CoreGraphics
 import Foundation
 import GhosttyKit
 
 public final class InMemoryTerminalSession: @unchecked Sendable {
     private static let slowSurfaceWriteThreshold: TimeInterval = 0.5
 
+    /// Synchronized output, DEC mode 2026.
+    private static let beginFrame = Data("\u{1B}[?2026h".utf8)
+    private static let endFrame = Data("\u{1B}[?2026l".utf8)
+
     private let resizeLock = NSLock()
     private let surfaceAccess: InMemoryTerminalSurfaceAccess
+    let preedit: TerminalPreedit
     private var lastResize: InMemoryTerminalViewport?
     private let writeHandler: @Sendable (Data) -> Void
     private let resizeHandler: @Sendable (InMemoryTerminalViewport) -> Void
@@ -27,6 +33,7 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
             write: Self.writeToSurface,
             processExit: Self.reportProcessExit
         )
+        preedit = TerminalPreedit(surfaceAccess: surfaceAccess)
     }
 
     init(
@@ -42,12 +49,14 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
             write: surfaceWrite,
             processExit: processExit
         )
+        preedit = TerminalPreedit(surfaceAccess: surfaceAccess)
     }
 
     // MARK: - Surface Lifecycle
 
     func setSurface(_ surface: ghostty_surface_t?) {
         surfaceAccess.setSurface(surface)
+        preedit.reset()
         TerminalDebugLog.log(
             .lifecycle,
             "in-memory session surface=\(surface == nil ? "nil" : "set")"
@@ -160,13 +169,17 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
     /// Writes are processed in order on a per-session serial queue so parsing
     /// cannot block the caller or the main thread.
     public func receive(_ data: Data) {
-        guard surfaceAccess.enqueueWrite(data) else {
+        // The echo and the prediction that it replaces have to change in one frame, or the text shows twice for a moment.
+        let holdsFrame = preedit.shouldHoldFrame(for: data)
+        guard surfaceAccess.enqueueWrite(holdsFrame ? Self.beginFrame + data : data) else {
             TerminalDebugLog.log(
                 .output,
                 "terminal <- host dropped \(TerminalDebugLog.describe(data))"
             )
             return
         }
+        surfaceAccess.afterPendingOutput { [preedit] in preedit.outputParsed() }
+        if holdsFrame { surfaceAccess.enqueueWrite(Self.endFrame) }
 
         TerminalDebugLog.log(
             .output,
@@ -185,6 +198,20 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
             completion(surfaceAccess.withCurrentSurface { surface in
                 ghostty_surface_input_modes(surface)
             })
+        }
+    }
+
+    /// The cell of the cursor behind text that is drawn before its echo, in view points; nil when the terminal draws its
+    /// own cursor. Called on any thread.
+    public func onPredictedCursor(_ handler: @escaping @Sendable (CGRect?) -> Void) {
+        preedit.onPredictedCursor(handler)
+    }
+
+    /// Rows from the top of the screen down to the cursor or the last text, whichever is lower, read after all queued
+    /// output has been parsed. Nil without a surface.
+    public func readContentRows(completion: @escaping @Sendable (Int?) -> Void) {
+        surfaceAccess.afterPendingOutput { [surfaceAccess] in
+            completion(surfaceAccess.withCurrentSurface { TerminalCursorRow(on: $0)?.contentRows() } ?? nil)
         }
     }
 

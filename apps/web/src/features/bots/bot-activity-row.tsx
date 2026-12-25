@@ -153,13 +153,7 @@ export function ActivitySummaryRow({
         // A quiet text line like the session Chat's `Worked for` fold (DeskBotChat board).
         className="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-row border-0 bg-transparent p-0 text-body text-fg-subtle transition-colors outline-none hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus"
       >
-        {live && (
-          <span
-            aria-hidden="true"
-            className="size-1.5 shrink-0 rounded-capsule bg-fg-muted motion-safe:animate-pulse"
-          />
-        )}
-        <span>{label}</span>
+        <span className={cn(live && "chat-light")}>{label}</span>
         <ChevronRight
           aria-hidden="true"
           className={cn("size-3 transition-transform", expanded && "rotate-90")}

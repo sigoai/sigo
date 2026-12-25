@@ -29,6 +29,7 @@ mod rpc_router;
 mod rpc_server;
 mod runtime_bot_push;
 mod runtime_supervisor;
+mod session_prompts;
 mod source_comparison_rpc;
 mod streams;
 #[cfg(test)]

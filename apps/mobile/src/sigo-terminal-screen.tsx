@@ -1,13 +1,13 @@
 // Mobile terminal detail screen: access refusal recovery, Chat/terminal view switch, and the observer handoff.
-import { useNeedsTerminalDetour } from "@sigo/conversations/headless";
+import { useChat } from "@sigo/conversations/headless";
 import { relativePathSchema } from "@sigo/files/contract";
 import { useStore } from "@sigo/state/react";
 import { shownTitle, type TerminalReference } from "@sigo/terminals/contract";
-import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useEffectEvent, useState, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 
 import { ComputerUpdateCallout } from "./account/computer-screen.tsx";
-import { conversationsClientFor } from "./conversations-channel.ts";
+import { chatClientFor } from "./chat-client.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
@@ -27,7 +27,6 @@ import {
 } from "./storage/preferences-storage.ts";
 import { useTerminalChanges } from "./terminal-changes.tsx";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
-import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import { terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";
@@ -41,7 +40,7 @@ import {
   type TerminalViewSwitch,
 } from "./terminal-tools-menu.tsx";
 import { terminalToolId, type TerminalView } from "./terminal-tools.ts";
-import { FormScrollView } from "./ui/index.ts";
+import { ChatSettingsSheet, FormScrollView, Sheet, useSheet } from "./ui/index.ts";
 
 export function TerminalScreen({
   link,
@@ -57,7 +56,6 @@ export function TerminalScreen({
   onInbox,
   onSpaces,
   onViewing,
-  keyboardInput,
   onOpenChanges,
   onSelectPane,
   now,
@@ -69,18 +67,16 @@ export function TerminalScreen({
   resume: number;
   networkEpoch: number;
   fromInbox: boolean;
-  /** iPad split layout (no phone key bar or Spaces jump; the detail column bar has no back button). */
+  /** iPad split layout (no Spaces jump; the detail column bar has no back button). */
   tablet: boolean;
   /** Hide the phone bar in landscape when the keyboard is shown. */
   headerHidden: boolean;
   visible: boolean;
-  /** Chat view RequestCard "N more" jump: clears the detail stack and switches to Inbox. */
+  /** Chat after an answer, when nothing else waits: clears the detail stack and switches to Inbox. */
   onInbox: () => void;
   /** Disconnected / identity-mismatch banner recovery action: clears the detail stack and switches to Spaces. */
   onSpaces: () => void;
   onViewing: (viewing: boolean) => void;
-  /** iPad split layout: terminal view receives hardware keyboard directly; first keypress triggers implicit take control. */
-  keyboardInput: boolean;
   onOpenChanges: (title: string, path?: string) => void;
   onSelectPane: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
   now: number;
@@ -102,13 +98,7 @@ export function TerminalScreen({
   );
   const chatAvailable =
     projection.terminal?.state === "live" && hasChatSource(projection.terminal.program);
-  const detour = useNeedsTerminalDetour(
-    active && chatAvailable ? conversationsClientFor(environment) : undefined,
-    link.reference,
-    active && chatAvailable && chosenView === "chat",
-  );
   // Terminal screen mounts per link; paste operations and notices stay on the screen, preserving feedback across disconnects and background switches.
-  const latestPaste = useRef<TerminalClipboardOperation | undefined>(undefined);
   const folder = folderName(projection.terminal?.cwd ?? null);
   const [pasteNotice, setPasteNotice] = useState("");
   const accessSignal = environment.access?.signal;
@@ -116,8 +106,6 @@ export function TerminalScreen({
   const resetTransientState = useEffectEvent(() => {
     setReplyUnconfirmed(false);
     setPasteNotice("");
-    detour.clear();
-    latestPaste.current = undefined;
   });
   useEffect(() => {
     accessSignal?.addEventListener("abort", resetTransientState, { once: true });
@@ -199,11 +187,8 @@ export function TerminalScreen({
   }
 
   // A terminal with a Chat source defaults to Chat and remembers the chosen view (decision 0139).
-  const view: TerminalView = !chatAvailable || detour.active ? "terminal" : chosenView;
-  const selectView = (next: TerminalView) => {
-    detour.clear();
-    chooseTerminalView(link.reference, next);
-  };
+  const view: TerminalView = !chatAvailable ? "terminal" : chosenView;
+  const selectView = (next: TerminalView) => chooseTerminalView(link.reference, next);
   const viewTitle =
     projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title;
   const shownPlace = folder ? { ...place, folder } : place;
@@ -235,29 +220,32 @@ export function TerminalScreen({
         terminalId={terminalToolId(link.reference, projection.state?.projection)}
         place={shownPlace}
         selectView={selectView}
-        onNeedsTerminalOpen={detour.enter}
         environment={environment}
         reference={link.reference}
         draftTarget={draftTarget}
+        program={projection.terminal?.program}
         cwd={projection.terminal?.cwd}
         active={active}
-        onInbox={onInbox}
+        tablet={tablet}
+        now={now}
+        onHome={onInbox}
+        onOpenTerminal={onSelectPane}
         onViewing={onViewing}
         pageHeader={pageHeader}
         destinations={destinations}
-        onOpenDiff={
+        onOpenChanges={
           Platform.OS === "ios"
             ? (file) => {
                 const rootPath = changes.root?.rootPath;
                 const cwd = projection.terminal?.cwd;
-                const absolute = file.startsWith("/") ? file : cwd ? `${cwd}/${file}` : undefined;
+                const absolute = file?.startsWith("/") ? file : cwd ? `${cwd}/${file}` : undefined;
                 const prefix = rootPath?.endsWith("/")
                   ? rootPath
                   : rootPath
                     ? `${rootPath}/`
                     : undefined;
                 const relative =
-                  prefix && absolute?.startsWith(prefix)
+                  file && prefix && absolute?.startsWith(prefix)
                     ? absolute.slice(prefix.length)
                     : undefined;
                 const path = relativePathSchema.safeParse(relative);
@@ -280,10 +268,6 @@ export function TerminalScreen({
         clipboardFeedback={{
           pasteNotice,
           setPasteNotice,
-          isCurrentPaste: (paste) => latestPaste.current === paste,
-          rememberPaste: (paste) => {
-            latestPaste.current = paste;
-          },
         }}
         pageHeader={pageHeader}
         viewSwitch={chatAvailable ? { current: "terminal", onSelect: selectView } : undefined}
@@ -304,7 +288,6 @@ export function TerminalScreen({
           setAttempt((current) => current + 1);
         }}
         reconnectToken={attempt + resume + networkEpoch}
-        keyboardInput={keyboardInput}
       />
     );
   return (
@@ -321,30 +304,32 @@ function TerminalChatPage({
   place,
   pageHeader,
   selectView,
-  onNeedsTerminalOpen,
   destinations,
-  ...chat
-}: Omit<
-  ComponentProps<typeof TerminalChat>,
-  "pageHeader" | "onTerminal" | "onNeedsTerminalOpen"
-> & {
+  ...page
+}: Omit<ComponentProps<typeof TerminalChat>, "pageHeader"> & {
   readonly href: string;
   readonly terminalId: string | undefined;
   readonly place: TerminalPlace | undefined;
   readonly pageHeader: PageHeader;
   readonly selectView: TerminalViewSwitch["onSelect"];
-  readonly onNeedsTerminalOpen: () => void;
   readonly destinations: TerminalDestinations;
 }) {
+  const settings = useSheet();
+  const chat = chatClientFor(page.environment).terminal(page.reference);
+  // The conversation below keeps it current.
+  const { state } = useChat(chat, undefined);
+  const hasSettings =
+    state !== undefined && (state.status.settings.length > 0 || state.status.limits !== undefined);
   const tools = useTerminalTools({
-    address: chat.reference.terminalId,
-    coreId: chat.reference.coreId,
+    address: page.reference.terminalId,
+    coreId: page.reference.coreId,
     href,
     terminalId,
     folder: place?.folder,
     computer: place?.computer,
     viewSwitch: { current: "chat", onSelect: selectView },
     destinations,
+    onSettings: hasSettings ? () => void settings.present() : undefined,
   });
 
   return (
@@ -357,12 +342,10 @@ function TerminalChatPage({
         tools.feedback && <View className="flex-row justify-end px-4">{tools.feedback}</View>
       )}
       {tools.sheet}
-      <TerminalChat
-        {...chat}
-        pageHeader={{ ...pageHeader, right: [tools.barItem] }}
-        onTerminal={() => selectView("terminal")}
-        onNeedsTerminalOpen={onNeedsTerminalOpen}
-      />
+      <Sheet controller={settings} testID="chat-settings-sheet">
+        {state && <ChatSettingsSheet chat={chat} state={state} onClose={settings.cancel} />}
+      </Sheet>
+      <TerminalChat {...page} pageHeader={{ ...pageHeader, right: [tools.barItem] }} />
     </View>
   );
 }

@@ -15,7 +15,7 @@ use crate::agent_context::{AgentContext, CallerPeer};
 use crate::approvals::ApprovalAuthority;
 use crate::handler::HandlerHolder;
 use crate::handoff::HandoffTarget;
-use crate::inbox::InboxRequest;
+use crate::inbox::{InboxPermissionPrompt, InboxRequest};
 
 pub type PortFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -125,20 +125,21 @@ pub trait HandoffTitlePort: Send + Sync + 'static {
     fn title<'a>(&'a self, target: &'a HandoffTarget) -> PortFuture<'a, Option<String>>;
 }
 
-/// Screen classification needed by Inbox screen-only permission cards and reply guards.
+/// What an agent's screen waits for, as far as a Quick reply has to know.
 #[derive(Debug, Clone, PartialEq)]
-pub enum InboxScreenState {
-    Ready,
-    RecognizedPrompt,
-    PendingPermission(Box<sigo_protocol::conversations::v1::PermissionEntry>),
-    NeedsTerminal,
+pub enum InboxScreen {
+    /// Its message field is open.
+    Open,
+    /// It asks this, and these keys answer.
+    Asks(InboxPermissionPrompt),
+    /// Anything else. No key is safe without looking.
+    Other,
 }
 
-/// Narrow Chat-adapter screen-classification port (implemented by the daemon over `sigo-conversations`).
-pub trait ScreenPermissionPort: Send + Sync + 'static {
-    fn checks_screen_before_send(&self, app: &str) -> bool;
-    fn screen_only_permissions(&self, app: &str) -> bool;
-    fn detect_screen(&self, app: &str, screen_text: &str) -> InboxScreenState;
-    /// What clients call this question in `ReplyInbox`.
-    fn question_name(&self, asked: &sigo_protocol::conversations::v1::PermissionEntry) -> String;
+/// Reads agents' screens (implemented by the daemon over `sigo-conversations`).
+pub trait AgentScreenPort: Send + Sync + 'static {
+    /// The agent does not say what it waits for, except on its screen.
+    fn asks_silently(&self, app: &str) -> bool;
+    /// None for an agent Sigo does not know.
+    fn read(&self, app: &str, text: &str) -> Option<InboxScreen>;
 }

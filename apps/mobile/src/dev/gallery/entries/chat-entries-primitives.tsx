@@ -3,7 +3,6 @@ import { View } from "react-native";
 
 import {
   ChatSurface,
-  ChatThreadComposerAttach,
   DateDivider,
   MessageActions,
   MessageRow,
@@ -26,10 +25,8 @@ import {
 import type { GalleryEntry } from "../gallery-types.ts";
 import {
   ACTIONS,
-  ComposerAttachmentDemo,
-  ComposerDemo,
-  TerminalComposerDemo,
-  ThreadComposerDemo,
+  GALLERY_PICTURES,
+  TerminalMessageBoxDemo,
   WithRegistry,
 } from "./chat-fixtures.tsx";
 
@@ -138,58 +135,63 @@ export const chatPrimitiveEntries: readonly GalleryEntry[] = [
     ],
   },
   {
-    component: "ChatComposer",
+    component: "TerminalMessageBox",
     states: [
-      { label: "Empty", render: () => <ComposerDemo busy={false} initial="" /> },
-      { label: "With draft", render: () => <ComposerDemo busy={false} initial="Continue" /> },
-      { label: "busy (stoppable)", render: () => <ComposerDemo busy initial="" /> },
-      { label: "locked", render: () => <ComposerDemo busy={false} initial="" locked /> },
-      { label: "Invalid attachment", render: () => <ComposerAttachmentDemo /> },
-      { label: "Terminal key toggle + key bar", render: () => <TerminalComposerDemo /> },
-      { label: "Sending", render: () => <ComposerDemo busy={false} initial="Continue" sending /> },
+      { label: "Empty", render: () => <TerminalMessageBoxDemo initial="" /> },
+      {
+        label: "Long draft",
+        render: () => (
+          <TerminalMessageBoxDemo
+            initial={
+              "Wait for Android. On a Pixel I will test:\n1. Opening a terminal\n2. Turning the screen\n3. Typing Chinese names\n4. The arrow pad\n5. Dictation\n6. A picture"
+            }
+          />
+        ),
+      },
+      {
+        label: "Dictating",
+        render: () => (
+          <TerminalMessageBoxDemo
+            initial="run the tests and"
+            dictation={{ state: "listening", onToggle: noop }}
+          />
+        ),
+      },
+      {
+        label: "Dictation getting ready",
+        render: () => (
+          <TerminalMessageBoxDemo initial="" dictation={{ state: "preparing", onToggle: noop }} />
+        ),
+      },
+      {
+        label: "Dictation downloading a language",
+        render: () => (
+          <TerminalMessageBoxDemo
+            initial=""
+            dictation={{
+              state: "preparing",
+              download: { language: "French", percent: 13 },
+              onToggle: noop,
+            }}
+          />
+        ),
+      },
+      {
+        label: "Pictures",
+        render: () => (
+          <TerminalMessageBoxDemo initial="Look at these" pictures={GALLERY_PICTURES} />
+        ),
+      },
+      { label: "Sending", render: () => <TerminalMessageBoxDemo initial="Continue" sending /> },
       {
         label: "Disconnected draft (Unsent)",
-        render: () => <ComposerDemo busy={false} initial="1" ready={false} statusLabel="Unsent" />,
-      },
-    ],
-  },
-  {
-    component: "ChatThreadComposer",
-    states: [
-      { label: "Empty", render: () => <ThreadComposerDemo initial="" /> },
-      { label: "One line", render: () => <ThreadComposerDemo initial="Run the tests" /> },
-      {
-        label: "Expanded (lines above the toolbar)",
         render: () => (
-          <ThreadComposerDemo
-            initial={"Run the tests in apps/mobile\nthen fix what fails and summarize the changes"}
-          />
-        ),
-      },
-      { label: "Stop (agent working)", render: () => <ThreadComposerDemo initial="" stoppable /> },
-      { label: "Uploading", render: () => <ThreadComposerDemo initial="Look at this" sending /> },
-      { label: "Not ready", render: () => <ThreadComposerDemo initial="Hello" ready={false} /> },
-    ],
-  },
-  {
-    component: "ChatThreadComposerAttach",
-    states: [
-      {
-        label: "Attach",
-        render: () => (
-          <ChatThreadComposerAttach testID="gallery-attach" label="Attach" onPress={noop} />
+          <TerminalMessageBoxDemo initial="Continue" ready={false} statusLabel="Unsent" />
         ),
       },
       {
-        label: "Paste",
-        render: () => (
-          <ChatThreadComposerAttach
-            testID="gallery-attach-paste"
-            label="Paste"
-            icon="clipboard-outline"
-            onPress={noop}
-          />
-        ),
+        label: "Terminal gone",
+        render: () => <TerminalMessageBoxDemo initial="Continue" readOnly statusLabel="Unsent" />,
       },
     ],
   },
@@ -201,7 +203,7 @@ export const chatPrimitiveEntries: readonly GalleryEntry[] = [
         render: () => (
           <View className="h-[320px]">
             <WithRegistry>
-              <ChatSurface footer={<ComposerDemo busy={false} initial="" />}>
+              <ChatSurface footer={<TerminalMessageBoxDemo initial="" />}>
                 {() => (
                   <View className="gap-2 p-2">
                     <MessageRow

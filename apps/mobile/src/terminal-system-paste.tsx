@@ -1,11 +1,12 @@
 import { MAX_TERMINAL_IMAGE_BYTES, terminalImageTypeSchema } from "@sigo/terminals/contract";
 import { requireNativeModule, requireNativeView } from "expo";
 import { useEffect, useRef, type Ref } from "react";
-import { Platform, type ViewStyle } from "react-native";
+import { Platform, Pressable, type ViewStyle } from "react-native";
 import { z } from "zod";
 
+import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
-import { ChatThreadComposerAttach, GlassIconButton } from "./ui/index.ts";
+import { Icon } from "./ui/index.ts";
 
 const clipboardContent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("text"), text: z.string() }),
@@ -42,19 +43,19 @@ const PasteControl =
     ? requireNativeView<{
         ref: Ref<PasteView>;
         onPaste(event: { nativeEvent: unknown }): void;
-        plain: boolean;
+        surfaceColor: string;
+        glyphColor: string;
         style: ViewStyle;
       }>("SigoTerminalPaste")
     : undefined;
 
+/** The system's own paste button, drawn as a bare glyph on a `surface-float` card. */
 export function TerminalSystemPaste({
   onStart,
-  plain = false,
 }: {
   onStart: () => TerminalClipboardOperation | undefined;
-  /** A bare glyph for a control inside a surface of its own (the Chat composer); default a filled button. */
-  plain?: boolean;
 }) {
+  const colors = useThemeColors();
   const view = useRef<PasteView>(null);
   const pending = useRef<{ id: string; cancel(): void; finish(value: ClipboardContent): void }>(
     undefined,
@@ -93,7 +94,8 @@ export function TerminalSystemPaste({
     return (
       <PasteControl
         ref={view}
-        plain={plain}
+        surfaceColor={colors.surfaceFloat}
+        glyphColor={colors.fgMuted}
         style={{ width: 44, height: 44 }}
         onPaste={({ nativeEvent }) => {
           const parsed = pasteEvent.safeParse(nativeEvent);
@@ -129,19 +131,15 @@ export function TerminalSystemPaste({
       if (pending.current === reading) reading.finish({ kind: "failed" });
     }
   }
-  return plain ? (
-    <ChatThreadComposerAttach
+  return (
+    <Pressable
       testID="terminal-system-paste"
-      label="Paste"
-      icon="clipboard-outline"
-      onPress={() => void paste()}
-    />
-  ) : (
-    <GlassIconButton
-      name="clipboard-outline"
+      accessibilityRole="button"
       accessibilityLabel="Paste"
       onPress={() => void paste()}
-      testID="terminal-system-paste"
-    />
+      className="h-11 w-11 items-center justify-center active:opacity-70"
+    >
+      <Icon name="clipboard-outline" size={20} color={colors.fgMuted} />
+    </Pressable>
   );
 }

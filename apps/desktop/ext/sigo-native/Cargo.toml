@@ -27,7 +27,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 sigo-account-client = { workspace = true }
-sigo-conversation-client = { workspace = true }
+sigo-chat-client = { workspace = true }
 sigo-environment-client = { workspace = true }
 sigo-host-core = { workspace = true }
 sigo-layout-client = { workspace = true }

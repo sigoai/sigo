@@ -12,11 +12,11 @@ import { AccessibilityInfo } from "react-native";
 import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { VoiceDictationBackend } from "../dictation/voice-dictation.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { headerSubviews, stackItemHeader } from "../page-header/testing.ts";
 import { botDrafts } from "../terminal-drafts.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
-import type { VoiceDictationBackend } from "./voice-dictation.ts";
 
 vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => false }));
 vi.mock("react-native", async () => {
@@ -91,6 +91,7 @@ vi.mock("../ui/index.ts", async () => {
     EmptyState: host("EmptyState"),
     LoadingPanel: host("LoadingPanel"),
     SkeletonBlocks: host("SkeletonBlocks"),
+    WorkingText: host("WorkingText"),
     Segmented: host("Segmented"),
     Sheet: host("Sheet"),
     SheetScrollView: host("SheetScrollView"),

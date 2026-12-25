@@ -24,15 +24,19 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
   <div class="behind"><dc-import name="DeskShell" theme="{{theme}}" focus="none" panes="{{panes}}" work-empty="{{workEmpty}}" hint-size="100%,900px"></dc-import></div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["offline","startFailed","updateDesktop"],"default":"offline"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["offline","startFailed","updating","updateFailed","blocked","updateDesktop"],"default":"offline"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // offline = someone turned Sigo off on this computer; startFailed = it did not start after four tries; updateDesktop = the part that runs terminals was updated from elsewhere, and the app is too old for it.
-    // The other way round needs nobody: the app updates that part by itself
+    // The other way round needs nobody: the app updates that part by itself when it opens (decision 0196). updating = that takes more than a second; before, the page has its loading shape (DeskStateEmptyWork).
+    // updateFailed = it did not work, and what ran before is too old for this app; blocked = macOS does not let Sigo run in the background
     const workEmpty = {
       offline: { shape: 'power', title: 'Sigo is turned off on this computer', detail: 'Turn it on to use your terminals here and on your phone.', primary: 'Turn on' },
       startFailed: { shape: 'computer', title: 'Sigo could not start on this computer', detail: 'Your files and saved conversations are not affected.', primary: 'Try again', secondary: 'Copy details' },
+      updating: { shape: 'computer', title: 'Updating Sigo on this computer', detail: 'Your terminals keep running and will be here in a moment.' },
+      updateFailed: { shape: 'computer', title: 'Sigo could not finish its update', detail: 'Your terminals keep running, but this app cannot show them yet.', primary: 'Try again', secondary: 'Copy details' },
+      blocked: { shape: 'power', title: 'Allow Sigo to run in the background', detail: 'macOS has turned it off, so your terminals cannot open here.', primary: 'Open Login Items' },
       updateDesktop: { shape: 'computer', title: 'Update Sigo to open your terminals', detail: 'It takes a minute, and your agents keep running.', primary: 'Update Sigo' }
     }[this.props.state ?? 'offline'];
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', panes: [], workEmpty };

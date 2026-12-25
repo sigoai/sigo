@@ -24,6 +24,7 @@ vi.mock("../ui/index.ts", () => ({
   Icon: "Icon",
   LoadingPanel: "LoadingPanel",
   SkeletonBlocks: "SkeletonBlocks",
+  WorkingText: "WorkingText",
   StatusDot: "StatusDot",
   Toggle: "Toggle",
 }));
@@ -36,7 +37,7 @@ import { ProofDiffModal, ProofMediaModal } from "./live-preview-sheet.tsx";
 type Root = ReturnType<typeof createRoot>;
 
 function newRoot() {
-  return createRoot({ textComponentTypes: ["Text", "Button", "Callout"] });
+  return createRoot({ textComponentTypes: ["Text", "Button", "Callout", "WorkingText"] });
 }
 
 function find(root: Root, id: string) {

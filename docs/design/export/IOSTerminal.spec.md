@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:6ae6b7e60c1345cb`
+- Source hash: `sha256:84bbb59bf817f006`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,17 +17,17 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | question / next / working / typing / draft / recent / sendMenu / keys / shell / scrolledUp / pinch / menu / otherDevice / reconnecting / noConnection / offline / restarted / restartedShell / opening | "question" |
+| `state` | enum | question / next / working / typing / ctrl / arrows / page2 / page3 / message / writing / draft / attach / picture / sendMenu / dictating / shell / scrolledUp / pinch / menu / otherDevice / reconnecting / noConnection / offline / restarted / restartedShell / opening | "question" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=question / working / typing / draft / recent / sendMenu / keys / pinch / scrolledUp / otherDevice | ios | partial | 0 |
+| platform=ios, state=question / working / typing / ctrl / arrows / page2 / page3 / message / writing / draft / attach / picture / sendMenu / dictating / pinch / scrolledUp / otherDevice | ios | partial | 0 |
 | platform=ios, state=menu | ios | partial | 0 |
 | platform=ios, state=reconnecting / noConnection | ios | partial | 0 |
 | platform=ios, state=next / shell / offline / restarted / restartedShell / opening | ios | not-started | 0 |
-| platform=android, state=question / typing / menu / reconnecting / otherDevice | android | not-started | 0 |
+| platform=android, state=question / typing / writing / menu / reconnecting / otherDevice | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export/IOSTerminal/`, 2×, not committed):
 
@@ -39,14 +39,28 @@ State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export
 | platform=ios, state=working | light | `IOSTerminal/platform-ios__state-working.light.png` |
 | platform=ios, state=typing | dark | `IOSTerminal/platform-ios__state-typing.dark.png` |
 | platform=ios, state=typing | light | `IOSTerminal/platform-ios__state-typing.light.png` |
+| platform=ios, state=ctrl | dark | `IOSTerminal/platform-ios__state-ctrl.dark.png` |
+| platform=ios, state=ctrl | light | `IOSTerminal/platform-ios__state-ctrl.light.png` |
+| platform=ios, state=arrows | dark | `IOSTerminal/platform-ios__state-arrows.dark.png` |
+| platform=ios, state=arrows | light | `IOSTerminal/platform-ios__state-arrows.light.png` |
+| platform=ios, state=page2 | dark | `IOSTerminal/platform-ios__state-page2.dark.png` |
+| platform=ios, state=page2 | light | `IOSTerminal/platform-ios__state-page2.light.png` |
+| platform=ios, state=page3 | dark | `IOSTerminal/platform-ios__state-page3.dark.png` |
+| platform=ios, state=page3 | light | `IOSTerminal/platform-ios__state-page3.light.png` |
+| platform=ios, state=message | dark | `IOSTerminal/platform-ios__state-message.dark.png` |
+| platform=ios, state=message | light | `IOSTerminal/platform-ios__state-message.light.png` |
+| platform=ios, state=writing | dark | `IOSTerminal/platform-ios__state-writing.dark.png` |
+| platform=ios, state=writing | light | `IOSTerminal/platform-ios__state-writing.light.png` |
 | platform=ios, state=draft | dark | `IOSTerminal/platform-ios__state-draft.dark.png` |
 | platform=ios, state=draft | light | `IOSTerminal/platform-ios__state-draft.light.png` |
-| platform=ios, state=recent | dark | `IOSTerminal/platform-ios__state-recent.dark.png` |
-| platform=ios, state=recent | light | `IOSTerminal/platform-ios__state-recent.light.png` |
+| platform=ios, state=attach | dark | `IOSTerminal/platform-ios__state-attach.dark.png` |
+| platform=ios, state=attach | light | `IOSTerminal/platform-ios__state-attach.light.png` |
+| platform=ios, state=picture | dark | `IOSTerminal/platform-ios__state-picture.dark.png` |
+| platform=ios, state=picture | light | `IOSTerminal/platform-ios__state-picture.light.png` |
 | platform=ios, state=sendMenu | dark | `IOSTerminal/platform-ios__state-sendMenu.dark.png` |
 | platform=ios, state=sendMenu | light | `IOSTerminal/platform-ios__state-sendMenu.light.png` |
-| platform=ios, state=keys | dark | `IOSTerminal/platform-ios__state-keys.dark.png` |
-| platform=ios, state=keys | light | `IOSTerminal/platform-ios__state-keys.light.png` |
+| platform=ios, state=dictating | dark | `IOSTerminal/platform-ios__state-dictating.dark.png` |
+| platform=ios, state=dictating | light | `IOSTerminal/platform-ios__state-dictating.light.png` |
 | platform=ios, state=pinch | dark | `IOSTerminal/platform-ios__state-pinch.dark.png` |
 | platform=ios, state=pinch | light | `IOSTerminal/platform-ios__state-pinch.light.png` |
 | platform=ios, state=scrolledUp | dark | `IOSTerminal/platform-ios__state-scrolledUp.dark.png` |
@@ -75,6 +89,8 @@ State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export
 | platform=android, state=question | light | `IOSTerminal/platform-android__state-question.light.png` |
 | platform=android, state=typing | dark | `IOSTerminal/platform-android__state-typing.dark.png` |
 | platform=android, state=typing | light | `IOSTerminal/platform-android__state-typing.light.png` |
+| platform=android, state=writing | dark | `IOSTerminal/platform-android__state-writing.dark.png` |
+| platform=android, state=writing | light | `IOSTerminal/platform-android__state-writing.light.png` |
 | platform=android, state=menu | dark | `IOSTerminal/platform-android__state-menu.dark.png` |
 | platform=android, state=menu | light | `IOSTerminal/platform-android__state-menu.light.png` |
 | platform=android, state=reconnecting | dark | `IOSTerminal/platform-android__state-reconnecting.dark.png` |
@@ -89,7 +105,7 @@ State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent-dim`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-glass`, `--surface-ground`, `--surface-modal`, `--surface-pane`, `--surface-terminal`
+`--accent`, `--accent-dim`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-accent-dim`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-glass`, `--surface-ground`, `--surface-modal`, `--surface-pane`, `--surface-terminal`
 
 ## Structure
 
@@ -173,55 +189,73 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button type=“button”
         - “{{c.key}}”
         - “{{c.text}}”
-- if `{{sendMenu}}`
-  - div role=“menu” aria-label=“Send options”
-    - button role=“menuitem” type=“button”
-      - “Insert, don't send”
-      - “Finish it in the terminal”
-- if `{{recent}}`
-  - div role=“menu” aria-label=“Sent before”
-    - each `{{recent}}` as `h`
-      - button role=“menuitem” type=“button”
-        - “{{h.text}}”
-        - “{{h.when}}”
 - if `{{field}}`
-  - if `{{tall}}`
-    - div role=“group” aria-label=“Pictures”
-      - div role=“img” aria-label=“Picture 1”
+  - section aria-label=“Message box”
+    - if `{{picture}}`
+      - div role=“group” aria-label=“Pictures”
+        - div role=“img” aria-label=“Picture 1”
+          - svg
+          - button aria-label=“Remove picture 1” type=“button”
+            - svg
+    - div role=“textbox” aria-label=“{{hint}}”
+      - “{{line}}”
+      - if `{{caret}}`
+    - button aria-label=“Paste” type=“button”
+      - svg
+    - button aria-label=“Attach” aria-expanded=“{{attachOpen}}” type=“button”
+      - svg
+    - span role=“status” “{{listening}}”
+    - if `{{quiet}}`
+      - button aria-label=“Dictate” type=“button”
         - svg
-    - div role=“textbox” aria-label=“{{hint}}” “{{draft}}”
-  - button aria-label=“Add a picture” type=“button”
-    - svg
-  - if `{{tall}}`
-    - button aria-label=“Sent before” aria-expanded=“{{recentOpen}}” type=“button”
-      - svg
-  - span role=“textbox” aria-label=“{{hint}}”
-    - “{{line}}”
-    - if `{{lineCaret}}`
-  - if `{{sends}}`
-    - button aria-label=“Send” type=“button”
-      - svg
-  - if `{{stops}}`
-    - button aria-label=“Stop” type=“button”
+    - if `{{dictating}}`
+      - button aria-label=“Stop dictating” type=“button”
+        - svg
+    - button aria-label=“Send” aria-expanded=“{{sendOpen}}” type=“button”
       - svg
 - if `{{keyBar}}`
-  - button aria-label=“{{switchLabel}}” type=“button”
-    - if `{{direct}}`
-      - svg
-    - if `{{boxed}}`
-      - svg
   - div role=“toolbar” aria-label=“Terminal keys”
     - each `{{keyBar}}` as `k`
-      - button aria-label=“{{k.label}}” type=“button”
+      - button aria-label=“{{k.label}}” aria-pressed=“{{k.on}}” type=“button”
         - “{{k.glyph}}”
         - if `{{k.icon}}`
           - svg
+    - each `{{pages}}` as `d`
+  - div role=“group” aria-label=“Typing”
+    - if `{{enter}}`
+      - button aria-label=“Enter” type=“button”
+        - svg
+    - button aria-label=“{{keyboardLabel}}” type=“button”
+      - svg
+    - button aria-label=“{{boxLabel}}” aria-expanded=“{{boxOpen}}” type=“button”
+      - svg
 - if `{{keyboard}}`
   - each `{{keyboard}}` as `r`
     - each `{{r.keys}}` as `k`
       - “{{k.label}}”
       - if `{{k.icon}}`
         - svg
+- if `{{arrows}}`
+  - div role=“toolbar” aria-label=“Arrow keys”
+    - each `{{arrows}}` as `k`
+      - button aria-label=“{{k.label}}” type=“button”
+        - svg
+- if `{{sendMenu}}`
+  - div role=“menu” aria-label=“Send”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “Send with Enter”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “Type without Enter”
+- if `{{attach}}`
+  - div role=“menu” aria-label=“Attach”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “Camera”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “Photo library”
 
 ## Copy
 
@@ -248,16 +282,23 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Needs you”
 - “Add an index to the orders table?”
 - “Options”
-- “Send options”
-- “Insert, don't send”
-- “Finish it in the terminal”
-- “Sent before”
+- “Message box”
 - “Pictures”
 - “Picture 1”
-- “Add a picture”
+- “Remove picture 1”
+- “Paste”
+- “Attach”
+- “Dictate”
+- “Stop dictating”
 - “Send”
-- “Stop”
 - “Terminal keys”
+- “Typing”
+- “Enter”
+- “Arrow keys”
+- “Send with Enter”
+- “Type without Enter”
+- “Camera”
+- “Photo library”
 
 ### Script (default data and state-switched copy)
 
@@ -337,20 +378,47 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Still waiting for MacBook Pro”
 - “It may be asleep or have a weak connection. The terminal opens as soon as it replies.”
 - “Back to Home”
-- “Or answer in your own words”
-- “Type a command”
-- “Message Antigravity”
-- “Message Claude Code”
 - “Wait, I will test it tonight”
-- “Wait for Android”
-- “Run check again and fix what fails”
-- “Wait for Android. On a Pixel I will test: 1. Opening a terminal 2. Turning the screen 3. Typing Chinese names”
-- “Use the message field”
-- “Type in the terminal”
+- “Wait for Android and test it on a Pixel”
+- “Wait for Android. On a Pixel I will test: 1. Opening a terminal 2. Turning the screen 3. Typing Chinese names 4. The arrow keys 5. Dictation”
+- “Message or command”
+- “M12 3v18M3 12h18M9.500 5.500 12 3l2.500 2.500M9.500 18.500 12 21l2.500-2.500M5.500 9.500 3 12l2.500 2.500M18.500 9.500 21 12l-2.500 2.500”
+- “Escape”
+- “Control”
+- “Alt”
+- “Tab”
 - “⇧tab”
-- “Arrow keys, hold and drag”
-- “M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3”
-- “Previous command”
-- “M5 19l4-4-4-4M12 19h7M12 9l4-4 4 4”
-- “Next command”
-- “M5 13l4-4-4-4M12 13h7M12 15l4 4 4-4”
+- “Shift Tab”
+- “Arrows”
+- “^C”
+- “Control C”
+- “^D”
+- “Control D”
+- “^Z”
+- “Control Z”
+- “^L”
+- “Control L”
+- “Pipe”
+- “Tilde”
+- “Slash”
+- “Dash”
+- “Home”
+- “End”
+- “Page up”
+- “Page down”
+- “Wait for Android”
+- “Listening…”
+- “Close message box”
+- “Open message box”
+- “Hide keyboard”
+- “Show keyboard”
+- “M4.500 4h15A1.500 1.500 0 0 1 21 5.500v8a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 13.500v-8A1.500 1.500 0 0 1 4.500 4zM6.500 7.500h0M10 7.500h0M13.500 7.500h0M17 7.500h0M8.500 11.500h7M9.500 19l2.500 2 2.500-2”
+- “M4.500 6h15A1.500 1.500 0 0 1 21 7.500v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 16.500v-9A1.500 1.500 0 0 1 4.500 6zM6.500 10h0M10 10h0M13.500 10h0M17 10h0M8.500 14h7”
+- “Up arrow”
+- “M4 10l4-4 4 4”
+- “Left arrow”
+- “M10 4L6 8l4 4”
+- “Down arrow”
+- “M4 6l4 4 4-4”
+- “Right arrow”
+- “M6 4l4 4-4 4”

@@ -1,9 +1,5 @@
-// Must run first: Hermes lacks crypto.subtle by default, and the Secure channel reads globalThis.crypto.
-// install() registers native quick-crypto as WebCrypto.
-import { install } from "react-native-quick-crypto";
-
-install();
-
+// Must stay the first import: modules below read globalThis.crypto while they load.
+import "./src/install-crypto.ts";
 import "react-native-gesture-handler";
 import { registerRootComponent } from "expo";
 

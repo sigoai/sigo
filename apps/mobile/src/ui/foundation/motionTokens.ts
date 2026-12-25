@@ -23,20 +23,22 @@ export const motionDurations = {
   toggle: D.moderate,
   /** Skeleton pulse cycle (aligned with Tailwind `animate-pulse` 2s) */
   skeletonPulse: D.pulse,
+  /** The light that goes once through the words of what an agent does now. */
+  workingText: D.pulse,
   /** Sigo halftone loading wave. */
   brandLoading: BRAND_LOADING.cycleMs,
   /** Sheet exit */
   sheetExit: D.base,
   /** Sheet enter */
   sheetEnter: D.moderate,
-  /** Terminal input switch: message box and switch glyph crossfade (IOSTerminal `overlay=switching`, about 200 ms). */
-  inputSwitch: D.base,
+  /** Terminal message box and arrow pad fading in and out above the key bar (decision 0200). */
+  terminalInput: D.fast,
   /**
    * Chat composer: its text lifting above the toolbar row and the pill growing or shrinking with the draft's lines,
    * paired with `motionWorkletEasings.composerResize`.
    */
   composerResize: D.base,
-  /** Chat "Jump to latest" button fading in and out above the composer. */
+  /** Chat's "New messages" button fading in and out above the composer. */
   jumpToLatest: D.moderate,
   /** Global drawer fade in/out under "Reduce Motion" (ADR-0286 section 5: fade 200ms without translation). */
   drawerFade: D.base,
@@ -53,6 +55,8 @@ export const motionEasings = {
   drawerFade: cubicBezier(...E.standard),
   /** Skeleton pulse curve (from Tailwind `animate-pulse`). */
   skeletonPulse: cubicBezier(...E.pulse),
+  /** The light in `WorkingText` keeps one speed. */
+  workingText: "linear",
   /** Native CSS equivalent of the easing in BrandHalftone. */
   brandLoading: "ease-in-out",
 } as const;

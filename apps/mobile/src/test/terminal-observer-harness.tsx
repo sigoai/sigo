@@ -1,5 +1,5 @@
 import type { EnvironmentProjectionState, LocalCoreStatus } from "@sigo/environment/contract";
-import { act, useRef, useState } from "react";
+import { act, useState } from "react";
 import { createRoot as createTestRoot, type Root, type TestInstance } from "test-renderer";
 import { afterEach, expect, vi } from "vitest";
 
@@ -8,7 +8,8 @@ import type { MobileEnvironmentProjectionState } from "../environment/environmen
 import type { AccessRefusal } from "../environment/join.ts";
 import type { PageHeader } from "../page-header/page-header.ts";
 import type { TerminalChannel, ChannelEvent } from "../terminal-channel.ts";
-import type { TerminalClipboardOperation } from "../terminal-clipboard-operation.ts";
+import { terminalDraftTargetFromLink } from "../terminal-drafts.ts";
+import { terminalMessageBoxes } from "../terminal-message-box-state.ts";
 import { TerminalObserver } from "../terminal-observer.tsx";
 import type { TerminalModes } from "../ui/patterns/terminal-key-bar/terminalModes.ts";
 import { fakeEnvironmentConnection } from "./environment-connection.ts";
@@ -124,11 +125,21 @@ export interface HarnessProps {
   initialUnconfirmed?: boolean;
   tablet?: boolean;
   visible?: boolean;
-  keyboardInput?: boolean;
+  /** Whether the pane starts with its message box open. */
+  messageBoxOpen?: boolean;
   pageHeader?: PageHeader;
   headerHidden?: boolean;
   onSpaces?: () => void;
   onTerminalModes?: (modes: TerminalModes) => void;
+}
+
+export function harnessLink(coreId = "core") {
+  return {
+    service: new URL("https://example.test"),
+    environmentId: "env",
+    reference: { environmentId: "env", coreId, terminalId: "t1" },
+    href: `sigo://remote?environment=env&core=${coreId}&terminal=t1`,
+  };
 }
 
 export function Harness({
@@ -142,32 +153,25 @@ export function Harness({
   initialUnconfirmed = false,
   tablet = false,
   visible = true,
-  keyboardInput = false,
+  messageBoxOpen = true,
   pageHeader,
   headerHidden = false,
   onSpaces,
   onTerminalModes,
 }: HarnessProps) {
+  // A new link object on every render, as the page passes one.
+  const link = harnessLink(coreId);
+  useState(() => terminalMessageBoxes.setOpen(terminalDraftTargetFromLink(link), messageBoxOpen));
   const [draft, setDraft] = useState(initialDraft);
   const [replyUnconfirmed, setReplyUnconfirmed] = useState(initialUnconfirmed);
-  const latestPaste = useRef<TerminalClipboardOperation | undefined>(undefined);
   const [pasteNotice, setPasteNotice] = useState("");
   return (
     <TerminalObserver
       clipboardFeedback={{
         pasteNotice,
         setPasteNotice,
-        isCurrentPaste: (paste) => latestPaste.current === paste,
-        rememberPaste: (paste) => {
-          latestPaste.current = paste;
-        },
       }}
-      link={{
-        service: new URL("https://example.test"),
-        environmentId: "env",
-        reference: { environmentId: "env", coreId, terminalId: "t1" },
-        href: `sigo://remote?environment=env&core=${coreId}&terminal=t1`,
-      }}
+      link={link}
       environment={environment}
       environmentState={environmentState}
       active={active}
@@ -180,7 +184,6 @@ export function Harness({
       reconnectToken={reconnectToken}
       tablet={tablet}
       visible={visible}
-      keyboardInput={keyboardInput}
       headerHidden={headerHidden}
       {...(pageHeader && { pageHeader })}
       {...(onSpaces && { onSpaces })}

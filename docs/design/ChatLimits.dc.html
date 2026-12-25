@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Chat limits</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+.cl-quiet:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
+</style>
+</helmet>
+<!-- How much of the agent's own limits is used, as the agent reported it. Desktop: a ring at the end of the settings row, filled to the window that is used the most, and words beside it only when a limit is nearly or fully used (rule W3). Phone: a group in the agent's sheet. A number stands here only while it is true -->
+<div class="{{themeClass}}" style="{{s.root}}">
+  <sc-if value="{{desk}}" hint-placeholder-val="{{ true }}">
+    <button type="button" class="cl-quiet" aria-haspopup="dialog" aria-expanded="{{opened}}" aria-label="{{name}}" style="{{s.trigger}}">{{words}}<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke-width="2" aria-hidden="true" style="flex: none"><circle cx="7" cy="7" r="5.500" stroke="var(--fill-strong)"></circle><sc-if value="{{arc}}" hint-placeholder-val="{{ true }}"><circle cx="7" cy="7" r="5.500" pathLength="100" stroke="{{arcColor}}" stroke-dasharray="{{arc}} 100" transform="rotate(-90 7 7)"></circle></sc-if></svg></button>
+  </sc-if>
+  <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
+    <div role="{{role}}" aria-label="Limits" style="{{s.card}}">
+      <div style="{{s.head}}"><span style="{{s.title}}">Limits</span><span style="{{s.small}}">{{updated}}</span></div>
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="1">
+        <div style="{{s.group}}">
+          <sc-if value="{{g.name}}" hint-placeholder-val="{{ false }}"><span style="{{s.small}}">{{g.name}}</span></sc-if>
+          <sc-for list="{{g.windows}}" as="w" hint-placeholder-count="2">
+            <div style="display: flex; flex-direction: column; gap: {{gap}}px">
+              <div style="display: flex; gap: 8px"><span style="flex: 1">{{w.name}}<span style="{{s.small}} margin-left: 8px">{{w.line}}</span></span><span style="font-variant-numeric: tabular-nums">{{w.used}}</span></div>
+              <div style="{{s.track}}"><div style="{{w.bar}}"></div></div>
+            </div>
+          </sc-for>
+        </div>
+      </sc-for>
+      <sc-if value="{{foot}}" hint-placeholder-val="{{ false }}"><p style="{{s.foot}}">{{foot}}</p></sc-if>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"reading":{"editor":"enum","options":["normal","near","used","credits","startedAgain","old","groups"],"default":"normal"},"closed":{"editor":null},"bare":{"editor":null},"$preview":{"width":360,"height":380}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const platform = this.props.platform ?? 'desk';
+    const phone = platform !== 'desk', ios = platform === 'ios';
+    const theme = this.props.theme ?? 'dark';
+    // near: 80% or more. used: nothing left until the window starts again. credits: used up, but the account goes on with paid credits, so nothing is wrong. startedAgain: the time has passed and the agent has not reported since, so there is no number.
+    // old: an agent that was not started by Sigo reports nothing itself; this is the newest reading of the computer. groups: Antigravity has limits for each group of models
+    const reading = this.props.reading ?? 'normal';
+    // closed: only the ring. bare: mounted in the message field's row
+    const closed = this.props.closed === true || this.props.closed === 'true', bare = !!this.props.bare;
+    const win = (name, used, line, tone) => ({ name, used: used === null ? '' : used + '%', value: used, line, tone });
+    const hours = 'resets at 15:40', week = 'resets Monday, 9:00';
+    const sets = {
+      normal: [win('5 hours', 28, hours), win('This week', 16, week)],
+      near: [win('5 hours', 34, hours), win('This week', 82, week)],
+      used: [win('5 hours', 12, hours), win('This week', 100, week, 'danger')],
+      credits: [win('This week', 100, 'now on paid credits')],
+      startedAgain: [win('5 hours', null, 'reset at 9:40, no number yet'), win('This week', 16, week)],
+      old: [win('5 hours', null, 'reset since, no number yet'), win('This week', 16, week)]
+    };
+    const groups = reading === 'groups'
+      ? [{ name: 'Gemini models', windows: [win('5 hours', 8, hours), win('This week', 21, week)] }, { name: 'Claude and GPT models', windows: [win('5 hours', 0, hours), win('This week', 4, week)] }]
+      : [{ name: '', windows: sets[reading] }];
+    const all = groups.flatMap((g) => g.windows).filter((w) => w.value !== null);
+    const most = all.reduce((a, b) => b.value > a.value ? b : a);
+    const body = ios ? 17 : 16;
+    return {
+      themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
+      desk: !phone, open: !closed, opened: String(!closed), role: phone ? 'group' : 'dialog', gap: phone ? 7 : 6,
+      name: 'Limits: ' + all.map((w) => w.name + ' ' + w.used).join(', '), updated: { old: 'Updated yesterday, 18:20', startedAgain: 'Updated today, 9:12' }[reading] ?? 'Updated 2 min ago',
+      // The number stands beside the ring, so nobody takes it for something that loads; from 80% on, the words say which limit
+      words: { near: '82% of this week used', used: 'This week is used up' }[reading] ?? (most.value ? most.used : ''),
+      arc: most.value ? String(most.value) : '', arcColor: most.tone ? 'var(--danger)' : 'var(--fg)',
+      groups: groups.map((g) => ({ ...g, windows: g.windows.map((w) => ({ ...w, bar: 'width: ' + (w.value ?? 0) + '%; height: 100%; border-radius: 999px; background: ' + (w.tone ? 'var(--danger)' : 'var(--fg-muted)') + ';' })) })),
+      foot: reading === 'old' ? 'This Claude Code was started outside Sigo, so it does not report its limits here.' : '',
+      s: phone ? {
+        root: 'color: var(--fg); font-size: ' + body + 'px; line-height: 22px; font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'Roboto, system-ui, sans-serif;') + (bare ? '' : ' min-height: 100vh; box-sizing: border-box; padding: 16px; background: var(--surface-modal);'),
+        trigger: '', card: 'display: flex; flex-direction: column; gap: 16px; padding: 14px 18px 16px; border-radius: ' + (ios ? 26 : 24) + 'px; background: var(--fill-regular);',
+        head: 'display: flex; align-items: baseline; gap: 10px;', title: 'flex: 1; font-weight: ' + (ios ? 600 : 500) + ';', small: 'font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px; color: var(--fg-muted);',
+        group: 'display: flex; flex-direction: column; gap: 14px;', track: 'height: 6px; border-radius: 999px; background: var(--fill-strong); overflow: hidden;', foot: 'margin: 0; font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px; color: var(--fg-muted); text-wrap: pretty;'
+      } : {
+        root: 'position: relative; flex: none; display: flex; justify-content: flex-end; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px;' + (bare ? '' : ' min-height: 100vh; box-sizing: border-box; align-items: flex-end; padding: 12px; background: var(--surface-pane);'),
+        trigger: 'height: 28px; min-width: 28px; flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 7px; border: 0; border-radius: var(--radius-capsule); background: ' + (closed ? 'transparent' : 'var(--fill-regular)') + '; color: ' + (reading === 'used' ? 'var(--danger)' : reading === 'near' ? 'var(--fg)' : 'var(--fg-muted)') + '; font: inherit; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap;',
+        card: 'position: absolute; z-index: 5; right: ' + (bare ? 0 : 12) + 'px; bottom: ' + (bare ? 34 : 46) + 'px; width: 280px; box-sizing: border-box; padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 12px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover);',
+        head: 'display: flex; align-items: baseline; gap: 8px;', title: 'flex: 1; font-weight: 500;', small: 'font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
+        group: 'display: flex; flex-direction: column; gap: 12px;', track: 'height: 4px; border-radius: var(--radius-capsule); background: var(--fill-strong); overflow: hidden;', foot: 'margin: 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle); text-wrap: pretty;'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

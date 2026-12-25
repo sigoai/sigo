@@ -1,31 +1,22 @@
-//! Antigravity (`agy`) `transcript_full.jsonl` parser and incremental reader
-//! (ADR-0086, SIGO-1033).
+//! Antigravity's transcript lines, as entries (ADR-0102).
 //!
-//! Supported step records:
-//! - `USER_INPUT`: unwraps `<USER_REQUEST>...</USER_REQUEST>` and strips `<ADDITIONAL_METADATA>`
-//!   and `<USER_SETTINGS_CHANGE>` tags.
-//! - `PLANNER_RESPONSE`: emits assistant text (`MessageKind::Assistant`) and/or `ToolCallEntry`
-//!   entries. Never emits `ThinkingEntry` because `agy` does not record thinking.
-//! - `GENERIC`: pairs sequentially with pending `tool_calls` to emit `ToolResultEntry` with exit
-//!   code, status, and cleaned output.
-//! - `ERROR_MESSAGE`: emits a failed `NoticeEntry` when error text is present.
+//! - `USER_INPUT`: the person's words stand in `<USER_REQUEST>`.
+//! - `PLANNER_RESPONSE`: text, calls, or both. Antigravity records no thinking.
+//! - `GENERIC`: the result of the oldest call that has none yet.
+//! - `ERROR_MESSAGE`: a failed notice.
 //! - `SYSTEM_MESSAGE`: ignored.
 
 use std::collections::VecDeque;
-use std::io;
-use std::path::Path;
-use std::sync::{Arc, Mutex as StdMutex};
 
 use serde_json::{Map, Value};
-use sigo_protocol::conversations::v1::{
-    ConversationEntry, ConversationUsage, MessageEntry, MessageKind, NoticeEntry, NoticeTone,
-    ToolCallEntry, ToolKind, ToolResultEntry, ToolResultStatus, conversation_entry,
-};
 
-use crate::agy::settings::TranscriptSettingsState;
-use crate::budget::truncate_chars;
-use crate::claude::{cut_output, first_string_value, input_lines};
-use crate::tail::{TranscriptLineResult, TranscriptReader};
+use crate::claude::transcript::{cut_output, first_string_value, input_lines, parse_ask_input};
+use crate::constants::truncate_chars;
+use crate::log::Line;
+use crate::model::{
+    Entry, MessageEntry, MessageKind, NoticeEntry, NoticeTone, ToolCallEntry, ToolKind,
+    ToolResultEntry, ToolResultStatus,
+};
 
 const SUMMARY_MAX_CHARS: usize = 512;
 
@@ -34,23 +25,15 @@ const SUMMARY_MAX_CHARS: usize = 512;
 pub(crate) struct AgyLineParser {
     pending_tool_use_ids: VecDeque<String>,
     fallback_step: u64,
-    settings_observer: Option<Arc<StdMutex<TranscriptSettingsState>>>,
 }
 
 impl AgyLineParser {
-    pub(crate) fn with_settings_observer(observer: Arc<StdMutex<TranscriptSettingsState>>) -> Self {
-        Self {
-            settings_observer: Some(observer),
-            ..Self::default()
-        }
-    }
-
-    pub(crate) fn parse(&mut self, line: &str) -> TranscriptLineResult {
+    pub(crate) fn parse(&mut self, line: &str) -> Line {
         let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(line) else {
-            return TranscriptLineResult::Malformed;
+            return Line::Malformed;
         };
         let Some(record_type) = obj.get("type").and_then(Value::as_str) else {
-            return TranscriptLineResult::Malformed;
+            return Line::Malformed;
         };
 
         let step_index = obj
@@ -68,12 +51,12 @@ impl AgyLineParser {
             .map(ToOwned::to_owned);
 
         match record_type {
-            "SYSTEM_MESSAGE" => TranscriptLineResult::Ignored,
+            "SYSTEM_MESSAGE" => Line::Ignored,
             "USER_INPUT" => self.parse_user_input(&obj, step_index, at),
             "PLANNER_RESPONSE" => self.parse_planner_response(&obj, step_index, at.as_deref()),
             "GENERIC" => self.parse_generic_result(&obj, step_index, at),
             "ERROR_MESSAGE" => parse_error_message(&obj, step_index, at),
-            _ => TranscriptLineResult::Unknown,
+            _ => Line::Unknown,
         }
     }
 
@@ -82,31 +65,21 @@ impl AgyLineParser {
         obj: &Map<String, Value>,
         step_index: u64,
         at: Option<String>,
-    ) -> TranscriptLineResult {
+    ) -> Line {
         self.pending_tool_use_ids.clear();
         let raw = obj.get("content").and_then(Value::as_str).unwrap_or("");
-        if let Some(observer) = &self.settings_observer
-            && raw.contains("<USER_SETTINGS_CHANGE>")
-            && let Ok(mut guard) = observer.lock()
-        {
-            guard.record_user_settings_change(raw);
-        }
         let text = unwrap_user_request(raw);
         if text.is_empty() {
-            return TranscriptLineResult::Ignored;
+            return Line::Ignored;
         }
-        TranscriptLineResult::Entries {
-            entries: vec![ConversationEntry {
-                kind: Some(conversation_entry::Kind::Message(MessageEntry {
-                    id: format!("agy-{step_index}-user"),
-                    kind: MessageKind::User as i32,
-                    text,
-                    at,
-                    usage: None,
-                    continues: false,
-                    ask: None,
-                })),
-            }],
+        Line::Entries {
+            entries: vec![Entry::Message(MessageEntry {
+                id: format!("agy-{step_index}-user"),
+                kind: MessageKind::User,
+                text,
+                at,
+                ..Default::default()
+            })],
             branch: None,
         }
     }
@@ -116,40 +89,18 @@ impl AgyLineParser {
         obj: &Map<String, Value>,
         step_index: u64,
         at: Option<&str>,
-    ) -> TranscriptLineResult {
-        if let Some(observer) = &self.settings_observer
-            && let Some(model) = obj.get("model").and_then(Value::as_str)
-            && let Ok(mut guard) = observer.lock()
-        {
-            guard.record_model(model);
-        }
+    ) -> Line {
         let mut entries = Vec::new();
-        let usage = obj
-            .get("output_tokens")
-            .and_then(Value::as_u64)
-            .and_then(|v| u32::try_from(v).ok())
-            .filter(|&v| v > 0)
-            .map(|output| ConversationUsage {
-                message: format!("agy-{step_index}"),
-                output,
-            });
-
-        let mut remaining_usage = usage;
-
         if let Some(content) = obj.get("content").and_then(Value::as_str) {
             let trimmed = content.trim();
             if !trimmed.is_empty() {
-                entries.push(ConversationEntry {
-                    kind: Some(conversation_entry::Kind::Message(MessageEntry {
-                        id: format!("agy-{step_index}-assistant"),
-                        kind: MessageKind::Assistant as i32,
-                        text: trimmed.to_owned(),
-                        at: at.map(ToOwned::to_owned),
-                        usage: remaining_usage.take(),
-                        continues: false,
-                        ask: None,
-                    })),
-                });
+                entries.push(Entry::Message(MessageEntry {
+                    id: format!("agy-{step_index}-assistant"),
+                    kind: MessageKind::Assistant,
+                    text: trimmed.to_owned(),
+                    at: at.map(ToOwned::to_owned),
+                    ..Default::default()
+                }));
             }
         }
 
@@ -177,34 +128,33 @@ impl AgyLineParser {
                 let (text, scope, file, description, agent_type) =
                     extract_tool_call_fields(name, kind, args_map);
                 let input = args_map.map(input_lines).unwrap_or_default();
-                let has_input = !input.is_empty();
+                let ask = args_map
+                    .filter(|_| name == "ask_question")
+                    .and_then(parse_ask_input)
+                    .unwrap_or_default();
 
-                entries.push(ConversationEntry {
-                    kind: Some(conversation_entry::Kind::ToolCall(ToolCallEntry {
-                        id: format!("agy-{step_index}-call-{idx}"),
-                        tool_use_id,
-                        tool: kind as i32,
-                        name: name.to_owned(),
-                        text,
-                        scope,
-                        file,
-                        input,
-                        has_input,
-                        description,
-                        agent_type,
-                        ask: None,
-                        parent: None,
-                        at: at.map(ToOwned::to_owned),
-                        usage: remaining_usage.take(),
-                    })),
-                });
+                entries.push(Entry::ToolCall(ToolCallEntry {
+                    id: format!("agy-{step_index}-call-{idx}"),
+                    tool_use_id,
+                    tool: kind,
+                    name: name.to_owned(),
+                    text,
+                    scope,
+                    file,
+                    input,
+                    description,
+                    agent_type,
+                    ask,
+                    at: at.map(ToOwned::to_owned),
+                    ..Default::default()
+                }));
             }
         }
 
         if entries.is_empty() {
-            TranscriptLineResult::Ignored
+            Line::Ignored
         } else {
-            TranscriptLineResult::Entries {
+            Line::Entries {
                 entries,
                 branch: None,
             }
@@ -216,7 +166,7 @@ impl AgyLineParser {
         obj: &Map<String, Value>,
         step_index: u64,
         at: Option<String>,
-    ) -> TranscriptLineResult {
+    ) -> Line {
         let tool_use_id = self
             .pending_tool_use_ids
             .pop_front()
@@ -248,40 +198,23 @@ impl AgyLineParser {
         let cleaned = clean_generic_output(raw_content);
         let (text, line_count) = cut_output(&cleaned);
 
-        TranscriptLineResult::Entries {
-            entries: vec![ConversationEntry {
-                kind: Some(conversation_entry::Kind::ToolResult(ToolResultEntry {
-                    id: format!("agy-{step_index}-result"),
-                    tool_use_id,
-                    status: status as i32,
-                    text,
-                    line_count,
-                    exit_code,
-                    first_line: None,
-                    total_lines: None,
-                    hunks: Vec::new(),
-                    has_hunks: false,
-                    added: None,
-                    removed: None,
-                    background: None,
-                    task_id: None,
-                    tool_count: None,
-                    has_duration_ms: false,
-                    duration_ms: 0,
-                    parent: None,
-                    at,
-                })),
-            }],
+        Line::Entries {
+            entries: vec![Entry::ToolResult(ToolResultEntry {
+                id: format!("agy-{step_index}-result"),
+                tool_use_id,
+                status,
+                text,
+                line_count,
+                exit_code,
+                at,
+                ..Default::default()
+            })],
             branch: None,
         }
     }
 }
 
-fn parse_error_message(
-    obj: &Map<String, Value>,
-    step_index: u64,
-    at: Option<String>,
-) -> TranscriptLineResult {
+fn parse_error_message(obj: &Map<String, Value>, step_index: u64, at: Option<String>) -> Line {
     let text = obj
         .get("error")
         .and_then(Value::as_str)
@@ -289,23 +222,16 @@ fn parse_error_message(
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let Some(text) = text else {
-        return TranscriptLineResult::Ignored;
+        return Line::Ignored;
     };
-    TranscriptLineResult::Entries {
-        entries: vec![ConversationEntry {
-            kind: Some(conversation_entry::Kind::Notice(NoticeEntry {
-                id: format!("agy-{step_index}-error"),
-                text: truncate_chars(text, SUMMARY_MAX_CHARS),
-                tone: NoticeTone::Failed as i32,
-                mid_turn: None,
-                tool_use_id: None,
-                result: None,
-                tool_count: None,
-                has_duration_ms: false,
-                duration_ms: 0,
-                at,
-            })),
-        }],
+    Line::Entries {
+        entries: vec![Entry::Notice(NoticeEntry {
+            id: format!("agy-{step_index}-error"),
+            text: truncate_chars(text, SUMMARY_MAX_CHARS),
+            tone: NoticeTone::Failed,
+            at,
+            ..Default::default()
+        })],
         branch: None,
     }
 }
@@ -456,7 +382,7 @@ fn extract_tool_call_fields(
                 agent_type,
             )
         }
-        ToolKind::Other | ToolKind::Unspecified => {
+        ToolKind::Other => {
             let text = args
                 .and_then(first_string_value)
                 .filter(|s| !s.is_empty())
@@ -502,65 +428,9 @@ pub(crate) fn clean_generic_output(raw: &str) -> String {
     rest.to_owned()
 }
 
-/// Initialized Antigravity transcript reader paired with its settings observer.
-pub(crate) struct OpenedAgyTranscript {
-    pub reader: TranscriptReader,
-    pub entries: Vec<ConversationEntry>,
-    pub unreadable: bool,
-    pub settings: Arc<StdMutex<TranscriptSettingsState>>,
-}
-
-/// Creates a fresh [`TranscriptReader`] for `path` and reads its initial entries.
-///
-/// If `path` does not exist yet (for example immediately after `/clear` before the first prompt),
-/// returns an empty initial entry list with `unreadable = false` so the watcher can tail it once
-/// created.
-#[cfg(test)]
-pub(crate) fn open_agy_transcript_reader(
-    path: &Path,
-) -> io::Result<(TranscriptReader, Vec<ConversationEntry>, bool)> {
-    let opened = open_agy_transcript_reader_with_settings(path)?;
-    Ok((opened.reader, opened.entries, opened.unreadable))
-}
-
-/// Creates a fresh [`TranscriptReader`] paired with a shared [`TranscriptSettingsState`] observer
-/// that tracks model and mode metadata from `PLANNER_RESPONSE` and `<USER_SETTINGS_CHANGE>` entries.
-pub(crate) fn open_agy_transcript_reader_with_settings(
-    path: &Path,
-) -> io::Result<OpenedAgyTranscript> {
-    let settings = Arc::new(StdMutex::new(TranscriptSettingsState::default()));
-    let mut parser = AgyLineParser::with_settings_observer(Arc::clone(&settings));
-    let mut reader =
-        TranscriptReader::new(path.to_path_buf(), Box::new(move |line| parser.parse(line)));
-    match reader.read_delta() {
-        Ok(delta) => {
-            let unreadable = reader.is_unreadable();
-            Ok(OpenedAgyTranscript {
-                reader,
-                entries: delta.entries,
-                unreadable,
-                settings,
-            })
-        }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(OpenedAgyTranscript {
-            reader,
-            entries: Vec::new(),
-            unreadable: false,
-            settings,
-        }),
-        Err(err) => Err(err),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-
-    fn fixture_path() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/conversations/agy/1.5.32/transcript_full.jsonl")
-    }
 
     #[test]
     fn unwraps_user_request_and_strips_metadata_blocks() {
@@ -573,15 +443,16 @@ mod tests {
 
     #[test]
     fn parses_recorded_1_5_32_fixture_with_zero_thinking_entries() {
-        let (_reader, entries, unreadable) = open_agy_transcript_reader(&fixture_path()).unwrap();
-        assert!(!unreadable);
-
-        // Zero ThinkingEntry emitted for agy.
-        assert!(
-            entries
-                .iter()
-                .all(|e| !matches!(e.kind, Some(conversation_entry::Kind::Thinking(_))))
-        );
+        let mut parser = AgyLineParser::default();
+        let entries: Vec<Entry> =
+            include_str!("../../tests/fixtures/conversations/agy/1.5.32/transcript_full.jsonl")
+                .lines()
+                .flat_map(|line| match parser.parse(line) {
+                    Line::Entries { entries, .. } => entries,
+                    Line::Malformed => panic!("cannot read {line}"),
+                    Line::Ignored | Line::Unknown => Vec::new(),
+                })
+                .collect();
 
         // Expected sequence:
         // 0: User ("List files in this directory and check README.md")
@@ -599,17 +470,17 @@ mod tests {
         // 12: Assistant ("The directory contains `README.md` and `src/`.")
         assert_eq!(entries.len(), 13);
 
-        match entries[0].kind.as_ref() {
-            Some(conversation_entry::Kind::Message(m)) => {
-                assert_eq!(m.kind, MessageKind::User as i32);
+        match &entries[0] {
+            Entry::Message(m) => {
+                assert_eq!(m.kind, MessageKind::User);
                 assert_eq!(m.text, "List files in this directory and check README.md");
             }
             other => panic!("expected user message, got {other:?}"),
         }
 
-        let cmd_tool_id = match entries[2].kind.as_ref() {
-            Some(conversation_entry::Kind::ToolCall(tc)) => {
-                assert_eq!(tc.tool, ToolKind::Command as i32);
+        let cmd_tool_id = match &entries[2] {
+            Entry::ToolCall(tc) => {
+                assert_eq!(tc.tool, ToolKind::Command);
                 assert_eq!(tc.name, "run_command");
                 assert_eq!(tc.text, "ls -la");
                 assert_eq!(tc.description.as_deref(), Some("List directory contents"));
@@ -618,73 +489,87 @@ mod tests {
             other => panic!("expected command tool call, got {other:?}"),
         };
 
-        let read_tool_id = match entries[3].kind.as_ref() {
-            Some(conversation_entry::Kind::ToolCall(tc)) => {
-                assert_eq!(tc.tool, ToolKind::File as i32);
+        let read_tool_id = match &entries[3] {
+            Entry::ToolCall(tc) => {
+                assert_eq!(tc.tool, ToolKind::File);
                 assert_eq!(tc.file.as_deref(), Some("/work/demo/README.md"));
                 tc.tool_use_id.clone()
             }
             other => panic!("expected file tool call, got {other:?}"),
         };
 
-        match entries[4].kind.as_ref() {
-            Some(conversation_entry::Kind::ToolResult(tr)) => {
+        match &entries[4] {
+            Entry::ToolResult(tr) => {
                 assert_eq!(tr.tool_use_id, cmd_tool_id);
-                assert_eq!(tr.status, ToolResultStatus::Done as i32);
+                assert_eq!(tr.status, ToolResultStatus::Done);
                 assert_eq!(tr.exit_code, Some(0));
                 assert_eq!(tr.text, "README.md\nsrc");
             }
             other => panic!("expected command tool result, got {other:?}"),
         }
 
-        match entries[5].kind.as_ref() {
-            Some(conversation_entry::Kind::ToolResult(tr)) => {
+        match &entries[5] {
+            Entry::ToolResult(tr) => {
                 assert_eq!(tr.tool_use_id, read_tool_id);
-                assert_eq!(tr.status, ToolResultStatus::Done as i32);
+                assert_eq!(tr.status, ToolResultStatus::Done);
                 assert!(tr.text.contains("Showing lines 1-2 of 2"));
                 assert!(!tr.text.contains("Created At:"));
             }
             other => panic!("expected read_file tool result, got {other:?}"),
         }
 
-        match entries[6].kind.as_ref() {
-            Some(conversation_entry::Kind::ToolCall(tc)) => {
-                assert_eq!(tc.tool, ToolKind::Edit as i32);
+        match &entries[6] {
+            Entry::ToolCall(tc) => {
+                assert_eq!(tc.tool, ToolKind::Edit);
             }
             other => panic!("expected edit tool call, got {other:?}"),
         }
-        match entries[7].kind.as_ref() {
-            Some(conversation_entry::Kind::ToolCall(tc)) => {
-                assert_eq!(tc.tool, ToolKind::Search as i32);
+        match &entries[7] {
+            Entry::ToolCall(tc) => {
+                assert_eq!(tc.tool, ToolKind::Search);
                 assert_eq!(tc.scope.as_deref(), Some("/work/demo"));
             }
             other => panic!("expected search tool call, got {other:?}"),
         }
-        match entries[8].kind.as_ref() {
-            Some(conversation_entry::Kind::ToolCall(tc)) => {
-                assert_eq!(tc.tool, ToolKind::Agent as i32);
+        match &entries[8] {
+            Entry::ToolCall(tc) => {
+                assert_eq!(tc.tool, ToolKind::Agent);
             }
             other => panic!("expected agent tool call, got {other:?}"),
         }
-        match entries[9].kind.as_ref() {
-            Some(conversation_entry::Kind::ToolResult(tr)) => {
-                assert_eq!(tr.status, ToolResultStatus::Failed as i32);
+        match &entries[9] {
+            Entry::ToolResult(tr) => {
+                assert_eq!(tr.status, ToolResultStatus::Failed);
                 assert_eq!(tr.exit_code, Some(1));
             }
             other => panic!("expected failed tool result, got {other:?}"),
         }
-        match entries[11].kind.as_ref() {
-            Some(conversation_entry::Kind::ToolResult(tr)) => {
-                assert_eq!(tr.status, ToolResultStatus::Interrupted as i32);
+        match &entries[11] {
+            Entry::ToolResult(tr) => {
+                assert_eq!(tr.status, ToolResultStatus::Interrupted);
             }
             other => panic!("expected interrupted tool result, got {other:?}"),
         }
-        match entries[12].kind.as_ref() {
-            Some(conversation_entry::Kind::Message(m)) => {
-                assert_eq!(m.kind, MessageKind::Assistant as i32);
+        match &entries[12] {
+            Entry::Message(m) => {
+                assert_eq!(m.kind, MessageKind::Assistant);
                 assert_eq!(m.text, "The directory contains `README.md` and `src/`.");
             }
             other => panic!("expected final assistant message, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_question_carries_its_choices() {
+        let line = r#"{"type":"PLANNER_RESPONSE","step_index":3,"tool_calls":[{"name":"ask_question","args":{"questions":[{"question":"Which fruits?","is_multi_select":true,"options":["Apple","Mango"]}]}}]}"#;
+        let Line::Entries { entries, .. } = AgyLineParser::default().parse(line) else {
+            panic!("expected a call");
+        };
+        let Entry::ToolCall(call) = &entries[0] else {
+            panic!("expected a call");
+        };
+        assert_eq!(call.ask[0].question, "Which fruits?");
+        assert!(call.ask[0].multiple);
+        assert_eq!(call.ask[0].options[1].label, "Mango");
     }
 }

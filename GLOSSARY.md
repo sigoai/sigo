@@ -188,15 +188,15 @@ The short window after a holder's Secure channel drops in which its control wait
 _Avoid_: Detach grace (that keeps output, not control), lease grace
 
 **Message box**:
-The default way to type into a terminal on a phone: text is written and edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0128](./docs/design/decisions/0128-mobile-terminal-message-box-first.md)).
+A card above the key bar of the mobile terminal, opened and closed by the person, for writing a prompt before it is sent: text is edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0195](./docs/design/decisions/0195-terminal-input-like-herdr.md)).
 _Avoid_: Reply bar, compose box, input field (for this surface)
 
 **Direct typing**:
-The way of typing where every key goes to the terminal as it is pressed, with IME composition drawn at the terminal cursor. Used for full-screen terminal programs and with a hardware keyboard. UI labels use `Type in terminal` ([Design Decision 0128](./docs/design/decisions/0128-mobile-terminal-message-box-first.md)).
+The default way of typing into a terminal: every key goes to the terminal as it is pressed, with IME composition drawn at the terminal cursor ([Design Decision 0195](./docs/design/decisions/0195-terminal-input-like-herdr.md)).
 _Avoid_: Raw mode, live input, keystroke mode
 
 **Key bar**:
-The row of terminal keys (esc, ctrl, alt, tab, arrows, symbols) above the phone keyboard. Its keys always go to the terminal immediately, in both the message box and direct typing.
+The row of terminal keys (esc, ctrl, alt, tab, arrows, control combinations, moving around) at the bottom of the mobile terminal, with Enter and the buttons for the keyboard and the message box. Its keys always go to the terminal immediately, also over a draft.
 _Avoid_: Accessory bar, toolbar (for this row)
 
 **Redraw**:
@@ -215,6 +215,14 @@ _Avoid_: Chat log, history file
 **Chat view**:
 A view of an agent **Terminal** that shows its current **Conversation** as messages, with a composer whose input goes to that same agent. Its counterpart is the terminal view; switching between them never changes the terminal. The agent is always its own interactive program, however it was started, so one terminal can switch views at any time on any device.
 _Avoid_: Chat mode, chat session, native chat, chat bridge
+
+**Chat state**:
+What every **Chat view** of a terminal draws: a list of rows and one status, computed by the Host daemon from the **Transcript**, the screen and the agent's hooks. It is the same on every device, and devices only draw it ([ADR-0102](./docs/adr/0102-one-chat-state-computed-by-the-host.md)).
+_Avoid_: Chat snapshot, chat model, display entries
+
+**Panel**:
+The agent's own screen, live, in the **Chat view**, with the keys it takes. It shows whatever Sigo cannot offer as a question with options, so nobody has to go to the terminal ([Design Decision 0198](./docs/design/decisions/0198-everything-an-agent-asks-is-answered-in-chat.md)).
+_Avoid_: Needs the terminal, terminal preview, dialog
 
 **Stop**:
 Ending the agent's current turn without ending its **Terminal**, by the agent's own stop key (Esc for Claude Code and Codex). Sigo asks core to press it, from Chat or anywhere else. A turn stopped from Chat or from the terminal ends with a `Stopped` notice in the **Chat view**. The agent keeps its **Conversation** and takes the next message.

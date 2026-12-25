@@ -20,7 +20,8 @@
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
-        "NSLocalNetworkUsageDescription": "Connect to Sigo computers on your local network."
+        "NSLocalNetworkUsageDescription": "Connect to Sigo computers on your local network.",
+        "NSSpeechRecognitionUsageDescription": "Turn what you say into text in a message. Speech is recognized on this device."
       },
       "usesAppleSignIn": true
     },
@@ -49,13 +50,19 @@
       "@react-native-community/datetimepicker",
       "expo-web-browser",
       "expo-apple-authentication",
-      ["expo-image-picker", { "microphonePermission": false }],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Scan the Add phone QR code on your computer, and take pictures for your messages.",
+          "microphonePermission": "Dictate a message. Speech is recognized on this device."
+        }
+      ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Scan the Add phone QR code on your computer.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false
+          "cameraPermission": "Scan the Add phone QR code on your computer, and take pictures for your messages.",
+          "microphonePermission": "Dictate a message. Speech is recognized on this device.",
+          "recordAudioAndroid": true
         }
       ]
     ],

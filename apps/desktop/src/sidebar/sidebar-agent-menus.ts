@@ -3,7 +3,7 @@ import type { OperationApprovalSliceVm } from "sigo-native";
 import { mapOperationApprovalSlice } from "../inbox/index.ts";
 import type { DesktopMenuEntry } from "../ui/index.ts";
 import type { InboxMark, SidebarActions } from "./sidebar-actions.ts";
-import type { SidebarAgentGroup } from "./sidebar-agent-groups.ts";
+import type { SidebarAgentGroup, SidebarSort } from "./sidebar-agent-groups.ts";
 import { canDelete, type SidebarAgentTarget } from "./sidebar-row.ts";
 
 /** What can be said about an agent. No row of these affects another (decision 0166). */
@@ -144,6 +144,7 @@ export function agentGroupMenu(
   onDelete: (agents: readonly SidebarAgentTarget[]) => void,
 ): readonly DesktopMenuEntry[] {
   if (group.state !== "done" && group.state !== "idle") return [];
+  if (group.members.length === 0) return [];
   const unread = group.members.flatMap(({ target, entry }) =>
     target.kind === "terminal" && entry?.unread ? [target] : [],
   );
@@ -173,5 +174,24 @@ export function agentGroupMenu(
           },
         ] satisfies DesktopMenuEntry[])
       : []),
+  ];
+}
+
+/** What the groups of `Agents` are. The button that opens it has the icon of the choice. */
+export function groupByMenu(
+  sort: SidebarSort,
+  onPick: (sort: SidebarSort) => void,
+): readonly DesktopMenuEntry[] {
+  const choice = (of: SidebarSort, label: string, icon: "states" | "grip") => ({
+    id: `group-by-${of}`,
+    label,
+    icon,
+    checked: sort === of,
+    onSelect: () => onPick(of),
+  });
+  return [
+    { id: "group-by", label: "Group by", disabled: true },
+    choice("need", "State", "states"),
+    choice("space", "Space", "grip"),
   ];
 }

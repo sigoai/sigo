@@ -1,4 +1,4 @@
-import { ArrowUp, AtSign, ImagePlus, Plus, Square } from "lucide-react";
+import { ArrowUp, AtSign, ImagePlus, Plus } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -7,51 +7,49 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "./dropdown-menu.tsx";
-import { COMPOSER_PLUS_CLASS, COMPOSER_SLOT_CLASS } from "./lib/composer-look.ts";
+import { COMPOSER_SLOT_CLASS } from "./lib/composer-look.ts";
 import { cn } from "./lib/utils.ts";
-import { Spinner } from "./spinner.tsx";
 
-/** The `+` at the start of the composer row: attach an image, or reference a file; each item is left out when its callback is missing. */
-function ComposerPlusMenu({
+/** The `+` at the start of the message field; an answer and an agent's own screen take only words. */
+export function ComposerPlusMenu({
+  disabled,
   onAttachImage,
   onMentionFile,
   onCloseAutoFocus,
-  defaultOpen,
 }: {
-  onAttachImage?: (() => void) | undefined;
-  onMentionFile?: (() => void) | undefined;
-  onCloseAutoFocus: (event: Event) => void;
-  defaultOpen?: boolean | undefined;
+  readonly disabled: boolean;
+  readonly onAttachImage: () => void;
+  readonly onMentionFile: (() => void) | undefined;
+  readonly onCloseAutoFocus: (event: Event) => void;
 }) {
   return (
-    // Drawn open (Gallery), it stays non-modal like the Gallery's other open menus, so the page keeps focus.
-    <DropdownMenu {...(defaultOpen && { defaultOpen, modal: false })}>
-      <DropdownMenuTrigger aria-label="Add image or file" className={COMPOSER_PLUS_CLASS}>
-        <Plus aria-hidden="true" className="size-4" strokeWidth={1.6} />
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        disabled={disabled}
+        aria-label="Add image or file"
+        className="my-px grid size-7.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent p-0 text-fg-muted outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50 data-[state=open]:bg-fill-regular data-[state=open]:text-fg"
+      >
+        <Plus aria-hidden="true" className="size-4" strokeWidth={1.8} />
       </DropdownMenuTrigger>
-      {/* Back to the draft, so typing goes on after a choice. */}
       <DropdownMenuContent
+        aria-label="Add to the message"
         align="start"
         side="top"
-        sideOffset={2}
-        alignOffset={4}
+        sideOffset={14}
+        alignOffset={-8}
+        // Back to the field, so typing goes on after a choice.
         onCloseAutoFocus={onCloseAutoFocus}
         className="w-56"
       >
-        {onAttachImage && (
-          <DropdownMenuItem onSelect={onAttachImage}>
-            <ImagePlus aria-hidden="true" strokeWidth={1.5} />
-            Attach image…
-          </DropdownMenuItem>
-        )}
+        <DropdownMenuItem onSelect={onAttachImage}>
+          <ImagePlus aria-hidden="true" strokeWidth={1.5} />
+          Add image…
+        </DropdownMenuItem>
         {onMentionFile && (
           <DropdownMenuItem onSelect={onMentionFile}>
             <AtSign aria-hidden="true" strokeWidth={1.5} />
-            Reference a file
-            {/* Typing @ in the draft does the same */}
-            <DropdownMenuShortcut aria-hidden="true" className="font-mono">
-              @
-            </DropdownMenuShortcut>
+            Add file
+            <DropdownMenuShortcut aria-hidden="true">@</DropdownMenuShortcut>
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>
@@ -59,56 +57,60 @@ function ComposerPlusMenu({
   );
 }
 
-/** While the agent works, an empty draft has nothing to send: the slot stops the turn instead (0108). */
-function ComposerStopButton({ stopping, onClick }: { stopping: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-label={stopping ? "Stopping" : "Stop"}
-      title="Stop the agent's turn"
-      disabled={stopping}
-      onClick={onClick}
-      className={cn(
-        COMPOSER_SLOT_CLASS,
-        "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:cursor-default",
-      )}
-    >
-      {stopping ? (
-        <Spinner className="size-3.5" />
-      ) : (
-        <Square aria-hidden="true" className="size-3" fill="currentColor" strokeWidth={0} />
-      )}
-    </button>
-  );
-}
-
-function ComposerSendButton({
+export function ComposerStopButton({
+  agentName,
   disabled,
-  muted,
   onClick,
 }: {
-  disabled: boolean;
-  /** Greyed out: nothing to send, or sending is refused. */
-  muted: boolean;
-  onClick: () => void;
+  readonly agentName: string;
+  readonly disabled: boolean;
+  readonly onClick: () => void;
 }) {
   return (
     <button
       type="button"
-      aria-label="Send"
-      title="Send (⏎) · New line (⇧⏎)"
+      aria-label={`Stop ${agentName}`}
+      title="Stop (esc)"
       disabled={disabled}
       onClick={onClick}
       className={cn(
         COMPOSER_SLOT_CLASS,
-        muted
-          ? "cursor-default bg-fill-faint text-fg-subtle"
-          : "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
+        "cursor-pointer bg-fill-regular text-fg hover:bg-fill-strong disabled:cursor-default disabled:opacity-50",
       )}
     >
-      <ArrowUp aria-hidden="true" className="size-3.5" strokeWidth={1.9} />
+      <span aria-hidden="true" className="size-2.5 rounded-tile bg-current" />
     </button>
   );
 }
 
-export { ComposerPlusMenu, ComposerSendButton, ComposerStopButton };
+export function ComposerSendButton({
+  answers,
+  disabled,
+  onClick,
+}: {
+  /** How many answers it sends, for a question that takes several; 0 for anything else. */
+  readonly answers: number;
+  readonly disabled: boolean;
+  readonly onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={answers > 0 ? `Send ${answers} ${answers === 1 ? "answer" : "answers"}` : "Send"}
+      title="Send (⏎)"
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        COMPOSER_SLOT_CLASS,
+        disabled
+          ? "cursor-default bg-fill-regular text-fg-muted"
+          : "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
+        answers > 0 &&
+          "flex w-auto items-center gap-1.5 pr-2.5 pl-3.5 text-body font-medium tabular-nums",
+      )}
+    >
+      {answers > 0 && `Send ${answers}`}
+      <ArrowUp aria-hidden="true" className="size-3.5" strokeWidth={2} />
+    </button>
+  );
+}

@@ -16,6 +16,7 @@ export { ICON_SF_SYMBOLS, type IconName } from "./foundation/iconName.ts";
 export { Spinner, type SpinnerTone } from "./primitives/spinner/Spinner.tsx";
 export { Tag, type TagTone } from "./primitives/tag/Tag.tsx";
 export { Divider } from "./primitives/divider/Divider.tsx";
+export { WorkingText } from "./primitives/working-text/WorkingText.tsx";
 export { Skeleton, SkeletonBlocks } from "./primitives/skeleton/Skeleton.tsx";
 export { skeletonSlotKeys } from "./primitives/skeleton/skeletonSlotKeys.ts";
 export { Input, type InputProps } from "./primitives/input/Input.tsx";
@@ -159,21 +160,16 @@ export {
 export { ChatSurface } from "./patterns/chat/ChatSurface.tsx";
 export {
   ChatThread,
-  type ChatRequest,
-  type ChatStatus,
+  waitingRequest,
+  type ChatNumberKeys,
   type ChatThreadProps,
 } from "./patterns/chat-thread/ChatThread.tsx";
-export {
-  ChatThreadComposer,
-  ChatThreadComposerAttach,
-  type ChatThreadComposerProps,
-} from "./patterns/chat-thread/ChatThreadComposer.tsx";
-export type { ChatEntry, ChatSpan, ChatTool } from "./patterns/chat-thread/chatThreadTypes.ts";
-export {
-  RequestCard,
-  type RequestCardProps,
-  type RequestOption,
-} from "./patterns/request-card/RequestCard.tsx";
+export type { ChatNext } from "./patterns/chat-thread/ChatNextStep.tsx";
+export type { ChatPicture } from "./patterns/chat-thread/ChatPictures.tsx";
+export type { ChatPictureDraft } from "./patterns/chat-thread/useChatCompose.ts";
+export { ChatSettingsSheet } from "./patterns/chat-thread/ChatSettingsSheet.tsx";
+export { RequestCard, type RequestCardProps } from "./patterns/request-card/RequestCard.tsx";
+export { useChatAnswer } from "./patterns/request-card/useChatAnswer.ts";
 export { OperationApprovalCard } from "./patterns/request-card/OperationApprovalCard.tsx";
 export {
   BotDecisionCard,
@@ -212,13 +208,11 @@ export type {
   RichInline,
 } from "./patterns/chat/chatTypes.ts";
 export {
-  ChatComposer,
-  type ChatComposerAttachment,
-  type ChatComposerAttachmentAction,
-  type ChatComposerHistory,
-  type ChatComposerProps,
-  type ChatComposerSendOption,
-} from "./patterns/chat-composer/ChatComposer.tsx";
+  TerminalMessageBox,
+  type TerminalAttachmentSource,
+  type TerminalDictation,
+} from "./patterns/terminal-message-box/TerminalMessageBox.tsx";
+export { TerminalArrowPad } from "./patterns/terminal-key-bar/TerminalArrowPad.tsx";
 export { TerminalKeyBar } from "./patterns/terminal-key-bar/TerminalKeyBar.tsx";
 export {
   DEFAULT_TERMINAL_MODES,
@@ -229,7 +223,7 @@ export {
   encodeTerminalArrow,
   encodeTerminalKey,
   nextModifiers,
-  TERMINAL_ARROW_DEFAULTS,
+  NO_TERMINAL_MODIFIERS,
   TERMINAL_ENTER_KEY,
   TERMINAL_KEY_PAGES,
   type TerminalArrowDirection,

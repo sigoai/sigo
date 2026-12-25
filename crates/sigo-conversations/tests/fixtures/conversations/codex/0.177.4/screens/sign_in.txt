@@ -1,8 +1,0 @@
-Welcome to Codex
-
-Sign in with ChatGPT to use Codex with your paid plan, or use an API key for usage-based billing.
-
-› 1. Sign in with ChatGPT
-  2. Provide your own API key
-
-Press enter to continue

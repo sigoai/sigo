@@ -1,21 +1,23 @@
 // Gallery chat fixtures: fixed messages, threads, bot decision views, and minimal card registry.
 import type { BotDecisionCardView } from "@sigo/bots/contract";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { Text, View } from "react-native";
 
+import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import {
   ChatCardRegistryProvider,
-  ChatComposer,
-  ChatThreadComposer,
-  ChatThreadComposerAttach,
-  GlassIconButton,
+  Icon,
   MessageRow,
+  nextModifiers,
+  NO_TERMINAL_MODIFIERS,
+  TerminalArrowPad,
   TerminalKeyBar,
+  TerminalMessageBox,
   type ChatAction,
   type ChatCardRegistry,
   type ChatMessageView,
 } from "../../../ui/index.ts";
-import { CHAT_REQUEST_OPTIONS, FIXED_NOW, noop, REQUEST_TEXT } from "../fixtures.ts";
+import { FIXED_NOW, noop, REQUEST_TEXT } from "../fixtures.ts";
 
 export const ACTIONS: readonly ChatAction[] = ["copy", "reply", "react", "remove"];
 
@@ -43,161 +45,72 @@ export function Row({ message, mine }: { message: ChatMessageView; mine: boolean
   );
 }
 
-export function ComposerDemo({
-  busy,
+/** One-pixel PNGs, so the Gallery needs no files. */
+export const GALLERY_PICTURES = [
+  {
+    id: "1",
+    uri: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkWNtRDwAEOwHvHBnq5QAAAABJRU5ErkJggg==",
+  },
+  {
+    id: "2",
+    uri: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  },
+];
+
+export function TerminalMessageBoxDemo({
   initial,
-  locked,
-  sending,
-  ready = true,
-  statusLabel,
-}: {
-  busy: boolean;
-  initial: string;
-  locked?: boolean;
-  sending?: boolean;
-  ready?: boolean;
-  statusLabel?: string;
-}) {
+  ...props
+}: { initial: string } & Partial<ComponentProps<typeof TerminalMessageBox>>) {
+  const colors = useThemeColors();
   const [value, setValue] = useState(initial);
   return (
-    <ChatComposer
+    <TerminalMessageBox
       value={value}
       onChangeText={setValue}
-      placeholder="Reply to claude"
+      placeholder="Message or command"
+      paste={
+        <View className="h-11 w-11 items-center justify-center">
+          <Icon name="clipboard-outline" size={20} color={colors.fgMuted} />
+        </View>
+      }
+      onAttach={noop}
+      onRemovePicture={noop}
+      dictation={{ state: "idle", onToggle: noop }}
       onSend={() => setValue("")}
-      onStop={noop}
-      busy={busy}
-      ready={ready}
-      sendLabel="Send"
-      stopLabel="Stop"
-      placement="inline"
-      testID="gallery-composer"
-      {...(locked === true && { locked })}
-      {...(sending === true && { sending })}
-      {...(statusLabel !== undefined && { statusLabel })}
-    />
-  );
-}
-
-export function ThreadComposerDemo({
-  initial,
-  stoppable = false,
-  sending = false,
-  ready = true,
-}: {
-  initial: string;
-  stoppable?: boolean;
-  sending?: boolean;
-  ready?: boolean;
-}) {
-  const [value, setValue] = useState(initial);
-  return (
-    <ChatThreadComposer
-      value={value}
-      onChangeText={setValue}
-      placeholder="Message claude"
-      onSend={() => setValue("")}
-      onStop={stoppable && value === "" ? noop : undefined}
-      stopLabel="Stop"
-      ready={ready}
-      sending={sending}
-      sendingLabel="Uploading image"
-      leading={
-        <ChatThreadComposerAttach
-          testID="gallery-thread-composer-attach"
-          label="Attach image or paste screenshot"
-          onPress={noop}
-        />
-      }
-      testID="gallery-thread-composer"
-    />
-  );
-}
-
-export function ComposerAttachmentDemo() {
-  const [value, setValue] = useState("");
-  return (
-    <ChatComposer
-      value={value}
-      onChangeText={setValue}
-      placeholder="Reply to claude"
-      onSend={noop}
-      onStop={noop}
-      busy={false}
       ready
-      allowEmptySend
-      attachment={{
-        fileName: "screenshot.png",
-        detail: "1.2 MB",
-        note: "Attachment exceeds size limit",
-        invalid: true,
-        onRemove: noop,
-      }}
-      onPickUpload={{ label: "Add attachment", onPress: noop }}
       sendLabel="Send"
-      stopLabel="Stop"
-      placement="inline"
-      testID="gallery-composer-attachment"
+      testID="gallery-message-box"
+      {...props}
     />
   );
 }
 
-export function TerminalComposerDemo() {
-  const [value, setValue] = useState("Continue");
-  const [way, setWay] = useState<"messageBox" | "directTyping">("messageBox");
+export function TerminalKeyBarDemo(props: Partial<ComponentProps<typeof TerminalKeyBar>>) {
+  const [modifiers, setModifiers] = useState(NO_TERMINAL_MODIFIERS);
+  const [messageBoxOpen, setMessageBoxOpen] = useState(false);
+  const [keyboardUp, setKeyboardUp] = useState(false);
   return (
-    <ChatComposer
-      value={value}
-      onChangeText={setValue}
-      placeholder="Message"
-      onSend={noop}
-      onStop={noop}
-      busy={false}
-      ready
-      allowEmptySend
-      returnSends
-      leadingAction={
-        <GlassIconButton name="clipboard-outline" accessibilityLabel="Paste" onPress={noop} />
-      }
-      inputHidden={way === "directTyping"}
-      sendOptions={[
-        {
-          label: "Insert without Enter",
-          detail: "Then type in terminal",
-          onPress: () => {
-            setValue("");
-            setWay("directTyping");
-          },
-        },
-      ]}
-      history={{
-        label: "History",
-        listLabel: "Recent sends to this pane",
-        load: () => ["Wait, I'll test Android tonight", "Run pnpm check:affected", "/compact"],
-        onChoose: setValue,
-      }}
-      footer={
-        <TerminalKeyBar
-          onKeys={noop}
-          inputSwitch={{
-            way,
-            onPress: () =>
-              setWay((current) => (current === "messageBox" ? "directTyping" : "messageBox")),
-          }}
-        />
-      }
-      sendLabel="Send"
-      stopLabel="Stop"
-      placement="inline"
-      testID="gallery-composer-terminal"
+    <TerminalKeyBar
+      modifiers={modifiers}
+      onKey={(key) => setModifiers((current) => nextModifiers(key, current))}
+      onArrows={noop}
+      enter={!keyboardUp && !messageBoxOpen}
+      keyboardUp={keyboardUp}
+      onToggleKeyboard={() => setKeyboardUp((up) => !up)}
+      messageBoxOpen={messageBoxOpen}
+      onToggleMessageBox={() => setMessageBoxOpen((open) => !open)}
+      {...props}
     />
   );
 }
 
-export const REQUEST_MODES = [
-  { mode: "keys", options: undefined },
-  { mode: "options", options: CHAT_REQUEST_OPTIONS },
-] as const;
+export function TerminalArrowPadDemo() {
+  return (
+    <View className="h-[170px]">
+      <TerminalArrowPad anchorX={216} bottom={0} onArrow={noop} onClose={noop} />
+    </View>
+  );
+}
 
 export const GALLERY_BOT_GUARDRAIL = {
   id: "gallery-guardrail",

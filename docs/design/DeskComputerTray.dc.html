@@ -39,23 +39,23 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["needsYou","calm","offline","starting","attention","signed-out"],"default":"needsYou"},"$preview":{"width":308,"height":380}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["needsYou","calm","offline","starting","updating","attention","signed-out"],"default":"needsYou"},"$preview":{"width":308,"height":380}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // needsYou and calm = it runs; offline = turned off on this computer; starting; attention = your other devices cannot reach it; signed-out = it works here, and only here
+    // needsYou and calm = it runs; offline = turned off on this computer; starting; updating = the app updates what runs your terminals; attention = your other devices cannot reach it; signed-out = it works here, and only here
     const state = this.props.state ?? 'needsYou';
     const sep = { sep: true }, row = (text, o = {}) => ({ text, who: o.who ?? '', note: o.note ?? '', off: String(!!o.off), cls: 'item' + (o.on ? ' on' : '') + (o.off ? ' head' : '') });
     const head = (text) => row(text, { off: true });
     const waiting = [row('SIGO-13 wrap-up', { who: 'claude', note: '12m', on: true }), row('Iris', { who: 'iris', note: '9m' }), row('Computer slowdown check', { who: 'agy', note: '4m' })];
     const top = {
-      needsYou: [head('Needs you'), ...waiting], calm: [head('Nothing needs you')], offline: [head('Sigo is turned off on this computer'), row('Turn on')], starting: [head('Starting\u2026')],
+      needsYou: [head('Needs you'), ...waiting], calm: [head('Nothing needs you')], offline: [head('Sigo is turned off on this computer'), row('Turn on')], starting: [head('Starting\u2026')], updating: [head('Updating\u2026')],
       attention: [head('Your phone cannot reach it'), row('Reconnect'), sep, head('Needs you'), ...waiting.map((r) => ({ ...r, cls: 'item' }))], 'signed-out': [head('Sign in to reach it from your phone'), row('Sign in\u2026')]
     }[state];
-    const works = !['offline', 'starting'].includes(state);
+    const works = !['offline', 'starting', 'updating'].includes(state);
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', count: state === 'needsYou' || state === 'attention' ? '3' : '', iconStyle: works ? '' : 'opacity: .45',
-      rows: [...top, sep, row('Open Sigo'), row('New agent', { note: '' }), ...(works ? [sep, row('Turn off on this computer')] : [sep]), row('Quit Sigo')].filter((r, i, all) => !(r.sep && all[i + 1]?.sep) && !(state === 'offline' && r.text === 'New agent'))
+      rows: [...top, sep, row('Open Sigo'), row('New agent', { note: '' }), ...(works ? [sep, row('Turn off on this computer')] : [sep]), row('Quit Sigo', { note: state === 'needsYou' || state === 'calm' ? 'Stays online' : '' })].filter((r, i, all) => !(r.sep && all[i + 1]?.sep) && !(state === 'offline' && r.text === 'New agent'))
     };
   }
 }
