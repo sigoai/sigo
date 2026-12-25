@@ -968,6 +968,13 @@
           "what": "The top row of the sidebar is 44px high",
           "reason": "It is on one line with the 44px title rows of the pages beside it.",
           "ticket": "SIGO-1276"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The Bots section shows a placeholder row while its computers answer, and Could not load your Bots with Try again when they do not, and Open a computer to see its Bots when this browser cannot open what the computer saved",
+          "reason": "The board draws known Bots only. An empty section must mean that there are no Bots, not that they did not load."
         }
       ]
     },
@@ -3527,7 +3534,16 @@
       "target": {
         "component": "apps/mobile/src/split/split-shell.tsx#SplitShell"
       },
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "home|agent|calm|offline"
+          },
+          "what": "Without known Bots, the list shows Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this device cannot open what the computer saved",
+          "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
+        }
+      ]
     },
     {
       "board": "AndroidInbox",
@@ -4870,7 +4886,17 @@
       "target": {
         "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
       },
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "ios",
+            "state": "populated|empty|localOffline|quotaExhausted|noConnection|loading|long"
+          },
+          "what": "Without known Bots, the list shows Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this device cannot open what the computer saved",
+          "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
+        }
+      ]
     },
     {
       "board": "IOSBotsList",
@@ -4882,7 +4908,17 @@
       "target": {
         "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
       },
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "android",
+            "state": "populated|empty"
+          },
+          "what": "Without known Bots, the list shows Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this device cannot open what the computer saved",
+          "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
+        }
+      ]
     },
     {
       "board": "IOSBotChat",

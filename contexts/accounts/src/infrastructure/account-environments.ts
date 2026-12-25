@@ -283,18 +283,19 @@ async function listEnvironments({
   const statusById = new Map(
     activeIds.map((environmentId, index) => [environmentId, statuses[index]]),
   );
-  const outdated = new Set<string>();
-  if (updateBy)
-    for (const { environmentId, origin } of rows)
-      // Nobody can update a cloud computer by hand, so it never has a day.
-      if (!origin && !(await isCloud(environmentId, accountId))) outdated.add(environmentId);
+  // The Service knows its cloud computers itself, also one whose daemon has not reported an origin yet.
+  const cloud = new Set<string>();
+  for (const { environmentId, origin } of rows)
+    if (!origin && (await isCloud(environmentId, accountId))) cloud.add(environmentId);
   const body: AccountEnvironments = {
     quota,
     environments: rows.map((row) => {
       const environment = toListRow(row, statusById.get(row.environmentId));
+      if (cloud.has(row.environmentId)) environment.origin = { kind: "cloud" };
       const duplicateOf = findDuplicateOf(row, rows);
       if (duplicateOf) environment.duplicateOf = duplicateOf;
-      if (updateBy && outdated.has(row.environmentId)) environment.updateBy = updateBy;
+      // Nobody can update a cloud computer by hand, so it never has a day.
+      if (updateBy && !environment.origin) environment.updateBy = updateBy;
       return environment;
     }),
   };

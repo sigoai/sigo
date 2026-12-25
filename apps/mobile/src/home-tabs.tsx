@@ -22,9 +22,9 @@ import {
   mobileChannelDemand,
   relayConnectionFor,
   selectMobileComputer,
-  syncMobilePrewarm,
 } from "./environment/relay.ts";
 import { useApprovedReads } from "./environment/use-approved-reads.ts";
+import { useMobilePrewarm } from "./environment/use-mobile-prewarm.ts";
 import { HomeOverlays } from "./home-tabs-overlays.tsx";
 import { HomeSpacesTab, HomeTabsShell } from "./home-tabs-shell.tsx";
 import {
@@ -152,24 +152,18 @@ export function HomeTabs({
       return ids;
     }),
   );
-  const accountBots = useAccountBots(service, computers?.environments, active, foregroundComputer);
+  const accountBots = useAccountBots(
+    service,
+    { computers: computers?.environments, failed: computersFailed, retry: refreshComputers },
+    active,
+    foregroundComputer,
+  );
   const cloud = accountBots.cloudUsage;
   useEffect(() => {
     selectMobileComputer(service, foregroundComputer);
   }, [service, foregroundComputer]);
   useApprovedReads(service, foregroundComputer);
-  useEffect(() => {
-    if (!active || !computers) return;
-    const avoid = new Set(
-      cloud?.environments
-        .filter(({ state }) => state !== "running" || cloud.exhausted)
-        .map(({ environmentId }) => environmentId),
-    );
-    syncMobilePrewarm(
-      service,
-      computers.environments.filter(({ id }) => !avoid.has(id)),
-    );
-  }, [service, active, computers, cloud]);
+  useMobilePrewarm(service, active ? computers?.environments : undefined, cloud);
   const { feed, inboxes, retry } = useAccountInbox(
     service,
     computers?.environments,
@@ -300,6 +294,8 @@ export function HomeTabs({
             entries={accountBots.entries}
             prefs={botPrefs}
             now={now}
+            status={accountBots.status}
+            onRetry={accountBots.retry}
             selected={selectedBot}
             onSelectBot={openBotWithContext}
             onNewBot={() => setNewBotOpen(true)}
@@ -328,7 +324,8 @@ export function HomeTabs({
       entries={accountBots.entries}
       prefs={botPrefs}
       now={now}
-      loading={accountBots.loading}
+      status={accountBots.status}
+      onRetry={accountBots.retry}
       onOpenBot={openBotWithContext}
       onNewBot={() => setNewBotOpen(true)}
       onToggleMute={toggleBotMute}
