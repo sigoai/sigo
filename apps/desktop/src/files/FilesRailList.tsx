@@ -23,12 +23,12 @@ import {
   listedRows,
 } from "./files-keyboard.ts";
 import { type FilesNavigation, goToRow, moveSelection, peekFile } from "./files-navigation.ts";
-import { FilesChangeRow, FilesTreeRow } from "./FilesRailRows.tsx";
+import { CHANGE_ROW_HEIGHT, FilesChangeRow, FilesTreeRow } from "./FilesRailRows.tsx";
 import { setListKeyboard } from "./list-keyboard.ts";
+import { revealRow } from "./reveal-row.ts";
 
 const SKELETON_ROWS = [0, 1, 2, 3, 4, 5, 6] as const;
 const TREE_ROW_HEIGHT = 28;
-const CHANGE_ROW_HEIGHT = 45;
 const LIST_ROOM = { paddingTop: 2, paddingLeft: 4, paddingRight: 8 } as const;
 
 export type FileRowKind = "file" | "directory" | "gone";
@@ -128,23 +128,18 @@ export function FilesRailList(props: FilesRailListProps) {
     return listedRows(props.slice()).find((row) => row.path === path);
   };
 
-  /** Scrolls only as far as the selected row needs. */
-  const revealSelected = async () => {
+  const revealSelected = () => {
     const list = rowsView();
     const slice = props.slice();
     const index = listedRows(slice).findIndex((row) => row.path === slice.selectedPath);
     if (!list || index < 0) return;
-    const top = await list.measureScrollPosition();
-    if (!top || !mounted || list !== rowsView()) return;
-    const rowHeight = isChanges() ? CHANGE_ROW_HEIGHT : TREE_ROW_HEIGHT;
-    const rowTop = (index - top.index) * rowHeight - top.offset;
-    if (rowTop < 0) list.scrollToIndex({ index, animated: false });
-    else if (rowTop + rowHeight > height()) {
-      list.scrollToIndex({ index, animated: false, viewPosition: 1 });
-    }
+    void revealRow(list, index, isChanges() ? CHANGE_ROW_HEIGHT : TREE_ROW_HEIGHT, {
+      height,
+      shown: () => mounted && list === rowsView(),
+    });
   };
   effect(() => {
-    if (selectedPath() !== null) void untracked(revealSelected);
+    if (selectedPath() !== null) untracked(revealSelected);
   });
 
   const peekOpen = () => props.peek?.().open === true;

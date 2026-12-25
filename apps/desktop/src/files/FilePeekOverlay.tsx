@@ -345,6 +345,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
                   rail={rail()}
                   current={() => props.peek().path}
                   navigation={navigation}
+                  takeKeyboard={() => dialog()?.focus()}
                 />
               )}
             </If>

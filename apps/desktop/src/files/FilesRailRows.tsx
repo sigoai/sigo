@@ -111,6 +111,9 @@ export function FilesTreeRow(props: FilesTreeRowProps) {
   );
 }
 
+/** Height of a `FilesChangeRow` with the space below it. */
+export const CHANGE_ROW_HEIGHT = 45;
+
 export interface FilesChangeRowProps {
   readonly item: FilesChangeEntrySliceVm;
   readonly selected: boolean;
