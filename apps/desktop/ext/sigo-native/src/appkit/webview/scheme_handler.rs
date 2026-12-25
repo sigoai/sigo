@@ -206,7 +206,7 @@ fn resolve_and_read_asset(root: &Path, url_str: &str, csp: String) -> SchemeResp
             },
             Err(err) => {
                 tracing::warn!(
-                    url = %url_str,
+                    url = %policy::url_for_log(url_str),
                     error = %err,
                     "sigo-app scheme handler failed reading bundled asset"
                 );
@@ -226,7 +226,7 @@ fn resolve_and_read_asset(root: &Path, url_str: &str, csp: String) -> SchemeResp
         },
         Err(AssetError::InvalidPath | AssetError::InvalidOrigin) => {
             tracing::warn!(
-                url = %url_str,
+                url = %policy::url_for_log(url_str),
                 "sigo-app scheme handler rejected invalid path or origin"
             );
             SchemeResponse {

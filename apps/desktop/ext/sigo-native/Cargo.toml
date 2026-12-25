@@ -19,6 +19,7 @@ test-support = []
 
 [dependencies]
 base64 = { workspace = true }
+log = { workspace = true }
 nsh-core = { workspace = true }
 qrcodegen = { workspace = true }
 reqwest = { workspace = true, features = ["http2", "json", "rustls-tls-webpki-roots-no-provider"] }

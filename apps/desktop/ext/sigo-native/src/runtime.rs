@@ -122,6 +122,24 @@ pub fn install_panic_hook() {
     });
 }
 
+/// Starts `<state_dir>/logs/desktop.log`. Warnings and errors also go to NSH, which shows them in
+/// the `nsh run` terminal.
+pub fn init_logging(state_dir: &Path) {
+    if let Err(error) = sigo_host_core::init_desktop_logging(state_dir, forward_to_nsh) {
+        tracing::warn!(%error, state_dir = %state_dir.display(), "could not open desktop.log");
+    }
+}
+
+/// NSH reads the `log` facade.
+fn forward_to_nsh(level: tracing::Level, target: &str, message: &str) {
+    let level = if level == tracing::Level::ERROR {
+        log::Level::Error
+    } else {
+        log::Level::Warn
+    };
+    log::log!(target: target, level, "{message}");
+}
+
 /// Cloneable handle for spawning tracked tasks and blocking work onto [`ShellRuntime`]
 /// (ADR-0082 structured concurrency).
 #[derive(Clone)]

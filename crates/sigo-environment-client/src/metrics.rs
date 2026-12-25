@@ -26,6 +26,8 @@ pub struct EnvironmentClientMetrics {
     pub core_state_calls: u64,
     /// Explicit reconnect requests from upper layers.
     pub reconnect_requests: u64,
+    /// Times a Secure channel was replaced more than three times within a minute.
+    pub generation_churns: u64,
 }
 
 static CONNECT_ATTEMPTS: AtomicU64 = AtomicU64::new(0);
@@ -35,6 +37,7 @@ static STATUS_CALLS: AtomicU64 = AtomicU64::new(0);
 static DIAGNOSTICS_CALLS: AtomicU64 = AtomicU64::new(0);
 static CORE_STATE_CALLS: AtomicU64 = AtomicU64::new(0);
 static RECONNECT_REQUESTS: AtomicU64 = AtomicU64::new(0);
+static GENERATION_CHURNS: AtomicU64 = AtomicU64::new(0);
 
 fn increment(counter: &AtomicU64) {
     let _ = counter.fetch_add(1, Ordering::Relaxed);
@@ -75,6 +78,11 @@ pub fn record_reconnect_request() {
     increment(&RECONNECT_REQUESTS);
 }
 
+/// Records that connection generations followed each other too fast.
+pub(crate) fn record_generation_churn() {
+    increment(&GENERATION_CHURNS);
+}
+
 /// Returns the current monotonic Environment client metrics snapshot.
 #[must_use]
 pub fn snapshot() -> EnvironmentClientMetrics {
@@ -86,6 +94,7 @@ pub fn snapshot() -> EnvironmentClientMetrics {
         diagnostics_calls: DIAGNOSTICS_CALLS.load(Ordering::Relaxed),
         core_state_calls: CORE_STATE_CALLS.load(Ordering::Relaxed),
         reconnect_requests: RECONNECT_REQUESTS.load(Ordering::Relaxed),
+        generation_churns: GENERATION_CHURNS.load(Ordering::Relaxed),
     }
 }
 

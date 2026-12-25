@@ -2,6 +2,7 @@
 //! (`TaskTracker` + `CancellationToken`, zero detached `tokio::spawn`, ADR-0082 & ADR-0087).
 
 mod channel;
+mod channel_log;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -17,6 +18,7 @@ use tokio::sync::{Mutex, Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use self::channel_log::ChannelLog;
 use crate::bots::{BOTS_DELETE_PATH, deleted_bot, encode_delete_bot_request};
 use crate::core_mgmt::{CorePowerEvent, CoreStateSnapshot, EnvironmentStreamEvent};
 use crate::error::{ChannelError, EnvironmentClientError};
@@ -77,6 +79,7 @@ struct ClientInner {
     reconnect: Mutex<ReconnectTracker>,
     relay_detail: StdMutex<RelayStateDetail>,
     connection: Mutex<Option<Arc<dyn EnvironmentConnectionPort>>>,
+    channel_log: StdMutex<ChannelLog>,
     connect_gate: Mutex<()>,
     attempt: StdMutex<AttemptState>,
     force_reconnect: AtomicBool,
@@ -159,6 +162,7 @@ impl EnvironmentClient {
         let machine = EnvironmentMachine::new(options.backoff);
         let reconnect = ReconnectTracker::new(options.core_health);
         let (snapshot_tx, _) = watch::channel(EnvironmentConnectionSnapshot::default());
+        let channel_log = ChannelLog::new(&target, cfg!(debug_assertions));
         let inner = Arc::new(ClientInner {
             target,
             options,
@@ -168,6 +172,7 @@ impl EnvironmentClient {
             reconnect: Mutex::new(reconnect),
             relay_detail: StdMutex::new(RelayStateDetail::default()),
             connection: Mutex::new(None),
+            channel_log: StdMutex::new(channel_log),
             connect_gate: Mutex::new(()),
             attempt: StdMutex::new(AttemptState::default()),
             force_reconnect: AtomicBool::new(false),
@@ -202,6 +207,7 @@ impl EnvironmentClient {
         let machine = EnvironmentMachine::new(options.backoff);
         let reconnect = ReconnectTracker::new(options.core_health);
         let (snapshot_tx, _) = watch::channel(EnvironmentConnectionSnapshot::default());
+        let channel_log = ChannelLog::new(&target, cfg!(debug_assertions));
         let inner = Arc::new(ClientInner {
             target,
             options,
@@ -211,6 +217,7 @@ impl EnvironmentClient {
             reconnect: Mutex::new(reconnect),
             relay_detail: StdMutex::new(RelayStateDetail::default()),
             connection: Mutex::new(None),
+            channel_log: StdMutex::new(channel_log),
             connect_gate: Mutex::new(()),
             attempt: StdMutex::new(AttemptState::default()),
             force_reconnect: AtomicBool::new(false),
@@ -728,7 +735,8 @@ impl EnvironmentClient {
     /// Transitions the environment connection into planned-restart drain mode (DP-023) so
     /// user-facing disconnect notices are suppressed while the replacement daemon takes over.
     pub async fn begin_planned_restart(&self, target_pid: Option<u64>) {
-        self.close_active_connection().await;
+        self.close_active_connection(DisconnectReason::Restarting)
+            .await;
         let now = self.inner.clock.now();
         let seed = self.next_jitter_seed();
         let generation = {
@@ -812,7 +820,7 @@ impl EnvironmentClient {
     /// `DeviceRevoked` (`DP-032` Retry button after device access is restored).
     pub async fn retry_connect(&self) -> Result<(), EnvironmentClientError> {
         self.cancel_active_attempt();
-        self.close_active_connection().await;
+        self.close_active_connection(DisconnectReason::Manual).await;
         {
             let mut detail = self
                 .inner
@@ -863,7 +871,7 @@ impl EnvironmentClient {
             .iter()
             .any(|action| matches!(action, ConnectionAction::CloseTransport))
         {
-            self.close_active_connection().await;
+            self.close_active_connection(DisconnectReason::Manual).await;
         }
         self.inner.tracker.close();
         self.inner.tracker.wait().await;

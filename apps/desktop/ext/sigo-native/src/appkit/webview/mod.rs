@@ -294,7 +294,7 @@ thread_local! {
 
 fn load_url(web: &AnyObject, url: &str) {
     let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url)) else {
-        tracing::warn!(url = %url, "sigo.webview ignored invalid URL");
+        tracing::warn!(url = %policy::url_for_log(url), "sigo.webview ignored invalid URL");
         return;
     };
     let Some(req_cls) = AnyClass::get(c"NSURLRequest") else {
@@ -446,7 +446,7 @@ fn build_live_webview(
     let content_controller = content;
 
     tracing::info!(
-        url = %target_url,
+        url = %policy::url_for_log(&target_url),
         bundled = is_bundled,
         account_id = %account_id,
         store_uuid = store_uuid.as_deref().unwrap_or("non-persistent"),
