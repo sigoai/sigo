@@ -33,6 +33,11 @@ pub(crate) struct Serving {
     pub(crate) version: Option<SemVer>,
 }
 
+/// Why the runtime that the service started does not count as serving.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub(crate) struct NotServing(String);
+
 /// The runtime store and the serving daemon, as the cutover needs them.
 pub(crate) trait CutoverHost {
     fn select_runtime(&self, link: &str) -> Result<(), UpdateError>;
@@ -50,7 +55,7 @@ pub(crate) trait CutoverHost {
         replaced: Option<u32>,
         started: Option<u32>,
         version: Option<&str>,
-    ) -> Result<u32, String>;
+    ) -> Result<u32, NotServing>;
 }
 
 /// The runtime to run and the one to return to.
@@ -118,7 +123,7 @@ pub(crate) async fn run_in_service<H: CutoverHost>(
             }
             error.to_string()
         }
-        Err(StartFailure::Unhealthy(reason)) => reason,
+        Err(StartFailure::Unhealthy(reason)) => reason.to_string(),
     };
     on_progress(UpdateProgress::new(
         UpdateStage::RollingBack,
@@ -146,7 +151,7 @@ fn refresh_definition(service: &ServiceController<'_>) -> Result<(), ServiceErro
 
 enum StartFailure {
     Service(ServiceError),
-    Unhealthy(String),
+    Unhealthy(NotServing),
 }
 
 /// Starts the selected runtime in the service and waits until exactly that process serves.
@@ -167,9 +172,9 @@ async fn start<H: CutoverHost>(
     if owner == Some(pid) {
         Ok(pid)
     } else {
-        Err(StartFailure::Unhealthy(format!(
+        Err(StartFailure::Unhealthy(NotServing(format!(
             "process {pid} serves instead of the Host daemon service"
-        )))
+        ))))
     }
 }
 
@@ -282,7 +287,7 @@ impl CutoverHost for LocalHost<'_> {
         replaced: Option<u32>,
         started: Option<u32>,
         version: Option<&str>,
-    ) -> Result<u32, String> {
+    ) -> Result<u32, NotServing> {
         if version.is_some() {
             return wait_for_healthy_daemon(
                 self.state_dir,
@@ -292,7 +297,7 @@ impl CutoverHost for LocalHost<'_> {
                 self.health_timeout,
             )
             .await
-            .map_err(|error| error.to_string());
+            .map_err(|error| NotServing(error.to_string()));
         }
         let deadline = Instant::now() + self.health_timeout;
         while Instant::now() < deadline {
@@ -303,7 +308,9 @@ impl CutoverHost for LocalHost<'_> {
             }
             tokio::time::sleep(PROBE_INTERVAL).await;
         }
-        Err("the previous Host daemon did not serve again in time".to_owned())
+        Err(NotServing(
+            "the previous Host daemon did not serve again in time".to_owned(),
+        ))
     }
 }
 
@@ -443,11 +450,12 @@ mod tests {
             _replaced: Option<u32>,
             _started: Option<u32>,
             version: Option<&str>,
-        ) -> Result<u32, String> {
-            let serving = self.serving().await.ok_or("no daemon serves")?;
+        ) -> Result<u32, NotServing> {
+            let serving = self.serving().await;
+            let serving = serving.ok_or_else(|| NotServing("no daemon serves".to_owned()))?;
             match (version, serving.version) {
                 (Some(expected), Some(actual)) if actual.to_string() != expected => {
-                    Err(format!("{actual} serves"))
+                    Err(NotServing(format!("{actual} serves")))
                 }
                 _ => Ok(serving.pid),
             }
