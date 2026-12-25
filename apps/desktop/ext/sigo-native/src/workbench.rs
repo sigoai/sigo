@@ -1456,12 +1456,13 @@ impl WorkbenchManager {
         self.cancel_pending_connect();
         self.reset_terminal_stream_state();
         self.inner.interactions.shutdown();
-        self.shutdown_session().await;
-        self.shutdown_environment().await;
-        let unopened = self.inner.local_connect.lock().await.take();
-        if let Some(env) = unopened {
+        // A connect that is under way installs its client under this lock, so it must end first.
+        let mut unopened = self.inner.local_connect.lock().await;
+        if let Some(env) = unopened.take() {
             env.shutdown().await;
         }
+        self.shutdown_session().await;
+        self.shutdown_environment().await;
     }
 
     /// Whether this computer answers although its workbench did not open.
@@ -2393,6 +2394,26 @@ mod tests {
         workbench.disconnect_local().await;
         assert!(!host.client.snapshot().connected);
         assert!(!workbench.has_unopened_connection().await);
+    }
+
+    #[tokio::test]
+    async fn a_shutdown_ends_the_client_of_a_connect_that_was_under_way() {
+        let host = crate::fake_host::FakeHost::connect("env-local").await;
+        let workbench = WorkbenchManager::new(ShellStore::new());
+        let connecting = workbench.inner.local_connect.lock().await;
+        let shutdown = workbench.shutdown_async();
+        tokio::pin!(shutdown);
+        tokio::select! {
+            biased;
+            () = &mut shutdown => panic!("the shutdown did not wait for the connect"),
+            () = tokio::task::yield_now() => {}
+        }
+        // The connect finishes: it installs its client under the lock.
+        *workbench.inner.environment.write().unwrap() = Some(host.client.clone());
+        drop(connecting);
+        shutdown.await;
+        assert!(!host.client.snapshot().connected);
+        assert!(workbench.active_environment().is_none());
     }
 
     #[tokio::test]
