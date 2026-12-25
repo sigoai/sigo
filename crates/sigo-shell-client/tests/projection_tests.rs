@@ -908,9 +908,7 @@ async fn a_computer_is_online_again_once_its_inbox_stream_is_back() {
         let mut stream = FakeInboxStream {
             events: VecDeque::from([event]),
         };
-        projection
-            .ingest_inbox_stream("env-1", &mut stream, CancellationToken::new())
-            .await
+        projection.ingest_inbox_stream("env-1", &mut stream).await
     };
     let before = projection.sidebar_spaces().computers[0].clone();
 
@@ -1700,7 +1698,7 @@ async fn async_stream_ingestion_with_in_memory_fakes_and_offline_fallback() {
     };
 
     let err = projection
-        .ingest_inbox_stream("env-remote", &mut inbox_stream, CancellationToken::new())
+        .ingest_inbox_stream("env-remote", &mut inbox_stream)
         .await;
     assert!(err.is_err());
 
@@ -2204,9 +2202,7 @@ async fn an_inbox_stream_that_opens_again_ends_the_offline_state_of_its_loss() {
                 String::from("gone"),
             )))]),
         };
-        let ended = projection
-            .ingest_inbox_stream("env-self", &mut lost, CancellationToken::new())
-            .await;
+        let ended = projection.ingest_inbox_stream("env-self", &mut lost).await;
         assert!(ended.is_err());
         assert_eq!(projection.sidebar_spaces().computers[0].status, "offline");
     }
@@ -2218,7 +2214,7 @@ async fn an_inbox_stream_that_opens_again_ends_the_offline_state_of_its_loss() {
         }))]),
     };
     projection
-        .ingest_inbox_stream("env-self", &mut reopened, CancellationToken::new())
+        .ingest_inbox_stream("env-self", &mut reopened)
         .await
         .expect("the reopened stream ends cleanly");
     assert_eq!(projection.sidebar_spaces().computers, before.computers);
