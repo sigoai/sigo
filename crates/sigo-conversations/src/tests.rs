@@ -326,7 +326,7 @@ impl State {
                 "ctrl+u" => self.draft.clear(),
                 "enter" if self.codex && self.completes() => {}
                 "enter" if !self.draft.is_empty() => {
-                    let message = std::mem::take(&mut self.draft);
+                    let message = std::mem::take(&mut self.draft).trim_end().to_owned();
                     self.takes(message);
                 }
                 _ => {}
@@ -433,7 +433,7 @@ impl State {
             "/effort" => self.open = Open::Effort { at: self.effort },
             "/config" => self.open = Open::Config,
             _ => {
-                self.got.push(message.trim_end().to_owned());
+                self.got.push(message);
                 self.goes_on();
             }
         }
