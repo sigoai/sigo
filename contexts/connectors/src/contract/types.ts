@@ -53,6 +53,10 @@ export interface ConnectorManifest {
   readonly tools: readonly ConnectorToolManifest[];
 }
 
+export const MCP_DRIFT_KINDS = ["added", "changed", "removed"] as const;
+/** Why a tool is drifted. No review has covered an `added` tool. */
+export type McpDriftKind = (typeof MCP_DRIFT_KINDS)[number];
+
 /** One tool frozen inside a `McpFrozenManifest` snapshot. */
 export interface McpFrozenTool {
   readonly name: string;
@@ -62,6 +66,8 @@ export interface McpFrozenTool {
   readonly effect: ConnectorEffectClass;
   readonly enabled: boolean;
   readonly drifted: boolean;
+  /** Absent without drift and from older Host daemons. */
+  readonly driftKind?: McpDriftKind | undefined;
   readonly driftSummary?: string | undefined;
   readonly liveDescription?: string | undefined;
   readonly liveInputSchema?: Record<string, unknown> | undefined;

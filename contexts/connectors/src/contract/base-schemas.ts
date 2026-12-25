@@ -6,6 +6,7 @@ import {
   CONNECTOR_EFFECT_CLASSES,
   CONNECTOR_KINDS,
   FIRST_PARTY_CONNECTOR_IDS,
+  MCP_DRIFT_KINDS,
   type ConnectionGrant,
   type ConnectionGrantLevel,
   type ConnectionStatus,
@@ -65,6 +66,8 @@ export const mcpFrozenToolSchema: z.ZodType<McpFrozenTool> = z.object({
   effect: connectorEffectClassSchema,
   enabled: z.boolean(),
   drifted: z.boolean(),
+  // A kind that a newer Host daemon adds counts as none, so the rest of the manifest stays readable.
+  driftKind: z.enum(MCP_DRIFT_KINDS).optional().catch(undefined),
   driftSummary: z.string().max(400).optional(),
   liveDescription: z.string().max(4000).optional(),
   liveInputSchema: z.record(z.string(), z.unknown()).optional(),

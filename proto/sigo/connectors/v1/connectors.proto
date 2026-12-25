@@ -72,6 +72,10 @@ message McpFrozenTool {
   optional string live_schema_hash = 11;
   // What the server now says the tool may do. Set with the other live fields on a drifted tool.
   optional string live_effect = 12;
+  // Why the tool is drifted: "added" (no review has covered it), "changed" or "removed". Absent
+  // without drift, from older versions, and when a stored drift does not say; then treat it as
+  // not reviewed.
+  optional string drift_kind = 13;
 }
 
 message McpFrozenManifest {
