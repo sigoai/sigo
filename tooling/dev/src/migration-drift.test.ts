@@ -47,18 +47,14 @@ const doctorOutput = JSON.stringify({
   ],
 });
 
-const bots = {
-  namespace: "bots",
-  version: 3,
-  expected: "create_bot_tasks_runs_and_delegated_tables",
-  actual: "add_inbox_columns",
-};
-const environment = {
-  namespace: "environment",
-  version: 1,
-  expected: "bdc10229",
-  actual: "no migration",
-};
+const drift = (namespace: string, version: number, expected: string, actual: string) => ({
+  namespace,
+  version,
+  expected,
+  actual,
+});
+const bots = drift("bots", 3, "create_bot_tasks_runs_and_delegated_tables", "add_inbox_columns");
+const environment = drift("environment", 1, "bdc10229", "no migration");
 
 let root: string | undefined;
 afterEach(() => {
@@ -105,7 +101,7 @@ test("names the other data that the reset of a shared database deletes", () => {
 });
 
 test("one command keeps the launch options and resets every drifted database once", () => {
-  const skills = { ...bots, namespace: "skills" };
+  const skills = drift("skills", 1, "create_skills_tables", "other");
   const text = renderMigrationDrift([bots, skills, environment], {
     ...persistent,
     argv: ["--", "--core", "/tmp/my core.sock", "--login", "--reset-state", "access"],
@@ -122,7 +118,7 @@ test("a temporary instance only needs a restart", () => {
 });
 
 test("a namespace that this launcher does not know gets no reset command", () => {
-  const text = renderMigrationDrift([{ ...bots, namespace: "future" }], persistent);
+  const text = renderMigrationDrift([drift("future", 3, "a", "b")], persistent);
   expect(text).toContain("future, version 3");
   expect(text).not.toContain("--reset-state");
   expect(text).toContain("/repo/.scratch/dev/state");
