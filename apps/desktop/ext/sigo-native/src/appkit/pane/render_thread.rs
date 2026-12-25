@@ -394,7 +394,7 @@ impl PaneRenderShared {
     pub(crate) fn effective_visible(&self, pane: &TerminalPane) -> bool {
         self.prop_visible.load(Ordering::Acquire)
             && self.window_accepts_frames()
-            && pane.is_visible()
+            && pane.is_drawn()
             && self.width.load(Ordering::Acquire) > 0
             && self.height.load(Ordering::Acquire) > 0
     }

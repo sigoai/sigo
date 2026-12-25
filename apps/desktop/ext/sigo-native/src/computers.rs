@@ -31,8 +31,8 @@ use sigo_service_client::environments::{
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_terminal_client::{
-    GridSize, KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult, TerminalAddress,
-    TerminalImageType, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
+    ControlPhase, GridSize, KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult,
+    TerminalAddress, TerminalImageType, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
 use sigo_types::secret::SecretString;
 use tokio::sync::watch;
@@ -577,7 +577,7 @@ fn find_space_name_for_terminal(catalog: &EnvironmentCatalog, terminal_id: &str)
 async fn wait_for_control_state(
     pane: &TerminalPane,
     deadline: tokio::time::Instant,
-    reached: impl Fn(&str) -> bool,
+    reached: impl Fn(ControlPhase) -> bool,
 ) {
     let mut view = pane.subscribe_view_model();
     let settled = view.wait_for(|model| reached(model.control_state));
@@ -1830,7 +1830,7 @@ impl ComputersManager {
         let deadline = tokio::time::Instant::now() + Duration::from_millis(wait_ms);
         if !pane.awaits_first_mount() {
             wait_for_control_state(&pane, deadline, |state| {
-                state != "Mounting" && state != "Unmounted"
+                !matches!(state, ControlPhase::Mounting | ControlPhase::Unmounted)
             })
             .await;
         }
@@ -1891,7 +1891,8 @@ impl ComputersManager {
         if req.take_control {
             pane.request_take();
             if !pane.awaits_first_mount() {
-                wait_for_control_state(&pane, deadline, |state| state == "Controlled").await;
+                wait_for_control_state(&pane, deadline, |state| state == ControlPhase::Controlled)
+                    .await;
             }
         }
 
@@ -1902,7 +1903,7 @@ impl ComputersManager {
             core_id,
             terminal_id: resolved_terminal_id,
             pane_id,
-            control_state: vm.control_state.to_owned(),
+            control_state: vm.control_state.label().to_owned(),
             output_bytes: vm.output_bytes,
             snapshot,
         })
@@ -2086,9 +2087,9 @@ impl ComputersManager {
             terminal_id: vm.terminal_id,
             cols: vm.cols,
             rows: vm.rows,
-            visible: vm.visible,
+            visible: vm.drawn,
             focused: vm.focused,
-            control_state: vm.control_state.to_owned(),
+            control_state: vm.control_state.label().to_owned(),
             last_take: crate::state::last_take_label(&pane),
             render_count: 0,
             render_thread_alive: false,

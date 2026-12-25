@@ -993,7 +993,10 @@ mod tests {
             ControlOwner::SelfOwned,
             &[],
         );
-        assert_eq!(pane.view_model().control_state, "Controlled");
+        assert_eq!(
+            pane.view_model().control_state,
+            sigo_terminal_machine::ControlPhase::Controlled
+        );
         assert!(wake.0.load(Ordering::SeqCst) > wakes);
         assert_ne!(pane.dirty_generation(), drawn, "a clean pane stays parked");
         session.shutdown().await;
@@ -1158,7 +1161,9 @@ mod tests {
         assert!(
             tokio::time::timeout(
                 Duration::from_secs(2),
-                view.wait_for(|model| model.control_state != "Mounting"),
+                view.wait_for(
+                    |model| model.control_state != sigo_terminal_machine::ControlPhase::Mounting
+                ),
             )
             .await
             .unwrap()
@@ -1269,7 +1274,7 @@ mod tests {
         // Wait until view model reflects Controlled.
         let mut vm_rx = pane.subscribe_view_model();
         tokio::time::timeout(Duration::from_secs(2), async {
-            while vm_rx.borrow().control_state != "Controlled" {
+            while vm_rx.borrow().control_state != sigo_terminal_machine::ControlPhase::Controlled {
                 vm_rx.changed().await.unwrap();
             }
         })
@@ -1363,7 +1368,7 @@ mod tests {
         // Hiding the pane reaches the Host daemon, which keeps streaming into `sigo-vt`, while the
         // wake count MUST stay unchanged (0 GPU renders, ADR-0087 section 4).
         pane.set_visible(false);
-        assert!(!pane.is_visible());
+        assert!(!pane.is_drawn());
         assert!(matches!(
             read_upstream_record(&mut up_rx, &mut up_dec).await,
             UpstreamRecord::Visibility {

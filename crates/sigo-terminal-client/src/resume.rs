@@ -491,7 +491,10 @@ mod tests {
             )),
             "the focused pane takes control at its measured grid: {first:?}"
         );
-        assert_eq!(pane.view_model().control_state, "Controlled");
+        assert_eq!(
+            pane.view_model().control_state,
+            sigo_terminal_machine::ControlPhase::Controlled
+        );
         if hide_before_reconnect {
             pane.set_visible(false);
         }
@@ -561,7 +564,7 @@ mod tests {
         );
         assert_eq!(
             session.pane("pane-0").unwrap().view_model().control_state,
-            "Controlled"
+            sigo_terminal_machine::ControlPhase::Controlled
         );
         session.shutdown().await;
     }
@@ -604,7 +607,10 @@ mod tests {
         );
         assert_eq!(drain_upstream(&mut up2).await, Vec::<UpstreamRecord>::new());
         let vm = session.pane("pane-0").unwrap().view_model();
-        assert_eq!(vm.control_state, "Observing");
+        assert_eq!(
+            vm.control_state,
+            sigo_terminal_machine::ControlPhase::Observing
+        );
         assert_eq!(vm.other_holder.as_deref(), Some("iPhone"));
         session.shutdown().await;
     }

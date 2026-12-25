@@ -136,16 +136,39 @@ pub enum ControlState {
     Controlled { epoch: u32 },
 }
 
-impl ControlState {
-    /// Canonical user-facing status label (`Observing`, `Controlled`, `Mounting`, `Unmounted`).
+/// Which [`ControlState`] a pane is in, without its data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ControlPhase {
+    Unmounted,
+    Mounting,
+    Observing,
+    Taking,
+    Controlled,
+}
+
+impl ControlPhase {
+    /// Canonical user-facing status label.
     #[must_use]
-    pub const fn label(&self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Unmounted => "Unmounted",
             Self::Mounting => "Mounting",
-            Self::Observing { .. } => "Observing",
-            Self::Taking { .. } => "Taking",
-            Self::Controlled { .. } => "Controlled",
+            Self::Observing => "Observing",
+            Self::Taking => "Taking",
+            Self::Controlled => "Controlled",
+        }
+    }
+}
+
+impl ControlState {
+    #[must_use]
+    pub const fn phase(&self) -> ControlPhase {
+        match self {
+            Self::Unmounted => ControlPhase::Unmounted,
+            Self::Mounting => ControlPhase::Mounting,
+            Self::Observing { .. } => ControlPhase::Observing,
+            Self::Taking { .. } => ControlPhase::Taking,
+            Self::Controlled { .. } => ControlPhase::Controlled,
         }
     }
 

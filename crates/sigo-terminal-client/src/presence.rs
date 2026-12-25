@@ -236,7 +236,10 @@ mod tests {
             session.active_viewers_label().as_deref(),
             Some("Ada's iPhone is observing")
         );
-        assert_eq!(pane.view_model().control_state, "Observing");
+        assert_eq!(
+            pane.view_model().control_state,
+            sigo_terminal_machine::ControlPhase::Observing
+        );
 
         // Leaving terminal view releases mount and emits UpstreamRecord::Unmount.
         let released = session.release_all_mounts();

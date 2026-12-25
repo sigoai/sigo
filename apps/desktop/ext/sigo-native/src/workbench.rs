@@ -900,7 +900,7 @@ impl WorkbenchManager {
     /// history. The session follows its connection by itself (ADR-0093); this only waits for it,
     /// and resumes streams that a closed window had suspended.
     pub async fn recover_terminal_session(&self) -> Result<(), ShellError> {
-        let Some(session) = self.own_open_session().await? else {
+        let Some(session) = self.resume_own_session().await? else {
             return Ok(());
         };
         session
@@ -914,7 +914,7 @@ impl WorkbenchManager {
     /// Mounts every pane of this Computer again on new streams: its core came back on the same
     /// connection, or the user asked for a retry.
     pub async fn remount_terminal_session(&self) -> Result<(), ShellError> {
-        let Some(session) = self.own_open_session().await? else {
+        let Some(session) = self.resume_own_session().await? else {
             return Ok(());
         };
         session
@@ -925,9 +925,9 @@ impl WorkbenchManager {
         Ok(())
     }
 
-    /// The session on this Computer while a window shows it. `None` also after its suspended streams
-    /// resumed: that mounted every pane on new streams.
-    async fn own_open_session(&self) -> Result<Option<TerminalSession>, ShellError> {
+    /// Resumes the suspended streams of this Computer's session. Returns the session when a window
+    /// shows it and nothing had to resume: a resume mounts every pane on new streams.
+    async fn resume_own_session(&self) -> Result<Option<TerminalSession>, ShellError> {
         if !self.inner.window_demand.is_open() || self.front_is_elsewhere() {
             return Ok(None);
         }
@@ -1295,9 +1295,9 @@ impl WorkbenchManager {
                 terminal_id: vm.terminal_id,
                 cols: vm.cols,
                 rows: vm.rows,
-                visible: vm.visible,
+                visible: vm.drawn,
                 focused: vm.focused,
-                control_state: vm.control_state.to_owned(),
+                control_state: vm.control_state.label().to_owned(),
                 last_take: crate::state::last_take_label(&pane),
                 render_count,
                 render_thread_alive,
@@ -2204,7 +2204,7 @@ impl WorkbenchManager {
                     !shell.panes.iter().any(|published| {
                         &published.pane_id == id
                             && published.terminal_id == live.terminal_id
-                            && published.control_state == live.control_state
+                            && published.control_state == live.control_state.label()
                             && published.keyboard_access == live.keyboard_access
                             && published.input_gated == live.input_gated
                             && published.at_bottom == live.at_bottom
@@ -2248,9 +2248,9 @@ impl WorkbenchManager {
                         title: vm.title,
                         cols: vm.cols,
                         rows: vm.rows,
-                        visible: vm.visible,
+                        visible: vm.drawn,
                         focused: vm.focused,
-                        control_state: vm.control_state.to_owned(),
+                        control_state: vm.control_state.label().to_owned(),
                         input_gated: vm.input_gated,
                         other_holder: vm.other_holder.unwrap_or_default(),
                         viewers: vm

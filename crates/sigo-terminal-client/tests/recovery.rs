@@ -502,7 +502,10 @@ async fn a_remount_keeps_visibility_lane_and_grid_and_only_the_holder_takes() {
         state.lanes[1].control(3, 0, TakeResult::None, ControlOwner::None);
     });
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(holder.view_model().control_state, "Controlled");
+    assert_eq!(
+        holder.view_model().control_state,
+        sigo_terminal_client::ControlPhase::Controlled
+    );
 
     host.lose_channel();
     tokio::time::sleep(Duration::from_secs(5)).await;
@@ -571,8 +574,14 @@ async fn a_remount_keeps_visibility_lane_and_grid_and_only_the_holder_takes() {
         let view = pane.view_model();
         assert_eq!((view.cols, view.rows), (100, 30), "{}", view.pane_id);
     }
-    assert_eq!(watcher.view_model().control_state, "Observing");
-    assert_eq!(hidden.view_model().control_state, "Observing");
+    assert_eq!(
+        watcher.view_model().control_state,
+        sigo_terminal_client::ControlPhase::Observing
+    );
+    assert_eq!(
+        hidden.view_model().control_state,
+        sigo_terminal_client::ControlPhase::Observing
+    );
     session.shutdown().await;
     client.shutdown().await;
 }
