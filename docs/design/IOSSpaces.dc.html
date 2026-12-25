@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Phone · Computers</title>
+<title>Phone · Spaces</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
 <link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
@@ -16,10 +16,10 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Computers (decision 0177): the same tree as the Desktop sidebar, at touch size. A computer is a heading, a Space a row, and an open Space shows its agents with their last line. The file keeps the name the code knows it by -->
+<!-- Spaces (decision 0202): where things are. A computer is a heading, a Space one row that leads to its page (IOSSpaceDetail), and the row says what waits or works inside. Agents are not listed here: the first tab lists them all, by what needs you -->
 <div class="{{themeClass}}" style="{{s.page}}">
-  <main aria-label="Computers" style="{{content}}">
-    <h1 style="{{s.title}}">Computers</h1>
+  <main aria-label="Spaces" style="{{content}}">
+    <h1 style="{{s.title}}">Spaces</h1>
     <sc-if value="{{note}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.note}}">{{note}}</p></sc-if>
     <sc-if value="{{retry}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.plain}} margin: 14px 16px 0">Try again</button></sc-if>
 
@@ -38,48 +38,43 @@ body{margin:0}
           <sc-if value="{{c.empty}}" hint-placeholder-val="{{ false }}">
             <div style="display: flex; flex-direction: column; gap: 4px; padding: 18px 18px 18px">
               <span style="font-size: 17px; line-height: 22px; font-weight: 600">Nothing runs here yet</span>
-              <span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">Hand something off and it starts on this computer. You can also open a terminal yourself.</span>
-              <button type="button" style="{{s.plain}} margin-top: 14px">New terminal</button>
+              <span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">Hand something off and it starts on this computer. You can also make a Space yourself.</span>
+              <button type="button" style="{{s.plain}} margin-top: 14px">New Space</button>
             </div>
           </sc-if>
           <sc-for list="{{c.spaces}}" as="p" hint-placeholder-count="3">
-            <div style="{{p.line}}">
-              <!-- The arrow opens the Space here; its name goes to the Space (IOSSpaceDetail) -->
-              <sc-if value="{{p.fold}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="{{p.foldLabel}}" aria-expanded="{{p.open}}" style="width: 48px; height: 52px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-subtle)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{p.arrow}}"><path d="m9 6 6 6-6 6"></path></svg></button></sc-if>
-              <sc-if value="{{p.bare}}" hint-placeholder-val="{{ false }}"><span style="width: 48px; flex: none; display: grid; place-items: center; color: var(--fg-subtle)"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{p.icon}}"></path></svg></span></sc-if>
-              <button type="button" aria-label="{{p.label}}" style="{{p.style}}"><span style="{{p.nameStyle}}">{{p.name}}</span><sc-if value="{{p.behind}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 13px; line-height: 18px; color: var(--fg-muted); font-variant-numeric: tabular-nums">{{p.behind}}</span></sc-if><sc-if value="{{p.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if><sc-if value="{{p.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if></button>
-            </div>
-            <sc-for list="{{p.rows}}" as="r" hint-placeholder-count="0">
-          <button type="button" aria-label="{{r.label}}" style="{{r.style}}">
-            <sc-if value="{{r.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" letter="{{r.letter}}" quiet="{{r.off}}" size="24" hint-size="24px,24px"></dc-import></sc-if>
-            <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{r.icon}}"></path></svg></sc-if>
-            <span style="{{r.body}}">
-              <span style="display: flex; align-items: center; gap: 8px">
-                <span style="{{r.nameStyle}}">{{r.name}}</span>
-                <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if>
-                <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if>
-                <sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><time style="flex: none; font-size: 13px; line-height: 18px; color: var(--fg-muted); font-variant-numeric: tabular-nums">{{r.time}}</time></sc-if>
+            <!-- One row, one action: it leads to the Space -->
+            <button type="button" aria-label="{{p.label}}" style="{{p.style}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="{{p.icon}}"></path></svg>
+              <span style="{{p.body}}"><span style="{{p.nameStyle}}">{{p.name}}</span>
+                <sc-if value="{{p.behind}}" hint-placeholder-val="{{ false }}"><span style="{{s.meta}}">{{p.behind}}</span></sc-if>
+                <sc-if value="{{p.state}}" hint-placeholder-val="{{ false }}"><span style="{{s.meta}}">{{p.state}}</span></sc-if>
+                <sc-if value="{{p.needs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if>
+                <sc-if value="{{p.runs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if>
+                <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-right: -4px; color: var(--fg-subtle)"><path d="m9 5 7 7-7 7"></path></svg></sc-if>
               </span>
-              <sc-if value="{{r.line}}" hint-placeholder-val="{{ true }}"><span style="{{r.lineStyle}}">{{r.line}}</span></sc-if>
-            </span>
-          </button>
-            </sc-for>
+            </button>
           </sc-for>
         </div>
       </section>
     </sc-for>
   </main>
 
-  <!-- The system's bar (rule T7): transparent, pinned, one action for this page. Android keeps Search here (rule T1) -->
-  <header aria-label="Computers bar" style="{{s.bar}}">
-    <span style="flex: 1; font-size: 17px; line-height: 22px; font-weight: 600; text-align: center; padding-left: 44px">{{inline}}</span>
+  <!-- The system's bar (rule T7): transparent, pinned: which computers are shown, only when there is more than one, and what can be added. Android keeps Search here (rule T1) -->
+  <header aria-label="Spaces bar" style="{{s.bar}}">
+    <span style="flex: 1; font-size: 17px; line-height: 22px; font-weight: 600; {{s.inline}}">{{inline}}</span>
+    <sc-if value="{{filter}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Show Spaces of: {{filter}}" aria-haspopup="menu" aria-expanded="{{filterOpen}}" style="{{s.filter}}"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{filter}}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m6 9 6 6 6-6"></path></svg></button></sc-if>
     <sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Search" style="{{s.barButton}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM15.500 15.500 20 20"></path></svg></button></sc-if>
-    <sc-if value="{{canAdd}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Add computer" style="{{s.barButton}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button></sc-if>
+    <sc-if value="{{canAdd}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Add" aria-haspopup="menu" aria-expanded="{{addOpen}}" style="{{s.barButton}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button></sc-if>
   </header>
+  <sc-if value="{{choices}}" hint-placeholder-val="{{ false }}">
+    <div role="menu" aria-label="{{menuLabel}}" style="{{s.barMenu}}">
+      <sc-for list="{{choices}}" as="m" hint-placeholder-count="4"><button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" style="{{s.barMenuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{m.icon}}"></path></svg><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.name}}</span><sc-if value="{{m.note}}" hint-placeholder-val="{{ false }}"><span style="{{s.meta}}">{{m.note}}</span></sc-if></button></sc-for>
+    </div>
+  </sc-if>
   <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="{{s.edge}}"></div></sc-if>
 
   <div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 3">
-    <dc-import name="PhoneTabs" theme="{{theme}}" platform="{{platform}}" tab="computers" badge="{{badge}}" hint-size="100%,170px"></dc-import>
+    <dc-import name="PhoneTabs" theme="{{theme}}" platform="{{platform}}" tab="spaces" badge="{{badge}}" hint-size="100%,170px"></dc-import>
   </div>
   <sc-if value="{{removing}}" hint-placeholder-val="{{ false }}">
     <!-- The system's own alert, with the words of DeskDevices (decisions 0103 and 0190) -->
@@ -93,93 +88,78 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","scrolled","offline","noConnection","nothingRuns","loading","waitingLong","long","worktrees","reconnecting","offlineMenu","remove","removeFailed"],"default":"open"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","filterMenu","filtered","addMenu","oneComputer","scrolled","offline","noConnection","nothingRuns","loading","waitingLong","long","worktrees","reconnecting","offlineMenu","remove","removeFailed"],"default":"open"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const platform = this.props.platform ?? 'ios';
-    // open = the Space used last is open, all others are folded; offline = one computer cannot be reached; noConnection = the phone itself has none, so the page says how old it is;
+    // open = every computer; filterMenu, filtered = one computer chosen from the bar; addMenu = what `+` offers; oneComputer = nothing to choose, so no filter
+    // offline = one computer cannot be reached; noConnection = the phone itself has none, so the page says how old it is;
     // nothingRuns = the first computer was just added; waitingLong = after 10 seconds; long = many rows and long names
     // worktrees = worktrees indented under their Space, the Spaces of a Remote machine in a list of their own, and what no Space shows at the end (decision 0201)
     // reconnecting = this computer has not answered for 30 seconds in front of the person; before that only the heading says so
     // offlineMenu, remove, removeFailed = taking an offline computer out of the account, on the page of offline
     const asked = this.props.state ?? 'open';
-    const state = ['offlineMenu', 'remove', 'removeFailed'].includes(asked) ? 'offline' : asked;
+    const state = ['offlineMenu', 'remove', 'removeFailed'].includes(asked) ? 'offline' : ['filterMenu', 'addMenu'].includes(asked) ? 'open' : asked;
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
     const radius = ios ? 26 : 24, med = ios ? 600 : 500;
     const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
-    // The same row as on Home: the name is 600 while it needs you or was not opened yet; the separator starts at the text
-    const row = (indent) => (r, i, all) => {
-      const off = !!r.off;
-      return { who: '', icon: '', letter: '', time: '', needs: false, runs: false, ...r, off,
-        label: [r.name, r.needs ? 'Needs you' : r.runs ? 'Working' : r.time ? 'Done ' + r.time + ' ago' : '', r.line].filter(Boolean).join(', '),
-        style: 'width: 100%; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 ' + (48 + indent) + 'px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
-        body: 'flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 11px 16px 11px 0; margin-right: -16px;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : ''),
-        nameStyle: 'flex: 1; ' + one + ' font-size: 17px; line-height: 22px; font-weight: ' + (r.needs || r.time ? med : 400) + ';' + (off ? ' color: var(--fg-muted);' : ''),
-        lineStyle: one + ' font-size: 15px; line-height: 20px; color: ' + (off ? 'var(--fg-muted)' : 'var(--fg-muted)') + ';' };
-    };
     const icons = { laptop: 'M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20', mini: 'M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01', server: 'M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01' };
     const still = state === 'noConnection';
     const longSpace = 'edgex-web-checkout-redesign-with-apple-pay-and-instant-payouts';
-    const agents = {
-      sigo: [
-        { who: 'claude', name: 'SIGO-13 wrap-up', line: 'Mark the Android items as unverified and move on to done?', needs: true },
-        { who: 'agy', name: 'Computer slowdown check', line: 'Reading powermetrics needs sudo.', needs: true },
-        { who: 'claude', name: 'Audit terminal shortcuts', line: 'Two wrong shortcuts are fixed', time: '1h' },
-        { who: 'shell', name: 'pnpm dev:web', line: 'Local: http://localhost:5173', runs: !still }
-      ],
-      'edgex-web': [{ who: 'codex', name: 'Review MR 769', line: 'Reading src/routes/orders.ts', runs: !still }],
-      'service-api': [{ who: 'agy', name: 'Metrics API', line: 'Running cargo test --package api', runs: !still }]
-    };
-    if (state === 'long') agents.sigo.splice(2, 0,
-      { who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', line: 'Update the English text at the same time?', needs: true },
-      { who: 'claude', name: 'Move the pairing page to the new design system without changing the protocol', line: 'Writing the second half of the tests', runs: true });
-    agents[longSpace] = agents['edgex-web'];
-    agents['airdrop-pack'] = agents.sigo.slice(0, 1);
-    agents['Not in a Space'] = [{ who: 'shell', name: 'pnpm test --watch', line: '' }];
+    // What the agents in a Space do: [how many need you, how many work]
+    const inside = { sigo: state === 'long' ? [3, 2] : [2, 1], 'edgex-web': [0, 1], 'service-api': [0, 1], [longSpace]: [1, 1], 'airdrop-pack': [1, 0] };
     // Under the Space above them; the number is how many commits a worktree is behind
     const worktrees = { 'airdrop-pack': 3, mysterybox: 3 };
-    const open = { offline: ['service-api'], scrolled: ['sigo', 'edgex-web', 'service-api'], long: ['sigo'], worktrees: ['edgex-web'] }[state] ?? ['sigo'];
-    const all = state === 'worktrees' ? [['MacBook Pro', 'laptop', ['edgex-web', 'airdrop-pack', 'mysterybox', 'acme-app', 'Not in a Space']], ['vps-tokyo', 'server', ['service-api'], 'machine']] : state === 'nothingRuns' ? [['MacBook Pro', 'laptop', []]] : ['loading', 'waitingLong'].includes(state) ? [] : [
-      ['MacBook Pro', 'laptop', state === 'long' ? ['sigo', longSpace, 'acme-app'] : ['sigo', 'edgex-web', 'acme-app']],
+    const everything = state === 'worktrees' ? [['MacBook Pro', 'laptop', ['edgex-web', 'airdrop-pack', 'mysterybox', 'acme-app', 'Not in a Space']], ['vps-tokyo', 'server', ['service-api'], 'machine']] : state === 'nothingRuns' ? [['MacBook Pro', 'laptop', []]] : ['loading', 'waitingLong'].includes(state) ? [] : [
+      ['MacBook Pro', 'laptop', state === 'long' ? ['sigo', longSpace, 'acme-app', 'edgex-workspace', 'design-tokens', 'relay-bench', 'docs-site'] : ['sigo', 'edgex-web', 'acme-app']],
       ['Mac mini', 'mini', ['explainers', 'media']],
       ['vps-tokyo', 'server', ['service-api', 'relay']]
     ];
+    const all = ['oneComputer', 'filtered'].includes(state) ? everything.slice(0, 1) : everything;
     const computers = all.map(([name, icon, spaces, part]) => {
       const off = state === 'offline' && name === 'vps-tokyo', lost = state === 'reconnecting' && name === 'MacBook Pro';
       return { name, icon: icons[icon], off, menu: off && asked === 'offlineMenu', note: off ? 'Offline 12 min' : lost ? 'Reconnecting…' : '', lost, empty: !spaces.length, foot: off ? 'Its agents keep running. What they do shows up here when it is back.' : '',
         head: 'margin: 0; display: flex; align-items: center; gap: 8px; padding: ' + (part === 'machine' ? 14 : 24) + 'px 20px 8px; font-size: ' + (part === 'machine' ? 13 : ios ? 15 : 14) + 'px; line-height: 20px; font-weight: ' + med + '; color: ' + (off ? 'var(--fg-muted)' : 'var(--fg-muted)') + ';', nameStyle: 'flex: 1; ' + one,
         spaces: spaces.map((space, i) => {
-          const inside = (agents[space] ?? [])
-            // The offline day is calm, as in the same state of Home
-            .map((a) => state === 'offline' && !off ? { ...a, needs: false } : a).map((a) => off ? { ...a, off, needs: false, runs: false, time: '', line: 'Was running cargo test 12 minutes ago' } : a), isOpen = inside.length > 0 && open.includes(space);
-          // A folded Space says what it hides: a red dot first, otherwise the moving dots (rule M4)
-          const needs = !isOpen && inside.some((a) => a.needs), runs = !isOpen && !needs && inside.some((a) => a.runs), last = i === spaces.length - 1, linked = worktrees[space] !== undefined, indent = linked ? 24 : 0;
-          return { name: space, needs, runs, behind: linked ? '↓' + worktrees[space] : '', line: 'display: flex; align-items: center; padding-left: ' + indent + 'px;',
-            icon: linked ? 'M7 5v14M7 5.500a2 2 0 1 0 0-.010M7 18.500a2 2 0 1 0 0-.010M17 8a2 2 0 1 0 0-.010M17 10c0 4-10 2-10 6' : 'M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
-            fold: inside.length > 0, bare: !inside.length, open: String(isOpen), foldLabel: (isOpen ? 'Fold ' : 'Show agents in ') + space, label: [space, needs ? 'Needs you' : runs ? 'Working' : ''].filter(Boolean).join(', '),
-            arrow: isOpen ? 'transform: rotate(90deg);' : '',
-            style: 'flex: 1; min-width: 0; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 0; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;' + (last || isOpen ? '' : ' box-shadow: inset 0 -.5px 0 var(--line-hair);'),
-            nameStyle: 'flex: 1; ' + one + ' font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: ' + (isOpen || needs ? med : 400) + ';' + (off ? ' color: var(--fg-muted);' : ''),
-            // The last agent of a Space keeps its line, because the next Space follows it
-            rows: isOpen ? inside.map((a, j) => row(indent)(a, j, last ? inside : [...inside, null])) : [] };
+          const [waits, works] = off ? [0, 0] : inside[space] ?? [0, 0];
+          // What needs you comes first, otherwise what works (rule M4). The offline day is calm, as in the same state of Home
+          const needs = state !== 'offline' && waits > 0, runs = !needs && !still && works > 0, linked = worktrees[space] !== undefined, outside = space === 'Not in a Space';
+          const said = needs ? waits + (waits === 1 ? ' needs you' : ' need you') : runs ? works + ' working' : '';
+          return { name: space, needs, runs, state: said, behind: linked ? '↓' + worktrees[space] : '',
+            icon: linked ? 'M7 5v14M7 5.500a2 2 0 1 0 0-.010M7 18.500a2 2 0 1 0 0-.010M17 8a2 2 0 1 0 0-.010M17 10c0 4-10 2-10 6' : outside ? 'm5 7 5 5-5 5M12.500 17H19' : 'M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+            label: [space, linked ? worktrees[space] + ' behind' : '', said].filter(Boolean).join(', '),
+            style: 'width: 100%; height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 0 0 ' + (linked ? 40 : 16) + 'px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
+            body: 'flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 8px; padding-right: 16px;' + (i === spaces.length - 1 ? '' : ' box-shadow: inset 0 -.5px 0 var(--line-hair);'),
+            nameStyle: 'flex: 1; ' + one + ' font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: ' + (needs ? med : 400) + ';' + (off ? ' color: var(--fg-muted);' : '') };
         }) };
     });
+    const check = 'm5 12.500 4.500 4.500L19 7.500';
+    // While nothing has answered there is nothing to choose from; a Remote machine belongs to the computer that reaches it
+    const names = everything.filter((c) => !c[3]).map((c) => c[0]), many = names.length > 1 && state !== 'oneComputer';
+    const choice = state === 'filtered' ? 'MacBook Pro' : 'All computers';
+    const choices = asked === 'filterMenu' ? ['All computers', ...names].map((name) => ({ name, role: 'menuitemradio', checked: String(name === choice), icon: name === choice ? check : '', note: '' }))
+      : asked === 'addMenu' ? [{ name: 'New Space', role: 'menuitem', icon: 'M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.500v5M9.500 13h5' }, { name: 'Add computer', role: 'menuitem', icon: icons.laptop }] : null;
     const loading = state === 'loading' || state === 'waitingLong';
     const bar = (w, h) => 'display: block; width: ' + w + 'px; height: ' + h + 'px; border-radius: 999px; background: var(--fill-strong);';
     const scrolled = state === 'scrolled';
     return {
       removing: asked === 'remove' || asked === 'removeFailed', removeFailed: asked === 'removeFailed',
-      theme, platform, android: !ios, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), computers, loading, scrolled, inline: scrolled ? 'Computers' : '', canAdd: true,
+      theme, platform, android: !ios, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), computers, loading, scrolled, inline: scrolled ? 'Spaces' : '', ios, filter: many ? choice : '', filterOpen: String(asked === 'filterMenu'), addOpen: String(asked === 'addMenu'), choices, menuLabel: asked === 'addMenu' ? 'Add' : 'Show Spaces of', canAdd: true,
       shapes: [[104, [120, 156, 96]], [84, [140, 88]]].map(([h, rows]) => ({ head: bar(h, 14) + ' margin: 27px 20px 11px;', rows: rows.map((w) => bar(w, 14)) })),
       note: still ? 'No connection. This is from 2 minutes ago.' : state === 'waitingLong' ? 'Your computers have not answered yet. Sigo keeps trying.' : '', retry: state === 'waitingLong',
       badge: ['offline', 'nothingRuns', 'loading', 'waitingLong'].includes(state) ? '0' : state === 'long' ? '4' : '3',
-      content: 'position: absolute; left: 0; right: 0; top: ' + (ios ? 108 : 100) + 'px; padding-bottom: 190px;' + (scrolled ? ' transform: translateY(-190px);' : ''),
+      content: 'position: absolute; left: 0; right: 0; top: ' + (ios ? 108 : 100) + 'px; padding-bottom: 190px;' + (scrolled ? ' transform: translateY(-120px);' : ''),
       s: {
         page: 'position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;',
         bar: 'position: absolute; left: 0; right: 0; top: ' + (ios ? 54 : 40) + 'px; z-index: 3; height: ' + (ios ? 52 : 56) + 'px; box-sizing: border-box; display: flex; align-items: center; padding: 0 ' + (ios ? 16 : 4) + 'px;',
         barButton: ios ? "width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);" : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg);',
+        inline: ios ? 'text-align: center;' : 'padding-left: 16px;',
+        meta: 'flex: none; font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px; color: var(--fg-muted); font-variant-numeric: tabular-nums;',
+        filter: 'max-width: 200px; height: ' + (ios ? 44 : 48) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 ' + (ios ? 14 : 12) + 'px; color: var(--fg); font: inherit; font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px; font-weight: ' + med + '; ' + (ios ? 'margin-right: 8px; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight);' : 'border: 0; background: transparent;'),
+        barMenu: 'position: absolute; z-index: 4; right: ' + (asked === 'filterMenu' && ios ? 68 : 16) + 'px; top: ' + (ios ? 106 : 92) + 'px; width: 230px; padding: ' + (ios ? 6 : 8) + 'px 0; border-radius: ' + (ios ? 26 : 16) + 'px; background: var(--surface-modal); box-shadow: var(--elevation-floating), 0 0 0 .5px var(--line);',
+        barMenuRow: 'width: 100%; height: ' + (ios ? 46 : 48) + 'px; display: flex; align-items: center; gap: 14px; padding: 0 18px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: ' + (ios ? 17 : 16) + 'px; text-align: left;',
         more: 'width: ' + (ios ? 44 : 48) + 'px; height: ' + (ios ? 44 : 48) + 'px; margin: -14px -12px -14px -4px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted);',
         menu: 'position: absolute; z-index: 2; right: 16px; top: 52px; min-width: 200px; padding: 4px; border-radius: ' + (ios ? 16 : 4) + 'px; background: var(--surface-modal); box-shadow: var(--elevation-overlay);',
         menuItem: 'width: 100%; min-height: ' + (ios ? 44 : 48) + 'px; padding: 0 14px; border: 0; background: transparent; color: var(--danger); font: inherit; font-size: 17px; line-height: 22px; text-align: left;',

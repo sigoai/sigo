@@ -22,7 +22,7 @@ export function useInboxActions({
   inboxes,
   verification,
   openTerminal,
-  showInComputers,
+  showInSpaces,
   onInlineReply,
   computers,
   setReplying,
@@ -37,7 +37,7 @@ export function useInboxActions({
     title?: string,
     place?: TerminalPlace,
   ) => void;
-  readonly showInComputers: (computer: { id: string; name: string }) => void;
+  readonly showInSpaces: (computer: { id: string; name: string }) => void;
   readonly onInlineReply: ((reply: InlineQuickReply) => void) | undefined;
   readonly computers: ReadonlyMap<string, { readonly name: string }>;
   readonly setReplying: (
@@ -113,7 +113,7 @@ export function useInboxActions({
       computerName: computer?.name ?? "",
       onMark: (action) => mark(entry, action),
       onShowInComputers: () =>
-        showInComputers({ id: entry.reference.environmentId, name: computer?.name ?? "" }),
+        showInSpaces({ id: entry.reference.environmentId, name: computer?.name ?? "" }),
     });
   }
 

@@ -108,7 +108,7 @@ function inbox(
       live
       onRetry={vi.fn()}
       openTerminal={vi.fn()}
-      showInComputers={vi.fn()}
+      showInSpaces={vi.fn()}
       onSettings={extra.onSettings ?? vi.fn()}
       {...(extra.sidebar === true && { sidebar: true })}
     />
@@ -254,7 +254,7 @@ describe("Inbox native pinned navigation bar (iOS)", () => {
         live
         onRetry={vi.fn()}
         openTerminal={vi.fn()}
-        showInComputers={vi.fn()}
+        showInSpaces={vi.fn()}
         onSettings={vi.fn()}
         sidebar
         sidebarLeading={createElement("BotsSection")}

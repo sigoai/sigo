@@ -21,9 +21,9 @@ export interface MobileHomeProps {
   readonly split: boolean;
   readonly foregroundActive: boolean;
   readonly currentEnvironmentId?: string | undefined;
-  readonly computersActive: boolean;
+  readonly spacesActive: boolean;
   readonly inboxActive: boolean;
-  readonly computersOpen: boolean;
+  readonly spacesOpen: boolean;
   readonly networkEpoch: number;
   readonly tab: ComponentProps<typeof AccountHome>["tab"];
   readonly terminalVisible: boolean;
@@ -36,7 +36,7 @@ export interface MobileHomeProps {
   readonly pairedNonce: number;
   readonly activeContainer: { readonly id: string; readonly name: string } | undefined;
   readonly onTab: ComponentProps<typeof AccountHome>["onTab"];
-  readonly onComputersOpen: (open: boolean) => void;
+  readonly onSpacesOpen: (open: boolean) => void;
   readonly onInlineReply: ((reply: InlineQuickReply) => void) | undefined;
   readonly onScan: () => void;
   readonly onChangeService: ComponentProps<typeof AccountHome>["onChangeService"];
@@ -90,11 +90,11 @@ export function MobileHome(props: MobileHomeProps) {
       }
       onInlineReply={props.inlineReplyEnabled ? props.onInlineReply : undefined}
       active={props.foregroundActive}
-      computersActive={props.computersActive}
+      spacesActive={props.spacesActive}
       inboxActive={props.inboxActive}
       networkEpoch={props.networkEpoch}
-      computersOpen={props.computersOpen}
-      onComputersOpen={props.onComputersOpen}
+      spacesOpen={props.spacesOpen}
+      onSpacesOpen={props.onSpacesOpen}
       tab={props.tab}
       onTab={props.onTab}
       verification={props.verification}

@@ -1,10 +1,10 @@
-import type { OpenedSpaceTarget } from "./account/computer-tree-section.tsx";
+import { isOutsideTarget, type SpacePageTarget } from "./account/space-target.ts";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import type { HomeTab } from "./home-tabs.tsx";
 import type { MobileDestination, MobileExplainerTarget } from "./mobile-launch.ts";
 import { reuseTerminalLink, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 
-// UI-decoupled mobile navigation stack (SIGO-615): Root Tabs (Inbox / Bots / Computers) with
+// UI-decoupled mobile navigation stack (SIGO-615): Root Tabs (Inbox / Bots / Spaces) with
 // pushed Bot, Space, terminal, and Changes detail screens.
 // Each detail entry carries a stable `key` so native ScreenStack Push/Pop transitions (SIGO-616)
 // can render `state.stack` directly without reshaping state.
@@ -20,7 +20,7 @@ export interface MobileBotDetail {
 export interface MobileSpaceDetail {
   readonly kind: "space";
   readonly key: string;
-  readonly target: OpenedSpaceTarget;
+  readonly target: SpacePageTarget;
 }
 
 export interface MobileTerminalDetail {
@@ -90,18 +90,25 @@ function sameBotRef(a: SelectedBotRef, b: SelectedBotRef): boolean {
   return a.environmentId === b.environmentId && a.botId === b.botId;
 }
 
-function sameSpaceTarget(a: OpenedSpaceTarget, b: OpenedSpaceTarget): boolean {
-  return a.environmentId === b.environmentId && a.coreId === b.coreId && a.spaceId === b.spaceId;
+function sameSpaceTarget(a: SpacePageTarget, b: SpacePageTarget): boolean {
+  if (a.environmentId !== b.environmentId) return false;
+  if (isOutsideTarget(a) || isOutsideTarget(b)) return isOutsideTarget(a) && isOutsideTarget(b);
+  return a.coreId === b.coreId && a.spaceId === b.spaceId;
 }
 
 function spaceEntry(
   existing: MobileSpaceDetail | undefined,
-  target: OpenedSpaceTarget,
+  target: SpacePageTarget,
 ): MobileSpaceDetail {
   const key =
     existing && sameSpaceTarget(existing.target, target)
       ? existing.key
-      : allocateDetailKey("space", `${target.environmentId}:${target.coreId}:${target.spaceId}`);
+      : allocateDetailKey(
+          "space",
+          isOutsideTarget(target)
+            ? `${target.environmentId}:outside`
+            : `${target.environmentId}:${target.coreId}:${target.spaceId}`,
+        );
   return {
     kind: "space",
     key,
@@ -232,10 +239,10 @@ export function openBotFromHome(
 
 export function openSpaceFromHome(
   state: MobileNavigationState,
-  target: OpenedSpaceTarget,
+  target: SpacePageTarget,
 ): MobileNavigationState {
   return {
-    tab: "computers",
+    tab: "spaces",
     stack: [spaceEntry(singleSpaceDetail(state), target)],
   };
 }
@@ -360,7 +367,7 @@ export function openBotFromPush(
   };
 }
 
-/** Clear the detail stack and switch to the target root tab (e.g. Inbox "N more", banner "Back to Computers", sigo://inbox). */
+/** Clear the detail stack and switch to the target root tab (e.g. Inbox "N more", banner "Back to Spaces", sigo://inbox). */
 export function resetMobileNavigationToTab(
   state: MobileNavigationState,
   tab: HomeTab,
@@ -412,7 +419,7 @@ export function clearMobileNavigationEnvironment(
 const ROOT_TITLE: Record<HomeTab, string> = {
   inbox: "Inbox",
   bots: "Bots",
-  computers: "Computers",
+  spaces: "Spaces",
 };
 
 /** Title of the root tab page; native stacks use it as the system back title of the first pushed detail. */

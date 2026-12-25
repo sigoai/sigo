@@ -70,16 +70,16 @@ describe("mobile-navigation", () => {
 
   it("returns to Computers when popping a terminal opened from Computers", () => {
     const link = makeLink("env-1", "t1");
-    const onComputers = selectMobileTab(initialMobileNavigation(undefined), "computers");
-    const inTerminal = openTerminalFromHome(onComputers, {
+    const onSpaces = selectMobileTab(initialMobileNavigation(undefined), "spaces");
+    const inTerminal = openTerminalFromHome(onSpaces, {
       link,
       fromInbox: false,
-      originTab: "computers",
+      originTab: "spaces",
       title: "zsh",
       place: { folder: "sigo", computer: "MacBook" },
     });
 
-    expect(inTerminal.tab).toBe("computers");
+    expect(inTerminal.tab).toBe("spaces");
     expect(inTerminal.stack).toHaveLength(1);
     expect(topMobileDetail(inTerminal)).toMatchObject({
       kind: "terminal",
@@ -90,7 +90,7 @@ describe("mobile-navigation", () => {
     });
 
     const popped = popMobileNavigation(inTerminal);
-    expect(popped).toEqual({ tab: "computers", stack: [] });
+    expect(popped).toEqual({ tab: "spaces", stack: [] });
   });
 
   it("pops Bots -> Bot conversation -> Terminal back to the Bot conversation and then to Bots", () => {
@@ -179,8 +179,8 @@ describe("mobile-navigation", () => {
   it("resets the detail stack on incoming bot push and sets root tab to Bots", () => {
     const link = makeLink("env-1", "t1");
     const onSpaceTerminal = openTerminalFromHome(
-      selectMobileTab(initialMobileNavigation(undefined), "computers"),
-      { link, fromInbox: false, originTab: "computers" },
+      selectMobileTab(initialMobileNavigation(undefined), "spaces"),
+      { link, fromInbox: false, originTab: "spaces" },
     );
 
     const next = openBotFromPush(onSpaceTerminal, {
@@ -210,7 +210,7 @@ describe("mobile-navigation", () => {
     );
 
     expect(resetMobileNavigationToTab(deep, "inbox")).toEqual({ tab: "inbox", stack: [] });
-    expect(resetMobileNavigationToTab(deep, "computers")).toEqual({ tab: "computers", stack: [] });
+    expect(resetMobileNavigationToTab(deep, "spaces")).toEqual({ tab: "spaces", stack: [] });
   });
 
   it("dismisses a detail entry idempotently by key for native interactive pop syncing", () => {
@@ -342,6 +342,22 @@ describe("mobile-navigation", () => {
     expect(topMobileDetail(botRefreshed)?.key).toBe(topMobileDetail(botOpened)?.key);
   });
 
+  it("keeps the page of what no Space shows apart from the Spaces of its computer", () => {
+    const outside = { environmentId: "env-1", computerName: "MacBook Pro", outside: true } as const;
+    const space = {
+      environmentId: "env-1",
+      computerName: "MacBook Pro",
+      coreId: "core-1",
+      spaceId: "sp-13",
+      spaceName: "sigo-13",
+    };
+    const opened = openSpaceFromHome(initialMobileNavigation(undefined), outside);
+    const again = openSpaceFromHome(opened, outside);
+    const other = openSpaceFromHome(opened, space);
+    expect(topMobileDetail(again)?.key).toBe(topMobileDetail(opened)?.key);
+    expect(topMobileDetail(other)?.key).not.toBe(topMobileDetail(opened)?.key);
+  });
+
   it("pops Spaces -> Space detail -> Terminal back to Space detail and clears revoked Spaces", () => {
     const target = {
       environmentId: "env-1",
@@ -352,7 +368,7 @@ describe("mobile-navigation", () => {
       branch: "feat/sigo-13",
     };
     const inSpace = openSpaceFromHome(initialMobileNavigation(undefined), target);
-    expect(inSpace.tab).toBe("computers");
+    expect(inSpace.tab).toBe("spaces");
     expect(inSpace.stack).toHaveLength(1);
     expect(topMobileDetail(inSpace)).toMatchObject({ kind: "space", target });
 

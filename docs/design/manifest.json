@@ -3309,30 +3309,38 @@
       "board": "IOSSpaces",
       "state": {
         "platform": "ios",
-        "state": "open|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
+        "state": "open|filterMenu|filtered|addMenu|oneComputer|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/account/computers-home.tsx#ComputersHome"
+        "component": "apps/mobile/src/account/spaces-home.tsx#SpacesHome"
       },
       "status": "partial",
-      "fixture": "mobile-gallery:ComputersHome",
+      "fixture": "mobile-gallery:SpacesHome",
       "exceptions": [
         {
           "state": {
             "platform": "ios",
-            "state": "open|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
+            "state": "open|filterMenu|filtered|addMenu|oneComputer|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
           },
           "what": "The tab bar still says Inbox, and has no Hand something off above it and no Search tab; Search is the system field in this page's bar",
-          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0201)"
+          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0202)"
         },
         {
           "state": {
             "platform": "ios",
-            "state": "open|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
+            "state": "open|filterMenu|filtered|addMenu|oneComputer|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
           },
-          "what": "Every computer has the laptop icon, and an agent on an offline computer keeps the line it said last instead of a sentence about the past",
-          "reason": "The Account does not know the kind of a computer, and the app cannot rewrite what an agent said"
+          "what": "Every computer has the laptop icon",
+          "reason": "The Account does not know the kind of a computer"
+        },
+        {
+          "state": {
+            "platform": "ios",
+            "state": "open|filterMenu|filtered|addMenu|oneComputer|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
+          },
+          "what": "The menus of the filter and of `+` are the system's own; on Android they are the sheet every menu of the bar uses, and a chosen filter shows no arrow",
+          "reason": "Decision 0126 pins the system bar, and the app has one menu per platform"
         }
       ]
     },
@@ -3355,7 +3363,7 @@
             "state": "offlineMenu|remove|removeFailed"
           },
           "what": "The tab bar still says Inbox, and has no Hand something off above it and no Search tab; Search is the system field in this page's bar",
-          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0201)"
+          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0202)"
         },
         {
           "state": {
@@ -3371,30 +3379,38 @@
       "board": "IOSSpaces",
       "state": {
         "platform": "android",
-        "state": "open|worktrees"
+        "state": "open|filterMenu|addMenu|worktrees"
       },
       "platform": "android",
       "target": {
-        "component": "apps/mobile/src/account/computers-home.tsx#ComputersHome"
+        "component": "apps/mobile/src/account/spaces-home.tsx#SpacesHome"
       },
       "status": "partial",
-      "fixture": "mobile-gallery:ComputersHome",
+      "fixture": "mobile-gallery:SpacesHome",
       "exceptions": [
         {
           "state": {
             "platform": "android",
-            "state": "open|worktrees"
+            "state": "open|filterMenu|addMenu|worktrees"
           },
           "what": "The tab bar still says Inbox, and has no Hand something off above it and no Search tab; Search is the system field in this page's bar",
-          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0201)"
+          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0202)"
         },
         {
           "state": {
             "platform": "android",
-            "state": "open|worktrees"
+            "state": "open|filterMenu|addMenu|worktrees"
           },
-          "what": "Every computer has the laptop icon, and an agent on an offline computer keeps the line it said last instead of a sentence about the past",
-          "reason": "The Account does not know the kind of a computer, and the app cannot rewrite what an agent said"
+          "what": "Every computer has the laptop icon",
+          "reason": "The Account does not know the kind of a computer"
+        },
+        {
+          "state": {
+            "platform": "android",
+            "state": "open|filterMenu|addMenu|worktrees"
+          },
+          "what": "The menus of the filter and of `+` are the system's own; on Android they are the sheet every menu of the bar uses, and a chosen filter shows no arrow",
+          "reason": "Decision 0126 pins the system bar, and the app has one menu per platform"
         }
       ]
     },
@@ -3417,7 +3433,7 @@
             "state": "offlineMenu|remove|removeFailed"
           },
           "what": "The tab bar still says Inbox, and has no Hand something off above it and no Search tab; Search is the system field in this page's bar",
-          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0201)"
+          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0202)"
         },
         {
           "state": {
@@ -3439,19 +3455,57 @@
       "target": {
         "component": "apps/mobile/src/account/space-detail.tsx#SpaceDetail"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "mobile-gallery:SpaceDetail",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "android",
+            "state": "open|menu|offline"
+          },
+          "what": "There is no Changes group, no Hand something off, and More holds New terminal, Start Claude and Start Codex",
+          "reason": "Changes of a whole Space, handing something off, and renaming or closing a Space from the phone are not built yet"
+        },
+        {
+          "state": {
+            "platform": "android",
+            "state": "offline"
+          },
+          "what": "The page says that what it shows is the last known state, and an agent keeps the line it said last",
+          "reason": "The app cannot rewrite what an agent said"
+        }
+      ]
     },
     {
       "board": "IOSSpaceDetail",
       "state": {
         "platform": "ios",
-        "state": "open|nothingRuns|offline|menu|long"
+        "state": "open|split|outside|nothingRuns|offline|menu|long"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/account/space-detail.tsx#SpaceDetail"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "mobile-gallery:SpaceDetail",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "ios",
+            "state": "open|split|outside|nothingRuns|offline|menu|long"
+          },
+          "what": "There is no Changes group, no Hand something off, and More holds New terminal, Start Claude and Start Codex",
+          "reason": "Changes of a whole Space, handing something off, and renaming or closing a Space from the phone are not built yet"
+        },
+        {
+          "state": {
+            "platform": "ios",
+            "state": "offline"
+          },
+          "what": "The page says that what it shows is the last known state, and an agent keeps the line it said last",
+          "reason": "The app cannot rewrite what an agent said"
+        }
+      ]
     },
     {
       "board": "IOSSearch",
@@ -11050,7 +11104,7 @@
       "board": "PhoneTabs",
       "state": {
         "platform": "ios",
-        "tab": "home|bots|computers",
+        "tab": "home|bots|spaces",
         "handoff": "true|false"
       },
       "platform": "ios",
@@ -11061,7 +11115,7 @@
       "board": "PhoneTabs",
       "state": {
         "platform": "android",
-        "tab": "home|bots|computers",
+        "tab": "home|bots|spaces",
         "handoff": "true|false"
       },
       "platform": "android",

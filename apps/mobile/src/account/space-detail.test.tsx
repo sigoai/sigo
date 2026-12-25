@@ -1,6 +1,6 @@
 import type { ComputerSpace, LayoutView } from "@sigo/layout/client";
 import type { InboxEntry, TerminalDirectory } from "@sigo/terminals/contract";
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
@@ -14,11 +14,9 @@ vi.mock("react-native", () => ({
     }),
   },
   Pressable: "Pressable",
-  ScrollView: "ScrollView",
   StyleSheet: { create: (styles: object) => styles, hairlineWidth: 1 },
   Text: "Text",
   View: "View",
-  useWindowDimensions: () => ({ width: 390, height: 844 }),
 }));
 
 vi.mock("../platform/theme/useThemeColors.ts", () => ({
@@ -41,21 +39,14 @@ vi.mock("../platform/theme/useThemeColors.ts", () => ({
 }));
 
 vi.mock("../ui/index.ts", () => ({
+  AgentMark: "AgentMark",
   Callout: "Callout",
+  Card: "Card",
   EmptyState: "EmptyState",
   FormScrollView: "FormScrollView",
   Icon: "Icon",
   SkeletonList: "SkeletonList",
-  Spinner: "Spinner",
-  StatusDot: "StatusDot",
-  statusColor: (status: string) =>
-    status === "attention"
-      ? "statusAttention"
-      : status === "active"
-        ? "statusActive"
-        : status === "done"
-          ? "statusDone"
-          : "statusIdle",
+  StateMark: "StateMark",
 }));
 
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
@@ -79,6 +70,7 @@ const directory: TerminalDirectory = {
 
 const layout: LayoutView = {
   version: 2,
+  home: "/Users/me",
   value: {
     spaces: [
       {
@@ -165,94 +157,39 @@ const inboxes: ComputerInbox[] = [
   },
 ];
 
+function show(props: Partial<ComponentProps<typeof SpaceDetail>>) {
+  const renderer = createRoot({ textComponentTypes: ["Text", "Callout"] });
+  act(() =>
+    renderer.render(
+      <SpaceDetail
+        space={space}
+        computerName="MacBook Pro"
+        directory={directory}
+        layout={layout}
+        loading={false}
+        failed={false}
+        active
+        onRetry={() => undefined}
+        onOpenTerminal={() => undefined}
+        {...props}
+      />,
+    ),
+  );
+  return renderer;
+}
+
+const byTestID = (renderer: ReturnType<typeof show>, testID: string) =>
+  renderer.container.queryAll((node) => node.props.testID === testID);
+
 describe("SpaceDetail (IOSSpaceDetail)", () => {
-  it("renders tab chips, switches between split and single tabs, and shows live thumbnails", () => {
-    const renderer = createRoot({ textComponentTypes: ["Text"] });
-    act(() =>
-      renderer.render(
-        <SpaceDetail
-          space={space}
-          computerName="MacBook Pro"
-          directory={directory}
-          layout={layout}
-          inboxes={inboxes}
-          previews={{ "core-a:t1": "pnpm check passed", "core-a:t3": "Reviewing auth.ts" }}
-          loading={false}
-          failed={false}
-          active
-          onRetry={() => undefined}
-          onOpenTerminal={() => undefined}
-        />,
-      ),
-    );
-
-    expect(
-      renderer.container.queryAll((node) => node.props?.testID === "space-tab-chip-tab-split"),
-    ).toHaveLength(1);
-    expect(
-      renderer.container.queryAll((node) => node.props?.testID === "space-pane-t1"),
-    ).toHaveLength(1);
-    expect(
-      renderer.container.queryAll((node) => node.props?.testID === "space-pane-t2"),
-    ).toHaveLength(1);
-
-    const allText = renderer.container
-      .queryAll((node) => node.type === "Text")
-      .flatMap((node) => node.children)
-      .join(" ");
-    expect(allText).toContain("pnpm check passed");
-    expect(allText).toContain("Waiting for reply · 4m");
-
-    const singleChip = renderer.container.queryAll(
-      (node) => node.props?.testID === "space-tab-chip-tab-single",
-    )[0];
-    act(() => singleChip?.props.onPress?.());
-
-    expect(
-      renderer.container.queryAll((node) => node.props?.testID === "space-pane-t3"),
-    ).toHaveLength(1);
-    expect(
-      renderer.container.queryAll((node) => node.props?.testID === "space-pane-t1"),
-    ).toHaveLength(0);
-    act(() => renderer.unmount());
-  });
-
-  it("shows the pane name to sighted users and screen readers while keeping terminal status", () => {
-    const namedLayout = structuredClone(layout);
-    const root = namedLayout.value!.spaces[0]!.tabs[0]!.root;
-    const paneName = "构建与交付检查 🛠️🚀".repeat(4);
-    root.children![0]!.title = paneName;
-    const renderer = createRoot({ textComponentTypes: ["Text"] });
-
-    act(() =>
-      renderer.render(
-        <SpaceDetail
-          space={space}
-          computerName="MacBook Pro"
-          directory={directory}
-          layout={namedLayout}
-          inboxes={inboxes}
-          loading={false}
-          failed={false}
-          active
-          onRetry={() => undefined}
-          onOpenTerminal={() => undefined}
-        />,
-      ),
-    );
-
-    const pane = renderer.container.queryAll(
-      (element) => element.props.testID === "space-pane-t1",
-    )[0]!;
-    expect(pane.props.accessibilityLabel).toBe(`${paneName}, waiting for reply`);
-    expect(
-      pane.queryAll((element) => element.type === "Text" && element.props.children === paneName)[0]
-        ?.props.numberOfLines,
-    ).toBe(1);
-    expect(pane.queryAll((element) => element.type === "StatusDot")[0]?.props.status).toBe(
-      "attention",
-    );
-
+  it("lists every pane of every tab, and says what an agent waits for", () => {
+    const renderer = show({ inboxes });
+    const rows = renderer.container.queryAll((node) => node.type === "Pressable");
+    expect(rows.map((node) => node.props.accessibilityLabel)).toEqual([
+      "claude, Needs you, Ready to tick acceptance?",
+      "zsh, ~/sigo",
+      "codex, ~/sigo",
+    ]);
     act(() => renderer.unmount());
   });
 
@@ -287,37 +224,27 @@ describe("SpaceDetail (IOSSpaceDetail)", () => {
     act(() => renderer.unmount());
   });
 
-  it("invokes onAddTerminal for the active tab and displays errors without auto-retrying", () => {
-    const onAddTerminal = vi.fn();
-    const renderer = createRoot({ textComponentTypes: ["Text", "Callout"] });
-    act(() =>
-      renderer.render(
-        <SpaceDetail
-          space={space}
-          computerName="MacBook Pro"
-          directory={directory}
-          layout={layout}
-          loading={false}
-          failed={false}
-          active
-          createError="Could not add a terminal right now."
-          onAddTerminal={onAddTerminal}
-          onRetry={() => undefined}
-          onOpenTerminal={() => undefined}
-        />,
-      ),
-    );
-    const addButton = renderer.container.queryAll(
-      (element) => element.props?.testID === "space-add-terminal",
-    )[0];
-    act(() => addButton?.props.onPress?.());
-    expect(onAddTerminal).toHaveBeenCalledWith("tab-split");
-    expect(
-      renderer.container.queryAll(
-        (element) => element.props?.testID === "space-add-terminal-error",
-      ),
-    ).toHaveLength(1);
+  it("says that a terminal could not be started, and keeps the list", () => {
+    const renderer = show({ createError: "Could not make a terminal right now." });
+    expect(byTestID(renderer, "space-add-terminal-error")).toHaveLength(1);
+    expect(byTestID(renderer, "space-pane-t1")).toHaveLength(1);
     act(() => renderer.unmount());
+  });
+
+  it("offers a terminal where nothing runs, unless the computer is out of reach", () => {
+    const empty = { version: 3, value: { spaces: [{ id: "sp-main", name: "sigo-13", tabs: [] }] } };
+    const onAddTerminal = vi.fn();
+    const renderer = show({ layout: empty, onAddTerminal });
+    const state = () => renderer.container.queryAll((node) => node.type === "EmptyState")[0];
+    act(() => state()?.props.action.onPress());
+    expect(onAddTerminal).toHaveBeenCalledTimes(1);
+    act(() => renderer.unmount());
+
+    const offline = show({ layout: empty, offlineSnapshot: true });
+    expect(
+      offline.container.queryAll((node) => node.type === "EmptyState")[0]?.props.action,
+    ).toBeUndefined();
+    act(() => offline.unmount());
   });
 
   it("handles Android hardware back and keeps the inline back button at least 44pt tall when embedded", () => {
@@ -349,7 +276,7 @@ describe("SpaceDetail (IOSSpaceDetail)", () => {
     expect(onBack).toHaveBeenCalledTimes(1);
 
     const back = renderer.container.queryAll(
-      (element) => element.props?.accessibilityLabel === "Back to Computers",
+      (element) => element.props?.accessibilityLabel === "Back to Spaces",
     )[0];
     expect(back).toBeDefined();
     const style = Array.isArray(back?.props.style)

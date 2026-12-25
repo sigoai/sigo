@@ -22,14 +22,7 @@ export function TerminalObserverScreen({
   controls: ObserverControls;
   props: TerminalObserverProps;
 }) {
-  const {
-    headerHidden = false,
-    tablet = false,
-    hint,
-    onRetry,
-    onComputers,
-    replyUnconfirmed,
-  } = props;
+  const { headerHidden = false, tablet = false, hint, onRetry, onSpaces, replyUnconfirmed } = props;
   const visible = props.visible ?? true;
   const {
     clipboard,
@@ -96,13 +89,13 @@ export function TerminalObserverScreen({
             reconnecting={connectionNotice === "reconnecting"}
             retryExhausted={retryExhausted}
             onRetry={onRetry}
-            onComputers={
+            onSpaces={
               tablet
                 ? undefined
-                : onComputers &&
+                : onSpaces &&
                   (() => {
                     clipboard.current?.cancel();
-                    onComputers();
+                    onSpaces();
                   })
             }
           />

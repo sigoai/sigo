@@ -14,10 +14,11 @@ import type {
   MobileJoinViewerSummary,
   MobileWorkspaceJoinTarget,
 } from "../workspaces/workspace-join-state.ts";
-import type { OpenedSpaceTarget } from "./computer-tree-section.tsx";
-import { ComputersHome, type IndexedSpace } from "./computers-home.tsx";
 import { DeviceConfirmScreen } from "./device-confirm.tsx";
 import { serviceProblemText, ServiceSwitch } from "./service-switch.tsx";
+import type { SpacePageTarget } from "./space-target.ts";
+import { selectSpacesFilter, spacesFilterStore } from "./spaces-filter.ts";
+import { SpacesHome, type IndexedSpace } from "./spaces-home.tsx";
 import { useAccount } from "./use-account.ts";
 import type { Computer } from "./use-computers.ts";
 import { WelcomeScreen } from "./welcome-screen.tsx";
@@ -26,7 +27,7 @@ import { WelcomeScreen } from "./welcome-screen.tsx";
 export type OpenedComputer = Pick<Computer, "id" | "name">;
 
 /**
- * Home screen: shows Welcome and sign-in when signed out; when signed in shows Inbox / Bots / Computers tabs.
+ * Home screen: shows Welcome and sign-in when signed out; when signed in shows Inbox / Bots / Spaces tabs.
  * Spaces shows all computers' real Spaces directly on one page (IOSSpaces); Account actions live in Settings -> Account.
  */
 export function AccountHome({
@@ -38,11 +39,11 @@ export function AccountHome({
   viewed,
   onInlineReply,
   active,
-  computersActive,
+  spacesActive,
   inboxActive,
   networkEpoch = 0,
-  computersOpen,
-  onComputersOpen,
+  spacesOpen,
+  onSpacesOpen,
   tab,
   onTab,
   verification,
@@ -73,13 +74,13 @@ export function AccountHome({
   /** App is in the foreground. */
   active: boolean;
   /** Spaces is currently visible and app is foregrounded; when false, Environment directory projection stream and layouts pause. */
-  computersActive: boolean;
+  spacesActive: boolean;
   inboxActive: boolean;
   /** Network recovery counter: triggers immediate reconnection of the Environment projection stream upon recovery. */
   networkEpoch?: number | undefined;
   /** Expansion state of the Spaces section in wide windows (iPad); held by the shell so polling stops when collapsed (SIGO-195 review A9). */
-  computersOpen: boolean;
-  onComputersOpen: (open: boolean) => void;
+  spacesOpen: boolean;
+  onSpacesOpen: (open: boolean) => void;
   tab: HomeTab;
   onTab: (tab: HomeTab) => void;
   /** Request carried from tapping a push notification that should be verified first. */
@@ -87,7 +88,7 @@ export function AccountHome({
   /** Computer prioritized immediately after QR pairing completes. */
   initialComputer?: OpenedComputer | undefined;
   /** Push IOSSpaceDetail onto the navigation stack. */
-  onOpenSpace: (target: OpenedSpaceTarget) => void;
+  onOpenSpace: (target: SpacePageTarget) => void;
   /**
    * `viaInbox`: opened from Inbox so the Terminal screen prompts to verify the request first;
    * `title`: known Terminal title; `place`: real working directory and computer name for the Terminal screen subtitle.
@@ -120,6 +121,10 @@ export function AccountHome({
   const [focusedComputer, setFocusedComputer] = useState<OpenedComputer | undefined>(
     initialComputer,
   );
+  const spacesFilter = useStore(spacesFilterStore, (value) => value);
+  // The phone asks for access only to the computer in front, so the one that is chosen has to be that.
+  const chosenComputer =
+    !split && spacesFilter.kind === "computer" ? spacesFilter.id : focusedComputer?.id;
   const [confirmingDevice, setConfirmingDevice] = useState(false);
   const [spacesByComputer, setSpacesByComputer] = useState<Record<string, readonly IndexedSpace[]>>(
     {},
@@ -215,33 +220,32 @@ export function AccountHome({
       split={split}
       selected={selected}
       selectedBot={selectedBot}
-      currentEnvironmentId={
-        currentEnvironmentId ?? (computersActive ? focusedComputer?.id : undefined)
-      }
+      currentEnvironmentId={currentEnvironmentId ?? (spacesActive ? chosenComputer : undefined)}
       viewed={viewed}
       onInlineReply={onInlineReply}
       active={active}
       inboxActive={inboxActive}
-      computersOpen={computersOpen}
-      onComputersOpen={onComputersOpen}
+      spacesOpen={spacesOpen}
+      onSpacesOpen={onSpacesOpen}
       tab={tab}
       onTab={onTab}
       verification={verification}
       openSpace={onOpenSpace}
       openTerminal={(reference, title, place) => onOpenTerminal(reference, true, title, place)}
       openBot={onOpenBot}
-      showInComputers={(opened) => {
+      showInSpaces={(opened) => {
         setConfirmingDevice(false);
         setFocusedComputer(opened);
+        if (!split) selectSpacesFilter({ kind: "computer", id: opened.id });
         // The iPad sidebar has no tabs: a collapsed Spaces section has to open to show the computer.
-        if (split) onComputersOpen(true);
-        onTab("computers");
+        if (split) onSpacesOpen(true);
+        onTab("spaces");
       }}
       account={{ name: state.name, email: state.email }}
       onConfirmDevice={() => {
         setConfirmingDevice(true);
-        if (split) onComputersOpen(true);
-        else onTab("computers");
+        if (split) onSpacesOpen(true);
+        else onTab("spaces");
       }}
       onSignOut={() => void signOut()}
       onDeleteAccount={account.deleteAccount}
@@ -251,12 +255,12 @@ export function AccountHome({
       onOpenWorkspaceJoin={onOpenWorkspaceJoin}
       onActiveWorkspaceRemoved={onActiveWorkspaceRemoved}
       indexedSpaces={indexedSpaces}
-      computersBack={
+      spacesBack={
         confirmingDevice
-          ? { title: "Computers", onPress: () => setConfirmingDevice(false) }
+          ? { title: "Spaces", onPress: () => setConfirmingDevice(false) }
           : undefined
       }
-      computersNode={
+      spacesNode={
         confirmingDevice ? (
           <View style={split ? styles.sidebarScreen : styles.screen}>
             <DeviceConfirmScreen
@@ -267,11 +271,12 @@ export function AccountHome({
           </View>
         ) : (
           <View style={split ? styles.sidebarScreen : styles.screen}>
-            <ComputersHome
+            <SpacesHome
               service={service}
               accountName={state.name}
+              tree={split}
               inboxes={inboxes}
-              active={computersActive}
+              active={spacesActive}
               terminalEnvironmentId={selected?.environmentId}
               networkEpoch={networkEpoch}
               focusedComputerId={focusedComputer?.id}

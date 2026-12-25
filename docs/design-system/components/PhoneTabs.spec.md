@@ -4,7 +4,7 @@ board: PhoneTabs
 
 # PhoneTabs (Pending Implementation)
 
-The bottom of every root screen on the phone: the way to hand something off, and Home, Bots and Computers. Board [PhoneTabs](../../design/PhoneTabs.dc.html), [design decision 0177](../../design/decisions/0177-the-phone-follows-the-same-line.md). It replaces the content of [HomeTabBar](../../../apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.spec.md); move this spec there once implemented.
+The bottom of every root screen on the phone: the way to hand something off, and Home, Bots and Spaces. Board [PhoneTabs](../../design/PhoneTabs.dc.html), [design decision 0177](../../design/decisions/0177-the-phone-follows-the-same-line.md) and [0202](../../design/decisions/0202-the-phone-spaces-page.md). It replaces the content of [HomeTabBar](../../../apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.spec.md); move this spec there once implemented.
 
 ## Structure
 
@@ -18,7 +18,7 @@ The bottom of every root screen on the phone: the way to hand something off, and
 ## States
 
 - `platform`: ios / android
-- `tab`: home / bots / computers
+- `tab`: home / bots / spaces
 - `handoff`: true / false
 
 `handoff` is false while no computer is connected: there is nowhere to hand anything off to. The badge on Home is the number of things that need you and is hidden at zero.
@@ -49,5 +49,5 @@ The bottom of every root screen on the phone: the way to hand something off, and
 
 ## Do not
 
-- Do not add a fourth place. What is not on Home is under a Bot or a computer.
+- Do not add a fourth place. What is not on Home is under a Bot or a Space.
 - Do not hide the hand-off action on a root screen that has a computer.

@@ -3,9 +3,10 @@ import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import type { OpenedSpaceTarget } from "./account/computer-tree-section.tsx";
+import { OutsideScreen } from "./account/outside-screen.tsx";
 import { SpaceDetailScreen } from "./account/space-detail-screen.tsx";
 import { spaceDetailPageHeader } from "./account/space-detail.tsx";
+import { isOutsideTarget, OUTSIDE_NAME, type SpacePageTarget } from "./account/space-target.ts";
 import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
 import type { InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { terminalPlace } from "./inbox/inbox-view.ts";
@@ -45,6 +46,8 @@ export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
       subtitle: entry.path ?? entry.title,
     });
   if (entry.kind === "space") {
+    if (isOutsideTarget(entry.target))
+      return spaceDetailPageHeader({ title: OUTSIDE_NAME, subtitle: entry.target.computerName });
     const subtitle = [entry.target.branch, entry.target.computerName].filter(Boolean).join(" · ");
     return spaceDetailPageHeader({ title: entry.target.spaceName, subtitle });
   }
@@ -67,7 +70,7 @@ export function SpaceDetailScreenHost({
   onOpenTerminal,
 }: {
   readonly service: URL;
-  readonly target: OpenedSpaceTarget;
+  readonly target: SpacePageTarget;
   readonly active: boolean;
   readonly networkEpoch: number;
   readonly onBack: () => void;
@@ -78,16 +81,11 @@ export function SpaceDetailScreenHost({
   ) => void;
 }) {
   const inboxes = useStore(accountInboxesStore, (value) => value);
-  return (
-    <SpaceDetailScreen
-      service={service}
-      target={target}
-      inboxes={inboxes}
-      active={active}
-      networkEpoch={networkEpoch}
-      onBack={onBack}
-      onOpenTerminal={onOpenTerminal}
-    />
+  const page = { service, inboxes, active, networkEpoch, onOpenTerminal };
+  return isOutsideTarget(target) ? (
+    <OutsideScreen target={target} {...page} />
+  ) : (
+    <SpaceDetailScreen target={target} onBack={onBack} {...page} />
   );
 }
 
