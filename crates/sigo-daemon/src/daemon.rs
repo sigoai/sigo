@@ -750,6 +750,13 @@ pub async fn start_daemon_speaking(
     workspace_replica.resume_pending_outboxes_at_boot();
     runtime.reconcile_startup_demand();
     cloud_host.spawn(shutdown_rx.clone());
+    crate::session_prompts::spawn(
+        &tracker,
+        agents.clone(),
+        rpc_state.streams.clone(),
+        rpc_state.claude_home.clone(),
+        shutdown_rx.clone(),
+    );
     crate::explainer_follow_ups::spawn(&tracker, rpc_state.explainer_deps(), shutdown_rx);
     spawn_relay_supervisor_tracked(
         Arc::clone(&router),

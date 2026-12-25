@@ -17,6 +17,7 @@ import type {
   TabBarSliceVm,
 } from "sigo-native";
 
+import { type FilesView, FilesViewButtons } from "../../files/index.ts";
 import { sameTerminal } from "../../shell/terminal-ref.ts";
 import { registerComponentCommand } from "../../shortcuts/index.ts";
 import { markRows } from "../../sidebar/sidebar-agent-menus.ts";
@@ -40,12 +41,16 @@ import {
   type TabStripActions,
 } from "./tab-strip-actions.ts";
 import { createMenu, hiddenStates, moreTabsMenu, tabMenu } from "./tab-strip-menus.ts";
-import { splitTabs, tabDropIndex } from "./tab-strip-model.ts";
+import { splitTabs, STRIP_WORDS_MIN_WIDTH, tabDropIndex } from "./tab-strip-model.ts";
 
 /** Files of the Space in front, a card beside the panes. */
 export interface StripFiles {
-  readonly open: Accessor<boolean>;
-  readonly toggle: () => void;
+  /** The view that is open, or null while the card is closed. */
+  readonly view: Accessor<FilesView | null>;
+  /** Files that differ from the last commit, while the card is open: a closed one is not kept up. */
+  readonly changedFiles: Accessor<number>;
+  /** Shows a view, or closes the card when it is open already. */
+  readonly press: (view: FilesView) => void;
   readonly showChanges: () => void;
   readonly changes: Accessor<{ readonly added: number; readonly removed: number } | null>;
 }
@@ -59,7 +64,7 @@ export interface TabStripProps {
   readonly scratch?: Accessor<ScratchSnapshot>;
   /** What is known about the agents in the tabs, for their menus. */
   readonly inbox?: Accessor<SidebarInboxSliceVm>;
-  /** Files of the Space. No button without it. */
+  /** Files of the Space. No buttons without it. */
   readonly files?: StripFiles;
   readonly onOpenNewTerminal: () => void;
   /** Replaces the native controllers, for tests and fixtures. */
@@ -88,10 +93,9 @@ export function TabStrip(props: TabStripProps): JSX.Element {
   const spaceId = computed(() => props.tabBar().spaceId);
   const spaceName = computed(() => props.tabBar().spaceName);
   const inset = computed(() => props.leadInset() || OPEN_SIDEBAR_INSET);
-  const split = computed(() =>
-    // Before the first layout nobody knows the room.
-    splitTabs(tabs(), width() > 0 ? width() - inset() : Number.POSITIVE_INFINITY),
-  );
+  // Before the first layout nobody knows the room.
+  const room = computed(() => (width() > 0 ? width() - inset() : Number.POSITIVE_INFINITY));
+  const split = computed(() => splitTabs(tabs(), room()));
   const hidden = computed(() => hiddenStates(split().hidden));
   const light = computed(() => {
     const front = tabs().find((tab) => tab.active);
@@ -225,10 +229,6 @@ export function TabStrip(props: TabStripProps): JSX.Element {
             <StripTab
               tab={tab}
               spaceId={spaceId}
-              keys={() => {
-                const index = tabs().findIndex((item) => item.id === tab().id);
-                return index >= 0 && index < 8 ? `⌘${index + 1}` : "";
-              }}
               crowded={() => tabs().length > 3}
               renaming={() => renamingId() === tab().id}
               onSelect={() => select(tab().id)}
@@ -290,19 +290,12 @@ export function TabStrip(props: TabStripProps): JSX.Element {
       {() => {
         const { files } = props;
         return files ? (
-          <View desktop={{ windowDrag: false }}>
-            <IconButton
-              testID="tab-files"
-              icon="panel-right"
-              iconSize="md"
-              tone={files.open() ? "default" : "subtle"}
-              accessibilityLabel="Files"
-              tooltip={<Tooltip placement="bottom">{`Files of ${spaceName()} ⇧⌘E`}</Tooltip>}
-              pressed={files.open()}
-              {...(files.open() && { class: "bg-fill-selected" })}
-              onPress={files.toggle}
-            />
-          </View>
+          <FilesViewButtons
+            view={files.view}
+            changedFiles={files.changedFiles}
+            words={() => room() >= STRIP_WORDS_MIN_WIDTH}
+            onPress={files.press}
+          />
         ) : null;
       }}
     </View>

@@ -1,12 +1,12 @@
 import { type Accessor, Text, View } from "nsh";
-import type { FeatureProblemVm } from "sigo-native";
+import type { SidebarBotsSliceVm } from "sigo-native";
 
 import { CapsuleButton } from "../ui/index.ts";
 
 export interface SidebarUnavailableProps {
   readonly testID: string;
   readonly feature: string;
-  readonly problem: Accessor<FeatureProblemVm | null | undefined>;
+  readonly problem: Accessor<SidebarBotsSliceVm["problem"] | undefined>;
   readonly onRetry: () => void;
   /** Settings of this computer list what does not fit and copy the command that fixes it. */
   readonly onOpenSettings: () => void;

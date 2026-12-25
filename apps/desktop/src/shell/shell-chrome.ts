@@ -11,10 +11,12 @@ export interface ShellChromeActions {
   readonly toggleSidebar: () => void;
   /** `spaceId` is the Space to list when no pane names one. */
   readonly setFilesRailOpen: (open: boolean, spaceId: string) => void;
+  readonly setFilesRailView: (view: "files" | "changes") => void;
 }
 
 /** Changes what the native controller keeps; the answer comes back in its snapshot. */
 export const nativeShellChromeActions: ShellChromeActions = {
   toggleSidebar: () => SigoSidebarChrome.toggleSidebar(),
   setFilesRailOpen: (open, spaceId) => SigoFiles.setRailOpen(open, spaceId),
+  setFilesRailView: (view) => SigoFiles.setRailTab(view),
 };

@@ -38,6 +38,9 @@ use crate::slices::{
     TerminalTarget, ThemePreference, WindowChromeSlice,
 };
 
+/// Program table keys of the agents with a Chat view, as `CHAT_AGENTS` lists them for Web and phones.
+const CHAT_PROGRAMS: &[&str] = &["antigravity", "claude", "codex"];
+
 /// Service/connection metadata for one Computer in the multi-Computer projection.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[expect(
@@ -2127,8 +2130,6 @@ fn build_pane_chrome(
             let program_key = program.map(|p| p.key.clone());
             let program_name = program.map(|p| p.name.clone());
             let is_agent = program.is_some_and(|p| p.agent);
-            let chat_available = dir_entry.is_some_and(|(_, t)| t.chat_hook);
-
             // A terminal without a title is titled with its own address, which names nothing.
             let telling = |text: Option<&str>| {
                 text.map(str::trim)
@@ -2167,6 +2168,10 @@ fn build_pane_chrome(
             let dir_exited =
                 dir_entry.is_some_and(|(_, t)| t.state.eq_ignore_ascii_case("finished"));
             let exited = dir_exited || runtime.is_some_and(|r| r.exited);
+            // Any supported agent has Chat, however it was started, but not on a Remote machine (ADR-0086).
+            let chat_available = !exited
+                && !is_remote_machine
+                && program.is_some_and(|p| p.agent && CHAT_PROGRAMS.contains(&p.key.as_str()));
             let exit_code = dir_entry
                 .and_then(|(_, t)| t.exit_code)
                 .or_else(|| runtime.and_then(|r| r.exit_code));

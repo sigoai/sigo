@@ -144,8 +144,8 @@ test("a computer that cannot work with this version says which side to update", 
 
 test("a Space menu: Git, behind remote, not Git, and this computer offline", () => {
   const usable = [
+    "Reveal in Finder",
     "Rename",
-    "Open in Finder",
     "Copy path",
     "---",
     "New worktree…",
@@ -160,8 +160,8 @@ test("a Space menu: Git, behind remote, not Git, and this computer offline", () 
     "main · 3 commits behind remote (off)",
   ]);
   expect(spaceRows(notGit, local)).toEqual([
+    "Reveal in Finder",
     "Rename",
-    "Open in Finder",
     "Copy path",
     "---",
     "New worktree… (not a Git repository) (off)",
@@ -170,8 +170,8 @@ test("a Space menu: Git, behind remote, not Git, and this computer offline", () 
     "Close Space",
   ]);
   expect(spaceRows(git, { ...local, ...off })).toEqual([
+    "Reveal in Finder",
     "Rename (offline) (off)",
-    "Open in Finder",
     "Copy path",
     "---",
     "New worktree… (offline) (off)",
@@ -230,7 +230,7 @@ test("a Space can change its icon and close, and a worktree can be removed", () 
   let closed = 0;
   const options = { ...spaceOptions, onIcon: NOTHING, onClose: () => (closed += 1) };
   const menu = spaceMenu(spaceTarget(git, local), actions, options);
-  expect(rows(menu).slice(0, 3)).toEqual(["Rename", "Icon…", "Open in Finder"]);
+  expect(rows(menu).slice(0, 3)).toEqual(["Reveal in Finder", "Rename", "Icon…"]);
   pick(menu, "Close Space");
   expect(closed).toBe(1);
 
@@ -244,11 +244,12 @@ test("a Space can change its icon and close, and a worktree can be removed", () 
   };
   const withBoth = { ...local, spaces: [git, worktree] };
   expect(spaceRows(worktree, withBoth)).toEqual([
+    "Reveal in Finder",
     "Rename",
-    "Open in Finder",
     "Copy path",
     "---",
     "Close Space",
+    "---",
     "Remove worktree…",
     "---",
     `Worktree of ${git.displayName} (off)`,

@@ -464,10 +464,16 @@ impl EnvironmentProjectionHub {
             return None;
         }
 
+        // The event has no labels, so an unnamed session is read again below for its first prompt.
+        // shortcut: one `terminal.get` per spinner frame of such a session, keep the labels beside
+        // the projected terminals if that ever shows up in a profile.
         if matches!(event_type, CoreEventType::Title)
-            && let Some(raw_title) = data.get("title").and_then(|v| v.as_str())
+            && let Some(cleaned) = data
+                .get("title")
+                .and_then(|v| v.as_str())
+                .map(crate::terminal_directory::shown_title)
+                .filter(|title| !herdr_client::tab_label::is_unnamed_session(title))
         {
-            let cleaned = crate::terminal_directory::shown_title(raw_title);
             let delta = {
                 let mut g = self.inner.state.lock_unpoisoned();
                 let host = g.hosts.get_mut(host_core_id)?;

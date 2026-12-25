@@ -1,12 +1,14 @@
 import { mount, signal, Text, View } from "nsh";
-import type { FeatureProblemVm } from "sigo-native";
+import type { SidebarBotsSliceVm } from "sigo-native";
 
 import { makeFixtureSidebarInbox, makeFixtureSidebarSpaces } from "../shell/fixture-snapshots.ts";
 import { makeFixtureBotsSlice } from "./bots-fixture-data.ts";
 import { DeskSidebar } from "./DeskSidebar.tsx";
 
-const botsProblem = signal<FeatureProblemVm | null>("failing");
-const inboxProblem = signal<FeatureProblemVm | null>(null);
+type Problem = NonNullable<SidebarBotsSliceVm["problem"]> | null;
+
+const botsProblem = signal<Problem>("failing");
+const inboxProblem = signal<Problem>(null);
 const known = signal(false);
 const calls = signal<readonly string[]>([]);
 const call = (name: string) => () => calls.set([...calls(), name]);

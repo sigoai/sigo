@@ -28,6 +28,7 @@ import type { MainStageMode } from "../shell/slots.ts";
 import { terminalInFront } from "../shell/terminal-ref.ts";
 import { handleTargetedCommand } from "../shortcuts/index.ts";
 import { Scroll } from "../ui/index.ts";
+import { stageRoute } from "../web-surface/index.ts";
 import { nativeSidebarActions, type SidebarActions } from "./sidebar-actions.ts";
 import { buildAgentGroups, type SidebarSort } from "./sidebar-agent-groups.ts";
 import { collectAgents } from "./sidebar-agents.ts";
@@ -114,10 +115,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
   });
   const now = () => props.nowMs ?? clock();
 
-  const route = computed(() => {
-    const surface = props.webSurface?.();
-    return surface?.presentation.kind === "page" ? surface.activeRoute : "";
-  });
+  const route = computed(() => stageRoute(props.webSurface?.()));
   const current = computed<SidebarCurrent>(() => {
     const mode = props.stageMode();
     return {
@@ -364,14 +362,26 @@ export function DeskSidebar(props: DeskSidebarProps) {
               agents={agents}
               groups={groups}
               sort={sort}
-              onSort={(next) => sort.set(next)}
+              onGroupBy={() => menus.groupBy(sort(), (next) => sort.set(next))}
               onFold={setFold}
               onGroupMenu={menus.group}
               rows={rows}
               selection={selection}
               onDelete={menus.remove}
             />
-          ) : null
+          ) : (
+            <View
+              testID="sidebar-no-agents"
+              role="region"
+              accessibilityLabel="Agents"
+              class="shrink-0 px-2.5 flex-col gap-px"
+            >
+              <View class={SIDEBAR_HEAD}>
+                <Text class={SIDEBAR_HEAD_NAME}>Agents</Text>
+              </View>
+              <SidebarSays when={() => true} text="Whoever works in your Spaces." />
+            </View>
+          )
         }
       </View>
       {() => {
