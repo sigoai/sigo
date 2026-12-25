@@ -1,6 +1,7 @@
-import { isPersonalAccessTokenBearer } from "@sigo/accounts/contract";
 import {
   accountAcceptsRegistration,
+  evaluateCredential,
+  SESSION_OR_JWT_CREDENTIAL,
   WebCors,
   type AccountService,
   type AccountServiceConfig,
@@ -23,7 +24,6 @@ import { sql } from "drizzle-orm";
 import {
   bearerAuthRequest,
   isAllowedAccountSyncOrigin,
-  readBearerToken,
   readWebSocketCredential,
 } from "./account-sync-auth.ts";
 import { isActiveAccountLink, readBoundedText } from "./cloud-api-support.ts";
@@ -125,10 +125,6 @@ export async function handleExplainersApi(
       }),
     );
 
-  const bearer = readBearerToken(request);
-  if (pathname === EXPLAINER_SEARCH_PATH && bearer && isPersonalAccessTokenBearer(bearer))
-    return respond(new Response(null, { status: 403 }));
-
   const auth = await accounts.authenticate(request);
   const accountId = auth?.accountId;
   if (!accountId || !(await accountIsActive(accountId))) {
@@ -139,6 +135,11 @@ export async function handleExplainersApi(
       ),
     );
   }
+
+  // Search, sharing, comments, and public links refuse a personal access token and any JWT it minted (ADR-0075).
+  const interactive = evaluateCredential(auth, SESSION_OR_JWT_CREDENTIAL).ok;
+  if (pathname === EXPLAINER_SEARCH_PATH && !interactive)
+    return respond(new Response(null, { status: 403 }));
 
   const receiptId = /^\/v1\/explainers\/([0-9a-f-]{36})\/read-receipts$/i.exec(pathname)?.[1];
   if (receiptId && request.method === "GET") {
@@ -159,6 +160,7 @@ export async function handleExplainersApi(
         db,
         store: stores.getByName(accountId),
         accountId,
+        interactive,
         authenticateAppSession: () =>
           Promise.resolve(
             auth.appSession || auth.credentialClass === "account_jwt" ? accountId : undefined,
@@ -173,6 +175,7 @@ export async function handleExplainersApi(
     db,
     stores,
     accountId,
+    interactive,
     workspaceStore: deps.workspaceStore,
     historyDays,
   });

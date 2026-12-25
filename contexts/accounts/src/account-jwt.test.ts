@@ -67,14 +67,35 @@ describe("verifyAccountJwt", () => {
     ]) {
       const token = fakeJwt(header);
       const verified = await verifyAccountJwt(
-        async () => ({ sub: "acc-1", exp: futureExp, iat: issuedAt }),
+        async () => ({
+          sub: "acc-1",
+          exp: futureExp,
+          iat: issuedAt,
+          credential_source: "session",
+        }),
         token,
       );
       expect(verified).toEqual({
         accountId: "acc-1",
+        credentialClass: "account_jwt",
         expiresAt: new Date(futureExp * 1000),
         issuedAt: new Date(issuedAt * 1000),
       });
+    }
+  });
+
+  test("classifies any source other than a session as minted from a personal access token", async () => {
+    for (const source of [
+      {},
+      { credential_source: "personal_access_token" },
+      { credential_source: "future" },
+      { credential_source: null },
+    ]) {
+      const verified = await verifyAccountJwt(
+        async () => ({ sub: "acc-1", exp: futureExp, ...source }),
+        fakeJwt({ alg: "EdDSA", kid: "k1" }),
+      );
+      expect(verified?.credentialClass).toBe("personal_access_token_jwt");
     }
   });
 
@@ -141,6 +162,21 @@ describe("evaluateCredential", () => {
     credentialClass: "account_jwt",
     appSession: false,
   };
+
+  test("a JWT minted from a personal access token passes only where both the token and an Account JWT pass", () => {
+    const patJwt: AuthenticatedAccount = {
+      accountId: "acc-1",
+      credentialClass: "personal_access_token_jwt",
+      appSession: false,
+    };
+    expect(evaluateCredential(patJwt, ANY_ACCOUNT_CREDENTIAL).ok).toBe(true);
+    for (const allow of [
+      SESSION_OR_PAT_CREDENTIAL,
+      SESSION_OR_JWT_CREDENTIAL,
+      SESSION_ONLY_CREDENTIAL,
+    ])
+      expect(evaluateCredential(patJwt, allow).ok).toBe(false);
+  });
 
   test("enforces non-hierarchical allowed credential sets and appSessionOnly", () => {
     expect(evaluateCredential(undefined, ANY_ACCOUNT_CREDENTIAL)).toEqual({

@@ -12,6 +12,7 @@ import {
 } from "../contract.ts";
 import type { AccountsDatabase } from "./auth.ts";
 import { readBearer } from "./http.ts";
+import { isPersonalAccessTokenSession } from "./personal-access-token.ts";
 import { accounts } from "./schema.ts";
 
 // Hardened Account JWT verification and better-auth before-hook (ADR-0087 §5).
@@ -32,6 +33,21 @@ export const ACCOUNT_JWT_ALLOWED_AUTH_PATHS: ReadonlySet<string> = new Set([
   `${PERSONAL_ACCESS_TOKEN_PATH}/revoke`,
 ]);
 
+/** Routes for a JWT minted from a personal access token: it cannot manage tokens, just as the token itself cannot. */
+const PERSONAL_ACCESS_TOKEN_JWT_ALLOWED_AUTH_PATHS: ReadonlySet<string> = new Set([SESSION_PATH]);
+
+/** Private claim naming the credential that minted an Account JWT. Relay ignores it. */
+const CREDENTIAL_SOURCE_CLAIM = "credential_source";
+
+/** Claims added to every Account JWT; `sub` and the other standard claims come from the jwt plugin. */
+export function accountJwtClaims(session: { readonly id: string }): Record<string, string> {
+  return {
+    [CREDENTIAL_SOURCE_CLAIM]: isPersonalAccessTokenSession(session)
+      ? "personal_access_token"
+      : "session",
+  };
+}
+
 const protectedHeaderSchema = z.looseObject({
   kid: z.string().min(1),
   typ: z.string().optional(),
@@ -41,10 +57,12 @@ const verifiedPayloadSchema = z.looseObject({
   sub: z.string().min(1),
   exp: z.number().finite(),
   iat: z.number().finite().optional(),
+  [CREDENTIAL_SOURCE_CLAIM]: z.unknown().optional(),
 });
 
 export interface VerifiedAccountJwt {
   readonly accountId: string;
+  readonly credentialClass: "account_jwt" | "personal_access_token_jwt";
   readonly expiresAt: Date;
   readonly issuedAt: Date | undefined;
 }
@@ -111,6 +129,11 @@ export async function verifyAccountJwt(
   if (expiresAtMs <= nowMs) return undefined;
   return {
     accountId: parsed.data.sub,
+    // Fail closed: a JWT issued before the claim existed, or with an unknown source, may come from a personal access token.
+    credentialClass:
+      parsed.data[CREDENTIAL_SOURCE_CLAIM] === "session"
+        ? "account_jwt"
+        : "personal_access_token_jwt",
     expiresAt: new Date(expiresAtMs),
     issuedAt: parsed.data.iat !== undefined ? new Date(parsed.data.iat * 1000) : undefined,
   };
@@ -131,7 +154,7 @@ const forbiddenAccountToken = () =>
 /**
  * better-auth plugin that runs before `bearer()` and handles `Authorization: Bearer <account-jwt>`.
  * Invalid/expired JWTs always answer 401 before checking the route allowlist; valid JWTs outside
- * `ACCOUNT_JWT_ALLOWED_AUTH_PATHS` answer 403; `/get-session` replies directly without setting
+ * their class's allowlist answer 403; `/get-session` replies directly without setting
  * `ctx.context.session` so the `jwt` plugin after-hook never emits a renewed `set-auth-jwt` header.
  */
 export function accountJwt(db: AccountsDatabase, options: JwtOptions): BetterAuthPlugin {
@@ -149,7 +172,11 @@ export function accountJwt(db: AccountsDatabase, options: JwtOptions): BetterAut
             const raw = readBearer(headers) ?? "";
             const verified = await verifyAccountJwt((token) => verifyJWT(token, options), raw);
             if (!verified) throw invalidAccountToken();
-            if (!ACCOUNT_JWT_ALLOWED_AUTH_PATHS.has(ctx.path)) throw forbiddenAccountToken();
+            const allowedPaths =
+              verified.credentialClass === "account_jwt"
+                ? ACCOUNT_JWT_ALLOWED_AUTH_PATHS
+                : PERSONAL_ACCESS_TOKEN_JWT_ALLOWED_AUTH_PATHS;
+            if (!allowedPaths.has(ctx.path)) throw forbiddenAccountToken();
 
             const [account] = await db
               .select({

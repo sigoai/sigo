@@ -17,6 +17,7 @@ import {
   type TestAccount,
 } from "./accounts.ts";
 import { link, readLinkTag } from "./environments.ts";
+import { created } from "./personal-access-tokens.ts";
 import { startService, type TestService } from "./service.ts";
 
 // Seam 1: Host daemon connects to EnvironmentRelay by signing the Relay challenge with the environment private key; "My computers" shows online status, latency, and last seen from this.
@@ -257,6 +258,19 @@ describe("Host daemon authenticates to Relay with the Environment key", () => {
       Array.from({ length: 3 }, () => ({ code: 1008, reason: "Computer unlinked" })),
     );
     keptSocket.close();
+  });
+
+  test("Relay admits a client with an Account JWT minted from a personal access token", async () => {
+    service = await startService();
+    const owner = await createTestAccount(await service.d1());
+    const environment = createEnvironment();
+    assert.equal((await link(service, owner, environment)).status, 200);
+    const host = await connect(service, environment);
+    const pat = await created(service, owner.sessionToken, { name: "CLI", expiresInDays: 7 });
+    const jwt = await accountJwt(service, { ...owner, sessionToken: pat.token });
+    const { client } = await pairClient(service, environment, host, jwt);
+    client.send("ping");
+    assert.equal(await client.next(), "pong");
   });
 
   test("a failed Relay cleanup blocks admission and resumes once Relay recovers without touching a replacement", async () => {
