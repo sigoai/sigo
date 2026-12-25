@@ -256,11 +256,12 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     chatRefusalSchema.parse(await session!.client.call("chat.send", { paneId, text, replaceDraft }))
       .refusal;
 
-  function launchDesktop(coreSocket: string, sigoBin: string): Promise<NativeDesktopSession> {
+  function launchDesktop(coreSocket: string): Promise<NativeDesktopSession> {
     const home = root!;
     return launchNativeDesktop(home, {
       coreSocket,
-      env: { HOME: home, SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
+      env: { HOME: home },
     });
   }
 
@@ -305,7 +306,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       { id: "pane-codex", terminal: codex },
       { id: "pane-plain", terminal: plain },
     ]);
-    session = await launchDesktop(coreSocket, sigoBin!);
+    session = await launchDesktop(coreSocket);
 
     const health = await session.client.health();
     expect(health.capabilities).toContain("chat");
@@ -461,14 +462,15 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       )
       .toContain("codex permission confirmed choice 1");
 
-    // 10. DP-079: Kill the managed Host daemon; Desktop restarts it, and Chat watches the new one
+    // 10. DP-079: Kill the Host daemon; the service starts it again, and Chat watches the new one
     //     and receives post-restart appended replies.
     const statusBefore = await session.client.daemonStatus();
     const beforePid = statusBefore.daemon?.pid ?? 0;
     expect(beforePid).toBeGreaterThan(0);
 
     process.kill(beforePid, "SIGKILL");
-    await waitForProcessesExit([beforePid], "managed host daemon SIGKILL");
+    await waitForProcessesExit([beforePid], "host daemon SIGKILL");
+    await session.startDaemon();
 
     await expect
       .poll(
@@ -493,7 +495,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     await session.close();
     session = undefined;
 
-    session = await launchDesktop(coreSocket, sigoBin!);
+    session = await launchDesktop(coreSocket);
     await expect
       .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 25_000 })
       .toBe("connected");
@@ -521,7 +523,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     // Typed into a shell, not started by Sigo: Chat is offered all the same (ADR-0086).
     const claude = startClaude(core);
     await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
-    session = await launchDesktop(coreSocket, sigoBin!);
+    session = await launchDesktop(coreSocket);
     const { client } = session;
     const labelOf = async (testId: string) =>
       z
@@ -569,7 +571,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     const token = "00000000-0000-4000-9000-000000000001";
     const claude = startClaude(core, "--label", `sigo.claude-chat=${token}`);
     await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
-    session = await launchDesktop(coreSocket, sigoBin!);
+    session = await launchDesktop(coreSocket);
     // What the status line of a Claude Code that Sigo launched saves: its input. The second window
     // has reset, so its 90% no longer counts.
     const now = Math.floor(Date.now() / 1000);
@@ -617,7 +619,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     const { home, coreSocket, core } = startCore("/tmp/sigo-n1199-");
     const claude = startClaude(core);
     await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
-    session = await launchDesktop(coreSocket, sigoBin!);
+    session = await launchDesktop(coreSocket);
     const { client } = session;
     const labelOf = async (testId: string) =>
       z
@@ -693,7 +695,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     const { home, coreSocket, core } = startCore("/tmp/sigo-n1228-");
     const claude = startClaude(core);
     await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
-    session = await launchDesktop(coreSocket, sigoBin!);
+    session = await launchDesktop(coreSocket);
     const { client } = session;
     await expect
       .poll(

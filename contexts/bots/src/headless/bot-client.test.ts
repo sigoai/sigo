@@ -19,6 +19,7 @@ import {
 } from "../contract.ts";
 import {
   botActions,
+  BotCatalogLockedError,
   botCatalogQueryOptions,
   botDetailQueryOptions,
   botInboxQueryOptions,
@@ -226,6 +227,28 @@ function targetForSnapshot() {
     avoidWake: true,
   };
 }
+
+test("a computer without a snapshot has no Bots, and a snapshot that does not open is not an empty list", async () => {
+  const target = targetForSnapshot();
+  const read = (readPresence: BotSnapshotReaderPort["readPresence"], avoidWake = true) =>
+    createTestQueryClient().fetchQuery(
+      botCatalogQueryOptions(
+        { ...target, avoidWake, snapshots: { ...target.snapshots, readPresence } },
+        () => false,
+      ),
+    );
+  const sealed = async () => ({ queuedCount: 0, quotaExhausted: false, plaintext: null });
+
+  await expect(read(async () => null)).resolves.toMatchObject({ bots: [] });
+  await expect(read(sealed)).rejects.toBeInstanceOf(BotCatalogLockedError);
+  target.unary.mockRejectedValue(new Error("connection lost"));
+  await expect(read(async () => null, false)).rejects.toThrow("connection lost");
+  await expect(read(sealed, false)).rejects.toThrow("connection lost");
+  await expect(read(target.snapshots.readPresence, false)).resolves.toMatchObject({
+    source: "snapshot",
+    bots: [{ id: botId }],
+  });
+});
 
 test("reads encrypted fallback, pages backwards once, and never opens a live Bot transport", async () => {
   const queryClient = createTestQueryClient();

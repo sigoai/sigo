@@ -188,15 +188,15 @@ The short window after a holder's Secure channel drops in which its control wait
 _Avoid_: Detach grace (that keeps output, not control), lease grace
 
 **Message box**:
-The default way to type into a terminal on a phone: text is written and edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0128](./docs/design/decisions/0128-mobile-terminal-message-box-first.md)).
+A card above the key bar of the mobile terminal, opened and closed by the person, for writing a prompt before it is sent: text is edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0195](./docs/design/decisions/0195-terminal-input-like-herdr.md)).
 _Avoid_: Reply bar, compose box, input field (for this surface)
 
 **Direct typing**:
-The way of typing where every key goes to the terminal as it is pressed, with IME composition drawn at the terminal cursor. Used for full-screen terminal programs and with a hardware keyboard. UI labels use `Type in terminal` ([Design Decision 0128](./docs/design/decisions/0128-mobile-terminal-message-box-first.md)).
+The default way of typing into a terminal: every key goes to the terminal as it is pressed, with IME composition drawn at the terminal cursor ([Design Decision 0195](./docs/design/decisions/0195-terminal-input-like-herdr.md)).
 _Avoid_: Raw mode, live input, keystroke mode
 
 **Key bar**:
-The row of terminal keys (esc, ctrl, alt, tab, arrows, symbols) above the phone keyboard. Its keys always go to the terminal immediately, in both the message box and direct typing.
+The row of terminal keys (esc, ctrl, alt, tab, arrows, control combinations, moving around) at the bottom of the mobile terminal, with Enter and the buttons for the keyboard and the message box. Its keys always go to the terminal immediately, also over a draft.
 _Avoid_: Accessory bar, toolbar (for this row)
 
 **Redraw**:
@@ -233,7 +233,7 @@ A choice an agent offers for its **Conversation**, such as its model, thinking l
 _Avoid_: Config option (in UI copy), preference, mode (unless the agent names it so)
 
 **Agent skill**:
-A skill that a coding agent owns and loads by itself. Sigo only reads the agent's own list and shows it in the `/` and `$` menus of the **Chat view** ([ADR-0099](./docs/adr/0099-agent-command-lists-from-short-lived-processes.md), [decision 0200](./docs/design/decisions/0200-chat-commands-and-skills-from-the-agent.md)); it never creates, edits, installs or turns one off. Each entry of that list has a source: `project` (the terminal's folder), `personal` (the user's home), `plugin` (a plugin of the agent), `system` (shipped with the agent), or `builtin` for an **Agent command** the agent has built in. Distinct from a **Skill**, which belongs to a Sigo bot and carries version provenance and taint. UI copy says `Skill`.
+A skill that a coding agent owns and loads by itself. Sigo only reads the agent's own list and shows it in the `/` and `$` menus of the **Chat view** ([ADR-0099](./docs/adr/0099-agent-command-lists-from-short-lived-processes.md), [decision 0201](./docs/design/decisions/0201-chat-commands-and-skills-from-the-agent.md)); it never creates, edits, installs or turns one off. Each entry of that list has a source: `project` (the terminal's folder), `personal` (the user's home), `plugin` (a plugin of the agent), `system` (shipped with the agent), or `builtin` for an **Agent command** the agent has built in. Distinct from a **Skill**, which belongs to a Sigo bot and carries version provenance and taint. UI copy says `Skill`.
 _Avoid_: Skill (in code and docs, where a bot's **Skill** could be meant), plugin (a plugin is where an agent skill can come from, not another word for it)
 
 **Agent command**:

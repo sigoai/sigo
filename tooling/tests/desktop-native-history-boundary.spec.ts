@@ -15,7 +15,6 @@ import { z } from "zod";
 import { coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { NativeTerminalInteractions } from "./desktop-native-terminal-client.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // The notice at the top of local history (`TerminalViewport`, states `earliest` and `trimmed`),
 // reached with the keyboard and the wheel in a real window over a real PTY (SIGO-1225).
@@ -71,7 +70,6 @@ test.describe("terminal history boundary @desktop-native", () => {
 
   test("scrolling to the top says whether earlier output was dropped and never resizes the PTY", async () => {
     test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core.");
-    const sigoBin = compiledSigo();
     test.setTimeout(120_000);
 
     root = mkdtempSync("/tmp/sigo-n1225-");
@@ -95,7 +93,7 @@ test.describe("terminal history boundary @desktop-native", () => {
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = session;
     const ux = new NativeTerminalInteractions(client);

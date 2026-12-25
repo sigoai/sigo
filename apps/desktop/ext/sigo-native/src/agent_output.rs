@@ -29,3 +29,11 @@ pub(crate) fn fail(line: impl Display) -> ! {
     eprintln!("{line}");
     std::process::exit(1)
 }
+
+/// Writes a fatal error line to stderr, tells the person in `show`, and exits with status 1.
+#[cfg(target_os = "macos")]
+pub(crate) fn fail_after(line: impl Display, show: impl FnOnce()) -> ! {
+    eprintln!("{line}");
+    show();
+    std::process::exit(1)
+}

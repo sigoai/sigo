@@ -86,37 +86,33 @@ body{margin:0}
       <div role="group" aria-label="Options" style="display: flex; gap: 6px; overflow-x: auto; margin: 0 -16px; padding: 0 16px"><sc-for list="{{chips}}" as="c" hint-placeholder-count="2"><button type="button" style="{{s.chip}}"><span style="color: var(--fg-muted); font-variant-numeric: tabular-nums">{{c.key}}</span>{{c.text}}</button></sc-for></div>
     </sc-if>
 
-    <sc-if value="{{sendMenu}}" hint-placeholder-val="{{ false }}">
-      <!-- Long press on Send: the draft goes into the terminal, and typing goes on there (decision 0129) -->
-      <div role="menu" aria-label="Send options" style="align-self: flex-end; width: 250px; padding: 6px 0; border-radius: {{radius}}px; background: var(--surface-modal); box-shadow: var(--elevation-overlay)"><button type="button" role="menuitem" style="{{s.menuRow}} height: 60px"><span style="display: flex; flex-direction: column"><span style="font-size: {{body}}px; line-height: 22px">Insert, don't send</span><span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">Finish it in the terminal</span></span></button></div>
-    </sc-if>
-    <sc-if value="{{recent}}" hint-placeholder-val="{{ false }}">
-      <!-- What was sent here before, newest first; a tap replaces the draft and does not send -->
-      <div role="menu" aria-label="Sent before" style="padding: 6px 0; border-radius: {{radius}}px; background: var(--surface-modal); box-shadow: var(--elevation-overlay)"><sc-for list="{{recent}}" as="h" hint-placeholder-count="3"><button type="button" role="menuitem" style="{{s.menuRow}}"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{h.text}}</span><span style="flex: none; font-size: 13px; color: var(--fg-muted)">{{h.when}}</span></button></sc-for></div>
-    </sc-if>
-
-    <!-- The message field comes first and is the one of the chat: same place, same shape (decision 0128) -->
-    <sc-if value="{{field}}" hint-placeholder-val="{{ true }}">
-      <div style="{{s.field}}">
-        <sc-if value="{{tall}}" hint-placeholder-val="{{ false }}">
-          <div role="group" aria-label="Pictures" style="display: flex; padding: 12px 14px 0"><div role="img" aria-label="Picture 1" style="width: 60px; height: 60px; display: grid; place-items: center; border-radius: 16px; background: var(--fill-regular); color: var(--fg-subtle)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="M21 16l-5-5-8 9"></path></svg></div></div>
-          <div role="textbox" aria-multiline="true" aria-label="{{hint}}" style="padding: 10px 18px 0; font-size: {{body}}px; line-height: 23px; white-space: pre-wrap">{{draft}}<span aria-hidden="true" style="{{s.caret}}"></span></div>
-        </sc-if>
-        <div style="display: flex; align-items: center">
-          <button type="button" aria-label="Add a picture" style="{{s.target}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.8"><path d="M12 5v14M5 12h14"></path></svg></button>
-          <sc-if value="{{tall}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Sent before" aria-expanded="{{recentOpen}}" style="{{s.target}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.7"><path d="M3.500 12a8.500 8.500 0 1 0 2.500-6"></path><path d="M3 4v4h4"></path><path d="M12 8v4.500l3 2"></path></svg></button></sc-if>
-          <span role="textbox" aria-label="{{hint}}" style="{{s.line}}">{{line}}<sc-if value="{{lineCaret}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.caret}}"></span></sc-if></span>
-          <sc-if value="{{sends}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Send" aria-disabled="{{cannotSend}}" style="{{s.target}}"><span style="{{s.send}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2.4"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span></button></sc-if>
-          <sc-if value="{{stops}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Stop" style="{{s.target}}"><span style="{{s.stop}}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="0" y="0" width="12" height="12" rx="3" fill="currentColor"></rect></svg></span></button></sc-if>
+    <!-- The message box: a card the person opens above the key bar and closes again. The draft is on top, one row of tools under it. It lies over the end of the terminal, so nothing behind it moves. Return is a new line, Send sends and closes it, and with an empty draft Send presses Enter (decision 0200) -->
+    <sc-if value="{{field}}" hint-placeholder-val="{{ false }}">
+      <div style="{{s.over}}"><section aria-label="Message box" style="{{s.field}}">
+        <sc-if value="{{picture}}" hint-placeholder-val="{{ false }}"><div role="group" aria-label="Pictures" style="display: flex; gap: 8px; margin-bottom: 8px"><div role="img" aria-label="Picture 1" style="{{s.picture}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="M21 16l-5-5-8 9"></path></svg><button type="button" aria-label="Remove picture 1" style="{{s.remove}}"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true" stroke-width="2.4"><path d="M3 3l10 10M13 3L3 13"></path></svg></button></div></div></sc-if>
+        <div role="textbox" aria-multiline="true" aria-label="{{hint}}" style="{{s.draft}}">{{line}}<sc-if value="{{caret}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.caret}}"></span></sc-if></div>
+        <div style="display: flex; align-items: center; gap: 4px; height: 40px; margin-top: 8px">
+          <button type="button" aria-label="Paste" style="{{s.tool}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.7"><rect x="5" y="4.500" width="14" height="16.500" rx="2.500"></rect><path d="M9 4.500a3 3 0 0 1 6 0V6H9z"></path></svg></button>
+          <button type="button" aria-label="Attach" aria-haspopup="menu" aria-expanded="{{attachOpen}}" style="{{s.tool}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.7"><path d="M20 11.500l-8.200 8.200a5 5 0 0 1-7.100-7.100l8.600-8.600a3.400 3.400 0 0 1 4.800 4.800l-8.600 8.600a1.700 1.700 0 0 1-2.400-2.400l7.900-7.900"></path></svg></button>
+          <span role="status" style="flex: 1; padding: 0 4px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--accent)">{{listening}}</span>
+          <sc-if value="{{quiet}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Dictate" style="{{s.mic}}"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.7"><rect x="9" y="3" width="6" height="11.500" rx="3" fill="currentColor"></rect><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"></path></svg></button></sc-if>
+          <sc-if value="{{dictating}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Stop dictating" style="{{s.micOn}}"><svg width="13" height="13" viewBox="0 0 12 12" aria-hidden="true"><rect x="0" y="0" width="12" height="12" rx="3" fill="currentColor"></rect></svg></button></sc-if>
+          <button type="button" aria-label="Send" aria-haspopup="menu" aria-expanded="{{sendOpen}}" aria-disabled="{{cannotSend}}" style="{{s.send}}"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2.2"><path d="M19 6v4a4 4 0 0 1-4 4H5M9.500 9.500 5 14l4.500 4.500"></path></svg></button>
         </div>
-      </div>
+      </section></div>
     </sc-if>
 
-    <!-- The keys a phone does not have. With an agent they come with the keyboard, so at rest Terminal looks like Chat; a plain shell always has them. They always go straight to the terminal, and the round button changes between the message field and typing in the terminal without moving the row (a 200ms crossfade, instant with Reduce Motion; decision 0129) -->
-    <sc-if value="{{keyBar}}" hint-placeholder-val="{{ false }}">
-      <div style="display: flex; gap: 8px">
-        <button type="button" aria-label="{{switchLabel}}" style="{{s.switch}}"><sc-if value="{{direct}}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.7"><rect x="2.500" y="6" width="19" height="12" rx="6"></rect><path d="M8 12h5M16 9.500v5"></path></svg></sc-if><sc-if value="{{boxed}}" hint-placeholder-val="{{ true }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.7"><rect x="2.500" y="4.500" width="19" height="15" rx="3"></rect><path d="M6.500 9.500l3 2.500-3 2.500M12 14.500h4"></path></svg></sc-if></button>
-        <div role="toolbar" aria-label="Terminal keys" style="{{s.keys}}"><sc-for list="{{keyBar}}" as="k" hint-placeholder-count="6"><button type="button" aria-label="{{k.label}}" style="{{k.style}}">{{k.glyph}}<sc-if value="{{k.icon}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.7"><path d="{{k.icon}}"></path></svg></sc-if></button></sc-for></div>
+    <!-- The key bar: three pages of keys that swipe sideways, then Enter, the keyboard and the message box. Always there, always in this place. Enter is left out while the keyboard has Return or the message box has Send (decision 0200) -->
+    <sc-if value="{{keyBar}}" hint-placeholder-val="{{ true }}">
+      <div style="{{s.bar2}}">
+        <div role="toolbar" aria-label="Terminal keys" style="{{s.keys}}"><sc-for list="{{keyBar}}" as="k" hint-placeholder-count="6"><button type="button" aria-label="{{k.label}}" aria-pressed="{{k.on}}" style="{{s.key}}"><span style="{{k.face}}">{{k.glyph}}<sc-if value="{{k.icon}}" hint-placeholder-val="{{ false }}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.8"><path d="{{k.icon}}"></path></svg></sc-if></span></button></sc-for>
+          <span aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 5px; display: flex; justify-content: center; gap: 4px"><sc-for list="{{pages}}" as="d" hint-placeholder-count="3"><span style="{{d.style}}"></span></sc-for></span>
+        </div>
+        <div role="group" aria-label="Typing" style="{{s.actions}}">
+          <sc-if value="{{enter}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Enter" style="{{s.action}} color: var(--accent)"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.8"><path d="M19 6v4a4 4 0 0 1-4 4H5M9.500 9.500 5 14l4.500 4.500"></path></svg></button><span aria-hidden="true" style="{{s.rule}}"></span></sc-if>
+          <button type="button" aria-label="{{keyboardLabel}}" style="{{s.action}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6"><path d="{{keyboardIcon}}"></path></svg></button><span aria-hidden="true" style="{{s.rule}}"></span>
+          <button type="button" aria-label="{{boxLabel}}" aria-expanded="{{boxOpen}}" style="{{s.action}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.7"><path d="M12 4.500H7A2.500 2.500 0 0 0 4.500 7v10A2.500 2.500 0 0 0 7 19.500h10a2.500 2.500 0 0 0 2.500-2.500v-5M10 14l.6-2.700 8-8 2.100 2.100-8 8z"></path></svg></button>
+        </div>
       </div>
     </sc-if>
     <!-- The system keyboard, drawn for scale only -->
@@ -126,9 +122,31 @@ body{margin:0}
       </div>
     </sc-if>
   </div>
+
+  <!-- The arrow keys: a bubble over the key that opened it. It stays while arrows are pressed and closes on a tap beside it; a held key repeats -->
+  <sc-if value="{{arrows}}" hint-placeholder-val="{{ false }}">
+    <div role="toolbar" aria-label="Arrow keys" style="{{s.arrows}}">
+      <span aria-hidden="true" style="{{s.tail}}"></span>
+      <sc-for list="{{arrows}}" as="k" hint-placeholder-count="4"><button type="button" aria-label="{{k.label}}" style="{{k.style}}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.8"><path d="{{k.icon}}"></path></svg></button></sc-for>
+    </div>
+  </sc-if>
+  <!-- Long press on Send. Without Enter the draft goes into the terminal and the line is finished there -->
+  <sc-if value="{{sendMenu}}" hint-placeholder-val="{{ false }}">
+    <div role="menu" aria-label="Send" style="{{s.sendMenu}}">
+      <button type="button" role="menuitem" style="{{s.menuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.8"><path d="M19 6v4a4 4 0 0 1-4 4H5M9.500 9.500 5 14l4.500 4.500"></path></svg>Send with Enter</button>
+      <button type="button" role="menuitem" style="{{s.menuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6"><path d="M4.500 6h15A1.500 1.500 0 0 1 21 7.500v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 16.500v-9A1.500 1.500 0 0 1 4.500 6zM6.500 10h0M10 10h0M13.500 10h0M17 10h0M8.500 14h7"></path></svg>Type without Enter</button>
+    </div>
+  </sc-if>
+  <!-- Attach -->
+  <sc-if value="{{attach}}" hint-placeholder-val="{{ false }}">
+    <div role="menu" aria-label="Attach" style="{{s.attach}}">
+      <button type="button" role="menuitem" style="{{s.menuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6"><path d="M4 8.500A2.500 2.500 0 0 1 6.500 6h1.700l1.300-2h5l1.300 2h1.700A2.500 2.500 0 0 1 20 8.500v8a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 16.500z"></path><circle cx="12" cy="12.500" r="3.300"></circle></svg>Camera</button>
+      <button type="button" role="menuitem" style="{{s.menuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6"><rect x="3.500" y="5" width="17" height="14" rx="2.500"></rect><circle cx="8.500" cy="10" r="1.500"></circle><path d="M20.500 15.500l-4.500-4.500-7.500 8"></path></svg>Photo library</button>
+    </div>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","next","working","typing","draft","recent","sendMenu","keys","shell","scrolledUp","pinch","menu","otherDevice","reconnecting","noConnection","offline","restarted","restartedShell","opening"],"default":"question"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","next","working","typing","ctrl","arrows","page2","page3","message","writing","draft","attach","picture","sendMenu","dictating","shell","scrolledUp","pinch","menu","otherDevice","reconnecting","noConnection","offline","restarted","restartedShell","opening"],"default":"question"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -137,7 +155,7 @@ class Component extends DCLogic {
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 50 : 48;
-    // question: what `Terminal` in the chat's menu opens, the same question at the same place. keys: typing straight into the terminal, here a password. shell: a terminal without an agent, after a jump to the previous command.
+    // question: what `Terminal` in the chat's menu opens, the same question at the same place. typing: the keyboard types straight into the terminal, here a password no chat can take. ctrl: Ctrl is locked for the next key. message, writing, draft: the message box, open, with the keyboard, and with a draft of six lines. shell: a terminal without an agent, after a jump to the previous command.
     // otherDevice: somebody types at the computer, so the lines are as wide as its window. reconnecting shows only after 2 seconds. restarted: the computer or its Sigo went away; restartedShell has no conversation to go back to
     const state = this.props.state ?? 'question';
     const is = (...names) => names.includes(state);
@@ -155,7 +173,7 @@ class Component extends DCLogic {
       keyRow([droid('?123', 1.5, 'side'), droid(','), droid('English', 5), droid('.'), droid('', 1.5, 'enter', send ? 'M12 19V5M6 11l6-6 6 6' : 'M19 6v6H6M10 7.500 5.500 12l4.500 4.500')])]; };
 
     const who = {
-      keys: { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro' },
+      typing: { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro' },
       offline: { who: 'agy', name: 'Metrics API', place: 'service-api · vps-tokyo' },
       shell: { who: 'shell', name: 'pnpm dev:web', place: 'sigo · MacBook Pro' }, restartedShell: { who: 'shell', name: 'pnpm dev:web', place: 'sigo · MacBook Pro' }
     }[state] ?? { who: 'claude', name: 'SIGO-13 wrap-up', place: 'sigo · MacBook Pro' };
@@ -178,7 +196,7 @@ class Component extends DCLogic {
       working: [...early, L(['a', '✻ '], 'Running pnpm check', ['d', ' (1m)'])],
       restarted: [...early, L(['a', '✻ '], 'Running pnpm check', ['d', ' (12s)'])],
       scrolledUp: [...early, ...wrap.slice(2, 10)],
-      keys: [L(['d', '> Why is this Mac so slow today?']), gap, L('The next command measures power per process. macOS asks for your password before it runs.'), gap, L(['g', '● '], 'sudo powermetrics -n 1'), L('  Password: ', ['a', '▮'])],
+      typing: [L(['d', '> Why is this Mac so slow today?']), gap, L('The next command measures power per process. macOS asks for your password before it runs.'), gap, L(['g', '● '], 'sudo powermetrics -n 1'), L('  Password: ', ['a', '▮'])],
       shell: shell, restartedShell: shell.map((l) => ({ ...l, hit: false })),
       offline: [L(['d', '> Add an endpoint with the request count of each service.']), gap, L(['g', '● '], 'src/routes/metrics.rs ', ['d', '+64 −3']), L('The endpoint is there. Running the tests of the api package now.'), gap, L(['g', '● '], 'cargo test --package api'), L(['d', '  running 38 tests']), L(['d', '  ......................'])],
       otherDevice: [L('SIGO-22 is merged into feat/sigo-13 as ', ['a', '5a993123'], '. The Standards and Spec reviews ran in parallel and found nothing.'), gap, L(['g', '● '], 'pnpm check'), L(['d', '  lint ✓   types ✓   boundaries ✓   tests ✓ 412 passed   build ✓ 38 s']), gap, L(['g', '● '], 'Sub-tickets'), L(['d', '  SIGO-19  mobile forms       merged  9ff0c9f7  2 days ago']), L(['d', '  SIGO-20  mobile overlays    merged  bdadb3f1  2 days ago']), L(['d', '  SIGO-21  mobile display     merged  abca62a0  1 day ago']), L(['d', '  SIGO-22  completeness       merged  5a993123  4 hours ago']), gap, L('All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.'), gap, ...ask],
@@ -201,15 +219,21 @@ class Component extends DCLogic {
       opening: { title: 'Still waiting for MacBook Pro', text: 'It may be asleep or have a weak connection. The terminal opens as soon as it replies.', busy: true, buttons: [second('Back to Home')] }
     }[state];
 
-    const up = is('typing', 'draft', 'recent', 'sendMenu', 'keys');
-    const tall = is('draft', 'recent');
-    const direct = is('keys');
-    const works = is('next', 'working');
-    const ready = is('typing', 'draft', 'recent', 'sendMenu');
-    const asks = !past && !works && !is('keys', 'shell', 'opening', 'otherDevice');
-    const hint = asks || wide ? 'Or answer in your own words' : is('shell') ? 'Type a command' : who.who === 'agy' ? 'Message Antigravity' : 'Message Claude Code';
-    const text = is('typing', 'sendMenu') ? 'Wait, I will test it tonight' : is('reconnecting', 'noConnection', 'otherDevice') ? 'Wait, I will test it tonight' : '';
-    const keyCap = (glyph, label, icon) => ({ glyph: glyph ?? '', label: label ?? glyph, icon: icon ?? '', style: "flex: 1; min-width: 44px; height: 48px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg); font-family: 'JetBrains Mono', monospace; font-size: 15px;" });
+    // Who has the keyboard: the terminal, or the message box while it is open
+    const up = is('typing', 'ctrl', 'writing', 'draft');
+    const box = is('message', 'writing', 'draft', 'attach', 'picture', 'sendMenu', 'dictating');
+    const text = is('writing', 'sendMenu') ? 'Wait, I will test it tonight' : is('dictating') ? 'Wait for Android and test it on a Pixel' : is('draft') ? 'Wait for Android. On a Pixel I will test:\n1. Opening a terminal\n2. Turning the screen\n3. Typing Chinese names\n4. The arrow keys\n5. Dictation' : '';
+    const asks = !past && !is('next', 'working', 'typing', 'shell', 'opening', 'otherDevice');
+    const hint = 'Message or command';
+    const enter = !up && !box;
+    const MOVE = 'M12 3v18M3 12h18M9.500 5.500 12 3l2.500 2.500M9.500 18.500 12 21l2.500-2.500M5.500 9.500 3 12l2.500 2.500M18.500 9.500 21 12l-2.500 2.500';
+    const keyPages = [[['esc', 'Escape'], ['ctrl', 'Control'], ['alt', 'Alt'], ['tab', 'Tab'], ['⇧tab', 'Shift Tab'], ['', 'Arrows', MOVE]], [['^C', 'Control C'], ['^D', 'Control D'], ['^Z', 'Control Z'], ['^L', 'Control L'], ['|', 'Pipe'], ['~', 'Tilde']], [['/', 'Slash'], ['-', 'Dash'], ['home', 'Home'], ['end', 'End'], ['pgup', 'Page up'], ['pgdn', 'Page down']]];
+    const pageAt = is('page2') ? 1 : is('page3') ? 2 : 0;
+    const keyCap = ([glyph, label, icon]) => { const on = (is('ctrl') && label === 'Control') || (is('arrows') && label === 'Arrows'); return { glyph, label, icon: icon ?? '', on: String(on), face: 'width: 100%; max-width: 40px; height: 34px; display: grid; place-items: center; border-radius: 999px;' + (on ? ' background: var(--accent-dim); color: var(--accent);' : '') }; };
+    const arrow = (label, icon, area) => ({ label, icon, style: 'grid-area: ' + area + '; height: 54px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--accent-dim); color: var(--accent);' });
+    // The capsule is narrower by one button while Enter is there; the bubble points at the last of its six keys
+    const barSide = 12, group = (enter ? 3 : 2) * 44 + (enter ? 2 : 1), anchor = barSide + 6 + (390 - 2 * barSide - 8 - group - 12) * 5.5 / 6;
+    const under2 = ios ? 40 : 34;
     const bone = (w) => 'display: block; flex: none; width: ' + w + '%; height: 11px; border-radius: 5px; background: var(--fill-regular);';
     return {
       theme, platform, ios, android: !ios, font, viewRadius: ios ? 18 : 999, radius, strong, heavy, body, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), ...who,
@@ -217,17 +241,17 @@ class Component extends DCLogic {
       skeleton: is('opening') ? [bone(78), bone(34), bone(52), bone(46), bone(0), bone(30), bone(64), bone(64), bone(60), bone(0), bone(88), bone(56)] : null,
       note: note ? { busy: false, buttons: null, ...note } : null,
       next: is('next'), home: false,
-      // `Other reply…`, the last option, is the message field itself
-      chips: asks && !is('scrolledUp') && !tall && !is('sendMenu') ? [{ key: '1', text: 'Mark as unverified' }, { key: '2', text: 'Wait for Android' }] : null,
-      sendMenu: is('sendMenu'), recentOpen: String(is('recent')),
-      recent: is('recent') ? [['Wait, I will test it tonight', '2m'], ['Run check again and fix what fails', '18m'], ['/compact', '1d']].map((h) => ({ text: h[0], when: h[1] })) : null,
-      field: !direct && !is('restarted', 'restartedShell', 'opening'), tall, draft: 'Wait for Android. On a Pixel I will test:\n1. Opening a terminal\n2. Turning the screen\n3. Typing Chinese names',
-      hint, line: tall ? '' : text || hint, lineCaret: is('typing', 'sendMenu'),
-      sends: !works, stops: works, cannotSend: String(!ready && !wide),
-      direct, boxed: !direct, switchLabel: direct ? 'Use the message field' : 'Type in the terminal',
-      // The row scrolls sideways to more keys; a plain shell starts with the ones to move around
-      keyBar: up ? [keyCap('esc'), keyCap('ctrl'), keyCap('tab'), keyCap('⇧tab'), keyCap('', 'Arrow keys, hold and drag', 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3')] : is('shell') ? [keyCap('esc'), keyCap('ctrl'), keyCap('tab'), keyCap('', 'Previous command', 'M5 19l4-4-4-4M12 19h7M12 9l4-4 4 4'), keyCap('', 'Next command', 'M5 13l4-4-4-4M12 13h7M12 15l4 4 4-4')] : null,
-      keyboard: up ? (ios ? keyboard(is('typing', 'sendMenu') ? 'send' : 'return') : droidKeyboard(is('typing', 'sendMenu'))) : null,
+      // `Other reply…`, the last option, is the message box
+      chips: asks && !up && !box && !is('scrolledUp', 'arrows') ? [{ key: '1', text: 'Mark as unverified' }, { key: '2', text: 'Wait for Android' }] : null,
+      field: box, hint, line: text || hint, caret: is('writing', 'draft'), quiet: !is('dictating'), dictating: is('dictating'), listening: is('dictating') ? 'Listening…' : '',
+      cannotSend: 'false', attach: is('attach'), picture: is('picture'), attachOpen: String(is('attach')), sendMenu: is('sendMenu'), sendOpen: String(is('sendMenu')),
+      keyBar: is('restarted', 'restartedShell') ? null : keyPages[pageAt].map(keyCap),
+      pages: [0, 1, 2].map((n) => ({ style: 'width: 3px; height: 3px; border-radius: 999px; background: ' + (n === pageAt ? 'var(--fg)' : 'var(--fill-key-active)') + ';' })),
+      enter, boxLabel: box ? 'Close message box' : 'Open message box', boxOpen: String(box),
+      keyboardLabel: up ? 'Hide keyboard' : 'Show keyboard',
+      keyboardIcon: up ? 'M4.500 4h15A1.500 1.500 0 0 1 21 5.500v8a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 13.500v-8A1.500 1.500 0 0 1 4.500 4zM6.500 7.500h0M10 7.500h0M13.500 7.500h0M17 7.500h0M8.500 11.500h7M9.500 19l2.500 2 2.500-2' : 'M4.500 6h15A1.500 1.500 0 0 1 21 7.500v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 16.500v-9A1.500 1.500 0 0 1 4.500 6zM6.500 10h0M10 10h0M13.500 10h0M17 10h0M8.500 14h7',
+      arrows: is('arrows') ? [arrow('Up arrow', 'M4 10l4-4 4 4', '1 / 2'), arrow('Left arrow', 'M10 4L6 8l4 4', '2 / 1'), arrow('Down arrow', 'M4 6l4 4 4-4', '2 / 2'), arrow('Right arrow', 'M6 4l4 4-4 4', '2 / 3')] : null,
+      keyboard: up ? (ios ? keyboard('return') : droidKeyboard(false)) : null,
       s: {
         edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-terminal) 80%, transparent);' : 'height: 100px; background: var(' + (under ? '--surface-card' : '--surface-terminal') + ');'),
         bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 16px;' : 'top: 36px; height: 64px; padding: 0 4px;'),
@@ -243,18 +267,30 @@ class Component extends DCLogic {
         note: 'padding: 16px 18px 18px; border-radius: ' + radius + 'px; background: var(--surface-card);' + ring,
         frame: "flex: 1; min-height: 0; margin: 0; box-sizing: border-box; padding: " + (ios ? 118 : 112) + "px 16px 6px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; font-family: 'JetBrains Mono', monospace; font-size: " + size[0] + 'px; line-height: ' + size[1] + 'px; color: var(--fg-terminal); white-space: ' + (wide ? 'pre' : 'pre-wrap') + ';' + (is('scrolledUp') ? ' padding-bottom: 0;' : '') + (past ? ' opacity: .5;' : ''),
         skeleton: 'flex: 1; min-height: 0; box-sizing: border-box; padding: ' + (ios ? 122 : 116) + 'px 16px 6px; display: flex; flex-direction: column; gap: 9px;',
-        bottom: 'position: relative; z-index: 2; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 8px 16px ' + (ios ? 30 : 28) + 'px; background: var(--surface-terminal);',
+        bottom: 'position: relative; z-index: 2; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px 16px ' + (up ? 6 : under2) + 'px; background: var(--surface-terminal);',
         jump: 'position: absolute; top: -52px; left: 50%; transform: translateX(-50%); width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); color: var(--fg);',
         chip: 'min-height: ' + (ios ? 44 : 48) + 'px; max-width: 100%; box-sizing: border-box; flex: none; display: flex; align-items: center; gap: 7px; padding: 10px 14px; border: 0; border-radius: ' + (ios ? 22 : 16) + 'px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 15px; line-height: 22px; font-weight: 500; text-align: left;',
-        field: 'position: relative; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; ' + (ios ? 'min-height: 50px; border-radius: ' + radius + 'px; background: var(--surface-card); box-shadow: inset 0 0 0 .5px var(--line-hair), var(--elevation-overlay);' : 'min-height: 56px; padding: 0 4px; border-radius: 28px; background: var(--surface-modal);'),
-        keyboard: 'margin: 0 -16px ' + (ios ? -30 : -28) + 'px; background: var(--surface-ground); display: flex; flex-direction: column; ' + (ios ? 'gap: 11px; padding: 12px 4px 34px; border-radius: ' + radius + 'px 26px 0 0; box-shadow: inset 0 .5px 0 var(--line-hair);' : 'gap: 8px; padding: 2px 5px 40px;'),
-        line: 'flex: 1; min-width: 0; font-size: ' + body + 'px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (text ? 'var(--fg)' : 'var(--fg-muted)') + ';',
+        over: 'position: absolute; left: 0; right: 0; bottom: 100%; padding: 2px 8px 6px; background: var(--surface-terminal);',
+        field: 'box-sizing: border-box; padding: 12px 14px 6px; border-radius: 26px; background: var(--surface-float); box-shadow: inset 0 0 0 .5px var(--line);',
+        draft: 'max-height: ' + (ios ? 126 : 144) + 'px; overflow: hidden; font-size: 16px; line-height: ' + (ios ? 21 : 24) + 'px; white-space: pre-wrap; color: ' + (text ? 'var(--fg)' : 'var(--fg-muted)') + ';',
+        tool: 'width: 40px; height: 40px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted);',
+        mic: 'width: 40px; height: 40px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line); border-radius: 999px; background: transparent; color: var(--fg);',
+        micOn: 'width: 40px; height: 40px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent);',
+        picture: 'position: relative; width: 62px; height: 62px; display: grid; place-items: center; border-radius: 10px; background: var(--fill-regular); color: var(--fg-muted);',
+        remove: 'position: absolute; right: 3px; top: 3px; width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary);',
+        bar2: 'display: flex; gap: 8px; margin: 0 -4px;',
+        actions: 'flex: none; height: 48px; box-sizing: border-box; display: flex; align-items: center; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-float); overflow: hidden;',
+        action: 'width: 44px; height: 48px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg);',
+        rule: 'width: .5px; height: 20px; background: var(--line);',
+        key: "flex: 1; min-width: 0; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg); font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 18px;",
+        arrows: 'position: absolute; z-index: 5; left: ' + Math.min(anchor - 122, 390 - 244 - 20) + 'px; bottom: ' + (under2 + 48 + 8) + 'px; width: 244px; box-sizing: border-box; padding: 11px; display: grid; grid-template-columns: repeat(3, 70px); justify-content: space-between; row-gap: 6px; border-radius: 28px; background: var(--surface-float); box-shadow: var(--elevation-overlay);',
+        tail: 'position: absolute; bottom: -7px; left: ' + (anchor - Math.min(anchor - 122, 390 - 244 - 20) - 8) + 'px; width: 16px; height: 16px; border-radius: 3px; background: var(--surface-float); transform: rotate(45deg);',
+        sendMenu: 'position: absolute; z-index: 5; right: 20px; bottom: ' + (under2 + 48 + 14 + 56) + 'px; width: 250px; padding: 6px 0; border-radius: ' + radius + 'px; background: var(--surface-modal); box-shadow: var(--elevation-overlay);',
+        attach: 'position: absolute; z-index: 5; left: 60px; bottom: ' + (under2 + 48 + 14) + 'px; width: 250px; padding: 6px 0; border-radius: ' + radius + 'px; background: var(--surface-modal); box-shadow: var(--elevation-overlay);',
+        keyboard: 'margin: -2px -16px -6px; background: var(--surface-ground); display: flex; flex-direction: column; ' + (ios ? 'gap: 11px; padding: 12px 4px 34px; border-radius: ' + radius + 'px 26px 0 0; box-shadow: inset 0 .5px 0 var(--line-hair);' : 'gap: 8px; padding: 2px 5px 40px;'),
         caret: 'display: inline-block; width: 2px; height: 20px; margin-left: 1px; vertical-align: -4px; background: var(--accent);',
-        target: 'width: 50px; height: 50px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted);',
-        send: 'width: ' + (ios ? 36 : 40) + 'px; height: ' + (ios ? 36 : 40) + 'px; display: grid; place-items: center; border-radius: 999px; ' + (ready || wide ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-regular); color: var(--fg-subtle);'),
-        stop: 'width: ' + (ios ? 36 : 40) + 'px; height: ' + (ios ? 36 : 40) + 'px; display: grid; place-items: center; border-radius: 999px; background: var(--fill-regular); color: var(--fg);',
-        switch: 'width: 50px; height: 50px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-regular); color: var(--fg);',
-        keys: 'flex: 1; min-width: 0; height: 50px; box-sizing: border-box; display: flex; align-items: center; padding: 0 8px; border-radius: 999px; background: var(--fill-regular); overflow-x: auto;'
+        send: 'width: 40px; height: 40px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; ' + 'background: var(--fill-primary); color: var(--fg-on-primary);',
+        keys: 'position: relative; flex: 1; min-width: 0; height: 48px; box-sizing: border-box; display: flex; align-items: flex-start; padding: 0 6px; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-float); overflow: hidden;'
       }
     };
   }

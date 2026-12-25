@@ -106,10 +106,7 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
+      daemon: true,
     });
 
     // Unauthenticated launch connects to the managed Host daemon and auto-mounts both split panes.
@@ -317,7 +314,6 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
       coreSocket,
       env: {
         SIGO_STATE_DIR: stateDir,
-        SIGO_MANAGE_HOST_DAEMON: "0",
       },
     });
 
@@ -383,7 +379,6 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
       coreSocket,
       env: {
         SIGO_STATE_DIR: longStateDir,
-        SIGO_MANAGE_HOST_DAEMON: "0",
       },
     });
 
@@ -417,10 +412,7 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
     // Launch #1 (offline): discover local core, verify input, and edit layout to add a terminal.
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
+      daemon: true,
     });
 
     await expect
@@ -460,10 +452,7 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
     // Launch #2: reopen Desktop offline against the same isolated core -> restores same running probe program.
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
+      daemon: true,
     });
 
     await expect

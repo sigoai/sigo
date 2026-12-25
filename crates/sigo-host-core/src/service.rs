@@ -2,6 +2,7 @@
 //! runtime store selection, and idempotent unregistration of legacy `sh.sigo.daemon.*` units
 //! (ADR-0062, ADR-0068, ADR-0072).
 
+use std::borrow::Cow;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -13,7 +14,8 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use sigo_platform::service::{
-    Launchd, OsServiceManager, ServiceControlError, ServiceUnit, Systemd, UnitState,
+    Launchd, OsServiceManager, ServiceAction, ServiceControlError, ServiceUnit, StartPermission,
+    Systemd, UnitState,
 };
 use sigo_service_client::ServiceOrigin;
 use thiserror::Error;
@@ -56,7 +58,13 @@ impl ServiceManagerKind {
 #[serde(rename_all = "snake_case")]
 pub enum ServiceState {
     NotInstalled,
+    /// Not running, but it starts again at the next login.
     Stopped,
+    /// The person turned the service off, and it stays off after a new login.
+    TurnedOff,
+    /// macOS does not let Sigo run in the background. Only the person can allow it, in System
+    /// Settings.
+    Blocked,
     Starting,
     Running,
     Stopping,
@@ -64,17 +72,22 @@ pub enum ServiceState {
 }
 
 impl ServiceState {
-    pub const fn human_message(self) -> &'static str {
-        match self {
+    pub fn human_message(self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
             Self::NotInstalled => {
                 "The Host daemon service is not installed. Use sigo daemon install."
             }
             Self::Stopped => "The Host daemon service is stopped. Use sigo daemon start.",
+            Self::TurnedOff => "The Host daemon service is turned off. Use sigo daemon start.",
+            Self::Blocked => {
+                let error = ServiceError::Blocked;
+                return Cow::Owned(format!("{error} {}", error.next()));
+            }
             Self::Starting => "The Host daemon service is starting.",
             Self::Running => "The Host daemon service is running.",
             Self::Stopping => "The Host daemon service is stopping.",
             Self::Failed => "The Host daemon service failed. Use sigo daemon logs.",
-        }
+        })
     }
 }
 
@@ -118,12 +131,27 @@ pub enum ServiceError {
 
     #[error("{message}")]
     Failed { message: String, next: String },
+
+    /// This session has no reachable service manager, so no service can run here.
+    #[error("{message}")]
+    Unavailable { message: String, next: String },
+
+    /// The person turned off the background item, so launchd may not start the service.
+    #[error("macOS does not allow Sigo to run in the background.")]
+    Blocked,
 }
+
+/// Where macOS lets the person allow a background item again.
+const ALLOW_IN_BACKGROUND: &str =
+    "Open System Settings > General > Login Items & Extensions and allow Sigo.";
 
 impl ServiceError {
     pub fn next(&self) -> &str {
         match self {
-            Self::Usage { next, .. } | Self::Failed { next, .. } => next,
+            Self::Usage { next, .. }
+            | Self::Failed { next, .. }
+            | Self::Unavailable { next, .. } => next,
+            Self::Blocked => ALLOW_IN_BACKGROUND,
         }
     }
 
@@ -157,9 +185,14 @@ fn control_error(kind: ServiceManagerKind, error: ServiceControlError) -> Servic
             "sigo daemon status",
         ),
     };
-    ServiceError::Failed {
-        message,
-        next: next.to_owned(),
+    let next = next.to_owned();
+    match error {
+        ServiceControlError::ToolUnavailable | ServiceControlError::NoUserSession => {
+            ServiceError::Unavailable { message, next }
+        }
+        ServiceControlError::Refused(_) | ServiceControlError::StopTimeout => {
+            ServiceError::Failed { message, next }
+        }
     }
 }
 
@@ -673,6 +706,10 @@ impl<'a> ServiceController<'a> {
         Self { reg, control }
     }
 
+    pub(crate) fn registration(&self) -> &'a ServiceRegistration {
+        self.reg
+    }
+
     fn check<T>(&self, result: Result<T, ServiceControlError>) -> Result<T, ServiceError> {
         result.map_err(|error| control_error(self.reg.manager, error))
     }
@@ -682,7 +719,11 @@ impl<'a> ServiceController<'a> {
         let unit = self.check(self.control.status(&self.reg.unit()))?;
         let state = match unit.state {
             UnitState::NotLoaded if !installed => ServiceState::NotInstalled,
-            UnitState::NotLoaded | UnitState::Stopped => ServiceState::Stopped,
+            UnitState::NotLoaded | UnitState::Stopped => match self.start_permission()? {
+                StartPermission::Allowed => ServiceState::Stopped,
+                StartPermission::Disabled => ServiceState::TurnedOff,
+                StartPermission::NeedsApproval => ServiceState::Blocked,
+            },
             UnitState::Starting => ServiceState::Starting,
             UnitState::Running => ServiceState::Running,
             UnitState::Stopping => ServiceState::Stopping,
@@ -693,6 +734,30 @@ impl<'a> ServiceController<'a> {
             state,
             pid: unit.pid,
         })
+    }
+
+    fn start_permission(&self) -> Result<StartPermission, ServiceError> {
+        self.check(self.control.start_permission(&self.reg.unit()))
+    }
+
+    /// Turns the service on for an explicit request to run it. Automatic starts never call this.
+    fn turn_on(&self) -> Result<(), ServiceError> {
+        match self.start_permission()? {
+            StartPermission::Allowed => Ok(()),
+            StartPermission::Disabled => self.check(self.control.enable(&self.reg.unit())),
+            StartPermission::NeedsApproval => Err(ServiceError::Blocked),
+        }
+    }
+
+    /// Checks an attempt to start the unit. The manager only says that it refused, so this asks
+    /// again whether the person disallowed the background item in the meantime.
+    fn check_start(&self, result: Result<(), ServiceControlError>) -> Result<(), ServiceError> {
+        if let Err(ServiceControlError::Refused(_)) = result
+            && self.start_permission()? == StartPermission::NeedsApproval
+        {
+            return Err(ServiceError::Blocked);
+        }
+        self.check(result)
     }
 
     /// Registers the service with the definition this release renders. An outdated definition is
@@ -706,6 +771,7 @@ impl<'a> ServiceController<'a> {
             let (executable, _version) = resolve_current_runtime(&reg.home)?;
             verify_signature(self.control, &executable)?;
         }
+        self.turn_on()?;
         let removed_legacy_services = unregister_legacy_units(&reg.home, reg.manager, self.control);
         let unit = reg.unit();
         let loaded =
@@ -714,9 +780,9 @@ impl<'a> ServiceController<'a> {
             write_service_definition(reg)?;
         }
         if loaded {
-            self.check(self.control.restart(&unit))?;
+            self.check_start(self.control.restart(&unit))?;
         } else {
-            self.check(self.control.register(&unit, is_backing_off(reg)))?;
+            self.check_start(self.control.register(&unit, is_backing_off(reg)))?;
         }
         Ok(InstallServiceOutcome {
             status: self.status()?,
@@ -736,20 +802,57 @@ impl<'a> ServiceController<'a> {
 
     pub fn start(&self) -> Result<ServiceStatus, ServiceError> {
         let _lock = self.lock_installed()?;
+        self.turn_on()?;
         let retry_now = is_backing_off(self.reg);
-        self.check(self.control.start(&self.reg.unit(), retry_now))?;
+        self.check_start(self.control.start(&self.reg.unit(), retry_now))?;
         self.status()
     }
 
+    /// Turns the service off. It stays off after a new login, until [`Self::start`],
+    /// [`Self::restart`] or [`Self::install`] turns it on again.
     pub fn stop(&self) -> Result<ServiceStatus, ServiceError> {
         let _lock = self.lock_installed()?;
+        self.check(self.control.disable(&self.reg.unit()))?;
         self.check(self.control.stop(&self.reg.unit()))?;
         self.status()
     }
 
     pub fn restart(&self) -> Result<ServiceStatus, ServiceError> {
         let _lock = self.lock_installed()?;
-        self.check(self.control.restart(&self.reg.unit()))?;
+        self.turn_on()?;
+        self.check_start(self.control.restart(&self.reg.unit()))?;
+        self.status()
+    }
+
+    /// Runs the selected runtime in the service: writes the definition this release renders, and
+    /// starts a new process. For the updater, which has verified the runtime. It never turns on a
+    /// service that the person turned off, so the manager refuses that one.
+    pub(crate) fn run_selected_runtime(&self) -> Result<ServiceStatus, ServiceError> {
+        let _lock = acquire_registration_lock(&self.reg.home)?;
+        let unit = self.reg.unit();
+        match self.start_permission()? {
+            StartPermission::NeedsApproval => return Err(ServiceError::Blocked),
+            // launchd keeps the entry of a service that no longer exists.
+            StartPermission::Disabled if !has_service_definition(self.reg)? => {
+                self.check(self.control.enable(&unit))?;
+            }
+            StartPermission::Disabled => {
+                return Err(control_error(
+                    self.reg.manager,
+                    ServiceControlError::Refused(ServiceAction::Start),
+                ));
+            }
+            StartPermission::Allowed => {}
+        }
+        let loaded = self.check(self.control.status(&unit))?.state != UnitState::NotLoaded;
+        if service_definition_outdated(self.reg)? {
+            write_service_definition(self.reg)?;
+        }
+        if loaded {
+            self.check_start(self.control.restart(&unit))?;
+        } else {
+            self.check_start(self.control.register(&unit, false))?;
+        }
         self.status()
     }
 
@@ -789,6 +892,13 @@ pub fn stop_service(reg: &ServiceRegistration) -> Result<ServiceStatus, ServiceE
 
 pub fn restart_service(reg: &ServiceRegistration) -> Result<ServiceStatus, ServiceError> {
     ServiceController::new(reg).restart()
+}
+
+/// Restarts the service with the runtime that the updater selected. This never turns the service on.
+pub(crate) fn run_selected_runtime(
+    reg: &ServiceRegistration,
+) -> Result<ServiceStatus, ServiceError> {
+    ServiceController::new(reg).run_selected_runtime()
 }
 
 /// Reads the last 100 lines of the Host daemon logs (preferring bounded `tracing` logs in
@@ -853,7 +963,7 @@ fn create_private_dir(path: &Path) -> Result<(), ServiceError> {
 
 #[cfg(test)]
 mod tests {
-    use sigo_platform::service::{FakeServiceManager, ServiceAction};
+    use sigo_platform::service::FakeServiceManager;
 
     #[test]
     fn team_pinned_runtime_accepts_only_sigo_signed_by_that_team() {
@@ -1045,19 +1155,70 @@ mod tests {
             ServiceState::Running
         );
         assert!(home.0.definition.exists());
-        assert_eq!(service.stop().unwrap().state, ServiceState::Stopped);
+        assert_eq!(service.stop().unwrap().state, ServiceState::TurnedOff);
         assert_eq!(service.start().unwrap().state, ServiceState::Running);
         assert_eq!(service.restart().unwrap().state, ServiceState::Running);
         let removed = service.uninstall().unwrap();
         assert_eq!(removed.state, ServiceState::NotInstalled);
         assert!(!home.0.definition.exists());
 
-        let calls = ["register", "stop", "start", "restart", "unregister"]
-            .map(|call| format!("{call} sh.sigo.host.test"));
+        let calls = [
+            "register",
+            "disable",
+            "stop",
+            "enable",
+            "start",
+            "restart",
+            "unregister",
+        ]
+        .map(|call| format!("{call} sh.sigo.host.test"));
         assert_eq!(
             control.calls(),
             [&calls[..], &["reload".to_owned()]].concat()
         );
+    }
+
+    #[test]
+    fn the_updater_does_not_turn_on_a_service_that_the_person_turned_off() {
+        let home = TestHome::new();
+        let control = FakeServiceManager::default();
+        let service = home.controller(&control);
+        service.install().unwrap();
+        service.stop().unwrap();
+
+        assert!(service.run_selected_runtime().is_err());
+        assert_eq!(service.status().unwrap().state, ServiceState::TurnedOff);
+
+        // Each explicit request turns it on again.
+        for turn_on in [
+            ServiceController::start,
+            ServiceController::restart,
+            |service: &ServiceController<'_>| Ok(service.install()?.status),
+        ] {
+            assert_eq!(turn_on(&service).unwrap().state, ServiceState::Running);
+            service.stop().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_disallowed_background_item_has_its_own_state_and_error() {
+        let home = TestHome::new();
+        let control = FakeServiceManager::default();
+        let service = home.controller(&control);
+        service.install().unwrap();
+        service.stop().unwrap();
+        control.set_permission(&home.0.unit(), StartPermission::NeedsApproval);
+
+        assert_eq!(service.status().unwrap().state, ServiceState::Blocked);
+        for error in [
+            service.start().unwrap_err(),
+            service.restart().unwrap_err(),
+            service.install().unwrap_err(),
+            service.run_selected_runtime().unwrap_err(),
+        ] {
+            assert!(matches!(error, ServiceError::Blocked), "{error}");
+            assert!(error.next().contains("Login Items"));
+        }
     }
 
     #[test]

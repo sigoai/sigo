@@ -49,8 +49,19 @@ pub struct UnitStatus {
     pub pid: Option<u32>,
 }
 
+/// Whether the manager may start the unit, at login or on request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartPermission {
+    Allowed,
+    /// [`OsServiceManager::disable`] turned the unit off, and it stays off after a new login.
+    Disabled,
+    /// The person turned the background item off in the system settings. Only they can allow it.
+    NeedsApproval,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceAction {
+    Disable,
     Enable,
     Register,
     Reload,
@@ -63,6 +74,7 @@ pub enum ServiceAction {
 impl fmt::Display for ServiceAction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::Disable => "disable",
             Self::Enable => "enable",
             Self::Register => "register",
             Self::Reload => "reload",
@@ -103,8 +115,17 @@ impl std::error::Error for ServiceControlError {}
 pub trait OsServiceManager: Send + Sync {
     fn status(&self, unit: &ServiceUnit) -> Result<UnitStatus, ServiceControlError>;
 
+    fn start_permission(&self, unit: &ServiceUnit) -> Result<StartPermission, ServiceControlError>;
+
+    /// Lets the unit start again after [`Self::disable`]. This does not start it.
+    fn enable(&self, unit: &ServiceUnit) -> Result<(), ServiceControlError>;
+
+    /// Keeps the unit from starting, also at the next login. This does not stop it.
+    fn disable(&self, unit: &ServiceUnit) -> Result<(), ServiceControlError>;
+
     /// Registers the unit to start at login and starts it now. `retry_now` also restarts a unit
-    /// that the manager is holding back after failures.
+    /// that the manager is holding back after failures. The caller checks
+    /// [`Self::start_permission`] first: launchd refuses a disabled unit, but systemd enables it.
     fn register(&self, unit: &ServiceUnit, retry_now: bool) -> Result<(), ServiceControlError>;
 
     /// Starts a registered unit. `retry_now` has the same meaning as in [`Self::register`].
@@ -115,8 +136,8 @@ pub trait OsServiceManager: Send + Sync {
     /// Stops the unit and, on launchd, waits until its process has exited.
     fn stop(&self, unit: &ServiceUnit) -> Result<(), ServiceControlError>;
 
-    /// Stops the unit and removes it from login. The caller then deletes the definition and calls
-    /// [`Self::reload`].
+    /// Stops the unit, removes it from login and forgets that it was disabled. The caller then
+    /// deletes the definition and calls [`Self::reload`].
     fn unregister(&self, unit: &ServiceUnit) -> Result<(), ServiceControlError>;
 
     /// Makes the manager notice added or deleted definition files.
@@ -136,16 +157,28 @@ pub trait OsServiceManager: Send + Sync {
 }
 
 /// launchd, controlled through `launchctl`.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct Launchd {
     run: Runner,
+    /// Whether macOS disallows the background item of a definition.
+    is_disallowed: fn(&Path) -> bool,
 }
 
 impl Launchd {
     pub const fn new() -> Self {
         Self {
             run: Runner(run_tool),
+            #[cfg(target_os = "macos")]
+            is_disallowed: crate::background_item::is_disallowed,
+            #[cfg(not(target_os = "macos"))]
+            is_disallowed: |_| false,
         }
+    }
+}
+
+impl Default for Launchd {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -184,6 +217,23 @@ impl Launchd {
     fn require(self, args: &[&str], action: ServiceAction) -> Result<(), ServiceControlError> {
         self.run.require(LAUNCHCTL, args, action)
     }
+
+    /// Whether the user's launchd database disables the label. The entry outlives the definition.
+    fn is_disabled(self, unit: &ServiceUnit) -> Result<bool, ServiceControlError> {
+        let output = self
+            .run
+            .call(LAUNCHCTL, &["print-disabled", &user_domain()])?;
+        if output.code != 0 {
+            return Err(ServiceControlError::NoUserSession);
+        }
+        let entry = format!("\"{}\" => ", unit.label);
+        let value = output
+            .stdout
+            .lines()
+            .find_map(|line| line.trim().strip_prefix(&entry));
+        // macOS before 14 prints `true` for a disabled label.
+        Ok(matches!(value, Some("disabled" | "true")))
+    }
 }
 
 fn user_domain() -> String {
@@ -218,10 +268,30 @@ impl OsServiceManager for Launchd {
         Ok(UnitStatus { state, pid })
     }
 
+    fn start_permission(&self, unit: &ServiceUnit) -> Result<StartPermission, ServiceControlError> {
+        // Turning the item off in the system settings may also disable the label, and only the
+        // settings can undo that, so they win.
+        if (self.is_disallowed)(&unit.definition) {
+            return Ok(StartPermission::NeedsApproval);
+        }
+        Ok(if self.is_disabled(unit)? {
+            StartPermission::Disabled
+        } else {
+            StartPermission::Allowed
+        })
+    }
+
+    fn enable(&self, unit: &ServiceUnit) -> Result<(), ServiceControlError> {
+        self.require(&["enable", &service_target(unit)], ServiceAction::Enable)
+    }
+
+    fn disable(&self, unit: &ServiceUnit) -> Result<(), ServiceControlError> {
+        self.require(&["disable", &service_target(unit)], ServiceAction::Disable)
+    }
+
     fn register(&self, unit: &ServiceUnit, retry_now: bool) -> Result<(), ServiceControlError> {
         let loaded = self.print(unit)?;
         let target = service_target(unit);
-        self.require(&["enable", &target], ServiceAction::Enable)?;
         match loaded.as_deref().map(launchd_pid) {
             None => {
                 let definition = unit.definition.to_string_lossy();
@@ -254,7 +324,12 @@ impl OsServiceManager for Launchd {
     }
 
     fn unregister(&self, unit: &ServiceUnit) -> Result<(), ServiceControlError> {
-        self.stop(unit)
+        self.stop(unit)?;
+        // Otherwise the entry would refuse a later registration of the same label.
+        if self.is_disabled(unit)? {
+            self.enable(unit)?;
+        }
+        Ok(())
     }
 
     fn reload(&self) -> Result<(), ServiceControlError> {
@@ -368,6 +443,26 @@ impl OsServiceManager for Systemd {
             state,
             pid: pid.filter(|&pid| pid > 0),
         })
+    }
+
+    fn start_permission(&self, unit: &ServiceUnit) -> Result<StartPermission, ServiceControlError> {
+        let output = self
+            .run
+            .call(SYSTEMCTL, &["--user", "is-enabled", unit_name(unit)])?;
+        Ok(match output.stdout.trim() {
+            "disabled" | "masked" | "masked-runtime" => StartPermission::Disabled,
+            _ => StartPermission::Allowed,
+        })
+    }
+
+    fn enable(&self, unit: &ServiceUnit) -> Result<(), ServiceControlError> {
+        let definition = unit.definition.to_string_lossy();
+        self.require(&["--user", "enable", &definition], ServiceAction::Enable)
+    }
+
+    fn disable(&self, unit: &ServiceUnit) -> Result<(), ServiceControlError> {
+        let args = ["--user", "disable", unit_name(unit)];
+        self.require(&args, ServiceAction::Disable)
     }
 
     fn register(&self, unit: &ServiceUnit, _retry_now: bool) -> Result<(), ServiceControlError> {
@@ -506,6 +601,8 @@ pub struct FakeServiceManager {
     units: std::sync::Mutex<std::collections::BTreeMap<String, UnitStatus>>,
     calls: std::sync::Mutex<Vec<String>>,
     refused: std::sync::Mutex<Option<ServiceAction>>,
+    permissions: std::sync::Mutex<std::collections::BTreeMap<String, StartPermission>>,
+    session_ended: std::sync::atomic::AtomicBool,
     unsigned: bool,
     signature: Option<FakeSignature>,
 }
@@ -537,6 +634,20 @@ impl FakeServiceManager {
         *self.refused.lock_unpoisoned() = Some(action);
     }
 
+    /// Makes every later status query fail, as after the user session ended.
+    pub fn end_session(&self) {
+        self.session_ended
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Sets what the manager or the person in the system settings decided about `unit`.
+    pub fn set_permission(&self, unit: &ServiceUnit, permission: StartPermission) {
+        use sigo_types::sync::MutexExt;
+        self.permissions
+            .lock_unpoisoned()
+            .insert(unit.label.clone(), permission);
+    }
+
     /// Calls other than status queries so far, such as `stop <label>`.
     pub fn calls(&self) -> Vec<String> {
         use sigo_types::sync::MutexExt;
@@ -553,7 +664,10 @@ impl FakeServiceManager {
         use sigo_types::sync::MutexExt;
         let mut calls = self.calls.lock_unpoisoned();
         calls.push(format!("{call} {}", unit.label));
-        if *self.refused.lock_unpoisoned() == Some(action) {
+        let starts = state == Some(UnitState::Running);
+        if *self.refused.lock_unpoisoned() == Some(action)
+            || (starts && self.start_permission(unit)? != StartPermission::Allowed)
+        {
             return Err(ServiceControlError::Refused(action));
         }
         let mut units = self.units.lock_unpoisoned();
@@ -574,11 +688,46 @@ impl FakeServiceManager {
 impl OsServiceManager for FakeServiceManager {
     fn status(&self, unit: &ServiceUnit) -> Result<UnitStatus, ServiceControlError> {
         use sigo_types::sync::MutexExt;
+        if self
+            .session_ended
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(ServiceControlError::NoUserSession);
+        }
         let units = self.units.lock_unpoisoned();
         Ok(units.get(&unit.label).copied().unwrap_or(UnitStatus {
             state: UnitState::NotLoaded,
             pid: None,
         }))
+    }
+
+    fn start_permission(&self, unit: &ServiceUnit) -> Result<StartPermission, ServiceControlError> {
+        use sigo_types::sync::MutexExt;
+        let permissions = self.permissions.lock_unpoisoned();
+        Ok(permissions
+            .get(&unit.label)
+            .copied()
+            .unwrap_or(StartPermission::Allowed))
+    }
+
+    fn enable(&self, unit: &ServiceUnit) -> Result<(), ServiceControlError> {
+        use sigo_types::sync::MutexExt;
+        let mut calls = self.calls.lock_unpoisoned();
+        calls.push(format!("enable {}", unit.label));
+        let mut permissions = self.permissions.lock_unpoisoned();
+        permissions.retain(|label, permission| {
+            label != &unit.label || *permission == StartPermission::NeedsApproval
+        });
+        Ok(())
+    }
+
+    fn disable(&self, unit: &ServiceUnit) -> Result<(), ServiceControlError> {
+        use sigo_types::sync::MutexExt;
+        let mut calls = self.calls.lock_unpoisoned();
+        calls.push(format!("disable {}", unit.label));
+        drop(calls);
+        self.set_permission(unit, StartPermission::Disabled);
+        Ok(())
     }
 
     fn register(&self, unit: &ServiceUnit, _retry_now: bool) -> Result<(), ServiceControlError> {
@@ -680,6 +829,7 @@ mod tests {
 
     const LAUNCHD: Launchd = Launchd {
         run: Runner(scripted),
+        is_disallowed: |_| false,
     };
     const SYSTEMD: Systemd = Systemd {
         run: Runner(scripted),
@@ -724,7 +874,6 @@ mod tests {
         expect_calls(&[
             ("launchctl print gui/{uid}/sh.sigo.test", 113, ""),
             ("launchctl print gui/{uid}", 0, ""),
-            ("launchctl enable gui/{uid}/sh.sigo.test", 0, ""),
             (
                 "launchctl bootstrap gui/{uid} /units/sh.sigo.test.plist",
                 0,
@@ -734,18 +883,13 @@ mod tests {
         LAUNCHD.register(&unit, false).unwrap();
         expect_calls(&[
             ("launchctl print gui/{uid}/sh.sigo.test", 0, ""),
-            ("launchctl enable gui/{uid}/sh.sigo.test", 0, ""),
             ("launchctl kickstart gui/{uid}/sh.sigo.test", 0, ""),
         ]);
         LAUNCHD.start(&unit, false).unwrap();
-        expect_calls(&[
-            ("launchctl print gui/{uid}/sh.sigo.test", 0, "pid = 42"),
-            ("launchctl enable gui/{uid}/sh.sigo.test", 0, ""),
-        ]);
+        expect_calls(&[("launchctl print gui/{uid}/sh.sigo.test", 0, "pid = 42")]);
         LAUNCHD.start(&unit, false).unwrap();
         expect_calls(&[
             ("launchctl print gui/{uid}/sh.sigo.test", 0, "pid = 42"),
-            ("launchctl enable gui/{uid}/sh.sigo.test", 0, ""),
             ("launchctl kickstart -k gui/{uid}/sh.sigo.test", 1, ""),
         ]);
         let error = Err(ServiceControlError::Refused(ServiceAction::Start));
@@ -760,7 +904,6 @@ mod tests {
             ("launchctl bootout gui/{uid}/sh.sigo.test", 0, ""),
             ("launchctl print gui/{uid}/sh.sigo.test", 113, ""),
             ("launchctl print gui/{uid}", 0, ""),
-            ("launchctl enable gui/{uid}/sh.sigo.test", 0, ""),
             (
                 "launchctl bootstrap gui/{uid} /units/sh.sigo.test.plist",
                 0,
@@ -768,6 +911,68 @@ mod tests {
             ),
         ]);
         LAUNCHD.restart(&unit("plist")).unwrap();
+        assert_all_called();
+    }
+
+    #[test]
+    fn launchd_reports_a_disabled_label_and_an_item_the_person_disallowed() {
+        let unit = unit("plist");
+        let query = "launchctl print-disabled gui/{uid}";
+        let permission = |stdout: &str| {
+            expect_calls(&[(query, 0, stdout)]);
+            LAUNCHD.start_permission(&unit).unwrap()
+        };
+        let entry = |value: &str| {
+            format!(
+                "\tdisabled services = {{\n\t\t\"sh.sigo.test.other\" => disabled\n\t\t\"sh.sigo.test\" => {value}\n\t}}\n"
+            )
+        };
+        assert_eq!(permission(&entry("disabled")), StartPermission::Disabled);
+        assert_eq!(permission(&entry("true")), StartPermission::Disabled);
+        assert_eq!(permission(&entry("enabled")), StartPermission::Allowed);
+        assert_eq!(permission(""), StartPermission::Allowed);
+
+        let disallowed = Launchd {
+            is_disallowed: |definition| definition == Path::new("/units/sh.sigo.test.plist"),
+            ..LAUNCHD
+        };
+        let needs_approval = Ok(StartPermission::NeedsApproval);
+        assert_eq!(disallowed.start_permission(&unit), needs_approval);
+        assert_all_called();
+    }
+
+    #[test]
+    fn launchd_unregister_forgets_that_the_label_was_disabled() {
+        expect_calls(&[
+            ("launchctl print gui/{uid}/sh.sigo.test", 113, ""),
+            ("launchctl print gui/{uid}", 0, ""),
+            (
+                "launchctl print-disabled gui/{uid}",
+                0,
+                "\"sh.sigo.test\" => disabled",
+            ),
+            ("launchctl enable gui/{uid}/sh.sigo.test", 0, ""),
+        ]);
+        LAUNCHD.unregister(&unit("plist")).unwrap();
+        assert_all_called();
+    }
+
+    #[test]
+    fn systemd_reports_a_disabled_unit() {
+        let query = "systemctl --user is-enabled sh.sigo.test.service";
+        for (code, stdout, permission) in [
+            (0, "enabled\n", StartPermission::Allowed),
+            (1, "disabled\n", StartPermission::Disabled),
+            (1, "masked\n", StartPermission::Disabled),
+            (4, "not-found\n", StartPermission::Allowed),
+        ] {
+            expect_calls(&[(query, code, stdout)]);
+            assert_eq!(
+                SYSTEMD.start_permission(&unit("service")),
+                Ok(permission),
+                "{stdout}"
+            );
+        }
         assert_all_called();
     }
 
@@ -790,7 +995,13 @@ mod tests {
                 stderr: description.to_owned(),
             }
         }
-        let team = |run: RunTool| Launchd { run: Runner(run) }.signing_team(Path::new("/bin/tool"));
+        let team = |run: RunTool| {
+            Launchd {
+                run: Runner(run),
+                ..LAUNCHD
+            }
+            .signing_team(Path::new("/bin/tool"))
+        };
         assert_eq!(
             team(|program, args| {
                 assert_eq!(program, "/usr/bin/codesign");

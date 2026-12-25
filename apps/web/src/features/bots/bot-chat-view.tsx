@@ -75,17 +75,12 @@ export function BotChatView({
   const now = useNow();
 
   const cloudEnv = cloudUsage.data?.environments.find((env) => env.environmentId === environmentId);
-  const waitingForUsage = !workbench.local && cloudUsage.signedIn && cloudUsage.isPending;
   const avoidWake = useBotAvoidWake(
     environmentId,
     cloudEnv !== undefined && (cloudEnv.state !== "running" || Boolean(cloudUsage.data?.exhausted)),
-    !waitingForUsage,
   );
 
-  const controller = useBotConversation(environmentId, botId, {
-    avoidWake,
-    active: !waitingForUsage,
-  });
+  const controller = useBotConversation(environmentId, botId, avoidWake);
   const {
     view,
     conversation,
@@ -112,7 +107,7 @@ export function BotChatView({
     fetchProofDiff,
   } = controller;
 
-  const canReadLive = !waitingForUsage && readOnlySource === "live";
+  const canReadLive = readOnlySource === "live";
   // Model readiness stays current on its own: app focus refreshes host runtime discovery (ADR-0057).
   useDiscoveryRefreshOnFocus(environmentId, canReadLive);
   const { skills } = useBotSkills(environmentId, botId, canReadLive);

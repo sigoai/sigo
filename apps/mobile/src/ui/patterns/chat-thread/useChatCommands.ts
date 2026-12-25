@@ -12,7 +12,7 @@ import type { ChatCommandList } from "@sigo/conversations/client";
 import type { ChatCommand } from "@sigo/daemon-protocol";
 import { useEffect, useEffectEvent, useState } from "react";
 
-/** The agent's commands and skills after `/` or `$` (decision 0200): the list, or one line in its place. */
+/** The agent's commands and skills after `/` or `$` (decision 0201): the list, or one line in its place. */
 export interface ChatCommandMenu {
   readonly label: "Commands and skills" | "Skills";
   /** What was typed; another word starts the list from its top. */

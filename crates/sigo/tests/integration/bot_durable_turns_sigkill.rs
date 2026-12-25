@@ -1218,3 +1218,70 @@ async fn sigkill_after_an_approved_connector_action_never_runs_it_twice() {
         1
     );
 }
+
+/// Desktop waits for this push before it replaces a daemon that runs a Bot turn (ADR-0101).
+#[tokio::test]
+async fn the_daemon_pushes_the_start_and_the_end_of_a_bot_turn() {
+    use sigo_protocol::environment::v1::HostActivity;
+
+    let root = temp_dir("sigo-activity");
+    let state_dir = root.join("state");
+    ensure_private_dir(&state_dir).unwrap();
+    let release = root.join("release");
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
+if [ "$1" = "login" ]; then exit 0; fi
+cat > /dev/null
+while [ ! -f "{}" ]; do sleep 0.05; done
+echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"Done."}}}}'
+echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}'
+"#,
+        release.display()
+    );
+    install_fake_codex(&root, &script);
+    let daemon = SpawnedDaemon::start(&root, &state_dir, &root.join("absent-core.sock"), &[]);
+    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+        .await
+        .unwrap();
+    let bot_id = setup_bot_with_codex(&client).await;
+
+    let mut activity = client.watch_activity().await.unwrap();
+    let limit = Duration::from_secs(20);
+    let mut next = async || {
+        tokio::time::timeout(limit, activity.recv())
+            .await
+            .expect("the daemon pushes a change")
+            .unwrap()
+            .unwrap()
+            .activity()
+    };
+    assert_eq!(next().await, HostActivity::Idle);
+
+    let _: SendBotMessageResponse = client
+        .rpc()
+        .unary(
+            bots_service::methods::SEND_BOT_MESSAGE,
+            &SendBotMessageRequest {
+                bot_id,
+                text: "Take your time".to_owned(),
+                operation_id: "op_activity_1".to_owned(),
+                untrusted_source: String::new(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(next().await, HostActivity::BotTurnRunning);
+    let status = client.status(limit).await.unwrap();
+    assert_eq!(status.activity(), HostActivity::BotTurnRunning);
+
+    fs::write(&release, "go").unwrap();
+    assert_eq!(next().await, HostActivity::Idle);
+    let status = client.status(limit).await.unwrap();
+    assert_eq!(status.activity(), HostActivity::Idle);
+
+    client.close();
+    daemon.stop();
+    let _ = fs::remove_dir_all(&root);
+}

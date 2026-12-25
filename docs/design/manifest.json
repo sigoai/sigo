@@ -33,7 +33,7 @@
       "target": {
         "component": "apps/desktop/src/shortcuts/application-menu.ts#buildApplicationMenuTree"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the bundled command and says how to use it",
+      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the command and says how to use it",
       "status": "partial",
       "exceptions": [
         {
@@ -63,7 +63,7 @@
       "target": {
         "component": "apps/desktop/src/shortcuts/install-command.ts#createInstallCommand"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the bundled command and says how to use it",
+      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the command and says how to use it",
       "status": "partial",
       "exceptions": [
         {
@@ -105,23 +105,14 @@
     {
       "board": "DeskComputerOffline",
       "state": {
-        "state": "offline|startFailed|updateDesktop"
+        "state": "offline|startFailed|updating|updateFailed|blocked|updateDesktop"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/computer/StartupRecoveryView.tsx#StartupRecoveryView"
       },
-      "fixture": "manual:verify-desktop",
-      "status": "partial"
-    },
-    {
-      "board": "DeskComputerOffline",
-      "state": {
-        "state": "updating|updateFailed|blocked"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "fixture": "desktop-native:apps/desktop/src/computer/StartupRecoveryView.fixture.tsx",
+      "status": "implemented"
     },
     {
       "board": "DeskComputerService",
@@ -133,8 +124,18 @@
       "target": {
         "component": "apps/desktop/src/computer/ComputerServiceCard.tsx#ComputerServiceCard"
       },
-      "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
-      "status": "partial"
+      "fixture": "desktop-native:apps/desktop/src/computer/ComputerServiceCard.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "degraded"
+          },
+          "what": "Repair and Sign in in the rows of what needs attention",
+          "reason": "The Host daemon reports a module, a message and a next step, but it has no function that repairs saved work or signs a connector in again. The rows show the message and the command to copy, as sigo doctor does.",
+          "ticket": "SIGO-1312"
+        }
+      ]
     },
     {
       "board": "DeskComputerService",
@@ -142,13 +143,16 @@
         "state": "updating|updateFailed|blocked"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/computer/ComputerServiceCard.tsx#ComputerServiceCard"
+      },
+      "status": "implemented",
+      "fixture": "desktop-native:apps/desktop/src/computer/ComputerServiceCard.fixture.tsx"
     },
     {
       "board": "DeskComputerTray",
       "state": {
-        "state": "signed-out|offline|starting|attention"
+        "state": "signed-out|offline|starting|updating|attention"
       },
       "platform": "desktop",
       "target": {
@@ -159,10 +163,10 @@
       "exceptions": [
         {
           "state": {
-            "state": "signed-out|offline|starting|attention"
+            "state": "signed-out|offline|starting|updating|attention"
           },
           "what": "Native menu metrics and colors",
-          "reason": "Electron delegates the menu surface, typography, focus highlight, and dimensions to the operating system. The board specifies row order, status text, and actions.",
+          "reason": "macOS draws the menu surface, typography, focus highlight, and dimensions. The board specifies row order, status text, and actions.",
           "ticket": "SIGO-695"
         }
       ]
@@ -170,20 +174,24 @@
     {
       "board": "DeskComputerTray",
       "state": {
-        "state": "updating"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "DeskComputerTray",
-      "state": {
         "state": "needsYou|calm"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/platform/NativeTrayBridge.tsx#NativeTrayBridge"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "needsYou|calm"
+          },
+          "what": "Stays online is part of the label: Quit Sigo (Stays online)",
+          "reason": "A native NSH menu item has no field for a note beside its label. The owner chose the label on 2026-12-25.",
+          "ticket": "SIGO-1312"
+        }
+      ]
     },
     {
       "board": "DeskWebSurfaceHost",
@@ -983,6 +991,13 @@
           "what": "The top row of the sidebar is 44px high",
           "reason": "It is on one line with the 44px title rows of the pages beside it.",
           "ticket": "SIGO-1276"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The Bots section shows a placeholder row while its computers answer, and Could not load your Bots with Try again when they do not, and Open a computer to see its Bots when this browser cannot open what the computer saved",
+          "reason": "The board draws known Bots only. An empty section must mean that there are no Bots, not that they did not load."
         }
       ]
     },
@@ -3041,7 +3056,7 @@
       "board": "IOSTerminal",
       "state": {
         "platform": "ios",
-        "state": "question|working|typing|draft|recent|sendMenu|keys|pinch|scrolledUp|otherDevice"
+        "state": "question|working|typing|ctrl|arrows|page2|page3|message|writing|draft|attach|picture|sendMenu|dictating|pinch|scrolledUp|otherDevice"
       },
       "platform": "ios",
       "target": {
@@ -3090,7 +3105,7 @@
       "board": "IOSTerminal",
       "state": {
         "platform": "android",
-        "state": "question|typing|menu|reconnecting|otherDevice"
+        "state": "question|typing|writing|menu|reconnecting|otherDevice"
       },
       "platform": "android",
       "target": {
@@ -3633,7 +3648,16 @@
       "target": {
         "component": "apps/mobile/src/split/split-shell.tsx#SplitShell"
       },
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "home|agent|calm|offline"
+          },
+          "what": "Without known Bots, the list shows Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this device cannot open what the computer saved",
+          "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
+        }
+      ]
     },
     {
       "board": "AndroidInbox",
@@ -4976,7 +5000,17 @@
       "target": {
         "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
       },
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "ios",
+            "state": "populated|empty|localOffline|quotaExhausted|noConnection|loading|long"
+          },
+          "what": "Without known Bots, the list shows Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this device cannot open what the computer saved",
+          "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
+        }
+      ]
     },
     {
       "board": "IOSBotsList",
@@ -4988,7 +5022,17 @@
       "target": {
         "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
       },
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "android",
+            "state": "populated|empty"
+          },
+          "what": "Without known Bots, the list shows Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this device cannot open what the computer saved",
+          "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
+        }
+      ]
     },
     {
       "board": "IOSBotChat",

@@ -22,7 +22,7 @@ The message field of every conversation: with an agent, and with a Bot. Board [C
 - `agent`: claude / codex / agy
 - `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear
 
-`command` to `commandFailed`, `skill` and `skillFilter` are the `/` and `$` menu of [decision 0200](../../design/decisions/0200-chat-commands-and-skills-from-the-agent.md): groups, where a row comes from right beside its name, and one line of words when there is no list. `$` opens a menu only for Codex.
+`command` to `commandFailed`, `skill` and `skillFilter` are the `/` and `$` menu of [decision 0201](../../design/decisions/0201-chat-commands-and-skills-from-the-agent.md): groups, where a row comes from right beside its name, and one line of words when there is no list. `$` opens a menu only for Codex.
 
 `model` is drawn while the agent works: the new choice shows at once and holds after the turn. A choice is only for this conversation.
 

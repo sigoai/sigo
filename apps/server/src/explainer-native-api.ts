@@ -1,5 +1,5 @@
 import { accountAcceptsRegistration } from "@sigo/accounts/server";
-import { getOrInitAccountPlan } from "@sigo/cloud-environments/server";
+import { readAccountPlan } from "@sigo/cloud-environments/server";
 import { nativeExplainerCommandSchema } from "@sigo/explainers/contract";
 import type { ExplainerResult } from "@sigo/explainers/server";
 import { findWorkspace } from "@sigo/workspaces/server";
@@ -71,7 +71,7 @@ export async function handleNativeExplainerRequest(
     }
     case "read":
     case "view": {
-      const { plan } = await getOrInitAccountPlan(db, accountId);
+      const { plan } = await readAccountPlan(db, accountId);
       const days = plan === "max" ? null : plan === "pro" ? 90 : 7;
       if (command.action === "read")
         return reply(await store.readForAgent(command.id, command.version, days, command.actor));

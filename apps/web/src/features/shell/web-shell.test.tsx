@@ -7,7 +7,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { createAppRouter } from "../../router.tsx";
-import { serveCreateBot } from "../bots/testing/create-bot-rpc.ts";
+import { serveCreateBot } from "../bots/testing/bots-rpc.ts";
 import { deviceKeyEnvironments } from "../environment/device-key.ts";
 import { resolveEnvironmentSession } from "../environment/environment-context.ts";
 import { recordLastLocation } from "./last-location.ts";

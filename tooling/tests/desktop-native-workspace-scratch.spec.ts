@@ -25,7 +25,6 @@ import { cleanUp, evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { createFilesRepoFixture, type FilesRepoFixture } from "./files-repo-fixture.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 import { readCoreScreen } from "./scratch-terminal-fixture.ts";
 
 // Native NSH Desktop Workspace Scratch acceptance (SIGO-1191 / Decision 0113):
@@ -435,9 +434,8 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
     session = await launchNativeDesktop(join(root, "desktop"), {
       coreSocket: socket,
       serviceOrigin: site.service.origin.origin,
+      daemon: true,
       env: {
-        SIGO_HOST_DAEMON_BIN: compiledSigo(),
-        SIGO_MANAGE_HOST_DAEMON: "1",
         ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_WEB_AUDIT_STORAGE: "1",
       },

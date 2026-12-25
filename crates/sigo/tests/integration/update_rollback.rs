@@ -488,7 +488,20 @@ async fn signed_update_enforces_signature_expiry_digest_downgrade_extraction_and
         String::from_utf8_lossy(&boot.stdout),
         String::from_utf8_lossy(&boot.stderr)
     );
-    let boot_json: serde_json::Value = serde_json::from_slice(&boot.stdout).unwrap();
+    let boot_lines: Vec<serde_json::Value> = String::from_utf8(boot.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let (boot_json, progress) = boot_lines.split_last().unwrap();
+    let mut stages: Vec<_> = progress.iter().map(|line| &line["stage"]).collect();
+    // A slow rehearsal reports more than once.
+    stages.dedup();
+    assert_eq!(stages, ["installing", "checking_data"]);
+    for line in progress {
+        assert_eq!(line["schemaVersion"], 1);
+        assert_eq!(line["type"], "update_progress");
+    }
     assert_eq!(boot_json["type"], "runtime_update");
     assert_eq!(boot_json["version"], "1.0.0");
     assert_eq!(boot_json["changed"], true);
@@ -1451,4 +1464,37 @@ async fn unhealthy_candidate_crash_and_timeout_automatically_roll_back_and_statu
 
     stop_daemon_in_state_dir(&state_dir);
     let _ = old_child.wait();
+}
+
+/// Desktop starts the updater and may quit before it ends.
+#[test]
+fn bootstrap_leaves_the_process_group_of_its_caller_and_survives_a_closed_stdout() {
+    use std::io::BufRead;
+
+    let root = TempDirGuard::new("sigo-boot-group");
+    let home = root.path().join("home");
+    let state_dir = root.path().join("state");
+    create_private_dir(&home);
+    create_private_dir(&state_dir);
+    let mut updater = Command::new(sigo_exe())
+        .args(["update", "--bootstrap", "--json"])
+        .env("HOME", &home)
+        .env("SIGO_STATE_DIR", &state_dir)
+        .env("SIGO_RUNTIME_RELEASE_VERSION", "1.0.0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdout = std::io::BufReader::new(updater.stdout.take().unwrap());
+    let mut first = String::new();
+    stdout.read_line(&mut first).unwrap();
+    assert!(first.contains("\"stage\":\"installing\""), "{first}");
+    let identity = sigo_platform::process::inspect_process(updater.id()).unwrap();
+    assert_eq!(identity.group, updater.id());
+
+    drop(stdout);
+    assert!(updater.wait().unwrap().success());
+    let current = fs::read_link(runtime_store_dir(&home).join("current")).unwrap();
+    assert_eq!(current, Path::new("versions/1.0.0"));
 }
