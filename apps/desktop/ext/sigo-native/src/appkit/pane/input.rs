@@ -25,8 +25,8 @@ use crate::appkit::pane::drag_drop::{
 use crate::appkit::pane::ime::SigoPaneImeView;
 use crate::appkit::pane::layer::SigoPaneSurfaceView;
 use crate::appkit::pane::pointer::{
-    CellMetricsCss, handle_mouse_down, handle_mouse_dragged, handle_mouse_moved, handle_mouse_up,
-    handle_scroll_wheel,
+    CellMetricsCss, PressOutcome, handle_mouse_down, handle_mouse_dragged, handle_mouse_moved,
+    handle_mouse_up, handle_scroll_wheel, right_press_for,
 };
 use crate::appkit::pane::render_thread::PaneRenderShared;
 
@@ -110,17 +110,25 @@ define_class!(
                 }
             }
             let cell = self.cell_metrics();
-            let mut activated_link = None;
+            let mut outcome = PressOutcome::Done;
             let mut pane_ref = None;
             self.with_pane(|pane| {
                 pane.set_keyboard_access(KeyboardAccessMode::Input);
-                activated_link = handle_mouse_down(self, pane, event, MouseButton::Left, cell);
+                outcome = handle_mouse_down(self, pane, event, MouseButton::Left, cell);
                 pane_ref = Some(Arc::clone(pane));
             });
-            if let (Some(target), Some(pane)) = (activated_link, pane_ref)
-                && let Ok((_, wb)) = crate::workbench_handles()
-            {
-                let _ = wb.activate_pane_link(&pane, target);
+            match (outcome, pane_ref) {
+                (PressOutcome::OpenLink(target), Some(pane)) => {
+                    if let Ok((_, wb)) = crate::workbench_handles() {
+                        let _ = wb.activate_pane_link(&pane, target);
+                    }
+                }
+                (PressOutcome::ShowMenu, _) => {
+                    if let Some(press) = right_press_for(event) {
+                        self.show_menu(&press);
+                    }
+                }
+                _ => {}
             }
         }
 
@@ -146,9 +154,13 @@ define_class!(
         #[unsafe(method(rightMouseDown:))]
         fn right_mouse_down(&self, event: &NSEvent) {
             let cell = self.cell_metrics();
+            let mut outcome = PressOutcome::Done;
             self.with_pane(|pane| {
-                let _ = handle_mouse_down(self, pane, event, MouseButton::Right, cell);
+                outcome = handle_mouse_down(self, pane, event, MouseButton::Right, cell);
             });
+            if matches!(outcome, PressOutcome::ShowMenu) {
+                self.show_menu(event);
+            }
         }
 
         #[unsafe(method(rightMouseDragged:))]
@@ -307,6 +319,19 @@ impl SigoPaneInputView {
 
     pub(crate) fn set_ime_view(&self, ime_view: Option<Retained<SigoPaneImeView>>) {
         *self.ivars().ime_view.borrow_mut() = ime_view;
+    }
+
+    /// Gives a right press to NSH, whose `onContextMenu` opens the pane menu. Only the outermost
+    /// `NshView` of a window takes mouse events; the ones between it and the terminal drop them.
+    fn show_menu(&self, press: &NSEvent) {
+        // SAFETY: `superview` is read on the main thread and returns a retained view.
+        let outer = |view: &NSView| unsafe { view.superview() };
+        let root = std::iter::successors(outer(self), |view| outer(view))
+            .filter(|view| view.class().name() == c"NshView")
+            .last();
+        if let Some(root) = root {
+            root.rightMouseDown(press);
+        }
     }
 
     fn cell_metrics(&self) -> CellMetricsCss {

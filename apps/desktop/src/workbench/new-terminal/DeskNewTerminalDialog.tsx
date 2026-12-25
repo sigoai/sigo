@@ -115,7 +115,7 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
         {
           id: "new-worktree",
           label: `New worktree of ${space.displayName}…`,
-          icon: "git-branch",
+          icon: "plus",
           onSelect: () => {
             props.onOpenChange(false);
             openWorktreePicker("new", space);
@@ -176,7 +176,7 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
     <Dialog
       open={props.open()}
       size="form"
-      scrim
+      overMain
       closeOnEscape
       closeOnBackdropPress
       accessibilityLabel="New terminal"

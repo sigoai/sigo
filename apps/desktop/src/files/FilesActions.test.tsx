@@ -78,11 +78,11 @@ test("a file row opens as a pane, goes into the focused terminal and opens in th
   expect(menuLabels(app)).toEqual([
     "Peek",
     "Open as pane",
+    "Open in editor",
+    "Reveal in Finder",
     `Insert path (${TERMINAL})`,
     "Copy path",
     "Copy relative path",
-    "Open in editor",
-    "Reveal in Finder",
   ]);
   await app.chooseMenuItem("Open as pane");
   await app.rightClick(FILE_ROW);
@@ -109,10 +109,10 @@ test("a folder row has no file actions, and a file of another computer has no lo
   const { app } = await openActions();
   await app.rightClick(FOLDER_ROW);
   expect(menuLabels(app)).toEqual([
+    "Reveal in Finder",
     `Insert path (${TERMINAL})`,
     "Copy path",
     "Copy relative path",
-    "Reveal in Finder",
   ]);
   await app.closeMenu();
 

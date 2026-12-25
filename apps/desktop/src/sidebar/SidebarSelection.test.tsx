@@ -45,15 +45,15 @@ test("sidebar selection: several agents are deleted after one question", async (
   await app.press(agent("t1"));
   await app.waitFor("label:Last action: openTarget local:core:t1");
   await clickWith(app, "shift", agent("audit"));
-  // The one of a Bot between them stays out of it.
-  await app.waitFor("3 selected");
+  // The ones of Bots between them stay out of it.
+  await app.waitFor("5 selected");
   expect(app.shows("label:Last action: openTarget local:core:t1")).toBe(true);
   // The Space in front still says where you are.
   expect(app.accessibility(SPACE)?.selected).toBe(true);
   await clickWith(app, "cmd", agent("slow"));
-  await app.waitFor("2 selected");
+  await app.waitFor("4 selected");
   expect(app.accessibility(agent("slow"))?.selected).toBe(false);
-  await clickWith(app, "cmd", agent("review"));
+  await clickWith(app, "cmd", "id:sidebar-row-agent:terminal:tokyo:core:metrics");
   await app.waitFor("3 selected");
 
   await app.rightClick(agent("review"));

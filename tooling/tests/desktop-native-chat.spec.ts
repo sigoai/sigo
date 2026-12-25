@@ -140,7 +140,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
   }
 
   /** Runs the Claude Code stand-in in its own terminal and returns its address. */
-  function startClaude(core: (...args: string[]) => string, ...runOptions: string[]): string {
+  function startClaude(core: (...args: string[]) => string): string {
     const home = root!;
     writeFileSync(join(home, "bin", "native-chat-agent.py"), NATIVE_CHAT_AGENT);
     copyFileSync(FIXTURE, join(home, "fixture.jsonl"));
@@ -154,7 +154,6 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
           "--no-notify",
           "--name",
           "claude",
-          ...runOptions,
           "python3",
           "-u",
           join(home, "bin", "native-chat-agent.py"),
@@ -689,8 +688,8 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     test.setTimeout(120_000);
 
     const { coreSocket, core } = startCore("/tmp/sigo-n1219-");
-    // The pane shows Chat only for a terminal that carries this label.
-    const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
+    // Typed into a shell, not started by Sigo: Chat is offered all the same (ADR-0086).
+    const claude = startClaude(core);
     await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
     session = await launchDesktop(coreSocket, sigoBin!);
     const { client } = session;
@@ -714,7 +713,9 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         { timeout: 25_000 },
       )
       .toBe(true);
-    await client.call("chat.setViewMode", { paneId: "pane-claude", mode: "chat" });
+    await expect
+      .poll(() => clicked("pane-view-toggle-pane-claude"), { timeout: 25_000 })
+      .toBe(true);
     // The stand-in reports it is working and ignores the stop key.
     core("keys", claude, "w", "enter");
 
@@ -754,7 +755,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         },
       })}\n`,
     );
-    const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
+    const claude = startClaude(core);
     await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
     session = await launchDesktop(coreSocket, sigoBin!);
     const { client } = session;
@@ -789,7 +790,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     test.setTimeout(120_000);
 
     const { home, coreSocket, core } = startCore("/tmp/sigo-n1199-");
-    const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
+    const claude = startClaude(core);
     await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
     session = await launchDesktop(coreSocket, sigoBin!);
     const { client } = session;
@@ -871,7 +872,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     test.setTimeout(120_000);
 
     const { home, coreSocket, core } = startCore("/tmp/sigo-n1228-");
-    const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
+    const claude = startClaude(core);
     await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
     session = await launchDesktop(coreSocket, sigoBin!);
     const { client } = session;

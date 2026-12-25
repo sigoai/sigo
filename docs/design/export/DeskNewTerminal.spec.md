@@ -3,7 +3,7 @@
 # Desktop · New terminal (DeskNewTerminal)
 
 - Source: [DeskNewTerminal.dc.html](../DeskNewTerminal.dc.html)
-- Source hash: `sha256:08c407c32dbf2b1a`
+- Source hash: `sha256:5dba4bfde3b45773`
 - Page title: Desktop · New terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -129,6 +129,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “M5 12h14M12 5v14”
 - “M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20”
 - “M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01”
 - “M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01”

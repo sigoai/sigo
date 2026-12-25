@@ -225,7 +225,12 @@ fn point_in(view: &NSView, (x, y): (f64, f64)) -> NSPoint {
 
 /// Clicks the view with `test_id`: its center, or `at` from its top left corner. Returns `false` when no window shows it. NSH picks
 /// the pressed view itself, so a view under a dialog does not get the click.
-pub(crate) async fn click(test_id: String, button: MouseButton, at: Option<(f64, f64)>) -> bool {
+pub(crate) async fn click(
+    test_id: String,
+    button: MouseButton,
+    at: Option<(f64, f64)>,
+    modifiers: NSEventModifierFlags,
+) -> bool {
     if !settled(&test_id).await {
         return false;
     }
@@ -239,7 +244,7 @@ pub(crate) async fn click(test_id: String, button: MouseButton, at: Option<(f64,
         };
         for kind in kinds {
             let point = at.map_or_else(|| center(&view), |at| point_in(&view, at));
-            let event = mouse_event(kind, &window, point, NSEventModifierFlags::empty())?;
+            let event = mouse_event(kind, &window, point, modifiers)?;
             // Posted, not sent: a text field tracks the mouse until it reads the release from the
             // application's queue. `NSApplication` then dispatches the event, so event monitors see
             // it as they see a user's.

@@ -30,7 +30,9 @@ import cloudSvg from "./assets/icons/cloud.svg";
 import columns2Svg from "./assets/icons/columns-2.svg";
 import commandSvg from "./assets/icons/command.svg";
 import copySvg from "./assets/icons/copy.svg";
+import cornerDownLeftSvg from "./assets/icons/corner-down-left.svg";
 import externalLinkSvg from "./assets/icons/external-link.svg";
+import eyeOffSvg from "./assets/icons/eye-off.svg";
 import eyeSvg from "./assets/icons/eye.svg";
 import fileCodeSvg from "./assets/icons/file-code.svg";
 import fileSvg from "./assets/icons/file.svg";
@@ -60,7 +62,6 @@ import monitorSvg from "./assets/icons/monitor.svg";
 import moonSvg from "./assets/icons/moon.svg";
 import moreHorizontalSvg from "./assets/icons/more-horizontal.svg";
 import panelLeftSvg from "./assets/icons/panel-left.svg";
-import panelRightSvg from "./assets/icons/panel-right.svg";
 import paperclipSvg from "./assets/icons/paperclip.svg";
 import pencilSvg from "./assets/icons/pencil.svg";
 import pinOffSvg from "./assets/icons/pin-off.svg";
@@ -77,9 +78,10 @@ import settingsSvg from "./assets/icons/settings.svg";
 import shieldSvg from "./assets/icons/shield.svg";
 import slidersHorizontalSvg from "./assets/icons/sliders-horizontal.svg";
 import smartphoneSvg from "./assets/icons/smartphone.svg";
-import sortSvg from "./assets/icons/sort.svg";
 import sparklesSvg from "./assets/icons/sparkles.svg";
 import squareSvg from "./assets/icons/square.svg";
+import starSvg from "./assets/icons/star.svg";
+import statesSvg from "./assets/icons/states.svg";
 import sunSvg from "./assets/icons/sun.svg";
 import targetSvg from "./assets/icons/target.svg";
 import terminalActiveSvg from "./assets/icons/terminal-active.svg";
@@ -128,8 +130,10 @@ export const ICON_ASSETS = {
   "columns-2": columns2Svg,
   command: commandSvg,
   copy: copySvg,
+  "corner-down-left": cornerDownLeftSvg,
   "external-link": externalLinkSvg,
   eye: eyeSvg,
+  "eye-off": eyeOffSvg,
   file: fileSvg,
   "file-code": fileCodeSvg,
   filter: filterSvg,
@@ -158,7 +162,6 @@ export const ICON_ASSETS = {
   moon: moonSvg,
   "more-horizontal": moreHorizontalSvg,
   "panel-left": panelLeftSvg,
-  "panel-right": panelRightSvg,
   paperclip: paperclipSvg,
   pencil: pencilSvg,
   pin: pinSvg,
@@ -175,9 +178,10 @@ export const ICON_ASSETS = {
   shield: shieldSvg,
   "sliders-horizontal": slidersHorizontalSvg,
   smartphone: smartphoneSvg,
-  sort: sortSvg,
   sparkles: sparklesSvg,
   square: squareSvg,
+  star: starSvg,
+  states: statesSvg,
   sun: sunSvg,
   target: targetSvg,
   terminal: terminalSvg,

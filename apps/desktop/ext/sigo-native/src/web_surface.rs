@@ -86,6 +86,10 @@ pub struct WebSurfaceSnapshot {
     pub peek_tab_id: String,
     pub peek_route: String,
     pub peek_title: String,
+    /// The page in front is a dialog over the whole window (New Bot), so the stage keeps showing
+    /// what was open before: the page at `behind_route`, or the terminals when that is empty.
+    pub dialog: bool,
+    pub behind_route: String,
     pub theme: String,
     pub resolved_theme: String,
     pub density: String,
@@ -116,6 +120,8 @@ impl Default for WebSurfaceSnapshot {
             peek_tab_id: String::new(),
             peek_route: String::new(),
             peek_title: String::new(),
+            dialog: false,
+            behind_route: String::new(),
             theme: "system".into(),
             resolved_theme: "dark".into(),
             density: "comfortable".into(),
@@ -284,6 +290,23 @@ impl WebSurfaceInner {
         self.snapshot.active_tab_id = tab_id.into();
         self.snapshot.active_route = route.into();
         self.snapshot.active_title = title.into();
+    }
+
+    /// Updates whether a dialog is in front and the page behind it.
+    fn settle_dialog(&mut self) {
+        let snap = &mut self.snapshot;
+        snap.dialog = snap.presentation == WebSurfacePresentation::Page
+            && is_dialog_route(&snap.active_route);
+        // The dialog itself is the last visit.
+        snap.behind_route = match self.visits.iter().rev().nth(1) {
+            Some(Destination::WebTab(id)) if snap.dialog => snap
+                .open_tabs
+                .iter()
+                .find(|tab| &tab.tab_id == id)
+                .map(|tab| tab.route.clone())
+                .unwrap_or_default(),
+            _ => String::new(),
+        };
     }
 
     fn reveal_workbench(&mut self) {
@@ -879,6 +902,13 @@ impl WebSurfaceController {
                 active: true,
             });
         }
+        #[cfg(target_os = "macos")]
+        if guard.snapshot.presentation == WebSurfacePresentation::Page
+            && !guard.snapshot.dialog
+            && is_dialog_route(&normalized_route)
+        {
+            crate::appkit::webview::picture_page();
+        }
         guard.dismiss_peek();
         guard.select_page(&tid, &normalized_route, &title);
         guard.navigate(tid, normalized_route, false);
@@ -914,6 +944,15 @@ impl WebSurfaceController {
     /// Closes a Web tab and evicts its mounted subtree from the SPA.
     pub fn close_tab(&self, tab_id: &str) -> WebSurfaceSnapshot {
         self.close_tab_at(tab_id, None)
+    }
+
+    /// Closes the pages of a Bot. New Bot becomes the page of the Bot made in it, so its tab counts.
+    pub fn close_bot_pages(&self, bot_id: &str) {
+        for tab in self.snapshot().open_tabs {
+            if bot_of_route(&tab.route).as_deref() == Some(bot_id) {
+                self.close_tab(&tab.tab_id);
+            }
+        }
     }
 
     fn close_tab_at(&self, tab_id: &str, epoch: Option<u64>) -> WebSurfaceSnapshot {
@@ -1535,6 +1574,61 @@ impl WebSurfaceController {
         self.dispatch_bridge_frame(generation, frame_b64).await
     }
 
+    /// Follows a page to its new route. Returns whether that page is in front.
+    fn report_web_route(
+        &self,
+        request_id: &str,
+        tab_id: &str,
+        route: String,
+        title: String,
+        peek: bool,
+    ) -> bool {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.tab_requests.get(tab_id).map(String::as_str) != Some(request_id) {
+            return false;
+        }
+        // `/` is My computers, which only a browser needs: here Settings has it. A page that goes
+        // back there is done (New Bot was dismissed), so what was open before it is shown again.
+        let was_elsewhere = |tab: &WebTabVm| tab.tab_id == tab_id && tab.route != "/";
+        if !peek && route == "/" && guard.snapshot.open_tabs.iter().any(was_elsewhere) {
+            drop(guard);
+            self.close_tab(tab_id);
+            return false;
+        }
+        let snap = &mut guard.snapshot;
+        let current = if peek && snap.peek_tab_id == tab_id {
+            snap.peek_route = route;
+            if !title.is_empty() {
+                snap.peek_title = title;
+            }
+            snap.presentation == WebSurfacePresentation::Peek
+        } else {
+            if !peek && snap.active_tab_id == tab_id {
+                snap.active_route.clone_from(&route);
+                if !title.is_empty() {
+                    snap.active_title.clone_from(&title);
+                }
+            }
+            if !peek && let Some(tab) = snap.open_tabs.iter_mut().find(|t| t.tab_id == tab_id) {
+                tab.route = route;
+                if !title.is_empty() {
+                    tab.title = title;
+                }
+            }
+            !peek
+                && snap.presentation == WebSurfacePresentation::Page
+                && snap.active_tab_id == tab_id
+        };
+        if current && guard.focus_request == Some(WebFocusRequest::AwaitingRoute) {
+            guard.focus_request = Some(WebFocusRequest::Ready);
+        }
+        self.publish_locked(&mut guard);
+        current
+    }
+
     async fn dispatch_bridge_frame(
         &self,
         generation: u64,
@@ -1628,48 +1722,7 @@ impl WebSurfaceController {
                 title,
                 peek,
             } => {
-                let focus = {
-                    let mut guard = self
-                        .inner
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if guard.tab_requests.get(&tab_id) != Some(&request_id) {
-                        return Ok(None);
-                    }
-                    let snap = &mut guard.snapshot;
-                    let current = if peek && snap.peek_tab_id == tab_id {
-                        snap.peek_route = route.clone();
-                        if !title.is_empty() {
-                            snap.peek_title = title;
-                        }
-                        snap.presentation == WebSurfacePresentation::Peek
-                    } else {
-                        if !peek && snap.active_tab_id == tab_id {
-                            snap.active_route = route.clone();
-                            if !title.is_empty() {
-                                snap.active_title = title.clone();
-                            }
-                        }
-                        if !peek
-                            && let Some(tab) =
-                                snap.open_tabs.iter_mut().find(|t| t.tab_id == tab_id)
-                        {
-                            tab.route = route;
-                            if !title.is_empty() {
-                                tab.title = title;
-                            }
-                        }
-                        !peek
-                            && snap.presentation == WebSurfacePresentation::Page
-                            && snap.active_tab_id == tab_id
-                    };
-                    if current && guard.focus_request == Some(WebFocusRequest::AwaitingRoute) {
-                        guard.focus_request = Some(WebFocusRequest::Ready);
-                    }
-                    self.publish_locked(&mut guard);
-                    current
-                };
-                if focus {
+                if self.report_web_route(&request_id, &tab_id, route, title, peek) {
                     self.focus_reported_page().await;
                 }
                 Ok(None)
@@ -1987,6 +2040,7 @@ impl WebSurfaceController {
             .revision
             .fetch_add(1, Ordering::AcqRel)
             .saturating_add(1);
+        guard.settle_dialog();
         guard.snapshot.host = guard.host.phase();
         guard.snapshot.page_zoom_percent = guard.page_zoom.percent();
         guard.snapshot.revision = rev;
@@ -2044,6 +2098,17 @@ fn settings_section_for_route(route: &str) -> Option<String> {
         | "notifications" => Some(section.into_owned()),
         _ => None,
     }
+}
+
+fn bot_of_route(route: &str) -> Option<String> {
+    let url = url::Url::parse(&format!("https://desktop.local{route}")).ok()?;
+    let (_, bot) = url.query_pairs().find(|(key, _)| key == "bot")?;
+    Some(bot.into_owned())
+}
+
+/// Whether the page draws a dialog over the whole window: New Bot.
+fn is_dialog_route(route: &str) -> bool {
+    bot_of_route(route).as_deref() == Some("new")
 }
 
 fn title_for_route(route: &str) -> String {
@@ -2173,22 +2238,70 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn only_a_visible_page_or_peek_zooms() {
-        let runtime = ShellRuntime::new().expect("runtime");
+    fn web_surface(runtime: &ShellRuntime) -> WebSurfaceController {
         let store = ShellStore::new();
         let workbench = crate::workbench::WorkbenchManager::new(store.clone());
         let layout = LayoutController::new(workbench.clone());
-        let account = AccountController::from_env_with_override(&runtime, store.clone(), None)
+        let account = AccountController::from_env_with_override(runtime, store.clone(), None)
             .expect("account");
-        let computers = ComputersManager::new(&runtime, account.clone(), workbench);
-        let web = WebSurfaceController::from_env(
+        let computers = ComputersManager::new(runtime, account.clone(), workbench);
+        WebSurfaceController::from_env(
             store,
             layout,
             account,
             computers,
             ShortcutsController::from_env(),
-        );
+        )
+    }
+
+    #[test]
+    fn a_page_that_goes_home_gives_way_to_what_was_open_before() {
+        const BOT: &str = "/?bot=b-1&env=e-1";
+        const NEW_BOT: &str = "/?bot=new&env=e-1";
+        let runtime = ShellRuntime::new().expect("runtime");
+        let web = web_surface(&runtime);
+        let report = |tab_id: &str, route: &str| {
+            let request_id = web.inner.lock().unwrap().tab_requests[tab_id].clone();
+            web.report_web_route(&request_id, tab_id, route.to_owned(), String::new(), false);
+            web.snapshot()
+        };
+
+        // Over the terminals.
+        web.open_tab(Some("bot:new".into()), NEW_BOT, None);
+        let open = report("bot:new", NEW_BOT);
+        assert_eq!(open.active_route, NEW_BOT);
+        assert!(open.dialog);
+        assert_eq!(open.behind_route, "");
+        let closed = report("bot:new", "/");
+        assert_eq!(closed.presentation, WebSurfacePresentation::Workbench);
+        assert_eq!(closed.open_tabs, []);
+        assert!(!closed.dialog);
+
+        // Over the page of another Bot.
+        assert!(!web.open_tab(Some("bot:b-1".into()), BOT, None).dialog);
+        let open = web.open_tab(Some("bot:new".into()), NEW_BOT, None);
+        assert!(open.dialog);
+        assert_eq!(open.behind_route, BOT);
+        let closed = report("bot:new", "/");
+        assert_eq!(closed.presentation, WebSurfacePresentation::Page);
+        assert_eq!(closed.active_route, BOT);
+
+        // One that was opened there stays.
+        web.open_tab(Some("home".into()), "/", None);
+        assert_eq!(report("home", "/").active_route, "/");
+        web.close_tab("home");
+
+        // The Bot made in New Bot is deleted again.
+        web.open_tab(Some("bot:new".into()), NEW_BOT, None);
+        report("bot:new", "/?bot=b-2&env=e-1");
+        web.close_bot_pages("b-2");
+        assert_eq!(web.snapshot().active_route, BOT);
+    }
+
+    #[test]
+    fn only_a_visible_page_or_peek_zooms() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let web = web_surface(&runtime);
         let dir =
             std::env::temp_dir().join(format!("sigo-web-surface-zoom-{}", uuid::Uuid::new_v4()));
         {

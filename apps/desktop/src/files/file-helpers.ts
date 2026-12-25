@@ -179,6 +179,7 @@ export function buildFileContextMenuItems(input: FileContextMenuInput): DesktopM
     input.kind !== "directory" && {
       id: "file-peek",
       label: "Peek",
+      icon: "eye",
       shortcut: "Space",
       disabled: input.offline,
       onSelect: input.onPeek,
@@ -186,42 +187,47 @@ export function buildFileContextMenuItems(input: FileContextMenuInput): DesktopM
     isFile && {
       id: "file-open-pane",
       label: "Open as pane",
+      icon: "columns-2",
       disabled: input.offline,
       onSelect: input.onOpenAsPane,
     },
-    input.kind !== "directory" && { type: "separator" },
-    {
-      id: "file-insert-path",
-      label:
-        input.insertTarget === null
-          ? menuLabel("Insert path", NO_TERMINAL_REASON)
-          : `Insert path (${input.insertTarget})`,
-      disabled: input.insertTarget === null,
-      onSelect: input.onInsertPath,
-    },
-    {
-      id: "file-copy-path",
-      label: "Copy path",
-      shortcut: "Alt+Cmd+C",
-      onSelect: input.onCopyPath,
-    },
-    {
-      id: "file-copy-relative-path",
-      label: "Copy relative path",
-      onSelect: input.onCopyRelativePath,
-    },
-    input.isLocal && input.kind !== "gone" && { type: "separator" },
     input.isLocal &&
       isFile && {
         id: "file-open-editor",
         label: "Open in editor",
+        icon: "external-link",
         onSelect: input.onOpenExternally,
       },
     input.isLocal &&
       input.kind !== "gone" && {
         id: "file-reveal-finder",
         label: "Reveal in Finder",
+        icon: "folder-open",
         onSelect: input.onRevealInFinder,
       },
+    (input.kind !== "directory" || input.isLocal) && { type: "separator" },
+    {
+      id: "file-insert-path",
+      label:
+        input.insertTarget === null
+          ? menuLabel("Insert path", NO_TERMINAL_REASON)
+          : `Insert path (${input.insertTarget})`,
+      icon: "terminal",
+      disabled: input.insertTarget === null,
+      onSelect: input.onInsertPath,
+    },
+    {
+      id: "file-copy-path",
+      label: "Copy path",
+      icon: "copy",
+      shortcut: "Alt+Cmd+C",
+      onSelect: input.onCopyPath,
+    },
+    {
+      id: "file-copy-relative-path",
+      label: "Copy relative path",
+      icon: "copy",
+      onSelect: input.onCopyRelativePath,
+    },
   ];
 }

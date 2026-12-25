@@ -19,7 +19,7 @@ import {
 import type { SidebarAgent } from "./sidebar-agents.ts";
 import type { SidebarRow } from "./sidebar-row.ts";
 import type { AgentSelection } from "./sidebar-selection.ts";
-import { SidebarAgentGroupHead, stateWordClass } from "./SidebarAgentGroupHead.tsx";
+import { SidebarAgentGroupHead } from "./SidebarAgentGroupHead.tsx";
 import { SIDEBAR_HEAD, SIDEBAR_HEAD_NAME, SidebarHeadButton } from "./SidebarHeadButton.tsx";
 import { SidebarSelectionBar } from "./SidebarSelectionBar.tsx";
 
@@ -27,7 +27,7 @@ export interface SidebarAgentListProps {
   readonly agents: Accessor<readonly SidebarAgent[]>;
   readonly groups: Accessor<readonly SidebarAgentGroup[]>;
   readonly sort: Accessor<SidebarSort>;
-  readonly onSort: (sort: SidebarSort) => void;
+  readonly onGroupBy: () => void;
   readonly onFold: (key: string, open: boolean) => void;
   readonly onGroupMenu: (group: SidebarAgentGroup, at: Point) => void;
   readonly rows: (list: Accessor<readonly SidebarRow[]>) => JSX.Element;
@@ -35,7 +35,7 @@ export interface SidebarAgentListProps {
   readonly onDelete: (rows: readonly SidebarRow[]) => void;
 }
 
-/** `Agents`: every agent once, in groups that fold, by what needs you or by Space (rule M3). */
+/** `Agents`: every agent once, in groups that fold, by state or by Space (rule M3). */
 export function SidebarAgentList(props: SidebarAgentListProps) {
   const byNeed = computed(() => props.sort() === "need");
   const needing = computed(() => props.agents().filter((agent) => agent.state === "needs").length);
@@ -87,7 +87,7 @@ export function SidebarAgentList(props: SidebarAgentListProps) {
                 !byNeed() && needing() > 0 ? (
                   <Text
                     testID="sidebar-agents-need"
-                    class={`shrink min-w-0 text-(--text-label) font-medium ${stateWordClass("needs")} select-none truncate`}
+                    class="shrink min-w-0 text-(--text-label) font-medium text-fg-muted select-none truncate"
                   >
                     {() => foldTailLabel(needing(), 0)}
                   </Text>
@@ -95,10 +95,10 @@ export function SidebarAgentList(props: SidebarAgentListProps) {
               }
             </View>
             <SidebarHeadButton
-              testID="sidebar-agents-sort"
-              icon="sort"
-              label={byNeed() ? "Sorted by what needs you" : "Sorted by Space"}
-              onPress={() => props.onSort(byNeed() ? "space" : "need")}
+              testID="sidebar-agents-group-by"
+              icon={byNeed() ? "states" : "grip"}
+              label={byNeed() ? "Group by: State" : "Group by: Space"}
+              onPress={props.onGroupBy}
             />
           </View>
           <View class="flex-col gap-1">

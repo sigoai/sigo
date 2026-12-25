@@ -1,4 +1,4 @@
-import { type Accessor, cleanup, effect, Notifications, openUrl, signal } from "nsh";
+import { type Accessor, cleanup, effect, Notifications, signal } from "nsh";
 import type { NotificationPermission } from "nsh";
 import { focusedWindow, Window } from "nsh/desktop";
 
@@ -7,7 +7,13 @@ import {
   type NotificationSettings,
   setNotificationSettings,
 } from "../notifications/index.ts";
-import { SettingsButton, SettingsRow, SettingsSection, SettingsSwitch } from "../ui/index.ts";
+import {
+  openLink,
+  SettingsButton,
+  SettingsRow,
+  SettingsSection,
+  SettingsSwitch,
+} from "../ui/index.ts";
 
 const SYSTEM_SETTINGS_URL =
   "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=sh.sigo.desktop";
@@ -57,7 +63,7 @@ export function NotificationSettingsSection(props: {
               testID="desk-settings-notifications-open-system"
               variant="fix"
               label="Open System Settings"
-              onPress={() => void openUrl(SYSTEM_SETTINGS_URL)}
+              onPress={() => void openLink(SYSTEM_SETTINGS_URL, "System Settings")}
             />
           </SettingsRow>
         ) : (

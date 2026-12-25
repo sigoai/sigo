@@ -242,7 +242,7 @@ test("Files entry points read the pane's own core and follow the disk @desktop-n
 
     await test.step("the Changes list opens the sheet with the change of the file", async () => {
       await press("file-peek-close");
-      await press("files-tab-changes");
+      await press("tab-changes");
       await press("files-change-row-src/app.rs");
       await expect.poll(() => read("changes-sheet-list")).toContain("app.rs");
       await expect

@@ -3,7 +3,7 @@
 # Foundations (Foundations)
 
 - Source: [Foundations.dc.html](../Foundations.dc.html)
-- Source hash: `sha256:abdebc1a06175a61`
+- Source hash: `sha256:309597865246508b`
 - Page title: Sigo Foundations
 - Group: Foundations
 - Preview size: 1440 × 3024
@@ -115,6 +115,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - div role=“menu” aria-label=“Agent”
     - each `{{menu}}` as `m`
       - button role=“menuitem” type=“button”
+        - svg
         - “{{m.text}}”
         - “{{m.note}}”
   - h3 “A card that asks”
@@ -245,11 +246,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Name, with the focus”
 - “Branch”
 - “This branch exists already. Choose another name.”
+- “M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z”
 - “Pin”
+- “M20 6 9 17l-5-5”
 - “Mark as unread”
+- “M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 6v6l4 2”
 - “Remind in 1 hour”
-- “Mute”
-- “Push only”
+- “M10.268 21a2 2 0 0 0 3.464 0M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742M2 2l20 20M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05”
+- “Mute (push only)”
 - “Iris”
 - “Sentry on-call”
 - “Tracing checkout error 8F21”

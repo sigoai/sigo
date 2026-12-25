@@ -3,7 +3,7 @@
 # Component · DiffLines lines of a file (DiffLines)
 
 - Source: [DiffLines.dc.html](../DiffLines.dc.html)
-- Source hash: `sha256:d525f8595c7be1cd`
+- Source hash: `sha256:6d614f014e128119`
 - Page title: Component · Lines of a file
 - Group: Shared components
 - Preview size: 820 × 300
@@ -37,7 +37,7 @@ State screenshots (run `pnpm design:render DiffLines` into `docs/design/export/D
 
 ## Shared components
 
-Does not reference shared components.
+- **ChangeCounts** (theme={{theme}}, added={{r.add}}, removed={{r.del}})
 
 ## Token
 
@@ -50,8 +50,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - each `{{rows}}` as `r`
   - if `{{r.isFile}}`
     - h3 “{{r.name}}”
-    - if `{{r.add}}` “{{r.add}}”
-    - if `{{r.del}}` “{{r.del}}”
+    - component **ChangeCounts**
     - “{{r.dir}}”
   - if `{{r.isNote}}`
     - “{{r.note}}”

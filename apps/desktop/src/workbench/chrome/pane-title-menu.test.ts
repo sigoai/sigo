@@ -136,3 +136,26 @@ test("Changes is in the menu only where a Files card can show them", () => {
   expect(changes(true)?.label).toBe("Changes  +12 −3");
   expect(changes(false)).toBe(undefined);
 });
+
+test("every row that does something has an icon", () => {
+  const plain = (rows: readonly DesktopMenuEntry[]): string[] =>
+    rows.flatMap((row) => {
+      if (!row || !("label" in row) || !row.label) return [];
+      const own = row.icon || !(row.onSelect || row.submenu) ? [] : [row.label];
+      return [...own, ...plain(row.submenu ?? [])];
+    });
+  const rows = menu({
+    tucked: [{ paneId: "a", title: "a" }],
+    chatView: "normal",
+    split: "shown",
+    canShowChanges: true,
+    space: {
+      ...NO_PANE_SPACE,
+      branch: "main",
+      worktrees: [{ spaceId: "s1", label: "main", current: true }],
+      computerOnline: true,
+    },
+  });
+  expect(find(rows, "more")?.submenu?.length).toBeGreaterThan(6);
+  expect(plain(rows)).toEqual([]);
+});

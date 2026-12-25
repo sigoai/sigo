@@ -20,9 +20,10 @@ export type {
   TitleBarProps,
   TitleBarVariant,
 } from "./Chrome.tsx";
+export { CutText, CutTooltip } from "./CutText.tsx";
 export { DialogBody } from "./DialogBody.tsx";
 export type { DialogAction, DialogBodyProps, DialogMainAction } from "./DialogBody.tsx";
-export { Choices, MenuField, MoreButton } from "./DialogFields.tsx";
+export { CheckField, Choices, MenuField, MoreButton } from "./DialogFields.tsx";
 export type { Choice } from "./DialogFields.tsx";
 export { EmptyArt } from "./EmptyArt.tsx";
 export type { EmptyArtShape } from "./EmptyArt.tsx";
@@ -51,7 +52,17 @@ export type {
   PopupMenuSnapshot,
   SerializedMenuProbeItem,
 } from "./Menu.ts";
-export { Command, Dialog, HoverCard, Overlay, Popover, Sheet, Tooltip } from "./Overlays.tsx";
+export { OutOfFocus } from "./OutOfFocus.tsx";
+export {
+  Command,
+  Dialog,
+  dialogOverMain,
+  HoverCard,
+  Overlay,
+  Popover,
+  Sheet,
+  Tooltip,
+} from "./Overlays.tsx";
 export type {
   CommandProps,
   DialogProps,
@@ -116,3 +127,4 @@ export type {
 export { TabLight } from "./TabLight.tsx";
 export { themeColor } from "./theme-color.ts";
 export { copyText } from "./copy-text.ts";
+export { openLink } from "./open-link.ts";

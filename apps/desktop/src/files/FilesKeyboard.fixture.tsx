@@ -6,6 +6,7 @@ import { FilePeekOverlay } from "./FilePeekOverlay.tsx";
 import { makeFixtureFilePeekSlice, makeFixtureFilesRailSlice } from "./files-fixture-data.ts";
 import type { FilesNavigation } from "./files-navigation.ts";
 import { FilesRail } from "./FilesRail.tsx";
+import { FilesViewButtons } from "./FilesViewButtons.tsx";
 
 // The Files rail and File Peek over a small tree that opens, closes and filters in this file, beside
 // a stand-in for the focused terminal.
@@ -123,6 +124,12 @@ mount(() => (
           navigation.openFile("pane.ts", "file");
         }}
       />
+      <FilesViewButtons
+        view={() => (rail().activeTab === "changes" ? "changes" : "files")}
+        changedFiles={() => rail().changesFileCount}
+        words={() => true}
+        onPress={(view) => rail.set({ ...rail(), activeTab: view })}
+      />
       <Text testID="selected">{`selected ${rail().selectedPath ?? "nothing"}`}</Text>
       <Text testID="peeked">{peek().open ? `peek ${peek().path}` : "peek closed"}</Text>
       <Text testID="filter">
@@ -136,7 +143,6 @@ mount(() => (
         navigation={navigation}
         onFocusTerminal={() => {}}
         insertTarget={() => "zsh"}
-        onSelectTab={(tab) => rail.set({ ...rail(), activeTab: tab })}
         onSetFilter={(open, query) => rail.set({ ...rail(), filterOpen: open, filterQuery: query })}
       />
     </View>

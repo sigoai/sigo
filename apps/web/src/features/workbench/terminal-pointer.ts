@@ -35,6 +35,7 @@ export interface TerminalPointerOptions {
     press(cell: TerminalCell, unit: SelectionUnit): void;
     extend(cell: TerminalCell): void;
     release(): void;
+    clear(): void;
   };
   readonly link: (cell: TerminalCell) => Promise<OpenableLink | undefined>;
   /** The link under the pointer changed. */
@@ -97,6 +98,8 @@ export class TerminalPointer {
     const { mac, selection } = this.#options;
     if (this.#report(MOUSE_ACTION.press, button, event, place)) {
       this.#drag = "report";
+      // The program took the click, so a later copy must not repeat the old selection.
+      if (event.button === 0) selection.clear();
       // The middle button would start to scroll the page.
       event.preventDefault();
     } else if (event.button !== 0 || (mac && event.ctrlKey)) return;

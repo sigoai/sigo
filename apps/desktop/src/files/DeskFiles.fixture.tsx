@@ -7,6 +7,7 @@ import { CARD_CLASS } from "../ui/index.ts";
 import { makeFixtureFilesRailSlice } from "./files-fixture-data.ts";
 import { nativeFilesNavigation } from "./files-navigation.ts";
 import { FilesRail } from "./FilesRail.tsx";
+import { FilesViewButtons } from "./FilesViewButtons.tsx";
 
 /**
  * Screenshot & interactive fixture for `DeskFiles` (`docs/design/DeskFiles.dc.html`, SIGO-1112).
@@ -19,6 +20,7 @@ export const FIXTURE_STATES = [
   { files: "ready", titlebar: "mac" },
   { files: "loading", titlebar: "mac" },
   { files: "changed", titlebar: "mac" },
+  { files: "long", titlebar: "mac" },
   { files: "clean", titlebar: "mac", width: "wide" },
   { files: "nogit", titlebar: "mac", width: "wide" },
   { files: "filter", titlebar: "mac" },
@@ -58,7 +60,17 @@ mount(() => (
     titleBar={{ style: "hidden", height: 60 }}
   >
     <View class="flex-1 flex-row bg-surface-ground overflow-hidden">
-      <View class="flex-1 bg-surface-pane m-2 rounded-(--radius-panel)" />
+      <View class="flex-1 items-end">
+        <View class="h-[44px] justify-center">
+          <FilesViewButtons
+            view={() => (railSlice().activeTab === "changes" ? "changes" : "files")}
+            changedFiles={() => railSlice().changesFileCount}
+            words={() => true}
+            onPress={(view) => railSlice.set({ ...railSlice(), activeTab: view })}
+          />
+        </View>
+        <View class="flex-1 self-stretch bg-surface-pane m-2 mt-0 rounded-(--radius-panel)" />
+      </View>
       <View
         class={`m-2 ml-0 shrink-0 bg-surface-pane ${CARD_CLASS}`}
         style={{ width: RIGHT_RAIL_WIDTH - CARD_GAP }}
@@ -69,7 +81,6 @@ mount(() => (
           onFocusTerminal={() => {}}
           insertTarget={() => "SIGO-13 wrap-up"}
           onRetry={() => railSlice.set(makeFixtureFilesRailSlice("ready"))}
-          onSelectTab={(tab) => railSlice.set({ ...railSlice(), activeTab: tab })}
           navigation={{
             ...nativeFilesNavigation,
             selectPath: (path) => railSlice.set({ ...railSlice(), selectedPath: path }),

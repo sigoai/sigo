@@ -13,11 +13,13 @@
 //! - `mod.rs`: Demand-allocated long-lived `WKWebView` lifecycle, `sigo.webview` `NativeComponent`,
 //!   main-thread registry for bridge delivery, `evaluateJavaScript` automation seam, and
 //!   bidirectional `makeFirstResponder` focus handoff (ADR-0093, SIGO-1150).
+//! - `dialog.rs`: `sigo.webview.dialog`, which borrows the view for a dialog over the whole window.
 
 pub(crate) mod bridge_script;
 pub(crate) mod content_rules;
 pub(crate) mod data_store;
 pub(super) mod delegate;
+mod dialog;
 pub(crate) mod policy;
 mod scheme_handler;
 
@@ -56,6 +58,8 @@ use crate::state::ShellError;
 use crate::web_host::WebHostFailure;
 use crate::web_surface::{StoreWipe, WebSurfaceController};
 
+pub(crate) use dialog::picture_page;
+
 /// Registered NSH native component tag name consumed by `nativeComponent("sigo.webview", ...)`.
 pub(crate) const NAME: &str = "sigo.webview";
 
@@ -79,7 +83,7 @@ fn audit_storage_enabled() -> bool {
 unsafe fn install_bridge_user_script(content_controller: &AnyObject, props: &WebViewProps) {
     let mut bridge_js =
         build_bridge_user_script(props.service_origin.as_deref(), audit_storage_enabled());
-    bridge_js.push_str(&header_inset_script(props));
+    bridge_js.push_str(&place_script(props));
     // The caller guarantees the main thread and a valid `WKUserContentController`.
     // SAFETY: `removeAllUserScripts` takes no arguments and returns void.
     let _: () = unsafe { msg_send![content_controller, removeAllUserScripts] };
@@ -102,12 +106,17 @@ unsafe fn install_bridge_user_script(content_controller: &AnyObject, props: &Web
     }
 }
 
-/// Publishes the space native window controls take, in the page's zoomed CSS pixels.
-fn header_inset_script(props: &WebViewProps) -> String {
+/// Publishes the space native window controls take, in the page's zoomed CSS pixels, and whether the
+/// page is a dialog over the whole window.
+fn place_script(props: &WebViewProps) -> String {
     let inset = f64::from(props.header_inset) / props.page_zoom.factor();
+    let dialog = props.dialog;
     format!(
         ";(() => {{
-            const apply = () => document.documentElement.style.setProperty('--sigo-native-header-inset', '{inset}px');
+            const apply = () => {{
+                document.documentElement.style.setProperty('--sigo-native-header-inset', '{inset}px');
+                document.documentElement.toggleAttribute('data-sigo-dialog', {dialog});
+            }};
             if (document.documentElement) apply();
             else {{
                 const observer = new MutationObserver(() => {{
@@ -121,11 +130,11 @@ fn header_inset_script(props: &WebViewProps) -> String {
     )
 }
 
-/// Updates the inset in the current document and in every later one.
-fn update_header_inset(web: &AnyObject, content_controller: &AnyObject, props: &WebViewProps) {
+/// Tells the current document and every later one where it is.
+fn update_place(web: &AnyObject, content_controller: &AnyObject, props: &WebViewProps) {
     // SAFETY: callers run on the AppKit main thread with a live `WKUserContentController`.
     unsafe { install_bridge_user_script(content_controller, props) };
-    let script = NSString::from_str(&header_inset_script(props));
+    let script = NSString::from_str(&place_script(props));
     // SAFETY: main thread; `evaluateJavaScript:completionHandler:` takes an NSString and a
     // nullable block and returns void.
     unsafe {
@@ -169,6 +178,8 @@ struct WebViewProps {
     service_origin: Option<String>,
     visible: bool,
     header_inset: u32,
+    /// In `sigo.webview.dialog`, with nothing drawn around the dialog.
+    dialog: bool,
     page_zoom: PageZoomLevel,
     inspectable: bool,
 }
@@ -183,6 +194,11 @@ struct LiveWebView {
 }
 
 impl LiveWebView {
+    fn view(&self) -> &NSView {
+        // SAFETY: WKWebView is an NSView subclass and `self.web` keeps it alive for this borrow.
+        unsafe { &*(Retained::as_ptr(&self.web).cast::<NSView>()) }
+    }
+
     fn teardown(&self) {
         if let Some(handler) = &self.scheme_handler {
             handler.cancel_all();
@@ -210,9 +226,7 @@ impl LiveWebView {
         let _: () = unsafe { msg_send![&content, removeAllUserScripts] };
         // SAFETY: `removeAllContentRuleLists` takes no arguments and returns void.
         let _: () = unsafe { msg_send![&content, removeAllContentRuleLists] };
-        // SAFETY: WKWebView is an NSView subclass and `self.web` keeps it alive for this borrow.
-        let view_ref: &NSView = unsafe { &*(Retained::as_ptr(&self.web).cast::<NSView>()) };
-        view_ref.removeFromSuperview();
+        self.view().removeFromSuperview();
     }
 }
 
@@ -279,6 +293,10 @@ impl SigoWebHostView {
 
 struct SharedWebViewState {
     container: Retained<SigoWebHostView>,
+    /// Has the live view instead of `container` while a dialog is up.
+    dialog: Option<Retained<SigoWebHostView>>,
+    /// The page a dialog replaced, drawn in `container` meanwhile.
+    picture: Option<Retained<NSView>>,
     cx: ComponentContext,
     props: WebViewProps,
     live: Option<LiveWebView>,
@@ -517,12 +535,15 @@ impl SigoWebViewComponent {
             service_origin: env_service_origin,
             visible: false,
             header_inset: 0,
+            dialog: false,
             page_zoom: PageZoomLevel::default(),
             inspectable: default_inspectable,
         };
 
         let state = Rc::new(RefCell::new(SharedWebViewState {
             container,
+            dialog: None,
+            picture: None,
             cx,
             props,
             live: None,
@@ -583,7 +604,7 @@ impl NativeComponent for SigoWebViewComponent {
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         let mut live_surface_visible: Option<(Retained<AnyObject>, bool)> = None;
         let mut became_visible = false;
-        let mut live_header_update = None;
+        let mut live_place_update = None;
         {
             let mut st = self.state.borrow_mut();
             match name {
@@ -606,7 +627,7 @@ impl NativeComponent for SigoWebViewComponent {
                     if inset != st.props.header_inset {
                         st.props.header_inset = inset;
                         if let Some(live) = &st.live {
-                            live_header_update = Some((
+                            live_place_update = Some((
                                 live.web.clone(),
                                 live.content_controller.clone(),
                                 st.props.clone(),
@@ -639,8 +660,8 @@ impl NativeComponent for SigoWebViewComponent {
         if let Some((web, visible)) = live_surface_visible {
             notify_surface_visibility(&web, visible);
         }
-        if let Some((web, content_controller, props)) = live_header_update {
-            update_header_inset(&web, &content_controller, &props);
+        if let Some((web, content_controller, props)) = live_place_update {
+            update_place(&web, &content_controller, &props);
         }
         if became_visible && let Ok((spawner, surface)) = crate::web_surface_handles() {
             surface.demand_host();
@@ -668,6 +689,7 @@ pub(crate) fn register(components: &Components) {
             Box::new(SigoWebViewComponent::new(mtm, cx))
         }),
     );
+    dialog::register(components);
 }
 
 /// Reapplies native visibility after the document installs its bridge script.
@@ -699,7 +721,7 @@ pub(crate) fn set_page_zoom(level: PageZoomLevel) {
             state.props.page_zoom = level;
             if let Some(live) = &state.live {
                 apply_page_zoom(&live.web, level);
-                update_header_inset(&live.web, &live.content_controller, &state.props);
+                update_place(&live.web, &live.content_controller, &state.props);
             }
         });
     });
@@ -849,7 +871,8 @@ pub(crate) fn contains_responder(responder: Retained<NSResponder>) -> bool {
         let Some((state, _)) = guard.as_ref() else {
             return false;
         };
-        view.isDescendantOf(&state.borrow().container)
+        let state = state.borrow();
+        view.isDescendantOf(state.dialog.as_ref().unwrap_or(&state.container))
     })
 }
 

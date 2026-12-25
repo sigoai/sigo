@@ -28,7 +28,7 @@ pub use adapter::{
 };
 pub use agy::AgyAdapter;
 pub use agy::resolve::resolve_agy_home;
-pub use claude::ClaudeAdapter;
+pub use claude::{ClaudeAdapter, claude_first_prompt};
 pub use codex::CodexAdapter;
 pub use constants::*;
 pub use hooks::{AgentChatHook, prepare_agent_chat_hook, shell_quote};

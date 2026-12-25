@@ -28,6 +28,25 @@ pub(crate) fn is_blocking_interactive_footer(window: &str) -> bool {
         || window.contains("Press enter to continue")
 }
 
+/// Returns true when the bottom line offers Esc to leave a panel, such as `/status`, `/usage` or
+/// `/diff`. An open panel takes the keyboard, so a message sent to it is lost.
+///
+/// Only the footer counts: a message or a draft may hold the same words. Narrow panes wrap the hint
+/// onto a last line of its own or cut it down to `esc`.
+pub(crate) fn has_open_panel(screen_text: &str) -> bool {
+    const HINTS: [&str; 4] = ["esc to close", "esc close", "esc to go back", "esc back"];
+    let bottom = trailing_non_empty_lines(screen_text, 2);
+    let Some(footer) = bottom.last().map(|line| line.to_lowercase()) else {
+        return false;
+    };
+    let tail = bottom.join(" ").to_lowercase();
+    let tail = tail.split_whitespace().collect::<Vec<_>>().join(" ");
+    HINTS
+        .iter()
+        .any(|hint| footer.contains(hint) || tail.ends_with(hint))
+        || tail.ends_with(" esc")
+}
+
 /// Returns true when `body` starts with a numbered menu choice (`1. ...`, `2. ...`, etc.).
 pub(crate) fn is_numbered_menu_choice(body: &str) -> bool {
     let bytes = body.as_bytes();
@@ -113,4 +132,36 @@ pub(crate) fn is_input_prompt_line(line: &str, prefixes: &[char]) -> bool {
         return false;
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_an_open_panel_by_its_bottom_line_in_wide_and_narrow_panes() {
+        for footer in [
+            "  ←/→ to switch · esc to close",
+            "  ↓ to navigate · ↑ to switch tabs · esc to go back",
+            "  enter select · esc back",
+            "  d to show day · w to\n  show week · esc to close",
+            "  d to show day · w to show week · esc to\n  close",
+            "  ←→  ↑/↓/j/k  c all  u usage  esc",
+        ] {
+            assert!(
+                has_open_panel(&format!("❯ /status\n\n{footer}\n   \n")),
+                "{footer}"
+            );
+        }
+        let rule = "─".repeat(40);
+        for ready in [
+            format!("Press esc to close it.\n{rule}\n❯ \n{rule}\n  ? for shortcuts"),
+            format!("{rule}\n❯ press esc to close\n{rule}\n  ⏸ manual mode on"),
+            "› what does esc close do\n\n  gpt-5.4 · ? for shortcuts".to_owned(),
+            format!("{rule}\n❯ \n{rule}\n  ⏸ manual mode on · esc to interrupt"),
+            String::new(),
+        ] {
+            assert!(!has_open_panel(&ready), "{ready}");
+        }
+    }
 }

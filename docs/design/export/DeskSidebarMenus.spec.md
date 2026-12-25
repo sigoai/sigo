@@ -3,10 +3,10 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:ade9184dc882ea70`
+- Source hash: `sha256:d7192bb3440db692`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
-- Preview size: 1904 × 2160
+- Preview size: 1904 × 2560
 - Theme: dark / light
 
 ## State table
@@ -21,7 +21,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | desktop | partial | 3 |
+| — | desktop | partial | 2 |
 
 State screenshots (run `pnpm design:render DeskSidebarMenus` into `docs/design/export/DeskSidebarMenus/`, 2×, not committed):
 
@@ -32,11 +32,12 @@ State screenshots (run `pnpm design:render DeskSidebarMenus` into `docs/design/e
 
 ## Shared components
 
+- **StateMark** (theme={{theme}}, state={{r.ends}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who}}, size=16)
 
 ## Token
 
-`--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-teal`, `--label-violet`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-done`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-teal`, `--label-violet`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -57,7 +58,12 @@ Only semantic elements, control flow (if / each) and component references are ke
             - img
           - if `{{r.letter}}` “{{r.letter}}”
           - “{{r.name}}”
+          - “{{r.count}}”
           - “{{r.extra}}”
+          - if `{{r.ends}}`
+            - component **StateMark**
+          - if `{{r.choose}}`
+            - svg
           - if `{{r.add}}`
             - svg
           - if `{{r.end}}`
@@ -70,14 +76,14 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{m.head}}` “{{m.head}}”
           - if `{{m.label}}`
             - button role=“{{m.role}}” aria-checked=“{{m.checked}}” type=“button”
+              - if `{{m.choice}}`
+                - svg
               - if `{{m.icon}}`
                 - svg
               - if `{{m.who}}`
                 - component **MarkIcon**
               - “{{m.label}}”
               - “{{m.note}}”
-              - if `{{m.isChecked}}`
-                - svg
         - if `{{c.foot}}`
           - div role=“separator”
           - p “{{c.foot}}”
@@ -105,10 +111,14 @@ Only semantic elements, control flow (if / each) and component references are ke
         - div role=“alertdialog” aria-label=“{{c.ask}}”
           - h3 “{{c.ask}}”
           - p “{{c.askWhy}}”
+          - if `{{c.askOnce}}`
+            - button role=“checkbox” aria-checked=“true” type=“button”
+              - svg
+              - “Don't ask again”
           - button type=“button” “Cancel”
           - button type=“button”
             - “{{c.askDo}}”
-            - “⌘⏎”
+            - if `{{c.askKeys}}` “⌘⏎”
 
 ## Copy
 
@@ -123,6 +133,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “⌘⌫”
 - “Clear selection”
 - “Undo”
+- “Don't ask again”
 - “Cancel”
 - “⌘⏎”
 
@@ -134,24 +145,24 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z”
 - “M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2”
 - “M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9”
-- “M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM15 6a9 9 0 0 0-9 9M18 15v6M21 18h-6”
 - “M5 4h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM2 20h20”
 - “M3 6h18M7 12h10M10 18h4”
 - “m17 11-5-5-5 5M17 18l-5-5-5 5”
 - “M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z”
 - “M20 6 9 17l-5-5”
+- “M6 4.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 1 0 0-4.8M6 6.1a.9.9 0 1 0 0 1.8a.9.9 0 1 0 0-1.8M6 14.4a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2M13 7h8M13 17h8”
 - “M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 6v6l4 2”
 - “M10.268 21a2 2 0 0 0 3.464 0M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742M2 2l20 20M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05”
 - “M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01”
 - “m4 17 6-6-6-6M12 19h8”
 - “M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z”
-- “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 9h18”
+- “M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z”
 - “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 4v16”
 - “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 12h18”
 - “M12 5v8M8 9h8M8 18h8”
 - “M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M6.700 6.700C4.300 8.200 2.700 10.600 2 12c1.500 3.200 5 7 10 7 1.900 0 3.600-.5 5-1.300M10 5.200C10.600 5.100 11.300 5 12 5c5 0 8.500 3.800 10 7-.5 1-1.200 2.200-2.200 3.300”
 - “M12 3v18M3 12h18M5.600 5.600l12.800 12.800M18.400 5.600 5.600 18.400”
-- “M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01”
+- “M5 4a1 1 0 1 0 0 2a1 1 0 1 0 0-2M12 4a1 1 0 1 0 0 2a1 1 0 1 0 0-2M19 4a1 1 0 1 0 0 2a1 1 0 1 0 0-2M5 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2M19 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2M5 18a1 1 0 1 0 0 2a1 1 0 1 0 0-2M12 18a1 1 0 1 0 0 2a1 1 0 1 0 0-2M19 18a1 1 0 1 0 0 2a1 1 0 1 0 0-2”
 - “M18 6 6 18M6 6l12 12”
 - “M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2”
 - “M3 12a9 9 0 0 1 15-6.700L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.700L3 16M3 21v-5h5”
@@ -170,11 +181,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Offline”
 - “Color”
 - “Dots”
-- “Done 4”
-- “sigo · Audit terminal shortcuts”
-- “sigo · SIGO-19 mobile forms”
-- “sigo · SIGO-20 mobile overlays”
-- “sigo · SIGO-21 mobile display”
+- “sigo ·”
+- “Done”
+- “Audit terminal shortcuts”
+- “SIGO-19 mobile forms”
+- “SIGO-20 mobile overlays”
+- “SIGO-21 mobile display”
 - “Computer”
 - “This one is This computer; the others have their own names”
 - “This computer”
@@ -192,9 +204,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “ssh could not reach it. Offline 2 min”
 - “Space”
 - “Its agents end 5 seconds later, unless Undo. It asks first when one works”
+- “Reveal in Finder”
 - “Rename”
 - “Icon…”
-- “Open in Finder”
 - “Copy path”
 - “New worktree…”
 - “Open worktree…”
@@ -227,11 +239,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mark as unread”
 - “Remind in 1 hour”
 - “Mute”
-- “Push only”
+- “push only”
 - “Delete…”
 - “Group of agents”
 - “Done and Idle only: what works or needs you is deleted one by one”
-- “Done 9”
 - “Mark all as read”
 - “Delete all 9…”
 - “Bots label”
@@ -266,8 +277,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Update Sigo…”
 - “Update Sigo first”
 - “vps-tokyo has a newer Sigo. Update Sigo on this computer”
+- “Closing an agent at work”
+- “The only question that can be turned off, as Undo follows it”
+- “SIGO-13 wrap-up”
+- “Close this pane?”
+- “SIGO-13 wrap-up is still working. Closing ends it.”
+- “Close pane”
 - “Agent under the pointer”
 - “The time gives way to Delete, which asks once”
+- “Agents label”
+- “The button at its end. Its icon is the one of the choice”
+- “Agents”
+- “Needs you”
+- “Group by”
+- “State”
 - “Several agents”
 - “⌘-click adds or drops one, ⇧-click takes all from the last one”
 - “Menu of several agents”
@@ -276,6 +299,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Delete 3…”
 - “Agents without a tab”
 - “Idle, or done for more than a day. A click shows one over the page”
-- “Agents 4”
-- “Without a tab 37”
+- “Without a tab”
 - “Delete all 37…”

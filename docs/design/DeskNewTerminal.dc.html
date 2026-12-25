@@ -17,7 +17,8 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 .page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
 .behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
 /* The one dialog (rules D1 to D8) */
-.scrim{position:absolute;z-index:3;inset:0;background:var(--fill-scrim)}
+/* What is behind is out of focus, as behind Settings (rule D1) */
+.scrim{position:absolute;z-index:3;inset:0;background:color-mix(in oklch,transparent,var(--fill-scrim) 40%);backdrop-filter:blur(8px)}
 .dialog{position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:480px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
 .dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
 .lead{margin:4px 0 0;color:var(--fg-muted)}
@@ -131,7 +132,7 @@ class Component extends DCLogic {
     // starting = after 300ms; failed = the folder is gone
     const state = this.props.state ?? 'ready';
     const gone = state === 'notInstalled';
-    const icons = { laptop: 'M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20', mini: 'M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01', server: 'M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01', branch: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM15 6a9 9 0 0 0-9 9M18 15v6M21 18h-6', down: 'm6 9 6 6 6-6', right: 'm9 6 6 6-6 6' };
+    const icons = { plus: 'M5 12h14M12 5v14', laptop: 'M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20', mini: 'M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01', server: 'M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01', branch: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM15 6a9 9 0 0 0-9 9M18 15v6M21 18h-6', down: 'm6 9 6 6 6-6', right: 'm9 6 6 6-6 6' };
     const agents = [['claude', 'Claude Code'], ['codex', 'Codex'], ['agy', 'Antigravity'], ['shell', 'No agent']]
       .map(([who, name], i) => ({ who, name, on: String(!i), off: String(gone && who === 'codex') }));
     const head = (name, icon, note) => ({ head: name, icon: icons[icon], note: note ?? '', cls: 'item head' });
@@ -140,7 +141,7 @@ class Component extends DCLogic {
       head('MacBook Pro', 'laptop'), space('sigo', { on: true }), space('edgex-web'), space('acme-app'),
       head('Mac mini', 'mini'), space('explainers'), space('media'),
       head('vps-tokyo', 'server', 'Offline'), space('service-api', { off: true }), space('relay', { off: true }),
-      { sep: true }, { name: 'New worktree of sigo\u2026', icon: icons.branch, role: 'menuitem', checked: null, off: 'false', cls: 'item', style: '' }
+      { sep: true }, { name: 'New worktree of sigo\u2026', icon: icons.plus, role: 'menuitem', checked: null, off: 'false', cls: 'item', style: '' }
     ];
     const busy = state === 'starting';
     return {

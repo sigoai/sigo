@@ -30,7 +30,6 @@ export interface FilesRailProps {
   readonly peek?: Accessor<FilePeekSliceVm> | undefined;
   readonly navigation?: FilesNavigation;
   readonly onRetry?: () => void;
-  readonly onSelectTab?: (tab: "files" | "changes") => void;
   readonly onTogglePin?: () => void;
   readonly onSetFilter?: (open: boolean, query: string) => void;
   /** Terminal that `Insert path` goes to, `null` when there is none. */
@@ -51,9 +50,7 @@ function copy(text: string): void {
  * `DU-013`, `SIGO-1112`).
  */
 export function FilesRail(props: FilesRailProps) {
-  const activeTab = computed(() => (props.slice().activeTab === "changes" ? "changes" : "files"));
-  const isFilesTab = computed(() => activeTab() === "files");
-  const isChangesTab = computed(() => activeTab() === "changes");
+  const isChangesTab = computed(() => props.slice().activeTab === "changes");
   const filterOpen = computed(() => props.slice().filterOpen);
   const refusedFile = signal<string | null>(props.initialRefusedFile ?? null);
   const go = props.navigation ?? nativeFilesNavigation;
@@ -78,18 +75,6 @@ export function FilesRail(props: FilesRailProps) {
   });
   const list = signal<ViewRef | undefined>(undefined);
   const filterInput = signal<InputRef | undefined>(undefined);
-
-  const selectTab = (tab: "files" | "changes") => {
-    if (props.onSelectTab) {
-      props.onSelectTab(tab);
-      return;
-    }
-    try {
-      SigoFiles.setRailTab(tab);
-    } catch {
-      // Non-fatal in standalone fixtures.
-    }
-  };
 
   const togglePin = () => {
     if (props.onTogglePin) {
@@ -166,10 +151,8 @@ export function FilesRail(props: FilesRailProps) {
     >
       <FilesRailHeader
         slice={props.slice}
-        isFilesTab={isFilesTab}
         isChangesTab={isChangesTab}
         filterOpen={filterOpen}
-        onSelectTab={selectTab}
         onToggleFilter={() =>
           setFilter(!filterOpen(), filterOpen() ? "" : props.slice().filterQuery)
         }

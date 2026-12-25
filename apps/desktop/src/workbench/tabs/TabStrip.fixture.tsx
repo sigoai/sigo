@@ -2,6 +2,7 @@ import { mount, setColorScheme, signal, Storage, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type { TabBarSliceVm, TabItemSliceVm } from "sigo-native";
 
+import type { FilesView } from "../../files/index.ts";
 import { makeFixtureInboxEntry, makeFixtureSidebarInbox } from "../../shell/fixture-snapshots.ts";
 import { makeFixtureTabBar } from "../../shell/fixture-tabs.ts";
 import { terminalKey } from "../../shell/terminal-ref.ts";
@@ -34,7 +35,7 @@ const inbox = signal(
     ],
   }),
 );
-const filesOpen = signal(false);
+const filesView = signal<FilesView | null>(null);
 const last = signal("");
 
 function withFront(tabs: readonly TabItemSliceVm[], id: string | undefined): TabItemSliceVm[] {
@@ -86,8 +87,9 @@ mount(() => (
           tabBar={tabBar}
           leadInset={() => (typeof state["lead"] === "number" ? state["lead"] : 0)}
           files={{
-            open: filesOpen,
-            toggle: () => filesOpen.set(!filesOpen()),
+            view: filesView,
+            changedFiles: () => (filesView() ? 5 : 0),
+            press: (view) => filesView.set(filesView() === view ? null : view),
             showChanges: () => undefined,
             changes: () => null,
           }}

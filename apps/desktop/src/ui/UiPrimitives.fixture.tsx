@@ -5,6 +5,8 @@ import {
   AgentMark,
   Button,
   Command,
+  CutText,
+  CutTooltip,
   Dialog,
   ExternalLink,
   Icon,
@@ -30,6 +32,28 @@ import {
 interface DemoRow {
   readonly id: string;
   readonly title: string;
+}
+
+/** A row 120px wide with a name in it. */
+function NamedRow(props: { readonly name: string; readonly testID: string }) {
+  const hovered = signal(false);
+  const cut = signal(false);
+  return (
+    <View
+      testID={props.testID}
+      class="w-[120px] flex-row"
+      tooltip={<CutTooltip cut={cut()} text={props.name} />}
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
+    >
+      <CutText
+        text={props.name}
+        class="flex-1 min-w-0 text-(--text-body) text-fg truncate select-none"
+        hovered={hovered()}
+        onCut={(value) => cut.set(value)}
+      />
+    </View>
+  );
 }
 
 const INITIAL_ROWS: readonly DemoRow[] = [
@@ -144,6 +168,11 @@ function UiPrimitivesFixture() {
           />
         </View>
       </TitleBar>
+
+      <View class="flex-col px-3 py-2">
+        <NamedRow testID="name-fits" name="Short name" />
+        <NamedRow testID="name-cut" name="A name that has no room here" />
+      </View>
 
       <View class="flex-row items-center gap-2 px-3 py-2 border-b border-line-hair">
         <Tabs variant="pill" accessibilityLabel="Fixture views" testID="fixture-tabs">

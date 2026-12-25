@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:a185fe6f1c5ac6d2`
+- Source hash: `sha256:ab51a41e3d035199`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -196,6 +196,7 @@ State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/Pa
 
 ## Shared components
 
+- **ChangeCounts** (theme={{theme}}, added={{mi.diff.added}}, removed={{mi.diff.removed}})
 - **ChatThread** (bare={{ true }}, theme={{theme}}, request-mode={{requestMode}}, plan={{chat.plan}}, next={{chat.next}}, on-terminal={{toTerminal}})
 
 ## Token
@@ -245,6 +246,10 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “{{mi.kbd}}”
           - if `{{mi.isItem}}`
             - button role=“{{mi.role}}” aria-checked=“{{mi.checked}}” type=“button”
+              - if `{{mi.choice}}`
+                - svg
+              - if `{{mi.icon}}`
+                - svg
               - if `{{mi.img}}`
                 - img
               - if `{{mi.shell}}`
@@ -256,8 +261,7 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - “{{mi.idMachine}}”
                 - “{{mi.idTail}}”
               - if `{{mi.diff}}`
-                - “+{{mi.diff.added}}”
-                - “−{{mi.diff.removed}}”
+                - component **ChangeCounts**
               - if `{{mi.kbd}}`
                 - kbd “{{mi.kbd}}”
               - if `{{mi.end}}`
@@ -348,8 +352,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Needs you”
 - “Show {{tk}}”
-- “+{{mi.diff.added}}”
-- “−{{mi.diff.removed}}”
 - “·”
 - “+{{diffAdded}}”
 - “−{{diffRemoved}}”
@@ -396,6 +398,21 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Close”
 - “Try again”
 - “SIGO-13 wrap-up”
+- “M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4”
+- “M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM12 3v18”
+- “M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM3 12h18”
+- “M15 6a9 9 0 0 0-9 9V3M18 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6”
+- “M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.400 2.400 0 0 1 1.704.706l3.588 3.588A2.400 2.400 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5M10 12.500 8 15l2 2.500M14 12.500l2 2.500-2 2.500”
+- “m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551”
+- “M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2”
+- “M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2M19 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2M5 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2”
+- “M18 6 6 18M6 6l12 12”
+- “M21 11.500a8.500 8.500 0 0 1-12.400 7.600L3 21l1.900-5.600A8.500 8.500 0 1 1 21 11.500z”
+- “m7 15 5 5 5-5M7 9l5-5 5 5”
+- “M4 8h13M13.500 4.500 17 8l-3.500 3.500M20 16H7M10.500 12.500 7 16l3.500 3.500”
+- “M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16M21 21l-4.350-4.350M11 8v6M8 11h6”
+- “M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16M21 21l-4.350-4.350M8 11h6”
+- “M3 12a9 9 0 1 0 9-9 9.750 9.750 0 0 0-6.740 2.740L3 8M3 3v5h5”
 - “M20 6 9 17l-5-5”
 - “m9 6 6 6-6 6”
 - “Rename”
@@ -422,7 +439,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Only this one ⇧⌘↵”
 - “M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6”
 - “Show chat”
-- “M21 11.500a8.500 8.500 0 0 1-12.400 7.600L3 21l1.900-5.600A8.500 8.500 0 1 1 21 11.500z”
 - “Show terminal”
 - “M12 19h8M4 17l6-6-6-6”
 - “Files”

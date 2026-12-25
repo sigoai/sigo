@@ -39,6 +39,21 @@ export interface WebHostStatusProps {
 
 /** What the main stage shows while the Web surface host has no page (`DeskWebSurfaceHost.dc.html`). */
 export function WebHostStatus(props: WebHostStatusProps) {
+  return (
+    <View testID="web-host-status" class="absolute inset-0 z-10 flex-col bg-surface-ground">
+      <View
+        class="h-[52px] shrink-0 justify-center px-3"
+        style={{ paddingLeft: Math.max(12, props.headerInset()) }}
+      >
+        <Text class="text-(--text-body) font-semibold text-fg">{props.title()}</Text>
+      </View>
+      <WebHostProgress phase={props.phase} title={props.title} onRetry={props.onRetry} />
+    </View>
+  );
+}
+
+/** That the page loads, or why it does not, without a place of its own. */
+export function WebHostProgress(props: Omit<WebHostStatusProps, "headerInset">) {
   // Compare by value, so an unrelated snapshot update does not rebuild the view.
   const failure = computed(() => {
     const phase = props.phase();
@@ -49,24 +64,14 @@ export function WebHostStatus(props: WebHostStatusProps) {
     return phase.kind === "loading" && phase.slow;
   });
 
-  return (
-    <View testID="web-host-status" class="absolute inset-0 z-10 flex-col bg-surface-ground">
-      <View
-        class="h-[52px] shrink-0 justify-center px-3"
-        style={{ paddingLeft: Math.max(12, props.headerInset()) }}
-      >
-        <Text class="text-(--text-body) font-semibold text-fg">{props.title()}</Text>
-      </View>
-      {() => {
-        const kind = failure();
-        return kind ? (
-          <Failure kind={kind} onRetry={props.onRetry} />
-        ) : (
-          <Skeleton title={props.title} slow={slow} onRetry={props.onRetry} />
-        );
-      }}
-    </View>
-  );
+  return () => {
+    const kind = failure();
+    return kind ? (
+      <Failure kind={kind} onRetry={props.onRetry} />
+    ) : (
+      <Skeleton title={props.title} slow={slow} onRetry={props.onRetry} />
+    );
+  };
 }
 
 function Skeleton(props: {

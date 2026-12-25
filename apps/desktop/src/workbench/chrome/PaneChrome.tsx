@@ -286,6 +286,7 @@ export function PaneChrome(props: PaneChromeProps) {
   };
 
   const openPaneMenu = (at?: Point) => {
+    if (resize.active()) return;
     const current = slice();
     const copyableTerminalId = formatCopyTerminalId(
       current.terminalId,
@@ -356,6 +357,12 @@ export function PaneChrome(props: PaneChromeProps) {
       style={{
         visibility: paneVisible() ? "visible" : "hidden",
         pointerEvents: paneVisible() ? "auto" : "none",
+      }}
+      onContextMenu={(event) => {
+        // The terminal decides about a Ctrl+click: its program may take it. If not, it comes back
+        // as a right click.
+        if (event.modifiers.control && showTerminal()) return;
+        openPaneMenu(event.pagePosition);
       }}
     >
       <PaneTitleRow

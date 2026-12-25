@@ -48,10 +48,11 @@ export function FilePeekHeader(props: FilePeekHeaderProps) {
             <View class="flex-row items-center gap-2.5">
               <Text
                 testID="file-peek-title"
+                style={{ textOverflow: "ellipsis-middle" }}
                 class={
                   props.peek().freshness === "deleted" || change()?.status === "D"
-                    ? "text-(--text-body) font-semibold text-fg-muted line-through truncate select-none"
-                    : "text-(--text-body) font-semibold text-fg truncate select-none"
+                    ? "shrink min-w-0 text-(--text-body) font-semibold text-fg-muted line-through truncate select-none"
+                    : "shrink min-w-0 text-(--text-body) font-semibold text-fg truncate select-none"
                 }
               >
                 {props.peek().name}

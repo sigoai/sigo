@@ -5,8 +5,11 @@ import { type AgentMarkState, agentMarkState, type BrandMarkId } from "../../ui/
 export const TAB_MIN_WIDTH = 132;
 export const TAB_MAX_WIDTH = 240;
 export const TAB_GAP = 2;
-/** What the strip keeps free beside its tabs: the number of the others, `+`, Files and the gaps. */
-const STRIP_TOOLS_WIDTH = 132;
+/** The strip has room for the words of its buttons, `Files` and `Changes`. */
+export const STRIP_WORDS_MIN_WIDTH = 700;
+/** What the strip keeps free beside its tabs: the number of the others, `+`, the buttons, the gaps. */
+const STRIP_TOOLS_WIDTH = 182;
+const STRIP_TOOLS_WORDS_WIDTH = 280;
 
 export type AgentPresetId = "claude" | "codex" | "openCode" | "antigravity";
 
@@ -34,7 +37,8 @@ export function splitTabs(
   tabs: readonly TabItemSliceVm[],
   room: number,
 ): { readonly shown: readonly TabItemSliceVm[]; readonly hidden: readonly TabItemSliceVm[] } {
-  const fits = Math.max(1, Math.floor((room - STRIP_TOOLS_WIDTH) / (TAB_MIN_WIDTH + TAB_GAP)));
+  const tools = room < STRIP_WORDS_MIN_WIDTH ? STRIP_TOOLS_WIDTH : STRIP_TOOLS_WORDS_WIDTH;
+  const fits = Math.max(1, Math.floor((room - tools) / (TAB_MIN_WIDTH + TAB_GAP)));
   if (tabs.length <= fits) return { shown: tabs, hidden: [] };
   const front = tabs.findIndex((tab) => tab.active);
   const shown =

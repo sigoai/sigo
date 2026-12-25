@@ -30,14 +30,23 @@ test("sidebar rendered: groups fold, keep folded, and show the tail", async () =
   expect(app.shows("id:sidebar-tail-computer:tokyo")).toBe(false);
 });
 
-test("sidebar rendered: the order changes to Spaces and back", async () => {
+test("sidebar rendered: the button of Agents groups them by State or by Space", async () => {
   const app = await openSidebar();
+  const button = "id:sidebar-agents-group-by";
   expect(app.shows("id:sidebar-agents-need")).toBe(false);
-  await app.press("id:sidebar-agents-sort");
+  expect(app.accessibility(button)?.name).toBe("Group by: State");
+  await app.press(button);
+  expect(app.menu()?.map((item) => [item.label, item.checked])).toEqual([
+    ["Group by", undefined],
+    ["State", true],
+    ["Space", false],
+  ]);
+  await app.chooseMenuItem("Space");
   await app.waitFor("id:sidebar-group:space:local:core-fixture:space-1");
   expect(app.shows("id:sidebar-agents-need")).toBe(true);
-  expect(app.shows("label:Sorted by Space")).toBe(true);
-  await app.press("id:sidebar-agents-sort");
+  expect(app.accessibility(button)?.name).toBe("Group by: Space");
+  await app.press(button);
+  await app.chooseMenuItem("State");
   await app.waitFor("id:sidebar-group:needs");
 });
 

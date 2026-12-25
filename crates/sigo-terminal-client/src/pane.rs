@@ -1017,6 +1017,8 @@ impl TerminalPane {
     ///
     /// A press is intentional input and takes control when Observing (GLOSSARY "Take control");
     /// hover, drag, and release reports are pointer input that never does.
+    ///
+    /// A left press that the program takes ends the local selection, so a later copy cannot repeat it.
     pub fn handle_mouse_event(&self, input: &MouseInput) -> MouseRouteOutcome {
         let outcome = {
             let mut core = self.lock_core();
@@ -1030,10 +1032,17 @@ impl TerminalPane {
                 self.send_pointer_bytes(bytes);
             }
         }
+        if input.action == sigo_vt::MouseAction::Press
+            && input.button == Some(sigo_vt::MouseButton::Left)
+            && outcome != MouseRouteOutcome::HandleLocally
+        {
+            self.clear_selection();
+        }
         outcome
     }
 
-    /// Starts a selection at viewport cell `(col, row)` with granularity `mode` (`NT-02`).
+    /// Handles a press at viewport cell `(col, row)` with granularity `mode` (`NT-02`). A word or line is
+    /// selected at once; characters only once the pointer drags to another cell.
     pub fn begin_selection(&self, col: u16, row: u16, mode: SelectionMode) {
         {
             let mut core = self.lock_core();

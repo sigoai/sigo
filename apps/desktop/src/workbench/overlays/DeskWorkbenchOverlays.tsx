@@ -12,7 +12,7 @@ import {
 
 import { CARD_GAP, type DeskShellOverlaySlots, SIDEBAR_OPEN_WIDTH } from "../../shell/index.ts";
 import { toast, ToastViewport } from "../../ui/index.ts";
-import { ExplainerPeek } from "../../web-surface/index.ts";
+import { ExplainerPeek, stageKind } from "../../web-surface/index.ts";
 import { UndoCloseToast } from "../chrome/UndoCloseToast.tsx";
 import { DeskNewTerminalDialog } from "../new-terminal/index.ts";
 import { TerminalPeekOverlay } from "../peek/TerminalPeekOverlay.tsx";
@@ -48,9 +48,7 @@ export interface DeskWorkbenchOverlaysProps {
  */
 export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
   const noticeId = computed(() => props.layout?.()?.paneEditNoticeId);
-  const workbenchForeground = computed(
-    () => (props.webSurface?.().presentation.kind ?? "workbench") === "workbench",
-  );
+  const workbenchForeground = computed(() => stageKind(props.webSurface?.()) === "workbench");
   const pageLeft = () => (props.sidebarCollapsed() ? CARD_GAP : SIDEBAR_OPEN_WIDTH);
   let shown = noticeId();
   effect(() => {

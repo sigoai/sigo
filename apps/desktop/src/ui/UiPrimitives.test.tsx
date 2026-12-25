@@ -70,3 +70,20 @@ test("a tooltip shows its words, not an empty bubble", async () => {
   await app.hover("id:append-row-btn");
   await app.waitFor("text:Add row");
 });
+
+test("a row says its name again only while the name is cut off", async () => {
+  const app = await open("./UiPrimitives.fixture.tsx", { platform: "macos" });
+  const shown = (name: string) => app.count(`text:${name}`);
+  await app.hover("id:name-cut");
+  const measured = shown("A name that has no room here");
+  await app.waitUntil(() => shown("A name that has no room here") > measured);
+
+  // From one row to the next a tooltip comes at once, before the name is measured.
+  await app.hover("id:name-fits");
+  const fits = shown("Short name");
+  await app.wait(1000);
+  expect(shown("Short name")).toBe(fits);
+  expect(shown("A name that has no room here")).toBe(1);
+  await app.hover("id:name-cut");
+  await app.waitUntil(() => shown("A name that has no room here") > measured);
+});

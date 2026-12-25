@@ -31,6 +31,11 @@ test("the files of a computer that is away stay beside the empty page after a re
   });
   await app.waitFor("vps-tokyo is offline");
   expect(app.shows("AGENTS.md")).toBe(true);
+  // Without a Space there are no tabs, but the two views stay above the card.
+  await app.press("id:tab-changes");
+  await app.waitUntil(() => !app.shows("AGENTS.md"));
+  await app.press("id:tab-changes");
+  await app.waitUntil(() => !app.shows("id:desk-right-rail-inline"));
 });
 
 const openKind = (kind: string) =>

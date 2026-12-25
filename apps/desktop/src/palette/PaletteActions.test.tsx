@@ -147,8 +147,8 @@ test("a Git Space on this computer lists Finder and worktrees", () => {
   ).toEqual([
     "Open",
     "New terminal here",
+    "Reveal in Finder",
     "Rename",
-    "Open in Finder",
     "Copy path",
     "New worktree…",
     "Open worktree…",

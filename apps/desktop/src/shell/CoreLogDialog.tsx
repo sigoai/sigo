@@ -38,6 +38,7 @@ export function CoreLogDialog(props: {
   return (
     <Dialog
       open
+      overMain
       size="reading"
       animation="fade"
       closeOnEscape
@@ -79,7 +80,7 @@ export function CoreLogDialog(props: {
             return <Text class="text-(--text-body) text-fg-muted">No entries yet.</Text>;
           }
           return (
-            <Scroll class="max-h-[320px]" contentClass="flex-col gap-1.5">
+            <Scroll class="max-h-[320px] -mr-6" contentClass="pr-6 flex-col gap-1.5">
               <View
                 role="list"
                 accessibilityLabel="Connection entries"

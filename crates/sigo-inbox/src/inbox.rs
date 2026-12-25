@@ -10,7 +10,7 @@ use herdr_client::labels::{
     HERDR_PINNED_LABEL as CLIENT_PINNED_LABEL, HERDR_SEEN_LABEL as CLIENT_SEEN_LABEL, is_pinned,
     parse_seen_turn,
 };
-use herdr_client::tab_label::shown_title;
+use herdr_client::tab_label::session_title;
 use herdr_client::types::{AgentStatusState, Terminal as CoreTerminal, TerminalState};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
@@ -613,7 +613,7 @@ pub fn next_attention(
     }
 }
 
-/// Derives the canonical Inbox entry title (`status.title -> name -> shown_title(title) -> address`).
+/// Derives the canonical Inbox entry title (`status.title -> name -> session_title -> address`).
 pub fn inbox_entry_title(terminal: &CoreTerminal) -> String {
     if let Some(title) = terminal
         .status
@@ -626,12 +626,12 @@ pub fn inbox_entry_title(terminal: &CoreTerminal) -> String {
     inbox_fallback_title(terminal)
 }
 
-/// Derives the fallback title for a live terminal (`name -> shown_title(title) -> address`).
+/// Derives the fallback title for a live terminal (`name -> session_title -> address`).
 pub fn inbox_fallback_title(terminal: &CoreTerminal) -> String {
     if let Some(name) = terminal.name.as_deref().filter(|s| !s.is_empty()) {
         return name.to_owned();
     }
-    let cleaned = shown_title(&terminal.title);
+    let cleaned = session_title(&terminal.title, &terminal.labels);
     if !cleaned.is_empty() {
         return cleaned;
     }

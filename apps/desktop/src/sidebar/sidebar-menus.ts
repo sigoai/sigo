@@ -226,17 +226,21 @@ function worktreeRows(target: SpaceTarget, actions: SidebarActions): readonly De
       : isGitCheckoutSpace(space)
         ? null
         : "Not a Git repository");
-  const pick = (mode: WorktreePickerMode, label: string) =>
+  const pick = (mode: WorktreePickerMode, label: string, icon: "plus" | "git-branch") =>
     row(
       {
         id: `space-${mode}-worktree`,
         label,
-        icon: "git-branch",
+        icon,
         onSelect: () => actions.pickWorktree(mode, space),
       },
       reason,
     );
-  return [{ type: "separator" }, pick("new", "New worktree…"), pick("open", "Open worktree…")];
+  return [
+    { type: "separator" },
+    pick("new", "New worktree…", "plus"),
+    pick("open", "Open worktree…", "git-branch"),
+  ];
 }
 
 export function spaceMenu(
@@ -259,20 +263,20 @@ export function spaceMenu(
   const reason = spaceUnavailableReason(target);
   const about = [checkout ? `Worktree of ${checkout}` : branch, behind > 0 ? commits : ""];
   return [
+    computer.isSelf && !space.isRemoteMachine && path
+      ? {
+          id: "space-reveal-in-finder",
+          label: "Reveal in Finder",
+          icon: "folder-open",
+          onSelect: () => actions.openInFinder(path),
+        }
+      : null,
     row(
       { id: "space-rename", label: "Rename", icon: "pencil", onSelect: options.onRename },
       reason,
     ),
     options.onIcon
       ? { id: "space-icon", label: "Icon…", icon: "grip", onSelect: options.onIcon }
-      : null,
-    computer.isSelf && !space.isRemoteMachine && path
-      ? {
-          id: "space-open-in-finder",
-          label: "Open in Finder",
-          icon: "folder-open",
-          onSelect: () => actions.openInFinder(path),
-        }
       : null,
     path
       ? {
@@ -285,18 +289,21 @@ export function spaceMenu(
     ...(checkout === null ? worktreeRows(target, actions) : []),
     { type: "separator" },
     row({ id: "space-close", label: "Close Space", icon: "x", onSelect: options.onClose }, reason),
-    checkout === null
-      ? null
-      : row(
-          {
-            id: "space-remove-worktree",
-            label: "Remove worktree…",
-            icon: "trash-2",
-            destructive: true,
-            onSelect: options.onRemoveWorktree,
-          },
-          reason,
-        ),
+    ...(checkout === null
+      ? []
+      : [
+          { type: "separator" } as const,
+          row(
+            {
+              id: "space-remove-worktree",
+              label: "Remove worktree…",
+              icon: "trash-2",
+              destructive: true,
+              onSelect: options.onRemoveWorktree,
+            },
+            reason,
+          ),
+        ]),
     // How long a computer is offline is a fact of the computer, and stands in its own menu.
     ...footer(about.filter(Boolean).join(" · ")),
   ];
@@ -331,7 +338,7 @@ export function createInSpaceMenu(
     {
       id: "create-scratch",
       label: menuLabel(
-        scratch?.open ? "Hide Scratch" : "New Scratch Terminal",
+        scratch?.open ? "Hide scratch terminal" : "New scratch terminal",
         scratchOff ? scratchDisabledHint(scratch.disabledReason) : null,
       ),
       // The dot says that something still runs in the hidden Scratch, as in the View menu.

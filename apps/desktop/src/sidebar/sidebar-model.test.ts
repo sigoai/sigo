@@ -395,8 +395,8 @@ test("sidebar agents: every agent once, by what needs you, without plain termina
   expect(listed.map((group) => [group.label, group.count, group.rows.map(says)])).toEqual([
     ["Pinned", 1, ["sigo · t6 (working)"]],
     ["Needs you", 2, ["sigo · t3 (needs)", "Iris · task of bot-iris (needs)"]],
-    ["Done", 1, ["web · t5 (done)"]],
     ["Working", 1, ["sigo · t1 (working)"]],
+    ["Done", 1, ["web · t5 (done)"]],
     ["Snoozed", 1, ["web · t4 (snoozed)"]],
     ["Idle", 1, []],
   ]);
@@ -431,6 +431,23 @@ test("sidebar agents: a folded group has the tail, and Idle opens for the agent 
   expect(idle({ current: at("t4"), folds: shut })?.open).toBe(false);
 });
 
+test("sidebar agents: the four states stay while nobody is in them, but not without any agent", () => {
+  const spaces = makeSpaces({ "space-1": [terminal("t1")] });
+  const inbox = inboxOf([entry("t1", "In progress")]);
+  const counts = (list: ReturnType<typeof groups>) =>
+    list.map((group) => [group.label, group.count, group.tail]);
+  expect(counts(groups(spaces, inbox))).toEqual([
+    ["Needs you", 0, null],
+    ["Working", 1, null],
+    ["Done", 0, null],
+    ["Idle", 0, null],
+  ]);
+  expect(counts(groups(spaces, inbox, { sort: "space" }))).toEqual([["sigo", 1, null]]);
+  expect(
+    buildAgentGroups([], { sort: "need", current: NOWHERE, folds: NO_FOLDS, nowMs: 0 }),
+  ).toEqual([]);
+});
+
 test("sidebar agents: what a closed tab left over is the last group, folded and not counted", () => {
   const day = 86_400_000;
   const spaces = makeSpaces({ "space-1": [terminal("tab")] });
@@ -447,6 +464,7 @@ test("sidebar agents: what a closed tab left over is the last group, folded and 
   expect(listed().map((group) => [group.label, group.count])).toEqual([
     ["Pinned", 1],
     ["Needs you", 1],
+    ["Working", 0],
     ["Done", 1],
     ["Idle", 1],
     ["Without a tab", 2],
@@ -497,7 +515,9 @@ test("sidebar agents: an operation to approve needs you, once and while it is pe
     makeFixtureApproval({ terminalId: "t1" }),
     makeFixtureApproval({ id: "op-2", terminalId: "t1" }),
   ]);
-  expect(groups(spaces, pending).map((group) => group.label)).toEqual(["Needs you"]);
+  const filled = (list: ReturnType<typeof groups>) =>
+    list.filter((group) => group.count > 0).map((group) => group.label);
+  expect(filled(groups(spaces, pending))).toEqual(["Needs you"]);
   expect(places(spaces, pending).map(says)).toContain("  web (needs) [develop ↓4]");
   const computerFolds = [{ environmentId: "local", open: false }];
   expect(places(spaces, pending, { computerFolds }).map(says)[0]).toBe("This computer (tail 1/0)");
@@ -505,7 +525,7 @@ test("sidebar agents: an operation to approve needs you, once and while it is pe
 
   const decided = inboxOf(entries, [makeFixtureApproval({ terminalId: "t1", state: "approved" })]);
   expect(countNeedsYou(decided)).toBe(0);
-  expect(groups(spaces, decided).map((group) => group.label)).toEqual(["Working"]);
+  expect(filled(groups(spaces, decided))).toEqual(["Working"]);
 
   // Its agent is in no list, so the approval brings the row.
   const alone = groups(makeSpaces(), inboxOf([], [makeFixtureApproval({ terminalId: "gone" })]));
@@ -521,6 +541,9 @@ test("sidebar agents: what cannot be reached is idle, and a Bot that rests is le
   const bots = makeFixtureBotsSlice("localOffline", "off", false, false, false);
   const listed = groups(spaces, inbox, {}, bots);
   expect(listed.map((group) => [group.label, group.count, group.tail])).toEqual([
+    ["Needs you", 0, null],
+    ["Working", 0, null],
+    ["Done", 0, null],
     ["Idle", 1, null],
   ]);
   expect(countNeedsYou(inbox)).toBe(0);

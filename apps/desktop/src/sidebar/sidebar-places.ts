@@ -125,9 +125,6 @@ function computerRow(computer: ComputerGroupSliceVm, input: SidebarPlacesInput):
     addOff: !off && addUnavailable !== null,
     retryLabel: update ? `Try ${name} again` : "",
     last: !open,
-    tip: [[name, status.label].filter(Boolean).join(", "), update?.detail]
-      .filter(Boolean)
-      .join("\n"),
   };
 }
 
@@ -172,13 +169,6 @@ function spaceRow(
       .filter(Boolean)
       .join(" "),
     addLabel: off ? "" : `New in ${name}`,
-    tip: [
-      space.machineName ? `${name} on ${space.machineName}` : name,
-      branch === name ? "" : branch,
-      off ? "Offline" : "",
-    ]
-      .filter(Boolean)
-      .join(", "),
   };
 }
 
@@ -203,6 +193,5 @@ function machineRow(
     off: !online,
     extra: reconnecting.has(key) ? "Connecting…" : (notice?.label ?? ""),
     addLabel: online ? `New Space on ${machine.name}` : "",
-    tip: [machine.name, notice?.detail].filter(Boolean).join(", "),
   };
 }

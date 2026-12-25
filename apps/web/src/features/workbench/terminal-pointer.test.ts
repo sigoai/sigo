@@ -38,6 +38,7 @@ beforeEach(() => {
       press: ({ line, col }, unit) => log.push(`press ${line}:${col} ${unit}`),
       extend: ({ line, col }) => log.push(`extend ${line}:${col}`),
       release: () => log.push("release"),
+      clear: () => log.push("clear"),
     },
     link,
     hovered: (found) => log.push(`hover ${found ? `${found.line} ${found.startCol}` : "nothing"}`),
@@ -110,6 +111,7 @@ test("a program that tracks the mouse gets the events, and Shift keeps them here
   send("mousedown", at(15, 25, { detail: 1, shiftKey: true }));
   expect(log).toEqual([
     `report ${MOUSE_ACTION.press} 1 15,25 press`,
+    "clear",
     `report ${MOUSE_ACTION.motion} 0 25,25`,
     `report ${MOUSE_ACTION.release} 1 25,25`,
     `report ${MOUSE_ACTION.press} 2 5,5 press`,

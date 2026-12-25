@@ -1,6 +1,12 @@
-import { openUrl, Text } from "nsh";
+import { Text } from "nsh";
 
-import { ProviderMark, SettingsButton, SettingsRow, SettingsSection } from "../ui/index.ts";
+import {
+  openLink,
+  ProviderMark,
+  SettingsButton,
+  SettingsRow,
+  SettingsSection,
+} from "../ui/index.ts";
 import { botsUsing, credentialTrouble, joinNames } from "./model-usage.ts";
 import {
   getProviderMeta,
@@ -63,7 +69,7 @@ export function ModelsComputerSection(props: ModelsComputerSectionProps) {
               <SettingsButton
                 variant="fix"
                 label="Add credit"
-                onPress={() => void openUrl(meta.consoleUrl)}
+                onPress={() => void openLink(meta.consoleUrl)}
               />
             ) : trouble ? (
               <SettingsButton

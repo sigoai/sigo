@@ -1,5 +1,5 @@
 import { type JSX, Text } from "nsh";
-import { Button as NshButton, Radio, RadioGroup } from "nsh/base";
+import { Button as NshButton, Checkbox, Radio, RadioGroup } from "nsh/base";
 
 import type { IconName } from "./icon-catalog.ts";
 import { Icon } from "./Icon.tsx";
@@ -103,5 +103,29 @@ export function MoreButton(props: {
       <Icon name={props.open ? "chevron-down" : "chevron-right"} size="xs" tone="muted" />
       <Text class="text-(--text-label) text-fg-muted select-none">{props.label}</Text>
     </NshButton>
+  );
+}
+
+/** A small checkbox and its words, for what a dialog remembers. */
+export function CheckField(props: {
+  readonly label: string;
+  readonly checked: boolean;
+  readonly testID?: string;
+  readonly onChange: (checked: boolean) => void;
+}) {
+  return (
+    <Checkbox
+      checked={props.checked}
+      hitSlop={6}
+      class={`-ml-1 p-1 flex-row items-center gap-2 rounded-(--radius-inner) cursor-default select-none ${FOCUS}`}
+      indicatorClass="w-3.5 h-3.5 shrink-0 items-center justify-center rounded-[3px] corner-squircle border border-line-control checked:border-fill-primary checked:bg-fill-primary"
+      indicator={() => (props.checked ? <Icon name="check" size="xs" tone="on-primary" /> : null)}
+      {...(props.testID !== undefined && { testID: props.testID })}
+      onChange={({ checked }) => props.onChange(checked)}
+    >
+      <Text class="text-(--text-label) leading-[16px] text-fg-muted select-none">
+        {props.label}
+      </Text>
+    </Checkbox>
   );
 }

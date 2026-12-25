@@ -1,6 +1,9 @@
 //! Tab display label and agent spinner stripping generated from the pinned `herdr-app` contract
 //! (`defaults/mods/tabs/main.js`) matching `contexts/environment/src/tab-label.ts` & `shown-title.ts`.
 
+use std::collections::BTreeMap;
+
+use crate::labels::SIGO_PROMPT_LABEL;
 use crate::programs::TerminalProgram;
 use crate::types::herdr_app::{
     SPINNER_BRAILLE_END, SPINNER_BRAILLE_START, SPINNER_EXTRA_CHARS, SPINNER_HALF_CIRCLE_END,
@@ -81,6 +84,22 @@ pub fn shown_title(title: &str) -> String {
         return trimmed.to_owned();
     }
     after_leading
+}
+
+/// Whether a shown title is only the agent's name. Claude Code shows it until it has named the
+/// session, and it never names one that starts with a very short prompt.
+pub fn is_unnamed_session(shown: &str) -> bool {
+    shown == "Claude Code"
+}
+
+/// The title a session goes by: the terminal's own, or the first prompt while the agent has not
+/// named the session.
+pub fn session_title(title: &str, labels: &BTreeMap<String, String>) -> String {
+    let shown = shown_title(title);
+    match labels.get(SIGO_PROMPT_LABEL) {
+        Some(prompt) if !prompt.is_empty() && is_unnamed_session(&shown) => prompt.clone(),
+        _ => shown,
+    }
 }
 
 fn is_opening_bracket_or_initial_quote(c: char) -> bool {
@@ -253,5 +272,16 @@ mod tests {
 
         // Unrecognized terminal falls back to "Terminal".
         assert_eq!(tab_label(None, &[], &[], false), "Terminal");
+    }
+
+    #[test]
+    fn a_session_claude_code_has_not_named_goes_by_its_first_prompt() {
+        let labels = BTreeMap::from([(SIGO_PROMPT_LABEL.to_owned(), "What changed?".to_owned())]);
+        assert_eq!(session_title("✳ Claude Code", &labels), "What changed?");
+        assert_eq!(session_title("⠂ Fix login", &labels), "Fix login");
+        assert_eq!(
+            session_title("✳ Claude Code", &BTreeMap::new()),
+            "Claude Code"
+        );
     }
 }

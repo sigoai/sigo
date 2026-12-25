@@ -127,13 +127,20 @@ impl SelectionRange {
     }
 }
 
+/// The pressed cell, word or line that a pointer drag extends from.
+#[derive(Debug, Clone, Copy)]
+struct PointerDrag {
+    start: AbsCellPos,
+    end: AbsCellPos,
+    mode: SelectionMode,
+}
+
 /// Per-pane selection state machine.
 #[derive(Debug, Clone, Default)]
 pub struct SelectionState {
     range: Option<SelectionRange>,
-    dragging: bool,
-    /// Anchor bounds for word/line drag expansion.
-    anchor_span: Option<(AbsCellPos, AbsCellPos)>,
+    /// Set while the button is down.
+    drag: Option<PointerDrag>,
 }
 
 impl SelectionState {
@@ -152,56 +159,50 @@ impl SelectionState {
     /// True while a mouse drag is in progress.
     #[must_use]
     pub fn is_dragging(&self) -> bool {
-        self.dragging
+        self.drag.is_some()
     }
 
-    /// Starts a new selection at `(pos, mode)`.
+    /// Handles a press at `pos`. It ends the selection before it and selects nothing itself: only a
+    /// drag to another cell does.
     pub fn begin(&mut self, pos: AbsCellPos, mode: SelectionMode) {
-        self.dragging = true;
-        self.anchor_span = Some((pos, pos));
-        self.range = Some(SelectionRange {
-            anchor: pos,
-            focus: pos,
+        self.range = None;
+        self.drag = Some(PointerDrag {
+            start: pos,
+            end: pos,
             mode,
         });
     }
 
     /// Starts a word or line selection with precomputed `(start, end)` bounds.
     pub fn begin_span(&mut self, start: AbsCellPos, end: AbsCellPos, mode: SelectionMode) {
-        self.dragging = true;
-        self.anchor_span = Some((start, end));
-        self.range = Some(SelectionRange {
-            anchor: start,
-            focus: end,
-            mode,
-        });
+        self.set_span(start, end, mode);
+        self.drag = Some(PointerDrag { start, end, mode });
     }
 
     /// Updates selection focus during pointer drag.
     pub fn update(&mut self, pos: AbsCellPos) {
-        let Some(range) = &mut self.range else {
+        let Some(PointerDrag { start, end, mode }) = self.drag else {
             return;
         };
-        if let Some((a_start, a_end)) = self.anchor_span {
-            if pos < a_start {
-                range.anchor = a_end;
-                range.focus = pos;
-            } else if pos > a_end {
-                range.anchor = a_start;
-                range.focus = pos;
-            } else {
-                range.anchor = a_start;
-                range.focus = a_end;
-            }
+        let (anchor, focus) = if pos < start {
+            (end, pos)
+        } else if pos > end {
+            (start, pos)
         } else {
-            range.focus = pos;
-        }
+            (start, end)
+        };
+        let on_pressed_cell =
+            anchor == focus && matches!(mode, SelectionMode::Char | SelectionMode::Rectangle);
+        self.range = (!on_pressed_cell).then_some(SelectionRange {
+            anchor,
+            focus,
+            mode,
+        });
     }
 
-    /// Sets an explicit selection span directly (e.g. double-click word, triple-click line, or automation).
+    /// Sets an explicit selection span directly (e.g. automation).
     pub fn set_span(&mut self, anchor: AbsCellPos, focus: AbsCellPos, mode: SelectionMode) {
-        self.dragging = false;
-        self.anchor_span = Some((anchor, focus));
+        self.drag = None;
         self.range = Some(SelectionRange {
             anchor,
             focus,
@@ -209,20 +210,16 @@ impl SelectionState {
         });
     }
 
-    /// Completes an active pointer drag. Returns `false` when it was only a click, which leaves one
-    /// cell selected without the user having chosen any text.
+    /// Completes an active pointer drag. Returns `false` when it was only a click, which selects
+    /// nothing.
     pub fn finish(&mut self) -> bool {
-        self.dragging = false;
-        self.range.is_some_and(|range| {
-            matches!(range.mode, SelectionMode::Word | SelectionMode::Line)
-                || range.anchor != range.focus
-        })
+        self.drag = None;
+        self.is_active()
     }
 
     /// Clears the selection. Returns `true` if a selection was active.
     pub fn clear(&mut self) -> bool {
-        self.dragging = false;
-        self.anchor_span = None;
+        self.drag = None;
         self.range.take().is_some()
     }
 
@@ -558,18 +555,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn finish_tells_a_click_from_a_chosen_selection() {
+    fn a_click_selects_nothing_and_ends_the_selection_before_it() {
+        let cell = |col| AbsCellPos { abs_row: 0, col };
+        for mode in [SelectionMode::Char, SelectionMode::Rectangle] {
+            let mut selection = SelectionState::default();
+            selection.set_span(cell(1), cell(8), SelectionMode::Char);
+            selection.begin(cell(3), mode);
+            assert_eq!(selection.range(), None, "{mode:?} press");
+            // The pointer trembles inside the pressed cell.
+            selection.update(cell(3));
+            assert!(!selection.finish());
+            assert_eq!(selection.range(), None, "{mode:?} release");
+        }
+    }
+
+    #[test]
+    fn a_drag_selects_from_the_pressed_cell_until_it_returns_there() {
         let cell = |col| AbsCellPos { abs_row: 0, col };
         let mut selection = SelectionState::default();
         selection.begin(cell(3), SelectionMode::Char);
-        assert!(!selection.finish());
-
-        selection.begin(cell(3), SelectionMode::Char);
-        selection.update(cell(5));
+        for (col, expected) in [
+            (5, Some((cell(3), cell(5)))),
+            (3, None),
+            (1, Some((cell(1), cell(3)))),
+        ] {
+            selection.update(cell(col));
+            let ordered = selection.range().map(|range| range.ordered());
+            assert_eq!(ordered, expected, "drag to {col}");
+        }
         assert!(selection.finish());
 
+        // The button is up: the pointer no longer moves the end.
+        selection.update(cell(7));
+        let ordered = selection.range().map(|range| range.ordered());
+        assert_eq!(ordered, Some((cell(1), cell(3))));
+    }
+
+    #[test]
+    fn a_word_of_one_cell_is_selected_without_a_drag() {
+        let cell = |col| AbsCellPos { abs_row: 0, col };
+        let mut selection = SelectionState::default();
         selection.begin_span(cell(3), cell(3), SelectionMode::Word);
+        selection.update(cell(3));
         assert!(selection.finish());
+        assert!(selection.is_active());
     }
 
     #[test]

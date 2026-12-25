@@ -171,7 +171,7 @@ test("a binary or deleted file does not open as a pane", async () => {
   expect(app.shows("peek logo.bin")).toBe(true);
   await press(app, "escape");
 
-  await app.press("id:files-tab-changes");
+  await app.press("id:tab-changes");
   await app.press("id:files-change-row-apps/web/src/ui/pane-legacy.tsx");
   await app.waitFor("peek apps/web/src/ui/pane-legacy.tsx");
   await press(app, "enter");

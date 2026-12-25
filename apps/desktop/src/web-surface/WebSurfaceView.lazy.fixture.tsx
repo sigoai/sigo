@@ -16,6 +16,8 @@ function hiddenSurface(): WebSurfaceSnapshot {
     peekTabId: "",
     peekRoute: "",
     peekTitle: "",
+    dialog: false,
+    behindRoute: "",
     theme: "dark",
     resolvedTheme: "dark",
     density: "comfortable",

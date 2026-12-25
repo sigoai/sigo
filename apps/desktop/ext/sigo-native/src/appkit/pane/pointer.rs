@@ -7,7 +7,9 @@
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::AnyObject;
 use nsh_platform_macos::objc2::{class, msg_send};
-use nsh_platform_macos::objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSView};
+use nsh_platform_macos::objc2_app_kit::{
+    NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType, NSView,
+};
 use nsh_platform_macos::objc2_foundation::NSPoint;
 use sigo_terminal_client::{
     CellPoints, KeyMods, LinkTarget, MouseAction, MouseButton, MouseInput, MouseRouteOutcome,
@@ -123,17 +125,23 @@ fn wheel_phase(phase: NSEventPhase, momentum: NSEventPhase) -> WheelPhase {
     }
 }
 
+/// What a press leaves for the pane's view to do.
+pub(crate) enum PressOutcome {
+    Done,
+    /// `Cmd+click` on a link: open it in the browser or File Peek.
+    OpenLink(LinkTarget),
+    /// A secondary click that the terminal program does not take: the shell opens the pane menu.
+    ShowMenu,
+}
+
 /// Handles `mouseDown:` / `rightMouseDown:` / `otherMouseDown:` directly in Rust.
-///
-/// Returns `Some(LinkTarget)` when `Cmd+click` activated a link so the caller can dispatch
-/// `ExternalUrlPort` or File Peek.
 pub(crate) fn handle_mouse_down(
     view: &NSView,
     pane: &TerminalPane,
     event: &NSEvent,
     button: MouseButton,
     cell: CellMetricsCss,
-) -> Option<LinkTarget> {
+) -> PressOutcome {
     let mods = mods_from_flags(event.modifierFlags());
     let (x, y, col, row) = event_cell(view, event, cell);
 
@@ -149,24 +157,28 @@ pub(crate) fn handle_mouse_down(
         track_last_cell: true,
     };
     match pane.handle_mouse_event(&mouse_in) {
-        MouseRouteOutcome::ReportToPty(_) | MouseRouteOutcome::ConsumedSilent => return None,
+        MouseRouteOutcome::ReportToPty(_) | MouseRouteOutcome::ConsumedSilent => {
+            return PressOutcome::Done;
+        }
         MouseRouteOutcome::HandleLocally => {}
     }
 
-    if button != MouseButton::Left {
-        return None;
+    match button {
+        MouseButton::Left => {}
+        MouseButton::Right => return PressOutcome::ShowMenu,
+        _ => return PressOutcome::Done,
     }
 
     // 2. macOS `Cmd+click` opens hyperlinks or output file paths without starting selection (`NT-05`, `DP-083..084`).
     if mods.contains(KeyMods::SUPER)
         && let Some(link) = pane.link_at(col, row)
     {
-        return Some(link.target);
+        return PressOutcome::OpenLink(link.target);
     }
 
     // 3. macOS `Ctrl+click` opens context menu rather than starting selection.
     if mods.contains(KeyMods::CTRL) {
-        return None;
+        return PressOutcome::ShowMenu;
     }
 
     // 4. Click-count selection granularity: 1=Char (or Option+drag=Rectangle), 2=Word, 3+=Line (`NT-02`).
@@ -181,7 +193,23 @@ pub(crate) fn handle_mouse_down(
         SelectionMode::Char
     };
     pane.begin_selection(col, row, mode);
-    None
+    PressOutcome::Done
+}
+
+/// The right click that a `Ctrl+click` stands for. NSH sees a left press before the terminal does and
+/// skips the same event when it gets it again.
+pub(crate) fn right_press_for(event: &NSEvent) -> Option<Retained<NSEvent>> {
+    NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        NSEventType::RightMouseDown,
+        event.locationInWindow(),
+        event.modifierFlags() & !NSEventModifierFlags::Control,
+        event.timestamp(),
+        event.windowNumber(),
+        None,
+        event.eventNumber(),
+        1,
+        1.0,
+    )
 }
 
 /// Handles `mouseDragged:` / `rightMouseDragged:` / `otherMouseDragged:`.

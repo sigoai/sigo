@@ -3,7 +3,7 @@
 # Desktop · Workbench · File peek (FilePeek)
 
 - Source: [FilePeek.dc.html](../FilePeek.dc.html)
-- Source hash: `sha256:73a2306ded4ad55f`
+- Source hash: `sha256:26ad8793fcb9bb1b`
 - Page title: Desktop · File preview
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -85,11 +85,12 @@ State screenshots (run `pnpm design:render FilePeek` into `docs/design/export/Fi
 
 - **DeskFiles** (theme={{theme}}, files=ready, rail={{railOpen}}, selected={{selected}}, focus={{focus}}, panes={{panes}}, grid={{grid}}, pane-props={{paneProps}})
 - **DiffLines** (theme={{theme}}, lines={{lines}}, marked={{marked}}, tone={{tone}}, quiet={{quiet}})
+- **ChangeCounts** (theme={{theme}}, added=18, removed=4)
 - **DiffLines** (theme={{theme}}, lines={{lines}}, marked={{marked}}, tone={{tone}}, quiet={{quiet}})
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-pane`
+`--accent`, `--accent-dim`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-pane`
 
 ## Structure
 
@@ -171,9 +172,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - h2 “{{file.name}}”
       - if `{{hasSeg}}`
-        - span aria-label=“18 lines added, 4 removed”
-          - “+18”
-          - “−4”
+        - component **ChangeCounts**
         - div role=“tablist” aria-label=“View”
           - each `{{seg}}` as `s`
             - button role=“tab” aria-selected=“{{s.selected}}” type=“button” “{{s.label}}”
@@ -237,9 +236,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “⌘⏎”
 - “Copy”
 - “{{file.name}} file pane”
-- “18 lines added, 4 removed”
-- “+18”
-- “−4”
 - “Pane actions”
 
 ### Script (default data and state-switched copy)

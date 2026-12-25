@@ -3,7 +3,7 @@
 # Desktop · General settings (DeskSettingsGeneral)
 
 - Source: [DeskSettingsGeneral.dc.html](../DeskSettingsGeneral.dc.html)
-- Source hash: `sha256:f34253ee673da0d7`
+- Source hash: `sha256:afdb976422b2394b`
 - Page title: Desktop · General settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | default / advanced / updateReady / notificationsOff / attention / degraded / removeConfirm | "default" |
+| `view` | enum | default / advanced / updateReady / notificationsOff / attention / degraded / removeConfirm / neverAsks | "default" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | view=default / updateReady / attention / degraded / removeConfirm | desktop | partial | 1 |
-| view=advanced / notificationsOff | desktop | partial | 0 |
+| view=advanced / notificationsOff / neverAsks | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/design/export/DeskSettingsGeneral/`, 2×, not committed):
 
@@ -43,6 +43,8 @@ State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/desig
 | view=advanced | light | `DeskSettingsGeneral/view-advanced.light.png` |
 | view=notificationsOff | dark | `DeskSettingsGeneral/view-notificationsOff.dark.png` |
 | view=notificationsOff | light | `DeskSettingsGeneral/view-notificationsOff.light.png` |
+| view=neverAsks | dark | `DeskSettingsGeneral/view-neverAsks.dark.png` |
+| view=neverAsks | light | `DeskSettingsGeneral/view-neverAsks.light.png` |
 
 ## Shared components
 
@@ -82,6 +84,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “Allow notifications for Sigo to hear when an agent needs you.”
         - button type=“button” “Open System Settings”
     - section
+      - label “Ask before closing an agent at work”
+      - button role=“switch” aria-checked=“{{asks}}” type=“button”
       - if `{{upToDate}}`
         - “Sigo 0.2.0”
         - button type=“button” “Check for updates”
@@ -133,6 +137,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “macOS keeps Sigo quiet”
 - “Allow notifications for Sigo to hear when an agent needs you.”
 - “Open System Settings”
+- “Ask before closing an agent at work”
 - “Sigo 0.2.0”
 - “Check for updates”
 - “Sigo 0.3.0 is ready”

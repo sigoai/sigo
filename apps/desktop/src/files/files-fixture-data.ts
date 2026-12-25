@@ -1,6 +1,7 @@
 import type { FilePeekSliceVm, FilesRailSliceVm } from "sigo-native";
 
 import { EMPTY_FILE_PEEK_SLICE, EMPTY_FILES_RAIL_SLICE } from "./file-helpers.ts";
+import { LONG_CHANGES } from "./files-fixture-changes.ts";
 
 export const SAMPLE_TSX_CONTENT = [
   "import { useState } from 'react';",
@@ -57,7 +58,11 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
     ...EMPTY_FILES_RAIL_SLICE,
     open: true,
     activeTab:
-      state === "changed" || state === "clean" || state === "nogit" || state === "changesLoading"
+      state === "changed" ||
+      state === "long" ||
+      state === "clean" ||
+      state === "nogit" ||
+      state === "changesLoading"
         ? "changes"
         : "files",
     environmentId: "env-local",
@@ -221,66 +226,68 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
     changes:
       noChanges || state === "changesLoading"
         ? []
-        : [
-            {
-              path: "apps/web/src/features/workbench/workbench-layout.tsx",
-              name: "workbench-layout.tsx",
-              dir: "apps/web/src/features/workbench",
-              status: "M",
-              untracked: false,
-              added: 18,
-              removed: 4,
-              binary: false,
-              liveAgent: "claude",
-            },
-            {
-              path: "apps/web/src/features/workbench/pane-drop.ts",
-              name: "pane-drop.ts",
-              dir: "apps/web/src/features/workbench",
-              status: "A",
-              untracked: true,
-              added: 11,
-              removed: 0,
-              binary: false,
-              liveAgent: null,
-            },
-            {
-              path: "apps/web/src/ui/pane-frame.tsx",
-              name: "pane-frame.tsx",
-              dir: "apps/web/src/ui",
-              status: "M",
-              untracked: false,
-              added: 12,
-              removed: 3,
-              binary: false,
-              liveAgent: null,
-            },
-            {
-              path: "apps/web/src/ui/pane-legacy.tsx",
-              name: "pane-legacy.tsx",
-              dir: "apps/web/src/ui",
-              status: "D",
-              untracked: false,
-              added: 0,
-              removed: 5,
-              binary: false,
-              liveAgent: null,
-            },
-            {
-              path: "package.json",
-              name: "package.json",
-              dir: "",
-              status: "M",
-              untracked: false,
-              added: 5,
-              removed: 0,
-              binary: false,
-              liveAgent: null,
-            },
-          ],
-    changesFileCount: noChanges || state === "changesLoading" ? 0 : 5,
-    changesAdded: 46,
-    changesRemoved: 12,
+        : state === "long"
+          ? LONG_CHANGES
+          : [
+              {
+                path: "apps/web/src/features/workbench/workbench-layout.tsx",
+                name: "workbench-layout.tsx",
+                dir: "apps/web/src/features/workbench",
+                status: "M",
+                untracked: false,
+                added: 18,
+                removed: 4,
+                binary: false,
+                liveAgent: "claude",
+              },
+              {
+                path: "apps/web/src/features/workbench/pane-drop.ts",
+                name: "pane-drop.ts",
+                dir: "apps/web/src/features/workbench",
+                status: "A",
+                untracked: true,
+                added: 11,
+                removed: 0,
+                binary: false,
+                liveAgent: null,
+              },
+              {
+                path: "apps/web/src/ui/pane-frame.tsx",
+                name: "pane-frame.tsx",
+                dir: "apps/web/src/ui",
+                status: "M",
+                untracked: false,
+                added: 12,
+                removed: 3,
+                binary: false,
+                liveAgent: null,
+              },
+              {
+                path: "apps/web/src/ui/pane-legacy.tsx",
+                name: "pane-legacy.tsx",
+                dir: "apps/web/src/ui",
+                status: "D",
+                untracked: false,
+                added: 0,
+                removed: 5,
+                binary: false,
+                liveAgent: null,
+              },
+              {
+                path: "package.json",
+                name: "package.json",
+                dir: "",
+                status: "M",
+                untracked: false,
+                added: 5,
+                removed: 0,
+                binary: false,
+                liveAgent: null,
+              },
+            ],
+    changesFileCount: noChanges || state === "changesLoading" ? 0 : state === "long" ? 32 : 5,
+    changesAdded: state === "long" ? 14_366 : 46,
+    changesRemoved: state === "long" ? 1 : 12,
   };
   return base;
 }

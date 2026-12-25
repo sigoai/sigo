@@ -29,6 +29,9 @@ test("the title row names the pane, opens its menu, and updates alone", async ()
   await app.press("id:btn-inspect-menu");
   expect(app.shows("text:menu:pane-menu-p2")).toBe(true);
   expect(app.shows("Copy terminal ID (vps-tokyo/t3)")).toBe(true);
+  await app.rightClick("id:terminal-surface-slot-p1");
+  await app.press("id:btn-inspect-menu");
+  expect(app.shows("text:menu:pane-menu-p1")).toBe(true);
 
   // Rename happens in place, and Escape keeps the old name.
   await app.press("id:pane-title-button-p1");

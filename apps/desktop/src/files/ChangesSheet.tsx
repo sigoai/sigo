@@ -1,13 +1,24 @@
-import { type Accessor, effect, type ListRef, signal, Text, untracked, View } from "nsh";
+import {
+  type Accessor,
+  cleanup,
+  computed,
+  effect,
+  type ListRef,
+  signal,
+  Text,
+  untracked,
+  View,
+} from "nsh";
 import type { FilesChangeEntrySliceVm, FilesRailSliceVm } from "sigo-native";
 
 import { List } from "../ui/index.ts";
-import { changeReader, scrollPlace } from "./changes-sheet.ts";
+import { changeReader, linePicks, type Pieces, scrollPlace } from "./changes-sheet.ts";
 import { ChangeCounts, ChangeNote } from "./ChangesNotes.tsx";
-import { DIFF_LINE_HEIGHT, FileDiff } from "./FileDiff.tsx";
+import { DIFF_LINE_HEIGHT, DiffPiece } from "./FileDiff.tsx";
 import { type FilesNavigation, peekFile } from "./files-navigation.ts";
-import { FilesChangeRow } from "./FilesRailRows.tsx";
-import type { PatchSelection } from "./patch-lines.ts";
+import { CHANGE_ROW_HEIGHT, FilesChangeRow } from "./FilesRailRows.tsx";
+import type { PatchPiece, PatchSelection } from "./patch-lines.ts";
+import { revealRow } from "./reveal-row.ts";
 
 /** A change with more lines than this opens only when asked for. */
 const LARGE_CHANGE_LINES = 2_000;
@@ -16,15 +27,29 @@ export interface ChangesListProps {
   readonly rail: Accessor<FilesRailSliceVm>;
   readonly current: Accessor<string>;
   readonly navigation: FilesNavigation;
+  /** Gives the keyboard back to the sheet, which a press on a row takes from it. */
+  readonly takeKeyboard: () => void;
 }
 
 /** The changed files at the left of the Changes sheet (`DeskChanges.dc.html`). */
 export function ChangesList(props: ChangesListProps) {
   const list = signal<ListRef | undefined>(undefined);
+  const height = signal(0);
+  const life = { opened: false, over: false };
+  cleanup(() => {
+    life.over = true;
+  });
   effect(() => {
     const path = props.current();
+    const view = list();
     const index = untracked(() => props.rail().changes.findIndex((entry) => entry.path === path));
-    if (index >= 0) list()?.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
+    if (!view || index < 0) return;
+    if (life.opened) {
+      // A row that was pressed stays under the pointer.
+      const shown = () => !life.over && view === list();
+      void untracked(() => revealRow(view, index, CHANGE_ROW_HEIGHT, { height, shown }));
+    } else view.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
+    life.opened = true;
   });
   return (
     <View
@@ -40,12 +65,13 @@ export function ChangesList(props: ChangesListProps) {
         </Text>
         <ChangeCounts added={props.rail().changesAdded} removed={props.rail().changesRemoved} />
       </View>
-      <View class="flex-1 px-2.5">
+      <View class="flex-1" onLayout={(event) => height.set(event.bounds.size.height)}>
         <List
           ref={(view) => list.set(view)}
           each={props.rail().changes}
           keyExtractor={(entry) => entry?.path ?? ""}
-          estimatedItemSize={45}
+          estimatedItemSize={CHANGE_ROW_HEIGHT}
+          contentStyle={{ paddingHorizontal: 10 }}
           class="flex-1"
         >
           {(entry) => (
@@ -55,7 +81,10 @@ export function ChangesList(props: ChangesListProps) {
                   item={row()}
                   selected={props.current() === row().path}
                   testIDPrefix="changes-sheet-row"
-                  onPress={() => peekFile(props.rail(), row().path, props.navigation)}
+                  onPress={() => {
+                    peekFile(props.rail(), row().path, props.navigation);
+                    props.takeKeyboard();
+                  }}
                 />
               )}
             </If>
@@ -75,25 +104,43 @@ export interface ChangesBodyProps {
   readonly onSelect: (path: string, selection: PatchSelection | null) => void;
 }
 
+/** A row of the sheet: a piece of the lines of a file, or what stands in place of them. */
+interface SheetRow {
+  readonly entry: FilesChangeEntrySliceVm;
+  /** Which piece of the file it is. The first one has the head of the file. */
+  readonly part: number;
+  readonly piece: PatchPiece | undefined;
+}
+
 /**
  * Every changed file, one under the other (`DeskChanges.dc.html`, Decision 0187). A file is read
- * once it comes near the view.
+ * once it comes near the view, and its lines are made piece by piece as they do.
  */
 export function ChangesBody(props: ChangesBodyProps) {
   const wanted = signal<ReadonlySet<string>>(new Set());
   const list = signal<ListRef | undefined>(undefined);
-  const entryOf = (path: string) => props.rail().changes.find((entry) => entry.path === path);
   const reader = changeReader((path) => props.navigation.readChange(path));
+  const rows = computed(() =>
+    props.rail().changes.flatMap((entry): SheetRow[] => {
+      const pieces = reader.piecesOf(entry.path);
+      if (!pieces || pieces.length === 0) return [{ entry, part: 0, piece: undefined }];
+      return pieces.map((piece, part) => ({ entry, part, piece }));
+    }),
+  );
+  const waits = (entry: FilesChangeEntrySliceVm) =>
+    entry.added + entry.removed > LARGE_CHANGE_LINES && !wanted().has(entry.path);
   const place = scrollPlace(async () => {
     const at = await list()?.measureScrollPosition();
-    return at && props.rail().changes[at.index]?.path;
+    return at && rows()[at.index]?.entry.path;
   });
+
+  const picks = linePicks(reader.piecesOf, (path, selection) => props.onSelect(path, selection));
 
   effect(() => {
     const patch = props.currentPatch();
     if (patch === "") return;
     untracked(() => {
-      const entry = entryOf(props.current());
+      const entry = props.rail().changes.find(({ path }) => path === props.current());
       if (entry) reader.put(entry, patch);
     });
   });
@@ -102,7 +149,7 @@ export function ChangesBody(props: ChangesBodyProps) {
     const path = props.current();
     const view = list();
     if (!view) return;
-    const index = untracked(() => props.rail().changes.findIndex((entry) => entry.path === path));
+    const index = untracked(() => rows().findIndex(({ entry }) => entry.path === path));
     if (index >= 0 && place.moveTo(path)) view.scrollToIndex({ index, animated: false });
   });
 
@@ -113,35 +160,45 @@ export function ChangesBody(props: ChangesBodyProps) {
     <View testID="changes-sheet-body" class="flex-1 overflow-hidden" onWheel={followScroll}>
       <List
         ref={(view) => list.set(view)}
-        each={props.rail().changes}
-        keyExtractor={(entry) => entry?.path ?? ""}
+        each={rows()}
+        keyExtractor={(row) => (row ? rowKey(row) : "")}
         estimatedItemSize={400}
         class="flex-1"
       >
-        {(entry, index) => (
-          <If when={entry()}>
-            {(change) => {
+        {(row, index) => (
+          <If when={row()}>
+            {(shown) => {
+              const entry = () => shown().entry;
               effect(() => {
-                const now = change();
-                const large = now.added + now.removed > LARGE_CHANGE_LINES;
-                if (!now.binary && (!large || wanted().has(now.path))) {
-                  untracked(() => reader.load(now));
-                }
+                const now = shown();
+                if (now.part > 0 || now.entry.binary || waits(now.entry)) return;
+                untracked(() => reader.load(now.entry));
               });
               return (
                 <View class="flex-col">
-                  {index() > 0 ? <FileHead entry={change()} /> : null}
-                  <ChangeLines
-                    entry={change()}
-                    patch={reader.patchOf(change().path)}
-                    waits={
-                      change().added + change().removed > LARGE_CHANGE_LINES &&
-                      !wanted().has(change().path)
+                  {shown().part === 0 && index() > 0 ? <FileHead entry={entry()} /> : null}
+                  <If
+                    when={shown().piece}
+                    else={
+                      <NoLines
+                        entry={entry()}
+                        waits={waits(entry())}
+                        pieces={reader.piecesOf(entry().path)}
+                        onShow={() => wanted.set(new Set(wanted()).add(entry().path))}
+                        onRetry={() => reader.load(entry(), true)}
+                      />
                     }
-                    onShow={() => wanted.set(new Set(wanted()).add(change().path))}
-                    onRetry={() => reader.load(change(), true)}
-                    onSelect={(selection) => props.onSelect(change().path, selection)}
-                  />
+                  >
+                    {(piece) => (
+                      <DiffPiece
+                        testID={`changes-sheet-diff-${rowKey(shown())}`}
+                        file={entry()}
+                        piece={piece()}
+                        digits={digitsOf(reader.piecesOf(entry().path))}
+                        picks={picks}
+                      />
+                    )}
+                  </If>
                 </View>
               );
             }}
@@ -150,6 +207,17 @@ export function ChangesBody(props: ChangesBodyProps) {
       </List>
     </View>
   );
+}
+
+/** The first row of a file has the key of the file. */
+const rowKey = ({ entry, part }: SheetRow) => (part === 0 ? entry.path : `${entry.path}#${part}`);
+
+/** How long the longest line number of a file is. */
+function digitsOf(pieces: Pieces): number {
+  // The last piece can have lines of one side only.
+  const last = (side: "old" | "new") =>
+    pieces?.findLast((piece) => piece[side].length > 0)?.[side].at(-1)?.number ?? 0;
+  return Math.max(2, String(Math.max(last("old"), last("new"))).length);
 }
 
 function FileHead(props: { readonly entry: FilesChangeEntrySliceVm }) {
@@ -171,16 +239,17 @@ function FileHead(props: { readonly entry: FilesChangeEntrySliceVm }) {
   );
 }
 
-interface ChangeLinesProps {
+interface NoLinesProps {
   readonly entry: FilesChangeEntrySliceVm;
-  readonly patch: string | null | undefined;
   readonly waits: boolean;
+  /** `null` when the file could not be read, `undefined` while it is, else none. */
+  readonly pieces: Pieces;
   readonly onShow: () => void;
   readonly onRetry: () => void;
-  readonly onSelect: (selection: PatchSelection | null) => void;
 }
 
-function ChangeLines(props: ChangeLinesProps) {
+/** What stands in place of the lines of a file. */
+function NoLines(props: NoLinesProps) {
   const id = () => props.entry.path;
   return (
     <>
@@ -196,7 +265,7 @@ function ChangeLines(props: ChangeLinesProps) {
             />
           );
         }
-        if (props.patch === undefined) {
+        if (props.pieces === undefined) {
           return (
             <View
               role="status"
@@ -213,7 +282,7 @@ function ChangeLines(props: ChangeLinesProps) {
             </View>
           );
         }
-        if (props.patch === null) {
+        if (props.pieces === null) {
           return (
             <ChangeNote
               text="This change could not be read."
@@ -225,16 +294,7 @@ function ChangeLines(props: ChangeLinesProps) {
             />
           );
         }
-        if (props.patch === "") return <ChangeNote text="This change has no lines to show." />;
-        return (
-          <FileDiff
-            testID={`changes-sheet-diff-${id()}`}
-            patch={props.patch}
-            name={props.entry.name}
-            fitContent
-            onSelect={props.onSelect}
-          />
-        );
+        return <ChangeNote text="This change has no lines to show." />;
       }}
     </>
   );

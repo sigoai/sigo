@@ -1,0 +1,16 @@
+❯ fix the flaky retry test
+
+⏺ Done. The retry test waits for the server now.
+
+❯ /status
+
+────────────────────────────────────────────────────────────
+  Status   Config   Usage   Stats
+
+  Version:           2.1.358
+  Session kind:      interactive
+  cwd:               ~/work/sigo
+  Model:             haiku (claude-haiku-5-5)
+  Auto mode server:  Disabled
+
+  ←/→ to switch · esc to close

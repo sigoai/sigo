@@ -33,7 +33,7 @@ import {
 } from "./shell/index.ts";
 import { QuestionDialog } from "./ui/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
-import { WebSurfaceView } from "./web-surface/index.ts";
+import { stageKind, WebSurfaceView } from "./web-surface/index.ts";
 import { askBeforeClosing } from "./workbench/chrome/close-question.ts";
 import { DeskWorkbenchOverlays } from "./workbench/overlays/DeskWorkbenchOverlays.tsx";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
@@ -222,7 +222,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
       {() =>
         !props.overlays?.peek &&
         props.filePeek &&
-        (props.webSurface?.().presentation.kind ?? "workbench") === "workbench" ? (
+        stageKind(props.webSurface?.()) === "workbench" ? (
           <FilePeekOverlay
             peek={props.filePeek}
             rail={props.filesRail}

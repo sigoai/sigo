@@ -115,7 +115,7 @@ export function PaletteResultsList(props: PaletteResultsListProps) {
       testID="command-palette-results"
       role="listbox"
       accessibilityLabel={props.listLabel()}
-      class="px-2 pt-1.5 pb-2"
+      class="pt-1.5 pb-2"
       style={{ height: listHeight() + 14 }}
     >
       <List
@@ -123,6 +123,7 @@ export function PaletteResultsList(props: PaletteResultsListProps) {
         each={props.entries()}
         keyExtractor={(entry) => entry.key}
         estimatedItemSize={40}
+        contentStyle={{ paddingHorizontal: 8 }}
         class="flex-1 w-full"
         empty={
           <View class="h-[72px] py-6 px-3 items-center justify-center">

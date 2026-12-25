@@ -17,7 +17,9 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 .page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
 .behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
 /* The one dialog (rules D1 to D8) */
-.scrim{position:absolute;z-index:3;inset:0;background:var(--fill-scrim)}
+/* The whole window behind it is out of focus, sidebar and tabs too (rule D1). A browser only dims */
+.scrim{position:absolute;z-index:3;inset:0;background:color-mix(in oklch,transparent,var(--fill-scrim) 40%);backdrop-filter:blur(8px)}
+.web .scrim{background:var(--fill-scrim);backdrop-filter:none}
 .dialog{position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:480px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
 .dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
 .lead{margin:4px 0 0;color:var(--fg-muted)}
@@ -58,13 +60,23 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 </style>
 </helmet>
 <!-- Making a Bot asks three things and has an answer for each, so Command-Return is enough: a name, where it works, and what it thinks with. Everything else is told to the Bot itself, in its first conversation -->
-<div class="{{themeClass}} page">
+<div class="{{themeClass}} page {{platform}}">
   <div aria-hidden="{{dialog}}" class="behind">
     <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bot-add="{{botAdd}}" bot-selected="{{botSelected}}" offline-machine="{{offlineMachine}}" hint-size="100%,900px"></dc-import>
   </div>
 
   <sc-if value="{{dialog}}" hint-placeholder-val="{{ true }}">
   <div class="scrim" aria-hidden="true"></div>
+  <!-- The app is still starting its Web page, or cannot reach it: a card holds the place of the dialog and can be closed (rule D8) -->
+  <sc-if value="{{opening}}" hint-placeholder-val="{{ false }}">
+  <section class="dialog" role="dialog" aria-modal="true" aria-label="New Bot">
+    <h2 style="padding-right: 36px">New Bot</h2>
+    <button type="button" aria-label="Close" class="btn plain" style="position: absolute; top: 20px; right: 20px; width: 28px; height: 28px; padding: 0; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    <sc-if value="{{bars}}" hint-placeholder-val="{{ true }}"><div role="status" aria-label="Loading New Bot" style="height: 220px; box-sizing: border-box; margin-top: 20px; padding: 32px 24px; display: flex; flex-direction: column; gap: 12px"><sc-for list="{{bars}}" as="b" hint-placeholder-count="4"><span style="{{b}}"></span></sc-for></div></sc-if>
+    <sc-if value="{{stop}}" hint-placeholder-val="{{ false }}"><div role="alert" style="height: 220px; margin-top: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center"><h3 style="margin: 0; font-size: 14px; font-weight: 600">{{stop.title}}</h3><p style="margin: 8px 0 16px; max-width: 420px; color: var(--fg-muted)">{{stop.text}}</p><button type="button" class="btn">Try again</button></div></sc-if>
+  </section>
+  </sc-if>
+  <sc-if value="{{form}}" hint-placeholder-val="{{ true }}">
   <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="new-bot">
     <h2 id="new-bot">New Bot</h2>
     <p class="lead">It works on its own and asks you when it needs a decision.</p>
@@ -107,6 +119,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
     </footer>
   </section>
   </sc-if>
+  </sc-if>
 
   <!-- What the dialog leads to: the new Bot's own page, which asks for its first piece of work -->
   <sc-if value="{{first}}" hint-placeholder-val="{{ false }}">
@@ -131,15 +144,17 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["ready","cloud","models","noModel","freePlan","offline","creating","failed","first","firstNoModel"],"default":"ready"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["ready","cloud","models","noModel","freePlan","offline","creating","failed","opening","unreachable","first","firstNoModel"],"default":"ready"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desktop';
     // ready: this computer and what is ready on it are chosen. cloud: the Cloud computer is chosen, which changes what it can think with. models: that menu is open. noModel: nothing is ready there; the Bot can still be made.
-    // freePlan: the Cloud computer is not in the plan. offline: the person's computer cannot be reached, so the Cloud computer is chosen. creating after 300ms, and failed. first, firstNoModel: the page the new Bot opens on
+    // freePlan: the Cloud computer is not in the plan. offline: the person's computer cannot be reached, so the Cloud computer is chosen. creating after 300ms, and failed. opening, unreachable: the desktop app has no Web page yet, or cannot reach it. first, firstNoModel: the page the new Bot opens on
     const state = this.props.state ?? 'ready';
     const web = platform === 'web';
     const first = state.startsWith('first');
+    const stop = state === 'unreachable' ? { title: "Can't load this page", text: 'Sigo keeps trying in the background and opens the page when it responds.' } : null;
+    const opening = !!stop || state === 'opening';
     const cloud = ['cloud', 'offline', 'creating', 'failed'].includes(state);
     const none = state === 'noModel' || state === 'firstNoModel';
     const botDots = (seed, n) => {
@@ -164,7 +179,9 @@ class Component extends DCLogic {
       { name: 'Claude Code', note: 'Sign in…', role: 'menuitem', on: null, cls: 'item' }, { name: 'Add provider…', note: '', role: 'menuitem', on: null, cls: 'item' }];
     const busy = state === 'creating';
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, dialog: !first, first, needsModel: state === 'firstNoModel',
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, dialog: !first, form: !first && !opening, opening, stop,
+      bars: stop ? null : [38, 92, 84, 56].map((w) => 'width: ' + w + '%; height: 12px; border-radius: var(--radius-inner); background: var(--fill-regular)'),
+      first, needsModel: state === 'firstNoModel',
       botAdd: first ? [5, 5, 'Nova'] : null, botSelected: first ? 'Nova' : '', offlineMachine: gone ? 'MacBook Pro' : undefined,
       dots: botDots(5, 9), dotsLarge: botDots(5, 11),
       places: [

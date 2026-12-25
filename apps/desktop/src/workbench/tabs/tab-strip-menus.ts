@@ -6,14 +6,11 @@ import {
   type DesktopMenuEntry,
   foldTailLabel,
   getBrandAsset,
+  type IconName,
+  menuLabel,
 } from "../../ui/index.ts";
 import { scratchDisabledHint } from "../scratch/scratch-sheet-model.ts";
 import { AGENT_PRESETS, type AgentPresetId, tabMark } from "./tab-strip-model.ts";
-
-/** A native menu draws no second text at the end of a row, so the note follows the name. */
-function withNote(label: string, note: string | undefined): string {
-  return note ? `${label} · ${note}` : label;
-}
 
 export interface CreateMenuActions {
   readonly start: (what: AgentPresetId | "terminal") => void;
@@ -42,7 +39,7 @@ function agentRows(
     })),
     ...missing.map((agent) => ({
       id: `create-agent-${agent.id}`,
-      label: withNote(agent.name, "Not installed"),
+      label: menuLabel(agent.name, "Not installed"),
       // The SVG, so it is as gray as its name.
       icon: getBrandAsset(agent.mark),
       disabled: true,
@@ -57,9 +54,9 @@ function scratchRow(scratch: ScratchSnapshot | undefined, toggle: () => void): D
     id: "create-scratch",
     label: scratch?.open
       ? "Hide scratch terminal"
-      : withNote(
+      : menuLabel(
           "New scratch terminal",
-          off ? scratchDisabledHint(scratch.disabledReason) : running ? "Running" : undefined,
+          off ? scratchDisabledHint(scratch.disabledReason) : running ? "Running" : null,
         ),
     icon: running ? "terminal-active" : "terminal",
     ...(off ? { disabled: true } : { shortcut: "mod+j", onSelect: toggle }),
@@ -86,7 +83,7 @@ export function createMenu(
     {
       id: "open-new-terminal-dialog",
       label: "New terminal…",
-      icon: "terminal",
+      icon: "square",
       onSelect: actions.newTerminal,
     },
     scratchRow(scratch, actions.toggleScratch),
@@ -94,13 +91,13 @@ export function createMenu(
     {
       id: "create-new-worktree",
       label: "New worktree…",
-      icon: "git-branch",
+      icon: "plus",
       onSelect: () => actions.pickWorktree("new"),
     },
     {
       id: "create-open-worktree",
       label: "Open worktree…",
-      icon: "folder-open",
+      icon: "git-branch",
       onSelect: () => actions.pickWorktree("open"),
     },
   ];
@@ -128,7 +125,7 @@ export function moreTabsMenu(
     const mark = tabMark(tab);
     return {
       id: `tab-${tab.id}`,
-      label: withNote(tab.title, mark ? AGENT_STATE_WORDS[mark] : undefined),
+      label: menuLabel(tab.title, mark ? AGENT_STATE_WORDS[mark] : null),
       icon: agentMenuIcon(tab.programKey, tab.isAgent ? "agent" : "shell"),
       onSelect: () => select(tab.id),
     };
@@ -150,9 +147,10 @@ export function tabMenu(
   },
 ): readonly DesktopMenuEntry[] {
   const last = count - 1;
-  const move = (id: string, label: string, to: number, can: boolean) => ({
+  const move = (id: string, label: string, icon: IconName, to: number, can: boolean) => ({
     id: `tab-move-${id}`,
     label,
+    icon,
     ...(can ? { onSelect: () => actions.move(to) } : { disabled: true }),
   });
   return [
@@ -160,14 +158,14 @@ export function tabMenu(
     {
       id: "tab-move",
       label: "Move",
-      icon: "arrow-right",
+      icon: "arrow-left-right",
       disabled: count < 2,
       submenu: [
-        move("left", "Left", index - 1, index > 0),
-        move("right", "Right", index + 1, index < last),
+        move("left", "Left", "arrow-left", index - 1, index > 0),
+        move("right", "Right", "arrow-right", index + 1, index < last),
         { type: "separator" },
-        move("start", "To the start", 0, index > 0),
-        move("end", "To the end", last, index < last),
+        move("start", "To the start", "arrow-left-to-line", 0, index > 0),
+        move("end", "To the end", "arrow-right-to-line", last, index < last),
       ],
     },
     ...(agent && agent.length > 0

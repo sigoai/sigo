@@ -3,7 +3,7 @@
 # Desktop · Workbench · Changes sheet (DeskChanges)
 
 - Source: [DeskChanges.dc.html](../DeskChanges.dc.html)
-- Source hash: `sha256:c80e4337e528ee45`
+- Source hash: `sha256:b949d21b153c4396`
 - Page title: Desktop · Changes sheet
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -60,12 +60,17 @@ State screenshots (run `pnpm design:render DeskChanges` into `docs/design/export
 ## Shared components
 
 - **DeskFiles** (theme={{theme}}, files={{filesState}}, width={{width}})
+- **Scrollbar** (theme={{theme}}, height=330)
+- **ChangeCounts** (theme={{theme}}, added={{total.add}}, removed={{total.del}})
 - **StateMark** (theme={{theme}}, state=working, size=12)
+- **ChangeCounts** (theme={{theme}}, added={{f.add}}, removed={{f.del}})
+- **ChangeCounts** (theme={{theme}}, added={{current.add}}, removed={{current.del}})
+- **Scrollbar** (theme={{theme}}, height=64, state=hover)
 - **DiffLines** (theme={{theme}}, lines={{lines}}, marked={{marked}}, tone={{tone}})
 
 ## Token
 
-`--accent-dim`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--font-sans`, `--line-control`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`
+`--accent-dim`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--font-sans`, `--line-control`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`
 
 ## Structure
 
@@ -75,23 +80,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 - section role=“dialog” aria-label=“Changes in sigo” aria-modal=“true”
   - if `{{hasList}}`
     - nav aria-label=“Changed files”
+      - if `{{scrolls}}`
+        - component **Scrollbar**
       - h2 “Changes”
       - “{{total.files}}”
-      - “{{total.add}}”
-      - “{{total.del}}”
+      - component **ChangeCounts**
       - each `{{files}}` as `f`
         - button aria-current=“{{f.on}}” type=“button” title=“{{f.path}}”
-          - “{{f.name}}”
-          - “{{f.dir}}”
+          - “{{f.short}}”
+          - “{{f.folder}}”
           - if `{{f.live}}`
             - component **StateMark**
-          - if `{{f.add}}` “{{f.add}}”
-          - if `{{f.del}}` “{{f.del}}”
+          - component **ChangeCounts**
   - header
     - if `{{hasFile}}`
       - h2 “{{current.name}}”
-      - if `{{current.add}}` “{{current.add}}”
-      - if `{{current.del}}` “{{current.del}}”
+      - component **ChangeCounts**
       - “{{current.dir}}”
     - if `{{hasPager}}`
       - div role=“group” aria-label=“Changed files”
@@ -114,6 +118,8 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{strip}}`
     - div role=“status” “{{strip}}”
   - div role=“region” aria-label=“What changed”
+    - if `{{scrolls}}`
+      - component **Scrollbar**
     - if `{{hasLines}}`
       - component **DiffLines**
     - if `{{isLoading}}`
@@ -190,6 +196,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “pane={pane}”
 - “</div>”
 - “function toGridTracks(layout: PaneLayout) {”
+- “SidebarAgentGroupHead.tsx”
+- “ijl.,”
+- “en-US”
 - “The changes could not be read”
 - “MacBook Pro took too long to answer.”
 - “Try again”
