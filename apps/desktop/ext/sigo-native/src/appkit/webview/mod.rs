@@ -22,6 +22,7 @@ pub(super) mod delegate;
 mod dialog;
 pub(crate) mod policy;
 mod scheme_handler;
+mod window_drag;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -51,6 +52,9 @@ use crate::appkit::webview::policy::{
     BUNDLED_SCHEME, WebOriginMode, build_csp, initial_url, js_string_literal,
 };
 use crate::appkit::webview::scheme_handler::SigoSchemeHandler;
+use crate::appkit::webview::window_drag::{
+    TITLE_ROW_ATTRIBUTE, WINDOW_DRAG_HANDLER_NAME, window_drag_script,
+};
 use crate::launch;
 use crate::page_zoom::{PageZoom, PageZoomLevel};
 #[cfg(feature = "automation")]
@@ -62,6 +66,9 @@ pub(crate) use dialog::picture_page;
 
 /// Registered NSH native component tag name consumed by `nativeComponent("sigo.webview", ...)`.
 pub(crate) const NAME: &str = "sigo.webview";
+
+/// What the page may post to; `SigoWebDelegate` receives both and checks who sent it.
+const MESSAGE_HANDLERS: [&str; 2] = [BRIDGE_HANDLER_NAME, WINDOW_DRAG_HANDLER_NAME];
 
 fn audit_storage_enabled() -> bool {
     #[cfg(any(debug_assertions, feature = "automation"))]
@@ -83,6 +90,7 @@ fn audit_storage_enabled() -> bool {
 unsafe fn install_bridge_user_script(content_controller: &AnyObject, props: &WebViewProps) {
     let mut bridge_js =
         build_bridge_user_script(props.service_origin.as_deref(), audit_storage_enabled());
+    bridge_js.push_str(&window_drag_script());
     bridge_js.push_str(&place_script(props));
     // The caller guarantees the main thread and a valid `WKUserContentController`.
     // SAFETY: `removeAllUserScripts` takes no arguments and returns void.
@@ -109,13 +117,15 @@ unsafe fn install_bridge_user_script(content_controller: &AnyObject, props: &Web
 /// Publishes the space native window controls take, in the page's zoomed CSS pixels, and whether the
 /// page is a dialog over the whole window.
 fn place_script(props: &WebViewProps) -> String {
-    let inset = f64::from(props.header_inset) / props.page_zoom.factor();
+    let inset = f64::from(props.header_inset.unwrap_or(0)) / props.page_zoom.factor();
     let dialog = props.dialog;
+    let title_row = props.header_inset.is_some() && !dialog;
     format!(
         ";(() => {{
             const apply = () => {{
                 document.documentElement.style.setProperty('--sigo-native-header-inset', '{inset}px');
                 document.documentElement.toggleAttribute('data-sigo-dialog', {dialog});
+                document.documentElement.toggleAttribute('{TITLE_ROW_ATTRIBUTE}', {title_row});
             }};
             if (document.documentElement) apply();
             else {{
@@ -177,7 +187,9 @@ fn notify_surface_visibility(web: &AnyObject, visible: bool) {
 struct WebViewProps {
     service_origin: Option<String>,
     visible: bool,
-    header_inset: u32,
+    /// From the edge of a full page to the end of the window controls over it; none in a peek,
+    /// whose title row is not at the top of the window.
+    header_inset: Option<u32>,
     /// In `sigo.webview.dialog`, with nothing drawn around the dialog.
     dialog: bool,
     page_zoom: PageZoomLevel,
@@ -215,12 +227,14 @@ impl LiveWebView {
         // a retained controller.
         let content: Retained<AnyObject> =
             unsafe { msg_send![&self.config, userContentController] };
-        // SAFETY: `removeScriptMessageHandlerForName:` takes an NSString and returns void.
-        unsafe {
-            let _: () = msg_send![
-                &content,
-                removeScriptMessageHandlerForName: &*NSString::from_str(BRIDGE_HANDLER_NAME)
-            ];
+        for name in MESSAGE_HANDLERS {
+            // SAFETY: `removeScriptMessageHandlerForName:` takes an NSString and returns void.
+            unsafe {
+                let _: () = msg_send![
+                    &content,
+                    removeScriptMessageHandlerForName: &*NSString::from_str(name)
+                ];
+            }
         }
         // SAFETY: `removeAllUserScripts` takes no arguments and returns void.
         let _: () = unsafe { msg_send![&content, removeAllUserScripts] };
@@ -405,14 +419,16 @@ fn build_live_webview(
 
     // SAFETY: `userContentController` returns the configuration's retained controller.
     let content: Retained<AnyObject> = unsafe { msg_send![&config, userContentController] };
-    // SAFETY: `addScriptMessageHandler:name:` takes a live WKScriptMessageHandler and an NSString
-    // and returns void.
-    unsafe {
-        let _: () = msg_send![
-            &content,
-            addScriptMessageHandler: &*delegate,
-            name: &*NSString::from_str(BRIDGE_HANDLER_NAME)
-        ];
+    for name in MESSAGE_HANDLERS {
+        // SAFETY: `addScriptMessageHandler:name:` takes a live WKScriptMessageHandler and an
+        // NSString and returns void.
+        unsafe {
+            let _: () = msg_send![
+                &content,
+                addScriptMessageHandler: &*delegate,
+                name: &*NSString::from_str(name)
+            ];
+        }
     }
 
     // SAFETY: main thread, and `content` is a live WKUserContentController.
@@ -534,7 +550,7 @@ impl SigoWebViewComponent {
         let props = WebViewProps {
             service_origin: env_service_origin,
             visible: false,
-            header_inset: 0,
+            header_inset: None,
             dialog: false,
             page_zoom: PageZoomLevel::default(),
             inspectable: default_inspectable,
@@ -604,6 +620,7 @@ impl NativeComponent for SigoWebViewComponent {
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         let mut live_surface_visible: Option<(Retained<AnyObject>, bool)> = None;
         let mut became_visible = false;
+        let mut place_changed = false;
         let mut live_place_update = None;
         {
             let mut st = self.state.borrow_mut();
@@ -622,18 +639,9 @@ impl NativeComponent for SigoWebViewComponent {
                     let inset = value
                         .and_then(JsonValue::as_u64)
                         .and_then(|inset| u32::try_from(inset).ok())
-                        .unwrap_or(0)
-                        .min(200);
-                    if inset != st.props.header_inset {
-                        st.props.header_inset = inset;
-                        if let Some(live) = &st.live {
-                            live_place_update = Some((
-                                live.web.clone(),
-                                live.content_controller.clone(),
-                                st.props.clone(),
-                            ));
-                        }
-                    }
+                        .map(|inset| inset.min(200));
+                    place_changed = inset != st.props.header_inset;
+                    st.props.header_inset = inset;
                 }
                 "inspectable" => {
                     #[cfg(any(debug_assertions, feature = "automation"))]
@@ -655,6 +663,13 @@ impl NativeComponent for SigoWebViewComponent {
                     let _ = value;
                 }
                 _ => {}
+            }
+            if place_changed && let Some(live) = &st.live {
+                live_place_update = Some((
+                    live.web.clone(),
+                    live.content_controller.clone(),
+                    st.props.clone(),
+                ));
             }
         }
         if let Some((web, visible)) = live_surface_visible {

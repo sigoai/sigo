@@ -92,6 +92,24 @@ test("the panes start below the tabs, 8px from the other edges, and next to the 
   expect(resolveWorkArea({ width: 200, height: 900, sidebarInline: true })).toBe(undefined);
 });
 
+test("a full Web page has the whole stage and draws its own cards on it", async () => {
+  const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
+  await app.press("id:btn-stage-web");
+  await app.waitFor("id:web-surface-host");
+  const shell = app.layout("id:desktop-shell-root");
+  const page = () => app.layout("id:desk-web-surface-stage-host");
+
+  // It reaches 8px over the empty padding of the sidebar, so its card starts where a pane does.
+  expect(page()?.x).toBe(SIDEBAR_OPEN_WIDTH - 8);
+  expect((page()?.x ?? 0) + (page()?.width ?? 0)).toBe((shell?.x ?? 0) + (shell?.width ?? 0));
+  expect(page()?.y).toBe(shell?.y);
+  expect(page()?.height).toBe(shell?.height);
+
+  await app.press("id:workbench-sidebar-toggle");
+  await app.waitUntil(() => page()?.x === shell?.x);
+  expect(page()?.width).toBe(shell?.width);
+});
+
 test("DeskShell keeps the sidebar and panes mounted across stage switches and collapses", async () => {
   const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
 

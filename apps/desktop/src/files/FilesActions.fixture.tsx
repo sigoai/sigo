@@ -9,6 +9,7 @@ import type {
 import { DeskOverlayRoot, resolveRightRailSlot } from "../desktop-shell-slots.tsx";
 import { DeskRightRailHost } from "../shell/DeskRightRailHost.tsx";
 import { makeFixtureLayoutSnapshot, makeFixtureShellSnapshot } from "../shell/fixture-snapshots.ts";
+import { NO_RIGHT_PANEL } from "../shortcuts/index.ts";
 import { Button, ToastViewport } from "../ui/index.ts";
 import { makeFixtureFilePeekSlice, makeFixtureFilesRailSlice } from "./files-fixture-data.ts";
 
@@ -71,6 +72,7 @@ mount(() => (
       filePeek={peek}
       sidebarCollapsed={() => false}
       rightRailInlineWidth={() => 0}
+      rightPanel={() => NO_RIGHT_PANEL}
       coreLost={() => false}
       newTerminalOpen={() => false}
       onNewTerminalOpenChange={() => {}}

@@ -626,13 +626,39 @@
   min-width: 0;
   background: var(--surface-ground);
 }
-[data-host="desktop"] [data-slot="workspace-top-bar"] {
-  padding-inline-start: max(calc(var(--spacing) * 3), var(--sigo-native-header-inset, 0px));
+/* The Desktop window draws no frame around a page (decision 0203): the page is one card on the ground, 8px from the edges (rules M1 and M2), and nothing inside is a card again. */
+[data-slot="desktop-page-card"] {
+  inset: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--surface-pane);
+  box-shadow: 0 0 0 0.5px var(--line);
 }
-[data-host="desktop"]
-  [data-slot="desktop-explainer-tab"]
-  :is([data-slot="explainer-list-bar"], [data-slot="explainer-reader-bar"]) {
-  padding-inline-start: max(calc(var(--spacing) * 2), var(--sigo-native-header-inset, 0px));
+[data-slot="desktop-page-card"]
+  :is(.workspaces-view, .workbench-cover, [data-slot="my-computers"]) {
+  flex: 1;
+  padding: 0;
+  background: transparent;
+}
+[data-slot="desktop-page-card"]
+  :is(
+    [data-slot="workspaces-view"] > :is(section, main),
+    :is([data-slot="explainer-list-bar"], [data-slot="explainer-reader-bar"]) ~ *
+  ) {
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+/* The title row is level with the window controls, and starts after them while the sidebar is folded. */
+[data-slot="desktop-page-card"]
+  :is(
+    [data-slot="workspace-top-bar"],
+    [data-slot="explainer-list-bar"],
+    [data-slot="explainer-reader-bar"]
+  ) {
+  height: 44px;
+  padding-inline: max(12px, calc(var(--sigo-native-header-inset, 0px) - 8px)) 8px;
 }
 /* When a required update banner is active, keep full-canvas Workspaces views strictly below the banner row. */
 .workbench-shell[data-update-banner="true"] :is(.workspaces-view, .workbench-cover) {

@@ -1,6 +1,7 @@
 import type { BotSummary } from "@sigo/bots/contract";
 
 import { BotPage } from "../bots/bot-page.tsx";
+import type { BotPanelHost } from "../bots/bot-panel-host.ts";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
 import { environmentClient } from "../environment/environment-api.ts";
 import { EnvironmentContext, type EnvironmentSession } from "../environment/environment-context.ts";
@@ -23,10 +24,13 @@ export function DesktopBotSurface({
   service,
   botId,
   environmentId = "",
+  panelHost,
 }: {
   readonly service: URL;
   readonly botId: string;
   readonly environmentId?: string | undefined;
+  /** The tab whose View menu shows Bot home; none on the address of a Bot outside the tabs. */
+  readonly panelHost?: BotPanelHost | undefined;
 }) {
   const session = buildDesktopEnvironmentSession(service, environmentId);
   return (
@@ -35,7 +39,7 @@ export function DesktopBotSurface({
         data-slot="desktop-bot-surface"
         className="absolute inset-0 flex flex-col bg-surface-ground text-fg"
       >
-        <BotPage environmentId={environmentId} botId={botId} />
+        <BotPage environmentId={environmentId} botId={botId} panelHost={panelHost} />
       </div>
     </EnvironmentContext>
   );

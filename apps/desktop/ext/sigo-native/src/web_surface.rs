@@ -15,8 +15,8 @@ use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_account_client::{
-    AccountClient, BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeThemePreference,
-    decode_bridge_incoming, encode_bridge_outgoing,
+    AccountClient, BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeRightPanel,
+    BridgeThemePreference, decode_bridge_incoming, encode_bridge_outgoing,
 };
 use sigo_layout_machine::ThemeMode;
 use tokio::sync::watch;
@@ -48,6 +48,29 @@ pub struct WebTabVm {
     pub route: String,
     pub title: String,
     pub active: bool,
+    /// What the page last reported. The page owns the panel.
+    pub right_panel: WebRightPanel,
+}
+
+/// What a Web page has at its right edge, for the one command that shows and hides it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[prop(tag = "kind")]
+pub enum WebRightPanel {
+    #[default]
+    None,
+    BotHomeClosed,
+    BotHomeOpen,
+}
+
+impl From<BridgeRightPanel> for WebRightPanel {
+    fn from(panel: BridgeRightPanel) -> Self {
+        match panel {
+            BridgeRightPanel::None => Self::None,
+            BridgeRightPanel::BotHomeClosed => Self::BotHomeClosed,
+            BridgeRightPanel::BotHomeOpen => Self::BotHomeOpen,
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -83,6 +106,8 @@ pub struct WebSurfaceSnapshot {
     pub active_title: String,
     pub mounted_tabs: u32,
     pub open_tabs: Vec<WebTabVm>,
+    /// The panel of the page in front; `None` when no page is.
+    pub right_panel: WebRightPanel,
     pub peek_tab_id: String,
     pub peek_route: String,
     pub peek_title: String,
@@ -117,6 +142,7 @@ impl Default for WebSurfaceSnapshot {
             active_title: String::new(),
             mounted_tabs: 0,
             open_tabs: Vec::new(),
+            right_panel: WebRightPanel::None,
             peek_tab_id: String::new(),
             peek_route: String::new(),
             peek_title: String::new(),
@@ -307,6 +333,28 @@ impl WebSurfaceInner {
                 .unwrap_or_default(),
             _ => String::new(),
         };
+    }
+
+    /// Drops the panels of pages that are gone, and takes the one of the page in front. New Bot
+    /// becomes the page of the Bot made in it, and that page can report before its route does, so
+    /// the report stays with the tab.
+    fn settle_right_panel(&mut self) {
+        let ready = self.host.is_ready();
+        let snap = &mut self.snapshot;
+        for tab in &mut snap.open_tabs {
+            if !ready || bot_of_route(&tab.route).is_none() {
+                tab.right_panel = WebRightPanel::None;
+            }
+        }
+        snap.right_panel = snap
+            .open_tabs
+            .iter()
+            .find(|tab| {
+                snap.presentation == WebSurfacePresentation::Page
+                    && !snap.dialog
+                    && tab.tab_id == snap.active_tab_id
+            })
+            .map_or(WebRightPanel::None, |tab| tab.right_panel);
     }
 
     fn reveal_workbench(&mut self) {
@@ -900,6 +948,7 @@ impl WebSurfaceController {
                 route: normalized_route.clone(),
                 title: title.clone(),
                 active: true,
+                right_panel: WebRightPanel::None,
             });
         }
         #[cfg(target_os = "macos")]
@@ -1543,6 +1592,13 @@ impl WebSurfaceController {
                     self.carrier.handle_reset_stream(stream_id, &reason);
                     return;
                 }
+                // In order too: of two quick reports, the last one is the state of the page.
+                BridgeIncoming::ReportRightPanel { tab_id, panel } => {
+                    if let Err(err) = self.report_right_panel(&tab_id, panel.into()) {
+                        tracing::warn!(error = %err, "rejected right panel report");
+                    }
+                    return;
+                }
                 _ => {}
             }
         }
@@ -1627,6 +1683,39 @@ impl WebSurfaceController {
         }
         self.publish_locked(&mut guard);
         current
+    }
+
+    /// Keeps what the page of `tab_id` has at its right edge.
+    fn report_right_panel(&self, tab_id: &str, panel: WebRightPanel) -> Result<(), ShellError> {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let tab = guard
+            .snapshot
+            .open_tabs
+            .iter_mut()
+            .find(|tab| tab.tab_id == tab_id)
+            .ok_or_else(|| ShellError::InvalidIntent(format!("unknown Web tab: {tab_id}")))?;
+        if tab.right_panel != panel {
+            tab.right_panel = panel;
+            self.publish_locked(&mut guard);
+        }
+        Ok(())
+    }
+
+    /// Asks the page in front to show or hide its right panel. Returns `false` when it has none.
+    pub fn toggle_right_panel(&self) -> bool {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.snapshot.right_panel == WebRightPanel::None {
+            return false;
+        }
+        let tab_id = guard.snapshot.active_tab_id.clone();
+        guard.enqueue(&BridgeOutgoing::ToggleRightPanel { tab_id });
+        true
     }
 
     async fn dispatch_bridge_frame(
@@ -1725,6 +1814,10 @@ impl WebSurfaceController {
                 if self.report_web_route(&request_id, &tab_id, route, title, peek) {
                     self.focus_reported_page().await;
                 }
+                Ok(None)
+            }
+            BridgeIncoming::ReportRightPanel { tab_id, panel } => {
+                self.report_right_panel(&tab_id, panel.into())?;
                 Ok(None)
             }
             BridgeIncoming::UpdatePreferences { preferences, .. } => {
@@ -2041,6 +2134,7 @@ impl WebSurfaceController {
             .fetch_add(1, Ordering::AcqRel)
             .saturating_add(1);
         guard.settle_dialog();
+        guard.settle_right_panel();
         guard.snapshot.host = guard.host.phase();
         guard.snapshot.page_zoom_percent = guard.page_zoom.percent();
         guard.snapshot.revision = rev;
@@ -2296,6 +2390,74 @@ mod tests {
         report("bot:new", "/?bot=b-2&env=e-1");
         web.close_bot_pages("b-2");
         assert_eq!(web.snapshot().active_route, BOT);
+    }
+
+    #[test]
+    fn the_right_panel_follows_the_page_in_front() {
+        const BOT: &str = "/?bot=b-1&env=e-1";
+        const NEW_BOT: &str = "/?bot=new&env=e-1";
+        const WORKSPACES: &str = "/?workspaces=ws-1";
+        let runtime = ShellRuntime::new().expect("runtime");
+        let web = web_surface(&runtime);
+        let start_page = || {
+            web.demand_host();
+            web.apply_host_event(None, WebHostEvent::BridgeReady);
+        };
+        let front = || web.snapshot().right_panel;
+        let report_route = |tab_id: &str, route: &str| {
+            let request_id = web.inner.lock().unwrap().tab_requests[tab_id].clone();
+            web.report_web_route(&request_id, tab_id, route.to_owned(), String::new(), false);
+        };
+        let open = WebRightPanel::BotHomeOpen;
+        let closed = WebRightPanel::BotHomeClosed;
+        start_page();
+
+        web.open_tab(Some("bot:b-1".into()), BOT, None);
+        assert_eq!(front(), WebRightPanel::None);
+        assert!(!web.toggle_right_panel());
+        web.report_right_panel("bot:b-1", open).unwrap();
+        assert_eq!(front(), open);
+        assert!(web.toggle_right_panel());
+
+        // A tab that is not open cannot report.
+        assert!(web.report_right_panel("bot:b-9", closed).is_err());
+        assert_eq!(front(), open);
+
+        // Another page, New Bot and the terminals each hide it, and it is there again afterwards.
+        web.open_tab(Some("workspaces".into()), WORKSPACES, None);
+        assert_eq!(front(), WebRightPanel::None);
+        assert_eq!(web.select_tab("bot:b-1").right_panel, open);
+        web.open_tab(Some("bot:new".into()), NEW_BOT, None);
+        assert_eq!(front(), WebRightPanel::None);
+        assert_eq!(web.hide().right_panel, WebRightPanel::None);
+        assert!(!web.toggle_right_panel());
+        web.select_tab("bot:new");
+
+        // New Bot becomes the page of its Bot, whose report can come before the route.
+        web.report_right_panel("bot:new", closed).unwrap();
+        assert_eq!(front(), WebRightPanel::None);
+        report_route("bot:new", "/?bot=b-2&env=e-1");
+        assert_eq!(front(), closed);
+
+        // The page of the tab turns into one without a panel.
+        report_route("bot:new", WORKSPACES);
+        assert_eq!(front(), WebRightPanel::None);
+        report_route("bot:new", "/?bot=b-2&env=e-1");
+        assert_eq!(front(), WebRightPanel::None);
+
+        // A closed tab and a Web process that ended take their state with them.
+        web.close_tab("bot:new");
+        web.select_tab("bot:b-1");
+        assert_eq!(front(), open);
+        web.close_tab("bot:b-1");
+        web.open_tab(Some("bot:b-1".into()), BOT, None);
+        assert_eq!(front(), WebRightPanel::None);
+        web.report_right_panel("bot:b-1", open).unwrap();
+        let at = std::time::Instant::now();
+        web.apply_host_event(None, WebHostEvent::ProcessCrashed { at });
+        assert_eq!(front(), WebRightPanel::None);
+        web.apply_host_event(None, WebHostEvent::BridgeReady);
+        assert_eq!(front(), WebRightPanel::None);
     }
 
     #[test]

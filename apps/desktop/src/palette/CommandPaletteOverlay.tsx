@@ -1,6 +1,5 @@
 import { type Accessor, cleanup, computed, effect, type KeyEvent, keymap, signal, View } from "nsh";
 import {
-  type LayoutShellSnapshot,
   type PaletteIndexSliceVm,
   type ShortcutsSnapshot,
   type SidebarSpacesSliceVm,
@@ -10,9 +9,9 @@ import {
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
-import { readyExplainerOn } from "../explainer-ready/ready-explainers.ts";
 import { parseDesktopKeyboardPreferences, resolveDesktopBindings } from "../shortcuts/index.ts";
 import { dispatchPaletteKeyDown, executePaletteRowActivation } from "./palette-actions.ts";
+import { type PaletteCommandSources, paletteCommandContext } from "./palette-command-context.ts";
 import { buildFallbackPaletteProjection } from "./palette-fallback.ts";
 import {
   buildPaletteQueryRequestJson,
@@ -43,14 +42,12 @@ import { currentRowIds } from "./palette-visits.ts";
 import { PaletteActionsOverlay } from "./PaletteActionsOverlay.tsx";
 import { PaletteFooter, PaletteHeader, PaletteResultsList } from "./PaletteResultsList.tsx";
 
-export interface CommandPaletteOverlayProps {
+export interface CommandPaletteOverlayProps extends PaletteCommandSources {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
-  readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly paletteIndex?: Accessor<PaletteIndexSliceVm>;
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly signedIn?: Accessor<boolean>;
-  readonly sidebarCollapsed?: Accessor<boolean>;
   /** Deterministic overrides for `DeskPalette` fixture captures (`SIGO-1109`). */
   readonly fixtureOpen?: boolean;
   readonly fixtureQuery?: string;
@@ -87,9 +84,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   const effective = computed(() =>
     resolveDesktopBindings(parseDesktopKeyboardPreferences(props.shortcuts().preferencesJson)),
   );
-  const explainerReady = computed(
-    () => readyExplainerOn(props.layout?.().focusedPaneId ?? "") !== undefined,
-  );
+  const commandContext = computed(() => paletteCommandContext(props));
   const memory = computed(() => loadPaletteMemory(props.shortcuts().paletteMemoryJson));
   const favorites = computed(() => loadPaletteFavorites(props.shortcuts().paletteFavoritesJson));
 
@@ -124,15 +119,13 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       actionsOpen: actionsOpen(),
       quickSwitchPhase: activeQuickSwitch(),
       selectedId: selectedId(),
-      layout: props.layout?.(),
+      context: commandContext(),
       effective: effective(),
       memory: memory(),
       favorites: favorites(),
       webResults: props.paletteIndex?.().webResults ?? [],
       currentIds: currentIds(),
       signedIn: signedIn(),
-      sidebarCollapsed: Boolean(props.sidebarCollapsed?.()),
-      explainerReady: explainerReady(),
     });
     try {
       const raw = SigoProjection.queryPalette(requestJson);
@@ -167,12 +160,10 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       stack: activeStack(),
       actionsOpen: actionsOpen(),
       quickSwitchPhase: activeQuickSwitch(),
-      layout: props.layout?.(),
+      context: commandContext(),
       paletteIndex: props.paletteIndex?.(),
       effective: effective(),
       signedIn: signedIn(),
-      sidebarCollapsed: Boolean(props.sidebarCollapsed?.()),
-      explainerReady: explainerReady(),
     });
   });
 
