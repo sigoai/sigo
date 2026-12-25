@@ -1,4 +1,15 @@
-use super::*;
+use super::{
+    Arc, BACKGROUND_DISCOVERY_INTERVAL, CoreError, CoreSession, GetAgentAvailabilityRequest,
+    GetAgentAvailabilityResponse, HashMap, Instant, LocalAvailabilityCache, RemoveScratchRequest,
+    RemoveScratchResponse, SCRATCH_LABEL, ScratchInFlightOutcome, StatusCode, SummonScratchRequest,
+    SummonScratchResponse, TerminalListParams, TerminalState, Trailer, Value, WorktreeManager,
+    authorize_file_pane_target, codes, collect_space_terminals, invalid_req,
+    is_valid_absolute_file_path, kill_and_rm_terminal, parent_directory_of_file,
+    probe_local_agent_availability, probe_remote_agent_availability, read_layout_doc,
+    resolve_local_scratch_root, resolve_terminal_cwd, space_places, summon_resolved_scratch,
+    summon_scratch_request, terminal_effective_cwd, terminal_unavailable, validate_id,
+    validate_scratch_ref, watch,
+};
 
 impl WorktreeManager {
     /// Handles `WorktreeService/GetAgentAvailability` locally without waking `sigo-runtime`.
@@ -128,140 +139,6 @@ impl WorktreeManager {
             codes::AGENT_AVAILABILITY_UNKNOWN,
             "Could not determine coding agent availability.",
         ))
-    }
-
-    /// Handles `WorktreeService/GetAgentLimits` locally in `sigo-daemon` with ZERO `sigo-runtime` wakeups.
-    pub async fn get_agent_limits(
-        &self,
-        req: GetAgentLimitsRequest,
-    ) -> Result<GetAgentLimitsResponse, Trailer> {
-        validate_id(&req.core_id, "core_id")?;
-        if req.agents.len() > AGENT_LIMIT_AGENTS.len() {
-            return Err(invalid_req("Too many agents requested."));
-        }
-        let requested_agents: Vec<&'static str> = if req.agents.is_empty() {
-            AGENT_LIMIT_AGENTS.to_vec()
-        } else {
-            let mut out = Vec::with_capacity(req.agents.len());
-            for agent in &req.agents {
-                match agent.as_str() {
-                    "claude-code" => out.push("claude-code"),
-                    "codex" => out.push("codex"),
-                    "antigravity" => out.push("antigravity"),
-                    _ => {
-                        return Err(invalid_req(format!(
-                            "Unknown agent limit target `{agent}`."
-                        )));
-                    }
-                }
-            }
-            out
-        };
-
-        let Some((_, session)) = self.streams.find_core_session(&req.core_id).await else {
-            return Err(Trailer::error(
-                StatusCode::NotFound,
-                codes::CORE_UNAVAILABLE,
-                format!("Core `{}` is unavailable.", req.core_id),
-            ));
-        };
-
-        let want_files = requested_agents
-            .iter()
-            .any(|&a| a == "claude-code" || a == "codex");
-        let want_agy = requested_agents.contains(&"antigravity");
-
-        let files_fut = async {
-            if !want_files {
-                return None;
-            }
-            let stdout = exec_for_limits(
-                &session,
-                &[
-                    "/bin/sh".to_owned(),
-                    "-c".to_owned(),
-                    AGENT_LIMIT_FILES_SCRIPT.to_owned(),
-                ],
-                10,
-            )
-            .await?;
-            Some(read_agent_limit_files(&stdout))
-        };
-
-        let agy_fut = async {
-            if !want_agy {
-                return None;
-            }
-            self.read_agy_limits(&req.core_id, &session).await
-        };
-
-        let (files_res, agy_res) = tokio::join!(files_fut, agy_fut);
-        let now_ms = SystemClock.now().0;
-
-        let mut entries = Vec::new();
-        for agent in requested_agents {
-            let raw = match agent {
-                "claude-code" => files_res.as_ref().map(|(c, _)| c.clone()),
-                "codex" => files_res.as_ref().map(|(_, cx)| cx.clone()),
-                "antigravity" => agy_res.clone(),
-                _ => None,
-            };
-            let Some(reading) = raw else {
-                continue;
-            };
-            let current = with_resets(reading, now_ms);
-            let final_reading =
-                match read_local_bot_exhaustion(&self.config.state_dir, agent, now_ms) {
-                    Some(exhaustion) => with_bot_exhaustion(current, exhaustion),
-                    None => current,
-                };
-            entries.push(limit_reading_to_proto(agent, final_reading));
-        }
-
-        Ok(GetAgentLimitsResponse { entries })
-    }
-
-    pub(super) async fn read_agy_limits(
-        &self,
-        core_id: &str,
-        session: &CoreSession,
-    ) -> Option<ParsedLimitReading> {
-        let earlier = {
-            let guard = self.agy_cache.lock().await;
-            if let Some(prev) = guard.get(core_id) {
-                if prev.stopped || prev.queried_at.elapsed() < AGY_INTERVAL {
-                    return prev.reading.clone();
-                }
-                prev.reading.clone()
-            } else {
-                None
-            }
-        };
-
-        let argv = target_login_argv(AGY_USAGE_COMMAND);
-        let stdout = exec_for_limits(session, &argv, 30).await;
-        let now_ms = SystemClock.now().0;
-
-        let (reading, stopped) = match stdout {
-            None => (earlier, false),
-            Some(text) => match read_agy_usage(&text, now_ms) {
-                AgyUsageParse::ModelTurn => {
-                    (Some(earlier.unwrap_or(ParsedLimitReading::None)), true)
-                }
-                AgyUsageParse::Reading(r) => (Some(r), false),
-                AgyUsageParse::Absent => (Some(earlier.unwrap_or(ParsedLimitReading::None)), false),
-            },
-        };
-
-        self.agy_cache.lock().await.insert(
-            core_id.to_owned(),
-            AgyCacheEntry {
-                queried_at: Instant::now(),
-                reading: reading.clone(),
-                stopped,
-            },
-        );
-        reading
     }
 
     /// Handles `WorktreeService/SummonScratch`.

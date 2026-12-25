@@ -5,8 +5,8 @@ import type { PaletteActionRowVm, PaletteQueryResultVm } from "./palette-types.t
 export const SPACE_ACTIONS: readonly PaletteActionRowVm[] = [
   { id: "space.open", title: "Open", kbd: "↵" },
   { id: "space.new-tab", title: "New terminal here" },
+  { id: "space.open-in-finder", title: "Reveal in Finder" },
   { id: "space.rename", title: "Rename" },
-  { id: "space.open-in-finder", title: "Open in Finder" },
   { id: "space.copy-path", title: "Copy path" },
   { id: "space.new-worktree", title: "New worktree…" },
   { id: "space.open-worktree", title: "Open worktree…" },

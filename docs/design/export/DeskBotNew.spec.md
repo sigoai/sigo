@@ -3,7 +3,7 @@
 # Desktop · New Bot (DeskBotNew)
 
 - Source: [DeskBotNew.dc.html](../DeskBotNew.dc.html)
-- Source hash: `sha256:f0b562e48e747b72`
+- Source hash: `sha256:ffd5e83e16a8e299`
 - Page title: Desktop · New Bot
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | ready / cloud / models / noModel / freePlan / offline / creating / failed / first / firstNoModel | "ready" |
+| `state` | enum | ready / cloud / models / noModel / freePlan / offline / creating / failed / opening / unreachable / first / firstNoModel | "ready" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -28,6 +28,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, state=first | desktop | implemented | 0 |
 | platform=desktop, state=firstNoModel | desktop | implemented | 0 |
 | platform=web, state=ready | web | implemented | 0 |
+| platform=desktop, state=opening / unreachable | desktop | implemented | 0 |
 | platform=desktop, state=creating / failed | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/DeskBotNew/`, 2×, not committed):
@@ -52,6 +53,10 @@ State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/
 | platform=desktop, state=firstNoModel | light | `DeskBotNew/platform-desktop__state-firstNoModel.light.png` |
 | platform=web, state=ready | dark | `DeskBotNew/platform-web__state-ready.dark.png` |
 | platform=web, state=ready | light | `DeskBotNew/platform-web__state-ready.light.png` |
+| platform=desktop, state=opening | dark | `DeskBotNew/platform-desktop__state-opening.dark.png` |
+| platform=desktop, state=opening | light | `DeskBotNew/platform-desktop__state-opening.light.png` |
+| platform=desktop, state=unreachable | dark | `DeskBotNew/platform-desktop__state-unreachable.dark.png` |
+| platform=desktop, state=unreachable | light | `DeskBotNew/platform-desktop__state-unreachable.light.png` |
 | platform=desktop, state=creating | dark | `DeskBotNew/platform-desktop__state-creating.dark.png` |
 | platform=desktop, state=creating | light | `DeskBotNew/platform-desktop__state-creating.light.png` |
 | platform=desktop, state=failed | dark | `DeskBotNew/platform-desktop__state-failed.dark.png` |
@@ -73,49 +78,63 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - component **DeskShell**
 - if `{{dialog}}`
-  - section role=“dialog” aria-modal=“true”
-    - h2 “New Bot”
-    - p “It works on its own and asks you when it needs a decision.”
-    - label “Name”
-    - svg
-    - input
-    - “Where it works”
-    - div role=“radiogroup”
-      - each `{{places}}` as `p`
-        - button role=“{{p.role}}” aria-checked=“{{p.on}}” type=“button”
-          - svg
-          - “{{p.name}}”
-          - “{{p.what}}”
-          - if `{{p.checked}}`
-            - svg
-          - if `{{p.more}}`
-            - svg
-          - if `{{p.plans}}` “See plans”
-    - “Thinks with”
-    - button aria-expanded=“{{modelOpen}}” type=“button”
-      - “{{model.name}}”
-      - “{{model.what}}”
+  - if `{{opening}}`
+    - section role=“dialog” aria-label=“New Bot” aria-modal=“true”
+      - h2 “New Bot”
+      - button aria-label=“Close” type=“button”
+        - svg
+      - if `{{bars}}`
+        - div role=“status” aria-label=“Loading New Bot”
+          - each `{{bars}}` as `b`
+      - if `{{stop}}`
+        - div role=“alert”
+          - h3 “{{stop.title}}”
+          - p “{{stop.text}}”
+          - button type=“button” “Try again”
+  - if `{{form}}`
+    - section role=“dialog” aria-modal=“true”
+      - h2 “New Bot”
+      - p “It works on its own and asks you when it needs a decision.”
+      - label “Name”
       - svg
-    - if `{{modelHint}}`
-      - p “{{modelHint}}”
-    - if `{{menu}}`
-      - div role=“menu” aria-label=“Thinks with”
-        - each `{{menu}}` as `m`
-          - if `{{m.sep}}`
-            - div role=“separator”
-          - if `{{m.name}}`
-            - button role=“{{m.role}}” aria-checked=“{{m.on}}” type=“button”
-              - “{{m.name}}”
-              - “{{m.note}}”
-    - if `{{problem}}`
-      - p role=“alert” “{{problem}}”
-    - footer
-      - button type=“button” “Cancel”
-      - button type=“button”
-        - if `{{busy}}`
-          - svg
-        - “{{go}}”
-        - if `{{key}}` “{{key}}”
+      - input
+      - “Where it works”
+      - div role=“radiogroup”
+        - each `{{places}}` as `p`
+          - button role=“{{p.role}}” aria-checked=“{{p.on}}” type=“button”
+            - svg
+            - “{{p.name}}”
+            - “{{p.what}}”
+            - if `{{p.checked}}`
+              - svg
+            - if `{{p.more}}`
+              - svg
+            - if `{{p.plans}}` “See plans”
+      - “Thinks with”
+      - button aria-expanded=“{{modelOpen}}” type=“button”
+        - “{{model.name}}”
+        - “{{model.what}}”
+        - svg
+      - if `{{modelHint}}`
+        - p “{{modelHint}}”
+      - if `{{menu}}`
+        - div role=“menu” aria-label=“Thinks with”
+          - each `{{menu}}` as `m`
+            - if `{{m.sep}}`
+              - div role=“separator”
+            - if `{{m.name}}`
+              - button role=“{{m.role}}” aria-checked=“{{m.on}}” type=“button”
+                - “{{m.name}}”
+                - “{{m.note}}”
+      - if `{{problem}}`
+        - p role=“alert” “{{problem}}”
+      - footer
+        - button type=“button” “Cancel”
+        - button type=“button”
+          - if `{{busy}}`
+            - svg
+          - “{{go}}”
+          - if `{{key}}` “{{key}}”
 - if `{{first}}`
   - main aria-label=“Nova”
     - header
@@ -139,6 +158,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “New Bot”
+- “Close”
+- “Loading New Bot”
+- “Try again”
 - “It works on its own and asks you when it needs a decision.”
 - “Name”
 - “Where it works”
@@ -153,6 +175,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “Can't load this page”
+- “Sigo keeps trying in the background and opens the page when it responds.”
 - “M”
 - “M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20”
 - “M17.500 19H9a7 7 0 1 1 6.710-9h1.790a4.500 4.500 0 1 1 0 9z”

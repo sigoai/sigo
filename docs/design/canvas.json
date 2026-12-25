@@ -6,7 +6,7 @@
       "x": 14320,
       "y": -3600,
       "w": 1904,
-      "h": 2160,
+      "h": 2560,
       "title": "Component · Sidebar and title menus"
     },
     "DeskCliInstall.dc.html": {
@@ -300,7 +300,7 @@
       "x": 4600,
       "y": -3600,
       "w": 560,
-      "h": 300,
+      "h": 360,
       "title": "Component · RequestCard request card"
     },
     "ChatToolRow.dc.html": {
@@ -326,6 +326,20 @@
       "h": 380,
       "title": "Component · ChatComposer chat composer",
       "is_interactive": true
+    },
+    "ChatPanel.dc.html": {
+      "x": 4600,
+      "y": -2000,
+      "w": 640,
+      "h": 380,
+      "title": "Component · ChatPanel the agent’s own screen in chat"
+    },
+    "ChatLimits.dc.html": {
+      "x": 4600,
+      "y": -1540,
+      "w": 360,
+      "h": 380,
+      "title": "Component · ChatLimits agent limits"
     },
     "DeskSettingsNav.dc.html": {
       "x": 5200,
@@ -991,6 +1005,20 @@
       "title": "Component · StateMark what an agent is doing",
       "w": 48,
       "x": 16840,
+      "y": -3600
+    },
+    "ChangeCounts.dc.html": {
+      "h": 16,
+      "title": "Component · ChangeCounts lines added and removed",
+      "w": 96,
+      "x": 16840,
+      "y": -3500
+    },
+    "Scrollbar.dc.html": {
+      "h": 96,
+      "title": "Component · Scrollbar the one scroll bar of the desktop",
+      "w": 8,
+      "x": 17000,
       "y": -3600
     },
     "PhoneTabs.dc.html": {

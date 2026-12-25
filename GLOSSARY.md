@@ -216,6 +216,14 @@ _Avoid_: Chat log, history file
 A view of an agent **Terminal** that shows its current **Conversation** as messages, with a composer whose input goes to that same agent. Its counterpart is the terminal view; switching between them never changes the terminal. The agent is always its own interactive program, however it was started, so one terminal can switch views at any time on any device.
 _Avoid_: Chat mode, chat session, native chat, chat bridge
 
+**Chat state**:
+What every **Chat view** of a terminal draws: a list of rows and one status, computed by the Host daemon from the **Transcript**, the screen and the agent's hooks. It is the same on every device, and devices only draw it ([ADR-0102](./docs/adr/0102-one-chat-state-computed-by-the-host.md)).
+_Avoid_: Chat snapshot, chat model, display entries
+
+**Panel**:
+The agent's own screen, live, in the **Chat view**, with the keys it takes. It shows whatever Sigo cannot offer as a question with options, so nobody has to go to the terminal ([Design Decision 0198](./docs/design/decisions/0198-everything-an-agent-asks-is-answered-in-chat.md)).
+_Avoid_: Needs the terminal, terminal preview, dialog
+
 **Stop**:
 Ending the agent's current turn without ending its **Terminal**, by the agent's own stop key (Esc for Claude Code and Codex). Sigo asks core to press it, from Chat or anywhere else. A turn stopped from Chat or from the terminal ends with a `Stopped` notice in the **Chat view**. The agent keeps its **Conversation** and takes the next message.
 _Avoid_: Interrupt, interrupted (a terminal lost to a restart, see **Interrupted**), cancel, abort, kill
@@ -225,7 +233,7 @@ A choice an agent offers for its **Conversation**, such as its model, thinking l
 _Avoid_: Config option (in UI copy), preference, mode (unless the agent names it so)
 
 **Agent skill**:
-A skill that a coding agent owns and loads by itself. Sigo only reads the agent's own list and shows it in the `/` and `$` menus of the **Chat view** ([ADR-0099](./docs/adr/0099-agent-command-lists-from-short-lived-processes.md), [decision 0196](./docs/design/decisions/0196-chat-commands-and-skills-from-the-agent.md)); it never creates, edits, installs or turns one off. Each entry of that list has a source: `project` (the terminal's folder), `personal` (the user's home), `plugin` (a plugin of the agent), `system` (shipped with the agent), or `builtin` for an **Agent command** the agent has built in. Distinct from a **Skill**, which belongs to a Sigo bot and carries version provenance and taint. UI copy says `Skill`.
+A skill that a coding agent owns and loads by itself. Sigo only reads the agent's own list and shows it in the `/` and `$` menus of the **Chat view** ([ADR-0099](./docs/adr/0099-agent-command-lists-from-short-lived-processes.md), [decision 0200](./docs/design/decisions/0200-chat-commands-and-skills-from-the-agent.md)); it never creates, edits, installs or turns one off. Each entry of that list has a source: `project` (the terminal's folder), `personal` (the user's home), `plugin` (a plugin of the agent), `system` (shipped with the agent), or `builtin` for an **Agent command** the agent has built in. Distinct from a **Skill**, which belongs to a Sigo bot and carries version provenance and taint. UI copy says `Skill`.
 _Avoid_: Skill (in code and docs, where a bot's **Skill** could be meant), plugin (a plugin is where an agent skill can come from, not another word for it)
 
 **Agent command**:

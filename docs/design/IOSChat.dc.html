@@ -36,6 +36,7 @@ body{margin:0}
         <a href="IOSTerminal.dc.html" role="menuitemradio" aria-checked="false" style="flex: 1; height: 44px; display: flex; align-items: center; justify-content: center; gap: 7px; border-radius: {{viewRadius}}px; font-size: 16px; text-decoration: none; color: var(--fg-muted); font-weight: 500"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.4" style="flex: none"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.500 10h3"></path></svg>Terminal</a>
       </div>
       <a href="IOSChanges.dc.html" role="menuitem" style="{{s.menuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6" style="flex: none; color: var(--fg-muted)"><path d="M12 4v10M7 9h10M7 19h10"></path></svg><span style="flex: 1">Changes</span><span style="flex: none; font-size: 15px; color: var(--fg-muted)">5 files</span></a>
+      <button type="button" role="menuitem" aria-haspopup="dialog" style="{{s.menuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6" style="flex: none; color: var(--fg-muted)"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"></path><circle cx="16" cy="8" r="2.500"></circle><circle cx="8" cy="16" r="2.500"></circle></svg><span style="flex: 1">Model and limits</span></button>
       <a href="IOSPaneMap.dc.html" role="menuitem" style="{{s.menuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6" style="flex: none; color: var(--fg-muted)"><rect x="3" y="4" width="18" height="16" rx="3"></rect><path d="M13 4v16M13 12h8"></path></svg><span style="flex: 1">Other terminals</span><span style="flex: none; font-size: 15px; color: var(--fg-muted)">3</span></a>
       <div role="separator" style="height: .5px; margin: 6px 18px; background: var(--line-hair)"></div>
       <button type="button" role="menuitem" style="{{s.menuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6" style="flex: none; color: var(--fg-muted)"><path d="M10 14l4-4M10.500 6.500l1.500-1.500a4 4 0 0 1 5.500 5.500L16 12M13.500 17.500L12 19a4 4 0 0 1-5.500-5.500L8 12"></path></svg><span style="flex: 1">Copy link</span></button>
@@ -48,7 +49,7 @@ body{margin:0}
   <main aria-label="Conversation" style="{{s.stream}}">
     <sc-for list="{{blocks}}" as="b" hint-placeholder-count="5">
       <sc-if value="{{b.when}}" hint-placeholder-val="{{ false }}"><time style="align-self: center; font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{b.when}}</time></sc-if>
-      <sc-if value="{{b.loading}}" hint-placeholder-val="{{ false }}"><div role="status" aria-label="Loading earlier messages" style="height: 44px; flex: none; display: grid; place-items: center"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)"></path></svg></div></sc-if>
+      <sc-if value="{{b.loading}}" hint-placeholder-val="{{ false }}"><div role="status" style="height: 44px; flex: none; display: grid; place-items: center; font-size: 15px; line-height: 20px"><span style="{{s.light}}">Loading earlier messages</span></div></sc-if>
       <sc-if value="{{b.picture}}" hint-placeholder-val="{{ false }}"><div role="img" aria-label="Picture you sent" style="{{s.picture}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="M21 16l-5-5-8 9"></path></svg></div></sc-if>
       <sc-if value="{{b.user}}" hint-placeholder-val="{{ false }}"><div style="{{s.user}}">{{b.user}}</div></sc-if>
       <sc-if value="{{b.asked}}" hint-placeholder-val="{{ false }}"><p style="{{s.text}} font-weight: {{strong}}">{{b.asked}}</p></sc-if>
@@ -75,8 +76,8 @@ body{margin:0}
       <sc-if value="{{b.table}}" hint-placeholder-val="{{ false }}">
         <div style="{{s.tableBox}}"><div role="table" style="font-size: 15px; line-height: 20px"><sc-for list="{{b.table}}" as="t" hint-placeholder-count="3"><div role="row" style="{{t.style}}"><span role="cell" style="flex: 1.4">{{t.name}}</span><span role="cell" style="flex: 1">{{t.one}}</span><span role="cell" style="flex: 1">{{t.two}}</span></div></sc-for></div></div>
       </sc-if>
-      <!-- What runs now: a gray spinner, the step in words, the time since the last message (rule T6) -->
-      <sc-if value="{{b.live}}" hint-placeholder-val="{{ false }}"><div role="status" style="{{s.live}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)"></path></svg><span>{{b.live}}</span><span style="color: var(--fg-muted); font-variant-numeric: tabular-nums">{{b.time}}</span></div></sc-if>
+      <!-- What runs now: the step, with a light that goes through its words, and the time since the last message. No mark and no spinner beside it -->
+      <sc-if value="{{b.live}}" hint-placeholder-val="{{ false }}"><div role="status" style="{{s.live}}"><span style="{{s.light}}">{{b.live}}</span><span style="color: var(--fg-muted); font-variant-numeric: tabular-nums">{{b.time}}</span></div></sc-if>
       <!-- The end of a turn that changed files; a row opens its change in IOSChanges -->
       <sc-if value="{{b.changes}}" hint-placeholder-val="{{ false }}">
         <a href="IOSChanges.dc.html" aria-label="2 files changed, 38 lines added, 12 removed. Show changes" style="{{s.changes}}"><span style="flex: 1; font-weight: {{strong}}">{{b.changes}}</span><span style="font-variant-numeric: tabular-nums"><span style="color: var(--fg-diff-added)">+38</span> <span style="color: var(--fg-diff-removed)">&#8722;12</span></span><span style="display: flex; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg></span></a>
@@ -99,19 +100,13 @@ body{margin:0}
     </div>
   </sc-if>
 
+  <!-- A conversation Sigo cannot read: the agent's own screen takes the place of the messages, and the message field works as always (rule A4) -->
+  <sc-if value="{{whole}}" hint-placeholder-val="{{ false }}">
+    <div style="{{s.whole}}"><dc-import name="ChatPanel" platform="{{platform}}" theme="{{theme}}" panel="whole" title="{{whole.title}}" hint-size="100%,100%"></dc-import></div>
+  </sc-if>
   <div style="{{s.bottom}}">
     <sc-if value="{{jump}}" hint-placeholder-val="{{ false }}">
       <button type="button" style="{{s.jump}}">3 new messages<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.8"><path d="M8 3v10M3.500 8.500L8 13l4.500-4.500"></path></svg></button>
-    </sc-if>
-    <!-- What happened to this terminal or its computer: a quiet block at the bottom, one sentence, one line for the person, then the buttons (rule M7 at touch size) -->
-    <sc-if value="{{note}}" hint-placeholder-val="{{ false }}">
-      <section role="status" style="{{s.note}}">
-        <h2 style="margin: 0; display: flex; align-items: center; gap: 10px; font-size: {{body}}px; line-height: 22px; font-weight: {{strong}}"><span style="flex: 1">{{note.title}}</span><sc-if value="{{note.busy}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)"></path></svg></sc-if></h2>
-        <p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: var(--fg-muted); text-wrap: pretty">{{note.text}}</p>
-        <sc-if value="{{note.buttons}}" hint-placeholder-val="{{ false }}">
-          <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 16px"><sc-for list="{{note.buttons}}" as="b" hint-placeholder-count="1"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
-        </sc-if>
-      </section>
     </sc-if>
     <!-- After the answer: the next thing that waits takes the place of the question, or the way back to Home when nothing does (rule A11). Like the card, it takes no tap for the first 600ms (rule A6) -->
     <sc-if value="{{next}}" hint-placeholder-val="{{ false }}">
@@ -123,24 +118,6 @@ body{margin:0}
     </sc-if>
     <sc-if value="{{home}}" hint-placeholder-val="{{ false }}"><a href="IOSInbox.dc.html" style="{{s.filled}}">Back to Home</a></sc-if>
 
-    <!-- What goes on besides the text: the steps of this turn, and agents in the background, as on Desktop -->
-    <sc-if value="{{beside}}" hint-placeholder-val="{{ false }}">
-      <section aria-label="Working" style="overflow: hidden; border-radius: {{radius}}px; background: var(--surface-card)">
-        <sc-for list="{{beside}}" as="r" hint-placeholder-count="2">
-          <button type="button" aria-expanded="{{r.open}}" style="{{r.style}}"><span style="flex: none; font-weight: {{strong}}">{{r.name}}</span><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted)">{{r.now}}</span><span style="{{r.chevron}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg></span></button>
-          <sc-for list="{{r.items}}" as="k" hint-placeholder-count="0"><div style="{{k.style}}"><span style="width: 18px; flex: none; display: grid; place-items: center"><sc-if value="{{k.done}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M20 6 9 17l-5-5"></path></svg></sc-if><sc-if value="{{k.runs}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)"></path></svg></sc-if><sc-if value="{{k.waits}}" hint-placeholder-val="{{ false }}"><span style="width: 5px; height: 5px; border-radius: 999px; background: var(--line-control)"></span></sc-if></span><span style="flex: 1; min-width: 0">{{k.text}}</span><span style="{{k.noteStyle}}">{{k.note}}</span></div></sc-for>
-        </sc-for>
-      </section>
-    </sc-if>
-
-    <sc-if value="{{request}}" hint-placeholder-val="{{ true }}">
-      <dc-import name="RequestCard" platform="{{platform}}" theme="{{theme}}" request-mode="{{request.mode}}" settled="{{request.settled}}" question="{{request.question}}" options="{{request.options}}" text-scale="{{request.scale}}" hint-size="100%,250px"></dc-import>
-    </sc-if>
-    <!-- While the person types, the question stays, whole; its options come back with the keyboard down -->
-    <sc-if value="{{folded}}" hint-placeholder-val="{{ false }}">
-      <button type="button" aria-label="Show the options" style="{{s.folded}}"><span style="flex: 1">{{folded}}</span><span style="display: flex; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M4 10l4-4 4 4"></path></svg></span></button>
-    </sc-if>
-
     <!-- What a finished turn leads to, the same two as on Home -->
     <sc-if value="{{finished}}" hint-placeholder-val="{{ false }}">
       <div role="group" aria-label="Next step" style="display: flex; flex-direction: column; gap: 8px"><button type="button" style="{{s.filled}}">Open a pull request</button><button type="button" style="{{s.second}}">Explain it to me</button></div>
@@ -149,45 +126,49 @@ body{margin:0}
       <div style="display: flex; flex-direction: column; gap: 4px; padding: 0 4px"><sc-for list="{{page.buttons}}" as="b" hint-placeholder-count="1"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
     </sc-if>
 
-    <!-- @ files: what fits the last word, above the message field; a tap puts it in -->
+    <!-- @ files and / commands: what fits the last word, above the message field; a tap puts it in -->
     <sc-if value="{{picks}}" hint-placeholder-val="{{ false }}">
       <div role="listbox" aria-label="{{picksLabel}}" style="overflow: hidden; border-radius: {{radius}}px; background: var(--surface-card)">
         <sc-for list="{{picks}}" as="p" hint-placeholder-count="3"><div role="option" aria-selected="false" style="{{p.style}}"><span style="font-size: 16px; line-height: 21px">{{p.name}}</span><span style="font-size: 13px; line-height: 18px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{p.line}}</span></div></sc-for>
       </div>
     </sc-if>
 
-    <!-- / and $: what the agent itself lists for this folder (decision 0196), the same list as on Desktop (ChatComposer). `/` alone shows the groups Project, Commands, Personal, Plugins; typed text gives one ranked list. A row is the text that goes into the message and what it takes, where it comes from, the terminal mark when it opens a dialog there, and under it what it does. A tap takes it. It scrolls after about five rows. What is not a list is one sentence: loading, nothing matches, it did not load, a remote machine -->
-    <sc-if value="{{cmds}}" hint-placeholder-val="{{ false }}">
-      <div role="listbox" aria-label="{{cmds.label}}" style="{{s.cmds}}">
-        <sc-if value="{{cmds.status}}" hint-placeholder-val="{{ false }}">
-          <div style="{{s.cmdStatus}}">
-            <sc-if value="{{cmds.busy}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)"></path></svg></sc-if>
-            <span role="status" style="flex: 1; min-width: 0; text-wrap: pretty">{{cmds.status}}</span>
-            <sc-if value="{{cmds.retry}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.retry}}">Try again</button></sc-if>
-          </div>
-        </sc-if>
-        <div style="{{cmds.scroll}}">
-          <sc-for list="{{cmds.groups}}" as="g" hint-placeholder-count="2">
-            <div role="group" aria-label="{{g.label}}">
-              <sc-if value="{{g.name}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="{{g.head}}">{{g.name}}</div></sc-if>
-              <sc-for list="{{g.items}}" as="c" hint-placeholder-count="3">
-                <div role="option" aria-selected="false" aria-label="{{c.label}}" style="{{c.style}}">
-                  <span style="display: flex; align-items: center; gap: 8px">
-                    <span style="{{s.cmdName}}">{{c.name}}<sc-if value="{{c.hint}}" hint-placeholder-val="{{ false }}"><span style="margin-left: 7px; color: var(--fg-muted)">{{c.hint}}</span></sc-if></span>
-                    <span style="flex: none; font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{c.source}}</span>
-                    <sc-if value="{{c.terminal}}" hint-placeholder-val="{{ false }}"><svg role="img" aria-label="Opens in Terminal" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" style="flex: none; color: var(--fg-muted)"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.500 10h3"></path></svg></sc-if>
-                  </span>
-                  <span style="font-size: 13px; line-height: 18px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.line}}</span>
-                </div>
-              </sc-for>
-            </div>
+    <!-- One card for what is asked now and for the message, as on Desktop: whatever needs the person stands right above the field that answers it, and nothing else at the bottom has a frame -->
+    <div style="{{s.card}}">
+      <!-- What happened to this terminal or its computer: a quiet block at the bottom, one sentence, one line for the person, then the buttons (rule M7 at touch size) -->
+      <sc-if value="{{note}}" hint-placeholder-val="{{ false }}">
+        <section role="status" style="{{s.note}}">
+          <h2 style="margin: 0; display: flex; align-items: center; gap: 10px; font-size: {{body}}px; line-height: 22px; font-weight: {{strong}}"><span style="flex: 1">{{note.title}}</span></h2>
+          <p style="margin: 4px 0 0; font-size: 16px; line-height: 22px; color: var(--fg-muted); text-wrap: pretty">{{note.text}}</p>
+          <sc-if value="{{note.buttons}}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 16px"><sc-for list="{{note.buttons}}" as="b" hint-placeholder-count="1"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
+          </sc-if>
+        </section>
+      </sc-if>
+      <!-- What goes on besides the text: the steps of this turn, and agents in the background, as on Desktop -->
+      <sc-if value="{{beside}}" hint-placeholder-val="{{ false }}">
+        <section aria-label="Working">
+          <sc-for list="{{beside}}" as="r" hint-placeholder-count="2">
+            <button type="button" aria-expanded="{{r.open}}" style="{{r.style}}"><span style="flex: none; font-weight: {{strong}}">{{r.name}}</span><sc-if value="{{r.now}}" hint-placeholder-val="{{ true }}"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted)">{{r.now}}</span></sc-if><span style="{{r.chevron}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg></span></button>
+            <sc-for list="{{r.items}}" as="k" hint-placeholder-count="0"><div style="{{k.style}}"><span style="width: 18px; flex: none; display: grid; place-items: center"><sc-if value="{{k.done}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M20 6 9 17l-5-5"></path></svg></sc-if><sc-if value="{{k.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Working" style="width: 8px; height: 8px; border-radius: 999px; background: var(--fg)"></span></sc-if><sc-if value="{{k.waits}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 8px; height: 8px; box-sizing: border-box; border: 1.5px solid var(--line-control); border-radius: 999px"></span></sc-if></span><span style="min-width: 0">{{k.text}}</span><span style="{{k.noteStyle}}">{{k.note}}</span></div></sc-for>
           </sc-for>
-        </div>
-      </div>
-    </sc-if>
+        </section>
+      </sc-if>
 
-    <!-- The message field: one line at rest; a longer draft gets the full width with the buttons under it, up to four lines, then it scrolls. Send is filled only when there is something to send (rule M6); while the agent works and the field is empty, Stop is in its place -->
-    <sc-if value="{{field}}" hint-placeholder-val="{{ true }}">
+      <sc-if value="{{request}}" hint-placeholder-val="{{ true }}">
+        <dc-import name="RequestCard" platform="{{platform}}" theme="{{theme}}" request-mode="{{request.mode}}" settled="{{request.settled}}" question="{{request.question}}" options="{{request.options}}" text-scale="{{request.scale}}" hint-size="100%,250px"></dc-import>
+      </sc-if>
+      <!-- What is not a question Sigo can read: the agent's own screen with its keys (rule A4). It is wider than the phone, so its lines move sideways together -->
+      <sc-if value="{{panel}}" hint-placeholder-val="{{ false }}">
+        <dc-import name="ChatPanel" platform="{{platform}}" theme="{{theme}}" panel="{{panel}}" hint-size="100%,220px"></dc-import>
+      </sc-if>
+      <!-- While the person types, the question stays, whole; its options come back with the keyboard down -->
+      <sc-if value="{{folded}}" hint-placeholder-val="{{ false }}">
+        <button type="button" aria-label="Show the options" style="{{s.folded}}"><span style="flex: 1">{{folded}}</span><span style="display: flex; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M4 10l4-4 4 4"></path></svg></span></button>
+      </sc-if>
+
+      <sc-if value="{{divider}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="{{s.divider}}"></div></sc-if>
+      <!-- The message field: one line at rest; a longer draft gets the full width with the buttons under it, up to four lines, then it scrolls. Send is filled only when there is something to send (rule M6); while the agent works and the field is empty, Stop is in its place -->
       <div style="{{s.field}}">
         <sc-if value="{{attach}}" hint-placeholder-val="{{ false }}">
           <div role="menu" aria-label="Add" style="position: absolute; left: 0; bottom: 58px; z-index: 5; width: 230px; padding: 6px 0; border-radius: {{radius}}px; background: var(--surface-modal); box-shadow: var(--elevation-overlay)">
@@ -206,11 +187,11 @@ body{margin:0}
         <div style="display: flex; align-items: center">
           <button type="button" aria-label="Add a picture" style="{{s.target}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.8"><path d="M12 5v14M5 12h14"></path></svg></button>
           <span role="textbox" aria-label="{{fieldLabel}}" style="{{s.line}}">{{line}}</span>
-          <sc-if value="{{sends}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Send" aria-disabled="{{cannotSend}}" style="{{s.target}}"><span style="{{s.send}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2.4"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span></button></sc-if>
+          <sc-if value="{{sends}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="{{sendLabel}}" aria-disabled="{{cannotSend}}" style="{{s.target}}{{s.targetWide}}"><span style="{{s.send}}">{{sendText}}<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2.4"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span></button></sc-if>
           <sc-if value="{{stops}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Stop" style="{{s.target}}"><span style="{{s.stop}}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="0" y="0" width="12" height="12" rx="3" fill="currentColor"></rect></svg></span></button></sc-if>
         </div>
       </div>
-    </sc-if>
+    </div>
     <!-- The system keyboard, drawn for scale only -->
     <sc-if value="{{keyboard}}" hint-placeholder-val="{{ false }}">
       <div aria-hidden="true" style="{{s.keyboard}}">
@@ -218,9 +199,27 @@ body{margin:0}
       </div>
     </sc-if>
   </div>
+
+  <!-- The agent's own settings, for this conversation only, and its limits (rule T9). A choice opens its list in the same sheet -->
+  <sc-if value="{{sheet}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 6; background: var(--fill-scrim)"></div>
+    <section role="dialog" aria-modal="true" aria-label="{{sheet.title}}" style="{{s.sheet}}">
+      <span aria-hidden="true" style="align-self: center; flex: none; width: 36px; height: 5px; border-radius: 999px; background: var(--fill-strong)"></span>
+      <header style="display: flex; align-items: center; gap: 4px; min-height: {{tap}}px; margin-top: 8px">
+        <sc-if value="{{sheet.back}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Back" style="{{s.sheetButton}} margin-left: -12px; background: transparent"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg></button></sc-if>
+        <h2 style="flex: 1; margin: 0; font-size: 22px; line-height: 28px; font-weight: {{heavy}}">{{sheet.title}}</h2>
+        <button type="button" aria-label="Close" style="{{s.sheetButton}} margin-right: -4px"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+      </header>
+      <div role="{{sheet.role}}" aria-label="{{sheet.title}}" style="{{s.sheetGroup}}">
+        <sc-for list="{{sheet.rows}}" as="o" hint-placeholder-count="2"><button type="button" role="{{o.role}}" aria-checked="{{o.checked}}" style="{{o.style}}"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span>{{o.name}}</span><sc-if value="{{o.line}}" hint-placeholder-val="{{ false }}"><span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{o.line}}</span></sc-if></span><span style="flex: none; color: var(--fg-muted)">{{o.value}}</span><sc-if value="{{o.opens}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 3l5 5-5 5"></path></svg></sc-if><sc-if value="{{o.on}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></button></sc-for>
+      </div>
+      <p style="margin: 8px 18px 0; font-size: 15px; line-height: 20px; color: var(--fg-muted); text-wrap: pretty">{{sheet.note}}</p>
+      <sc-if value="{{sheet.limits}}" hint-placeholder-val="{{ false }}"><div style="margin-top: 20px"><dc-import name="ChatLimits" platform="{{platform}}" theme="{{theme}}" bare="{{ true }}" reading="{{sheet.limits}}" hint-size="100%,190px"></dc-import></div></sc-if>
+    </section>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","longOptions","terminalOnly","notSent","answeredElsewhere","next","home","working","steps","plan","agents","queued","result","blocks","typing","mention","commands","commandsMore","commandsFilter","commandsLoading","commandsNone","commandsFailed","commandsRemote","codexCommands","codexSkills","image","attach","menu","older","loading","loadingLong","notStarted","unavailable","error","offline","largeText"],"default":"question"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","longOptions","many","several","longList","permission","panel","page","password","signIn","unsent","stopFailed","notSent","answeredElsewhere","next","home","working","steps","plan","agents","queued","result","blocks","typing","mention","commands","image","attach","menu","settings","settingsModel","older","loading","loadingLong","notStarted","unavailable","error","offline","largeText"],"default":"question"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -231,13 +230,10 @@ class Component extends DCLogic {
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 50 : 48;
     // question: what a tap on Home or on a notification opens. The names are those of Desktop (ChatThread) where the state is the same. next, home: answered here, and something else waits or nothing does. answeredElsewhere: the answer came from the computer while the notification was still on the lock screen.
     // steps: a run of calls, opened. plan, agents: what goes on beside the text. queued: a message sent while the agent works. older: earlier messages load above while new ones arrive below. largeText: the largest text size and a long name
-    // commands: `/` alone, the groups from the top. commandsMore: the same list moved on to its end. commandsFilter: `/de`, one ranked list. commandsLoading, commandsNone, commandsFailed, commandsRemote: what stands there when there is no list.
-    // codexCommands: Codex's `/`, its commands and its skills, which it writes with `$`. codexSkills: Codex's `$` after a space, skills only. The names are those of Desktop (ChatComposer) with `commands` for `command`
+    // panel, page, password, signIn, stopFailed: the agent's own screen (ChatPanel). unsent: the terminal has text nobody sent. settings, settingsModel: the agent's own settings and limits, behind Model and limits in the menu
     const state = this.props.state ?? 'question';
     const is = (...names) => names.includes(state);
-    const slash = is('commands', 'commandsMore', 'commandsFilter', 'commandsLoading', 'commandsNone', 'commandsFailed', 'commandsRemote', 'codexCommands');
-    const menus = slash || is('codexSkills');
-    const under = is('question', 'menu', 'notSent', 'typing', 'mention') || menus;
+    const under = is('question', 'menu', 'notSent', 'typing', 'mention', 'commands');
     const capsule = 'width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-size: ' + body + 'px; line-height: 22px; font-weight: ' + strong + '; text-decoration: none;';
     const ring = '';
     const key = (label, w, alt) => ({ label, icon: '', style: 'height: 42px; flex: ' + (w || 1) + '; min-width: 0; border-radius: 8px; display: grid; place-items: center; font-size: ' + (label.length > 1 ? 15 : 22) + 'px; color: var(--fg); background: ' + (alt ? 'var(--fill-key-active)' : 'var(--surface-card)') + ';' });
@@ -253,11 +249,10 @@ class Component extends DCLogic {
     const audit = { who: 'claude', name: 'Audit terminal shortcuts', place: 'sigo · MacBook Pro' };
     const who = {
       longOptions: audit, result: audit, steps: audit, blocks: audit,
-      terminalOnly: { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro' },
+      longList: { who: 'codex', name: 'Translate checkout errors', place: 'edgex-web · MacBook Pro' },
+      password: { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro' },
       offline: { who: 'agy', name: 'Metrics API', place: 'service-api · vps-tokyo' },
       notStarted: { who: 'claude', name: 'Claude Code', place: 'sigo · MacBook Pro' },
-      commandsRemote: { who: 'claude', name: 'Claude Code', place: 'sigo · gpu-box' },
-      codexCommands: { who: 'codex', name: 'Review MR 769', place: 'edgex-web · MacBook Pro' }, codexSkills: { who: 'codex', name: 'Review MR 769', place: 'edgex-web · MacBook Pro' },
       largeText: { who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', place: 'edgex-web · MacBook Pro' }
     }[state] ?? sigo;
 
@@ -274,10 +269,12 @@ class Component extends DCLogic {
     const busy = [...wrap, { text: 'Both reviews found nothing that blocks the merge. I am running the full check now.' }, { live: 'Running pnpm check', time: '1m' }];
     // The question and the answer stay as part of the conversation
     const goesOn = [...wrap, ...done, { asked: 'Mark the Android items as unverified and move on to done?' }, { user: 'Mark as unverified' }, { live: 'Updating the ticket', time: '4s' }];
-    const mr = [{ user: 'Review MR 769 and tell me what blocks the merge.' }, { text: 'Two things block it: the coupon path has no test, and one query runs once for every row.' }];
     const streams = {
       longOptions: [auditAsk, auditStart, { calls: 'Read 9 files, ran 3 commands' }, { text: '44 of 46 shortcuts match. Split left and reopen closed tab do not: the app does one thing, the keymap says another.' }],
-      terminalOnly: [{ user: 'Why is this Mac so slow today?' }, { text: 'The processor is busy, but no app says why. I am looking one level deeper.' }, { calls: 'Ran 5 commands' }, { text: 'The next command measures power per process. macOS asks for your password before it runs.' }],
+      longList: [{ user: 'Translate every checkout error and check that no language wraps badly.' }, { text: 'All 14 languages are translated. Now I open the checkout in each of them.' }],
+      many: wrap, several: wrap, permission: [...wrap, { text: 'All four sub-tickets are merged and check passes.' }],
+      panel: [...wrap, { text: 'All four sub-tickets are merged and check passes.' }, { user: '/model' }], page: [...wrap, { text: 'All four sub-tickets are merged and check passes.' }, { user: '/status' }], signIn: [...wrap, { text: 'All four sub-tickets are merged and check passes.' }, { user: '/login' }], stopFailed: busy.slice(0, -1),
+      password: [{ user: 'Why is this Mac so slow today?' }, { text: 'The processor is busy, but no app says why. I am looking one level deeper.' }, { calls: 'Ran 5 commands' }, { text: 'The next command measures power per process. macOS asks for your password before it runs.' }],
       next: goesOn, home: goesOn, working: busy, plan: busy, agents: busy, queued: [...busy, { user: 'Also add it to the changelog when you are done.' }, { waits: true }],
       steps: [auditAsk, { text: 'One test fails. Fixing the shortcut and running it again.' }, { calls: 'Ran 2 commands, edited 2 files', rows: [
         row('Ran', 'pnpm test keymap', '1 failed', true, 'FAIL  keymap.test.ts > split left\nexpected "Cmd+Shift+D" to be "Cmd+D"'),
@@ -289,34 +286,36 @@ class Component extends DCLogic {
       older: [{ loading: true }, { when: 'Today, 8:52' }, ...wrap, ...done],
       offline: [{ user: 'Add an endpoint with the request count of each service.' }, { text: 'The endpoint is there. Running the tests of the api package now.' }, { calls: 'Ran 1 command, edited 3 files' }],
       largeText: [{ text: 'All 14 languages are translated. Two English texts are also hard to read.' }],
-      mention: [...wrap, ...done],
-      codexCommands: mr, codexSkills: mr
+      mention: [...wrap, ...done], commands: [...wrap, ...done]
     };
+    const panel = { panel: 'menu', page: 'page', password: 'password', signIn: 'signIn', stopFailed: 'stop' }[state] ?? '';
+    const readable = is('longOptions', 'many', 'several', 'longList', 'permission');
     const empty = is('loading', 'loadingLong', 'notStarted', 'unavailable', 'error');
     const blocks = empty ? null : (streams[state] ?? [...wrap, ...done]).map((b) => ({ ...b, open: b.rows ? 'true' : 'false', closed: b.calls && !b.rows }));
 
-    const asks = is('question', 'longOptions', 'terminalOnly', 'notSent', 'answeredElsewhere', 'menu', 'largeText');
+    const asks = readable || is('question', 'notSent', 'answeredElsewhere', 'menu', 'largeText');
     const large = is('largeText');
-    const request = asks ? { mode: { longOptions: 'longOptions', terminalOnly: 'terminal', notSent: 'notSent' }[state] ?? 'options', settled: is('answeredElsewhere'), scale: large ? 1.35 : 1,
+    const request = asks ? { mode: readable || is('notSent') ? state : 'options', settled: is('answeredElsewhere'), scale: large ? 1.35 : 1,
       question: large ? 'Update the English text at the same time?' : undefined, options: large ? [{ key: '1', text: 'Update it too' }, { key: '2', text: 'Leave the English text' }] : undefined } : null;
 
     const pages = {
-      notStarted: { title: 'What should we work on?', text: 'Claude Code is ready in sigo, on the branch feat/sigo-13.', ideas: ['Fix the failing check', 'Explain this repo to me', 'Write a test for my last change'] },
-      unavailable: { title: 'Chat cannot show this agent yet', text: 'This version of Claude Code is newer than Sigo knows. In the terminal everything works.', buttons: [['Open terminal', 'filled']] },
-      error: { title: 'This conversation did not load', text: 'Claude Code goes on with its work. You can follow it in the terminal.', buttons: [['Try again', 'filled'], ['Open terminal', 'plain']] }
+      notStarted: { title: 'What should we work on?', text: 'Claude Code is ready in sigo, on the branch feat/sigo-13.', ideas: ['Fix the failing check', 'Explain this repo to me', 'Write a test for my last change'] }
     };
     const notes = {
-      loadingLong: { title: 'Still waiting for MacBook Pro', text: 'It may be asleep or have a weak connection. The chat opens as soon as it replies.', buttons: [{ text: 'Back to Home', style: capsule + ' background: var(--fill-strong); color: var(--fg);' }] },
+      loadingLong: { title: 'Still waiting for MacBook Pro', text: 'It may be asleep or have a weak connection. The chat opens as soon as it replies.', buttons: [{ text: 'Back to Home', style: capsule + ' background: var(--fill-regular); color: var(--fg);' }] },
+      unsent: { title: 'The terminal has text that was not sent', text: '“also run the tests on Android”', buttons: [{ text: 'Send mine instead', style: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);' }, { text: 'Edit that text', style: capsule + ' background: var(--fill-regular); color: var(--fg);' }] },
+      error: { title: 'This conversation did not load', text: 'Until it does, you see what the terminal shows.', buttons: [{ text: 'Try again', style: capsule + ' background: var(--fill-regular); color: var(--fg);' }] },
       offline: { title: 'vps-tokyo is offline', text: 'Its agents keep running. Your message stays here until you can send it.' }
     };
-    const typed = { typing: 'Wait for Android. I will test it on a Pixel tonight: opening a terminal, turning the screen and typing.', mention: 'Use the same words as in @glos', codexSkills: 'Compare it with the board, use $de', image: '' };
-    const tall = is('typing', 'mention', 'codexSkills');
-    const ready = is('typing', 'mention') || menus;
+    const typed = { typing: 'Wait for Android. I will test it on a Pixel tonight: opening a terminal, turning the screen and typing.', mention: 'Use the same words as in @glos', commands: '/re', image: '' };
+    const tall = is('typing', 'mention');
+    const ready = is('typing', 'mention', 'commands', 'password');
     const works = is('next', 'home', 'working', 'plan', 'agents', 'queued', 'steps');
     const agent = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[who.who];
-    // While a question waits, the field is its last option, `Other reply…` in the terminal
-    const hint = is('question', 'longOptions', 'notSent', 'menu', 'largeText') ? 'Or answer in your own words' : is('terminalOnly') ? 'Answer in the terminal first' : 'Message ' + agent;
-    const line = { commandsFilter: '/de', commandsNone: '/dpl', image: 'Make the list look like these', offline: 'Also count failed requests' }[state] ?? (slash ? '/' : tall ? '' : hint);
+    // While a question waits, the field takes an answer in the person's own words, and Send leaves with the ticked options
+    const hint = is('question', 'notSent', 'menu', 'largeText') || readable ? (is('many') ? 'Or your own words' : 'Or answer in your own words') : panel ? 'Type into this screen' : 'Message ' + agent;
+    const ticked = is('many') ? 2 : 0;
+    const line = { commands: '/re', image: 'Make the list look like these', offline: 'Also count failed requests', password: '••••••••', unsent: 'Also add it to the changelog when you are done' }[state] ?? (tall ? '' : hint);
     const style = { filled: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);', plain: capsule + ' background: transparent; color: var(--fg); font-weight: 500;' };
     const page = pages[state] ? { buttons: null, ideas: null, ...pages[state] } : null;
     if (page && page.buttons) page.buttons = page.buttons.map(([text, kind]) => ({ text, style: style[kind] }));
@@ -326,63 +325,28 @@ class Component extends DCLogic {
     // One line each; the one that is open shows its steps or agents
     const group = (i, name, now, items) => ({ name, now, open: String(!!items), style: listRow(i) + ' min-height: 50px; align-items: center; gap: 10px; padding: 8px 16px 8px 18px; font-size: 16px; line-height: 22px;', chevron: 'display: flex; color: var(--fg-subtle);' + (items ? ' transform: rotate(90deg);' : ''),
       items: (items ?? []).map(([text, mode, note], n, all) => ({ text, note: note ?? '', done: mode === 'done', runs: mode === 'runs', waits: mode === 'waits', style: 'min-height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 6px 18px; font-size: 16px; line-height: 22px; color: ' + (mode === 'runs' ? 'var(--fg)' : 'var(--fg-muted)') + ';' + (n === all.length - 1 ? ' margin-bottom: 8px;' : ''), noteStyle: 'flex: none; font-size: 15px; color: ' + (note === 'Failed' ? 'var(--danger)' : 'var(--fg-muted)') + ';' })) });
-    const inputText = slash || is('image', 'offline');
-
-    // What the agent lists, as it writes it: the name is the text that goes into the message, so a Codex skill is `$name` in the `/` menu too. The entries are those of Desktop
-    const codex = who.who === 'codex';
-    const entry = (source, name, note, o = {}) => ({ source, name, note, hint: o.hint ?? '', terminal: !!o.terminal });
-    const sign = codex ? '$' : '/';
-    const skills = [
-      entry('project', sign + 'deploy', 'Ship the current branch to staging, then to production'),
-      entry('project', sign + 'design-board', 'Create or edit a design board', { hint: codex ? '' : '[board]' }),
-      entry('project', sign + 'design-review', 'Compare the built screen with its board'),
-      entry('project', sign + 'verify-mobile', 'Check a change on a phone', { hint: codex ? '' : '[device]' }),
-      entry('personal', sign + 'deep-research', 'Research a question across many sources', { hint: codex ? '' : '[question]' }),
-      codex ? entry('system', '$skill-creator', 'Create or update a skill') : entry('personal', '/eli5', 'Explain it in plain words', { hint: '[topic]' }),
-      entry('plugin', sign + 'caveman:caveman', 'Answer in fewer words, in caveman mode', { hint: codex ? '' : '[level]' }),
-      entry('plugin', sign + 'caveman:caveman-review', 'Review a change in one line per finding')
-    ];
-    const builtins = codex
-      ? [entry('builtin', '/compact', 'summarize conversation to prevent hitting the context limit'), entry('builtin', '/diff', 'show git diff (including untracked files)'), entry('builtin', '/model', 'choose what model and reasoning effort to use', { terminal: true }), entry('builtin', '/new', 'start a new chat during a conversation'), entry('builtin', '/permissions', 'choose what Codex is allowed to do', { terminal: true }), entry('builtin', '/review', 'review my current changes and find issues')]
-      : [entry('builtin', '/clear', 'Start a new conversation'), entry('builtin', '/compact', 'Clear the history but keep a summary', { hint: '[instructions]' }), entry('builtin', '/cost', 'Show the cost and time of this session'), entry('builtin', '/model', 'Set the AI model for Claude Code', { terminal: true }), entry('builtin', '/resume', 'Go back to an earlier conversation', { terminal: true }), entry('builtin', '/review', 'Review a pull request', { hint: '[pull request]' })];
-    const sourceName = { project: 'Project', builtin: 'Built-in', personal: 'Personal', system: 'System', plugin: 'Plugin' };
-    const groupName = { project: 'Project', builtin: 'Commands', personal: 'Personal', system: 'Personal', plugin: 'Plugins' };
-    const option = (x, line) => ({ name: x.name, hint: x.hint, line: x.note, terminal: x.terminal, source: sourceName[x.source], label: x.name + ', ' + sourceName[x.source] + (x.terminal ? ', opens in Terminal' : ''), style: listRow(line) + ' flex-direction: column; justify-content: center; gap: 1px; height: 56px; padding: 0 18px;' });
-    const head = (i) => 'box-sizing: border-box; height: 34px; padding: 12px 18px 4px; font-size: 13px; line-height: 18px; font-weight: ' + strong + '; color: var(--fg-muted);' + (i ? ' box-shadow: inset 0 .5px 0 var(--line-hair);' : '');
-    // `/` alone: Project first, then the agent's own commands, then what is the person's, then plugins; by name inside a group. A group with nothing in it is not there
-    const grouped = (list) => ['Project', 'Commands', 'Personal', 'Plugins'].map((name) => ({ name, label: name, items: list.filter((x) => groupName[x.source] === name) })).filter((g) => g.items.length)
-      .map((g, i) => ({ ...g, head: head(i), items: g.items.map((x, n) => option(x, n)) }));
-    // Typed text: names that start with it, then names that contain it, then descriptions that contain it; inside each, in the order of the groups
-    const ranked = (list, names) => [{ name: '', label: 'Matches', head: '', items: names.map((name, i) => option(list.find((x) => x.name === name), i)) }];
-    const everything = [...skills.filter((x) => x.source === 'project'), ...builtins, ...skills.filter((x) => x.source !== 'project')];
-    const all = 'Commands and skills';
-    const rows = (label, groups, end) => ({ label, groups, status: '', busy: false, retry: false, scroll: end ? 'margin-top: -' + end + 'px;' : '' });
-    const words = (label, status, o = {}) => ({ label, groups: [], status, busy: !!o.busy, retry: !!o.retry, scroll: '' });
-    const cmds = {
-      commands: () => rows(all, grouped(everything)), codexCommands: () => rows(all, grouped(everything)),
-      commandsMore: () => rows(all, grouped(everything), 600),
-      commandsFilter: () => rows(all, ranked(everything, ['/deploy', '/design-board', '/design-review', '/deep-research', '/model', '/caveman:caveman'])),
-      commandsLoading: () => words(all, 'Loading commands and skills', { busy: true }),
-      commandsNone: () => words(all, 'No command or skill matches /dpl.'),
-      commandsFailed: () => words(all, 'Commands and skills did not load. Claude Code did not answer in time.', { retry: true }),
-      commandsRemote: () => words(all, 'Commands and skills are not listed on a remote machine yet. You can still type one.'),
-      codexSkills: () => rows('Skills', ranked(skills, ['$deploy', '$design-board', '$design-review', '$deep-research', '$caveman:caveman']))
-    }[state];
+    const inputText = is('commands', 'image', 'offline', 'password', 'unsent');
+    const choice = (name, line, on) => ({ name, line, on, value: '', opens: false, role: 'radio', checked: String(!!on) }), opener = (name, value) => ({ name, line: '', on: false, value, opens: true, role: 'button' });
+    const sheets = {
+      settings: { title: agent, back: false, role: 'group', rows: [opener('Model', 'Opus 5.6'), opener('Effort', 'High')], note: 'Only for this conversation.', limits: 'normal' },
+      settingsModel: { title: 'Model', back: true, role: 'radiogroup', rows: [choice('Default (recommended)', 'Opus 5.6 · For complex work and everyday tasks'), choice('Opus 5.6', 'For complex work and everyday tasks', true), choice('Fable 5.2', 'For your toughest challenges'), choice('Sonnet 5.6', 'Most efficient for simpler tasks'), choice('Haiku 5.5', 'Fastest for quick answers'), opener('More models', '')], note: 'Only for this conversation. While ' + agent + ' works, it changes at the end of the turn.', limits: '' }
+    };
+    const sheet = sheets[state] ? { ...sheets[state], rows: sheets[state].rows.map((o, i) => ({ ...o, style: listRow(i) + ' align-items: center; gap: 10px; min-height: ' + (o.line ? 66 : 52) + 'px; padding: 8px 16px 8px 18px; font-size: ' + body + 'px; line-height: 22px;' })) } : null;
     return {
       theme, platform, ios, android: !ios, font, viewRadius: ios ? 18 : 999, radius, strong, heavy, body, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), ...who,
       isMenu: is('menu'), menuOpen: String(is('menu')),
-      blocks, page, request, note: notes[state] ? { busy: is('loadingLong'), buttons: null, ...notes[state] } : null,
+      blocks, page, request, note: notes[state] ? { buttons: null, ...notes[state] } : null,
       skeleton: is('loading', 'loadingLong') ? [bone(66, 62, true), bone(92, 14), bone(84, 14), bone(48, 14), bone(56, 14), bone(90, 14), bone(70, 14)] : null,
       jump: is('older'), next: is('next'), home: is('home'), finished: is('result'),
       folded: is('typing') ? 'Mark the Android items as unverified and move on to done?' : '',
       beside: is('plan') ? [group(0, '2 of 4 done', '', [['Merge SIGO-19 to SIGO-22', 'done'], ['Review the code and the spec', 'done'], ['Run the full check', 'runs', '1m'], ['Tick acceptance in SIGO-13', 'waits']])]
         : is('agents') ? [group(0, '2 of 4 done', 'Running the full check'), group(1, '2 agents in the background', '', [['Explore: which screens have no Android test', 'runs', '2m'], ['Review: read the pairing page again', '', 'Failed']])] : null,
-      cmds: cmds ? cmds() : null,
-      picksLabel: 'Files',
-      picks: (is('mention') ? [['GLOSSARY.md', 'sigo'], ['glossary.test.ts', 'packages/i18n/src']] : []).map((p, i) => ({ name: p[0], line: p[1], style: listRow(i) + ' flex-direction: column; justify-content: center; min-height: 56px; padding: 6px 18px;' })),
-      field: !is('unavailable', 'error'), attach: is('attach'), images: is('image'), tall, draft: typed[state] ?? '', line, fieldLabel: hint,
-      sends: !works, stops: works, cannotSend: String(!ready),
-      keyboard: is('typing', 'mention') || menus ? (ios ? keyboard('return') : droidKeyboard(false)) : null,
+      picksLabel: is('mention') ? 'Files' : 'Commands',
+      picks: (is('mention') ? [['GLOSSARY.md', 'sigo'], ['glossary.test.ts', 'packages/i18n/src']] : is('commands') ? [['/review', 'Review the changes'], ['/resume', 'Go back to an earlier conversation'], ['/release-notes', 'What is new in Claude Code']] : []).map((p, i) => ({ name: p[0], line: p[1], style: listRow(i) + ' flex-direction: column; justify-content: center; min-height: 56px; padding: 6px 18px;' })),
+      panel, whole: is('unavailable') ? {} : is('error') ? { title: '' } : null, sheet, tap: ios ? 44 : 48,
+      divider: !!(asks || panel || notes[state] || is('typing', 'plan', 'agents')), sendText: ticked ? 'Send ' + ticked : '', sendLabel: ticked ? 'Send ' + ticked + ' answers' : 'Send', attach: is('attach'), images: is('image'), tall, draft: typed[state] ?? '', line, fieldLabel: hint,
+      sends: !works, stops: works, cannotSend: String(!ready && !ticked),
+      keyboard: is('typing', 'mention', 'commands') ? (ios ? keyboard('return') : droidKeyboard(false)) : null,
       s: {
         edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-grouped) 80%, transparent);' : 'height: 100px; background: var(' + (under ? '--surface-card' : '--surface-grouped') + ');'),
         bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 16px;' : 'top: 36px; height: 64px; padding: 0 4px;'),
@@ -395,7 +359,11 @@ class Component extends DCLogic {
         // At most one button is filled, the second is fill-strong, the rest is plain text (rule T8)
         filled: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);', second: capsule + ' background: var(--fill-strong); color: var(--fg);', plain: capsule + ' color: var(--fg); font-weight: 500;',
         nextRow: 'box-sizing: border-box; min-height: 66px; display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: ' + radius + 'px; background: var(--surface-card); color: var(--fg); text-decoration: none;' + ring,
-        note: 'padding: 16px 18px 18px; border-radius: ' + radius + 'px; background: var(--surface-card);' + ring,
+        note: 'padding: 18px 18px ' + (is('offline') ? 16 : 18) + 'px;',
+        whole: 'flex: 1; min-height: 0; box-sizing: border-box; padding: ' + (ios ? 118 : 112) + 'px 16px 4px;',
+        sheet: 'position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 16px 34px; border-radius: ' + (ios ? '38px 38px' : '28px 28px') + ' 0 0; background: var(--surface-modal); color: var(--fg);',
+        sheetButton: 'width: ' + (ios ? 44 : 48) + 'px; height: ' + (ios ? 44 : 48) + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg);',
+        sheetGroup: 'overflow: hidden; margin-top: 8px; border-radius: ' + radius + 'px; background: var(--fill-regular);',
         stream: 'flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; padding: ' + (ios ? 118 : 112) + 'px 20px 14px; display: flex; flex-direction: column; justify-content: ' + (is('older') ? 'flex-start' : 'flex-end') + '; gap: 14px; ' + typeSize,
         text: 'margin: 0; text-wrap: pretty;', heading: 'margin: 4px 0 -4px; font-size: 20px; line-height: 26px; font-weight: ' + strong + ';',
         list: 'margin: -4px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px;',
@@ -413,17 +381,18 @@ class Component extends DCLogic {
         changes: 'flex: none; min-height: 50px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 12px 16px 12px 18px; border-radius: ' + radius + 'px; background: var(--surface-card); color: var(--fg); font-size: 16px; line-height: 22px; text-decoration: none;',
         bottom: 'position: relative; z-index: 2; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 8px 16px ' + (ios ? 30 : 28) + 'px; background: var(--surface-grouped);',
         jump: 'position: absolute; top: -52px; left: 50%; transform: translateX(-50%); height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); color: var(--fg); font: inherit; font-size: 15px; font-weight: ' + strong + '; white-space: nowrap;',
-        folded: 'width: 100%; min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 12px 16px 12px 18px; border: 0; border-radius: ' + radius + 'px; background: var(--surface-card); color: var(--fg); font: inherit; font-size: 16px; line-height: 22px; font-weight: ' + strong + '; text-align: left; text-wrap: pretty;',
-        field: 'position: relative; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; ' + (ios ? 'min-height: 50px; border-radius: ' + radius + 'px; background: var(--surface-card); box-shadow: inset 0 0 0 .5px var(--line-hair), var(--elevation-overlay);' : 'min-height: 56px; padding: 0 4px; border-radius: 28px; background: var(--surface-modal);'),
-        cmds: 'flex: none; max-height: 320px; overflow: hidden; border-radius: ' + radius + 'px; background: var(--surface-card);',
-        cmdName: "flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 21px;",
-        cmdStatus: 'box-sizing: border-box; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 18px; font-size: 15px; line-height: 20px; color: var(--fg-muted);',
-        retry: 'flex: none; height: ' + (ios ? 44 : 48) + 'px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 15px; line-height: 20px; font-weight: ' + strong + '; white-space: nowrap;',
+        folded: 'width: 100%; min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 14px 16px 14px 18px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 16px; line-height: 22px; font-weight: ' + strong + '; text-align: left; text-wrap: pretty;',
+        card: 'position: relative; border-radius: ' + (ios ? 26 : 28) + 'px; background: var(--surface-card);' + (ios ? ' box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : ''),
+        divider: 'height: 1px; margin: 0 18px; background: linear-gradient(var(--line-hair), var(--line-hair)) top / 100% .5px no-repeat;',
+        // The light goes from left to right once in two seconds; with reduced motion the words stand still in fg-muted
+        light: 'background: linear-gradient(100deg, var(--fg-muted) 18%, var(--fg) 46%, var(--fg-muted) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;',
+        field: 'position: relative; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; ' + (ios ? 'min-height: 50px;' : 'min-height: 56px; padding: 0 4px;'),
         keyboard: 'margin: 0 -16px ' + (ios ? -30 : -28) + 'px; background: var(--surface-ground); display: flex; flex-direction: column; ' + (ios ? 'gap: 11px; padding: 12px 4px 34px; border-radius: ' + radius + 'px 26px 0 0; box-shadow: inset 0 .5px 0 var(--line-hair);' : 'gap: 8px; padding: 2px 5px 40px;'),
         line: 'flex: 1; min-width: 0; font-size: ' + body + 'px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (inputText ? 'var(--fg)' : 'var(--fg-muted)') + ';',
         caret: 'display: inline-block; width: 2px; height: 20px; margin-left: 1px; vertical-align: -4px; background: var(--accent);',
         target: 'width: 50px; height: 50px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted);',
-        send: 'width: ' + (ios ? 36 : 40) + 'px; height: ' + (ios ? 36 : 40) + 'px; display: grid; place-items: center; border-radius: 999px; ' + (ready ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-regular); color: var(--fg-subtle);'),
+        targetWide: ticked ? ' width: auto; padding: 0 7px 0 0;' : '',
+        send: (ticked ? 'padding: 0 11px 0 15px; display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: ' + strong + ';' : 'width: ' + (ios ? 36 : 40) + 'px; display: grid; place-items: center;') + ' height: ' + (ios ? 36 : 40) + 'px; border-radius: 999px; ' + (ready || ticked ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-regular); color: var(--fg-subtle);'),
         stop: 'width: ' + (ios ? 36 : 40) + 'px; height: ' + (ios ? 36 : 40) + 'px; display: grid; place-items: center; border-radius: 999px; background: var(--fill-regular); color: var(--fg);',
         thumb: 'position: relative; width: 72px; height: 72px; display: grid; place-items: center; border-radius: 16px; background: var(--fill-regular); color: var(--fg-subtle);',
         remove: 'position: absolute; top: -10px; right: -10px; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent;',

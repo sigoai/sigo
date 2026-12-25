@@ -67,7 +67,7 @@ Total code changes    38 lines added, 12 lines removed</pre>
     <div style="display: flex; flex-direction: column; gap: 10px">
       <sc-for list="{{helpers}}" as="a" hint-placeholder-count="3">
         <div>
-          <button type="button" class="cb-quiet" aria-expanded="{{a.open}}" style="{{a.style}}"><span style="flex: none; font-weight: 500; color: var(--fg)">{{a.name}}</span><span style="min-width: 0">{{a.task}}</span><span style="{{a.stateStyle}}">{{a.state}}</span><sc-if value="{{a.runs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="flex: none; font-family: var(--font-mono); font-size: 13px; line-height: 16px">&#x2839;</span></sc-if><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{a.chevron}}"><path d="m9 6 6 6-6 6"></path></svg></button>
+          <button type="button" class="cb-quiet" aria-expanded="{{a.open}}" style="{{a.style}}"><span style="flex: none; font-weight: 500; color: var(--fg)">{{a.name}}</span><span style="{{a.taskStyle}}">{{a.task}}</span><span style="{{a.stateStyle}}">{{a.state}}</span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{a.chevron}}"><path d="m9 6 6 6-6 6"></path></svg></button>
           <sc-if value="{{a.found}}" hint-placeholder-val="{{ false }}">
             <div style="display: flex; flex-direction: column; gap: 8px; padding: 8px 0 4px 16px; font-size: 14px; line-height: 21px; color: var(--fg-muted)">
               <dc-import name="ChatToolRow" theme="{{theme}}" kind="group" bare="{{ true }}" words="Read 4 files, searched 6 times" hint-size="100%,20px"></dc-import>
@@ -103,7 +103,7 @@ class Component extends DCLogic {
     const block = this.props.block ?? 'markdown';
     const tone = (t, c) => ({ t, style: c ? 'color: var(--syntax-' + c + ');' : '' });
     const notice = (text, more, o = {}) => ({ text, more, opens: !!o.opens, style: 'color: ' + (o.bad ? 'var(--danger)' : 'inherit') + ';' });
-    const helper = (name, task, state, o = {}) => ({ name, task, state, runs: !!o.runs, open: String(!!o.found), found: o.found ?? '',
+    const helper = (name, task, state, o = {}) => ({ name, task, state, taskStyle: 'min-width: 0;' + (o.runs ? ' background: linear-gradient(100deg, var(--fg-subtle) 18%, var(--fg) 46%, var(--fg-subtle) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;' : ''), open: String(!!o.found), found: o.found ?? '',
       style: 'max-width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 14px; line-height: 20px; text-align: left;',
       stateStyle: 'flex: none; font-variant-numeric: tabular-nums; color: ' + (o.bad ? 'var(--danger)' : 'var(--fg-subtle)') + ';', chevron: 'flex: none; align-self: center; color: var(--fg-subtle);' + (o.found ? ' transform: rotate(90deg);' : '') });
     const bubble = 'padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;';

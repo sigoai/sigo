@@ -19,14 +19,14 @@ use sigo_types::error::codes;
 
 use crate::handler::InboxHandlerRecord;
 use crate::inbox::{InboxPermissionPrompt, InboxResolution};
-use crate::ports::InboxScreenState;
+use crate::ports::InboxScreen;
 use crate::projection::{
     ANSWER_KEY_PAUSE_MS, is_valid_quick_reply_key, is_valid_quick_reply_keys,
     is_valid_quick_reply_text,
 };
 use crate::proto::{agent_summary_of, request_from_proto, resolution_to_stale_status};
 
-use super::{AnsweredRequest, InboxService};
+use super::InboxService;
 
 const QUICK_REPLY_TIMEOUT: Duration = Duration::from_secs(15);
 const CORE_INPUT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -48,17 +48,12 @@ fn permission_prompt_to_proto(prompt: &InboxPermissionPrompt) -> ProtoInboxPermi
     }
 }
 
-fn permission_entry_allows_key(
-    entry: &sigo_protocol::conversations::v1::PermissionEntry,
-    key: &str,
-) -> bool {
-    if key == "enter" {
-        return true;
+fn prompt_takes(prompt: &InboxPermissionPrompt, key: &str) -> bool {
+    match key {
+        "enter" => true,
+        "esc" => prompt.escape.is_some(),
+        key => prompt.options.iter().any(|option| option.key == key),
     }
-    if key == "esc" {
-        return entry.escape.is_some();
-    }
-    entry.options.iter().any(|opt| opt.key == key)
 }
 
 #[derive(Clone, Copy)]
@@ -144,7 +139,7 @@ impl InboxService {
             .iter()
             .find(|entry| entry.reference == request.reference)
             .and_then(|entry| entry.agent.as_deref())
-            .filter(|app| self.screen.screen_only_permissions(app))
+            .filter(|app| self.screen.asks_silently(app))
             .map(ToOwned::to_owned);
 
         let (tail, permission) = if let Some(session) =
@@ -162,11 +157,9 @@ impl InboxService {
             {
                 Ok(Ok(res)) => {
                     let parsed_permission = screen_only_app.as_deref().and_then(|app| {
-                        match self.screen.detect_screen(app, &res.text) {
-                            InboxScreenState::PendingPermission(perm) => {
-                                Some(permission_prompt_to_proto(
-                                    &super::screen_permission_to_inbox_prompt(&perm),
-                                ))
+                        match self.screen.read(app, &res.text) {
+                            Some(InboxScreen::Asks(prompt)) => {
+                                Some(permission_prompt_to_proto(&prompt))
                             }
                             _ => None,
                         }
@@ -353,26 +346,23 @@ impl InboxService {
             ));
         };
 
-        // Blind-typing screen guard for ALL registered Chat adapters (ADR-0086, SIGO-1035, SIGO-1036):
-        // re-read the terminal screen immediately before sending input so keys never land on an
-        // update prompt, trust dialog, picker, sign-in flow, or closed screen-only permission box.
+        // The screen of an agent Sigo knows is read right before the keys go out (ADR-0102), so that they never land on
+        // an update prompt, a sign-in, or a request that is no longer there.
         let screen_app = projected
             .inbox
             .entries
             .iter()
             .find(|entry| entry.reference == request.reference)
             .and_then(|entry| entry.agent.as_deref())
-            .filter(|app| self.screen.checks_screen_before_send(app))
+            .filter(|app| self.screen.read(app, "").is_some())
             .map(ToOwned::to_owned);
-        // Screen-verified adapters answer one prompt once; plain terminals may keep sending Quick replies
-        // to the same current blocked request.
+        // Such an agent's request is answered once; plain terminals may keep getting Quick replies to the same one.
         if screen_app.is_some()
             && let Some(existing_handler) = self.answered_request_handler(
                 request.reference.core_id.as_ref(),
                 request.reference.address.as_ref(),
                 request.turn,
                 request.blocked_at,
-                &req.question,
             )
         {
             return Ok(ReplyInboxResponse {
@@ -401,42 +391,22 @@ impl InboxService {
                     ));
                 }
             };
-            // Only the adapters that read permissions from the screen can name the question on it, and there an answer
-            // to another question stops here. The others (Claude Code, Codex) tell from the screen that some prompt is
-            // open, not which one: its name comes from the conversation, which can lag behind the screen. Comparing
-            // with that would refuse answers that are right, so they keep the plain screen guard.
-            let state = self.screen.detect_screen(&app, &screen_text);
-            let reject_status = if self.screen.screen_only_permissions(&app) {
-                match state {
-                    InboxScreenState::PendingPermission(live_perm)
-                        if !req.question.is_empty()
-                            && self.screen.question_name(&live_perm) != req.question =>
-                    {
-                        Some(InboxRequestStatus::Superseded)
-                    }
-                    InboxScreenState::PendingPermission(live_perm) => {
-                        let key_ok = match reply {
-                            QuickReply::Key(key) => permission_entry_allows_key(&live_perm, key),
-                            QuickReply::Keys(keys) => keys
-                                .iter()
-                                .all(|key| permission_entry_allows_key(&live_perm, key)),
-                            QuickReply::Text(_) => false,
-                        };
-                        if key_ok {
-                            None
-                        } else {
-                            Some(InboxRequestStatus::Unverifiable)
-                        }
-                    }
-                    InboxScreenState::Ready => Some(InboxRequestStatus::Handled),
-                    InboxScreenState::RecognizedPrompt | InboxScreenState::NeedsTerminal => {
-                        Some(InboxRequestStatus::Unverifiable)
-                    }
+            let reject_status = match (self.screen.read(&app, &screen_text), &reply) {
+                // Text into an open message field is a message; a key would only stand there.
+                (Some(InboxScreen::Open), QuickReply::Text(_)) => None,
+                (Some(InboxScreen::Open), _) => Some(InboxRequestStatus::Handled),
+                (Some(InboxScreen::Asks(prompt)), QuickReply::Key(key))
+                    if prompt_takes(&prompt, key) =>
+                {
+                    None
                 }
-            } else if matches!(state, InboxScreenState::NeedsTerminal) {
-                Some(InboxRequestStatus::Unverifiable)
-            } else {
-                None
+                (Some(InboxScreen::Asks(prompt)), QuickReply::Keys(keys))
+                    if keys.iter().all(|key| prompt_takes(&prompt, key)) =>
+                {
+                    None
+                }
+                // Text and Enter would choose the row the cursor is on.
+                _ => Some(InboxRequestStatus::Unverifiable),
             };
             if let Some(status) = reject_status {
                 self.note_screen_read();
@@ -579,11 +549,7 @@ impl InboxService {
                 self.record_answered_request(
                     request.reference.core_id.as_ref(),
                     request.reference.address.as_ref(),
-                    AnsweredRequest {
-                        turn: request.turn,
-                        blocked_at: request.blocked_at,
-                        question: req.question.clone(),
-                    },
+                    (request.turn, request.blocked_at),
                     holder,
                     recorded_input,
                 );

@@ -10,6 +10,7 @@ import {
   inboxEntryForReference,
   inboxFallbackForReference,
   kindLabel,
+  nextWaiting,
   offlineEntryMeta,
   terminalPlace,
   tileLetter,
@@ -161,6 +162,29 @@ describe("多台电脑合并", () => {
     expect(onlyMac.degraded).toEqual([]);
     const onlyVps = accountInboxView(inboxes, { kind: "computer", id: "vps" });
     expect(onlyVps.sections.every(({ rows }) => rows.length === 0)).toBe(true);
+  });
+
+  test("after an answer, the next one that waits is on a computer that can be reached, and not muted", () => {
+    const at = (environmentId: string, terminalId: string, over: Partial<InboxEntry> = {}) =>
+      entry({
+        reference: { environmentId, coreId: "core", terminalId },
+        title: terminalId,
+        ...over,
+      });
+    const muted = { read: false, snoozedUntil: null, remindedAt: null, muted: true };
+    const inbox = (computer: typeof mac, ...entries: InboxEntry[]) => ({
+      computer,
+      connected: computer.online,
+      refused: undefined,
+      inbox: { entries, fallback: null },
+    });
+    const here = at("mac", "t1").reference;
+    const inboxes = [
+      inbox({ ...vps, online: false }, at("vps", "away")),
+      inbox(mac, at("mac", "t1"), at("mac", "quiet", { mark: muted }), at("mac", "next")),
+    ];
+    expect(nextWaiting(inboxes, here)?.title).toBe("next");
+    expect(nextWaiting([inbox(mac, at("mac", "t1"))], here)).toBeUndefined();
   });
 
   test("还没收到首个快照的在线电脑计入加载中；离线的不计", () => {

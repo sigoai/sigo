@@ -30,7 +30,8 @@ fn generate(protos: &[PathBuf], includes: &[&Path], out_dir: &Path) -> Result<()
     let mut compiler = protox::Compiler::new(includes)?;
     compiler.include_imports(true).include_source_info(true);
     compiler.open_files(protos)?;
-    let services = SigoServiceGenerator::new(&compiler.descriptor_pool())?;
+    let pool = compiler.descriptor_pool();
+    let services = SigoServiceGenerator::new(&pool)?;
 
     let mut descriptors = compiler.file_descriptor_set();
     // Only the option declarations in `rpc.proto` import it, and those exist at build time only.
@@ -38,7 +39,25 @@ fn generate(protos: &[PathBuf], includes: &[&Path], out_dir: &Path) -> Result<()
         .file
         .retain(|file| file.name() != "google/protobuf/descriptor.proto");
 
-    prost_build::Config::new()
+    let mut config = prost_build::Config::new();
+    // The native Desktop hands the Chat state to its views as JSON in the shape protobuf-es gives
+    // it (ADR-0102). Requests name a terminal and never go there.
+    for message in pool.all_messages().filter(|message| {
+        message.package_name() == "sigo.chat.v1" && message.get_field_by_name("terminal").is_none()
+    }) {
+        let name = format!(".{}", message.full_name());
+        config.type_attribute(
+            &name,
+            "#[derive(::serde::Serialize)] #[serde(rename_all = \"camelCase\")]",
+        );
+        for oneof in message.oneofs().filter(|oneof| !oneof.is_synthetic()) {
+            config.type_attribute(
+                format!("{name}.{}", oneof.name()),
+                "#[serde(tag = \"case\", content = \"value\")]",
+            );
+        }
+    }
+    config
         .out_dir(out_dir)
         // `sigo-rpc` is the only compiler of `rpc.proto` (ADR-0081).
         .extern_path(".sigo.rpc.v1", "::sigo_rpc::wire")

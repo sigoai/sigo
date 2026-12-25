@@ -27,30 +27,3 @@ export * from "./contract-core.ts";
 export * from "./contract-readiness.ts";
 export * from "./contract-wire.ts";
 export * from "./contract-helpers.ts";
-export {
-  AGENT_LIMIT_AGENTS,
-  AGENT_LIMIT_FILES_SCRIPT,
-  AGENT_LIMIT_WINDOW_KINDS,
-  AGY_USAGE_COMMAND,
-  agentLimitAgentSchema,
-  agentLimitReadingSchema,
-  agentLimitsRequestSchema,
-  readAgentLimitFiles,
-  readAgyUsage,
-  usedUpUntil,
-  withBotExhaustion,
-  withResets,
-  type AgentLimitAgent,
-  type AgentLimitReading,
-  type AgentLimitsRequest,
-  type AgentLimitsResponse,
-  type AgentLimitWindow,
-  type AgentLimitWindowKind,
-} from "./agent-limits.ts";
-export {
-  CLAUDE_SETTINGS_SCRIPT,
-  claudeArgsFromSettings,
-  claudeLaunchArgs,
-  userClaudeStatusLine,
-  type ClaudeStatusLine,
-} from "./claude-status-line.ts";

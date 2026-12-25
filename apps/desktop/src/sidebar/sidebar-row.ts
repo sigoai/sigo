@@ -99,7 +99,6 @@ export interface SidebarRow {
   readonly retryLabel: string;
   /** Last row of a computer, followed by a little room. */
   readonly last: boolean;
-  readonly tip: string;
 }
 
 /** What a row has when nothing else is said about it. */

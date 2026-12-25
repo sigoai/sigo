@@ -10,7 +10,6 @@ import {
 import { Button as NshButton, Input } from "nsh/base";
 import type { PaneChromeSliceVm } from "sigo-native";
 
-import type { PaneViewMode } from "../../chat/index.ts";
 import {
   AgentMark,
   AttentionDot,
@@ -25,6 +24,7 @@ import type { StripFiles } from "../tabs/index.ts";
 import { paneNote } from "./pane-chrome-model.ts";
 import type { ResizeActionsFit } from "./pane-resize.ts";
 import type { PaneSpace } from "./pane-space.ts";
+import type { PaneViewMode } from "./pane-view-mode.ts";
 
 /**
  * A pane out of view, by `Only this one` or because the window is narrow. It keeps running and
@@ -175,11 +175,8 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
   const tools = computed(() => focused() && !props.resizing());
   const viewer = computed(() => (tools() ? props.pane().viewerPresence.trim() : ""));
 
-  const openMenu = (at?: Point) => {
-    if (!props.resizing()) props.onOpenMenu(at);
-  };
   const pressName = () => {
-    if (focused()) openMenu();
+    if (focused()) props.onOpenMenu();
     else props.onFocus();
   };
 
@@ -188,7 +185,7 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
       testID={`pane-title-row-${props.paneId}`}
       class="h-11 shrink-0 flex-row items-center gap-1 pl-4 pr-2 select-none"
       desktop={{ windowDrag: true }}
-      onContextMenu={(event: ContextMenuEvent) => openMenu(event.pagePosition)}
+      onContextMenu={(event: ContextMenuEvent) => props.onOpenMenu(event.pagePosition)}
     >
       <View
         class={`relative min-w-0 shrink ${props.resizing() ? "overflow-hidden" : ""}`}

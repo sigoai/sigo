@@ -438,6 +438,22 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       .poll(async () => (await client.webviewState()).host.kind, { timeout: 25_000 })
       .toBe("ready");
     await waitForWebViewSelector(session, '[data-slot="new-bot-dialog"]', 25_000);
+
+    // The dialog is over the whole window and only the dialog is drawn (decision 0197).
+    const place = async () =>
+      z
+        .object({ dialog: z.boolean(), width: z.number(), backdrop: z.string() })
+        .parse(
+          await client.webviewEval(
+            `({ dialog: document.documentElement.hasAttribute("data-sigo-dialog"), width: innerWidth, backdrop: getComputedStyle(document.body).backgroundColor })`,
+          ),
+        );
+    const { contentWidth: windowWidth } = await client.windowSetSize();
+    await expect
+      .poll(place)
+      .toEqual({ dialog: true, width: windowWidth, backdrop: "rgba(0, 0, 0, 0)" });
+    expect(await client.webviewState()).toMatchObject({ dialog: true, behindRoute: "" });
+
     await setWebViewInputValue(session, '[data-slot="new-bot-dialog"] input', "Juniper");
     await client.webviewEval(
       `[...document.querySelectorAll('[data-slot="new-bot-dialog"] footer button')].at(-1).click()`,
@@ -459,6 +475,9 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     expect(
       await client.webviewEval(`Boolean(document.querySelector('[data-slot="new-bot-dialog"]'))`),
     ).toBe(false);
+    // The new Bot's page is back in the work area, beside the sidebar.
+    await expect.poll(async () => (await place()).dialog).toBe(false);
+    expect((await place()).width).toBeLessThan(windowWidth);
   });
 
   test("DP-044: the bridge routes OwnerAccess through native ConfirmationBroker (cancel skips daemon, confirm approves/revokes/toggles policy)", async ({

@@ -5,63 +5,75 @@ component: apps/desktop/src/chat/ChatComposer.tsx#ChatComposer
 
 # ChatComposer (Native macOS NSH)
 
-Floating 16px squircle composer anchored below the Chat reading column ([ChatComposer.dc.html](../../../../docs/design/ChatComposer.dc.html), Decision 0156, `SIGO-1108`).
+The bottom of a chat: one card with what waits on top and the message field as its last row, and the settings under it ([ChatComposer](../../../../docs/design/ChatComposer.dc.html), [ChatLimits](../../../../docs/design/ChatLimits.dc.html), [ChatPanel](../../../../docs/design/ChatPanel.dc.html), decisions 0198 and 0199).
 
 ## Structure
 
-- Pinned `ChatTaskBoard` and `ChatBackgroundStrip` sit above the floating composer box inside the shared 720px column. `ChatNextStep`, when there is one, is right above the box.
-- Floating `surface-float` container (`rounded-(--radius-panel) corner-squircle`) switches to `border-line-well-focus` when focused.
-- Embeds `ChatRequestCard` above the input row when a permission prompt or operation approval is active.
-- Input row: `+` anchored `Popover` menu, auto-growing multiline `Input` (15/24) with `@` / `/` / `$` completions, and 32px capsule `Send` / `Stop` button.
-- `ChatComposerAttachments` sits above the input row: 56px thumbnails of picked or pasted images, each uploading as soon as it is attached (Decision 0090). An uploading one dims under a spinner; its remove button cancels the upload. A copied file is attached instead of its name being typed.
-- While images upload, the settings row says `Uploading N images`. `Send` during an upload waits: the row then adds `It is sent when that is done.`, and the message goes once, with the image paths ahead of the text. A path never shows in the draft.
-- Unframed 28px settings row beneath the box holds Model / Effort / Permissions anchored `Popover` selectors (Decision 0156, never `NSMenu`) and Normal/Detailed view toggle.
-- `ChatUsageRing` ends the settings row when the agent reported its limits (Decision 0119 section 1, ADR-0053): a 14px ring filled to the window that is used the most, `danger` at 100%. The pointer or the keyboard on it opens a 260px card above: when the agent reported, then the name, bar, percentage and reset time of each window. Without a report there is no ring.
-- `createChatUsage` reads the limits while Chat is visible: each minute for Claude Code and Codex, once each time Chat opens for Antigravity, never for a hidden Chat or window (ADR-0093).
-- The empty field shows the agent's suggestion for the next message in place of its placeholder, in the placeholder's color (Decision 0127). `Tab` takes it into the draft with the caret at its end. In every other case `Tab` moves the focus, as `Shift+Tab` always does, and an input method keeps its own `Tab`. `Return` on the empty field still sends nothing.
-- `createChatSuggestion` reads the suggestion while Chat is visible and Claude Code is free: a few times over about a minute after a turn, until the first one shows. It goes when a message is on its way, the agent works or asks, the conversation changes, or the channel reopens.
+- Above the card: `ChatApproval` when an operation asks for approval, and `ChatNextStep`.
+- On top of the card, one of: `ChatRequestCard`, `AnsweredCard`, `ChatPanel`, `ChatProblem`, or `ChatSide` with the tasks and what runs in the background. A hairline divides it from the field.
+- `ChatComposerAttachments`: the pictures of the message, each uploading as soon as it is attached (decision 0090).
+- `ChatField`: `+`, the text, and `Send` or `Stop`. The same field takes a message, an answer in own words, or what is typed into the agent's screen.
+- `ChatSettingsRow`: one menu for each `status.settings` entry, read with `ReadChoices` when it opens, and `ChatLimits` at the end.
+- The menu over the card has the agent's commands and skills, read with `ReadCommands`.
 
 ## Variants
 
-- `idle`: empty draft with quiet `fill-faint` Send button.
-- `typing` / `mention` / `command` / `skill` / `image` / `plus`: active composer input, completions, attachments, and `+` popover menu.
+None.
 
 ## States
 
-- `agent`: claude / codex
-- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / commandRemote / skill / skillFilter / model / effort / permissions / usage
-
-The board draws the `/` and `$` menu of [decision 0196](../../../../docs/design/decisions/0196-chat-commands-and-skills-from-the-agent.md): groups, source labels, the terminal mark, and one line of words for loading, no match, a failed load and a Remote machine (`commandMore`, `commandFilter`, `commandLoading`, `commandNone`, `commandFailed`, `commandRemote`, `skillFilter`). The code still draws the menu of decisions 0099 and 0119 until SIGO-1305.
+- `agent`: claude / codex / agy
+- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / skill / model / effort / permissions / settingFailed / limits / limitNear
 
 ## Props mapping
 
-| Board         | Code                                                               | Notes                                                                                                           |
-| ------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `agent`       | `agent`                                                            | Whose settings, commands and skills are shown; Sigo keeps no list of them                                       |
-| `state`       | `draft`, `plusOpen`, `attachments`, `activeTrigger`, open selector | `queue` and `notSent` have no code yet; `usage` is a ring, not words                                            |
-| `bare`        | —                                                                  | Mounted in a conversation: no ground of its own                                                                 |
-| `who`         | —                                                                  | The name of who gets the message; a Bot has no settings row                                                     |
-| `placeholder` | placeholder, `suggestion`                                          | `Or answer in your own words` while a question waits; the agent's suggestion while there is one (Decision 0127) |
-| `off`         | —                                                                  | Sending would fail now: the text stays, Send is quiet                                                           |
-| `text`        | `draft`                                                            | What is written already                                                                                         |
-| `textSize`    | —                                                                  | Pending: the pane font size                                                                                     |
+| Board         | Code                                | Notes                                                                                            |
+| ------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `agent`       | `chat.agent`                        | Settings, commands and skills all come from the computer; Sigo has no list of them               |
+| `state`       | `chat.compose`, `chat.status`       | `notSent` and `settingFailed` are the refusal of the action                                      |
+| `bare`        | -                                   | Always in a conversation                                                                         |
+| `who`         | `chat.agentName`                    |                                                                                                  |
+| `placeholder` | `compose.target`, `chat.suggestion` | A message, an answer or the agent's screen; the agent's own suggestion while there is one (0127) |
+| `off`         | `chat.mayType`                      | The text stays and `Send` is quiet                                                               |
+| `text`        | `compose.value`                     |                                                                                                  |
+| `part`        | -                                   | The field and the settings row are components of their own: `ChatField` and `ChatSettingsRow`    |
+| `ticked`      | `answers.ticked`                    | `Send 2`                                                                                         |
+| `limit`       | `status.limits`                     | `ChatLimits`                                                                                     |
+| `textSize`    | -                                   | Desktop has no text size for Chat                                                                |
 
 ## Tokens
 
-- `surface-float`, `surface-popover`, `surface-card`, `surface-ground`
-- `fg`, `fg-muted`, `fg-subtle`, `fg-on-primary`, `accent`, `danger`
-- `fill-primary`, `fill-faint`, `fill-hover`, `fill-selected`, `fill-regular`
-- `line`, `line-hair`, `line-well-focus`
-- `radius-panel`, `radius-card`, `radius-row`, `radius-inner`, `radius-capsule`
+- `surface-popover`: the card
+- `surface-popover`: the menus
+- `fg`: what is written
+- `fg-muted`: the settings, and the ring of the limits
+- `fg-subtle`: placeholders and notes
+- `fg-terminal`: the agent's own screen
+- `danger`: why something did not go in, and a limit that is used up
+- `fill-primary`: `Send` with something to send
+- `fg-on-primary`: the words on it
+- `fill-regular`: `Stop`, and `Send` with nothing to send
+- `fill-strong`: the bar of a limit
+- `fill-hover`: a row under the pointer
+- `line-hair`: between the top of the card and the field
+- `line-focus`: keyboard focus
+- `radius-panel`: the card
+- `radius-capsule`: `Send` and `Stop`
 
 ## Accessibility
 
-- `+` button, `Send`/`Stop` button, attachment remove buttons, completion items, and Model/Effort/Permissions triggers all have `role` and `accessibilityLabel`.
-- The usage ring is a stop of the keyboard focus, and its label has every window (`Usage: 5-hour 34%, weekly 12%`).
-- While the field shows a suggestion, its description is `Press Tab to use the suggestion`.
-- Completion popovers use `role="listbox"` and `role="option"`.
+- The name of the field says what it takes: a message, an answer, or text for the agent's screen.
+- Commands are a `listbox` with `option`s, settings a `menu` with `menuitemradio`s. `Up`, `Down`, `Return`, `Tab` and `Escape` work in them without leaving the field.
+- `Tab` takes the agent's suggestion while the field is empty. It moves the focus in every other case, as `Shift+Tab` always does.
+- The ring of the limits is a stop of the keyboard, and its name has every window: `Limits: 5 hours 34%, This week 12%`.
 
 ## Do not
 
-- Do not use native `NSMenu` for Model / Effort / Permissions selectors (Decision 0156 requires anchored `Popover` with descriptions and footnotes).
-- Do not render selector menus inline in document flow where they compress the message list.
+- Do not send anything again by itself. A message that did not go in returns to the field.
+- Do not keep or show what is typed for a secret: it is drawn as dots.
+- Do not use an `NSMenu` for the settings (decision 0156).
+
+## Deviations
+
+- `mention` has no list of files. `Add file` writes the `@`, and the agent finds the file.
+- `image` has no way to stop an upload. The picture can be removed.

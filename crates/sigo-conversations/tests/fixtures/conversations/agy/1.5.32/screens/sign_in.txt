@@ -1,8 +1,0 @@
-Sign in to Antigravity
-
-Please sign in to continue using Antigravity CLI.
-
-> 1. Sign in with Google
-  2. Cancel
-
-Enter to confirm

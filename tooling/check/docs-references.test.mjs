@@ -60,6 +60,19 @@ describe("docs reference guard", () => {
     ]);
   });
 
+  test("resolves a trailing globstar by its directory", () => {
+    const docs = {
+      "docs/agents/sample.md":
+        "`apps/desktop/**` `contexts/*/src/**` `apps/gone/**` `apps/*/gone/**`",
+    };
+    expect(
+      checkDocsReferences({ files: Object.keys(docs), allowlist: [], readText: (f) => docs[f] }),
+    ).toEqual([
+      "docs/agents/sample.md:1: `apps/gone/**` does not exist",
+      "docs/agents/sample.md:1: `apps/*/gone/**` does not exist",
+    ]);
+  });
+
   test("allowlisted references pass and stale allowlist entries fail", () => {
     const docs = { "docs/agents/sample.md": "`apps/example-only/README.md`" };
     const readText = (f) => docs[f];

@@ -291,10 +291,7 @@ impl TerminalSelection {
 
     /// Ends the drag. Returns `false`, and selects nothing, when it was only a click.
     pub fn finish(&mut self) -> bool {
-        self.0.finish() || {
-            self.0.clear();
-            false
-        }
+        self.0.finish()
     }
 
     /// Selects nothing. Returns whether something was selected.

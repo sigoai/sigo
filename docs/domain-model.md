@@ -6,7 +6,7 @@
 > Changes from v3 to v4: 24/7 Sigo Bots and zero-knowledge Cloud environments added ([ADR-0030](./adr/0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md), [ADR-0031](./adr/0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md), [ADR-0032](./adr/0032-stateful-subscription-cli-provider-adapter-and-quota-coalescing.md)). Six contexts added (`bots`, `skills`, `routines`, `connectors`, `model-access`, `cloud-environments`) with the React-free foundation package `sqlite-store`; `terminals` retains zero-orchestration purity while `bots` owns Bot orchestration over `bots.sqlite`. The TypeScript engine packages and context server code from that version were deleted after the Rust cutover ([ADR-0072](./adr/0072-rust-host-daemon-and-sigo-cli.md)).
 > Accepted architecture update ([ADR-0087](./adr/0087-native-desktop-workbench-on-nsh.md)): Desktop rebuilds as a native macOS Apple Silicon app on NSH with a Rust client core (`sigo-*-machine`, `sigo-*-client`, `apps/desktop/ext/sigo-native`), Web retires the workbench (retaining Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings, and running inside Desktop as Web surfaces at `sigo-app://web/`), and the loopback HTTP workbench transport and Local owner cookie are removed at cutover.
 >
-> Accepted, partly built ([ADR-0098](./adr/0098-web-workbench-through-the-relay.md), [client capabilities](./client-capabilities.md)): the Web workbench returns over the Relay only. It shares the terminal engine, control rules, and layout rules with Desktop, and the connection with Mobile. New-device approval is already the default. The rest of this document describes the current code.
+> Accepted and built ([ADR-0098](./adr/0098-web-workbench-through-the-relay.md), [client capabilities](./client-capabilities.md)): the Web workbench returns over the Relay only. It shares the terminal engine, control rules, and layout rules with Desktop, and the connection with Mobile. New-device approval is already the default. The rest of this document describes the current code.
 
 ---
 
@@ -346,7 +346,7 @@ crates/              native Rust workspace (5-layer DAG, ADR-0079 to ADR-0087)
                      sigo-peer-environment, sigo-model-access, sigo-connectors, sigo-routines,
                      sigo-skills, sigo-bots;
                      Desktop client domains: sigo-account-client, sigo-environment-client,
-                     sigo-terminal-client, sigo-layout-client, sigo-conversation-client;
+                     sigo-terminal-client, sigo-layout-client, sigo-chat-client;
                      Web workbench: sigo-web-bindings (all wasm-bindgen code, ADR-0098)
   Layer 4:           sigo-daemon (thin Host daemon shell), sigo-runtime (on-demand Runtime shell),
                      sigo-cli (CLI library), sigo (thin multi-personality binary),

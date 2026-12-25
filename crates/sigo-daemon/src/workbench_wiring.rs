@@ -14,6 +14,7 @@ use tokio::sync::{broadcast, watch};
 use tokio_util::task::TaskTracker;
 
 use crate::account_link::AccountLinker;
+use crate::conversations_port::REPORTS;
 use crate::core_manage::CoreManager;
 use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
@@ -120,12 +121,20 @@ fn map_doc_event(event: InboxDocInvalidatedEvent) -> DocInvalidatedEvent {
 }
 
 /// Host daemon adapter for the workbench `AgentLaunchHookPort` over `sigo-conversations`.
-pub(crate) struct DaemonAgentLaunchHooks;
+struct DaemonAgentLaunchHooks {
+    claude_home: PathBuf,
+}
 
 impl AgentLaunchHookPort for DaemonAgentLaunchHooks {
-    fn prepare_agent_chat_hook(&self, agent: &str, state_dir: &Path) -> Option<AgentChatHook> {
-        let reports = state_dir.join("codex-chat");
-        let hook = sigo_conversations::prepare_agent_chat_hook(agent, &reports, &[])?;
+    fn prepare_agent_chat_hook(
+        &self,
+        agent: &str,
+        state_dir: &Path,
+        cwd: &Path,
+    ) -> Option<AgentChatHook> {
+        let reports = state_dir.join(REPORTS);
+        let hook =
+            sigo_conversations::prepare_agent_chat_hook(agent, &reports, cwd, &self.claude_home)?;
         Some(AgentChatHook {
             args: hook.args,
             label_key: hook.label_key.to_owned(),
@@ -201,7 +210,9 @@ pub(crate) fn workbench_config(
         agents: agents.clone(),
         tasks: tasks.clone(),
     });
-    let agent_launch_hooks: Arc<dyn AgentLaunchHookPort> = Arc::new(DaemonAgentLaunchHooks);
+    let agent_launch_hooks: Arc<dyn AgentLaunchHookPort> = Arc::new(DaemonAgentLaunchHooks {
+        claude_home: sigo_conversations::resolve_claude_home(),
+    });
     Config::new(
         state_dir.to_path_buf(),
         tasks,

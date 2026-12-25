@@ -1,116 +1,432 @@
-import { expect, open, test } from "nsh/test";
+import { type App, expect, test } from "nsh/test";
 
-test("renders ChatThread family: tool folding, Detailed mode, Live row, Turn changes, Task board, Background strip, RequestCard, approvals, Popover selectors & all states", async () => {
-  const app = await open("./ChatPane.fixture.tsx", { width: 1024, height: 1100 });
+import { DECISION_NOT_CONFIRMED } from "../inbox/operation-approval.ts";
+import {
+  makeFixtureApproval,
+  makeFixtureInboxEntry,
+  makeFixtureSidebarInbox,
+} from "../shell/fixture-snapshots.ts";
+import { LINE, STEP, WORK } from "./chat-state.ts";
+import { PANELS, REQUESTS } from "./fixtures/chat-asks.ts";
+import {
+  detail,
+  file,
+  item,
+  line,
+  options,
+  PHASE,
+  reply,
+  request,
+  status,
+  step,
+  steps,
+  view,
+} from "./fixtures/chat-samples.ts";
+import { FIELD, IDLE, NOW, openChat, SEND, TALK } from "./fixtures/open-chat.ts";
 
-  // 1. Reading column, queued message, tool group summary with failed count, loadingOlder & jumpToLatest.
-  expect(app.shows("Ran 1 command, read 1 file")).toBe(true);
-  expect(app.shows("(1 failed)")).toBe(true);
-  expect(app.shows("Queued")).toBe(true);
-  expect(app.shows("Loading earlier messages")).toBe(true);
-  expect(app.shows("3 new messages")).toBe(true);
-  expect(app.shows("Allow cargo test?")).toBe(true);
-  expect(app.shows("Replace and send")).toBe(true);
-  expect(
-    app.shows(
-      "Needs the terminal: The agent is asking to trust this folder. Open in terminal to confirm.",
-    ),
-  ).toBe(true);
-  expect(app.shows("Model: Sonnet")).toBe(true);
+/** Longer than a question must be in front before a key counts (rule A6). */
+const READ = 700;
+const WORKING = view(status(PHASE.working("Running pnpm check", NOW - 65_000)));
+const asking = (name: keyof typeof REQUESTS) => view(status(PHASE.asking(REQUESTS[name])));
 
-  // 2. Pinned Task board auto-folds when a request is open; Background strip folds when >= 3 running.
-  expect(app.shows("Tasks 1/2")).toBe(true);
-  expect(app.shows("3 background tasks running")).toBe(true);
-  await app.press("3 background tasks running");
-  await app.waitFor("Audit transcript schema");
+/** Waits until the pane opened what starts with `text`. */
+const opened = (app: App, text: string) =>
+  app.waitUntil(() => app.texts().some((shown) => shown.startsWith(text)));
+/** A press outside the field: number keys answer only while nothing is being written. */
+const leaveField = (app: App) => app.press("text:Go on");
 
-  // 3. Live activity row expands this run's calls.
-  expect(app.shows("Reading chat-thread.tsx")).toBe(true);
-  await app.press("Reading chat-thread.tsx");
-  await app.waitFor("Started in background");
-
-  // 4. End-of-turn file changes card triggers onOpenFile callback (wired in SIGO-1112).
-  expect(app.shows("Edited 1 file")).toBe(true);
-  await app.press("ChatPane.tsx");
-  await app.waitFor("Opened: apps/desktop/src/chat/ChatPane.tsx");
-
-  // 5. Expand grouped tool calls in-place, and toggle Normal <-> Detailed mode.
-  await app.press("Ran 1 command, read 1 file");
-  await app.waitFor("cargo test");
-  await app.press("Normal");
-  await app.waitFor("Detailed");
-  await app.waitFor("Inspecting chat.rs and checking how tool groups fold in Normal view.");
-
-  // 6. Answer permission inline: nothing else waits, so there is no next step.
-  await app.press("Yes");
-  await app.waitUntil(() => !app.shows("id:chat-next-step"));
-
-  // 7. Model anchored Popover selector updates selection cleanly.
-  await app.press("Model: Sonnet");
-  await app.waitFor("Opus");
-  await app.press("Opus");
-  await app.waitFor("Model: Opus");
-
-  // 8. Operation approval card (`DecideOperationApproval`, SIGO-1102).
-  await app.press("Show approval");
-  await app.waitFor("Restart Computer service");
-  await app.press("Approve");
-  await app.waitFor("Approved on This computer");
-
-  // 9. notStarted state with hint pills.
-  await app.press("Show notStarted");
-  await app.waitFor("What should we work on?");
-  expect(app.shows("Commands and skills")).toBe(true);
-  expect(app.shows("Files and folders")).toBe(true);
-
-  // 10. loading skeleton state.
-  await app.press("Show loading");
-  await app.waitFor("id:chat-state-loading");
-
-  // 11. error state with mono detail + Try again / Open in terminal.
-  await app.press("Show error");
-  await app.waitFor("Could not load this conversation");
-  expect(app.shows("ENOENT: transcript file not found")).toBe(true);
-  expect(app.shows("Try again")).toBe(true);
-
-  // 12. Unavailable state surfaces ADR-0086 copy with Open in terminal action.
-  await app.press("Toggle unavailable");
-  await app.waitFor("Chat is not available for this terminal");
-  expect(
-    app.shows(
-      "Codex is running in shared daemon mode; start Codex with --no-daemon for Chat. The terminal still works.",
-    ),
-  ).toBe(true);
-
-  // 13. Open in terminal switches same-pane visibility cleanly without unmounting.
-  await app.press("Open in terminal");
-  await app.waitFor("Terminal view active");
+test("the words of the computer are drawn as they come, and the time counts here", async () => {
+  const { app } = await openChat([{ view: WORKING }]);
+  await app.waitFor("Looking at it now");
+  expect(app.shows("Fix the build")).toBe(true);
+  expect(app.shows("Running pnpm check")).toBe(true);
+  expect(app.shows("1m")).toBe(true);
+  await app.wait(60_000);
+  expect(app.shows("2m")).toBe(true);
 });
 
-test("streaming chunks and tool folding do not rebuild virtualized List items and keep JS frame cost low", async () => {
-  const app = await open("./ChatPane.fixture.tsx", { width: 1024, height: 1100 });
-  const before = app.workCounts();
+test("a message goes out, and one that did not go in comes back with the reason", async () => {
+  let refusal: unknown = { code: 1, text: "MacBook Pro is offline.", draft: "" };
+  const { app, done } = await openChat([{}], { send: () => refusal });
+  await app.type(FIELD, "run the tests");
+  await app.press(SEND);
+  await app.waitFor("MacBook Pro is offline.");
+  expect(app.value(FIELD)).toBe("run the tests");
 
-  // Stream 20 incremental chunks and measure per-chunk JS turn/GC pause (must stay <= 2.0 ms).
-  const durations: number[] = [];
-  for (let i = 0; i < 20; i += 1) {
-    const t0 = performance.now();
-    await app.press("Stream chunk");
-    durations.push(performance.now() - t0);
-  }
-  const after = app.workCounts();
-  const maxMs = Math.max(...durations);
-  const avgMs = durations.reduce((a, b) => a + b, 0) / durations.length;
+  refusal = null;
+  await app.press(SEND);
+  await app.waitUntil(() => app.value(FIELD) === "");
+  expect(app.shows("MacBook Pro is offline.")).toBe(false);
+  expect(done()).toEqual([
+    ["send", "run the tests", [], false],
+    ["send", "run the tests", [], false],
+  ]);
+});
 
-  // Virtualized list must update in-place without mounting a whole new list per chunk.
-  expect(after.commits).toBeGreaterThanOrEqual(before.commits);
-  expect(app.shows("chunk-20")).toBe(false);
-  expect(
-    app.shows(
-      "Updated src/chat.rs cleanly. chunk-1 chunk-2 chunk-3 chunk-4 chunk-5 chunk-6 chunk-7 chunk-8 chunk-9 chunk-10 chunk-11 chunk-12 chunk-13 chunk-14 chunk-15 chunk-16 chunk-17 chunk-18 chunk-19 chunk-20",
-    ),
-  ).toBe(true);
-  // Keep avg per-chunk turn latency well below frame budget.
-  expect(avgMs).toBeLessThan(25);
-  expect(maxMs).toBeLessThan(100);
+test("unsent text in the terminal is sent over, or taken into the field", async () => {
+  const draft = { code: 2, text: "", draft: "also run the tests on Android" };
+  let refusal: unknown = draft;
+  const { app, done } = await openChat([{}], { send: () => refusal });
+  await app.type(FIELD, "update the changelog");
+  await app.press(SEND);
+  await app.waitFor("The terminal has text that was not sent");
+  expect(app.shows("“also run the tests on Android”")).toBe(true);
+  expect(app.value(FIELD)).toBe("update the changelog");
+
+  await app.press("Edit that text");
+  expect(app.shows("id:chat-problem")).toBe(false);
+  expect(app.value(FIELD)).toBe("also run the tests on Android\nupdate the changelog");
+  await app.press(SEND);
+  await app.waitFor("The terminal has text that was not sent");
+  refusal = null;
+  await app.press("Send mine instead");
+  await app.waitUntil(() => app.value(FIELD) === "");
+  expect(done().map((call) => call.at(-1))).toEqual([false, true, true]);
+});
+
+test("Stop says what went wrong next to the field", async () => {
+  const { app, done } = await openChat([{ view: WORKING }], {
+    stop: () => Promise.reject(new Error("the app is closing")),
+  });
+  await app.press("Stop Claude Code");
+  await app.waitFor("That did not work. Try again.");
+  await app.keyboard.press("Escape");
+  expect(done()).toEqual([["stop"], ["stop"]]);
+});
+
+test("a picked option leaves at once, and comes back when it did not go in", async () => {
+  let refusal: unknown = { code: 1, text: "The question is no longer open.", draft: "" };
+  const { app, done } = await openChat([{ view: asking("options") }], { answer: () => refusal });
+  await app.press("Wait for Android");
+  await app.waitFor("The question is no longer open.");
+  expect(app.shows("Mark as unverified")).toBe(true);
+
+  refusal = null;
+  await app.press("Wait for Android");
+  await app.waitUntil(() => !app.shows("id:chat-request-card"));
+  const answer = JSON.stringify([{ questionId: "q1", optionIds: ["o2"], text: "" }]);
+  expect(done()).toEqual([
+    ["answer", "ask-1", answer],
+    ["answer", "ask-1", answer],
+  ]);
+});
+
+test("a number key answers once the question was there to read", async () => {
+  const { app, done } = await openChat([{}, { view: asking("options") }]);
+  await leaveField(app);
+  await app.waitFor("id:chat-request-card");
+  await app.keyboard.press("2");
+  expect(done()).toEqual([]);
+  await app.wait(READ);
+  await app.keyboard.press("2");
+  await app.waitUntil(() => done().length === 1);
+  expect(done()[0]?.[2]).toBe(JSON.stringify([{ questionId: "q1", optionIds: ["o2"], text: "" }]));
+});
+
+test("a number that is typed answers nothing, and the words answer instead", async () => {
+  const { app, done } = await openChat([{ view: asking("options") }]);
+  await app.wait(READ);
+  await app.type(FIELD, "1 is fine");
+  expect(app.shows("id:chat-request-card")).toBe(true);
+  await app.submit(FIELD);
+  await app.waitUntil(() => !app.shows("id:chat-request-card"));
+  expect(done()).toEqual([
+    ["answer", "ask-1", JSON.stringify([{ questionId: "q1", optionIds: [], text: "1 is fine" }])],
+  ]);
+  expect(app.value(FIELD)).toBe("");
+});
+
+test("questions come one by one, go back, and are answered together", async () => {
+  const { app, done } = await openChat([{ view: asking("several") }]);
+  expect(app.shows("Question 1 of 2")).toBe(true);
+  await app.press("Release");
+  await app.waitFor("Which phone should I use?");
+  await app.press("Question 2 of 2. Back to question 1");
+  await app.press("Debug");
+  await app.press("Pixel 9");
+  await app.waitUntil(() => done().length === 1);
+  expect(done()).toEqual([
+    [
+      "answer",
+      "ask-1",
+      JSON.stringify([
+        { questionId: "q1", optionIds: ["o1"], text: "" },
+        { questionId: "q2", optionIds: ["o1"], text: "" },
+      ]),
+    ],
+  ]);
+});
+
+test("several answers are ticked and leave with Send, which counts them", async () => {
+  const { app, done } = await openChat([{ view: asking("many") }]);
+  await app.press("Watching a terminal");
+  await app.press("Taking control of it");
+  await app.waitFor("Send 2");
+  await app.wait(READ);
+  await app.press("Send 2 answers");
+  await app.waitUntil(() => done().length === 1);
+  expect(done()[0]?.[2]).toBe(
+    JSON.stringify([{ questionId: "q1", optionIds: ["o1", "o2"], text: "" }]),
+  );
+});
+
+test("an answer from another device says where and what, and one from here says nothing", async () => {
+  const answered = {
+    requestId: "ask-1",
+    question: "Allow cargo test?",
+    answer: "Yes",
+    device: "iPhone",
+    at: NOW,
+  };
+  const busy = view(status(PHASE.working("", NOW), { answered }));
+  const { app } = await openChat([{ view: busy }, { view: { ...busy, answeredHere: "ask-1" } }]);
+  expect(app.shows("Answered on iPhone")).toBe(true);
+  expect(app.shows("Yes")).toBe(true);
+  await app.press("Go on");
+  expect(app.shows("Answered on iPhone")).toBe(false);
+});
+
+test("the agent's own screen takes its keys and the words that are typed", async () => {
+  const { app, done } = await openChat([{ view: view(status(PHASE.panel(PANELS.menu))) }]);
+  await app.waitFor("Select model");
+  expect(app.accessibility(FIELD)?.label).toBe("Type into this screen");
+  await app.press("Save, key enter");
+  await app.press("Down");
+  await app.wait(READ);
+  await app.type(FIELD, "opus");
+  await app.press(SEND);
+  await app.waitUntil(() => app.value(FIELD) === "");
+  // The empty field hands the named keys on.
+  await app.keyboard.press("Escape");
+  await app.waitUntil(() => done().length === 4);
+  expect(done()).toEqual([
+    ["pressKey", "panel-1", "enter"],
+    ["pressKey", "panel-1", "down"],
+    ["pressText", "panel-1", "opus"],
+    ["pressKey", "panel-1", "esc"],
+  ]);
+});
+
+test("a password is hidden, and is not kept when it did not go in", async () => {
+  const { app, done } = await openChat([{ view: view(status(PHASE.panel(PANELS.password))) }], {
+    pressText: () => ({ code: 1, text: "MacBook Pro is offline.", draft: "" }),
+  });
+  await app.waitFor("id:chat-composer-secret");
+  await app.wait(READ);
+  await app.type("id:chat-composer-secret", "example");
+  await app.press(SEND);
+  await app.waitFor("MacBook Pro is offline.");
+  expect(app.value("id:chat-composer-secret")).toBe("");
+  expect(done()).toEqual([["pressText", "panel-1", "example"]]);
+});
+
+test("a chat Sigo cannot read shows the terminal in place of the messages", async () => {
+  const words = "This version of Claude Code is newer than Sigo knows.";
+  const { app } = await openChat([
+    { rows: [], view: view(status(PHASE.unavailable(words, PANELS.whole))) },
+    { rows: [], view: view(status(PHASE.unavailable(words))) },
+  ]);
+  await app.waitFor("Shown as in the terminal");
+  expect(app.shows(words)).toBe(true);
+  expect(app.shows(FIELD)).toBe(true);
+  await app.press("Go on");
+  expect(app.shows("Shown as in the terminal")).toBe(false);
+  expect(app.shows(words)).toBe(true);
+  expect(app.shows(FIELD)).toBe(false);
+});
+
+test("a line of work opens to its steps, a step to what it did, and a change to its file", async () => {
+  const edited = step("s1", {
+    kind: STEP.edit,
+    verb: "Edited",
+    subject: "keymap.ts",
+    added: 1,
+    removed: 1,
+  });
+  const lines = [
+    line("@@ -11,1 +11,1 @@", 0, LINE.head),
+    line("old", 11, LINE.removed),
+    line("new", 11, LINE.added),
+  ];
+  const told: Record<string, unknown> = {
+    w1: detail({ steps: [edited, step("s2", { subject: "pnpm check", problem: "Exit 1" })] }),
+    s1: detail({ lines, diff: true, file: "/sigo/keymap.ts" }),
+  };
+  const { app, calls } = await openChat(
+    [{ rows: [steps("w1", "Edited 1 file, ran 1 command", "1 failed")] }],
+    { readDetail: (id) => told[String(id)] },
+  );
+  await app.waitFor("Edited 1 file, ran 1 command");
+  expect(calls).toEqual([]);
+  await app.press("Edited 1 file, ran 1 command");
+  await app.waitFor("Exit 1");
+  await app.press("id:chat-step-s1");
+  await app.waitFor("new");
+  expect(calls).toEqual([
+    ["readDetail", "w1"],
+    ["readDetail", "s1"],
+  ]);
+  await app.press("Open changes");
+  await opened(app, "Opened /sigo/keymap.ts with --- a/sigo/keymap.ts");
+});
+
+test("the tasks and the work in the background open one at a time", async () => {
+  const both = view(
+    status(PHASE.working("", NOW), {
+      tasks: {
+        line: "1 of 2 done",
+        now: "Running the full check",
+        tasks: [
+          item("t1", "Merge", WORK.done),
+          item("t2", "Run the full check", WORK.running, NOW),
+        ],
+      },
+      background: {
+        line: "1 agent in the background",
+        items: [item("b1", "Explore", WORK.running, NOW - 125_000)],
+      },
+    }),
+  );
+  const { app, calls } = await openChat([{ view: both }]);
+  expect(app.shows("Running the full check")).toBe(true);
+  await app.press("id:chat-tasks");
+  await app.waitFor("Merge");
+  await app.press("id:chat-background");
+  await app.waitFor("Explore");
+  expect(app.shows("Merge")).toBe(false);
+  expect(app.shows("2m")).toBe(true);
+  await app.press("id:chat-background-b1");
+  await app.waitFor("No output");
+  expect(calls).toEqual([["readDetail", "b1"]]);
+});
+
+test("a finished turn with changes offers what to do with it, in words", async () => {
+  const end = { at: NOW, durationMs: 252_000, files: [file("src/keymap.ts", 4, 2)] };
+  const { app, done } = await openChat([{ rows: [TALK[0]!, reply("a1", "Fixed.", end)] }]);
+  await app.waitFor("Open a pull request");
+  await app.press("Explain it to me");
+  await app.press("View changes");
+  await app.waitFor("Changes");
+  await app.press("Undo");
+  expect(done()).toEqual([
+    ["send", "Explain it to me", [], false],
+    [
+      "send",
+      "Undo the changes you made to this file in your last turn and restore them to their previous state:\n- src/keymap.ts",
+      [],
+      false,
+    ],
+  ]);
+  await app.press("keymap.ts");
+  await opened(app, "Opened /Users/ada/sigo/src/keymap.ts with patch of src/keymap.ts");
+});
+
+test("after an answer here comes the next one that waits", async () => {
+  const inbox = makeFixtureSidebarInbox({
+    entries: [makeFixtureInboxEntry({ terminalId: "t2", title: "Iris" })],
+  });
+  const { app } = await openChat([{ view: { ...WORKING, answeredHere: "ask-1" } }], {}, inbox);
+  await app.waitFor("Next: Iris");
+  await app.press("id:chat-next-waiting");
+  await app.waitFor("Next one");
+  await app.type(FIELD, "and the docs");
+  await app.press(SEND);
+  await app.waitUntil(() => !app.shows("Next: Iris"));
+});
+
+test("a new chat offers ideas, and one goes into the field", async () => {
+  const { app } = await openChat([{ rows: [], view: view(status(PHASE.notStarted)) }]);
+  await app.waitFor("What should we work on?");
+  expect(app.shows("Claude Code is ready in sigo.")).toBe(true);
+  await app.press("Fix the failing check");
+  expect(app.value(FIELD)).toBe("Fix the failing check");
+});
+
+test("a computer that does not reply is said after a while, and can be asked again", async () => {
+  const { app, done } = await openChat([
+    { rows: [], view: view(null, { connection: "waiting" }) },
+    { rows: [], view: view(null, { connection: "failed" }) },
+  ]);
+  await app.waitFor("id:chat-loading");
+  expect(app.shows("Still waiting for MacBook Pro")).toBe(false);
+  await app.wait(9000);
+  expect(app.shows("Still waiting for MacBook Pro")).toBe(true);
+  await app.press("Try again");
+  await app.press("Go on");
+  await app.waitFor("This conversation did not load");
+  await app.press("Try again");
+  expect(done()).toEqual([["retry"], ["retry"]]);
+});
+
+test("a device that may only look gets the words and no field", async () => {
+  const { app } = await openChat([
+    { view: { ...IDLE, state: IDLE.state && { ...IDLE.state, mayType: false } } },
+  ]);
+  await app.waitFor("Looking at it now");
+  expect(app.shows(FIELD)).toBe(false);
+});
+
+test("a decision whose outcome the computer does not know is not shown as done", async () => {
+  const pending = makeFixtureSidebarInbox({
+    approvals: [makeFixtureApproval({ id: "op-1", terminalId: "t1" })],
+  });
+  const { app, done } = await openChat([{}], { decide: () => "outcome_unknown" }, pending);
+  await app.press("id:chat-approval-approve");
+  await app.waitFor(DECISION_NOT_CONFIRMED);
+  expect(app.shows("id:chat-approval-approve")).toBe(true);
+  expect(done()).toEqual([["decide", "local", "op-1", "approve"]]);
+});
+
+test("an expired approval says what to do next", async () => {
+  const expired = makeFixtureSidebarInbox({
+    approvals: [makeFixtureApproval({ terminalId: "t1", state: "expired" })],
+  });
+  const { app } = await openChat([{}], {}, expired);
+  await app.waitFor("Expired. Ask the agent to submit another Request.");
+  expect(app.shows("id:chat-approval-approve")).toBe(false);
+});
+
+test("a row that grows is drawn in place, and the list follows it only from its end", async () => {
+  const long = Array.from({ length: 60 }, (_, index) => reply(`r${index}`, `Paragraph ${index}`));
+  const { app } = await openChat([
+    { rows: long, view: WORKING },
+    { rows: [...long, reply("last", "The end")], view: WORKING },
+    { rows: [...long, reply("last", "The end of it"), reply("more", "And more")], view: WORKING },
+  ]);
+  await app.waitFor("Paragraph 59");
+  await app.press("Go on");
+  await app.waitFor("The end");
+  expect(app.shows("id:chat-jump-to-latest")).toBe(false);
+
+  await app.scroll("id:chat-list-p1", -2000);
+  await app.press("Go on");
+  await app.waitFor("1 new message");
+  await app.press("id:chat-jump-to-latest");
+  await app.waitFor("And more");
+  await app.waitUntil(() => !app.shows("id:chat-jump-to-latest"));
+});
+
+test("what a person opens at the end of the list stays under the pointer", async () => {
+  const long = Array.from({ length: 60 }, (_, index) => reply(`r${index}`, `Paragraph ${index}`));
+  const found = Array.from({ length: 30 }, (_, index) =>
+    step(`s${index}`, { subject: `run ${index}` }),
+  );
+  const { app } = await openChat([{ rows: [...long, steps("w1", "Ran 30 commands")] }], {
+    readDetail: () => detail({ steps: found }),
+  });
+  await app.waitFor("Ran 30 commands");
+  const top = () => app.layout("text:Ran 30 commands")?.y;
+  const before = top();
+  await app.press("Ran 30 commands");
+  await app.waitFor("run 1");
+  expect(top()).toBe(before);
+});
+
+test("options that are typed for do not answer: Return on an empty field does nothing", async () => {
+  const several = request([{ text: "Which one?", options: options("A", "B"), ownWords: false }]);
+  const { app, done } = await openChat([{ view: view(status(PHASE.asking(several))) }]);
+  await app.wait(READ);
+  await app.submit(FIELD);
+  expect(done()).toEqual([]);
+  expect(app.shows("Which one?")).toBe(true);
 });
