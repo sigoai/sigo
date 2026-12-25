@@ -92,6 +92,20 @@ ALTER TABLE add_device_tickets ADD COLUMN account_id TEXT;
 CREATE INDEX add_device_tickets_by_device ON add_device_tickets (device_id);
 ",
     },
+    // Restoring a device deletes its row in `revoked_devices`, so that table cannot tell a reader
+    // whether a revocation happened since it last looked. An existing revocation starts at 1.
+    Migration {
+        version: 3,
+        name: "count_revocations",
+        sql: "
+CREATE TABLE revocation_epoch (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    epoch INTEGER NOT NULL
+);
+INSERT INTO revocation_epoch (singleton, epoch)
+SELECT 1, EXISTS (SELECT 1 FROM revoked_devices);
+",
+    },
 ];
 
 const ACCESS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
@@ -193,6 +207,25 @@ fn enrollment_policy_on_conn(conn: &Connection) -> Result<AccessPolicy, AccessEr
         None => Ok(AccessPolicy::default()),
         Some(policy) => AccessPolicy::parse(&policy).ok_or(AccessError::InvalidPolicy),
     }
+}
+
+fn set_policy_on_conn(conn: &Connection, policy: AccessPolicy) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO access_policy (singleton, policy) VALUES (1, ?1)",
+        params![policy.as_str()],
+    )
+    .map(|_| ())
+}
+
+/// Keeps `device_id` out. A revocation names one device key, and whoever holds the account session
+/// can present another, so new devices ask for approval from here on, also where the owner had
+/// stored `trust`. The owner can store `trust` again.
+fn keep_out_on_conn(conn: &Connection, device_id: &str, now: UnixMs) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO revoked_devices (id, revoked_at) VALUES (?1, ?2)",
+        params![device_id, now.0],
+    )?;
+    set_policy_on_conn(conn, AccessPolicy::Approve)
 }
 
 /// Who ended a device's trust.
@@ -417,11 +450,33 @@ impl AccessStore {
 
     pub(crate) fn set_policy(&self, policy: AccessPolicy) -> Result<(), AccessError> {
         let conn = open_rw(&self.state_dir)?;
-        conn.execute(
-            "INSERT OR REPLACE INTO access_policy (singleton, policy) VALUES (1, ?1)",
-            params![policy.as_str()],
-        )?;
+        set_policy_on_conn(&conn, policy)?;
         Ok(())
+    }
+
+    /// Counts revocations of devices that may have been trusted. A secret that every Trusted device
+    /// holds is stale once this differs from the value it was made under.
+    pub(crate) fn revocation_epoch(&self) -> Result<i64, AccessError> {
+        let db_path = self.state_dir.join(ACCESS_DB_FILE);
+        if !db_path.exists() {
+            return Ok(0);
+        }
+        let conn = open_query_only_existing(&db_path, -1024, Duration::from_millis(500))?;
+        let migrated = conn
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'revocation_epoch'",
+                [],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        // A database that no writer opened since the update reports what its migration will store.
+        let sql = if migrated {
+            "SELECT epoch FROM revocation_epoch WHERE singleton = 1"
+        } else {
+            "SELECT EXISTS (SELECT 1 FROM revoked_devices)"
+        };
+        Ok(conn.query_row(sql, [], |row| row.get(0))?)
     }
 
     pub(crate) fn list_devices(&self) -> Vec<TrustedDevice> {
@@ -752,10 +807,7 @@ impl AccessStore {
                        (SELECT session_digest FROM pending_approvals WHERE device_id = ?1)",
                     params![device_id.as_str()],
                 )?;
-                conn.execute(
-                    "INSERT OR REPLACE INTO revoked_devices (id, revoked_at) VALUES (?1, ?2)",
-                    params![device_id.as_str(), now.0],
-                )?;
+                keep_out_on_conn(conn, device_id.as_str(), now)?;
                 Ok(true)
             } else {
                 Ok(false)
@@ -785,7 +837,8 @@ impl AccessStore {
     }
 
     /// Atomic inside `access.sqlite`: deletes sessions, pending approvals and the `devices` row, and
-    /// for a revocation inserts into `revoked_devices`. Cross-context push cleanup happens through
+    /// for a revocation inserts into `revoked_devices`, requires approval for new devices and
+    /// advances the revocation epoch. Cross-context push cleanup happens through
     /// `AccessEvent::DeviceRevoked` instead of cross-database `ATTACH`.
     fn end_trust(&self, device_id: &DeviceId, end: TrustEnd) -> Result<bool, AccessError> {
         let conn = open_rw(&self.state_dir)?;
@@ -814,10 +867,8 @@ impl AccessStore {
             )?;
             match end {
                 TrustEnd::Revoked => {
-                    conn.execute(
-                        "INSERT OR REPLACE INTO revoked_devices (id, revoked_at) VALUES (?1, ?2)",
-                        params![device_id.as_str(), now.0],
-                    )?;
+                    keep_out_on_conn(conn, device_id.as_str(), now)?;
+                    conn.execute("UPDATE revocation_epoch SET epoch = epoch + 1", [])?;
                 }
                 TrustEnd::SignedOut => {}
             }
@@ -858,4 +909,135 @@ impl AccessStore {
 
 pub(crate) fn ticket_retention_ms() -> i64 {
     TICKET_RETENTION_MS
+}
+
+#[cfg(test)]
+mod tests {
+    use sigo_types::time::FakeClock;
+
+    use super::*;
+
+    struct Fixture {
+        dir: PathBuf,
+        store: AccessStore,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("sigo-access-store-{}", uuid::Uuid::new_v4()));
+            let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+            let store = AccessStore::new(dir.clone(), clock);
+            Self { dir, store }
+        }
+
+        /// Redeems a new grant of the same live account session for `device`.
+        fn redeem(&self, device: &DeviceId, jti: &str) -> GrantRedemptionOutcome {
+            let grant = AcceptedGrant {
+                jti: jti.to_owned(),
+                expires_at: UnixMs(2_000_000),
+                generation: None,
+            };
+            let link = GrantLink {
+                service: "https://sigo.example".to_owned(),
+                account_id: "account".to_owned(),
+                generation: None,
+            };
+            self.store
+                .redeem_grant(&grant, &link, device, None, "ABCD-2345")
+                .unwrap()
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn device(fill: char) -> DeviceId {
+        DeviceId::try_from(fill.to_string().repeat(64)).unwrap()
+    }
+
+    #[test]
+    fn a_revoked_holder_of_the_account_session_cannot_return_with_a_new_key() {
+        let access = Fixture::new();
+        let (first, second, third) = (device('a'), device('b'), device('c'));
+        access.store.set_policy(AccessPolicy::Trust).unwrap();
+        assert!(matches!(
+            access.redeem(&first, "jti-1"),
+            GrantRedemptionOutcome::Trusted { new_device: true }
+        ));
+
+        assert!(access.store.revoke_device(&first).unwrap());
+
+        assert!(matches!(
+            access.redeem(&first, "jti-2"),
+            GrantRedemptionOutcome::Revoked
+        ));
+        assert!(matches!(
+            access.redeem(&second, "jti-3"),
+            GrantRedemptionOutcome::Pending { .. }
+        ));
+        assert!(!access.store.is_trusted(&second));
+        assert_eq!(access.store.policy(), AccessPolicy::Approve);
+
+        // Denying the new key leaves the same holder one key further, so it asks again too.
+        access.store.set_policy(AccessPolicy::Trust).unwrap();
+        assert!(access.store.deny(&second).unwrap());
+        assert!(matches!(
+            access.redeem(&third, "jti-4"),
+            GrantRedemptionOutcome::Pending { .. }
+        ));
+    }
+
+    #[test]
+    fn signing_out_keeps_the_stored_policy_and_the_epoch() {
+        let access = Fixture::new();
+        let phone = device('a');
+        access.store.set_policy(AccessPolicy::Trust).unwrap();
+        access.redeem(&phone, "jti-1");
+        assert!(access.store.sign_out_device(&phone).unwrap());
+        assert_eq!(access.store.policy(), AccessPolicy::Trust);
+        assert_eq!(access.store.revocation_epoch().unwrap(), 0);
+    }
+
+    #[test]
+    fn the_epoch_advances_with_every_revocation_and_never_goes_back() {
+        let access = Fixture::new();
+        let phone = device('a');
+        assert_eq!(access.store.revocation_epoch().unwrap(), 0);
+        assert!(!access.dir.exists());
+
+        access.store.revoke_device(&phone).unwrap();
+        assert_eq!(access.store.revocation_epoch().unwrap(), 1);
+        access.store.restore_device(&phone).unwrap();
+        assert_eq!(access.store.revocation_epoch().unwrap(), 1);
+        access.store.revoke_device(&phone).unwrap();
+        assert_eq!(access.store.revocation_epoch().unwrap(), 2);
+    }
+
+    #[test]
+    fn an_earlier_revocation_counts_before_and_after_the_migration() {
+        const BEFORE_EPOCH: SchemaPlan = SchemaPlan {
+            namespace: "access",
+            migrations: ACCESS_MIGRATIONS.split_at(2).0,
+        };
+        let access = Fixture::new();
+        fs::create_dir_all(&access.dir).unwrap();
+        let path = access.dir.join(ACCESS_DB_FILE);
+        let mut conn = Connection::open(&path).unwrap();
+        rehearse_and_apply(&path, &mut conn, &BEFORE_EPOCH).unwrap();
+        assert_eq!(access.store.revocation_epoch().unwrap(), 0);
+        conn.execute(
+            "INSERT INTO revoked_devices (id, revoked_at) VALUES (?1, 1)",
+            params![device('a').as_str()],
+        )
+        .unwrap();
+        drop(conn);
+
+        assert_eq!(access.store.revocation_epoch().unwrap(), 1);
+        drop(open_rw(&access.dir).unwrap());
+        assert_eq!(access.store.revocation_epoch().unwrap(), 1);
+    }
 }

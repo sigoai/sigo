@@ -359,10 +359,6 @@ impl ActiveRuntime {
 }
 
 enum Command {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "only the test-only `wake` entry point sends it")
-    )]
     Wake {
         source: RuntimeWakeSource,
         detail: Option<String>,
@@ -1667,8 +1663,8 @@ impl RuntimeSupervisor {
         }
     }
 
-    /// Test-only wake entry point; production wakes go through the typed operations below.
-    #[cfg(test)]
+    /// Wakes the Runtime for `source`. The snapshot key rotation uses it directly; other wakes go
+    /// through the typed operations below.
     pub(crate) async fn wake(
         &self,
         source: RuntimeWakeSource,

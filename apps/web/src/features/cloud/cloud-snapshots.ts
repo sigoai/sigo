@@ -65,7 +65,7 @@ export async function fetchDecryptedBotPresence(
   const opened = await openSealedSnapshot({
     live: leaseLive(lease),
     loadKey: () => loadSnapshotKey(lease),
-    fetchEnvelope: () => fetchBotPresenceSnapshot(options, environmentId),
+    fetchEnvelope: (key) => fetchBotPresenceSnapshot(options, environmentId, key),
     aad: (envelope) => botPresenceSnapshotAad(environmentId, envelope.snapshotSeq),
     schema: botPresenceSnapshotPlaintextSchema,
   });
@@ -96,7 +96,7 @@ export async function fetchDecryptedBotReadSnapshot(
   const opened = await openSealedSnapshot({
     live: leaseLive(lease),
     loadKey: () => loadSnapshotKey(lease),
-    fetchEnvelope: () => fetchBotReadSnapshot(options, environmentId, botId),
+    fetchEnvelope: (key) => fetchBotReadSnapshot(options, environmentId, botId, key),
     aad: (envelope) => botReadSnapshotAad(environmentId, botId, envelope.snapshotSeq),
     schema: { parse: (raw) => ({ raw }) },
   });
@@ -117,7 +117,7 @@ export async function fetchDecryptedArchivePage(
   const opened = await openSealedSnapshot({
     live: leaseLive(lease),
     loadKey: () => loadSnapshotKey(lease),
-    fetchEnvelope: () => fetchBotReadArchivePage(options, environmentId, botId, pageId),
+    fetchEnvelope: (key) => fetchBotReadArchivePage(options, environmentId, botId, pageId, key),
     aad: () => botArchivePageAad(environmentId, botId, pageId),
     schema: { parse: (raw) => ({ raw }) },
   });

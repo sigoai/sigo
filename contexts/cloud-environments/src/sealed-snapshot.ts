@@ -7,11 +7,12 @@ export interface OpenedSealedSnapshot<E, T> {
 }
 
 export interface OpenSealedSnapshotInput<E extends { readonly ciphertext: string }, T> {
-  /** Access fence. Checked before the fetch, after the fetch, after the key load, and after the decrypt. */
+  /** Access fence. Checked first, after the key load, after the fetch, and after the decrypt. */
   readonly live: () => boolean;
   /** Loads the environment snapshot key from the shell's key store. A rejection counts as a missing key. */
   readonly loadKey: () => string | undefined | Promise<string | undefined>;
-  readonly fetchEnvelope: () => Promise<E | null>;
+  /** Fetches the envelope as a holder of the key, which the Service requires for the ciphertext. */
+  readonly fetchEnvelope: (keyBase64Url: string | undefined) => Promise<E | null>;
   readonly aad: (envelope: E) => string;
   readonly schema: { parse(value: unknown): T };
 }
@@ -26,8 +27,6 @@ export async function openSealedSnapshot<E extends { readonly ciphertext: string
   input: OpenSealedSnapshotInput<E, T>,
 ): Promise<OpenedSealedSnapshot<E, T> | null> {
   if (!input.live()) return null;
-  const envelope = await input.fetchEnvelope();
-  if (!envelope || !input.live()) return null;
   let keyBase64Url: string | undefined;
   try {
     keyBase64Url = await input.loadKey();
@@ -35,6 +34,8 @@ export async function openSealedSnapshot<E extends { readonly ciphertext: string
     keyBase64Url = undefined;
   }
   if (!input.live()) return null;
+  const envelope = await input.fetchEnvelope(keyBase64Url);
+  if (!envelope || !input.live()) return null;
   if (!keyBase64Url) return { envelope, plaintext: null };
   let plaintext: T | null;
   try {

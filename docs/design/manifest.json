@@ -2289,6 +2289,15 @@
           },
           "what": "The confirmation is a native macOS alert",
           "reason": "ADR-0087: macOS confirms sensitive actions, so the page cannot confirm for you"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "removal": "revokeDevice"
+          },
+          "what": "A second native alert offers to sign out the other apps and browsers of the account",
+          "reason": "Revoking ends the trust of one computer; the device can still hold an account session",
+          "ticket": "SIGO-1265"
         }
       ]
     },

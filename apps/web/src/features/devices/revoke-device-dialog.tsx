@@ -32,8 +32,9 @@ export function RevokeDeviceDialog({
             Revoke {name}?
           </AlertDialogTitle>
           <AlertDialogDescription className={COMPACT_CONFIRM_CLASS.description}>
-            It disconnects now and can't open this computer again unless you restore it under
-            Revoked.
+            It disconnects now and can't open this computer until you restore it from Revoked. From
+            then on, a new device waits for your approval. The device stays signed in to your
+            account.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className={COMPACT_CONFIRM_CLASS.footer}>

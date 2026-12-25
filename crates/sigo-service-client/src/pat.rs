@@ -339,29 +339,48 @@ impl ServiceClient {
             })
             .send()
             .await?;
-        let status = response.status().as_u16();
-        if status == 401 {
-            return Err(ServiceError::Unauthorized);
-        }
-        if status == 429 {
-            return Err(ServiceError::RateLimited);
-        }
-        if status == 403 {
-            let err_body = response.json::<PatErrorBody>().await.ok();
-            return Err(ServiceError::Forbidden {
-                code: err_body.and_then(|b| b.code),
-            });
-        }
-        if !(200..300).contains(&status) {
-            let err_body = response.json::<PatErrorBody>().await.ok();
-            return Err(ServiceError::Status {
-                status,
-                code: err_body.as_ref().and_then(|b| b.code.clone()),
-                message: err_body.and_then(|b| b.message),
-            });
-        }
-        Ok(())
+        empty_auth_response(response).await
     }
+
+    /// Ends every session of the account except the one of `bearer`, in apps, browsers and the CLI
+    /// (`POST /api/auth/revoke-other-sessions`, session only).
+    pub async fn revoke_other_sessions(&self, bearer: &str) -> ServiceResult<()> {
+        let url = self.endpoint(&format!("{ACCOUNT_AUTH_PATH}/revoke-other-sessions"))?;
+        let response = self
+            .http()
+            .post(url)
+            .bearer_auth(bearer)
+            .json(&serde_json::json!({}))
+            .send()
+            .await?;
+        empty_auth_response(response).await
+    }
+}
+
+/// Maps the response of an account route that returns nothing of interest.
+async fn empty_auth_response(response: reqwest::Response) -> ServiceResult<()> {
+    let status = response.status().as_u16();
+    if status == 401 {
+        return Err(ServiceError::Unauthorized);
+    }
+    if status == 429 {
+        return Err(ServiceError::RateLimited);
+    }
+    if status == 403 {
+        let err_body = response.json::<PatErrorBody>().await.ok();
+        return Err(ServiceError::Forbidden {
+            code: err_body.and_then(|b| b.code),
+        });
+    }
+    if !(200..300).contains(&status) {
+        let err_body = response.json::<PatErrorBody>().await.ok();
+        return Err(ServiceError::Status {
+            status,
+            code: err_body.as_ref().and_then(|b| b.code.clone()),
+            message: err_body.and_then(|b| b.message),
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -454,6 +473,20 @@ mod tests {
         });
         let origin = crate::ServiceOrigin::parse(&format!("http://{addr}")).unwrap();
         (origin, task)
+    }
+
+    #[tokio::test]
+    async fn revoke_other_sessions_posts_with_the_session_that_stays() {
+        let (origin, request) = serve_once("200 OK", r#"{"status":true}"#).await;
+        let client = ServiceClient::new(origin).unwrap();
+        client.revoke_other_sessions("session-token").await.unwrap();
+        let request = request.await.unwrap();
+        assert!(request.starts_with("POST /api/auth/revoke-other-sessions "));
+        assert!(
+            request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer session-token")
+        );
     }
 
     #[tokio::test]

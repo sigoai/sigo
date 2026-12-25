@@ -248,6 +248,7 @@ pub(super) fn import_bot_core_tx(
     target_runtime: &str,
     source_env_name: &str,
     core: &BotCoreMigrationData,
+    webhook_secrets_needed: &[String],
     timestamp: i64,
 ) -> Result<BotSummary, StoreError> {
     let b = &core.bot;
@@ -536,11 +537,38 @@ pub(super) fn import_bot_core_tx(
         }
     }
 
+    if core.context_tainted {
+        // The turns that read untrusted content stay behind, so the checkpoint carries the taint.
+        tx.execute(
+            "INSERT INTO bot_compaction_mirror (
+                bot_id, compaction_epoch, summary, constraints_json,
+                compacted_through_seq, tainted, updated_at
+             ) VALUES (?1, 0, '', '[]', 0, 1, ?2)",
+            params![bot_id, timestamp],
+        )?;
+    }
+
     // Append migration activity receipt item matching TS `bot-service-migration.ts`.
     let migration_line = format!("Migrated from {source_env_name} to {dest_label}");
     let migrated_turn_id = format!("turn_mig_{}", &short_hex_12()[..10]);
     let item_id = format!("item_{}", short_hex_12());
     let next_seq = max_seq + 1;
+    let receipt_entry = |summary: &str| {
+        json!({
+            "kind": "migration_receipt",
+            "id": format!("mig_{}", short_hex_12()),
+            "summary": summary,
+            "sourceEnvironmentName": source_env_name,
+            "targetEnvironmentName": dest_label,
+            "createdAt": timestamp,
+        })
+    };
+    let mut entries = vec![receipt_entry(&migration_line)];
+    entries.extend(webhook_secrets_needed.iter().map(|routine| {
+        receipt_entry(&format!(
+            "Enter the webhook secret of {routine} again. Its deliveries are rejected until then."
+        ))
+    }));
     let receipt_payload = json!({
         "kind": "activity_summary",
         "id": item_id,
@@ -549,16 +577,7 @@ pub(super) fn import_bot_core_tx(
         "turnId": migrated_turn_id,
         "label": migration_line,
         "durationMs": 0,
-        "entries": [
-            {
-                "kind": "migration_receipt",
-                "id": format!("mig_{}", short_hex_12()),
-                "summary": migration_line,
-                "sourceEnvironmentName": source_env_name,
-                "targetEnvironmentName": dest_label,
-                "createdAt": timestamp,
-            }
-        ],
+        "entries": entries,
         "createdAt": timestamp,
     });
     let receipt_json = serde_json::to_string(&receipt_payload)

@@ -106,7 +106,7 @@ fn schema_plan_and_offline_facade_are_lazy_and_manage_policy() {
 
     let plan = sigo_access::schema_plan();
     assert_eq!(plan.namespace, "access");
-    assert_eq!(plan.migrations.len(), 2);
+    assert_eq!(plan.migrations.len(), 3);
     assert_eq!(plan.migrations[0].version, 1);
     assert_eq!(AccessManager::schema_plan().namespace, "access");
     assert_eq!(OfflineAccess::schema_plan().namespace, "access");
@@ -267,6 +267,13 @@ async fn add_device_code_issue_redeem_replay_revocation_and_events() {
         access.redeem_channel_ticket(&first, &fresh.code, None),
         TicketRedemptionOutcome::Revoked
     );
+    // Revoking requires approval for new devices until the owner stores Trust again.
+    assert_eq!(offline.policy(), AccessPolicy::Approve);
+    assert_eq!(
+        access.redeem_channel_ticket(&second, &fresh.code, None),
+        TicketRedemptionOutcome::UpdateRequired
+    );
+    offline.set_policy(AccessPolicy::Trust).unwrap();
     assert_eq!(
         access.redeem_channel_ticket(&second, &fresh.code, None),
         TicketRedemptionOutcome::Trusted

@@ -3,7 +3,7 @@
 # Desktop · Devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:83de722aa443924c`
+- Source hash: `sha256:da11de8fba68f904`
 - Page title: Desktop · Devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -31,7 +31,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, view=menu | desktop | partial | 0 |
 | platform=desktop, removal=none / confirm / removing / failed / linkChanged / pending | desktop | partial | 0 |
 | platform=desktop, removal=menu | desktop | partial | 0 |
-| platform=desktop, removal=revokeDevice | desktop | partial | 1 |
+| platform=desktop, removal=revokeDevice | desktop | partial | 2 |
 | platform=web, requireApproval=true / false | web | partial | 0 |
 | platform=web, view=development / updateBy | web | partial | 0 |
 | platform=web, view=menu / linkComputer / revoked | web | not-started | 0 |
@@ -216,7 +216,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{revoking}}`
     - div role=“alertdialog” aria-modal=“true”
       - h2 “Disconnect iPhone?”
-      - p “It can't open your computers any more, until you restore it from Disconnected.”
+      - p “It can't open this computer until you restore it from Disconnected. From then on, a new device waits for your approval. The device stays signed in to your account.”
       - button type=“button” “Cancel”
       - button type=“button”
         - “Disconnect”
@@ -292,7 +292,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “1”
 - “Ask before a new device connects”
 - “Disconnect iPhone?”
-- “It can't open your computers any more, until you restore it from Disconnected.”
+- “It can't open this computer until you restore it from Disconnected. From then on, a new device waits for your approval. The device stays signed in to your account.”
 - “Cancel”
 - “Disconnect”
 - “⌘⏎”

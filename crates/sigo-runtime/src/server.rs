@@ -41,7 +41,9 @@ use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::domain_ports::{BotStoreExistsPort, ConnectorsActivityPort, ModelAccessActivityPort};
+use crate::domain_ports::{
+    AccessRevocationEpoch, BotStoreExistsPort, ConnectorsActivityPort, ModelAccessActivityPort,
+};
 use crate::rpc_auth::{DaemonPeer, RuntimeAuthorizer, RuntimeInternalCtx};
 use crate::runtime_ports::{
     BotStoreDirectory, ConnectorsAdapter, ModelAccessAdapter, RoutinesAdapter, SkillsAdapter,
@@ -137,6 +139,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         } else {
             self.routines.refresh_next_wake();
         }
+        self.snapshots.schedule_publish_if_key_changed();
         self.state_publisher.publish_now();
         Ok(WakeResponse {
             accepted: true,
@@ -469,6 +472,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         config.state_dir.clone(),
         Arc::clone(&bots_state),
         SnapshotPublisherConfig::from_env(),
+        Arc::new(AccessRevocationEpoch::new(&config.state_dir)),
     )
     .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?;
     let snapshots_state = Arc::new(BotSnapshotsServiceState::new(
