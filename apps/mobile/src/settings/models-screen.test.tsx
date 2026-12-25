@@ -125,7 +125,8 @@ vi.mock("../bots/use-account-bots.ts", () => ({
     ],
     inboxTasks: [],
     cloudUsage: undefined,
-    loading: false,
+    status: "ready",
+    retry: vi.fn(),
     refresh: vi.fn(),
   }),
 }));

@@ -48,6 +48,8 @@ describe("signed-out sidebar entries (DeskShell bots=signedOut)", () => {
     const { router } = renderInEnvironment(
       <BotsSidebarContent
         bots={[]}
+        status="ready"
+        onRetry={() => undefined}
         selectedBotId={undefined}
         signedOut
         onNewBot={() => undefined}
@@ -64,7 +66,13 @@ describe("signed-out sidebar entries (DeskShell bots=signedOut)", () => {
   test("local-only BotsSidebarContent keeps New Bot button calling onNewBot", async () => {
     const onNewBot = vi.fn();
     renderInEnvironment(
-      <BotsSidebarContent bots={[]} selectedBotId={undefined} onNewBot={onNewBot} />,
+      <BotsSidebarContent
+        bots={[]}
+        status="ready"
+        onRetry={() => undefined}
+        selectedBotId={undefined}
+        onNewBot={onNewBot}
+      />,
     );
 
     const button = await screen.findByRole("button", { name: "New Bot" });

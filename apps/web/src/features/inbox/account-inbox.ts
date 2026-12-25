@@ -16,7 +16,6 @@ import { createContext, use, useEffect, useState } from "react";
 
 import { toast } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
-import { useCloudUsage } from "../cloud/cloud-api.ts";
 import { environmentChat } from "../conversations/environment-chat.ts";
 import { newDevicesQuery, noticeRefreshMs } from "../devices/use-devices.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
@@ -124,15 +123,6 @@ function createInbox(service: URL) {
   return { feed, answers, questions };
 }
 
-function useFollowed(
-  trusted: readonly string[],
-  answering: string | undefined,
-): ReadonlySet<string> {
-  const usage = useCloudUsage();
-  const cloud = usage.data?.environments.map(({ environmentId }) => environmentId);
-  return followedComputers(trusted, cloud, answering);
-}
-
 /** `⌘Z` takes back the last answer, and leaving the page while one is held asks first. */
 function useHeldAnswerGuards(answers: HeldAnswers) {
   const holding = useStore(answers.store, ({ unsent }) => unsent.size > 0);
@@ -178,7 +168,8 @@ export function useCreateAccountInbox({
 }): AccountInbox {
   const [{ feed, answers, questions }] = useState(() => createInbox(service));
   const now = useNow();
-  const followed = useFollowed(trusted, answering);
+  const cloud = computers?.filter(({ origin }) => origin?.kind === "cloud").map(({ id }) => id);
+  const followed = followedComputers(trusted, cloud, answering);
   const followedKey = [...followed].sort().join(" ");
   useEffect(() => {
     if (computers) feed.sync(computers, new Set(followedKey.split(" ")));

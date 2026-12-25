@@ -31,6 +31,8 @@ try {
   const drizzleKit = ["exec", "drizzle-kit"];
   const env = {
     ...process.env,
+    // Read the schema from source: drizzle-kit resolves the workspace packages as CommonJS, which dist does not export.
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --conditions=@sigo/source`.trim(),
     SIGO_MIGRATIONS_OUT: relative(app, scratch),
   };
   execFileSync("pnpm", [...drizzleKit, "check"], {
@@ -38,9 +40,10 @@ try {
     env,
     stdio: "inherit",
   });
-  execFileSync("pnpm", [...drizzleKit, "generate"], {
+  const generated = execFileSync("pnpm", [...drizzleKit, "generate"], {
     cwd: app,
     env,
+    encoding: "utf8",
     stdio: "pipe",
   });
 
@@ -52,6 +55,11 @@ try {
       "D1 schema is out of sync with apps/server/migrations. Run `pnpm --filter @sigo/server db:generate` and commit the changes:",
     );
     for (const [path] of drift) console.error(`  ${path}`);
+    process.exit(1);
+  }
+  // drizzle-kit exits 0 when it cannot load the schema, so only its own verdict counts as a match.
+  if (!generated.includes("No schema changes")) {
+    console.error(`drizzle-kit did not compare the schema:\n${generated}`);
     process.exit(1);
   }
   console.log("D1 migrations match the schema.");

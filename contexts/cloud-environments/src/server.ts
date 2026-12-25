@@ -20,7 +20,7 @@ export {
   findCloudEnvironment,
   forgetCloudAccount,
   getCloudUsage,
-  getOrInitAccountPlan,
+  readAccountPlan,
   listAccountCloudEnvironments,
   nextDayResetIso,
   provisionCloudEnvironment,
