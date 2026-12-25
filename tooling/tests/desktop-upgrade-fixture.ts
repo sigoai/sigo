@@ -135,7 +135,7 @@ export interface RunningUpgrade {
   /** Ends when the updater ended. The app keeps running, so there this resolves at once. */
   readonly finished: Promise<unknown>;
   /** Whether the upgrade found this newer daemon. A driver that never ran also changes nothing. */
-  foundNewerDaemon(pid: number): boolean;
+  foundNewerDaemon(daemon: { readonly pid: number; readonly version: string }): boolean;
   /** Quits Desktop, or takes away the process group that started the updater. */
   quit(): Promise<void>;
 }
@@ -243,7 +243,8 @@ export async function startOlderComputer(runtimes: GateRuntimes) {
       const finished = new Promise((resolve) => child.once("close", resolve));
       return {
         finished,
-        foundNewerDaemon: () => output.includes('"service":"newer_daemon"'),
+        foundNewerDaemon: ({ version }) =>
+          output.includes(`"type":"runtime_update","version":"${version}","changed":false`),
         async quit() {
           if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
           await finished;
@@ -346,7 +347,7 @@ function launchApp(app: string, env: NodeJS.ProcessEnv, started: number[]): Runn
   started.push(pid);
   return {
     finished: Promise.resolve(),
-    foundNewerDaemon: (daemon) => isConnectedTo(pid, daemon),
+    foundNewerDaemon: (daemon) => isConnectedTo(pid, daemon.pid),
     async quit() {
       quitApp(pid);
       await waitForProcessesExit([pid], "Sigo Desktop");

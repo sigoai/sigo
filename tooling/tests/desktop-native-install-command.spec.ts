@@ -60,7 +60,11 @@ test.describe("native install of the sigo command @desktop-native", () => {
   async function chooseInstall() {
     const bundled = join(root, "bundled-sigo");
     writeRuntime(bundled, "bundled");
-    session = await launchNativeDesktop(root, { env: { SIGO_HOST_DAEMON_BIN: bundled } });
+    // Without a daemon, this build looks for one first, and the command waits for that.
+    session = await launchNativeDesktop(root, {
+      daemon: true,
+      env: { SIGO_HOST_DAEMON_BIN: bundled },
+    });
     const { client } = session;
     await expect.poll(() => client.applicationMenuItem(ITEM)).toBe(true);
     // A click can get lost while the app starts. Once one arrives, the item ignores the next ones.

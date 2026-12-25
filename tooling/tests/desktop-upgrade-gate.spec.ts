@@ -196,7 +196,7 @@ test.describe("Desktop upgrade gate @desktop-upgrade", () => {
     const upgrade = computer.upgrade();
     await upgrade.finished;
     await new Promise((resolve) => setTimeout(resolve, SETTLED_MS));
-    expect(upgrade.foundNewerDaemon(newer)).toBe(true);
+    expect(upgrade.foundNewerDaemon({ pid: newer, version: selected })).toBe(true);
     expect(await servingPid(computer, true)).toBe(newer);
     expect(computer.selectedRuntime()).toBe(selected);
     await expectTerminalsUntouched(computer);
