@@ -9,8 +9,8 @@ use herdr_client::session::CoreRpcCallOptions;
 use herdr_client::types::CoreErrorKind;
 use serde_json::{Value, json};
 use sigo_host_core::git_support::{
-    CONFIG_LISTING_ARGS, UNSCOPED_CONFIG_LISTING_ARGS, build_hardened_readonly_git_args,
-    reads_file_content, repository_command_overrides,
+    CONFIG_LISTING_ARGS, NO_FETCH_ENV, UNSCOPED_CONFIG_LISTING_ARGS,
+    build_hardened_readonly_git_args, reads_file_content, repository_command_overrides,
 };
 use tokio::sync::watch;
 
@@ -37,14 +37,16 @@ pub(crate) async fn exec_on_machine(
         params.insert("cwd".to_owned(), json!(dir));
     }
     if git_env {
-        params.insert(
-            "env".to_owned(),
-            json!({
-                "GIT_OPTIONAL_LOCKS": "0",
-                "GIT_TERMINAL_PROMPT": "0",
-                "GIT_PAGER": "cat",
-            }),
-        );
+        let env: serde_json::Map<String, Value> = [
+            ("GIT_OPTIONAL_LOCKS", "0"),
+            ("GIT_TERMINAL_PROMPT", "0"),
+            ("GIT_PAGER", "cat"),
+        ]
+        .iter()
+        .chain(NO_FETCH_ENV)
+        .map(|&(name, value)| (name.to_owned(), json!(value)))
+        .collect();
+        params.insert("env".to_owned(), Value::Object(env));
     }
     if let Some(input) = stdin_bytes {
         params.insert("input".to_owned(), json!(BASE64_STD.encode(input)));
@@ -244,6 +246,7 @@ mod tests {
     use std::path::Path;
 
     use herdr_client::session::{CoreSession, CoreSessionOptions};
+    use sigo_protocol::files::v1::{FilesChangesSnapshot, FilesChangesUnavailableReason};
     use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
     use tokio::net::UnixListener;
 
@@ -272,6 +275,9 @@ mod tests {
                     let out = std::process::Command::new(argv[0])
                         .args(&argv[1..])
                         .current_dir(params["cwd"].as_str().unwrap())
+                        .envs(params["env"].as_object().into_iter().flatten().map(
+                            |(name, value)| (name.clone(), value.as_str().unwrap().to_owned()),
+                        ))
                         .output()
                         .unwrap();
                     json!({
@@ -300,6 +306,75 @@ mod tests {
         assert!(out.status.success(), "git {args:?}: {out:?}");
     }
 
+    /// The changes of `base/repo` as a Remote machine reports them.
+    async fn read_changes(
+        base: &Path,
+        old_git: bool,
+    ) -> Result<FilesChangesSnapshot, FilesChangesUnavailableReason> {
+        let socket = base.join("core.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let read = async {
+            let options = CoreSessionOptions {
+                framed: false,
+                ..CoreSessionOptions::default()
+            };
+            let machine = ConnectedRemoteMachine {
+                session: CoreSession::connect(&socket, options).await.unwrap(),
+                machine_name: "box".to_owned(),
+            };
+            let (_keep_open, mut cancel) = watch::channel(false);
+            compute_remote_working_tree_changes(
+                &machine,
+                "h1",
+                base.join("repo").to_str().unwrap(),
+                20,
+                &mut cancel,
+            )
+            .await
+        };
+        tokio::select! {
+            changes = read => changes,
+            () = serve_machine(listener, old_git) => panic!("the core went away"),
+        }
+    }
+
+    /// A partial clone names its transport in the repository config, so a read on a Remote machine
+    /// never fetches either (SIGO-1230).
+    #[tokio::test]
+    async fn a_missing_object_is_not_fetched_on_a_remote_machine() {
+        let base = std::env::temp_dir().join(format!("sigo-rp-{}", uuid::Uuid::new_v4().simple()));
+        let repo = base.join("repo");
+        let marker = base.join("ran-uploadpack");
+        fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q"]);
+        fs::write(repo.join("app.txt"), "one\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "init"]);
+        let blob = std::process::Command::new("git")
+            .args(["rev-parse", "HEAD:app.txt"])
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        let blob = String::from_utf8(blob.stdout).unwrap();
+        let (dir, file) = blob.trim().split_at(2);
+        fs::remove_file(repo.join(".git/objects").join(dir).join(file)).unwrap();
+        let upload = format!("touch '{}'; false", marker.display());
+        for (key, value) in [
+            ("core.repositoryFormatVersion", "1"),
+            ("extensions.partialClone", "origin"),
+            ("remote.origin.promisor", "true"),
+            ("remote.origin.url", base.to_str().unwrap()),
+            ("remote.origin.uploadpack", &upload),
+        ] {
+            git(&repo, &["config", key, value]);
+        }
+        fs::write(repo.join("app.txt"), "three\n").unwrap();
+        let changes = read_changes(&base, false).await;
+        assert!(!marker.exists(), "the transport command ran");
+        assert_eq!(changes.unwrap_err(), FilesChangesUnavailableReason::Failed);
+        fs::remove_dir_all(&base).unwrap();
+    }
+
     /// Reading the changes of a repository on a Remote machine never runs a command its config
     /// names, whichever Git the machine has (SIGO-1260).
     #[tokio::test]
@@ -324,32 +399,7 @@ mod tests {
             }
             fs::write(repo.join("app.txt"), "two\n").unwrap();
 
-            let socket = base.join("core.sock");
-            let listener = UnixListener::bind(&socket).unwrap();
-            let read = async {
-                let options = CoreSessionOptions {
-                    framed: false,
-                    ..CoreSessionOptions::default()
-                };
-                let machine = ConnectedRemoteMachine {
-                    session: CoreSession::connect(&socket, options).await.unwrap(),
-                    machine_name: "box".to_owned(),
-                };
-                let (_keep_open, mut cancel) = watch::channel(false);
-                compute_remote_working_tree_changes(
-                    &machine,
-                    "h1",
-                    repo.to_str().unwrap(),
-                    20,
-                    &mut cancel,
-                )
-                .await
-                .unwrap()
-            };
-            let changes = tokio::select! {
-                changes = read => changes,
-                () = serve_machine(listener, old_git) => panic!("the core went away"),
-            };
+            let changes = read_changes(&base, old_git).await.unwrap();
             let mut ran = ["clean", "fsmonitor"].to_vec();
             ran.retain(|name| marker(name).exists());
             assert!(

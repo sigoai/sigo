@@ -34,6 +34,13 @@ pub const CONFIG_LISTING_ARGS: &[&str] = &["config", "--show-scope", "--list", "
 /// The same without scopes, for Git before 2.26. Every entry then counts as the repository's own.
 pub const UNSCOPED_CONFIG_LISTING_ARGS: &[&str] = &["config", "--list", "-z"];
 
+/// Environment that keeps Git from fetching an object it misses, because the repository config names
+/// the command that does it. Git before 2.45 knows only the second variable.
+pub const NO_FETCH_ENV: &[(&str, &str)] = &[("GIT_NO_LAZY_FETCH", "1"), ("GIT_ALLOW_PROTOCOL", "")];
+
+/// First line of a failure in a partial clone, where another Git would download the files.
+const MISSING_FILES: &str = "This is a partial clone, and files of this commit are not on this computer. To download them, run `git checkout` for this branch in a terminal.";
+
 const CONFIG_LISTING_MAX_BYTES: usize = 1024 * 1024;
 
 /// Error returned when a Git argument vector is not on the hardened read-only allowlist.
@@ -222,8 +229,15 @@ pub fn repository_command_overrides(
 /// Detailed outcome from running a hardened read-only Git subprocess.
 #[derive(Debug)]
 pub enum GitRunOutcome {
-    Success { stdout: Vec<u8>, stderr: Vec<u8> },
-    Failed { stderr: Vec<u8> },
+    Success {
+        stdout: Vec<u8>,
+        stderr: Vec<u8>,
+    },
+    /// `code` is absent when Sigo refused the command or a signal ended it.
+    Failed {
+        code: Option<i32>,
+        stderr: Vec<u8>,
+    },
     MaxBufferExceeded,
     Timeout,
     Cancelled,
@@ -332,7 +346,8 @@ pub async fn run_scoped_readonly_git(
 
 /// Runs `git worktree add` or `git worktree remove`, the only commands that write (ADR-0008).
 /// `args` starts with the action. No hook, filter or submodule of the repository runs. The user's
-/// system and global filters do, so `git-lfs` files are checked out with their content.
+/// system and global filters do, so `git-lfs` files are checked out with their content. Files that a
+/// partial clone does not have are not fetched: the failure then says how to get them.
 pub async fn run_worktree_git(args: &[&str], cwd: &Path, timeout: Duration) -> GitRunOutcome {
     if !matches!(args.first(), Some(&("add" | "remove"))) {
         return refused(&GitArgsError::new("Disallowed git worktree action."));
@@ -358,14 +373,31 @@ pub async fn run_worktree_git(args: &[&str], cwd: &Path, timeout: Duration) -> G
         .map(str::to_owned),
     );
     argv.extend(args.iter().map(|&arg| arg.to_owned()));
-    run_git(
+    let outcome = run_git(
         base_command(cwd, &argv),
         None,
         STDERR_CAP_BYTES,
         timeout.saturating_sub(started.elapsed()),
         &mut cancel,
     )
-    .await
+    .await;
+    match outcome {
+        GitRunOutcome::Failed { code, stderr } if missed_an_object(&stderr) => {
+            let mut said = format!("{MISSING_FILES}\n").into_bytes();
+            said.extend(stderr);
+            GitRunOutcome::Failed { code, stderr: said }
+        }
+        other => other,
+    }
+}
+
+/// Whether [`NO_FETCH_ENV`] stopped a fetch, as Git words it with `LC_ALL=C`.
+fn missed_an_object(stderr: &[u8]) -> bool {
+    let said = String::from_utf8_lossy(stderr);
+    said.contains("lazy fetching disabled")
+        || said
+            .lines()
+            .any(|line| line.starts_with("fatal: transport '") && line.ends_with("' not allowed"))
 }
 
 /// The overrides for the repository at `cwd`, for a caller that runs its own hardened Git process.
@@ -379,6 +411,7 @@ pub async fn repository_overrides(cwd: &Path, timeout: Duration) -> Option<Vec<S
 
 fn refused(err: &GitArgsError) -> GitRunOutcome {
     GitRunOutcome::Failed {
+        code: None,
         stderr: err.to_string().into_bytes(),
     }
 }
@@ -436,7 +469,8 @@ fn base_command(cwd: &Path, argv: &[String]) -> Command {
         .current_dir(cwd)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C");
+        .env("LC_ALL", "C")
+        .envs(NO_FETCH_ENV.iter().copied());
     cmd
 }
 
@@ -452,15 +486,13 @@ fn readonly_command(scope: GitReadScope, cwd: &Path, argv: &[String]) -> Command
             .env("GIT_LITERAL_PATHSPECS", "1")
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_TERMINAL_PROMPT", "0")
-            .env("LC_ALL", "C");
+            .env("LC_ALL", "C")
+            .envs(NO_FETCH_ENV.iter().copied());
     }
     if scope != GitReadScope::UserConfig {
         cmd.env("GIT_CONFIG_GLOBAL", "/dev/null");
     }
-    // A missing object must not be fetched: the repository config names the transport command.
-    cmd.env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .env("GIT_ALLOW_PROTOCOL", "");
+    cmd.env("GIT_CONFIG_NOSYSTEM", "1");
     cmd
 }
 
@@ -534,7 +566,10 @@ async fn run_git(
         };
         match child.wait().await {
             Ok(status) if status.success() => GitRunOutcome::Success { stdout, stderr },
-            Ok(_) => GitRunOutcome::Failed { stderr },
+            Ok(status) => GitRunOutcome::Failed {
+                code: status.code(),
+                stderr,
+            },
             Err(_) => GitRunOutcome::SpawnFailed,
         }
     };
@@ -681,30 +716,43 @@ mod tests {
         .await
     }
 
+    fn object_file(repo: &Path, object: &str) -> std::path::PathBuf {
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", object])
+            .current_dir(repo)
+            .output()
+            .unwrap();
+        let id = String::from_utf8(out.stdout).unwrap();
+        let (dir, file) = id.trim().split_at(2);
+        repo.join(".git/objects").join(dir).join(file)
+    }
+
+    /// Makes the repository a partial clone whose transport is the harmless command `transport`.
+    fn make_partial_clone(repo: &Path, url: &str, transport: (&str, &str)) {
+        for (key, value) in [
+            ("core.repositoryFormatVersion", "1"),
+            ("extensions.partialClone", "origin"),
+            ("remote.origin.promisor", "true"),
+            ("remote.origin.url", url),
+            transport,
+        ] {
+            git(repo, &["config", key, value]);
+        }
+    }
+
     /// A partial clone names its transport in the repository config, so a read never fetches.
     #[tokio::test]
     async fn a_missing_object_is_not_fetched() {
         let base = committed_repo("promisor");
         let repo = base.join("repo");
         let marker = base.join("ran-uploadpack");
-        let blob = std::process::Command::new("git")
-            .args(["rev-parse", "HEAD:app.txt"])
-            .current_dir(&repo)
-            .output()
-            .unwrap();
-        let blob = String::from_utf8(blob.stdout).unwrap();
-        let (dir, file) = blob.trim().split_at(2);
-        fs::remove_file(repo.join(".git/objects").join(dir).join(file)).unwrap();
+        fs::remove_file(object_file(&repo, "HEAD:app.txt")).unwrap();
         let upload = format!("touch '{}'; false", marker.display());
-        for (key, value) in [
-            ("core.repositoryFormatVersion", "1"),
-            ("extensions.partialClone", "origin"),
-            ("remote.origin.promisor", "true"),
-            ("remote.origin.url", base.to_str().unwrap()),
+        make_partial_clone(
+            &repo,
+            base.to_str().unwrap(),
             ("remote.origin.uploadpack", &upload),
-        ] {
-            git(&repo, &["config", key, value]);
-        }
+        );
         fs::write(repo.join("app.txt"), "three\n").unwrap();
         let outcome = read(&["diff", "HEAD"], &repo).await;
         assert!(
@@ -712,6 +760,34 @@ mod tests {
             "{outcome:?}"
         );
         assert!(!marker.exists(), "the transport command ran");
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// The same for a checkout, which needs the files. It fails and says how to get them.
+    #[tokio::test]
+    async fn a_worktree_with_a_missing_object_is_not_fetched_and_names_the_next_step() {
+        let base = committed_repo("promisor-worktree");
+        let repo = base.join("repo");
+        let marker = base.join("ran-ssh");
+        fs::remove_file(object_file(&repo, "HEAD:app.txt")).unwrap();
+        let ssh = format!("touch '{}'; false", marker.display());
+        make_partial_clone(&repo, "ssh://host.invalid/repo", ("core.sshCommand", &ssh));
+        let target = base.join("added");
+        let outcome = run_worktree_git(
+            &["add", "--detach", target.to_str().unwrap(), "HEAD"],
+            &repo,
+            Duration::from_secs(20),
+        )
+        .await;
+        assert!(!marker.exists(), "the transport command ran");
+        let GitRunOutcome::Failed { stderr, .. } = outcome else {
+            panic!("expected a failure, got {outcome:?}");
+        };
+        let said = String::from_utf8(stderr).unwrap();
+        assert!(
+            said.lines().next().unwrap().contains("git checkout"),
+            "{said}"
+        );
         fs::remove_dir_all(&base).unwrap();
     }
 

@@ -37,7 +37,7 @@ use original::{
 };
 use sigo_access::AccessManager;
 use sigo_files::FilesManager;
-use sigo_host_core::git_support::build_hardened_readonly_git_args;
+use sigo_host_core::git_support::{NO_FETCH_ENV, build_hardened_readonly_git_args};
 use sigo_inbox::InboxService;
 use std::sync::OnceLock;
 
@@ -1262,7 +1262,8 @@ async fn check_repository(source: &Provenance) -> bool {
     }
     command
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0");
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .envs(NO_FETCH_ENV.iter().copied());
     let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(3), command.output()).await
     else {
         return false;

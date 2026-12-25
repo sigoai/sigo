@@ -170,6 +170,11 @@ pub(crate) async fn prepare_isolated_worktree(
     )
     .await;
     if !matches!(added, GitRunOutcome::Success { .. }) {
+        if let GitRunOutcome::Failed { stderr, .. } = &added {
+            let said = String::from_utf8_lossy(stderr);
+            let said = said.lines().next().unwrap_or_default();
+            tracing::warn!(run_id, said, "Task Run works in the repository itself");
+        }
         let _ = fs::remove_dir_all(&worktree_path);
         return PreparedWorktree {
             run_cwd: cwd.to_path_buf(),

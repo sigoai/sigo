@@ -95,7 +95,7 @@ async fn run_readonly_git(cwd: &Path, args: &[&str], timeout_ms: u64) -> GitRun 
         GitRunOutcome::Success { stdout, .. } => {
             GitRun::Ok(String::from_utf8_lossy(&stdout).into_owned())
         }
-        GitRunOutcome::Failed { stderr } => {
+        GitRunOutcome::Failed { stderr, .. } => {
             GitRun::Failed(String::from_utf8_lossy(&stderr).into_owned())
         }
         GitRunOutcome::Timeout => GitRun::Timeout,

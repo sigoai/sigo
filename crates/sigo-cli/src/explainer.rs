@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sigo_host_core::explainer_sources::read_source_origin;
-use sigo_host_core::git_support::build_hardened_readonly_git_args;
+use sigo_host_core::git_support::{NO_FETCH_ENV, build_hardened_readonly_git_args};
 use sigo_host_core::{LocalDaemonClient, sha256_hex};
 use sigo_protocol::explainers::v1::explainer_publication_service;
 use sigo_protocol::explainers::v1::{
@@ -334,7 +334,8 @@ async fn git_repository(cwd: &Path) -> Option<ExplainerRepository> {
     }
     command
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0");
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .envs(NO_FETCH_ENV.iter().copied());
     let output = tokio::time::timeout(Duration::from_secs(2), command.output())
         .await
         .ok()?

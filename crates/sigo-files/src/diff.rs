@@ -468,7 +468,7 @@ async fn run_hardened_file_diff(
         GitRunOutcome::Timeout => Err(FilesError::timeout("Git diff timed out.")),
         GitRunOutcome::Cancelled => Err(FilesError::cancelled()),
         GitRunOutcome::MaxBufferExceeded => Ok((true, String::new())),
-        GitRunOutcome::Failed { stderr } if is_unborn_head_stderr(&stderr) => {
+        GitRunOutcome::Failed { stderr, .. } if is_unborn_head_stderr(&stderr) => {
             let empty_args = [
                 "--no-optional-locks",
                 "diff",
