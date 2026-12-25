@@ -3,7 +3,7 @@
 # Desktop · This computer (DeskComputerService)
 
 - Source: [DeskComputerService.dc.html](../DeskComputerService.dc.html)
-- Source hash: `sha256:6f25803473292624`
+- Source hash: `sha256:3bb7c05ff5b5042f`
 - Page title: This computer
 - Group: Desktop / Web
 - Preview size: 540 × 240
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | running / starting / offline / attention / degraded / startFailed / updateDesktop | "running" |
+| `state` | enum | running / starting / offline / attention / degraded / startFailed / updating / updateFailed / blocked / updateDesktop | "running" |
 | `login` | enum | chosen / needsApproval / turnOnFailed / turnOffFailed / legacyItemKept | "chosen" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -24,6 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=running / degraded / offline / starting / attention / startFailed / updateDesktop, login=chosen / needsApproval / turnOnFailed / turnOffFailed / legacyItemKept | desktop | partial | 0 |
+| state=updating / updateFailed / blocked | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskComputerService` into `docs/design/export/DeskComputerService/`, 2×, not committed):
 
@@ -99,6 +100,12 @@ State screenshots (run `pnpm design:render DeskComputerService` into `docs/desig
 | state=updateDesktop, login=turnOffFailed | light | `DeskComputerService/state-updateDesktop__login-turnOffFailed.light.png` |
 | state=updateDesktop, login=legacyItemKept | dark | `DeskComputerService/state-updateDesktop__login-legacyItemKept.dark.png` |
 | state=updateDesktop, login=legacyItemKept | light | `DeskComputerService/state-updateDesktop__login-legacyItemKept.light.png` |
+| state=updating | dark | `DeskComputerService/state-updating.dark.png` |
+| state=updating | light | `DeskComputerService/state-updating.light.png` |
+| state=updateFailed | dark | `DeskComputerService/state-updateFailed.dark.png` |
+| state=updateFailed | light | `DeskComputerService/state-updateFailed.light.png` |
+| state=blocked | dark | `DeskComputerService/state-blocked.dark.png` |
+| state=blocked | light | `DeskComputerService/state-blocked.light.png` |
 
 ## Shared components
 
@@ -157,6 +164,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “It tried four times. Your files are not affected.”
 - “Try again”
 - “Copy details”
+- “Sigo could not finish its update”
+- “The previous version still runs your terminals.”
+- “Allow Sigo to run in the background”
+- “macOS has turned it off, so your terminals cannot open here.”
+- “Open Login Items”
 - “Update Sigo to open your terminals”
 - “The app is older than what runs your terminals. Your agents keep running.”
 - “Update Sigo”
@@ -170,4 +182,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “set-btn soft”
 - “set-row two”
 - “Starting…”
+- “Updating…”
 - “Even after you quit Sigo”

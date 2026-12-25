@@ -36,6 +36,8 @@ Desktop already knew why the computer service did not answer, and which of its f
 
 ### 4. A version mismatch names the side to update
 
+> [Decision 0196](./0196-this-computer-updates-itself.md) replaces this for this computer: the app updates it by itself.
+
 - "Desktop needs an update" with Update Desktop, or "This computer needs an update" with Update this computer. Neither reads as offline, and neither offers Go online.
 - Update Desktop checks and downloads in one click. Restarting is a second click on the same button, Restart to update. A copy that cannot update itself says to install the latest Desktop, with no button.
 - Update this computer installs the service bundled with Desktop, and the status reads "Updating this computer" meanwhile. If Desktop does not manage the service, the row says to run `sigo update`, and the action is Try again.

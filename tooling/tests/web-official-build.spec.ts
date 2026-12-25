@@ -14,15 +14,12 @@ import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environ
 import { sidebarOf } from "./web-shell-page.ts";
 import { space, writeSpaces } from "./web-spaces.ts";
 
-// The Web workbench is closed on https://sigo.sh and open on https://staging.sigo.sh (SIGO-1288). Both
-// serve one build, so this opens the official release build at both addresses: the browser resolves
-// them to a local host, and every other sigo.sh name to nothing. SIGO-1289 deletes this file.
+// Opens the build that release.yml deploys, at the address of production: the browser resolves
+// https://sigo.sh to a local host, and every other sigo.sh name to nothing.
 
 test.skip(!process.env.SIGO_TEST_HC, "Needs a real isolated herdr-core: set SIGO_TEST_HC.");
 test.describe.configure({ mode: "default" });
 test.setTimeout(90_000);
-
-const CLOSED = "The workbench does not open in the browser yet";
 
 let root: string;
 let host: ReturnType<typeof startAccountWebHost>;
@@ -32,18 +29,18 @@ let core: Awaited<ReturnType<typeof startCore>>;
 test.beforeAll(async ({ playwright, launchOptions }) => {
   const build = fileURLToPath(new URL("../../apps/web/dist-official/index.html", import.meta.url));
   if (!existsSync(build)) throw new Error("Run `pnpm build:test` first: no official build.");
-  root = mkdtempSync("/tmp/hb-web-closed-");
+  root = mkdtempSync("/tmp/hb-web-official-");
   host = startAccountWebHost({ build: "dist-official", https: true });
   const { port } = new URL(await host.ready);
   browser = await playwright.chromium.launch({
     ...launchOptions,
     args: [
       ...(launchOptions.args ?? []),
-      `--host-resolver-rules=MAP sigo.sh:443 127.0.0.1:${port}, MAP staging.sigo.sh:443 127.0.0.1:${port}, MAP *.sigo.sh ~NOTFOUND`,
+      `--host-resolver-rules=MAP sigo.sh:443 127.0.0.1:${port}, MAP *.sigo.sh ~NOTFOUND`,
       "--ignore-certificate-errors",
     ],
   });
-  core = await startCore(join(root, "core"), "closed-probe");
+  core = await startCore(join(root, "core"), "official-probe");
   await writeSpaces(core.socketPath, [space("alpha", "t7")]);
 });
 
@@ -135,8 +132,8 @@ async function approve(page: Page, computer: LinkedEnvironment) {
   expect(approved.code, approved.output).toBe(0);
 }
 
-/** The links that the CLI writes for the browser. */
-async function links({ site, owner, env: home }: LinkedEnvironment) {
+/** The link to the terminal that the CLI writes for the browser. */
+async function terminalLink({ site, owner, env: home }: LinkedEnvironment) {
   const issued = await site.service.fetch("/api/auth/personal-access-token/create", {
     method: "POST",
     headers: {
@@ -152,86 +149,24 @@ async function links({ site, owner, env: home }: LinkedEnvironment) {
     expect(result.code, result.output).toBe(0);
     return z.object({ url: z.url() }).parse(JSON.parse(result.stdout)).url;
   };
-  return {
-    computer: link("computer", "view"),
-    space: link("space", "open", "alpha"),
-    terminal: link("terminal", "view", "t7"),
-  };
-}
-
-/** Opens an address and gives the page the time in which it would connect to a trusted computer. */
-async function visit(page: Page, address: string) {
-  const computers = page.waitForResponse((response) =>
-    response.url().endsWith("/v1/account/environments"),
-  );
-  await page.goto(address);
-  await computers;
-  await page.waitForTimeout(2_000);
+  return link("terminal", "view", "t7");
 }
 
 const spaces = (page: Page) => sidebarOf(page).locator('[data-slot="sidebar-spaces"]');
-const closedPage = (page: Page) => page.getByRole("heading", { name: CLOSED });
 
-test("https://sigo.sh keeps the workbench closed and opens no terminal", async () => {
+test("https://sigo.sh opens a terminal of an approved computer", async () => {
   await openSite("https://sigo.sh", async (page, computer) => {
     const engine = recordTerminalEngine(page);
     const calls = await recordChannelCalls(page);
-    const at = await links(computer);
-
-    // The addresses of the closed part do not even ask the computer for approval.
-    for (const address of [at.terminal, at.space]) {
-      await visit(page, address);
-      await expect(closedPage(page)).toBeVisible({ timeout: 20_000 });
-      expect(new URL(page.url()).origin).toBe("https://sigo.sh");
-      await expect(page.getByRole("link", { name: "Open in Sigo Desktop" })).toHaveAttribute(
-        "href",
-        /^sigo:\/\/workbench\/computers\//,
-      );
-    }
-    const release = await page.evaluate(async () => (await fetch("/version.json")).json());
-    expect(release).toMatchObject({ mode: "official-service" });
-    expect(calls).toEqual([]);
-    expect(devices(computer)).toEqual({ devices: [], pending: [] });
-
-    // The computer itself still approves this browser, for its Bots and settings.
-    await page.goto(at.computer);
-    await approve(page, computer);
-    await expect(closedPage(page)).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('[data-slot="computer-surface"]')).toHaveAttribute(
-      "data-connected",
-      "true",
-      { timeout: 20_000 },
-    );
-    await expect(page.getByRole("list", { name: "Terminals" })).toHaveCount(0);
-    expect(calls).toContain("attach");
-
-    // A trusted browser gets no further: not by itself, not from the shell, not by address.
-    calls.length = 0;
-    await visit(page, computer.site.entry);
-    await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
-    await expect(sidebarOf(page).locator('[data-slot="sidebar-inbox"]')).toBeVisible();
-    await expect(spaces(page)).toHaveCount(0);
-    for (const address of [at.terminal, at.space]) {
-      await visit(page, address);
-      await expect(closedPage(page)).toBeVisible({ timeout: 20_000 });
-    }
-    expect(calls).toEqual([]);
-    expect(engine).toEqual([]);
-  });
-});
-
-test("https://staging.sigo.sh opens the workbench from the same build", async () => {
-  await openSite("https://staging.sigo.sh", async (page, computer) => {
-    const engine = recordTerminalEngine(page);
-    const calls = await recordChannelCalls(page);
-    await page.goto((await links(computer)).terminal);
+    await page.goto(await terminalLink(computer));
     await approve(page, computer);
     await expect(page.getByRole("status").filter({ hasText: "Observing" })).toBeVisible({
       timeout: 30_000,
     });
-    expect(new URL(page.url()).origin).toBe("https://staging.sigo.sh");
+    expect(new URL(page.url()).origin).toBe("https://sigo.sh");
     await expect(spaces(page)).toBeVisible();
-    await expect(closedPage(page)).toHaveCount(0);
+    const release = await page.evaluate(async () => (await fetch("/version.json")).json());
+    expect(release).toMatchObject({ mode: "official-service" });
     expect(calls).toContain("terminal-records");
     expect(engine.length).toBeGreaterThan(0);
   });

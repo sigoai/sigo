@@ -3,7 +3,7 @@
 # Desktop · Computer service tray menu (DeskComputerTray)
 
 - Source: [DeskComputerTray.dc.html](../DeskComputerTray.dc.html)
-- Source hash: `sha256:5b1d14c5be54ba11`
+- Source hash: `sha256:aca2221f528f91e9`
 - Page title: Desktop · Menu bar
 - Group: Desktop / Web
 - Preview size: 308 × 380
@@ -16,13 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | needsYou / calm / offline / starting / attention / signed-out | "needsYou" |
+| `state` | enum | needsYou / calm / offline / starting / updating / attention / signed-out | "needsYou" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=signed-out / offline / starting / attention | desktop | implemented | 1 |
+| state=updating | desktop | not-started | 0 |
 | state=needsYou / calm | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskComputerTray` into `docs/design/export/DeskComputerTray/`, 2×, not committed):
@@ -37,6 +38,8 @@ State screenshots (run `pnpm design:render DeskComputerTray` into `docs/design/e
 | state=starting | light | `DeskComputerTray/state-starting.light.png` |
 | state=attention | dark | `DeskComputerTray/state-attention.dark.png` |
 | state=attention | light | `DeskComputerTray/state-attention.light.png` |
+| state=updating | dark | `DeskComputerTray/state-updating.dark.png` |
+| state=updating | light | `DeskComputerTray/state-updating.light.png` |
 | state=needsYou | dark | `DeskComputerTray/state-needsYou.dark.png` |
 | state=needsYou | light | `DeskComputerTray/state-needsYou.light.png` |
 | state=calm | dark | `DeskComputerTray/state-calm.dark.png` |
@@ -83,6 +86,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sigo is turned off on this computer”
 - “Turn on”
 - “Starting…”
+- “Updating…”
 - “Your phone cannot reach it”
 - “Reconnect”
 - “Sign in to reach it from your phone”
@@ -91,3 +95,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New agent”
 - “Turn off on this computer”
 - “Quit Sigo”
+- “Stays online”

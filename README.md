@@ -1,6 +1,6 @@
 # Sigo
 
-Sigo is an AI workbench for coding agents. Run and supervise agents in `herdr-core` terminals on your own computers, then sign in to a Sigo account to open those computers from the Desktop app, iOS, or Android--view live terminals and type directly into them ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md), [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)). Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings are available on Web and inside Desktop as Web surfaces; Web has no terminal workbench.
+Sigo is an AI workbench for coding agents. Run and supervise agents in `herdr-core` terminals on your own computers, then sign in to a Sigo account to open those computers from the Desktop app, iOS, Android, or a browser (Chrome or Edge)--view live terminals and type directly into them ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md), [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md), [ADR-0098](./docs/adr/0098-web-workbench-through-the-relay.md)). Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings are available on Web and inside Desktop as Web surfaces. The Web workbench needs a computer whose Sigo speaks Environment protocol 2 (Desktop later than 0.1.27); an older one asks for an update.
 
 ## Installation
 
@@ -161,8 +161,8 @@ For a one-time link, the CLI checks the token's format and checksum locally befo
 
 ### Opening a computer remotely
 
-1. Sign in with GitHub or Google in the Desktop app or Mobile app to view **My computers** (and use `https://<Web site>/?service=https://<Worker>` in a browser for Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings). Each computer shows online status, Host daemon-to-relay latency, or last-seen time when offline.
-2. Open an online computer. The first time a client opens a computer, the relay issues a one-time `BootstrapGrant` bound to that device's public key (valid for 60 seconds and only for that computer and key). The client and Host daemon perform an end-to-end encrypted handshake over the relay, present the grant and proof of key possession inside the encrypted channel, and the environment redeems it to trust the device and create an access session. Subsequent visits connect directly using the device key without requesting another grant.
+1. Sign in with GitHub or Google in the Desktop app, the Mobile app, or a browser (`https://<Web site>/?service=https://<Worker>`) to view **My computers**. Each computer shows online status, Host daemon-to-relay latency, or last-seen time when offline.
+2. Open an online computer. The first time a client opens a computer, the relay issues a one-time `BootstrapGrant` bound to that device's public key (valid for 60 seconds and only for that computer and key). The client and Host daemon perform an end-to-end encrypted handshake over the relay, present the grant and proof of key possession inside the encrypted channel, and the environment redeems it to trust the device and create an access session. A new device must be approved by default: compare the verification code and approve it on a device that the computer already trusts, or, when there is none, on the computer itself with `sigo device approve <device>`. Subsequent visits connect directly using the device key without requesting another grant.
 3. After a relay restart, Host daemon reconnects automatically. **Sign out of this computer** ends only this client's access session on that computer, and **Reconnect** restores it using the device key.
 4. Any trusted device can revoke other devices from **Devices**. Revocation immediately closes that device's sessions and prevents the account from issuing new grants for it.
 

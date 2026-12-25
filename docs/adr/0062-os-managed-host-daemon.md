@@ -8,6 +8,8 @@ status: accepted (process model, protocol, and worker upgrade sections supersede
 
 Desktop currently runs the Environment service in an Electron utility process. Quitting or updating Desktop disconnects remote clients and interrupts Bots and routines on that Computer. A single process also couples failures and deployments across unrelated Environment capabilities. [ADR-0063](./0063-sigo-cli.md) defines the client and operations commands for the replacement.
 
+> Amended by [ADR-0101](./0101-one-os-managed-daemon-that-follows-desktop.md): a release build of Desktop never runs the daemon itself, and it upgrades an older one when it opens.
+
 ## Process and lifetime
 
 - **herdr-core** still owns PTYs, terminal lifecycle, and the core socket. Sigo connects to core through its existing interfaces and preserves the core selection and ownership rules from [ADR-0006](./0006-desktop-hosted-companion.md).

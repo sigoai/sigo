@@ -54,7 +54,6 @@ import {
 } from "../tasks/index.ts";
 import { activeTaskParentCommands, isTaskParentCommand } from "../tasks/task-move-commands.ts";
 import { isTaskComposingKey } from "../tasks/task-undo-stack.ts";
-import { webWorkbenchClosed } from "../web-workbench-closed/web-workbench-closed.ts";
 import { useWorkspacePaletteItems } from "../workspaces/workspace-palette-items.ts";
 import { useCachedWorkspaceMembershipList } from "../workspaces/workspaces-api.ts";
 import {
@@ -176,11 +175,7 @@ function BrowserCommandPaletteBody({
       : workspaceItems;
 
   const places = usePalettePlaces(service, computers, readable);
-  const closed = webWorkbenchClosed();
-  // What cannot run here is a Command of the workbench.
-  const shortcutItems = useShortcutPaletteItems(returnFocus).filter(
-    ({ accessories }) => !closed || accessories?.unavailable === undefined,
-  );
+  const shortcutItems = useShortcutPaletteItems(returnFocus);
   const commandItems = buildCommandItems({
     taskParentCommands,
     onNewBot,
@@ -309,9 +304,7 @@ function BrowserCommandPaletteBody({
     ? scope.kind === "items" && scope.itemKind === "command"
       ? "Search Commands"
       : `Search ${scopeLabel(scope)}`
-    : closed
-      ? "Search Workspaces, Tasks, Explainers, or Commands…"
-      : "Search terminals, computers, Workspaces, or Commands…";
+    : "Search terminals, computers, Workspaces, or Commands…";
 
   const selectedResult = results.find((item) => item.id === selectedId) ?? results[0];
   const primaryActionLabel =
@@ -342,9 +335,7 @@ function BrowserCommandPaletteBody({
         <DialogHeader className="sr-only">
           <DialogTitle>Command palette</DialogTitle>
           <DialogDescription>
-            {closed
-              ? "Search Workspaces, Tasks, Explainers, and Commands."
-              : "Search terminals, computers, Workspaces, and Commands."}
+            Search terminals, computers, Workspaces, and Commands.
           </DialogDescription>
         </DialogHeader>
         <Command

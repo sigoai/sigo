@@ -11,7 +11,6 @@ import {
 } from "../keyboard/command-presentation.ts";
 import { shortcutCommandTitle } from "../keyboard/shortcut-commands.ts";
 import { useShortcutConfiguration } from "../keyboard/shortcuts.ts";
-import { webWorkbenchClosed } from "../web-workbench-closed/web-workbench-closed.ts";
 import { ClipboardSettings } from "./clipboard-settings.tsx";
 import { KeyboardBackupSettings } from "./keyboard-backup-settings.tsx";
 import { OptionSettings } from "./option-settings.tsx";
@@ -88,11 +87,7 @@ function KeyboardActionList({ desktop }: { desktop: boolean }) {
         <SettingsField
           label="Search shortcuts by name or key"
           htmlFor="keyboard-action-search"
-          helper={
-            !desktop &&
-            browserKeys.length > 0 &&
-            !webWorkbenchClosed() && <BrowserKeysLine impacts={browserKeys} />
-          }
+          helper={!desktop && browserKeys.length > 0 && <BrowserKeysLine impacts={browserKeys} />}
         >
           <Input
             ref={search}
