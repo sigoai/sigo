@@ -167,20 +167,12 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
             updated_at: 4_000,
         })
         .unwrap();
-    turn_store
-        .commit_compaction_checkpoint(
-            CompactionMirrorRecord {
-                bot_id: "bot_1".to_owned(),
-                compaction_epoch: 1,
-                summary: "Compacted".to_owned(),
-                constraints: Vec::new(),
-                compacted_through_seq: 2,
-                tainted: false,
-                updated_at: 5_000,
-            },
-            None,
-        )
+    let checkpoint = turn_store
+        .start_clean_context("bot_1", 5_000)
+        .unwrap()
+        .unwrap()
         .unwrap();
+    assert_eq!(checkpoint.compaction_epoch, 1);
     assert!(
         turn_store
             .get_cli_cursor("bot_1", "codex-app-server", 0)
