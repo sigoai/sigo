@@ -44,6 +44,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         refusal: Refusal::Tab,
         stop: None,
         hands_back: true,
+        completes: false,
     },
     find,
     commands: |terminal, paths| {

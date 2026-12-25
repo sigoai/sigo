@@ -47,6 +47,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         refusal: Refusal::Tab,
         stop: Some("esc"),
         hands_back: false,
+        completes: false,
     },
     find,
     commands: |_, _| list_commands(BUILT_IN, '/', &[]),

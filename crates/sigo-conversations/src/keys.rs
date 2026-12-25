@@ -24,6 +24,20 @@ pub(crate) struct KeyFacts {
     pub stop: Option<&'static str>,
     /// A stopped message that had no answer yet comes back to its message field.
     pub hands_back: bool,
+    /// While a message ends in `$skill` or `@file`, a list to complete it is open and takes the `Enter`.
+    pub completes: bool,
+}
+
+impl KeyFacts {
+    /// `message` with an end after which `Enter` sends it as it was written. The space closes the list of an agent that
+    /// completes, and Codex drops it (measured on codex-cli 0.179.0, SIGO-1302).
+    pub(crate) fn ready_to_send(&self, mut message: String) -> String {
+        // A backslash before Enter makes a new line.
+        if message.ends_with('\\') || (self.completes && !message.ends_with(' ')) {
+            message.push(' ');
+        }
+        message
+    }
 }
 
 /// Where a person's own answer to a question is typed.
@@ -446,7 +460,8 @@ impl Seat<'_> {
                         })
                         .await?;
                     ready.ok_or(Miss::Stuck)?;
-                    return self.write(&reply.text).await;
+                    let message = self.adapter.keys.ready_to_send(reply.text.clone());
+                    return self.write(&message).await;
                 }
             }
         }

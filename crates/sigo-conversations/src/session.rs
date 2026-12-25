@@ -924,7 +924,7 @@ impl Session {
         self.refresh().await;
         let (host, terminal, adapter) = self.seat()?;
         let seat = seat(&host, &terminal, adapter);
-        let mut message = images
+        let message = images
             .iter()
             .map(String::as_str)
             .chain((!text.is_empty()).then_some(text))
@@ -933,10 +933,7 @@ impl Session {
         if message.trim().is_empty() || !may_be_typed(&message) {
             return Err(unknown_text());
         }
-        // A backslash before Enter makes a new line.
-        if message.ends_with('\\') {
-            message.push(' ');
-        }
+        let message = adapter.keys.ready_to_send(message);
         let shown = seat
             .until(DRAWN_WITHIN, |_, look| {
                 (!matches!(look, Look::Unknown { .. })).then(|| look.clone())

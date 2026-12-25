@@ -1,4 +1,5 @@
-//! Chat from a terminal to a client and back, with a stand-in that draws and takes keys as Claude Code 2.1.358 does.
+//! Chat from a terminal to a client and back, with a stand-in that draws and takes keys as Claude Code 2.1.358 does. Its
+//! message field can also be that of Codex 0.179.0.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -75,6 +76,8 @@ struct State {
     stubborn: bool,
     /// It draws nothing new after a key.
     frozen: Option<String>,
+    /// Its message field is the one of Codex.
+    codex: bool,
 }
 
 struct Claude {
@@ -106,6 +109,7 @@ impl Claude {
                 fits: 9,
                 stubborn: false,
                 frozen: None,
+                codex: false,
             }),
             told: Mutex::default(),
         })
@@ -214,6 +218,12 @@ impl State {
         }
         let rule = "\u{2500}".repeat(40);
         match &self.open {
+            Open::Field if self.codex => {
+                format!(
+                    "\u{203a} {}\n\n  GPT-6.3-Astra low \u{b7} ~/work/app",
+                    self.draft
+                )
+            }
             Open::Field => field(&self.draft),
             Open::Ask {
                 asks,
@@ -314,6 +324,7 @@ impl State {
         match &mut self.open {
             Open::Field => match key {
                 "ctrl+u" => self.draft.clear(),
+                "enter" if self.codex && self.completes() => {}
                 "enter" if !self.draft.is_empty() => {
                     let message = std::mem::take(&mut self.draft);
                     self.takes(message);
@@ -401,12 +412,28 @@ impl State {
         }
     }
 
+    /// Codex lists skills and files while the text ends in `$` or `@` and a word. `Enter` takes the first of them, which
+    /// for a file can be another one than was typed.
+    fn completes(&mut self) -> bool {
+        let start = self
+            .draft
+            .rfind(char::is_whitespace)
+            .map_or(0, |space| space + 1);
+        let completed = match self.draft.get(start..start + 1) {
+            Some("$") => format!("{} ", &self.draft[start..]),
+            Some("@") => "@Spreadsheets ".to_owned(),
+            _ => return false,
+        };
+        self.draft.replace_range(start.., &completed);
+        true
+    }
+
     fn takes(&mut self, message: String) {
         match message.as_str() {
             "/effort" => self.open = Open::Effort { at: self.effort },
             "/config" => self.open = Open::Config,
             _ => {
-                self.got.push(message);
+                self.got.push(message.trim_end().to_owned());
                 self.goes_on();
             }
         }
@@ -442,12 +469,12 @@ impl TerminalPort for Claude {
         let state = self.state();
         let facts = TerminalFacts {
             live: true,
-            app: Some("claude-code".to_owned()),
+            app: Some(if state.codex { "codex" } else { "claude-code" }.to_owned()),
             blocked_kind: matches!(state.open, Open::Permission { .. })
                 .then_some(BlockedKind::Permission),
             state: Some(state.reports.clone()),
             state_ms: state.since,
-            pid: Some(7),
+            pid: (!state.codex).then_some(7),
             ..Default::default()
         };
         Box::pin(std::future::ready(Some(facts)))
@@ -696,6 +723,32 @@ async fn a_message_goes_in_and_its_row_comes_back() {
         (ended && matches!(now.status.phase, Some(Phase::Idle(_)))).then_some(())
     })
     .await;
+}
+
+/// The list that Codex opens for `$` and `@` takes the `Enter` that should send (SIGO-1302). A second `Enter` is no way
+/// out: by then the list has changed the text.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_for_codex_that_ends_in_a_skill_or_a_file_goes_in_as_written() {
+    for message in [
+        "$design",
+        "please run $design-review",
+        "look at @READ",
+        "reply with the single word ok @READ",
+        "$design alpha beta",
+    ] {
+        for working in [false, true] {
+            let codex = Claude::new();
+            codex.state().codex = true;
+            if working {
+                codex.reports(AgentStatusState::Working);
+            }
+            let view = open(&codex);
+            view.send("s1", message, false).await.unwrap();
+            let state = codex.state();
+            assert_eq!(state.got, [message], "{message}, working: {working}");
+            assert_eq!(state.pressed, ["enter"], "{message}, working: {working}");
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
