@@ -1,5 +1,6 @@
 import type { AccountSession } from "@sigo/accounts/contract";
 import { accountQueryKeys } from "@sigo/accounts/headless";
+import type { EnvironmentOrigin } from "@sigo/relay/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -24,7 +25,7 @@ const ADA: AccountSession = {
   session: { expiresAt: new Date("2030-01-01T00:00:00Z") },
 };
 
-function computer(id: string, name: string, online = true) {
+function computer(id: string, name: string, online = true, origin?: EnvironmentOrigin) {
   return {
     id,
     name,
@@ -33,6 +34,7 @@ function computer(id: string, name: string, online = true) {
     generation: 1,
     linkedAt: new Date("2026-12-01T00:00:00Z"),
     lastSeenAt: new Date("2026-12-24T00:00:00Z"),
+    origin,
   };
 }
 
@@ -54,6 +56,19 @@ function renderAt(
   return router;
 }
 
+/** The Mac of these tests as a `pnpm dev` instance. */
+const developmentMac = () =>
+  computer(MAC, "Studio (main)", true, {
+    kind: "development",
+    hostKey: "h".repeat(43),
+    label: "Studio (main)",
+  });
+
+function stubReleaseBuild() {
+  vi.stubEnv("DEV", false);
+  vi.stubEnv("VITE_SIGO_TEST_HOOKS", "");
+}
+
 const sidebar = () => screen.findByRole("complementary", { name: "Sidebar" });
 
 beforeEach(() => {
@@ -66,6 +81,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.mocked(deviceKeyEnvironments).mockResolvedValue([]);
 });
 
@@ -128,6 +144,41 @@ test.each([
   const router = renderAt("/", environments);
   expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
   expect(router.state.location.pathname).toBe("/");
+});
+
+test("a release build leaves development instances out of the sidebar and does not return to one", async () => {
+  stubReleaseBuild();
+  vi.mocked(deviceKeyEnvironments).mockResolvedValue([MAC]);
+  recordLastLocation(
+    { origin: SERVICE, accountId: "u1" },
+    { kind: "computer", environmentId: MAC },
+  );
+  const router = renderAt("/", [developmentMac(), computer(VPS, "Attic")]);
+  const groups = within(await sidebar()).getAllByRole("group");
+  expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual(["Attic"]);
+  expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+  expect(router.state.location.pathname).toBe("/");
+});
+
+test("a release build lists a development instance that was opened by its address", async () => {
+  stubReleaseBuild();
+  renderAt(`/computers/${MAC}`, [developmentMac(), computer(VPS, "Attic")]);
+  const groups = within(await sidebar()).getAllByRole("group");
+  expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual([
+    "Attic",
+    "Studio (main)",
+  ]);
+});
+
+test("a development build returns to a development instance", async () => {
+  vi.stubEnv("DEV", true);
+  vi.mocked(deviceKeyEnvironments).mockResolvedValue([MAC]);
+  recordLastLocation(
+    { origin: SERVICE, accountId: "u1" },
+    { kind: "computer", environmentId: MAC },
+  );
+  const router = renderAt("/", [developmentMac()]);
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/computers/${MAC}`));
 });
 
 test("going home stays home", async () => {

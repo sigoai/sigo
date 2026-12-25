@@ -92,11 +92,7 @@ export function ComputersScreen({
       <SettingsGroup>
         <SettingsRow label="Sign out" destructive onPress={onSignOut} accessibilityRole="button" />
       </SettingsGroup>
-      <DeleteAccountGroup
-        name={name}
-        computers={computers?.environments.length}
-        onDelete={onDelete}
-      />
+      <DeleteAccountGroup service={service} name={name} onDelete={onDelete} />
     </SpacesScrollView>
   );
 }

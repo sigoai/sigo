@@ -1,4 +1,4 @@
-import { environmentTakenReasonSchema } from "@sigo/relay/contract";
+import { activeComputerSchema, environmentTakenReasonSchema } from "@sigo/relay/contract";
 import { z } from "zod";
 
 /**
@@ -11,10 +11,13 @@ import { z } from "zod";
 export const accountLinkRequestSchema: z.ZodObject<{
   service: z.ZodString;
   bearer: z.ZodOptional<z.ZodString>;
+  replaces: z.ZodOptional<z.ZodString>;
 }> = z.object({
   service: z.string().max(2048),
   /** Caller's existing Account session token: Host daemon uses it once for registration without persisting or signing it out (session remains caller-owned). */
   bearer: z.string().min(1).max(4096).optional(),
+  /** Generation of the link that the user agreed to replace, from `computer_active` or a duplicate in the list. */
+  replaces: z.string().min(1).max(128).optional(),
 });
 
 /** Progress of an Account link round: awaiting confirmation, linked, or finished with a reason. */
@@ -25,6 +28,7 @@ export const accountLinkLoginStateSchema: z.ZodEnum<{
   expired: "expired";
   quota_reached: "quota_reached";
   environment_taken: "environment_taken";
+  computer_active: "computer_active";
   failed: "failed";
 }> = z.enum([
   "pending",
@@ -33,6 +37,7 @@ export const accountLinkLoginStateSchema: z.ZodEnum<{
   "expired",
   "quota_reached",
   "environment_taken",
+  "computer_active",
   "failed",
 ]);
 export type AccountLinkLoginState = z.infer<typeof accountLinkLoginStateSchema>;
@@ -54,6 +59,7 @@ export const accountLinkStatusSchema: z.ZodObject<{
       expiresAt: z.ZodNullable<z.ZodNumber>;
       quota: z.ZodOptional<z.ZodNumber>;
       reason: z.ZodOptional<typeof environmentTakenReasonSchema>;
+      computer: z.ZodOptional<typeof activeComputerSchema>;
     }>
   >;
 }> = z.object({
@@ -77,6 +83,8 @@ export const accountLinkStatusSchema: z.ZodObject<{
       quota: z.number().int().nonnegative().optional(),
       /** Why the Computer could not link when `environment_taken`; absent when the Service did not say. */
       reason: environmentTakenReasonSchema.optional(),
+      /** The running link in the way when `computer_active`: nothing changed until the caller sends its generation. */
+      computer: activeComputerSchema.optional(),
     })
     .nullable(),
 });
@@ -85,13 +93,18 @@ export type AccountLinkStatus = z.infer<typeof accountLinkStatusSchema>;
 /** Longest Computer name the Environment identity keeps; longer hostnames are truncated. */
 export const COMPUTER_NAME_MAX_LENGTH = 64;
 
+/** Counts code points, so an emoji at the limit is kept or dropped whole. */
+function firstCharacters(name: string): string {
+  return Array.from(name).slice(0, COMPUTER_NAME_MAX_LENGTH).join("");
+}
+
 /** Normalizes a raw hostname into the Computer name shown in "My computers" (truncated, never empty). */
 export function normalizeComputerName(rawHostname: string): string {
-  return rawHostname.slice(0, COMPUTER_NAME_MAX_LENGTH) || "Sigo";
+  return firstCharacters(rawHostname) || "Sigo";
 }
 
 /**
- * Computer name override (`SIGO_COMPUTER_NAME`, set by `pnpm dev:desktop --agent` per worktree): trimmed, single line without
+ * Computer name override (`SIGO_COMPUTER_NAME`): trimmed, single line without
  * control characters, capped at COMPUTER_NAME_MAX_LENGTH. Anything else is ignored in favour of the hostname.
  */
 export const computerNameOverrideSchema: z.ZodPipe<z.ZodString, z.ZodTransform<string, string>> = z
@@ -100,7 +113,7 @@ export const computerNameOverrideSchema: z.ZodPipe<z.ZodString, z.ZodTransform<s
   .min(1)
   // oxlint-disable-next-line no-control-regex -- rejecting control characters is the point of this check
   .regex(/^[^\u0000-\u001f\u007f]+$/)
-  .transform((name) => name.slice(0, COMPUTER_NAME_MAX_LENGTH));
+  .transform(firstCharacters);
 
 /**
  * This Computer's Environment id and name (hostname shown in "My computers"). Local owner only:

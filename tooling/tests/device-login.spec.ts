@@ -1,12 +1,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { hostname } from "node:os";
 import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
-import { normalizeComputerName } from "../../contexts/environment/src/contract.ts";
 import { routeGitHub, signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { runLogin } from "./host-daemon-fixture.ts";
 
@@ -34,6 +32,7 @@ function startLogin(service: URL) {
     HOME: root,
     SIGO_STATE_DIR: join(root, "state"),
     SIGO_SERVICE_ORIGIN: service.origin,
+    SIGO_COMPUTER_NAME: "Studio",
   });
   return login;
 }
@@ -84,7 +83,7 @@ test("signing in via GitHub then confirming the device code links the computer a
   await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
   const list = page.getByRole("list", { name: "Computers" });
   await expect(list.getByRole("listitem")).toHaveCount(1);
-  await expect(list.getByRole("listitem")).toContainText(normalizeComputerName(hostname()));
+  await expect(list.getByRole("listitem")).toContainText("Studio");
   await expect(list.getByRole("listitem")).toContainText("Offline");
   await expect(page.getByText("1 / 3 computers")).toBeVisible();
   // "View my computers" navigates back to `/` without user_code.

@@ -619,6 +619,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
         bearer: "fixture",
         stateDirectory: directory,
         name: "Fixture",
+        origin: { kind: "development", hostKey: "h".repeat(43), label: "fixture" },
       }),
     ).toMatchObject({
       kind: "linked",

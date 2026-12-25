@@ -1,10 +1,12 @@
 import { type Accessor, signal } from "nsh";
 import type {
+  ComputerConflictSnapshot,
   ComputerEntrySnapshot,
   ComputersSnapshot,
   OwnerDevice,
   OwnerDevices,
   SigoDevicesModule,
+  TakePlaceResult,
 } from "sigo-native";
 
 import type { ComputerActions } from "./ComputersGroup.tsx";
@@ -20,6 +22,7 @@ function computer(
     environmentId,
     name,
     isSelf: false,
+    development: false,
     status: "online",
     serviceOnline: true,
     generation: "g1",
@@ -76,8 +79,30 @@ export function makeComputersFixture(
     removeConfirmEnvironmentId: "",
     removeConfirmName: "",
     computers,
+    settingsOnly: [],
     inbox: [],
     revision: 1,
+  };
+}
+
+/** `view=development`: a release build next to the instances of two worktrees. */
+export function makeDevelopmentComputersFixture(): ComputersSnapshot {
+  return {
+    ...makeComputersFixture([
+      computer("env-local", "MacBook Pro", { isSelf: true }),
+      computer("env-tokyo", "vps-tokyo"),
+    ]),
+    quota: 10,
+    settingsOnly: [
+      computer("env-main", "MacBook Pro (main)", { development: true }),
+      computer("env-worktree", "MacBook Pro (feat-sigo-13)", {
+        development: true,
+        status: "offline",
+        serviceOnline: false,
+        canRemove: true,
+        lastSeenAtMs: Date.now() - 2 * DAY_MS,
+      }),
+    ],
   };
 }
 
@@ -90,6 +115,61 @@ export function makeOtherComputersFixture(): ComputersSnapshot {
       verificationCode: "K7QM-2XFD",
     }),
     computer("env-refused", "build-box", { status: "refused" }),
+  ]);
+}
+
+const conflict = (rest: Partial<ComputerConflictSnapshot>): ComputerConflictSnapshot => ({
+  kind: "listedTwice",
+  otherName: "MacBook Pro 2",
+  otherGeneration: "g-other",
+  otherOnline: true,
+  replaced: false,
+  atSignIn: false,
+  ...rest,
+});
+const others = [computer("env-mini", "Mac mini"), computer("env-tokyo", "vps-tokyo")];
+
+/** `view=listedTwice`: both Sigos of this computer are in the account. */
+export function makeListedTwiceFixture(): ComputersSnapshot {
+  return {
+    ...makeComputersFixture([
+      computer("env-local", "MacBook Pro", { isSelf: true }),
+      computer("env-other", "MacBook Pro 2"),
+      ...others,
+    ]),
+    quota: 0,
+    conflict: conflict({}),
+  };
+}
+
+/** `view=notInAccount`: the other Sigo has the place, or left it when `gone`. */
+export function makeNotInAccountFixture(gone = false): ComputersSnapshot {
+  return {
+    ...makeComputersFixture([
+      computer("env-local", "MacBook Pro", { isSelf: true, generation: "" }),
+      ...(gone ? [] : [computer("env-other", "MacBook Pro")]),
+      ...others,
+    ]),
+    conflict: conflict({
+      kind: "notInAccount",
+      replaced: true,
+      otherName: gone ? "" : "MacBook Pro",
+      otherGeneration: gone ? "" : "g-other",
+    }),
+  };
+}
+
+/** `view=updateBy`: a computer that has not said what it is, on a Service that has a day for it. */
+export function makeUpdateByFixture(): ComputersSnapshot {
+  return makeComputersFixture([
+    computer("env-local", "MacBook Pro", { isSelf: true }),
+    computer("env-mini", "Mac mini", { updateBy: "2027-01-24" }),
+    computer("env-tokyo", "vps-tokyo", {
+      status: "offline",
+      serviceOnline: false,
+      lastSeenAtMs: Date.now() - 3 * DAY_MS,
+      updateBy: "2027-01-24",
+    }),
   ]);
 }
 
@@ -111,6 +191,8 @@ export interface DevicesFixtureOptions {
   readonly computers?: ComputersSnapshot;
   /** How the first removal ends. A second one works. */
   readonly removal?: "failed" | "linkChanged" | "pending" | "removing";
+  /** How the first replacement ends. A second one works. */
+  readonly replace?: "failed" | "changed" | "full" | "replacing";
 }
 
 /** The Host daemon's device list and the account's computers, in memory. */
@@ -168,10 +250,19 @@ export function createDevicesFixture(options: DevicesFixtureOptions = {}): Devic
 
   const computers = signal(options.computers ?? makeComputersFixture());
   let removal = options.removal;
-  const update = (list: ComputerEntrySnapshot[]) => {
-    computers.set({ ...computers(), computers: list });
+  let { replace } = options;
+  const update = (change: (list: readonly ComputerEntrySnapshot[]) => ComputerEntrySnapshot[]) => {
+    const now = computers();
+    computers.set({
+      ...now,
+      computers: change(now.computers),
+      settingsOnly: change(now.settingsOnly),
+    });
     return Promise.resolve(computers());
   };
+
+  /** The real list is published again during an attempt and on every later refresh. */
+  const publish = () => void update((list) => [...list]);
 
   return {
     calls,
@@ -208,6 +299,27 @@ export function createDevicesFixture(options: DevicesFixtureOptions = {}): Devic
         log(`retry:${id}`);
         return Promise.resolve(computers());
       },
+      takeAccountPlace: (replaces) => {
+        log(`take:${replaces}`);
+        const outcome = replace;
+        replace = undefined;
+        const result: TakePlaceResult = { outcome: "done", otherName: "", otherGeneration: "" };
+        publish();
+        setTimeout(() => {
+          publish();
+          log("refreshed");
+        }, 50);
+        if (outcome === "replacing") return new Promise(() => {});
+        if (outcome === "changed")
+          return Promise.resolve({ outcome, otherName: "Studio", otherGeneration: "g-next" });
+        if (outcome) return Promise.resolve({ ...result, outcome });
+        computers.set({
+          ...computers(),
+          conflict: null,
+          computers: computers().computers.filter((c) => c.environmentId !== "env-other"),
+        });
+        return Promise.resolve(result);
+      },
       requestRemoveComputer: () => Promise.resolve(computers()),
       confirmRemoveComputer: (id) => {
         log(`remove:${id}`);
@@ -217,12 +329,10 @@ export function createDevicesFixture(options: DevicesFixtureOptions = {}): Devic
         if (outcome === "pending") return Promise.reject(new Error("409: unlink_pending"));
         if (outcome === "failed") return Promise.reject(new Error("offline"));
         if (outcome === "linkChanged") {
-          void update(
-            computers().computers.map((c) => (c.environmentId === id ? signedInAgain(c) : c)),
-          );
+          void update((list) => list.map((c) => (c.environmentId === id ? signedInAgain(c) : c)));
           return Promise.reject(new Error("precondition failed"));
         }
-        return update(computers().computers.filter((c) => c.environmentId !== id));
+        return update((list) => list.filter((c) => c.environmentId !== id));
       },
     },
   };

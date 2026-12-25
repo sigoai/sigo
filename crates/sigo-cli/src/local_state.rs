@@ -4,13 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use sigo_host_core::EnvironmentStore;
 pub use sigo_host_core::{
     AccountLinkLock, AccountLinkRecord as LocalAccountLink,
     EnvironmentStoreError as LocalStateError,
     normalize_environment_name as normalize_computer_name,
-    resolve_environment_name as resolve_computer_name,
 };
+use sigo_host_core::{EndedLink, EnvironmentStore};
 use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner};
 use sigo_types::id::AccountId;
 use sigo_types::time::{UnixMs, format_rfc3339_millis};
@@ -79,16 +78,16 @@ pub fn save_local_account_link(
     EnvironmentStore::new(state_dir).save_account_link(service, account_id, account_name)
 }
 
-pub fn mark_local_account_link_unlinked(
+pub fn mark_local_account_link_ended(
     state_dir: &Path,
     link: &LocalAccountLink,
-    unlinked_at_ms: i64,
+    ended: EndedLink,
 ) -> Result<(), LocalStateError> {
-    let _ = EnvironmentStore::new(state_dir).mark_account_link_unlinked_cas(
+    let _ = EnvironmentStore::new(state_dir).mark_account_link_ended_cas(
         &link.service,
         &link.account_id,
         link.linked_at,
-        unlinked_at_ms,
+        ended,
     )?;
     Ok(())
 }
