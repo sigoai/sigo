@@ -2,12 +2,6 @@ import { z } from "zod";
 
 import { BOT_PRESET_IDS, type BotAvatar, type BotAvatarTone, type BotPresetId } from "./presets.ts";
 
-/** Migration namespace for the `@sigo/bots` bounded context (ADR-0031). */
-export const BOTS_NAMESPACE = "bots" as const;
-
-/** Required SQLite table/index/trigger prefix for `@sigo/bots` in `bots.sqlite`. */
-export const BOTS_TABLE_PREFIX = "bot_" as const;
-
 /** Major version of the live and sealed Bot conversation formats. */
 export const BOT_CONVERSATION_PROTOCOL_VERSION = 2 as const;
 export const requestedBotConversationVersion: z.ZodOptional<z.ZodNumber> = z

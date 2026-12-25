@@ -1,11 +1,5 @@
 import { z } from "zod";
 
-/** Migration namespace for the `@sigo/routines` bounded context (ADR-0031). */
-export const ROUTINES_NAMESPACE = "routines" as const;
-
-/** Required SQLite table/index/trigger prefix for `@sigo/routines` in `bots.sqlite`. */
-export const ROUTINES_TABLE_PREFIX = "routine_" as const;
-
 /** Default push Cooldown between alerts from the same Routine (5 minutes). */
 export const DEFAULT_ROUTINE_COOLDOWN_MS: number = 5 * 60 * 1000;
 
