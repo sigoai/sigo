@@ -15,7 +15,8 @@ use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::adapter::AdapterPaths;
+use crate::adapter::{AdapterPaths, TerminalFacts};
+use crate::lists::Lists;
 use crate::ports::{AccessPort, CallerContextPort, InboxPort, TerminalPort};
 use crate::query::Queries;
 use crate::session::{Host, Late, Sends, Session};
@@ -50,6 +51,8 @@ pub(crate) struct Chat {
     session: tokio::sync::Mutex<Session>,
     shown: watch::Sender<Shown>,
     wake: Arc<Notify>,
+    /// The Chat views with rows: its receivers are the open ones, its value counts all that were opened.
+    views: watch::Sender<u64>,
 }
 
 #[derive(Default)]
@@ -63,6 +66,23 @@ struct Open {
 pub(crate) struct Lease {
     chat: Arc<Chat>,
     pub(crate) shown: watch::Receiver<Shown>,
+}
+
+/// A device that watches a terminal.
+pub(crate) struct View {
+    pub(crate) shown: watch::Receiver<Shown>,
+    /// None for one that only wants the status, as the Inbox does.
+    _with_rows: Option<watch::Receiver<u64>>,
+}
+
+/// When one of these changes, the agent's commands and skills may be others: a view was opened, another agent or folder,
+/// and a turn began or ended.
+#[derive(PartialEq, Eq)]
+struct ListedFor {
+    opened: u64,
+    agent: Option<String>,
+    folder: PathBuf,
+    working: bool,
 }
 
 impl Lease {
@@ -106,6 +126,7 @@ impl Chats {
                 port,
                 paths,
                 queries: Queries::new(tasks.clone(), stops.clone()),
+                lists: Lists::new(tasks.clone()),
             }),
             inbox,
             access,
@@ -136,6 +157,7 @@ impl Chats {
             )),
             shown,
             wake: Arc::default(),
+            views: watch::Sender::new(0),
         });
         open.chats.insert(key.clone(), Arc::clone(&chat));
         drop(open);
@@ -144,6 +166,41 @@ impl Chats {
             chat,
             shown: receiver,
         }
+    }
+
+    pub(crate) fn view(&self, terminal: &TerminalRef, rows: u32) -> View {
+        let Lease { chat, shown } = self.lease(terminal);
+        let with_rows = (rows > 0).then(|| {
+            let open = chat.views.subscribe();
+            chat.views.send_modify(|opened| *opened += 1);
+            chat.wake.notify_one();
+            open
+        });
+        View {
+            shown,
+            _with_rows: with_rows,
+        }
+    }
+
+    /// Reads the list of commands and skills ahead, so that it is there when somebody types `/`.
+    fn read_list_ahead(&self, chat: &Chat, facts: &TerminalFacts, last: &mut Option<ListedFor>) {
+        if chat.views.receiver_count() == 0 {
+            return;
+        }
+        let now = Some(ListedFor {
+            opened: *chat.views.borrow(),
+            agent: facts.app.clone(),
+            folder: facts.cwd.clone(),
+            working: facts.working(),
+        });
+        if *last == now {
+            return;
+        }
+        *last = now;
+        let (host, facts) = (Arc::clone(&self.host), facts.clone());
+        self.tasks.spawn(async move {
+            host.commands_of(facts).await;
+        });
     }
 
     /// Forgets a terminal that nobody watches. A lease is taken under the same lock.
@@ -170,6 +227,7 @@ impl Chats {
     async fn read(self, key: Address, chat: Arc<Chat>) {
         let (done, mut late) = mpsc::unbounded_channel::<Late>();
         let mut files = Files::default();
+        let mut listed_for = None;
         let mut reports = self.host.port.changes(&chat.terminal).await;
         let mut reporting = true;
         loop {
@@ -182,6 +240,7 @@ impl Chats {
                 session.apply_waiting().await;
                 chat.publish(&session);
                 files.follow(session.watched(), &chat.wake);
+                self.read_list_ahead(&chat, session.facts(), &mut listed_for);
                 (
                     session.look_again(),
                     session.take_work(),

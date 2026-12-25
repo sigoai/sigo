@@ -1,4 +1,4 @@
-import type { ChatCommandList } from "@sigo/conversations/client";
+import type { ChatTerminal } from "@sigo/conversations/client";
 import type { ChatFileMatch, SearchChatFiles } from "@sigo/files/client";
 import { useEffect, useEffectEvent, useState, type SetStateAction } from "react";
 
@@ -14,13 +14,16 @@ export function useChatPicks({
   value,
   setValue,
   searchFiles,
-  readCommands,
+  chat,
+  commandsOf,
   onRun,
 }: {
   readonly value: string;
   readonly setValue: (next: SetStateAction<string>) => void;
   readonly searchFiles: SearchChatFiles | undefined;
-  readonly readCommands: (() => Promise<ChatCommandList>) | undefined;
+  readonly chat: ChatTerminal | undefined;
+  /** The agent and the folder whose commands and skills these are. */
+  readonly commandsOf: string;
   readonly onRun: ((command: string) => void) | undefined;
 }) {
   const [caret, setCaret] = useState(value.length);
@@ -36,7 +39,14 @@ export function useChatPicks({
     setSelection({ start: end, end });
   }
 
-  const commands = useChatCommands({ value, caret, readCommands, onWrite: write, onRun });
+  const commands = useChatCommands({
+    value,
+    caret,
+    chat,
+    of: commandsOf,
+    onWrite: write,
+    onRun,
+  });
   const picks: readonly ChatPick[] = files.map((file) => ({
     id: file.mention,
     name: file.name,

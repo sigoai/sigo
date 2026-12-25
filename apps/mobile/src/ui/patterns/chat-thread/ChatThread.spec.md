@@ -36,7 +36,7 @@ It draws the state the Host daemon computed (ADR-0102): `ChatSnapshot` from `@si
 
 The Gallery draws them from [chat-states.ts](../../../dev/gallery/chat-states.ts), which has the messages as the computer sends them.
 
-- The board states from `commands` to `codexSkills` are the `/` and `$` menu of [decision 0201](../../../../../../docs/design/decisions/0201-chat-commands-and-skills-from-the-agent.md). When it opens, its groups and order, and what a tap does come from `@sigo/commands/agent`, the same as on the other clients; `useChatCommands` reads the list. It is at most 320 high and scrolls. Without a list for this terminal there is no menu.
+- The board states from `commands` to `codexSkills` are the `/` and `$` menu of [decision 0201](../../../../../../docs/design/decisions/0201-chat-commands-and-skills-from-the-agent.md). When it opens, its groups and order, and what a tap does come from `@sigo/commands/agent`, the same as on the other clients; `useChatCommands` reads the list. It is at most 320 high and scrolls. A newer list takes the place of an open one with the rows in sight kept where they are; a list belongs to one terminal, agent and folder. Without a list for this terminal there is no menu.
 - A connection that comes back keeps the rows on the screen: no skeleton over rows that are there. The skeleton shows after 300 ms, `Still waiting for <computer>` after 8 seconds.
 - A message, an answer or a key that did not go in says why where it was done. The words return to the field. Nothing is sent again by itself.
 - A card that has just come up takes no tap for 600 ms.

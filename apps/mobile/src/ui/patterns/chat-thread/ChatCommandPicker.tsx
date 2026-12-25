@@ -15,6 +15,8 @@ const MOST_HEIGHT = 320;
 /** Rows drawn at once; the rest follow as the list is scrolled. */
 const FIRST_ROWS = 8;
 
+const KEEP_ROWS_IN_SIGHT = { minIndexForVisible: 0 } as const;
+
 type Line =
   | { readonly kind: "head"; readonly name: string; readonly first: boolean }
   | { readonly kind: "command"; readonly command: ChatCommand; readonly first: boolean };
@@ -44,6 +46,8 @@ export function ChatCommandPicker({ menu }: { readonly menu: ChatCommandMenu }) 
           accessibilityLabel={label}
           style={{ maxHeight: MOST_HEIGHT }}
           keyboardShouldPersistTaps="always"
+          // A newer list can come in while this one is read or scrolled: the rows in sight stay where they are.
+          maintainVisibleContentPosition={KEEP_ROWS_IN_SIGHT}
           initialNumToRender={FIRST_ROWS}
           keyExtractor={(line) => (line.kind === "head" ? line.name : line.command.name)}
           renderItem={({ item }) =>
