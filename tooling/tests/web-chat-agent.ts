@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -115,8 +116,10 @@ while True:
     draw()
 `;
 
-/** The `claude` that the Host daemon asks for its commands and skills (ADR-0099): it answers the first line it reads. */
+/** The `claude` that the Host daemon asks for its commands and skills (ADR-0099): it answers the first line it reads.
+ * With a file beside it that ends in `.fails` it cannot start. */
 const CLAUDE = `#!/bin/sh
+[ -e "$0.fails" ] && exit 1
 read -r question
 echo '${JSON.stringify({
   type: "control_response",
@@ -126,6 +129,8 @@ echo '${JSON.stringify({
         { name: "compact", description: "Free up context", argumentHint: "[words]", builtin: true },
         { name: "context", description: "Show current context usage", builtin: true },
         { name: "design", description: "Draw a screen", source: "project" },
+        { name: "research", description: "Search many sources", source: "user" },
+        { name: "acme:review", description: "Review a change" },
       ],
     },
   },
@@ -229,6 +234,12 @@ export function startWebChatCore(root: string, hc: string) {
     socketPath: env.HC_SOCKET,
     /** For the Host daemon, so that it finds this `claude` and not one of the machine. */
     hostEnv: { PATH: `${programs}:${process.env["PATH"] ?? ""}` },
+    /** From now on the agent's list cannot be read, or can again. */
+    failCommands(fails: boolean) {
+      const mark = join(programs, "claude.fails");
+      if (fails) writeFileSync(mark, "");
+      else rmSync(mark, { force: true });
+    },
     /** Starts an agent whose conversation begins with `history`, with these extra arguments for `hc run`. */
     agent(history: readonly Json[], ...runArgs: string[]): WebChatAgent {
       started += 1;

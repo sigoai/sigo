@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:b12b59a59b74ba6e`
+- Source hash: `sha256:e4d59a0e25e4508a`
 - Page title: Component · Chat message field
 - Group: Shared components
 - Preview size: 640 × 380
@@ -33,6 +33,8 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | agent=claude, state=image / imageWaiting | web | partial | 0 |
+| agent=claude, state=command / commandMore / commandFilter / commandLoading / commandNone / commandFailed | web | partial | 0 |
+| agent=codex, state=command / commandMore / skill / skillFilter | web | partial | 0 |
 | agent=claude, state=idle / working / limitNear | desktop | partial | 0 |
 | agent=claude, state=typing / image / imageWaiting / notSent / queue | desktop | partial | 0 |
 | agent=claude, state=command / mention / plus | desktop | partial | 0 |
@@ -53,6 +55,26 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | agent=claude, state=image | light | `ChatComposer/agent-claude__state-image.light.png` |
 | agent=claude, state=imageWaiting | dark | `ChatComposer/agent-claude__state-imageWaiting.dark.png` |
 | agent=claude, state=imageWaiting | light | `ChatComposer/agent-claude__state-imageWaiting.light.png` |
+| agent=claude, state=command | dark | `ChatComposer/agent-claude__state-command.dark.png` |
+| agent=claude, state=command | light | `ChatComposer/agent-claude__state-command.light.png` |
+| agent=claude, state=commandMore | dark | `ChatComposer/agent-claude__state-commandMore.dark.png` |
+| agent=claude, state=commandMore | light | `ChatComposer/agent-claude__state-commandMore.light.png` |
+| agent=claude, state=commandFilter | dark | `ChatComposer/agent-claude__state-commandFilter.dark.png` |
+| agent=claude, state=commandFilter | light | `ChatComposer/agent-claude__state-commandFilter.light.png` |
+| agent=claude, state=commandLoading | dark | `ChatComposer/agent-claude__state-commandLoading.dark.png` |
+| agent=claude, state=commandLoading | light | `ChatComposer/agent-claude__state-commandLoading.light.png` |
+| agent=claude, state=commandNone | dark | `ChatComposer/agent-claude__state-commandNone.dark.png` |
+| agent=claude, state=commandNone | light | `ChatComposer/agent-claude__state-commandNone.light.png` |
+| agent=claude, state=commandFailed | dark | `ChatComposer/agent-claude__state-commandFailed.dark.png` |
+| agent=claude, state=commandFailed | light | `ChatComposer/agent-claude__state-commandFailed.light.png` |
+| agent=codex, state=command | dark | `ChatComposer/agent-codex__state-command.dark.png` |
+| agent=codex, state=command | light | `ChatComposer/agent-codex__state-command.light.png` |
+| agent=codex, state=commandMore | dark | `ChatComposer/agent-codex__state-commandMore.dark.png` |
+| agent=codex, state=commandMore | light | `ChatComposer/agent-codex__state-commandMore.light.png` |
+| agent=codex, state=skill | dark | `ChatComposer/agent-codex__state-skill.dark.png` |
+| agent=codex, state=skill | light | `ChatComposer/agent-codex__state-skill.light.png` |
+| agent=codex, state=skillFilter | dark | `ChatComposer/agent-codex__state-skillFilter.dark.png` |
+| agent=codex, state=skillFilter | light | `ChatComposer/agent-codex__state-skillFilter.light.png` |
 | agent=claude, state=idle | dark | `ChatComposer/agent-claude__state-idle.dark.png` |
 | agent=claude, state=idle | light | `ChatComposer/agent-claude__state-idle.light.png` |
 | agent=claude, state=working | dark | `ChatComposer/agent-claude__state-working.dark.png` |
@@ -65,8 +87,6 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | agent=claude, state=notSent | light | `ChatComposer/agent-claude__state-notSent.light.png` |
 | agent=claude, state=queue | dark | `ChatComposer/agent-claude__state-queue.dark.png` |
 | agent=claude, state=queue | light | `ChatComposer/agent-claude__state-queue.light.png` |
-| agent=claude, state=command | dark | `ChatComposer/agent-claude__state-command.dark.png` |
-| agent=claude, state=command | light | `ChatComposer/agent-claude__state-command.light.png` |
 | agent=claude, state=mention | dark | `ChatComposer/agent-claude__state-mention.dark.png` |
 | agent=claude, state=mention | light | `ChatComposer/agent-claude__state-mention.light.png` |
 | agent=claude, state=plus | dark | `ChatComposer/agent-claude__state-plus.dark.png` |
@@ -85,26 +105,8 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | agent=codex, state=model | light | `ChatComposer/agent-codex__state-model.light.png` |
 | agent=codex, state=effort | dark | `ChatComposer/agent-codex__state-effort.dark.png` |
 | agent=codex, state=effort | light | `ChatComposer/agent-codex__state-effort.light.png` |
-| agent=codex, state=command | dark | `ChatComposer/agent-codex__state-command.dark.png` |
-| agent=codex, state=command | light | `ChatComposer/agent-codex__state-command.light.png` |
-| agent=codex, state=skill | dark | `ChatComposer/agent-codex__state-skill.dark.png` |
-| agent=codex, state=skill | light | `ChatComposer/agent-codex__state-skill.light.png` |
-| agent=claude, state=commandMore | dark | `ChatComposer/agent-claude__state-commandMore.dark.png` |
-| agent=claude, state=commandMore | light | `ChatComposer/agent-claude__state-commandMore.light.png` |
-| agent=claude, state=commandFilter | dark | `ChatComposer/agent-claude__state-commandFilter.dark.png` |
-| agent=claude, state=commandFilter | light | `ChatComposer/agent-claude__state-commandFilter.light.png` |
-| agent=claude, state=commandLoading | dark | `ChatComposer/agent-claude__state-commandLoading.dark.png` |
-| agent=claude, state=commandLoading | light | `ChatComposer/agent-claude__state-commandLoading.light.png` |
-| agent=claude, state=commandNone | dark | `ChatComposer/agent-claude__state-commandNone.dark.png` |
-| agent=claude, state=commandNone | light | `ChatComposer/agent-claude__state-commandNone.light.png` |
-| agent=claude, state=commandFailed | dark | `ChatComposer/agent-claude__state-commandFailed.dark.png` |
-| agent=claude, state=commandFailed | light | `ChatComposer/agent-claude__state-commandFailed.light.png` |
-| agent=codex, state=commandMore | dark | `ChatComposer/agent-codex__state-commandMore.dark.png` |
-| agent=codex, state=commandMore | light | `ChatComposer/agent-codex__state-commandMore.light.png` |
 | agent=codex, state=commandFilter | dark | `ChatComposer/agent-codex__state-commandFilter.dark.png` |
 | agent=codex, state=commandFilter | light | `ChatComposer/agent-codex__state-commandFilter.light.png` |
-| agent=codex, state=skillFilter | dark | `ChatComposer/agent-codex__state-skillFilter.dark.png` |
-| agent=codex, state=skillFilter | light | `ChatComposer/agent-codex__state-skillFilter.light.png` |
 | agent=codex, state=permissions | dark | `ChatComposer/agent-codex__state-permissions.dark.png` |
 | agent=codex, state=permissions | light | `ChatComposer/agent-codex__state-permissions.light.png` |
 | agent=agy, state=idle | dark | `ChatComposer/agent-agy__state-idle.dark.png` |
