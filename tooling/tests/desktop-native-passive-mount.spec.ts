@@ -84,7 +84,6 @@ test.describe("native NSH desktop opens passively @desktop-native", () => {
     app = await launchNativeDesktop(root, {
       coreSocket,
       ...(serviceOrigin && { serviceOrigin }),
-      env: { SIGO_MANAGE_HOST_DAEMON: "0" },
     });
     return app;
   }

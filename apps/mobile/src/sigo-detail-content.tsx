@@ -167,7 +167,6 @@ export function DetailContent(props: DetailContentProps) {
       visible={entryVisible}
       onInbox={onGoToInbox}
       onSpaces={onGoToSpaces}
-      keyboardInput={split && entryVisible}
       onOpenChanges={terminalDetails.openChanges}
       onSelectPane={terminalDetails.selectPane}
       now={now}

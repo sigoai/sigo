@@ -570,7 +570,7 @@ impl EnvironmentClient {
             }
             Err(err) => {
                 let err = handshake_error(err);
-                // The daemon supervisor follows the local daemon through its own update.
+                // Desktop looks at the system service, which updates the local daemon.
                 let watch = matches!(err, ChannelError::VersionMismatch { .. })
                     && matches!(self.inner.target, TransportTarget::Relay(_));
                 if !watch {

@@ -48,15 +48,15 @@
             }
 
             markedTextState.clear()
-            view.surface?.preedit("")
             #if !targetEnvironment(macCatalyst)
                 if applyingStickyModifiers {
+                    view.showMarkedText("")
                     _ = view.handleStickyCommittedText(text)
                 } else {
-                    view.surface?.sendText(text)
+                    view.sendTypedText(text)
                 }
             #else
-                view.surface?.sendText(text)
+                view.sendTypedText(text)
             #endif
             view.refreshInputAccessoryContent()
 
@@ -84,7 +84,7 @@
                         }
 
                         markedTextState.clear()
-                        view.surface?.preedit("")
+                        view.showMarkedText("")
                         _ = view.handleStickyMarkedText(text)
                         view.refreshInputAccessoryContent()
 
@@ -102,11 +102,7 @@
 
             markedTextState.setMarkedText(text, selectedRange: selectedRange)
 
-            if let text = markedTextState.text, !text.isEmpty {
-                view.surface?.preedit(text)
-            } else {
-                view.surface?.preedit("")
-            }
+            view.showMarkedText(markedTextState.text ?? "")
             view.refreshInputAccessoryContent()
 
             view.inputDelegate?.selectionDidChange(view)
@@ -131,17 +127,19 @@
             }
 
             markedTextState.clear()
-            view.surface?.preedit("")
             if let committedText, !committedText.isEmpty {
                 #if !targetEnvironment(macCatalyst)
                     if applyingStickyModifiers {
+                        view.showMarkedText("")
                         _ = view.handleStickyCommittedText(committedText)
                     } else {
-                        view.surface?.sendText(committedText)
+                        view.sendTypedText(committedText)
                     }
                 #else
-                    view.surface?.sendText(committedText)
+                    view.sendTypedText(committedText)
                 #endif
+            } else {
+                view.showMarkedText("")
             }
             view.refreshInputAccessoryContent()
 
@@ -207,7 +205,7 @@
             }
 
             _ = markedTextState.deleteBackward()
-            view.surface?.preedit(markedTextState.text ?? "")
+            view.showMarkedText(markedTextState.text ?? "")
             view.refreshInputAccessoryContent()
 
             if shouldNotifySelectionChange {

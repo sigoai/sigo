@@ -1,6 +1,7 @@
 //! A Host daemon for tests of what goes to which Computer.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -25,6 +26,8 @@ pub(crate) struct FakeHost {
     marks: Recorded<(InboxMarkActionKind, InboxMarkTarget)>,
     /// Terminals to end and worktrees to check or remove, as `call core/id`, and Bots to delete.
     row_calls: Recorded<String>,
+    /// How many Secure channels were opened to it.
+    connects: Arc<AtomicUsize>,
 }
 
 /// A client connected to its own [`FakeHost`].
@@ -40,6 +43,7 @@ impl FakeHost {
             decisions: Recorded::default(),
             marks: Recorded::default(),
             row_calls: Recorded::default(),
+            connects: Arc::default(),
         };
         let client = EnvironmentClient::connect_with_ports(
             TransportTarget::Local {
@@ -52,6 +56,10 @@ impl FakeHost {
         .await
         .expect("fake Host connects");
         ConnectedFakeHost { host, client }
+    }
+
+    pub(crate) fn connects(&self) -> usize {
+        self.connects.load(Ordering::Relaxed)
     }
 
     pub(crate) fn decisions(&self) -> Vec<(String, OperationApprovalDecisionKind)> {
@@ -77,6 +85,7 @@ impl EnvironmentConnector for FakeHost {
         _target: &'a TransportTarget,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, ChannelError>> {
+        self.connects.fetch_add(1, Ordering::Relaxed);
         let connection: Box<dyn EnvironmentConnectionPort> = Box::new(self.clone());
         Box::pin(async move { Ok(connection) })
     }

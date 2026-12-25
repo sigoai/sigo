@@ -1,35 +1,41 @@
-// Terminal keycap (for IOSTerminal control-mode key bar): key fill, key-active when pressed or latched (e.g. Ctrl held), monospace font.
-import { Pressable, Text } from "react-native";
+// Terminal keycap (IOSTerminal key bar, decision 0200): a bare monospace glyph on the bar's glass, filled only while a
+// modifier is latched or the key is pressed. Fills the slot its row gives it, 44pt tall.
+import { useState } from "react";
+import { Pressable, Text, View } from "react-native";
 
-import { hitSlopFor } from "../../foundation/hitTarget.ts";
-
-const KEY_HEIGHT = 36;
+import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
+import type { IconName } from "../../foundation/iconName.ts";
+import { Icon } from "../icon/Icon.tsx";
 
 interface KeyCapProps {
-  /** Keycap glyph (esc, tab, ^C, ...). */
-  label: string;
+  /** Keycap glyph (esc, tab, ^C, ...); an icon takes its place when given. */
+  readonly label: string;
+  readonly icon?: IconName;
   /** Screen-reader label; required when the glyph alone is ambiguous (e.g. "Tab", "Control"). */
-  accessibilityLabel?: string;
-  /** Latched state: modifier key is held. */
-  active?: boolean;
-  disabled?: boolean;
-  onPress?: () => void;
-  /** Press-and-hold repeat: starts on press in, stops on press out. */
-  onPressIn?: () => void;
-  onPressOut?: () => void;
-  testID?: string;
+  readonly accessibilityLabel?: string;
+  /** Latched modifier, or a key whose panel is open. */
+  readonly active?: boolean;
+  readonly disabled?: boolean;
+  readonly onPress?: () => void;
+  /** Starts hold-to-repeat; `onPress` does not follow a long press. */
+  readonly onLongPress?: () => void;
+  readonly onPressOut?: () => void;
+  readonly testID?: string;
 }
 
 export function KeyCap({
   label,
+  icon,
   accessibilityLabel,
   active = false,
   disabled = false,
   onPress,
-  onPressIn,
+  onLongPress,
   onPressOut,
   testID,
 }: KeyCapProps) {
+  const colors = useThemeColors();
+  const [pressed, setPressed] = useState(false);
   return (
     <Pressable
       testID={testID}
@@ -38,14 +44,37 @@ export function KeyCap({
       accessibilityState={{ disabled, selected: active }}
       disabled={disabled}
       onPress={onPress}
-      onPressIn={onPressIn}
-      onPressOut={onPressOut}
-      hitSlop={hitSlopFor(KEY_HEIGHT)}
-      className={`h-[36px] min-w-[36px] items-center justify-center rounded-md px-[6px] ${
-        active ? "bg-fill-key-active" : "bg-fill-key active:bg-fill-key-active"
-      } ${disabled ? "opacity-40" : ""}`}
+      onLongPress={onLongPress}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => {
+        setPressed(false);
+        onPressOut?.();
+      }}
+      delayLongPress={350}
+      className={`h-[44px] flex-1 items-center justify-center ${disabled ? "opacity-40" : ""}`}
     >
-      <Text className="font-mono text-keycap text-fg">{label}</Text>
+      <View
+        className={`h-[34px] w-full max-w-[40px] items-center justify-center rounded-full ${
+          active ? "bg-accent-dim" : pressed ? "bg-fill-key-active" : ""
+        }`}
+      >
+        {icon ? (
+          <Icon
+            accessible={false}
+            name={icon}
+            size={20}
+            color={active ? colors.accent : colors.fg}
+          />
+        ) : (
+          <Text
+            numberOfLines={1}
+            allowFontScaling={false}
+            className={`font-mono text-keycap ${active ? "text-accent" : "text-fg"}`}
+          >
+            {label}
+          </Text>
+        )}
+      </View>
     </Pressable>
   );
 }

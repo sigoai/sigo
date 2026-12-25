@@ -95,6 +95,7 @@
                 }
             #endif
 
+            preedit?.deletedBackward()
             let delivery = TerminalHardwareKeyRouter.routeUIKit(
                 usage: usage,
                 backend: configuration.backend
@@ -338,7 +339,9 @@
             var imePoint = CGRect.zero
             if let surface {
                 let point = surface.imePoint()
-                imePoint = CGRect(x: point.x, y: point.y, width: point.width, height: point.height)
+                // Predicted echo is drawn between the cursor and the marked text.
+                let predicted = CGFloat(preedit?.predictedCells ?? 0) * cellWidthPoints()
+                imePoint = CGRect(x: point.x + predicted, y: point.y, width: point.width, height: point.height)
             }
             return TerminalIMEGeometry(
                 imePoint: imePoint,

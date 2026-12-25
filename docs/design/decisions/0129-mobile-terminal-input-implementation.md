@@ -7,7 +7,7 @@ date: 2026-12-12
 
 # 0129 Mobile terminal input: how the message box and direct typing behave
 
-> 2026-12-12, decided by the owner. Refines [0128](./0128-mobile-terminal-message-box-first.md) for the iOS and Android implementation. Board: [`IOSTerminal`](../IOSTerminal.dc.html) (`keyboard=down`; `overlay=sendMenu`, `history`, `switching`).
+> **The input itself is replaced by [0200](./0200-terminal-input-like-herdr.md) (2026-12-25).** 2026-12-12, decided by the owner. Refines [0128](./0128-mobile-terminal-message-box-first.md) for the iOS and Android implementation. Board: [`IOSTerminal`](../IOSTerminal.dc.html) (`keyboard=down`; `overlay=sendMenu`, `history`, `switching`).
 
 ## Background
 

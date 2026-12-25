@@ -131,10 +131,7 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
+      daemon: true,
     });
 
     await expect
@@ -339,10 +336,7 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
+      daemon: true,
     });
     await expect
       .poll(async () => (await session!.client.layoutSnapshot()).connected, { timeout: 20_000 })
@@ -396,7 +390,7 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     const fault = proxy;
     session = await launchNativeDesktop(testRoot, {
       coreSocket: fault.socketPath,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = session;
     const computer = computerClient(client);
@@ -644,10 +638,7 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
+      daemon: true,
     });
 
     await expect
@@ -766,10 +757,7 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
+      daemon: true,
     });
 
     // A pane has its real size only once it is measured and the user turns to it (ADR-0095).

@@ -2,75 +2,57 @@
 component: apps/mobile/src/ui/patterns/terminal-key-bar/TerminalKeyBar.tsx#TerminalKeyBar
 ---
 
-# TerminalKeyBar (iOS)
+# TerminalKeyBar
 
-Permanent terminal key bar at the bottom of the mobile terminal screen, below the message box and directly above the keyboard in both ways of typing ([IOSTerminal](../../../../../../docs/design/IOSTerminal.dc.html), decisions [0128](../../../../../../docs/design/decisions/0128-mobile-terminal-message-box-first.md) and [0129](../../../../../../docs/design/decisions/0129-mobile-terminal-input-implementation.md) section 4). Pressing a key emits encoded terminal bytes to the caller, which owns implicit control transfer and transmission.
+The key bar at the bottom of the mobile terminal page, on phone and iPad ([IOSTerminal](../../../../../../docs/design/IOSTerminal.dc.html), decision [0200](../../../../../../docs/design/decisions/0200-terminal-input-like-herdr.md)). It reports the pressed key; the caller encodes it, owns the Ctrl and Alt locks, and decides about control and connection.
 
 ## Structure
 
-- Root: horizontal items centered vertically with gap 8. With `inputSwitch` (phone terminal page): a 50 × 50 circular glass input switch, then the glass capsule key bar, as on the board. Without it: the capsule key bar and a 50 × 50 circular glass Return key on the right.
-- Input switch: `Type in terminal` (keyboard glyph) in the message box, `Use message box` (text-cursor glyph) in direct typing; the glyph fades in over `motionDurations.inputSwitch` (instant under Reduce Motion). It never needs control, so it stays enabled while keys are `disabled`.
-- Key bar: height 84, capsule radius, 0.5pt `line-glass` border, horizontal padding 8; two stacked rows—row 1 has six 36pt keys plus the directional pad, row 2 is a 44pt full-width page switcher button (3 dots + right chevron).
-- Keys: 36pt tall, min width 36pt, monospace; `fill-key` at rest, `fill-key-active` when pressed or modifier-latched; hit target expanded to 44pt via `hitSlopFor(36)`.
-- Directional control: 36pt circle on `fill-key` with 4-way arrow icon; tap edges or press-and-drag to send arrow keys (`hitSlopFor(36)` to 44pt, `fill-key-active` while dragging).
-- Page switcher: 44pt full-width row with page dots and trailing chevron; tapping advances to the next page.
-- Return key: 50pt glass circle with an `accent` return glyph.
+- Root: one 48pt row, two glass capsules 8pt apart with a 0.5pt `line-glass` border.
+- Keys capsule: a sideways pager with one page per `TERMINAL_KEY_PAGES` entry, six equal [KeyCap](../../primitives/key-cap/KeyCap.spec.md) slots with 6pt at both ends, and 3pt page dots 5pt above the bottom edge. One page has no dots.
+- Actions capsule: Enter (`accent` glyph), the keyboard button and the message box button, 44 x 48 each, with 0.5pt rules between them.
+- Arrow pad ([TerminalArrowPad](./TerminalArrowPad.tsx)): a 244pt `surface-float` bubble, radius 28, with four 70 x 54 `accent-dim` keys and a tail at the arrows key. The host lays it over the page. It is not a modal, which would close the keyboard.
 
 ## Variants
 
-- There is no show/hide toggle: the bar is always shown on the phone terminal page while observing (0129 section 4). Keys always go to the terminal, also while the message box holds a draft.
-- Android shares the component, falling back from glass to opaque `surface-float`.
+- iOS 26 and later use Liquid Glass; older iOS and Android use solid `surface-float`.
 
 ## States
 
-- `mode`: observe / control
-- `disabled`: false / true
-- `modes.applicationCursorKeys`: false / true (DECCKM)
-- `modes.kittyKeyboardFlags`: 0 / non-zero (kitty keyboard protocol)
-
-When `disabled`, all keys and Return dim and emit nothing; the directional pad remains readable but inactive. Latched modifiers apply to the next key or arrow press and release automatically; paging, collapsing, or backgrounding the app clears modifiers and key repeat.
+- `modifiers`: a locked key is `accent` on `accent-dim`.
+- `arrowsOpen`: the arrows key looks locked while its bubble is open.
+- `enter`: shown while neither the keyboard nor the message box offers Return or Send.
+- `keyboardUp`, `messageBoxOpen`: change the label (and the keyboard glyph) to what the button does next.
+- `disabled`: keys and Enter are at 40% and send nothing. The other two buttons keep working.
+- Holding a page key or an arrow repeats every 70ms after 350ms, until it is released or the app leaves the foreground.
 
 ## Props mapping
 
-| Board   | Code          | Notes                                                                             |
-| ------- | ------------- | --------------------------------------------------------------------------------- |
-| `input` | `inputSwitch` | `way` is the current way of typing; the label names the way it switches to        |
-| `keys`  | 3 pages       | Board shows 5 keys on page 1; code provides 3 pages / 18 keys (control & symbols) |
-| `glyph` | `glyph`       | Keycap glyph                                                                      |
-| `press` | `onKeys`      | Emits encoded terminal bytes to caller                                            |
-| `theme` | theme tokens  | Dark/light switches automatically via `useThemeColors` and NativeWind tokens      |
-
-Code also accepts `disabled` when the terminal is not ready or unavailable.
+| Board                        | Code                     | Notes                                   |
+| ---------------------------- | ------------------------ | --------------------------------------- |
+| `state=page2` / `page3`      | swipe                    | The page is the pager's own state       |
+| `state=ctrl`                 | `modifiers`              |                                         |
+| `state=arrows`               | `arrowsOpen`, `onArrows` | `onArrows` gets the center of the key   |
+| `state=typing`               | `keyboardUp`             |                                         |
+| `state=message` and the rest | `messageBoxOpen`         |                                         |
+| `theme`                      | theme tokens             | Through `useThemeColors` and NativeWind |
 
 ## Tokens
 
-- `fill-key`: keycap and directional pad fill
-- `fill-key-active`: pressed key, latched modifier, inactive page dots
-- `fg`: keycap glyphs and directional icon
-- `fg-muted`: active page dot
-- `line-glass`: key bar and Return key border
-- `surface-float`: glass fallback on Android and iOS < 26
-- `accent`: Return key glyph
-- `font-mono`: keycap typography
+- `fg`: glyphs and the current dot
+- `accent`, `accent-dim`: Enter, locked keys, arrow pad keys
+- `fill-key-active`: pressed key, other dots
+- `line`, `line-glass`: rules and capsule borders
+- `surface-float`: glass fallback and arrow pad
 
 ## Accessibility
 
-- Key bar has `toolbar` role (`Terminal keys, page N of 3`); page switcher is a 44pt `button` announcing `Terminal keys page N of 3, tap to switch to page N+1`.
-- Each key is a `button` with an action label (`Send Esc`, `Send Tab`, `Send Control C`, `Send Backspace`); modifier keys announce `Ctrl modifier` / `Alt modifier` and expose `selected` when latched.
-- Directional pad is a `button` (`Arrow keys`) exposing Up/Down/Left/Right accessibility actions and hint `Tap an edge or press and drag`.
-- Return key is a standalone `button` (`Return`).
-- Input switch is a `button` labeled with the way it switches to.
+- The keys capsule is a `toolbar` (`Terminal keys, page N of 3`). Every key is a `button` with a spoken name (`Escape`, `Control C`, `Page up`); locked keys report `selected`.
+- The message box button reports `expanded`.
+- The arrow pad is a `toolbar`; the area around it is a button named `Close arrow keys`.
 
 ## Do not
 
-- Do not issue network requests or check control generations; only pass bytes to the caller.
-- Do not buffer keypresses while offline or replay them on reconnect.
-- Do not infer or highlight TUI menu options.
-- Do not write literal colors; use SVG/icon glyphs instead of emoji.
-
-## Deviations
-
-- Board page 1 shows 5 keys (`esc / ctrl / alt / tab / ⇧tab`); code adds Backspace for 6 keys per page across 3 pages (18 keys total) covering common control and symbol inputs (SIGO-206).
-- Keys use `KeyCap`'s `fill-key` surface instead of transparent keycaps while the directional pad and Return keep glass material (SIGO-206).
-- Bar height is 84pt (board 50pt) with a 44pt page-switcher row and trailing chevron to meet `MIN_HIT_TARGET` (SIGO-206).
-- With `inputSwitch` the trailing Return key is left out to match the board and fit six keys on a phone (SIGO-717). Enter comes from the keyboard Return key in direct typing and from Send with an empty message box.
+- Do not encode keys, check control or keep keys for later here.
+- Do not hide the bar or move it when the message box opens.
+- Do not write literal colors; use icons instead of emoji.

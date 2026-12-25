@@ -19,8 +19,8 @@ export function createKeyQueue(ctx: {
   readonly resumeState: MutableRefObject<MobileTerminalResume | undefined>;
   readonly clipboard: MutableRefObject<TerminalClipboardOperation | undefined>;
   readonly link: TerminalLink;
-  readonly keyboardInput: boolean;
-  readonly directTyping: boolean;
+  /** Whether the native terminal view's keys count: not while the message box has the keyboard. */
+  readonly terminalTakesKeys: boolean;
   readonly active: boolean;
   readonly visible: boolean;
   readonly identityMismatch: boolean;
@@ -41,8 +41,7 @@ export function createKeyQueue(ctx: {
     resumeState,
     clipboard,
     link,
-    keyboardInput,
-    directTyping,
+    terminalTakesKeys,
     active,
     visible,
     identityMismatch,
@@ -79,13 +78,13 @@ export function createKeyQueue(ctx: {
   /** Key bytes from the native terminal view: queue and send in order; the first key implicitly takes control and waits for ack. */
   function sendKeys(base64: string) {
     const connection = viewer.current;
-    if (!(keyboardInput || directTyping)) return;
+    if (!terminalTakesKeys) return;
     const bytes = legacyControlKeys(Array.from(atob(base64), (char) => char.charCodeAt(0)));
     if (queueReconnectInput(bytes) || !connection?.firstFrameReceived) return;
     enqueueKeys(connection, bytes);
   }
 
-  /** Bytes from the expandable key bar: enqueue only while actively viewing in foreground with first frame ready; drop immediately when disconnected, backgrounded, or failed. */
+  /** Bytes from the key bar and arrow pad: enqueue only while actively viewing in foreground with first frame ready; drop immediately when disconnected, backgrounded, or failed. */
   function sendPanelKeys(bytes: readonly number[]) {
     const connection = viewer.current;
     if (

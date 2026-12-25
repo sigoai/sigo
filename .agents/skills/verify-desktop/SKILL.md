@@ -42,7 +42,7 @@ node apps/desktop/scripts/nsh-cli.mjs --version  # NSH >= 0.10.1
   pnpm --filter @sigo/desktop package:automation
   ```
 
-  `package:automation` stages `apps/desktop` with `sigo-native` feature `automation` enabled so `sigo.automation.v1` probes (`test.menu.snapshot`, `test.menu.select`, `test.confirmDialog`, `test.quitDialog`, `test.tray`) are available without altering release `apps/desktop/nsh.json`.
+  `package:automation` stages `apps/desktop` with `sigo-native` feature `automation` enabled so `sigo.automation.v1` probes (`test.menu.snapshot`, `test.menu.select`, `test.confirmDialog`, `test.tray`) are available without altering release `apps/desktop/nsh.json`.
 
 ### Previewing a Branch Locally
 

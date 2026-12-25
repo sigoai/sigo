@@ -7,7 +7,6 @@ import { z } from "zod";
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { chooseMenuItem, openMenuFrom } from "./desktop-native-ui.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Keyboard Resize mode (SIGO-1204, design decision 0183). Clicks and keys are real NSEvents sent
 // through NSApplication, so they pass the event monitor that keeps the mode's keys from the PTY.
@@ -71,7 +70,6 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
 
   /** One split in the app: the left pane beside two panes above each other. */
   async function start() {
-    const sigoBin = compiledSigo();
     test.setTimeout(150_000);
 
     root = mkdtempSync("/tmp/sigo-resize-");
@@ -115,7 +113,7 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
     const launch = () =>
       launchNativeDesktop(root!, {
         coreSocket,
-        env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+        daemon: true,
       });
     session = await launch();
     const client = () => {

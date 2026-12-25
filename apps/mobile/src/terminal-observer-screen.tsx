@@ -1,19 +1,17 @@
-// Terminal observer screen: notices, connection banner, alert rows, composer, and the reading text panel.
+// Terminal observer screen: notices, connection banner, alert rows, the input area, and the reading text panel.
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { DevRelayTiming } from "./environment/relay-timing.tsx";
 import { TerminalConnectionBanner } from "./terminal-connection-banner.tsx";
-import { TerminalHistoryKeys } from "./terminal-history-keys.tsx";
-import { terminalHistory } from "./terminal-history.ts";
+import { TerminalKeyBarArea, TerminalMessageBoxArea } from "./terminal-input-area.tsx";
 import type { ObserverControls } from "./terminal-observer-controls.tsx";
 import type { TerminalObserverProps } from "./terminal-observer-props.ts";
 import type { ObserverSession } from "./terminal-observer-session.ts";
 import { terminalObserverStyles as styles } from "./terminal-observer-styles.ts";
 import { TerminalObserverTerminalView } from "./terminal-observer-terminal-view.tsx";
 import { TerminalOtherInput } from "./terminal-other-input.tsx";
-import { TerminalSystemPaste } from "./terminal-system-paste.tsx";
 import { TerminalToolsMenu } from "./terminal-tools-menu.tsx";
-import { Button, Callout, ChatComposer, Divider } from "./ui/index.ts";
+import { Button, Callout, Divider } from "./ui/index.ts";
 
 export function TerminalObserverScreen({
   session,
@@ -30,12 +28,6 @@ export function TerminalObserverScreen({
     clipboard,
     status,
     operation,
-    draft,
-    editDraft,
-    pasteSelection,
-    setPasteSelection,
-    draftSelection: draftSelectionRef,
-    historyRecall,
     pasteNotice,
     operationError,
     lost,
@@ -48,30 +40,8 @@ export function TerminalObserverScreen({
     setScreenText,
     readingText,
     terminalColors,
-    identityMismatch,
-    controlling,
-    preferredGrid,
-    control,
-    changeInputGrowth,
-    draftTarget,
-    messageBox,
-    endHandoff,
-    directTyping,
-    startPaste,
-    sendDraft,
   } = session;
-  const {
-    bannerVisible,
-    composerVisible,
-    composerReadOnly,
-    showUnsentDraftNotice,
-    composerHeader,
-    keyBar,
-    sendDisabled,
-    tools,
-    notice,
-    unavailable,
-  } = controls;
+  const { bannerVisible, inputVisible, messageBoxVisible, tools, notice } = controls;
 
   return (
     <View style={styles.observer}>
@@ -151,99 +121,22 @@ export function TerminalObserverScreen({
             </Callout>
           </View>
         )}
-        <TerminalObserverTerminalView session={session} controls={controls} props={props} />
-        {lost && <TerminalOtherInput holder={lost.holder} />}
-        {composerVisible && (
-          <TerminalHistoryKeys
-            enabled={historyRecall.enabled && !composerReadOnly && !directTyping}
-            onKey={historyRecall.step}
-          >
-            <ChatComposer
-              testID="terminal-composer"
-              value={draft}
-              onChangeText={editDraft}
-              selection={pasteSelection}
-              onSelectionChange={({ nativeEvent }) => {
-                draftSelectionRef.current = nativeEvent.selection;
-                setPasteSelection(undefined);
-              }}
-              readOnly={composerReadOnly}
-              {...(showUnsentDraftNotice && { statusLabel: "Unsent" })}
-              placeholder={
-                unavailable
-                  ? "Terminal unavailable; draft will not be sent"
-                  : identityMismatch
-                    ? "Remote machine identity changed; draft will not be sent"
-                    : sendDisabled
-                      ? "Available once reconnected"
-                      : controlling
-                        ? "Message"
-                        : "Message · sending takes control"
-              }
-              inputRef={messageBox}
-              onFocus={endHandoff}
-              // Hidden only while the switch back is on screen; a kept draft stays visible while disconnected.
-              inputHidden={directTyping && keyBar !== undefined}
-              // Line and expanded heights over one draft on phones (decision 0128 section 5): Return sends at line
-              // height and inserts a newline when expanded. iPad keeps one shape: Return sends a single-line draft.
-              // The answer-chip slot (`answers`) stays empty until chips ship (decision 0129 section 9).
-              returnSends={!tablet || !draft.includes("\n")}
-              expandable={!tablet}
-              onInputGrowth={changeInputGrowth}
-              allowEmptySend={!tablet}
-              onSend={() => sendDraft()}
-              {...(!tablet &&
-                draft !== "" && {
-                  sendOptions: [
-                    {
-                      label: "Insert without Enter",
-                      detail: "Then type in terminal",
-                      onPress: () => sendDraft(false),
-                    },
-                  ],
-                })}
-              {...(!tablet && {
-                history: {
-                  label: "History",
-                  listLabel: "Recent sends to this pane",
-                  load: () => terminalHistory.entries(draftTarget),
-                  onChoose: editDraft,
-                },
-              })}
-              onStop={() => undefined}
-              busy={false}
-              ready={
-                !sendDisabled &&
-                operation === undefined &&
-                (controlling || (preferredGrid !== undefined && control !== undefined))
-              }
-              sending={!sendDisabled && (operation === "send" || operation === "take")}
-              sendingLabel={operation === "take" ? "Taking control" : "Sending"}
-              sendLabel={
-                unavailable
-                  ? "Send, terminal unavailable"
-                  : identityMismatch
-                    ? "Send, remote machine identity changed"
-                    : sendDisabled
-                      ? "Send, unavailable until connection is restored"
-                      : "Send"
-              }
-              stopLabel="Stop"
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              smartPunctuation={false}
-              fadeColor={terminalColors.background}
-              {...(!sendDisabled &&
-                visible &&
-                !readingText && {
-                  leadingAction: <TerminalSystemPaste onStart={startPaste} />,
-                })}
-              {...(composerHeader !== undefined && { header: composerHeader })}
-              {...(keyBar !== undefined && { footer: keyBar })}
-            />
-          </TerminalHistoryKeys>
-        )}
+        <View style={styles.terminalColumn}>
+          <TerminalObserverTerminalView session={session} controls={controls} props={props} />
+          {(lost || messageBoxVisible) && (
+            <View
+              testID="terminal-overlay"
+              pointerEvents="box-none"
+              style={[styles.terminalOverlay, { backgroundColor: colors.surfaceCanvas }]}
+            >
+              {lost && <TerminalOtherInput holder={lost.holder} />}
+              {messageBoxVisible && (
+                <TerminalMessageBoxArea session={session} controls={controls} visible={visible} />
+              )}
+            </View>
+          )}
+        </View>
+        {inputVisible && <TerminalKeyBarArea session={session} controls={controls} />}
       </View>
       {readingText && (
         <View

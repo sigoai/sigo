@@ -24,7 +24,7 @@ use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_platform::fd::InheritableFd;
 #[cfg(unix)]
 use sigo_platform::process::{Signal, signal_process};
-use sigo_protocol::environment::v1::DegradedCapabilityCode;
+use sigo_protocol::environment::v1::{DegradedCapabilityCode, HostActivity};
 use sigo_protocol::runtime::v1::{
     DrainRequest, FlushSnapshotsRequest, IdleCheckRequest, PrepareLivePreviewRequest,
     PrepareLivePreviewResponse, RelaySyncRequest, RelaySyncResponse, RuntimeInternalServiceClient,
@@ -42,7 +42,7 @@ use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::net::UnixStream;
 use tokio::process::{Child, Command as TokioCommand};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -279,6 +279,14 @@ impl RuntimeChild {
         }
     }
 
+    fn has_exited(&mut self) -> bool {
+        match self {
+            Self::Real(child) => matches!(child.try_wait(), Ok(Some(_))),
+            #[cfg(test)]
+            Self::Fake(child) => *child.killed.lock_unpoisoned(),
+        }
+    }
+
     fn signal(&mut self, pid: u32, signal: Signal) {
         match self {
             Self::Real(_) => {
@@ -451,6 +459,7 @@ struct RuntimeSupervisorActor {
     hook: SharedHook,
     state_cache: StateCache,
     active_pid: Arc<AtomicU32>,
+    activity_tx: watch::Sender<HostActivity>,
     commands_rx: mpsc::UnboundedReceiver<Command>,
     ops: JoinSet<OperationCompletion>,
     state: ActorState,
@@ -494,6 +503,7 @@ impl RuntimeSupervisorActor {
         hook: SharedHook,
         state_cache: StateCache,
         active_pid: Arc<AtomicU32>,
+        activity_tx: watch::Sender<HostActivity>,
         commands_rx: mpsc::UnboundedReceiver<Command>,
     ) -> Self {
         let snapshot = state_cache.lock_unpoisoned().clone();
@@ -503,6 +513,7 @@ impl RuntimeSupervisorActor {
             hook,
             state_cache,
             active_pid,
+            activity_tx,
             commands_rx,
             ops: JoinSet::new(),
             drain_timeout: env_millis(ENV_RUNTIME_DRAIN_MS, DEFAULT_RUNTIME_DRAIN_TIMEOUT_MS),
@@ -526,6 +537,7 @@ impl RuntimeSupervisorActor {
 
     async fn run(mut self) {
         loop {
+            self.publish_activity();
             let deadline = match (self.state.idle_deadline, self.state.wake_deadline) {
                 (Some(idle), Some(wake)) => Some(idle.min(wake)),
                 (Some(idle), None) => Some(idle),
@@ -581,6 +593,23 @@ impl RuntimeSupervisorActor {
         }
         self.ops.abort_all();
         while self.ops.join_next().await.is_some() {}
+    }
+
+    /// A turn runs in the Runtime process, so without a process there is no turn.
+    fn publish_activity(&self) {
+        let turn_running = self.state.active.is_some()
+            && self
+                .state
+                .snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.bot_turn_running);
+        let activity = if turn_running {
+            HostActivity::BotTurnRunning
+        } else {
+            HostActivity::Idle
+        };
+        self.activity_tx
+            .send_if_modified(|current| std::mem::replace(current, activity) != activity);
     }
 
     async fn shutdown_after_channel_drop(&mut self) {
@@ -1128,8 +1157,14 @@ impl RuntimeSupervisorActor {
                 refusal: None,
             });
         }
-        if let Some(runtime) = &self.state.active {
-            return Ok(runtime.handle());
+        if let Some(runtime) = &mut self.state.active {
+            if !runtime.child.has_exited() {
+                return Ok(runtime.handle());
+            }
+            // A request can arrive before the event loop hears of the exit. It goes to the next Runtime.
+            let (generation, pid) = (runtime.generation, runtime.pid);
+            let exit_code = runtime.child.wait_code().await;
+            self.handle_child_exit(generation, pid, exit_code);
         }
         let now = SystemClock.now().0;
         if let Some(not_before) = self.state.retry_not_before_ms
@@ -1285,6 +1320,10 @@ impl RuntimeSupervisorActor {
             expected_exit: false,
         };
         let handle = runtime.handle();
+        // The previous process took its turn with it. This one reports its own state first.
+        if let Some(snapshot) = &mut self.state.snapshot {
+            snapshot.bot_turn_running = false;
+        }
         self.state.active = Some(runtime);
         self.state.watch_stream = watch_stream;
         self.state.consecutive_failures = 0;
@@ -1537,6 +1576,7 @@ struct SupervisorShared {
     live_preview: LivePreviewBroker,
     hook: SharedHook,
     active_pid: Arc<AtomicU32>,
+    activity_rx: watch::Receiver<HostActivity>,
     state_cache: StateCache,
     commands_tx: mpsc::UnboundedSender<Command>,
     pending_actor: Mutex<Option<RuntimeSupervisorActor>>,
@@ -1576,12 +1616,14 @@ impl RuntimeSupervisor {
         let active_pid = Arc::new(AtomicU32::new(0));
         let hook: SharedHook = Arc::new(Mutex::new(None));
         let (commands_tx, commands_rx) = mpsc::unbounded_channel();
+        let (activity_tx, activity_rx) = watch::channel(HostActivity::Idle);
         let actor = RuntimeSupervisorActor::new(
             config,
             supervision,
             Arc::clone(&hook),
             Arc::clone(&state_cache),
             Arc::clone(&active_pid),
+            activity_tx,
             commands_rx,
         );
         let inner = Arc::new(SupervisorShared {
@@ -1592,6 +1634,7 @@ impl RuntimeSupervisor {
             },
             hook,
             active_pid,
+            activity_rx,
             state_cache,
             commands_tx,
             pending_actor: Mutex::new(Some(actor)),
@@ -1663,6 +1706,11 @@ impl RuntimeSupervisor {
     pub(crate) fn active_pid(&self) -> Option<u32> {
         let pid = self.inner.active_pid.load(Ordering::Acquire);
         (pid != 0).then_some(pid)
+    }
+
+    /// Whether a planned stop of the Host daemon would interrupt a Bot turn (ADR-0101).
+    pub(crate) fn activity(&self) -> watch::Receiver<HostActivity> {
+        self.inner.activity_rx.clone()
     }
 
     /// Returns the earliest scheduled future wake timestamp (epoch ms) without spawning Runtime.
@@ -1934,6 +1982,7 @@ mod tests {
             Arc::new(Mutex::new(None)),
             Arc::new(Mutex::new(None)),
             Arc::new(AtomicU32::new(0)),
+            watch::Sender::new(HostActivity::Idle),
             rx,
         );
         actor.drain_timeout = Duration::from_millis(120);
@@ -1982,6 +2031,25 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[tokio::test]
+    async fn a_request_that_arrives_before_the_exit_is_handled_starts_another_runtime() {
+        let dir = temp_state_dir("sigo-rt-exit-race");
+        let mut actor = test_actor(&dir);
+        actor.config.executable = Some(dir.join("next-runtime"));
+        let mut fake = FakeChild::new(None, true);
+        fake.signal(Signal::Kill);
+        actor.state.active = Some(fake_active_runtime(RuntimeChild::Fake(fake), 4245));
+
+        let started = actor.ensure_active(RuntimeWakeSource::Request).await;
+
+        let message = started
+            .err()
+            .expect("the exited Runtime is not used")
+            .message;
+        assert!(message.contains("next-runtime"), "{message}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn sim_runtime_exits_during_drain_and_is_reaped_before_deadline() {
         let dir = temp_state_dir("sigo-rt-sim-drain");
@@ -2009,6 +2077,40 @@ mod tests {
             .await;
         assert_eq!(started.elapsed(), Duration::from_millis(120));
         assert_eq!(*signals.lock_unpoisoned(), vec![Signal::Terminate]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sim_a_bot_turn_counts_only_while_the_runtime_that_reported_it_runs() {
+        let dir = temp_state_dir("sigo-rt-sim-activity");
+        let mut actor = test_actor(&dir);
+        let activity = actor.activity_tx.subscribe();
+        let report = |running| {
+            Some(Ok(Some(WatchRuntimeStateResponse {
+                revision: 1,
+                bot_turn_running: Some(running),
+                ..Default::default()
+            })))
+        };
+
+        // Without a Runtime process there is no turn, whatever the last report said.
+        actor.handle_state_update(report(true));
+        actor.publish_activity();
+        assert_eq!(*activity.borrow(), HostActivity::Idle);
+
+        let fake = FakeChild::new(None, true);
+        actor.state.active = Some(fake_active_runtime(RuntimeChild::Fake(fake), 4245));
+        actor.publish_activity();
+        assert_eq!(*activity.borrow(), HostActivity::BotTurnRunning);
+        actor.handle_state_update(report(false));
+        actor.publish_activity();
+        assert_eq!(*activity.borrow(), HostActivity::Idle);
+
+        actor.handle_state_update(report(true));
+        actor.publish_activity();
+        actor.handle_child_exit(1, 4245, Some(1));
+        actor.publish_activity();
+        assert_eq!(*activity.borrow(), HostActivity::Idle);
         let _ = fs::remove_dir_all(&dir);
     }
 

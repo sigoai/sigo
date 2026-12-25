@@ -10,6 +10,7 @@ import {
   readBotPresence,
   readBotSnapshot,
   type BotConversationRead,
+  type BotSnapshotPresence,
   type BotSnapshotReaderPort,
 } from "../client.ts";
 import type { BotInboxResponse, ListBotsResponse } from "../contract.ts";
@@ -45,6 +46,11 @@ export interface BotCatalogRead extends ListBotsResponse {
   readonly quotaExhausted: boolean;
 }
 
+/** The computer saved its Bots, but this device has no key that opens them. A connection to the computer brings the key. */
+export class BotCatalogLockedError extends Error {
+  override readonly name = "BotCatalogLockedError";
+}
+
 export function syncBotSnapshotKey(client: BotEnvironmentClient): void {
   void client.syncSnapshotKey?.().catch(() => undefined);
 }
@@ -60,33 +66,52 @@ export function botCatalogQueryOptions(
     refetchOnWindowFocus: () => !online(),
     refetchOnReconnect: () => !online(),
     async queryFn({ signal }) {
+      let failure: unknown;
       if (!target.avoidWake) {
         try {
           const catalog = await listBots(target.rpc, signal);
           if (!signal.aborted) syncBotSnapshotKey(target);
           return { ...catalog, source: "live", queuedCount: 0, quotaExhausted: false };
-        } catch {
+        } catch (error) {
           signal.throwIfAborted();
+          failure = error;
         }
       }
-      return readBotCatalogSnapshot(target);
+      const presence = await target.snapshots.readPresence();
+      const plaintext = ownPlaintext(target, presence);
+      // Without a snapshot the computer has no Bots, unless it was asked and did not answer.
+      if (!plaintext && failure !== undefined) throw failure;
+      if (!plaintext && presence) throw new BotCatalogLockedError("The saved Bots do not open.");
+      return snapshotCatalog(target, presence, plaintext?.bots ?? []);
     },
   };
 }
 
+/** The catalog to show after the stream of a computer broke: its snapshot, or the `previous` one if that cannot be read. */
 export async function readBotCatalogSnapshot(
   target: BotEnvironmentClient,
-  previous?: ListBotsResponse,
+  previous: ListBotsResponse,
 ): Promise<BotCatalogRead> {
   const presence = await readBotPresence(target.snapshots);
-  const plaintext =
-    presence?.plaintext?.environmentId === target.environmentId ? presence.plaintext : null;
+  return snapshotCatalog(target, presence, ownPlaintext(target, presence)?.bots ?? previous.bots);
+}
+
+function ownPlaintext(target: BotEnvironmentClient, presence: BotSnapshotPresence | null) {
+  const plaintext = presence?.plaintext;
+  return plaintext?.environmentId === target.environmentId ? plaintext : undefined;
+}
+
+function snapshotCatalog(
+  target: BotEnvironmentClient,
+  presence: BotSnapshotPresence | null,
+  bots: ListBotsResponse["bots"],
+): BotCatalogRead {
   return {
     environmentId: target.environmentId,
     revision: 0,
-    bots: plaintext?.bots ?? previous?.bots ?? [],
+    bots,
     source: "snapshot",
-    computerName: plaintext?.environmentName,
+    computerName: ownPlaintext(target, presence)?.environmentName,
     queuedCount: presence?.queuedCount ?? 0,
     quotaExhausted: presence?.quotaExhausted ?? false,
   };

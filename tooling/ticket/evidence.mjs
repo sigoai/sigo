@@ -353,7 +353,7 @@ export function renderEvidence(content, { id, branch, commits, check, quickCheck
   const gate = check
     ? `\`pnpm check:full\` passed (tree \`${check.tree.slice(0, 10)}\`, ${Math.round(check.durationMs / 1000)}s, ${check.finishedAt})`
     : quickCheck
-      ? "`pnpm check` passed; full regression deferred to parent ticket or integration branch closing"
+      ? "`pnpm check` passed; the full suite is left to scheduled CI"
       : "Not run (ticket blocked externally)";
   return [
     headingOf(id),

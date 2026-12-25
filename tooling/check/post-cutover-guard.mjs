@@ -144,13 +144,16 @@ export function isScanExempt(repoPath) {
 export function scanFileContent(repoPath, content, usedAllowlist) {
   if (isScanExempt(repoPath)) return [];
   const violations = [];
-  const lines = content.split("\n");
+  let lines;
   for (const rule of FORBIDDEN_RULES) {
+    // Almost no file matches, so test the whole file before looking for the lines.
+    if (!rule.pattern.test(content)) continue;
     const exemption = rule.allowlist?.find((pattern) => pattern.test(repoPath));
     if (exemption) {
-      if (lines.some((line) => rule.pattern.test(line))) usedAllowlist?.add(exemption);
+      usedAllowlist?.add(exemption);
       continue;
     }
+    lines ??= content.split("\n");
     for (let index = 0; index < lines.length; index += 1) {
       if (rule.pattern.test(lines[index])) {
         violations.push({

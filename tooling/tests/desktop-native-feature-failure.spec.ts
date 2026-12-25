@@ -121,7 +121,7 @@ test.describe("native NSH desktop with a failing feature @desktop-native", () =>
     events = followCoreEvents(hc!, env);
     const sizeEvents = () => events!.lines().filter(isSizeEvent).length;
     await expect.poll(() => events!.lines().length, { timeout: 10_000 }).toBeGreaterThan(0);
-    app = await launchNativeDesktop(root!, { coreSocket, env: { SIGO_MANAGE_HOST_DAEMON: "0" } });
+    app = await launchNativeDesktop(root!, { coreSocket });
     const { client } = app;
     await takeControl(client);
     const [before] = await waitForStablePaneGrids(client, [{ paneId: PANE, probe: core!.probe }]);
@@ -150,10 +150,7 @@ test.describe("native NSH desktop with a failing feature @desktop-native", () =>
     app = await launchNativeDesktop(root!, {
       coreSocket,
       serviceOrigin: site.service.origin.origin,
-      env: {
-        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
-        SIGO_MANAGE_HOST_DAEMON: "0",
-      },
+      env: desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
     });
     const { client } = app;
     // Signed out there are no Bots to miss.

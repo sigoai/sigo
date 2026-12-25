@@ -9,10 +9,11 @@ import {
 import type { ServiceAction } from "./computer-format.ts";
 
 const ACTIONS: Readonly<Record<ServiceAction, () => Promise<unknown>>> = {
-  goOffline: () => SigoComputer.goOffline(),
-  goOnline: () => SigoComputer.goOnline(),
-  retry: () => SigoComputer.retry(),
-  updateComputer: () => SigoComputer.updateComputer(),
+  turnOff: () => SigoComputer.turnOff(),
+  turnOn: () => SigoComputer.turnOn(),
+  tryAgain: () => SigoComputer.tryAgain(),
+  reconnect: () => SigoComputer.reconnect(),
+  openLoginItems: () => SigoComputer.openLoginItemsSettings(),
   updateDesktop: () => SigoUpdater.checkAndDownload(),
   restartDesktop: () => SigoUpdater.installAndRestart(),
 };
@@ -31,11 +32,10 @@ export function createServiceActions(
       failure.set(String(error));
     }
   }
-  const updatesDesktop = () => snapshot().servicePhase === "updateDesktop";
+  const updatesDesktop = () => snapshot().service.kind === "updateDesktop";
   return {
     run: (action: ServiceAction) => attempt(ACTIONS[action]),
     setOpenAtLogin: (enabled: boolean) => attempt(() => SigoComputer.setOpenAtLogin(enabled)),
-    openLoginItems: () => attempt(() => SigoComputer.openLoginItemsSettings()),
     copy: (text: string) => attempt(() => Clipboard.writeText(text)),
     busy: () =>
       snapshot().actionInFlight ||

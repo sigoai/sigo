@@ -39,7 +39,7 @@ Always run `close <prereq> --in-review` before dispatching a dependent ticket: `
 
 ## Quality-Gate Coordination
 
-`pnpm check` and `pnpm check:full` share `<git common dir>/sigo-check/run.lock` across all worktrees so only one check runs at a time (`pnpm check:full` runs the quick-check steps in-process under the same lock). Implementer subagents can iterate with targeted package tests plus `pnpm design:check`, `pnpm lint`, and `pnpm types:check`, letting `close <ID> --in-review` on the integration checkout run the cached `pnpm check` once per merge instead of duplicating full-package sweeps. Native mobile builds and benchmarks are still serialized by the orchestrator. Final sign-off comes from `pnpm check:full` on the integration branch.
+`pnpm check` and `pnpm check:full` share `<git common dir>/sigo-check/run.lock` across all worktrees so only one check runs at a time (`pnpm check:full` runs the quick-check steps in-process under the same lock). Implementer subagents can iterate with targeted package tests plus `pnpm design:check`, `pnpm lint`, and `pnpm types:check`, letting `close <ID> --in-review` on the integration checkout run the cached `pnpm check` once per merge instead of duplicating full-package sweeps. Native mobile builds and benchmarks are still serialized by the orchestrator. Final sign-off comes from `pnpm check` on the integration branch; the full suite is left to scheduled CI.
 
 Run `close` in the foreground on the integration checkout; background shells whose `cwd` sits inside that checkout will be flagged by `close` as leftover processes.
 
@@ -49,5 +49,5 @@ Always write evidence and statuses via `tooling/ticket/cli.mjs`, never via manua
 
 1. Instruct each implementer to run `node tooling/ticket/cli.mjs start <ID> --here` in its worktree and fill `.scratch/ticket/<ID>/evidence.md` before reporting back.
 2. After merging a child branch into the integration branch, copy `<implementer-worktree>/.scratch/ticket/<ID>/` into the integration checkout at the same relative path (`.scratch/` is gitignored), then run `node tooling/ticket/cli.mjs close <ID> --in-review` from the integration checkout.
-3. After `code-review` fixes merge, run verification on the integration branch per [acceptance.md](./acceptance.md), update each ticket's evidence, run `pnpm check:full`, and run `node tooling/ticket/cli.mjs close <ID>` to transition fully verified tickets to `done` (leaving manual-only tickets in `--in-review`).
+3. After `code-review` fixes merge, run verification on the integration branch per [acceptance.md](./acceptance.md), update each ticket's evidence, run `pnpm check`, and run `node tooling/ticket/cli.mjs close <ID>` to transition fully verified tickets to `done` (leaving manual-only tickets in `--in-review`).
 4. Before deleting an implementer worktree, move any extra artifacts (screenshots, logs) under its `.scratch/` to the primary checkout's `.scratch/<task>/`.

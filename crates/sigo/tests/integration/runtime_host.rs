@@ -517,6 +517,52 @@ async fn unavailable_runtime_returns_structured_trailer_and_reports_degraded_in_
 }
 
 #[cfg(unix)]
+#[tokio::test]
+async fn doctor_compares_release_versions_of_the_cli_and_the_daemon() {
+    let root = temp_dir("sigo-doctor-version");
+    let state_dir = root.join("state");
+    ensure_private_dir(&state_dir).unwrap();
+    let missing_core = root.join("absent-core.sock");
+    // A release version differs from the Cargo package version, as it does in a shipped build.
+    let daemon = SpawnedDaemon::start(
+        &root,
+        &state_dir,
+        &missing_core,
+        &[("SIGO_RUNTIME_RELEASE_VERSION", "0.1.30")],
+    );
+    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+        .await
+        .expect("connect to daemon");
+    client.close();
+
+    let version_check = |cli_version: &str| {
+        let doctor = Command::new(sigo_bin())
+            .args(["doctor", "--offline", "--json"])
+            .env("HOME", &root)
+            .env("SIGO_STATE_DIR", &state_dir)
+            .env("HC_SOCKET", &missing_core)
+            .env("SIGO_RUNTIME_RELEASE_VERSION", cli_version)
+            .output()
+            .expect("run sigo doctor");
+        let report: serde_json::Value =
+            serde_json::from_slice(&doctor.stdout).expect("doctor json output");
+        report["checks"]
+            .as_array()
+            .expect("checks array")
+            .iter()
+            .find(|check| check["id"] == "version")
+            .expect("version check")["code"]
+            .clone()
+    };
+    let same_release = version_check("0.1.30");
+    let other_release = version_check("0.1.31");
+    daemon.stop();
+    let _ = fs::remove_dir_all(&root);
+    assert_eq!(same_release, "compatible");
+    assert_eq!(other_release, "version_mismatch");
+}
+
+#[cfg(unix)]
 pub(crate) fn find_hc_binary() -> Option<PathBuf> {
     if let Ok(explicit) = std::env::var("SIGO_TEST_HC")
         && !explicit.is_empty()

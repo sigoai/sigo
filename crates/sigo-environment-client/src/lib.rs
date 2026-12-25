@@ -10,7 +10,6 @@ pub mod bots;
 pub mod carrier;
 mod client;
 pub mod core_mgmt;
-pub mod daemon_host;
 mod error;
 pub mod files;
 pub mod inbox_handoff;
@@ -41,9 +40,6 @@ pub use core_mgmt::{
     LocalCoreStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo, ProjectedCoreDirectoryInfo,
     ProjectedMachineTargetInfo, ProjectedShellCompletionInfo, ProjectedTerminalInfo,
     ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo, ReadyExplainer,
-};
-pub use daemon_host::{
-    DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot, StartupHealthSummary,
 };
 pub use error::{CallError, ChannelError, EnvironmentClientError};
 pub use files::{
@@ -81,10 +77,9 @@ pub use model_access::{
 };
 pub use reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot};
 pub use sigo_environment_machine::{
-    BackoffConfig, ComputerServicePhase, CoreDisconnectCause, CoreHealthConfig, CoreHealthEvent,
-    CoreHealthKind, DaemonEvent, DaemonHolder, DisconnectReason, LoginItemMachine, LoginItemPolicy,
-    QUIT_ONLINE_CONFIRMATION_MESSAGE, QuitPolicy, TrayStatusProjection, evaluate_quit_policy,
-    project_tray_status,
+    BackoffConfig, Convergence, CoreDisconnectCause, CoreHealthConfig, CoreHealthEvent,
+    CoreHealthKind, DisconnectReason, HostActivity, HostDaemonObservation, LoginItemMachine,
+    LoginItemPolicy, ServingDaemon, decide_convergence,
 };
 pub use sigo_host_core::SocketEndpoint;
 pub use sigo_types::error::ErrorKind;
@@ -93,8 +88,8 @@ pub use transport::local::{
 };
 pub use transport::relay::{RelayConnector, RelayCredentialPort};
 pub use transport::{
-    BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
-    RecordsStreamPort, RpcResponseStreamPort,
+    ActivityStreamPort, BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort,
+    EnvironmentConnector, RecordsStreamPort, RpcResponseStreamPort,
 };
 pub use types::{
     CarrierStreamPriority, CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo,

@@ -2,6 +2,7 @@
 //! `sigo-environment-client` domain types (ADR-0087 section 9).
 
 use sigo_channel::MuxError;
+use sigo_environment_machine::HostActivity;
 use sigo_host_core::{LocalClientError, SocketPermissionError};
 use sigo_protocol::access::v1::{
     ListDevicesResponse, ListOwnerDevicesResponse, PendingApproval, TrustedDevice,
@@ -10,10 +11,10 @@ use sigo_protocol::environment::v1::{
     CoreCandidate, CoreHealthState, CoreLogEntry, CorePowerEventKind, CorePowerState, CoreReport,
     CoreSelectOutcome, DaemonDescriptor, DegradedCapability, DiagnosticsResponse,
     EnvironmentTopicCursor, GetAccountLinkStatusResponse, GetCoreLogResponse, GetCoreStateResponse,
-    GetHostDaemonStatusResponse, GetLocalEnvironmentResponse, HelloResponse, LinkAccountResponse,
-    MachineTargetConnectionState, MachineTargetStatus, PrepareRestartResponse,
-    ReportCorePowerResponse, SelectCoreResponse, StatusResponse, StreamEnvironmentResponse,
-    stream_environment_response,
+    GetHostDaemonStatusResponse, GetLocalEnvironmentResponse, HelloResponse,
+    HostActivity as WireHostActivity, LinkAccountResponse, MachineTargetConnectionState,
+    MachineTargetStatus, PrepareRestartResponse, ReportCorePowerResponse, SelectCoreResponse,
+    StatusResponse, StreamEnvironmentResponse, stream_environment_response,
 };
 use sigo_protocol::layout::v1::{
     CommandLaunch, CreateTerminalIntent, EditLayoutRequest, EditLayoutResponse, ReadLayoutResponse,
@@ -263,6 +264,16 @@ pub(crate) fn map_status(resp: StatusResponse) -> DaemonStatus {
         trusted_devices: resp.trusted_devices,
         workbench_origin: resp.workbench_origin,
         degraded: resp.degraded.into_iter().map(map_degraded).collect(),
+        activity: resp.activity.and_then(map_activity),
+    }
+}
+
+/// A value from a newer daemon counts as not reported.
+pub(crate) fn map_activity(value: i32) -> Option<HostActivity> {
+    match WireHostActivity::try_from(value).ok()? {
+        WireHostActivity::Unspecified => None,
+        WireHostActivity::Idle => Some(HostActivity::Idle),
+        WireHostActivity::BotTurnRunning => Some(HostActivity::BotTurnRunning),
     }
 }
 
@@ -953,6 +964,21 @@ mod tests {
             message: "SQLite error: no such column: stale_reason".to_owned(),
             details: std::collections::HashMap::default(),
         })
+    }
+
+    #[test]
+    fn an_activity_that_is_absent_or_unknown_counts_as_not_reported() {
+        let activity = |activity| {
+            map_status(StatusResponse {
+                activity,
+                ..Default::default()
+            })
+            .activity
+        };
+        assert_eq!(activity(None), None);
+        assert_eq!(activity(Some(1)), Some(HostActivity::Idle));
+        assert_eq!(activity(Some(2)), Some(HostActivity::BotTurnRunning));
+        assert_eq!(activity(Some(99)), None);
     }
 
     #[test]

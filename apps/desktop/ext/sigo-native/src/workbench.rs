@@ -5,10 +5,9 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -18,12 +17,8 @@ use serde_json::{Value, json};
 use sigo_environment_client::{
     ChannelError, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions, FilesTarget, HelloInfo,
-    LayoutEditOutcome, SocketEndpoint, TerminalStreamPriority, default_local_state_dir,
-    resolve_local_socket_endpoint,
-};
-use sigo_host_core::{
-    ServiceState, daemon_registration, has_service_definition, query_service_status,
-    restart_service, start_service,
+    LayoutEditOutcome, SocketEndpoint, TerminalStreamPriority, TransportTarget,
+    default_local_state_dir, resolve_local_socket_endpoint,
 };
 use sigo_terminal_client::{
     GridSize, HistoryBoundary, KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget,
@@ -32,7 +27,7 @@ use sigo_terminal_client::{
 
 #[cfg(target_os = "macos")]
 use crate::appkit::pane::viewport::PaneViewport;
-use crate::bundled_runtime::{BundledRuntime, RuntimeSource, VerifiedRuntime};
+use crate::bundled_runtime::BundledRuntime;
 use crate::numeric::saturating_u16;
 use crate::runtime::ShellRuntime;
 use crate::state::{
@@ -44,7 +39,7 @@ use crate::terminal_interactions::{
 };
 use crate::window::{WindowDemand, WindowDemandWatcher, WindowForeground, WindowWorkLease};
 
-const MANAGED_DAEMON_BOOT_TIMEOUT: Duration = Duration::from_secs(15);
+const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Where the line with the cursor is, in points from the top of the pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,49 +130,6 @@ impl PaneRenderMetrics {
     }
 }
 
-struct ManagedDaemon {
-    child: Child,
-    state_dir: PathBuf,
-    replacement_pid: Option<u64>,
-}
-
-impl ManagedDaemon {
-    fn pid(&self) -> u64 {
-        self.replacement_pid
-            .unwrap_or_else(|| u64::from(self.child.id()))
-    }
-
-    fn stop(&mut self) {
-        if let Some(rep_pid) = self.replacement_pid.take()
-            && let Ok(pid_u32) = u32::try_from(rep_pid)
-            && sigo_platform::process::is_process_alive(pid_u32)
-        {
-            let _ = sigo_platform::process::signal_process(
-                pid_u32,
-                sigo_platform::process::Signal::Terminate,
-            );
-            let deadline = Instant::now() + Duration::from_secs(3);
-            while Instant::now() < deadline && sigo_platform::process::is_process_alive(pid_u32) {
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            if sigo_platform::process::is_process_alive(pid_u32) {
-                let _ = sigo_platform::process::signal_process(
-                    pid_u32,
-                    sigo_platform::process::Signal::Kill,
-                );
-            }
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-impl Drop for ManagedDaemon {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
 struct MountPaneArgs {
     pane_id: String,
     requested_terminal: Option<String>,
@@ -264,10 +216,11 @@ struct WorkbenchInner {
     pane_order: RwLock<Vec<String>>,
     render_metrics: RwLock<BTreeMap<String, Arc<PaneRenderMetrics>>>,
     bundled_runtime: BundledRuntime,
-    managed_daemon: Mutex<Option<ManagedDaemon>>,
-    local_connect: tokio::sync::Mutex<Option<PathBuf>>,
+    /// Serializes connects to this computer. It holds a client whose workbench did not open: the next
+    /// try goes on with its channel, because a failed call ends no connection generation (ADR-0095).
+    local_connect: tokio::sync::Mutex<Option<EnvironmentClient>>,
+    /// Whether the service store lets the workbench use the local Host daemon.
     local_online: AtomicBool,
-    local_protocol_mismatch: RwLock<Option<(bool, Option<String>)>>,
     connect_cancel: Mutex<CancellationToken>,
     environment_tx: watch::Sender<Option<EnvironmentClient>>,
     connected_core_tx: watch::Sender<Option<ConnectedCoreHandle>>,
@@ -319,10 +272,8 @@ impl WorkbenchManager {
                 pane_order: RwLock::new(Vec::new()),
                 render_metrics: RwLock::new(BTreeMap::new()),
                 bundled_runtime,
-                managed_daemon: Mutex::new(None),
                 local_connect: tokio::sync::Mutex::new(None),
-                local_online: AtomicBool::new(true),
-                local_protocol_mismatch: RwLock::new(None),
+                local_online: AtomicBool::new(false),
                 connect_cancel: Mutex::new(CancellationToken::new()),
                 environment_tx,
                 connected_core_tx,
@@ -541,7 +492,7 @@ impl WorkbenchManager {
         Ok(())
     }
 
-    fn start_window_work_watcher(&self, runtime: &ShellRuntime) {
+    pub fn start_window_work_watcher(&self, runtime: &ShellRuntime) {
         let manager = self.clone();
         let mut window_changes = WindowDemandWatcher::new(&self.inner.window_demand);
         let shutdown = runtime.shutdown_token();
@@ -854,38 +805,6 @@ impl WorkbenchManager {
             .unwrap_or_default()
     }
 
-    /// Starts automatic background local workbench discovery when a local Host daemon socket
-    /// already exists or a runtime is available to start one.
-    ///
-    /// Leaves the default shell snapshot untouched when neither is present so skeleton tests
-    /// (`App.test.tsx`, `desktop-native-smoke.spec.ts`) see initial defaults cleanly.
-    pub fn start_auto_connect(&self, runtime: &ShellRuntime) {
-        self.start_window_work_watcher(runtime);
-        let state_dir = self.state_dir();
-        let socket_exists =
-            resolve_local_socket_endpoint(&state_dir).is_ok_and(|ep| ep.path.exists());
-        let can_spawn_daemon = should_manage_daemon()
-            && self
-                .inner
-                .bundled_runtime
-                .is_present(RuntimeSource::BundleOrStore);
-        if !socket_exists && !can_spawn_daemon {
-            return;
-        }
-        let manager = self.clone();
-        let shutdown = runtime.shutdown_token();
-        runtime.spawn_tracked(async move {
-            tokio::select! {
-                () = shutdown.cancelled() => {}
-                res = manager.connect_local_async(Some(state_dir)) => {
-                    if let Err(err) = res {
-                        tracing::warn!(error = %err, "auto-connect to local Host daemon failed");
-                    }
-                }
-            }
-        });
-    }
-
     /// Returns the configured local state directory.
     #[must_use]
     pub fn state_dir(&self) -> PathBuf {
@@ -923,51 +842,6 @@ impl WorkbenchManager {
         self.active_environment()
     }
 
-    /// Returns the PID of the Desktop-spawned managed Host daemon, if any.
-    #[must_use]
-    pub fn managed_daemon_pid(&self) -> Option<u64> {
-        self.inner
-            .managed_daemon
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .map(ManagedDaemon::pid)
-    }
-
-    /// Latest incompatible local handshake, retained while no client exists.
-    pub fn local_protocol_mismatch(&self) -> Option<(bool, Option<String>)> {
-        if !resolve_local_socket_endpoint(&self.state_dir()).is_ok_and(|ep| ep.path.exists()) {
-            self.clear_local_mismatch();
-            return None;
-        }
-        self.inner
-            .local_protocol_mismatch
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-    }
-
-    /// Discover a service started externally after the initial connection attempt.
-    pub async fn connect_available_local(&self) -> Result<(), ShellError> {
-        let Ok(mut recovery_attempt) = self.inner.local_connect.try_lock() else {
-            return Ok(());
-        };
-        if self.active_environment().is_some()
-            || !self.inner.local_online.load(Ordering::Acquire)
-            || !resolve_local_socket_endpoint(&self.state_dir()).is_ok_and(|ep| ep.path.exists())
-        {
-            return Ok(());
-        }
-        let cancel = self
-            .inner
-            .connect_cancel
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        self.connect_local_locked(None, &mut recovery_attempt, &cancel)
-            .await
-    }
-
     pub fn allow_local_connection(&self, allowed: bool) {
         self.inner.local_online.store(allowed, Ordering::Release);
     }
@@ -979,51 +853,6 @@ impl WorkbenchManager {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         cancel.cancel();
-    }
-
-    /// Records or clears a protocol mismatch learned from the active `EnvironmentClient` snapshot.
-    pub(crate) fn observe_local_protocol_mismatch(&self, mismatch: Option<(bool, Option<String>)>) {
-        let mut guard = self
-            .inner
-            .local_protocol_mismatch
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if *guard != mismatch {
-            *guard = mismatch;
-        }
-    }
-
-    /// Reaps a Desktop-managed daemon child if it exited so zombie PIDs are never reported alive.
-    #[must_use]
-    pub fn try_reap_managed_daemon(&self, pid: u64) -> Option<bool> {
-        let mut guard = self
-            .inner
-            .managed_daemon
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let managed = guard.as_mut()?;
-        if u64::from(managed.child.id()) == pid {
-            if managed.child.try_wait().ok().flatten().is_some() {
-                if managed.replacement_pid.is_none() {
-                    *guard = None;
-                }
-                return Some(false);
-            }
-            return Some(true);
-        }
-        None
-    }
-
-    /// Updates the tracked Desktop-managed daemon PID after a `PrepareRestart` handoff (`DP-023`).
-    pub fn adopt_managed_daemon_pid(&self, new_pid: u64) {
-        let mut guard = self
-            .inner
-            .managed_daemon
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(managed) = guard.as_mut() {
-            managed.replacement_pid = Some(new_pid);
-        }
     }
 
     /// Gates or ungates input across the mounted panes of this Computer (`DP-001`, `DP-024`).
@@ -1144,45 +973,23 @@ impl WorkbenchManager {
         self.inner.environment_tx.send_replace(None);
     }
 
-    /// Stops the Desktop-managed Host daemon child when present.
-    fn stop_managed_daemon_child(&self) {
-        let daemon = self
-            .inner
-            .managed_daemon
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if let Some(mut child) = daemon {
-            child.stop();
-        }
-    }
-
-    /// Stops only the Desktop-managed Host daemon child (used by `Go offline` and `Remove Sigo`).
-    pub async fn stop_managed_daemon_only(&self) {
+    /// Leaves this computer when its service was turned off. Another Computer in front stays open.
+    pub async fn disconnect_local(&self) {
         self.allow_local_connection(false);
         self.cancel_pending_connect();
-        let _guard = self.inner.local_connect.lock().await;
+        let mut unopened = self.inner.local_connect.lock().await;
+        if let Some(env) = unopened.take() {
+            env.shutdown().await;
+        }
         let elsewhere = self.front_is_elsewhere();
         if !elsewhere {
             self.reset_terminal_stream_state();
             self.shutdown_session().await;
         }
         self.shutdown_environment().await;
-        self.stop_managed_daemon_child();
-        self.clear_local_mismatch();
         if !elsewhere {
             self.inner.connected_core_tx.send_replace(None);
         }
-    }
-
-    /// Closes client connections without stopping an external CLI or OS-service daemon on quit.
-    pub async fn detach_without_stopping_daemon(&self) {
-        self.allow_local_connection(false);
-        self.cancel_pending_connect();
-        let _guard = self.inner.local_connect.lock().await;
-        self.reset_terminal_stream_state();
-        self.shutdown_session().await;
-        self.shutdown_environment().await;
     }
 
     /// Connects to the local Host daemon if not yet connected and returns its `EnvironmentClient`.
@@ -1644,14 +1451,25 @@ impl WorkbenchManager {
         })
     }
 
-    /// Gracefully shuts down terminal streams, environment connection, and any managed Host daemon.
+    /// Gracefully shuts down terminal streams and the environment connection.
     pub async fn shutdown_async(&self) {
         self.cancel_pending_connect();
         self.reset_terminal_stream_state();
         self.inner.interactions.shutdown();
         self.shutdown_session().await;
         self.shutdown_environment().await;
-        self.stop_managed_daemon_child();
+        let unopened = self.inner.local_connect.lock().await.take();
+        if let Some(env) = unopened {
+            env.shutdown().await;
+        }
+    }
+
+    /// Whether this computer answers although its workbench did not open.
+    pub(crate) async fn has_unopened_connection(&self) -> bool {
+        let unopened = self.inner.local_connect.lock().await;
+        unopened
+            .as_ref()
+            .is_some_and(|env| env.snapshot().connected)
     }
 
     async fn connect_local_async(&self, override_dir: Option<PathBuf>) -> Result<(), ShellError> {
@@ -1666,13 +1484,12 @@ impl WorkbenchManager {
             *slot = next.clone();
             next
         };
-        let mut recovery_attempt = self.inner.local_connect.lock().await;
-        *recovery_attempt = None;
+        let mut unopened = self.inner.local_connect.lock().await;
         let result = self
-            .connect_local_locked(override_dir, &mut recovery_attempt, &cancel)
+            .connect_local_locked(override_dir, &cancel, &mut unopened)
             .await;
         if result.is_err() {
-            // Wake the controller to project startup health / protocol mismatch failures.
+            // Tell the watchers that no client is left.
             self.inner.environment_tx.send_replace(None);
         }
         result
@@ -1681,8 +1498,8 @@ impl WorkbenchManager {
     async fn connect_local_locked(
         &self,
         override_dir: Option<PathBuf>,
-        recovery_attempt: &mut Option<PathBuf>,
         cancel: &CancellationToken,
+        unopened: &mut Option<EnvironmentClient>,
     ) -> Result<(), ShellError> {
         if !self.inner.local_online.load(Ordering::Acquire) {
             return Err(ShellError::Workbench(String::from("Computer offline")));
@@ -1690,7 +1507,6 @@ impl WorkbenchManager {
         if cancel.is_cancelled() {
             return Err(self.interrupted_connect_error(cancel));
         }
-        self.clear_local_mismatch();
         let state_dir = match override_dir {
             Some(dir) => {
                 (*self
@@ -1727,9 +1543,8 @@ impl WorkbenchManager {
         self.inner.environment_tx.send_replace(None);
 
         let env = self
-            .connect_or_spawn_local(&state_dir, recovery_attempt, cancel)
+            .start_local_client(&state_dir, cancel, unopened.take())
             .await?;
-        *recovery_attempt = None;
         if cancel.is_cancelled() || !self.inner.local_online.load(Ordering::Acquire) {
             env.shutdown().await;
             return Err(self.interrupted_connect_error(cancel));
@@ -1737,7 +1552,7 @@ impl WorkbenchManager {
         let catalog = match env.get_catalog().await {
             Ok(catalog) => catalog,
             Err(err) => {
-                env.shutdown().await;
+                *unopened = Some(env);
                 return Err(ShellError::Workbench(err.to_string()));
             }
         };
@@ -1809,7 +1624,7 @@ impl WorkbenchManager {
                             .environment
                             .write()
                             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                        env.shutdown().await;
+                        *unopened = Some(env);
                         return Err(ShellError::Workbench(err.to_string()));
                     }
                 };
@@ -1898,197 +1713,39 @@ impl WorkbenchManager {
         }
     }
 
-    async fn connect_or_spawn_local(
+    /// The client retries by itself until the daemon answers, so this is one cancellable deadline.
+    async fn start_local_client(
         &self,
         state_dir: &Path,
-        recovery_attempt: &mut Option<PathBuf>,
         cancel: &CancellationToken,
+        unopened: Option<EnvironmentClient>,
     ) -> Result<EnvironmentClient, ShellError> {
-        let options = EnvironmentClientOptions::default();
-        let mut refused = match EnvironmentClient::connect_local(
-            state_dir.to_path_buf(),
-            options.clone(),
-        )
-        .await
-        {
-            Ok(client) => return Ok(client),
-            Err(err @ EnvironmentClientError::Channel(ChannelError::VersionMismatch { .. })) => {
-                return Err(self.record_local_mismatch(&err));
-            }
-            Err(
-                err @ EnvironmentClientError::Channel(
-                    ChannelError::SocketMissing | ChannelError::SocketRefused,
-                ),
-            ) if should_manage_daemon() => {
-                matches!(
-                    err,
-                    EnvironmentClientError::Channel(ChannelError::SocketRefused)
+        let here = TransportTarget::Local {
+            state_dir: state_dir.to_path_buf(),
+        };
+        let env = match unopened {
+            Some(env) if *env.target() == here => env,
+            other => {
+                if let Some(env) = other {
+                    env.shutdown().await;
+                }
+                EnvironmentClient::start_local(
+                    state_dir.to_path_buf(),
+                    EnvironmentClientOptions::default(),
                 )
             }
-            Err(err) => return Err(ShellError::Workbench(err.to_string())),
         };
-        if cancel.is_cancelled() || !self.inner.local_online.load(Ordering::Acquire) {
-            return Err(self.interrupted_connect_error(cancel));
-        }
-
-        if recovery_attempt.as_deref() != Some(state_dir) {
-            if refused {
-                // A previous socket can still be on disk while launchd starts a replacement.
-                tokio::select! {
-                    biased;
-                    () = cancel.cancelled() => {
-                        return Err(self.interrupted_connect_error(cancel));
-                    }
-                    () = tokio::time::sleep(Duration::from_millis(250)) => {}
-                }
-                if !self.inner.local_online.load(Ordering::Acquire) {
-                    return Err(self.interrupted_connect_error(cancel));
-                }
-                match EnvironmentClient::connect_local(state_dir.to_path_buf(), options.clone())
-                    .await
-                {
-                    Ok(client) => return Ok(client),
-                    Err(
-                        err @ EnvironmentClientError::Channel(ChannelError::VersionMismatch {
-                            ..
-                        }),
-                    ) => {
-                        return Err(self.record_local_mismatch(&err));
-                    }
-                    Err(EnvironmentClientError::Channel(ChannelError::SocketMissing)) => {
-                        refused = false;
-                    }
-                    Err(EnvironmentClientError::Channel(ChannelError::SocketRefused)) => {}
-                    Err(err) => return Err(ShellError::Workbench(err.to_string())),
-                }
-            }
-            if !self.inner.local_online.load(Ordering::Acquire) {
-                return Err(ShellError::Workbench(String::from("Computer offline")));
-            }
-            *recovery_attempt = Some(state_dir.to_path_buf());
-            let service_dir = state_dir.to_path_buf();
-            let registered = tokio::task::spawn_blocking(move || {
-                recover_registered_service(&service_dir, refused)
-            })
+        let Err(err) = env
+            .wait_connected_with_cancel(LOCAL_CONNECT_TIMEOUT, cancel.clone())
             .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))??;
-            if !registered {
-                self.start_managed_daemon(state_dir, cancel).await?;
-                // Desktop can respawn its own child if startup fails. Registered services get one
-                // recovery request per outage so reconnect probes cannot continually restart them.
-                *recovery_attempt = None;
-            }
-            if cancel.is_cancelled() || !self.inner.local_online.load(Ordering::Acquire) {
-                return Err(self.interrupted_connect_error(cancel));
-            }
-        }
-
-        // The Rust EnvironmentClient owns retries/backoff until service readiness; this wait is a
-        // single cancellable boot deadline rather than repeated probe clients.
-        let env = EnvironmentClient::start_local(state_dir.to_path_buf(), options);
-        match env
-            .wait_connected_with_cancel(MANAGED_DAEMON_BOOT_TIMEOUT, cancel.clone())
-            .await
-        {
-            Ok(_) => Ok(env),
-            Err(err @ EnvironmentClientError::Channel(ChannelError::VersionMismatch { .. })) => {
-                env.shutdown().await;
-                Err(self.record_local_mismatch(&err))
-            }
-            Err(EnvironmentClientError::Closed) => {
-                env.shutdown().await;
-                Err(self.interrupted_connect_error(cancel))
-            }
-            Err(err) => {
-                env.shutdown().await;
-                Err(ShellError::Workbench(format!(
-                    "timed out waiting for the computer service: {err}"
-                )))
-            }
-        }
-    }
-
-    fn record_local_mismatch(&self, err: &EnvironmentClientError) -> ShellError {
-        if let EnvironmentClientError::Channel(ChannelError::VersionMismatch {
-            update_desktop,
-            daemon_version,
-        }) = &err
-        {
-            *self
-                .inner
-                .local_protocol_mismatch
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                Some((*update_desktop, daemon_version.clone()));
-            // Notify the service controller even though no Environment client was attached.
-            self.inner.environment_tx.send_replace(None);
-        }
-        ShellError::Workbench(err.to_string())
-    }
-
-    fn clear_local_mismatch(&self) {
-        *self
-            .inner
-            .local_protocol_mismatch
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-    }
-
-    /// Verifies the bundled runtime, then starts it as this app's own Host daemon.
-    async fn start_managed_daemon(
-        &self,
-        state_dir: &Path,
-        cancel: &CancellationToken,
-    ) -> Result<(), ShellError> {
-        // The signature check can take seconds, so going offline does not wait for it.
-        let runtime = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Err(self.interrupted_connect_error(cancel)),
-            verified = self.inner.bundled_runtime.verify(RuntimeSource::BundleOrStore) => verified?,
+        else {
+            return Ok(env);
         };
-        if !self.inner.local_online.load(Ordering::Acquire) {
-            return Err(self.interrupted_connect_error(cancel));
-        }
-        self.ensure_managed_daemon_spawned(&runtime, state_dir)
-    }
-
-    fn ensure_managed_daemon_spawned(
-        &self,
-        runtime: &VerifiedRuntime,
-        state_dir: &Path,
-    ) -> Result<(), ShellError> {
-        let mut guard = self
-            .inner
-            .managed_daemon
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(existing) = guard.as_mut() {
-            if existing.state_dir == state_dir && existing.child.try_wait().ok().flatten().is_none()
-            {
-                return Ok(());
-            }
-            existing.stop();
-            *guard = None;
-        }
-        let _ = std::fs::create_dir_all(state_dir);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(state_dir, std::fs::Permissions::from_mode(0o700));
-        }
-        let child = runtime
-            .command(state_dir)
-            .args(["daemon", "run"])
-            .spawn()
-            .map_err(|err| {
-                ShellError::Workbench(format!("failed to spawn managed Host daemon: {err}"))
-            })?;
-        *guard = Some(ManagedDaemon {
-            child,
-            state_dir: state_dir.to_path_buf(),
-            replacement_pid: None,
-        });
-        Ok(())
+        env.shutdown().await;
+        Err(match err {
+            EnvironmentClientError::Closed => self.interrupted_connect_error(cancel),
+            err => ShellError::Workbench(err.to_string()),
+        })
     }
 
     /// Mounts an overlay pane (Peek or Scratch) beside the layout panes, without unmounting or
@@ -2676,36 +2333,6 @@ fn target_offline(catalog: &EnvironmentCatalog, core_id: Option<&str>) -> String
     }
 }
 
-fn should_manage_daemon() -> bool {
-    std::env::var("SIGO_MANAGE_HOST_DAEMON").as_deref() != Ok("0")
-        && std::env::var("SIGO_DESKTOP_DAEMON_MODE").as_deref() != Ok("external")
-}
-
-fn recover_registered_service(state_dir: &Path, refused: bool) -> Result<bool, ShellError> {
-    let recover = || {
-        let registration = daemon_registration(state_dir)?;
-        if !has_service_definition(&registration)? {
-            return Ok(false);
-        }
-        match query_service_status(&registration)?.state {
-            ServiceState::Running if refused => {
-                restart_service(&registration)?;
-            }
-            ServiceState::Stopped => {
-                start_service(&registration)?;
-            }
-            _ => {}
-        }
-        Ok(true)
-    };
-    recover().map_err(|err: sigo_host_core::ServiceError| {
-        tracing::warn!(error = %err, "could not recover registered Host daemon");
-        ShellError::Workbench(String::from(
-            "Could not start the computer service. Try again.",
-        ))
-    })
-}
-
 /// Bridge label for the top of local history; empty while the view is anywhere else.
 fn history_boundary_label(boundary: Option<HistoryBoundary>) -> &'static str {
     boundary.map_or("", HistoryBoundary::label)
@@ -2714,7 +2341,6 @@ fn history_boundary_label(boundary: Option<HistoryBoundary>) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bundled_runtime::testing::FakeRuntime;
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -2743,48 +2369,42 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn connecting_never_starts_a_runtime_that_fails_verification() {
-        let fake = FakeRuntime::new("exec sleep 30");
-        let workbench = WorkbenchManager::with_runtime(
-            ShellStore::new(),
-            BundledRuntime::enforcing(fake.executable(), |_| false),
-        );
-        let result = workbench
-            .start_managed_daemon(&fake.state_dir(), &CancellationToken::new())
-            .await;
-        assert!(
-            matches!(&result, Err(ShellError::Workbench(message)) if message.contains("Reinstall Sigo")),
-            "{result:?}"
-        );
-        assert!(workbench.managed_daemon_pid().is_none());
-        assert!(workbench.bundled_runtime().is_rejected());
-        assert_eq!(fake.recorded(), None);
-    }
+    async fn a_workbench_that_does_not_open_keeps_its_channel_for_the_next_try() {
+        // The fake Host answers the catalog and refuses terminal streams.
+        let host = crate::fake_host::FakeHost::connect("env-local").await;
+        let workbench = WorkbenchManager::new(ShellStore::new());
+        workbench.allow_local_connection(true);
+        workbench.window_demand().set_open(true);
+        *workbench.inner.local_connect.lock().await = Some(host.client.clone());
 
-    #[tokio::test]
-    async fn connecting_starts_a_runtime_that_passes_verification() {
-        let fake = FakeRuntime::new("exec sleep 30");
-        let workbench = WorkbenchManager::with_runtime(
-            ShellStore::new(),
-            BundledRuntime::enforcing(fake.executable(), |_| true),
-        );
-        workbench
-            .start_managed_daemon(&fake.state_dir(), &CancellationToken::new())
-            .await
-            .expect("a trusted runtime starts");
-        assert_eq!(fake.wait_recorded().await, "desktop daemon run");
-        workbench.stop_managed_daemon_only().await;
+        for _ in 0..3 {
+            let opened = workbench
+                .dispatch_intent_async(ShellIntent::ConnectLocal {
+                    state_dir: Some(String::from("/nonexistent")),
+                })
+                .await;
+            assert!(opened.is_err());
+            assert!(workbench.active_environment().is_none());
+            assert!(workbench.has_unopened_connection().await);
+        }
+        assert_eq!(host.host.connects(), 1);
+        assert_eq!(host.client.snapshot().generation, 1);
+
+        workbench.disconnect_local().await;
+        assert!(!host.client.snapshot().connected);
+        assert!(!workbench.has_unopened_connection().await);
     }
 
     #[tokio::test]
     async fn going_offline_supersedes_a_queued_connection() {
         let workbench = WorkbenchManager::new(ShellStore::new());
+        workbench.allow_local_connection(true);
         let state_dir = std::env::temp_dir().join(format!("sigo-offline-{}", uuid::Uuid::new_v4()));
         let guard = workbench.inner.local_connect.lock().await;
         let connect = workbench.dispatch_intent_async(ShellIntent::ConnectLocal {
             state_dir: Some(state_dir.to_string_lossy().into_owned()),
         });
-        let stop = workbench.stop_managed_daemon_only();
+        let stop = workbench.disconnect_local();
         tokio::pin!(connect, stop);
         tokio::select! {
             biased;
@@ -2798,7 +2418,6 @@ mod tests {
             matches!(connection, Err(ShellError::Workbench(message)) if message == "Computer offline")
         );
         assert!(workbench.active_environment().is_none());
-        assert!(workbench.managed_daemon_pid().is_none());
         assert!(!state_dir.exists());
     }
 }

@@ -5,7 +5,6 @@ import { useState } from "react";
 
 import { Button, SplitSidebar, type SplitSidebarSection } from "../../../ui/index.ts";
 import { SigoMark } from "../../account/brand-icons.tsx";
-import { useCloudUsage } from "../../cloud/cloud-api.ts";
 import { rowKey } from "../../inbox/inbox-rows.tsx";
 import { AccountRow } from "./account-row.tsx";
 import { ComputerBranch, type PlaceInFront } from "./computer-branch.tsx";
@@ -124,7 +123,6 @@ function ComputerList({
 }) {
   /** What the person folded or unfolded; it wins over the default. */
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const cloud = new Set(useCloudUsage().data?.environments.map((item) => item.environmentId));
   if (!computers)
     return onRetry ? (
       <div role="alert" className="flex items-center gap-2 px-2 py-1 text-caption text-fg-subtle">
@@ -151,7 +149,7 @@ function ComputerList({
               key={id}
               service={service}
               computer={computer}
-              cloud={cloud.has(id)}
+              cloud={computer.origin?.kind === "cloud"}
               followed={opened || open}
               open={open}
               inFront={
