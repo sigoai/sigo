@@ -915,7 +915,7 @@ pub(crate) fn codex_permission_entry(
     };
     Some(PermissionEntry {
         question: cut_ellipsis(&question, 1024),
-        command: Some(cut_ellipsis(command?, 4096)),
+        command: Some(command?.to_owned()),
         ..entry
     })
 }

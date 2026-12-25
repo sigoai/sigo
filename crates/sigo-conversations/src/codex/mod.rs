@@ -41,7 +41,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         marks: &['\u{203a}'],
         examples: &[],
         suggests: false,
-        command_heads: &[],
+        command_box: None,
     },
     keys: KeyFacts {
         focus: Some("shift+left"),

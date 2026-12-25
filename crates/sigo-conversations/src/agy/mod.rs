@@ -39,7 +39,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         marks: &['>', '\u{276f}'],
         examples: &[],
         suggests: false,
-        command_heads: &["Requesting permission for:"],
+        command_box: Some(("Requesting permission for:", "Run this command?")),
     },
     keys: KeyFacts {
         focus: None,

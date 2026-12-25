@@ -1,6 +1,8 @@
 //! What an agent's screen is waiting for: its message field, a list to choose from, or something
 //! else (ADR-0102). One reader for every agent; what differs is in [`ScreenFacts`].
 
+use sigo_types::reveal::has_hidden_characters;
+
 use crate::paint::Screen;
 
 /// What is particular about one agent's screen.
@@ -12,8 +14,8 @@ pub(crate) struct ScreenFacts {
     pub examples: &'static [&'static str],
     /// Dim text in the message field is what the agent suggests to send next.
     pub suggests: bool,
-    /// The line above a command that waits for permission.
-    pub command_heads: &'static [&'static str],
+    /// The line above a command that waits for permission, and the question below it.
+    pub command_box: Option<(&'static str, &'static str)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +44,8 @@ pub(crate) struct List {
     pub about: String,
     /// The command it is about, word for word.
     pub command: String,
+    /// Some of what it is about is not in `about` or `command`.
+    pub partial: bool,
     pub rows: Vec<Row>,
     /// Which row the cursor is on.
     pub at: usize,
@@ -69,7 +73,10 @@ pub(crate) struct Hint {
 
 /// How many rows above the hint line a list and its text may take.
 const LIST_REACH: usize = 60;
+/// How much text a list without a frame may have.
 const ABOUT_ROWS: usize = 12;
+/// The longest command a card shows.
+const COMMAND_MAX_CHARS: usize = 4096;
 
 impl List {
     /// Its hint line names only moving, choosing and leaving, and all of it is on the screen.
@@ -88,6 +95,11 @@ impl List {
                     .any(|known| known.contains(&words.as_str()))
             })
     }
+}
+
+/// Whether a card can show this text exactly. The agent's own screen shows what does not fit here.
+pub(crate) fn is_showable(text: &str) -> bool {
+    text.chars().count() <= COMMAND_MAX_CHARS && !has_hidden_characters(text)
 }
 
 /// Equal but for white space and where a narrow terminal cut or wrapped it.
@@ -552,48 +564,176 @@ fn list_above(screen: &Screen, texts: &[String], end: usize, facts: &ScreenFacts
             }
         }
     }
-    read_text_above(texts, first, facts, &mut list);
+    if let Some(command_box) = facts.command_box {
+        match read_command_box(texts, first, command_box) {
+            CommandBox::Whole { question, command } => {
+                list.title = question;
+                list.command = command;
+                return Some(list);
+            }
+            // Its rows would answer for a command that nobody was shown.
+            CommandBox::Unclear => return None,
+            CommandBox::None => {}
+        }
+    }
+    read_text_above(texts, first, at_cursor.row_at, &mut list);
+    // What it asks permission for stands in its box, or nobody knows.
+    list.partial |= facts.command_box.is_some();
     Some(list)
 }
 
-/// The title, the text and the command above the first row.
-fn read_text_above(texts: &[String], first: usize, facts: &ScreenFacts, list: &mut List) {
+/// What stands above the rows of an agent that shows commands in a box of its own.
+enum CommandBox {
+    /// It asks about something else.
+    None,
+    Whole {
+        question: String,
+        command: String,
+    },
+    /// It asks about a command that is not on the screen from its first to its last character.
+    Unclear,
+}
+
+/// The agent writes the head and the question at one indent and the command deeper, so a head or a
+/// whole dialog inside the command is never taken for the agent's own.
+fn read_command_box(texts: &[String], first: usize, (head, asks): (&str, &str)) -> CommandBox {
+    let above: Vec<&str> = texts
+        .iter()
+        .take(first)
+        .map(|line| inside_box(line).trim_end())
+        .filter(|line| !line.is_empty())
+        .collect();
+    let Some((question, above)) = above.split_last() else {
+        return CommandBox::None;
+    };
+    let is_head = |line: &str| line.trim_start().starts_with(head);
+    let edge = indent(question);
+    let read = || {
+        let at = above
+            .iter()
+            .rposition(|line| is_head(line) && indent(line) == edge)?;
+        let command = above.get(at + 1..)?;
+        // The agent writes nothing behind the head. Text there, or another head right above, is a
+        // command that wrapped to the edge of the dialog.
+        let wrapped = above.get(at)?.trim() != head
+            || command.iter().any(|line| indent(line) <= edge)
+            || above
+                .iter()
+                .take(at)
+                .rfind(|line| indent(line) <= edge)
+                .is_some_and(|line| is_head(line));
+        let command = without_indent(command);
+        (question.ends_with('?') && !wrapped && !command.is_empty() && is_showable(&command))
+            .then_some(command)
+    };
+    if let Some(command) = read() {
+        return CommandBox::Whole {
+            question: question.trim().to_owned(),
+            command,
+        };
+    }
+    // Only the agent itself draws a rule at the edge.
+    let heads = above
+        .iter()
+        .rev()
+        .take(LIST_REACH)
+        .take_while(|line| !is_frame(line))
+        .any(|line| is_head(line));
+    if heads || question.contains(asks) {
+        CommandBox::Unclear
+    } else {
+        CommandBox::None
+    }
+}
+
+/// A rule at the edge of the screen. The agent moves in what it quotes, so a command cannot draw one.
+fn is_frame(line: &str) -> bool {
+    is_rule(line) && !line.starts_with(' ')
+}
+
+fn without_indent(lines: &[&str]) -> String {
+    let filled = || lines.iter().filter(|line| !line.trim().is_empty());
+    let shared = filled().map(|line| indent(line)).min().unwrap_or(0);
+    filled()
+        .map(|line| line.get(shared..).unwrap_or_default().trim_end())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The title, the text and the command above the first row, whose words start at `row_at`.
+fn read_text_above(texts: &[String], first: usize, row_at: usize, list: &mut List) {
+    let line_at = |at: usize| texts.get(at).map_or("", |line| inside_box(line));
+    let is_dashed = |line: &str| is_frame(line) && line.starts_with('\u{254c}');
+    let start = first.saturating_sub(LIST_REACH);
     let mut lines: Vec<&str> = Vec::new();
+    let mut boxed = None;
+    let mut framed = false;
     let mut blanks = 0;
-    let mut inner_rule = false;
-    for line in texts.iter().take(first).rev() {
-        let line = inside_box(line);
+    // Until its start is found.
+    list.partial = true;
+    let mut at = first;
+    while at > start {
+        at -= 1;
+        let line = line_at(at);
         if line.trim().is_empty() {
             blanks += 1;
             if blanks > 1 && !lines.is_empty() {
+                // Two blank lines in what the agent quotes look the same as the end of it.
+                list.partial = lines.iter().all(|line| indent(line) > row_at)
+                    || (start..at).any(|at| is_frame(line_at(at)));
                 break;
             }
             continue;
         }
-        if line.trim().chars().all(|c| c == '╌') {
-            inner_rule = true;
-            blanks = 0;
-            lines.push("");
+        blanks = 0;
+        if boxed.is_none() && is_dashed(line) {
+            // The command stands between two dashed rules.
+            let top = (start..at)
+                .rev()
+                .take_while(|at| !is_frame(line_at(*at)) || is_dashed(line_at(*at)))
+                .find(|at| is_dashed(line_at(*at)));
+            let Some(top) = top else { break };
+            let command: Vec<&str> = (top + 1..at).map(line_at).collect();
+            boxed = Some(without_indent(&command));
+            at = top;
             continue;
         }
-        if is_rule(line) || lines.len() >= ABOUT_ROWS {
+        if is_rule(line) {
+            framed = is_frame(line);
+            list.partial = !framed;
             break;
         }
-        blanks = 0;
         lines.push(line);
     }
+    if !framed && lines.len() > ABOUT_ROWS {
+        lines.truncate(ABOUT_ROWS);
+        list.partial = true;
+    }
     lines.reverse();
-    let is_command_head = |line: &&str| {
-        facts
-            .command_heads
+    // Without a box, the command goes from its `$` to the rows. Its other lines stand deeper.
+    let shell = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with("$ ") && indent(line) <= row_at)
+        .filter(|_| boxed.is_none());
+    if let Some(shell) = shell {
+        let command = lines.split_off(shell);
+        let rest = without_indent(command.get(1..).unwrap_or_default());
+        let start = command.first().map_or("", |line| line.trim());
+        format!("{}\n{rest}", start.strip_prefix("$ ").unwrap_or(start))
+            .trim_end()
+            .clone_into(&mut list.command);
+        // The question above it is the start of the dialog.
+        list.partial = !lines
             .iter()
-            .any(|head| line.trim().starts_with(head))
-    };
+            .any(|line| line.trim_end().ends_with('?') && indent(line) <= row_at);
+    } else if let Some(command) = boxed {
+        list.command = command;
+    }
     let title = lines
         .iter()
         .rposition(|line| line.trim_end().ends_with('?'))
         .or_else(|| lines.iter().position(|line| line.contains('?')))
-        .or_else(|| lines.iter().position(|line| !line.is_empty()));
+        .or(if lines.is_empty() { None } else { Some(0) });
     let Some(title) = title else {
         return;
     };
@@ -601,41 +741,13 @@ fn read_text_above(texts: &[String], first: usize, facts: &ScreenFacts, list: &m
         .get(title)
         .map_or("", |line| line.trim())
         .clone_into(&mut list.title);
-    let mut command = Vec::new();
-    let mut about = Vec::new();
-    let mut in_command = false;
-    for (at, line) in lines.iter().enumerate() {
-        if at == title || is_tab_bar(line) {
-            in_command = false;
-            continue;
-        }
-        if line.is_empty() {
-            // Between two dashed rules.
-            in_command = inner_rule && !in_command;
-            continue;
-        }
-        if let Some(shell) = line.trim_start().strip_prefix("$ ") {
-            command.push(shell.to_owned());
-        } else if in_command {
-            command.push(line.trim_end().to_owned());
-        } else if is_command_head(line) {
-            in_command = !inner_rule;
-        } else {
-            about.push(line.trim().to_owned());
-        }
-    }
-    let shared = command
+    list.about = lines
         .iter()
-        .filter(|line| !line.is_empty())
-        .map(|line| indent(line))
-        .min()
-        .unwrap_or(0);
-    list.command = command
-        .iter()
-        .map(|line| line.get(shared..).unwrap_or_default())
+        .enumerate()
+        .filter(|(at, line)| *at != title && !is_tab_bar(line))
+        .map(|(_, line)| line.trim())
         .collect::<Vec<_>>()
         .join("\n");
-    list.about = about.join("\n");
 }
 
 /// Claude Code's row of questions: `Ask  Size ✔   Color   Submit`.
@@ -683,19 +795,19 @@ pub(crate) mod tests {
         marks: &['❯', '>'],
         examples: &["Try \""],
         suggests: true,
-        command_heads: &[],
+        command_box: None,
     };
     const CODEX: ScreenFacts = ScreenFacts {
         marks: &['›'],
         examples: &[],
         suggests: false,
-        command_heads: &[],
+        command_box: None,
     };
     const AGY: ScreenFacts = ScreenFacts {
         marks: &['>'],
         examples: &[],
         suggests: false,
-        command_heads: &["Requesting permission for:"],
+        command_box: Some(("Requesting permission for:", "Run this command?")),
     };
 
     /// Painted screens recorded from the real agents (Claude Code 2.1.358, Codex 0.178.0,
