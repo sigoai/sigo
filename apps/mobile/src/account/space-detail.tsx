@@ -301,7 +301,8 @@ export function SpaceDetail({
                 accessibilityLabel={`${title}, ${count === 1 ? "1 pane" : `${count} panes`}`}
                 testID={`space-tab-chip-${tab.id}`}
                 onPress={() => chooseTab(tab.id)}
-                style={({ pressed }) => [
+                className="active:opacity-60"
+                style={[
                   styles.tabChip,
                   selected
                     ? {
@@ -310,7 +311,6 @@ export function SpaceDetail({
                         borderColor: colors.line,
                       }
                     : { backgroundColor: colors.fillKey },
-                  pressed && styles.pressed,
                 ]}
               >
                 <PaneStatusDot status={urgency} pingKey={`tab:${space.coreId}:${tab.id}`} />
@@ -361,11 +361,8 @@ export function SpaceDetail({
             disabled={creatingTerminal}
             testID="space-add-terminal"
             onPress={() => onAddTerminal(currentTab.id)}
-            style={({ pressed }) => [
-              styles.addButton,
-              { borderColor: colors.line },
-              (pressed || creatingTerminal) && styles.pressed,
-            ]}
+            className={creatingTerminal ? "opacity-60" : "active:opacity-60"}
+            style={[styles.addButton, { borderColor: colors.line }]}
           >
             {creatingTerminal ? (
               <>

@@ -232,12 +232,8 @@ function PaneCard({
       accessibilityState={{ selected: current }}
       testID={`space-pane-${reference.terminalId}`}
       onPress={() => onOpenTerminal(reference, pane.title, pane.place)}
-      style={({ pressed }) => [
-        styles.paneCard,
-        borderStyle,
-        { flex, backgroundColor: colors.surfaceTerminal },
-        pressed && styles.panePressed,
-      ]}
+      className="active:opacity-70"
+      style={[styles.paneCard, borderStyle, { flex, backgroundColor: colors.surfaceTerminal }]}
     >
       {content}
     </Pressable>
@@ -382,7 +378,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     flexDirection: "column",
   },
-  panePressed: { opacity: 0.72 },
   paneHeader: {
     flexDirection: "row",
     alignItems: "center",

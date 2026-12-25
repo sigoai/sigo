@@ -355,10 +355,10 @@ function SpaceRow({
         testID={`space-row-${space.coreId}-${space.spaceId}`}
         accessibilityRole="button"
         accessibilityLabel={`${space.name}${branch ? `, ${branch}` : ""}, linked worktree`}
-        style={({ pressed }) => [
+        className="active:opacity-60"
+        style={[
           styles.nestedRow,
           { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineHair },
-          pressed && styles.pressed,
         ]}
       >
         <Icon accessible={false} name="git-branch-outline" size={14} color={colors.fgSubtle} />
@@ -388,7 +388,8 @@ function SpaceRow({
       testID={`space-row-${space.coreId}-${space.spaceId}`}
       accessibilityRole="button"
       accessibilityLabel={`${space.name}${branch ? `, ${branch}` : ""}`}
-      style={({ pressed }) => [styles.primaryRow, pressed && styles.pressed]}
+      className="active:opacity-60"
+      style={styles.primaryRow}
     >
       <TerminalTile label={space.name} size="sm" />
       <View style={styles.primaryText}>

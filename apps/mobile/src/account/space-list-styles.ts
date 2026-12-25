@@ -31,5 +31,4 @@ export const spaceListStyles = StyleSheet.create({
     minWidth: 0,
     paddingVertical: 7,
   },
-  pressed: { opacity: 0.65 },
 });

@@ -90,6 +90,8 @@
     "sigo/no-unread-dot": "error",
     "sigo/no-dim-unfocused-pane": "error",
     "sigo/no-emoji-icon": "error",
+    // NativeWind turns a function style into `{}`, so the view loses its layout without a warning.
+    "sigo/no-function-style": "error",
     // Forbid hand-written string literal unions duplicating @sigo/*/contract z.enum schemas (SIGO-560).
     "sigo/derive-from-schema": "error",
     // ADR-0057: production code never imports scripted models or names test-only switches (SIGO-640).
