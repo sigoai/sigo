@@ -16,8 +16,9 @@ const encode = (text: string) => new TextEncoder().encode(text);
 it("takes control and numbers input from mount to keystroke", () => {
   const machine = new TerminalMachine();
   expect(machine.state).toEqual({ kind: "unmounted" });
-  expect(machine.mount(true, true)).toEqual([{ kind: "mount", visible: true }]);
-  machine.resized(80, 24, 10, 20);
+  expect(machine.mount(80, 24, 10, 20, true, true)).toEqual([
+    { kind: "mount", cols: 80, rows: 24, visible: true },
+  ]);
   const take = machine.mounted().find((action) => action.kind === "take");
   expect(take).toMatchObject({ cols: 80, rows: 24, resume: false });
 
@@ -34,8 +35,7 @@ it("takes control and numbers input from mount to keystroke", () => {
 
 it("only observes without autoTake, and names the device in control", () => {
   const machine = new TerminalMachine();
-  machine.mount(true, false);
-  machine.resized(80, 24, 10, 20);
+  machine.mount(80, 24, 10, 20, true, false);
   expect(machine.mounted().filter((action) => action.kind === "take")).toEqual([]);
   machine.control(3, 0, "none", 0, 0, "other", "Phone");
   expect(machine.state).toEqual({ kind: "observing", holder: "Phone" });
@@ -46,8 +46,7 @@ it("only observes without autoTake, and names the device in control", () => {
 
 it("corrects a stated grid, and resumes after the Host daemon stopped", () => {
   const machine = new TerminalMachine();
-  machine.mount(true, true);
-  machine.resized(80, 24, 10, 20);
+  machine.mount(80, 24, 10, 20, true, true);
   machine.mounted();
   expect(machine.control(7, 1, "taken", 200, 120, "self")).toContainEqual({
     kind: "resize",
@@ -64,8 +63,7 @@ it("corrects a stated grid, and resumes after the Host daemon stopped", () => {
 
 it("reclaims a size another viewer changed only when the user types", () => {
   const machine = new TerminalMachine();
-  machine.mount(true, true);
-  machine.resized(80, 24, 10, 20);
+  machine.mount(80, 24, 10, 20, true, true);
   machine.mounted();
   machine.control(7, 1, "taken", 80, 24, "self");
   expect(machine.ptyMoved(0, 200, 120)).toEqual([]);

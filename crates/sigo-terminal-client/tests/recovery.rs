@@ -530,6 +530,10 @@ async fn a_remount_keeps_visibility_lane_and_grid_and_only_the_holder_takes() {
                 UpstreamRecord::Mount {
                     mount_id: 1,
                     visible: true,
+                    grid: TerminalGrid {
+                        cols: 100,
+                        rows: 30
+                    },
                     ..
                 },
                 UpstreamRecord::Mount {
@@ -554,6 +558,10 @@ async fn a_remount_keeps_visibility_lane_and_grid_and_only_the_holder_takes() {
             [UpstreamRecord::Mount {
                 mount_id: 3,
                 visible: false,
+                grid: TerminalGrid {
+                    cols: 100,
+                    rows: 30
+                },
                 ..
             }]
         ),

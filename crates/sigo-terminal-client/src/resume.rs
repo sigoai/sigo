@@ -237,6 +237,7 @@ mod tests {
             first_mount,
             UpstreamRecord::Mount {
                 mount_id: 1,
+                grid: TerminalGrid { cols: 80, rows: 24 },
                 mode: MountMode::Resume(None),
                 ..
             }
@@ -338,6 +339,7 @@ mod tests {
             resume_mount,
             UpstreamRecord::Mount {
                 mount_id: 1,
+                grid: TerminalGrid { cols: 80, rows: 24 },
                 mode: MountMode::Resume(Some(TerminalResumeCursor { ref id, offset })),
                 ..
             } if id == "daemon-a:t7" && offset == part1.len() as u64

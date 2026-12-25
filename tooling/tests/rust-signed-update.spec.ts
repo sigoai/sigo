@@ -440,6 +440,7 @@ test("Rust live signed upgrade resumes terminal with zero gaps and rolls back br
       mountId: 1,
       clientInstance,
       visible: true,
+      grid: { cols: 80, rows: 24 },
       reference,
       resume: {},
     });
@@ -492,6 +493,7 @@ test("Rust live signed upgrade resumes terminal with zero gaps and rolls back br
         mountId: 1,
         clientInstance,
         visible: true,
+        grid: { cols: 80, rows: 24 },
         reference,
         resume: { cursor },
       });

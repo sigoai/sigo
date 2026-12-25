@@ -197,7 +197,12 @@ export function environment() {
   return { ...fakeEnvironmentConnection(), join };
 }
 
+/** Renderers whose frame has a size. */
+const laidOut = new WeakSet<Root>();
+
+/** The native view reports its cells. A device has laid out the frame by then, so do that too. */
 export async function openTerminal(renderer: Root) {
+  if (!laidOut.has(renderer)) layoutTerminal(renderer);
   const native = byTestID(renderer, "native-terminal");
   act(() =>
     native.props.onResize({
@@ -207,8 +212,9 @@ export async function openTerminal(renderer: Root) {
   await flush();
 }
 
-/** Give the terminal canvas a visible size to compute preferredGrid; required for implicit take control and sending. */
+/** Give the terminal canvas a visible size to compute preferredGrid, before or after `openTerminal`. */
 export function layoutTerminal(renderer: Root, width = 160, height = 128) {
+  laidOut.add(renderer);
   const scroll = renderer.container.queryAll(
     (element) => element.type === "ScrollView" && typeof element.props.onLayout === "function",
   )[0];

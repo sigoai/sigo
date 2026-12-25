@@ -336,6 +336,10 @@ async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
                                 visible: true,
                                 screen_only: false,
                                 reference: reference.clone(),
+                                grid: TerminalGrid {
+                                    cols: 100,
+                                    rows: 30,
+                                },
                                 mode: MountMode::Standard,
                             })
                             .unwrap(),
@@ -548,6 +552,10 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
             visible: false,
             screen_only: false,
             reference: reference.clone(),
+            grid: TerminalGrid {
+                cols: 100,
+                rows: 30,
+            },
             mode: MountMode::Standard,
         })
         .unwrap(),
@@ -925,6 +933,10 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
             visible: true,
             screen_only: false,
             reference: reference.clone(),
+            grid: TerminalGrid {
+                cols: 100,
+                rows: 30,
+            },
             mode: MountMode::Standard,
         })
         .unwrap(),
@@ -1059,6 +1071,10 @@ async fn history_larger_than_the_resume_ring_reaches_the_first_mount() {
         visible: true,
         screen_only: false,
         reference,
+        grid: TerminalGrid {
+            cols: 100,
+            rows: 30,
+        },
         mode: MountMode::Resume(None),
     };
     stream.send(encode_upstream(&mount).unwrap()).await.unwrap();
@@ -1167,6 +1183,10 @@ async fn panes_on_two_streams_of_one_client_take_control_from_each_other() {
             visible: true,
             screen_only: false,
             reference: reference.clone(),
+            grid: TerminalGrid {
+                cols: 100,
+                rows: 30,
+            },
             mode: MountMode::Standard,
         };
         stream.send(encode_upstream(&mount).unwrap()).await.unwrap();
@@ -1235,6 +1255,10 @@ async fn the_later_of_two_connections_that_arrive_together_takes_control() {
             visible: true,
             screen_only: false,
             reference: reference.clone(),
+            grid: TerminalGrid {
+                cols: 100,
+                rows: 30,
+            },
             mode: MountMode::Standard,
         };
         stream.send(encode_upstream(&mount).unwrap()).await.unwrap();
@@ -1247,8 +1271,8 @@ async fn the_later_of_two_connections_that_arrive_together_takes_control() {
     daemon.stop().await;
 }
 
-/// The Host daemon attaches to core for every mount. A viewer that only observes must leave the
-/// PTY at the size the program has (ADR-0095).
+/// The Host daemon attaches to core for every mount, with the grid that the client measured. A viewer
+/// that only observes must leave the PTY at the size the program has (ADR-0095).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn observing_never_changes_the_size_of_the_pty() {
     let dir = TempDirGuard::new("sigo-passive");
@@ -1285,6 +1309,10 @@ async fn observing_never_changes_the_size_of_the_pty() {
         visible: true,
         screen_only: false,
         reference: find_terminal_ref(&client, "sized").await,
+        grid: TerminalGrid {
+            cols: 100,
+            rows: 30,
+        },
         mode: MountMode::Standard,
     };
     holder.send(encode_upstream(&mount).unwrap()).await.unwrap();
@@ -1294,17 +1322,24 @@ async fn observing_never_changes_the_size_of_the_pty() {
     );
     let before = [hc.size("sized"), hc.size("fresh")];
     assert_eq!(before[0], (111, 33), "the size of its holder");
-    assert_ne!(before[1], (80, 24), "a placeholder size would not show");
+    let observer = TerminalGrid { cols: 77, rows: 19 };
+    assert_ne!(before[1], (77, 19), "the observer's grid would not show");
 
     let stream = client.open_terminal_records_stream().unwrap();
-    for (mount_id, name, visible) in [(1, "sized", true), (2, "sized", false), (3, "fresh", true)] {
+    for (mount_id, name, visible, mode) in [
+        (1, "sized", true, MountMode::Resume(None)),
+        (2, "sized", false, MountMode::Resume(None)),
+        (3, "fresh", true, MountMode::Resume(None)),
+        (4, "fresh", true, MountMode::Standard),
+    ] {
         let mount = UpstreamRecord::Mount {
             mount_id,
             client: ClientInstanceId([1; 16]),
             visible,
             screen_only: false,
             reference: find_terminal_ref(&client, name).await,
-            mode: MountMode::Resume(None),
+            grid: observer,
+            mode,
         };
         stream.send(encode_upstream(&mount).unwrap()).await.unwrap();
     }
@@ -1325,7 +1360,7 @@ async fn observing_never_changes_the_size_of_the_pty() {
             }
         }
     }
-    assert_eq!(mounted, 3);
+    assert_eq!(mounted, 4);
     assert_eq!([hc.size("sized"), hc.size("fresh")], before);
 
     // Herdr sizes the other terminal and leaves again. The observer stays attached, and core does

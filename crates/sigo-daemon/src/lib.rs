@@ -77,8 +77,8 @@ mod tests {
     /// terminal records (ADR-0095). Raise both numbers together.
     #[test]
     fn terminal_records_revision_moves_with_the_environment_protocol() {
-        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [2]);
-        assert_eq!(sigo_records::records::TERMINAL_RECORDS_VERSION, 9);
+        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [3]);
+        assert_eq!(sigo_records::records::TERMINAL_RECORDS_VERSION, 10);
     }
 
     use std::fs;

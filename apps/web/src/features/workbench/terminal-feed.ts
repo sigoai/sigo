@@ -78,6 +78,7 @@ export function actionRecord(
         clientInstance,
         visible: action.visible,
         reference,
+        grid: { cols: action.cols, rows: action.rows },
         resume: { ...(cursor && { cursor }) },
       };
     case "take": {

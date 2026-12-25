@@ -353,6 +353,10 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
                                 visible: true,
                                 screen_only: false,
                                 reference: reference.clone(),
+                                grid: TerminalGrid {
+                                    cols: 100,
+                                    rows: 30,
+                                },
                                 mode: MountMode::Resume(None),
                             })
                             .unwrap(),
@@ -574,6 +578,10 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
                                     visible: true,
                                     screen_only: false,
                                     reference: reference.clone(),
+                                    grid: TerminalGrid {
+                                        cols: 100,
+                                        rows: 30,
+                                    },
                                     mode: MountMode::Resume(None),
                                 })
                                 .unwrap(),
@@ -633,6 +641,10 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
                                     visible: true,
                                     screen_only: false,
                                     reference: reference.clone(),
+                                    grid: TerminalGrid {
+                                        cols: 100,
+                                        rows: 30,
+                                    },
                                     mode: MountMode::Resume(cursor.clone()),
                                 })
                                 .unwrap(),
@@ -710,6 +722,10 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
                                     visible: true,
                                     screen_only: false,
                                     reference: reference.clone(),
+                                    grid: TerminalGrid {
+                                        cols: 100,
+                                        rows: 30,
+                                    },
                                     mode: MountMode::Resume(None),
                                 })
                                 .unwrap(),
@@ -748,6 +764,10 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
                                 visible: true,
                                 screen_only: false,
                                 reference: reference.clone(),
+                                grid: TerminalGrid {
+                                    cols: 100,
+                                    rows: 30,
+                                },
                                 mode: MountMode::Resume(cursor.clone()),
                             })
                             .unwrap(),

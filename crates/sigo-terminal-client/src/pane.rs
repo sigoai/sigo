@@ -2128,12 +2128,16 @@ impl TerminalPane {
     /// The record for one action, or `None` for an outcome that only this client shows.
     fn upstream_record(&self, core: &PaneCore, action: TerminalAction) -> Option<UpstreamRecord> {
         Some(match action {
-            TerminalAction::SendMount { visible } => UpstreamRecord::Mount {
+            TerminalAction::SendMount { grid, visible } => UpstreamRecord::Mount {
                 mount_id: self.mount_id,
                 client: this_client(),
                 visible,
                 screen_only: false,
                 reference: self.address.to_record_reference(),
+                grid: TerminalGrid {
+                    cols: grid.cols,
+                    rows: grid.rows,
+                },
                 mode: core.resume.mount_mode(),
             },
             TerminalAction::SendVisibility { visible } => UpstreamRecord::Visibility {

@@ -1,6 +1,6 @@
 // Terminal observer grid measurement: fits the terminal cells to the laid-out frame and the input rows.
 import type { TerminalGrid } from "@sigo/terminals/contract";
-import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import { useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 
 import { fitsGrid, type GridMetrics, type Viewer } from "./terminal-observer-surface.ts";
 
@@ -12,6 +12,10 @@ export function useObserverGrid(ctx: {
   readonly setPreferredGrid: Dispatch<SetStateAction<TerminalGrid | undefined>>;
 }) {
   const { bounds, metrics, viewer, fontScale, setPreferredGrid } = ctx;
+  /** The grid measured last, also while the frame is covered or hidden. */
+  const lastGrid = useRef<TerminalGrid>(undefined);
+  /** A grid was measured once. */
+  const [ready, setReady] = useState(false);
 
   function frameGrid(): TerminalGrid | undefined {
     const frame = bounds.current;
@@ -23,6 +27,7 @@ export function useObserverGrid(ctx: {
 
   function measureGridForConnection(connection: Viewer | undefined) {
     const grid = frameGrid();
+    if (grid) lastGrid.current = grid;
     if (connection) {
       if (grid) connection.preferredGrid = grid;
       else delete connection.preferredGrid;
@@ -32,8 +37,14 @@ export function useObserverGrid(ctx: {
 
   function measureGrid() {
     const grid = measureGridForConnection(viewer.current);
+    if (grid) setReady(true);
     setPreferredGrid((current) => (grid && fitsGrid(current, grid) ? current : grid));
   }
 
-  return { frameGrid, measureGrid, measureGridForConnection };
+  function initializeConnection(connection: Viewer) {
+    measureGridForConnection(connection);
+    return lastGrid.current;
+  }
+
+  return { ready, measureGrid, initializeConnection };
 }

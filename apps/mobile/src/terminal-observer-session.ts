@@ -85,7 +85,6 @@ export function useObserverSession(props: TerminalObserverProps) {
   const metrics = useRef<GridMetrics | undefined>(undefined);
   const bounds = useRef<{ width: number; height: number }>(undefined);
   const waiting = useRef<((metrics: GridMetrics) => void) | undefined>(undefined);
-  const [ready, setReady] = useState(false);
   const [viewport, setViewport] = useState(initialViewport);
   const [observedGrid, setObservedGrid] = useState<GridMetrics>();
   const fontSize = useStore(terminalFontSizeStore, (value) => value);
@@ -171,7 +170,7 @@ export function useObserverSession(props: TerminalObserverProps) {
   } = model;
 
   const fontGesture = useTerminalFontGesture(baseFontPoints !== undefined, setPreviewFontSize);
-  const { measureGrid, measureGridForConnection } = useObserverGrid({
+  const { ready, measureGrid, initializeConnection } = useObserverGrid({
     bounds,
     metrics,
     viewer,
@@ -179,7 +178,7 @@ export function useObserverSession(props: TerminalObserverProps) {
     setPreferredGrid,
   });
 
-  const initializeConnectionGrid = useEffectEvent(measureGridForConnection);
+  const initializeConnectionGrid = useEffectEvent(initializeConnection);
   const accessRequired = useEffectEvent(onAccessRequired);
 
   const terminalInput = useTerminalInput({
@@ -350,7 +349,6 @@ export function useObserverSession(props: TerminalObserverProps) {
     metrics,
     bounds,
     waiting,
-    setReady,
     // Observed screen state.
     viewport,
     observedGrid,

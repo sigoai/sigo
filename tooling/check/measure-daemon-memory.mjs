@@ -342,6 +342,7 @@ export async function runRustDaemonMemoryBenchmark(options) {
               mountId,
               clientInstance,
               visible: true,
+              grid: { cols: 80, rows: 24 },
               reference: { environmentId, coreId, terminalId: address },
               resume: {},
             });
@@ -387,6 +388,7 @@ export async function runRustDaemonMemoryBenchmark(options) {
             mountId: 1,
             clientInstance,
             visible: true,
+            grid: { cols: 80, rows: 24 },
             reference: { environmentId, coreId, terminalId: firstFlood },
             resume: {},
           });
@@ -404,6 +406,7 @@ export async function runRustDaemonMemoryBenchmark(options) {
               mountId,
               clientInstance,
               visible: true,
+              grid: { cols: 80, rows: 24 },
               reference: { environmentId, coreId, terminalId: address },
               resume: {},
             });

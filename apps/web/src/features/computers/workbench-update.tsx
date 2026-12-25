@@ -7,7 +7,7 @@ import { environmentKey, type EnvironmentClient } from "../environment/environme
 import { HomeLink, PlaceUnavailable } from "./place-unavailable.tsx";
 
 // Web is released on its own, before people update their computers, so it also serves a computer that
-// speaks Environment protocol 1 (ADR-0098). Only the workbench needs the current version, and it asks here.
+// speaks an older Environment protocol (ADR-0098). Only the workbench needs the current version, and it asks here.
 
 /** How often a computer that needs an update is asked whether it has it. */
 const RECHECK_MS = 10_000;

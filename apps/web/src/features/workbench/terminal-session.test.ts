@@ -59,11 +59,12 @@ vi.mock("@sigo/terminal-engine/bindings", () => {
     constructor() {
       engine.liveMachines += 1;
     }
-    mount = (visible: boolean, take: boolean) => {
+    mount = (...args: [number, number, number, number, boolean, boolean]) => {
+      const [cols, rows, , , visible, take] = args;
       engine.seen.push(["mount", visible, take]);
-      return [{ kind: "mount", visible }];
+      return [{ kind: "mount", cols, rows, visible }];
     };
-    remount = () => [{ kind: "mount", visible: true }];
+    remount = () => [{ kind: "mount", cols: 80, rows: 24, visible: true }];
     mounted = () =>
       engine.resumes ? [{ kind: "take", takeId: 7, cols: 80, rows: 24, resume: true }] : [];
     control = (...args: unknown[]) => this.#tell("control", args);
@@ -263,6 +264,7 @@ function setup() {
     await vi.waitFor(() => expect(streams).toHaveLength(1));
     const [stream] = streams;
     if (!stream) throw new Error("no stream");
+    engine.surface.measured({ cols: 80, rows: 24, cellWidth: 8, cellHeight: 17 });
     stream.peer.postMessage({ kind: "open" }, []);
     stream.send({ kind: "hello", version: TERMINAL_RECORDS_VERSION, maxRecordBytes: 65_600 });
     await vi.waitFor(() => expect(stream.sent).toHaveLength(1));
@@ -360,6 +362,27 @@ test("what is typed while the terminal opens reaches the program, whole and in o
   expect(typed(), "the machine drops input before its mount").toEqual([]);
   await live();
   expect(typed()).toEqual([["input", new TextEncoder().encode(text)]]);
+});
+
+test("a pane mounts with the grid it was measured at, and not before", async () => {
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  const { streams } = setup();
+  await vi.waitFor(() => expect(streams).toHaveLength(1));
+  const [stream] = streams;
+  stream?.peer.postMessage({ kind: "open" }, []);
+  stream?.send({ kind: "hello", version: TERMINAL_RECORDS_VERSION, maxRecordBytes: 65_600 });
+  engine.input.typed({ kind: "text", text: "ls" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(stream?.sent).toEqual([]);
+
+  engine.surface.measured({ cols: 132, rows: 41, cellWidth: 8, cellHeight: 17 });
+  await vi.waitFor(() =>
+    expect(stream?.sent).toMatchObject([{ kind: "mount", grid: { cols: 132, rows: 41 } }]),
+  );
+  expect(engine.told, "the grid came with the mount").toEqual([
+    ["input", new TextEncoder().encode("ls")],
+  ]);
 });
 
 test("text typed before a connection that failed is not typed later, and the page says it", async () => {

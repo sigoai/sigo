@@ -1197,13 +1197,13 @@ impl LocalDaemonClient {
         Ok((stream, reply))
     }
 
-    /// Opens a dedicated raw mux stream speaking revision 9 binary terminal records
+    /// Opens a dedicated raw mux stream speaking revision 10 binary terminal records
     /// (`InteractiveTerminal` priority, compression strictly disabled per ADR-0072).
     pub fn open_terminal_records_stream(&self) -> Result<MuxStream, MuxError> {
         self.open_terminal_records_stream_with_priority(StreamPriority::InteractiveTerminal)
     }
 
-    /// Opens a dedicated raw mux stream speaking revision 9 binary terminal records using an
+    /// Opens a dedicated raw mux stream speaking revision 10 binary terminal records using an
     /// explicit mux lane priority (`InteractiveTerminal` for the focused pane, `BackgroundTerminal`
     /// for unfocused panes per ADR-0087 Gate 7).
     pub fn open_terminal_records_stream_with_priority(
