@@ -160,6 +160,16 @@ test("a release build leaves development instances out of the sidebar and does n
   expect(router.state.location.pathname).toBe("/");
 });
 
+test("a release build lists a development instance that was opened by its address", async () => {
+  stubReleaseBuild();
+  renderAt(`/computers/${MAC}`, [developmentMac(), computer(VPS, "Attic")]);
+  const groups = within(await sidebar()).getAllByRole("group");
+  expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual([
+    "Attic",
+    "Studio (main)",
+  ]);
+});
+
 test("a development build returns to a development instance", async () => {
   vi.stubEnv("DEV", true);
   vi.mocked(deviceKeyEnvironments).mockResolvedValue([MAC]);

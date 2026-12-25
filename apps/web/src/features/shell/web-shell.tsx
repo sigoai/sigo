@@ -183,7 +183,12 @@ function ShellFrame({
     session && environmentId && visited.includes(environmentId) ? environmentId : undefined;
   const list = useQuery(accountEnvironmentsQuery(service));
   const listed = list.data?.environments;
-  const computers = useMemo(() => listed && shownComputers(listed), [listed]);
+  // One opened by its address stays listed: its page reads the Spaces that the sidebar keeps current.
+  const computers = useMemo(() => {
+    if (!listed) return undefined;
+    const offered = new Set(shownComputers(listed));
+    return listed.filter((item) => offered.has(item) || visited.includes(item.id));
+  }, [listed, visited]);
   const closed = webWorkbenchClosed();
   // One that this build does not offer may trust this browser from another build.
   const trustedComputers = useTrustedComputers(service, accountId, environmentId).filter(
