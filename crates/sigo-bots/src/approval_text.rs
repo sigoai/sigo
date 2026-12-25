@@ -84,6 +84,9 @@ impl ApprovalText {
                 .collect();
             fields.push(field("Arguments", &value_text(&Value::Object(rest))));
         }
+        if fields.is_empty() {
+            fields.push(field("Tool", tool_name));
+        }
         Self { fields }.fitting()
     }
 
@@ -170,9 +173,14 @@ pub(crate) const FULL_TEXT_NOT_OPENED: &str =
     "This device did not show the whole request. Update Sigo on it, read all of it, then approve.";
 
 fn field(label: &str, value: &str) -> Field {
+    let value = if value.is_empty() {
+        "(empty)".to_owned()
+    } else {
+        reveal_hidden_characters(value).into_owned()
+    };
     Field {
         label: label.to_owned(),
-        value: reveal_hidden_characters(value).into_owned(),
+        value,
     }
 }
 
@@ -287,6 +295,15 @@ mod tests {
         );
         assert_eq!(card["fields"][0]["value"], "https://a.example/\\u{202e}moc");
         assert_eq!(card["fields"][1]["label"], "Arguments");
+    }
+
+    #[test]
+    fn a_call_without_text_still_makes_a_card_that_clients_accept() {
+        for args in [json!({}), json!({ "entry": "" }), Value::Null] {
+            let card = payload("bot_update_memory", &args);
+            assert_ne!(card["actionCommand"], "", "{args}");
+            assert_ne!(card["fields"], json!([]), "{args}");
+        }
     }
 
     #[test]
