@@ -1328,6 +1328,7 @@ impl ComputerController {
         tracker.spawn_on(
             async move {
                 let mut cursor = None;
+                let mut retry = StreamRetry::default();
                 // The last generation on which the core was seen connected.
                 let mut core_seen_on = None;
                 let mut rx = env.subscribe();
@@ -1349,31 +1350,15 @@ impl ComputerController {
                         continue;
                     }
                     let generation = snap.generation;
-                    let stream = match env.stream_environment(cursor.clone()).await {
-                        Ok(stream) => stream,
-                        Err(err) if err.domain_code() == Some("core_unavailable") => {
-                            // The local Host connection is healthy; only the core is unavailable.
-                            // Retry after a cancellable delay until a core appears.
-                            tokio::select! {
-                                () = task_cancel.cancelled() => break,
-                                () = shutdown.cancelled() => break,
-                                () = tokio::time::sleep(Duration::from_millis(500)) => {}
-                            }
-                            continue;
+                    let Ok(stream) = env.stream_environment(cursor.clone()).await else {
+                        // The channel can stay healthy, for example without a local core, so
+                        // nothing but the next try finds out when the stream works again.
+                        if !retry.wait(&mut rx, &task_cancel, &shutdown).await {
+                            break;
                         }
-                        Err(_) => {
-                            tokio::select! {
-                                () = task_cancel.cancelled() => break,
-                                () = shutdown.cancelled() => break,
-                                changed = rx.changed() => {
-                                    if changed.is_err() {
-                                        break;
-                                    }
-                                }
-                            }
-                            continue;
-                        }
+                        continue;
                     };
+                    let opened_at = Instant::now();
                     let mut active_stream = Some(stream);
                     loop {
                         let outcome = {
@@ -1485,26 +1470,6 @@ impl ComputerController {
                                 }
                                 let _ = controller.refresh_projection();
                             }
-                            Wait::Event(Err(err))
-                                if err.domain_code() == Some("core_unavailable") =>
-                            {
-                                // No local core exists yet. Keep the environment connection healthy;
-                                // retry stream readiness after a cancellable delay or snapshot change.
-                                if let Some(stream) = active_stream.take() {
-                                    stream.close();
-                                }
-                                tokio::select! {
-                                    () = task_cancel.cancelled() => return,
-                                    () = shutdown.cancelled() => return,
-                                    changed = rx.changed() => {
-                                        if changed.is_err() {
-                                            return;
-                                        }
-                                    }
-                                    () = tokio::time::sleep(Duration::from_millis(500)) => {}
-                                }
-                                break;
-                            }
                             Wait::Event(Ok(None) | Err(_)) => {
                                 // Server streams may end or fail independently of the healthy local
                                 // mux connection (for example a core-selection change closes the
@@ -1512,6 +1477,10 @@ impl ComputerController {
                                 // observed by the connection close watcher.
                                 if let Some(stream) = active_stream.take() {
                                     stream.close();
+                                }
+                                retry.ended_after(opened_at.elapsed());
+                                if !retry.wait(&mut rx, &task_cancel, &shutdown).await {
+                                    return;
                                 }
                                 break;
                             }
@@ -1522,6 +1491,49 @@ impl ComputerController {
             handle,
         );
         cancel
+    }
+}
+
+/// The pauses between the tries to open the Environment stream on a channel that stays healthy.
+#[derive(Default)]
+struct StreamRetry {
+    failures: u32,
+}
+
+impl StreamRetry {
+    /// A stream that ended sooner than this did not work, so the pauses keep growing.
+    const WORKED: Duration = Duration::from_secs(5);
+
+    fn ended_after(&mut self, lived: Duration) {
+        if lived >= Self::WORKED {
+            self.failures = 0;
+        }
+    }
+
+    fn next_pause(&mut self) -> Duration {
+        self.failures = self.failures.saturating_add(1);
+        Duration::from_millis(BackoffConfig::default().delay_ms(self.failures, jitter_seed()))
+    }
+
+    /// Waits for the next try. A change of the connection ends the pause, and a new connection
+    /// starts with short ones. Returns `false` when there is nothing more to follow.
+    async fn wait(
+        &mut self,
+        connection: &mut watch::Receiver<EnvironmentConnectionSnapshot>,
+        cancel: &CancellationToken,
+        shutdown: &CancellationToken,
+    ) -> bool {
+        let generation = connection.borrow().generation;
+        let moved = connection.wait_for(|now| !now.connected || now.generation != generation);
+        tokio::select! {
+            () = cancel.cancelled() => false,
+            () = shutdown.cancelled() => false,
+            moved = moved => {
+                self.failures = 0;
+                moved.is_ok()
+            }
+            () = tokio::time::sleep(self.next_pause()) => true,
+        }
     }
 }
 
@@ -1748,6 +1760,44 @@ async fn handle_supervisor_environment_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_that_fails_on_a_healthy_channel_is_opened_again_ever_more_rarely() {
+        let connected = EnvironmentConnectionSnapshot {
+            connected: true,
+            generation: 1,
+            ..EnvironmentConnectionSnapshot::default()
+        };
+        let (connection, mut rx) = watch::channel(connected.clone());
+        let (cancel, shutdown) = (CancellationToken::new(), CancellationToken::new());
+        let mut retry = StreamRetry::default();
+        let started = tokio::time::Instant::now();
+        for _ in 0..10 {
+            // The stream opens and ends at once.
+            retry.ended_after(Duration::ZERO);
+            assert!(retry.wait(&mut rx, &cancel, &shutdown).await);
+        }
+        let waited = started.elapsed();
+        assert!(waited > Duration::from_secs(20), "{waited:?}");
+        assert!(waited < Duration::from_secs(50), "{waited:?}");
+
+        // A stream that worked, and a new connection, are tried soon.
+        retry.ended_after(Duration::from_secs(60));
+        assert!(retry.next_pause() < Duration::from_millis(200));
+        retry.failures = 10;
+        connection.send_replace(EnvironmentConnectionSnapshot {
+            generation: 2,
+            ..connected
+        });
+        let started = tokio::time::Instant::now();
+        rx.mark_unchanged();
+        connection.send_modify(|now| now.connected = false);
+        assert!(retry.wait(&mut rx, &cancel, &shutdown).await);
+        assert_eq!(started.elapsed(), Duration::ZERO);
+
+        cancel.cancel();
+        assert!(!retry.wait(&mut rx, &cancel, &shutdown).await);
+    }
 
     #[test]
     fn a_connection_that_stays_away_asks_for_one_look_at_the_service() {
