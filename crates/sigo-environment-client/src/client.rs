@@ -59,6 +59,8 @@ struct AttemptState {
     /// Lets go of the channel of a remote computer that refused this version. The next attempt
     /// cancels it.
     refused: CancellationToken,
+    /// Why the last attempt failed, for calls that wait for the next one.
+    last_error: Option<ChannelError>,
 }
 
 impl Default for AttemptState {
@@ -67,6 +69,7 @@ impl Default for AttemptState {
             epoch: 0,
             cancel: CancellationToken::new(),
             refused: CancellationToken::new(),
+            last_error: None,
         }
     }
 }
@@ -153,6 +156,39 @@ impl EnvironmentClient {
         )
     }
 
+    fn new(
+        target: TransportTarget,
+        connector: Arc<dyn EnvironmentConnector>,
+        clock: Arc<dyn Clock>,
+        options: EnvironmentClientOptions,
+    ) -> Self {
+        let machine = EnvironmentMachine::new(options.backoff);
+        let reconnect = ReconnectTracker::new(options.core_health);
+        let (snapshot_tx, _) = watch::channel(EnvironmentConnectionSnapshot::default());
+        let channel_log = ChannelLog::new(&target, cfg!(debug_assertions));
+        Self {
+            inner: Arc::new(ClientInner {
+                target,
+                options,
+                connector,
+                clock,
+                machine: Mutex::new(machine),
+                reconnect: Mutex::new(reconnect),
+                relay_detail: StdMutex::new(RelayStateDetail::default()),
+                connection: Mutex::new(None),
+                channel_log: StdMutex::new(channel_log),
+                connect_gate: Mutex::new(()),
+                attempt: StdMutex::new(AttemptState::default()),
+                force_reconnect: AtomicBool::new(false),
+                snapshot_tx,
+                generation_tx: watch::Sender::new(None),
+                wakeup: Notify::new(),
+                tracker: TaskTracker::new(),
+                shutdown: CancellationToken::new(),
+            }),
+        }
+    }
+
     /// Creates an `EnvironmentClient` with injected connector and clock ports (S2 fake-port seam).
     pub async fn connect_with_ports(
         target: TransportTarget,
@@ -160,32 +196,7 @@ impl EnvironmentClient {
         clock: Arc<dyn Clock>,
         options: EnvironmentClientOptions,
     ) -> Result<Self, EnvironmentClientError> {
-        let machine = EnvironmentMachine::new(options.backoff);
-        let reconnect = ReconnectTracker::new(options.core_health);
-        let (snapshot_tx, _) = watch::channel(EnvironmentConnectionSnapshot::default());
-        let channel_log = ChannelLog::new(&target, cfg!(debug_assertions));
-        let inner = Arc::new(ClientInner {
-            target,
-            options,
-            connector,
-            clock,
-            machine: Mutex::new(machine),
-            reconnect: Mutex::new(reconnect),
-            relay_detail: StdMutex::new(RelayStateDetail::default()),
-            connection: Mutex::new(None),
-            channel_log: StdMutex::new(channel_log),
-            connect_gate: Mutex::new(()),
-            attempt: StdMutex::new(AttemptState::default()),
-            force_reconnect: AtomicBool::new(false),
-            snapshot_tx,
-            generation_tx: watch::Sender::new(None),
-            wakeup: Notify::new(),
-            tracker: TaskTracker::new(),
-            shutdown: CancellationToken::new(),
-        });
-        let client = Self {
-            inner: Arc::clone(&inner),
-        };
+        let client = Self::new(target, connector, clock, options);
 
         // Run the first connection attempt synchronously so callers get immediate feedback or
         // error, then start the tracked supervisor loop for automatic silent reconnects.
@@ -205,30 +216,7 @@ impl EnvironmentClient {
         clock: Arc<dyn Clock>,
         options: EnvironmentClientOptions,
     ) -> Self {
-        let machine = EnvironmentMachine::new(options.backoff);
-        let reconnect = ReconnectTracker::new(options.core_health);
-        let (snapshot_tx, _) = watch::channel(EnvironmentConnectionSnapshot::default());
-        let channel_log = ChannelLog::new(&target, cfg!(debug_assertions));
-        let inner = Arc::new(ClientInner {
-            target,
-            options,
-            connector,
-            clock,
-            machine: Mutex::new(machine),
-            reconnect: Mutex::new(reconnect),
-            relay_detail: StdMutex::new(RelayStateDetail::default()),
-            connection: Mutex::new(None),
-            channel_log: StdMutex::new(channel_log),
-            connect_gate: Mutex::new(()),
-            attempt: StdMutex::new(AttemptState::default()),
-            force_reconnect: AtomicBool::new(false),
-            snapshot_tx,
-            generation_tx: watch::Sender::new(None),
-            wakeup: Notify::new(),
-            tracker: TaskTracker::new(),
-            shutdown: CancellationToken::new(),
-        });
-        let client = Self { inner };
+        let client = Self::new(target, connector, clock, options);
         client.spawn_reconnect_supervisor();
         client.spawn_core_health_timer();
         client.inner.wakeup.notify_one();
@@ -1023,9 +1011,21 @@ impl EnvironmentClient {
                             }
                         }
                     }
-                    ConnectionState::Disconnected
-                    | ConnectionState::Connecting { .. }
-                    | ConnectionState::Handshaking { .. } => {
+                    ConnectionState::Connecting { .. } | ConnectionState::Handshaking { .. } => {
+                        // The attempt in progress holds the gate. Free, with the state unchanged,
+                        // means that its caller dropped it.
+                        client.inner.force_reconnect.swap(false, Ordering::AcqRel)
+                            || tokio::select! {
+                                () = shutdown.cancelled() => break,
+                                () = client.inner.wakeup.notified() => continue,
+                                _gate = client.inner.connect_gate.lock() => matches!(
+                                    client.inner.machine.lock().await.state(),
+                                    ConnectionState::Connecting { .. }
+                                        | ConnectionState::Handshaking { .. }
+                                ),
+                            }
+                    }
+                    ConnectionState::Disconnected => {
                         if client.inner.force_reconnect.swap(false, Ordering::AcqRel) {
                             true
                         } else {

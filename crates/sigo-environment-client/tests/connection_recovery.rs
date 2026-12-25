@@ -1,7 +1,8 @@
 //! Event-driven connection lifecycle tests for `EnvironmentClient` (ADR-0093, SIGO-1142).
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -221,7 +222,18 @@ impl EnvironmentConnectionPort for FakeConn {
     }
 }
 
+/// What the next dials meet, in order. Without an entry a dial opens a channel.
+#[derive(Clone, Copy)]
+enum Dial {
+    Refused,
+    Hangs,
+    OtherVersion,
+}
+
 struct FakeConnector {
+    dials: Mutex<VecDeque<Dial>>,
+    refusing: AtomicBool,
+    dialed_at: Mutex<Vec<tokio::time::Instant>>,
     next_pid: AtomicU64,
     connect_calls: AtomicU64,
     active_connects: AtomicU64,
@@ -237,6 +249,9 @@ struct FakeConnector {
 impl FakeConnector {
     fn new() -> Self {
         Self {
+            dials: Mutex::new(VecDeque::new()),
+            refusing: AtomicBool::new(false),
+            dialed_at: Mutex::new(Vec::new()),
             next_pid: AtomicU64::new(100),
             connect_calls: AtomicU64::new(0),
             active_connects: AtomicU64::new(0),
@@ -248,6 +263,11 @@ impl FakeConnector {
             hanging: false,
             mismatch: None,
         }
+    }
+
+    fn meeting(mut self, dials: impl IntoIterator<Item = Dial>) -> Self {
+        self.dials = Mutex::new(dials.into_iter().collect());
+        self
     }
 
     fn with_gate(mut self, rx: watch::Receiver<bool>) -> Self {
@@ -295,6 +315,22 @@ impl EnvironmentConnector for FakeConnector {
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, ChannelError>> {
         self.connect_calls.fetch_add(1, Ordering::AcqRel);
+        self.dialed_at
+            .lock()
+            .unwrap()
+            .push(tokio::time::Instant::now());
+        let mut other_version = None;
+        match self.dials.lock().unwrap().pop_front() {
+            Some(Dial::Hangs) => return Box::pin(std::future::pending()),
+            Some(Dial::Refused) => {
+                return Box::pin(std::future::ready(Err(ChannelError::SocketRefused)));
+            }
+            Some(Dial::OtherVersion) => other_version = Some((true, None)),
+            None => {}
+        }
+        if self.refusing.load(Ordering::Acquire) {
+            return Box::pin(std::future::ready(Err(ChannelError::SocketRefused)));
+        }
         if self.hanging {
             return Box::pin(std::future::pending());
         }
@@ -303,7 +339,7 @@ impl EnvironmentConnector for FakeConnector {
         let pid = self.next_pid.fetch_add(1, Ordering::AcqRel);
         let gate = self.gate.lock().unwrap().clone();
         let rpc_gate = self.rpc_gate.lock().unwrap().clone();
-        let mismatch = self.mismatch.clone();
+        let mismatch = other_version.or_else(|| self.mismatch.clone());
         let answer = self.answer;
         Box::pin(async move {
             if let Some(mut gate) = gate {
@@ -697,4 +733,99 @@ async fn an_access_verdict_stops_the_channel_until_the_user_asks_again() {
         assert_eq!(client.snapshot().generation, 2);
         client.shutdown().await;
     }
+}
+
+/// A client that starts with a refusal, so its supervisor has nothing left to retry.
+async fn stopped_client(connector: &Arc<FakeConnector>) -> EnvironmentClient {
+    let client = EnvironmentClient::start_with_ports(
+        TransportTarget::Local {
+            state_dir: PathBuf::from("/tmp/fake-stopped"),
+        },
+        Arc::<FakeConnector>::clone(connector),
+        Arc::new(FakeClock::new(UnixMs(10_000))),
+        options(500),
+    );
+    let refused = client.wait_connected(Duration::from_secs(1)).await;
+    assert!(refused.is_err());
+    assert_eq!(client.snapshot().state_label, "failed");
+    client
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dial_that_a_call_started_and_that_failed_is_retried_in_the_background() {
+    let connector =
+        Arc::new(FakeConnector::new().meeting([Dial::OtherVersion, Dial::Refused, Dial::Refused]));
+    let client = stopped_client(&connector).await;
+
+    assert!(client.status().await.is_err());
+    // Nobody calls again.
+    client.wait_connected(Duration::from_secs(5)).await.unwrap();
+    client.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dial_whose_call_was_dropped_is_taken_over_in_the_background() {
+    let connector = Arc::new(FakeConnector::new().meeting([Dial::OtherVersion, Dial::Hangs]));
+    let client = stopped_client(&connector).await;
+
+    let dropped = tokio::time::timeout(Duration::from_millis(50), client.status()).await;
+    assert!(dropped.is_err());
+    client.wait_connected(Duration::from_secs(5)).await.unwrap();
+    client.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn calls_wait_for_the_backoff_after_repeated_failures() {
+    let connector = Arc::new(FakeConnector::new());
+    let mut opts = options(3_000);
+    opts.backoff = BackoffConfig {
+        initial_ms: 500,
+        max_ms: 2_000,
+        max_jitter_percent: 0,
+    };
+    let client = EnvironmentClient::connect_with_ports(
+        TransportTarget::Local {
+            state_dir: PathBuf::from("/tmp/fake-backoff"),
+        },
+        Arc::<FakeConnector>::clone(&connector),
+        Arc::new(FakeClock::new(UnixMs(10_000))),
+        opts,
+    )
+    .await
+    .unwrap();
+
+    connector.refusing.store(true, Ordering::Release);
+    connector.connections()[0].trigger_closed();
+    let closed_at = tokio::time::Instant::now();
+    // Several features ask again as soon as they get an answer.
+    let callers: Vec<_> = (0..4)
+        .map(|_| {
+            let client = client.clone();
+            tokio::spawn(async move { while client.status().await.is_err() {} })
+        })
+        .collect();
+    tokio::time::sleep(Duration::from_secs(10)).await;
+
+    let dials = connector.dialed_at.lock().unwrap()[1..].to_vec();
+    let after_close = dials[0].duration_since(closed_at);
+    assert!(
+        after_close < Duration::from_millis(50),
+        "the first dial must not wait: {after_close:?}"
+    );
+    let waits: Vec<_> = dials
+        .windows(2)
+        .map(|pair| pair[1].duration_since(pair[0]).as_millis())
+        .collect();
+    assert!(waits.iter().all(|wait| *wait >= 1_000), "{waits:?}");
+
+    // A waiting call goes through on the next dial, and Retry dials at once.
+    connector.refusing.store(false, Ordering::Release);
+    client.retry_connect().await.unwrap();
+    for caller in callers {
+        tokio::time::timeout(Duration::from_millis(100), caller)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    client.shutdown().await;
 }

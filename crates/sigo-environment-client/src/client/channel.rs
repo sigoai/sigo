@@ -16,10 +16,11 @@ use std::time::Duration;
 use sigo_environment_machine::{
     ConnectionAction, ConnectionEvent, ConnectionState, DisconnectReason,
 };
+use tokio::sync::{MutexGuard, Notify};
 use tokio_util::sync::CancellationToken;
 
 use super::channel_log::ChannelLog;
-use super::{EnvironmentClient, RelayStateDetail, jitter_seed};
+use super::{EnvironmentClient, RelayStateDetail, jitter_seed, snapshot_terminal_error};
 use crate::error::{ChannelError, EnvironmentClientError};
 use crate::transport::{BoxFuture, ChannelClose, EnvironmentConnectionPort};
 use crate::types::{
@@ -70,11 +71,7 @@ impl EnvironmentClient {
             return Err(err);
         }
         // The channel closed under the call: a new generation is the normal recovery path.
-        self.attempt_connect_once().await?;
-        let fresh = self
-            .current_connection()
-            .await
-            .ok_or(ChannelError::NotConnected)?;
+        let fresh = self.ensure_channel().await?;
         let result = op(Arc::clone(&fresh), self.inner.options.clone()).await;
         self.heed_access_verdict(&fresh, result).await
     }
@@ -112,6 +109,9 @@ impl EnvironmentClient {
     }
 
     /// Returns the current Secure channel, connecting first when there is none.
+    ///
+    /// The first dial after a channel ended is prompt. Once a dial failed too, calls wait for the
+    /// next one of the backoff, so that many features cannot dial past it.
     async fn ensure_channel(
         &self,
     ) -> Result<Arc<dyn EnvironmentConnectionPort>, EnvironmentClientError> {
@@ -125,10 +125,63 @@ impl EnvironmentClient {
         if self.is_access_refused().await {
             return Err(ChannelError::DeviceRevoked.into());
         }
-        self.attempt_connect_once().await?;
+        // A dial in progress ends first: its outcome decides whether this call may dial.
+        let gate = self.inner.connect_gate.lock().await;
+        let backing_off = matches!(
+            self.inner.machine.lock().await.state(),
+            ConnectionState::Reconnecting { attempt, .. } if *attempt > 1
+        );
+        if backing_off {
+            drop(gate);
+            self.wait_for_next_dial().await?;
+        } else {
+            self.dial(gate).await?;
+        }
         self.current_connection()
             .await
             .ok_or_else(|| ChannelError::NotConnected.into())
+    }
+
+    /// Waits, at most for one call timeout, for the outcome of the dial that the backoff scheduled.
+    async fn wait_for_next_dial(&self) -> Result<(), EnvironmentClientError> {
+        let mut snapshots = self.subscribe();
+        let failures = snapshots.borrow_and_update().consecutive_failures;
+        let outcome = async {
+            loop {
+                {
+                    let snapshot = snapshots.borrow_and_update();
+                    if snapshot.connected {
+                        return Ok(());
+                    }
+                    if let Some(err) = snapshot_terminal_error(&snapshot) {
+                        return Err(err);
+                    }
+                    if snapshot.consecutive_failures > failures {
+                        return Err(self.last_dial_error());
+                    }
+                }
+                if snapshots.changed().await.is_err() {
+                    return Err(EnvironmentClientError::Closed);
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            () = self.inner.shutdown.cancelled() => Err(EnvironmentClientError::Closed),
+            outcome = outcome => outcome,
+            () = tokio::time::sleep(self.inner.options.rpc_timeout) => Err(self.last_dial_error()),
+        }
+    }
+
+    fn last_dial_error(&self) -> EnvironmentClientError {
+        self.inner
+            .attempt
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .last_error
+            .clone()
+            .unwrap_or(ChannelError::NotConnected)
+            .into()
     }
 
     /// Exercises the channel after a system wake so a channel that died in sleep closes now.
@@ -345,6 +398,15 @@ impl EnvironmentClient {
         }
     }
 
+    fn dial_failed(&self, err: &ChannelError) {
+        self.update_relay_detail_for_error(err);
+        self.inner
+            .attempt
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .last_error = Some(err.clone());
+    }
+
     fn clear_relay_detail(&self) {
         let mut detail = self
             .inner
@@ -403,7 +465,14 @@ impl EnvironmentClient {
         if self.inner.shutdown.is_cancelled() {
             return Err(EnvironmentClientError::Closed);
         }
-        let _attempt_gate = self.inner.connect_gate.lock().await;
+        let gate = self.inner.connect_gate.lock().await;
+        self.dial(gate).await
+    }
+
+    /// One connection attempt. It holds the gate until it ends.
+    async fn dial(&self, _gate: MutexGuard<'_, ()>) -> Result<(), EnvironmentClientError> {
+        // However this attempt ends, also when its caller drops it, the supervisor looks again.
+        let _look_again = NotifyOnDrop(&self.inner.wakeup);
         if self.inner.shutdown.is_cancelled() {
             return Err(EnvironmentClientError::Closed);
         }
@@ -468,7 +537,7 @@ impl EnvironmentClient {
         let conn: Arc<dyn EnvironmentConnectionPort> = match connect_result {
             Ok(conn) => Arc::from(conn),
             Err(err) => {
-                self.update_relay_detail_for_error(&err);
+                self.dial_failed(&err);
                 let reason = err.disconnect_reason();
                 let now = self.inner.clock.now();
                 let seed = jitter_seed();
@@ -576,7 +645,7 @@ impl EnvironmentClient {
                 if !watch {
                     conn.close();
                 }
-                self.update_relay_detail_for_error(&err);
+                self.dial_failed(&err);
                 let reason = err.disconnect_reason();
                 let now = self.inner.clock.now();
                 let seed = jitter_seed();
@@ -610,6 +679,14 @@ impl EnvironmentClient {
                 client.channel_closed(&conn, closed).await;
             }
         }));
+    }
+}
+
+struct NotifyOnDrop<'a>(&'a Notify);
+
+impl Drop for NotifyOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.notify_one();
     }
 }
 
