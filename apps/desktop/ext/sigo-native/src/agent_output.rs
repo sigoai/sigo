@@ -31,6 +31,7 @@ pub(crate) fn fail(line: impl Display) -> ! {
 }
 
 /// Writes a fatal error line to stderr, tells the person in `show`, and exits with status 1.
+#[cfg(target_os = "macos")]
 pub(crate) fn fail_after(line: impl Display, show: impl FnOnce()) -> ! {
     eprintln!("{line}");
     show();
