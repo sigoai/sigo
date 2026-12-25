@@ -331,8 +331,8 @@ describe("PTY size while the system keyboard is up (decision 0129 section 6)", (
     await stop();
   });
 
-  it("keeps the PTY size in the normal screen and bottom-aligns the viewport", async () => {
-    const { keyboardUp, canvas, stop } = await control();
+  it("keeps the PTY size in the normal screen and keeps its last text above the keyboard", async () => {
+    const { renderer, keyboardUp, canvas, stop } = await control();
 
     keyboardUp(true);
     await settle();
@@ -340,6 +340,19 @@ describe("PTY size while the system keyboard is up (decision 0129 section 6)", (
     // The last row ends at the bottom of the 64 pt frame above the input rows.
     const { height, marginTop = 0 } = canvas();
     expect(height + marginTop).toBe(64);
+
+    // Rows of 16 pt: a new shell with one line of text stays in view at the top, and rises with its text.
+    const contentRows = (rows: number) => {
+      act(() => {
+        byTestID(renderer, "native-terminal").props.onContentRows({ nativeEvent: { rows } });
+      });
+    };
+    contentRows(1);
+    expect(canvas().marginTop ?? 0).toBeCloseTo(0);
+    contentRows(5);
+    expect(canvas().marginTop).toBe(-16);
+    contentRows(20);
+    expect(height + (canvas().marginTop ?? 0)).toBe(64);
 
     keyboardUp(false, 160, 128);
     await settle();

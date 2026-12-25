@@ -197,6 +197,8 @@ export const NativeTerminal = requireNativeView<{
   modifiers: { ctrl: boolean; alt: boolean };
   /** The next key was typed and carried the locked modifiers. */
   onModifiersUsed: () => void;
+  /** Rows from the top of the screen to the cursor or the last text, on every change (iOS). */
+  onContentRows: (event: { nativeEvent: { rows: number } }) => void;
   /** Screen and input modes from the native parser: once after the first write, then on every change. */
   onTerminalModes: (event: { nativeEvent: unknown }) => void;
 }>("ExpoLibghostty");

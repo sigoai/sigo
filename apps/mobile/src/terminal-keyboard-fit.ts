@@ -26,7 +26,7 @@ export function useSoftKeyboardUp() {
 /**
  * The PTY size a controlling phone asks for (decision 0129 section 6). In the normal screen the keyboard does not resize
  * the PTY: the grid keeps the resting rows, measured with the keyboard down, so agent output does not re-wrap and other
- * viewers keep their size; the viewport is bottom-aligned instead. In a full-screen program (alternate screen) the PTY
+ * viewers keep their size; the viewport moves up instead. In a full-screen program (alternate screen) the PTY
  * fits the space the keyboard leaves. Width changes (rotation, split, font size) always follow the layout; when no
  * resting size is known for the new width, the visible layout is used. The message box lies over the terminal and never
  * changes its layout (decision 0200).
@@ -42,8 +42,22 @@ export function keyboardFitGrid(options: {
 }
 
 /**
+ * How far a terminal taller than its frame moves up, in points: just enough for its last text and the cursor to stay
+ * above the keyboard. A short screen, such as a new shell, stays at the top. `contentHeight` is undefined where the
+ * device does not report it; the terminal then sits on the bottom edge.
+ */
+export function keyboardLift(options: {
+  height: number;
+  frameHeight: number;
+  contentHeight: number | undefined;
+}): number {
+  const { height, frameHeight, contentHeight = height } = options;
+  return Math.max(0, Math.min(height, contentHeight) - frameHeight);
+}
+
+/**
  * `layout` is the grid that fits the terminal frame right now. Returns the grid to request for the PTY and whether it is
- * taller than the frame (the viewport is then bottom-aligned).
+ * taller than the frame (`keyboardLift` then moves it).
  */
 export function useKeyboardFitGrid(layout: TerminalGrid | undefined, alternateScreen: boolean) {
   const keyboardUp = useSoftKeyboardUp();

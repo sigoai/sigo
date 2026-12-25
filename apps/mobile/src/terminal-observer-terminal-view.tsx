@@ -1,7 +1,9 @@
-import { ScrollView, StyleSheet, Text, View } from "react-native";
 // Terminal observer native frame: the mounted libghostty view, flow reading layer, pinch preview, and frame states.
+import { useState } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 
+import { keyboardLift } from "./terminal-keyboard-fit.ts";
 import type { ObserverControls } from "./terminal-observer-controls.tsx";
 import type { TerminalObserverProps } from "./terminal-observer-props.ts";
 import type { ObserverSession } from "./terminal-observer-session.ts";
@@ -62,6 +64,7 @@ export function TerminalObserverTerminalView({
   } = session;
   const { sendDisabled, bannerVisible, showCenteredLoading, loadingLabel } = controls;
   const { onTerminalModes } = props;
+  const [contentRows, setContentRows] = useState<number>();
 
   return (
     /* Fixed key: conditional sibling banners/alerts must not cause React to remount the native terminal and lose the last frame. */
@@ -93,10 +96,15 @@ export function TerminalObserverTerminalView({
                 style={{
                   width: viewport.width * fontScale,
                   height: viewport.height * fontScale,
-                  // Keyboard up: bottom-align so the cursor row and the last lines stay
-                  // visible above the input rows.
                   ...(bottomAligned && {
-                    marginTop: Math.min(0, frameHeight - viewport.height * fontScale),
+                    marginTop: -keyboardLift({
+                      height: viewport.height * fontScale,
+                      frameHeight,
+                      contentHeight:
+                        contentRows !== undefined && observedGrid
+                          ? contentRows * observedGrid.cellHeight * fontScale
+                          : undefined,
+                    }),
                   }),
                 }}
               >
@@ -138,6 +146,7 @@ export function TerminalObserverTerminalView({
                     measureGrid();
                     setReady(true);
                   }}
+                  onContentRows={({ nativeEvent }) => setContentRows(nativeEvent.rows)}
                   onTextSelection={({ nativeEvent }) => setScreenText(nativeEvent.text)}
                   onTerminalModes={({ nativeEvent }) => {
                     const modes = decodeTerminalModes(nativeEvent);

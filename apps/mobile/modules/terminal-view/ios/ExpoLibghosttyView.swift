@@ -21,6 +21,7 @@ private final class ObserveTerminalView: TerminalView {
 
 class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate {
   private let terminalView = ObserveTerminalView(frame: .zero)
+  private let predictedCursor = UIView()
   var readOnly: Bool {
     get { terminalView.readOnly }
     set { terminalView.readOnly = newValue }
@@ -63,6 +64,7 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
         }
       }
     }
+    predictedCursor.backgroundColor = (theme?.cursorColor ?? theme?.foreground).flatMap(UIColor.init(hex:)) ?? .white
     _ = TerminalController.shared.setTheme(TerminalTheme(light: config, dark: config))
   }
 
@@ -84,6 +86,8 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
   let onResize = EventDispatcher()
   let onTextSelection = EventDispatcher()
   let onTerminalModes = EventDispatcher()
+  let onContentRows = EventDispatcher()
+  private var reportedContentRows: Int?
   private var reportedInputModes: UInt32?
 
   /// Report screen and input mode changes after each write. The first report
@@ -175,6 +179,16 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
     terminalView.configuration = TerminalSurfaceOptions(backend: .inMemory(session))
     terminalView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     addSubview(terminalView)
+    predictedCursor.isHidden = true
+    predictedCursor.isUserInteractionEnabled = false
+    addSubview(predictedCursor)
+    session.onPredictedCursor { [weak self] cell in
+      DispatchQueue.main.async { [weak self] in
+        guard let self else { return }
+        self.predictedCursor.isHidden = cell == nil
+        if let cell { self.predictedCursor.frame = cell }
+      }
+    }
   }
 
   /// Feed PTY output (terminal.output on the wire) into the grid.
@@ -191,6 +205,13 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
         completion()
       }
     }
+    session.readContentRows { [weak self] rows in
+      DispatchQueue.main.async { [weak self] in
+        guard let self, let rows, rows != self.reportedContentRows else { return }
+        self.reportedContentRows = rows
+        self.onContentRows(["rows": rows])
+      }
+    }
   }
 
   /// Feed PTY output as UTF-8 text, for string-based wires.
@@ -201,5 +222,18 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
   /// Mark the underlying PTY as exited (terminal.exit on the wire).
   func finish(exitCode: UInt32) {
     session?.finish(exitCode: exitCode, runtimeMilliseconds: 0)
+  }
+}
+
+private extension UIColor {
+  /// `#rrggbb`, the form in which the theme comes from Sigo's design tokens.
+  convenience init?(hex: String) {
+    guard hex.count == 7, hex.first == "#", let value = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+    self.init(
+      red: CGFloat(value >> 16 & 0xff) / 255,
+      green: CGFloat(value >> 8 & 0xff) / 255,
+      blue: CGFloat(value & 0xff) / 255,
+      alpha: 1
+    )
   }
 }

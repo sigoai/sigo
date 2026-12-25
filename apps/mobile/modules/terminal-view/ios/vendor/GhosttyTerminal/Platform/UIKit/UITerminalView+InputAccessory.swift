@@ -65,6 +65,7 @@
             if inputHandler.hasMarkedText {
                 inputHandler.unmarkText()
             }
+            preedit?.otherKey()
 
             // Unmodified accessory arrows/Esc/Tab can still use the direct
             // in-memory byte path, but sticky modifiers must round-trip
@@ -112,7 +113,7 @@
         @discardableResult
         func handleStickyCommittedText(_ text: String) -> Bool {
             handleStickyTextInput(text) { [weak self] text in
-                self?.surface?.sendText(text)
+                self?.sendTypedText(text)
             }
         }
 
@@ -172,6 +173,7 @@
             if inputHandler.hasMarkedText {
                 inputHandler.unmarkText()
             }
+            preedit?.otherKey()
 
             if case let .inMemory(session) = configuration.backend {
                 session.sendInput(Data([byte]))
@@ -206,6 +208,7 @@
             }
 
             guard let mapping = keyMapping(for: text) else { return false }
+            preedit?.otherKey()
 
             var event = ghostty_input_key_s()
             event.action = GHOSTTY_ACTION_PRESS

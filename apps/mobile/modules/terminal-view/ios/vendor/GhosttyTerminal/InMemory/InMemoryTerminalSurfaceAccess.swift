@@ -102,6 +102,10 @@ final class InMemoryTerminalSurfaceAccess: @unchecked Sendable {
         outputQueue.async(execute: completion)
     }
 
+    func afterPendingOutput(delay: TimeInterval, _ completion: @escaping @Sendable () -> Void) {
+        outputQueue.asyncAfter(deadline: .now() + delay, execute: completion)
+    }
+
     func waitForPendingOutput() {
         outputQueue.sync {}
     }

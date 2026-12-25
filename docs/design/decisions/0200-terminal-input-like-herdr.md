@@ -23,6 +23,8 @@ date: 2026-12-25
 - Opening a terminal shows the terminal and the key bar. The keyboard button, or a tap on the terminal, raises the system keyboard for the terminal itself.
 - The **message box** is a card the person opens with the last button and closes with the same button. Sending closes it too (§4). Nothing else opens or closes it: no full-screen program, no hardware keyboard. Each pane remembers it until the pane closes.
 - iPhone, iPad and Android are the same.
+- **Typed text is on screen at once**, also when the computer is far away. After the program has echoed the first character of a line as typed, the phone draws the next ones itself, underlined until the echo arrives. What a program does not echo as typed is never drawn: a password, a masked field, a command of a modal editor. Enter, Ctrl keys and anything the screen contradicts start over, and a character without an echo goes away when no echo has come for three seconds. With an echo under 30 ms nothing is drawn. iOS only so far.
+- A key is a key: text typed into the terminal is never sent as a paste, also to a program in bracketed paste mode.
 
 ### 2. The key bar
 
@@ -51,6 +53,7 @@ date: 2026-12-25
 ### 5. The size of the program
 
 - The message box lies over the end of the terminal. Nothing behind it moves or resizes; what it covers is mostly the prompt of the agent, which it stands in for. The keyboard resizes it only for a full-screen program, as in 0129 §6.
+- In the normal screen the terminal rises with the keyboard only as far as its last text and the cursor need. The first lines of a new shell stay in view instead of being pushed out by the empty rows below them.
 
 ## What stays from 0128 and 0129
 
@@ -70,8 +73,8 @@ Writing a draft does not take control, sending does; one draft is one bracketed 
 ## Superseded old decisions
 
 - [0128](./0128-mobile-terminal-message-box-first.md): §1, §2, §3, §5, the placeholder of §6, and "the terminal yields room" for the PTY of §7.
-- [0129](./0129-mobile-terminal-input-implementation.md): the name `Insert without Enter` of §3, §4, §5, the full-screen part of §6 for the message box, the History button of §7, and §8.
+- [0129](./0129-mobile-terminal-input-implementation.md): the name `Insert without Enter` of §3, §4, §5, the full-screen part of §6 for the message box and its bottom alignment (§5 here), the History button of §7, and §8.
 
 ## Corresponding check rules
 
-Unit tests: `terminalKeys.test.ts`, `TerminalKeyBar.test.tsx`, `TerminalMessageBox.test.tsx`, `terminal-observer-input-surface.test.tsx`, `terminal-observer-keyboard.test.tsx`. Look and native input: `verify-mobile`.
+Unit tests: `terminalKeys.test.ts`, `TerminalKeyBar.test.tsx`, `TerminalMessageBox.test.tsx`, `terminal-observer-input-surface.test.tsx`, `terminal-observer-keyboard.test.tsx`, `predicted-echo.test.mjs`. Look and native input: `verify-mobile`.

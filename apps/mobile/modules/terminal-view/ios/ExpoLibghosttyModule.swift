@@ -5,7 +5,7 @@ public class ExpoLibghosttyModule: Module {
     Name("ExpoLibghostty")
 
     View(ExpoLibghosttyView.self) {
-      Events("onInput", "onResize", "onTextSelection", "onTerminalModes", "onModifiersUsed")
+      Events("onInput", "onResize", "onTextSelection", "onTerminalModes", "onContentRows", "onModifiersUsed")
 
       Prop("readOnly") { (view: ExpoLibghosttyView, value: Bool?) in
         view.readOnly = value ?? false
