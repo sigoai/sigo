@@ -278,36 +278,40 @@ export interface ChatViewModesSnapshot {
   readonly revision: number;
 }
 
+/** One row of an open Chat: `json` is its `sigo.chat.v1.ChatRow`. */
+export interface ChatRowVm {
+  readonly id: string;
+  readonly json: string;
+}
+
+/** Calls return JSON of `sigo.chat.v1` messages; a refusal is `null` when there is none. */
 export interface SigoChatModule {
   viewModes(): Promise<Accessor<ChatViewModesSnapshot>>;
   getViewMode(paneId: string, terminalId: string): string;
   setViewMode(paneId: string, terminalId: string, mode: string): Promise<ChatViewModesSnapshot>;
-  open(paneId: string, terminalId: string, coreId: string, envId: string): string;
-  snapshot(sessionId: string): string;
-  nextSnapshot(sessionId: string, afterVersion: number): Promise<string>;
-  sendMessage(sessionId: string, text: string, replaceDraft: boolean): Promise<string>;
-  answerPermission(
-    sessionId: string,
-    entryId: string,
-    keysJson: string,
-    label: string,
+  /** Opens a view of a pane's terminal and returns its id. It is followed until `close`. */
+  open(paneId: string, environmentId: string, coreId: string, terminalId: string): string;
+  rows(viewId: string): Promise<Accessor<readonly ChatRowVm[]>>;
+  /** JSON of `{connection, state, sent, answeredHere}`; `state` is everything but the rows. */
+  view(viewId: string): Promise<Accessor<string>>;
+  close(viewId: string): void;
+  /** Tries a failed connection again without waiting. */
+  retry(viewId: string): void;
+  loadOlder(viewId: string): Promise<void>;
+  readDetail(viewId: string, id: string): Promise<string>;
+  readCommands(viewId: string): Promise<string>;
+  readChoices(viewId: string, setting: string): Promise<string>;
+  send(
+    viewId: string,
+    text: string,
+    images: readonly string[],
+    replaceDraft: boolean,
   ): Promise<string>;
-  stopTurn(sessionId: string): Promise<string>;
-  loadOlder(sessionId: string): Promise<string>;
-  setConfig(sessionId: string, configId: string, value: string): Promise<string>;
-  uploadImage(
-    sessionId: string,
-    uploadId: string,
-    mediaType: string,
-    bytes: Uint8Array,
-  ): Promise<string>;
-  /** JSON of the limits the agent last reported; `null` when it reported none. */
-  readAgentLimits(sessionId: string): Promise<string>;
-  /** JSON of the next message the agent suggests now; `null` when it suggests none. */
-  readSuggestion(sessionId: string): Promise<string>;
-  cancelImage(sessionId: string, uploadId: string): boolean;
-  clearDraftConflict(sessionId: string): boolean;
-  retry(sessionId: string): boolean;
-  close(sessionId: string): boolean;
-  nowMs(): number;
+  putImage(viewId: string, mediaType: string, bytes: Uint8Array): Promise<string>;
+  /** `answersJson` is `[{questionId, optionIds, text}]`, one for each question. */
+  answer(viewId: string, requestId: string, answersJson: string): Promise<string>;
+  pressKey(viewId: string, panelId: string, key: string): Promise<string>;
+  pressText(viewId: string, panelId: string, text: string): Promise<string>;
+  stop(viewId: string): Promise<string>;
+  set(viewId: string, setting: string, choice: string): Promise<string>;
 }

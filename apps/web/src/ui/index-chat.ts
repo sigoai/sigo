@@ -1,36 +1,6 @@
-export { createChatDrafts, type ChatDrafts, type ChatDraftSlot } from "./chat-drafts.ts";
-export type { ChatNotice } from "./chat-notice.tsx";
-export {
-  ChatBackgroundStartRow,
-  ChatBackgroundStrip,
-  type ChatBackgroundItem,
-} from "./chat-background-strip.tsx";
-export type { AttachChatImage } from "./chat-composer-images.tsx";
-export type {
-  ChatCommand,
-  ChatFileMatch,
-  ListChatCommands,
-  SearchChatFiles,
-} from "./chat-composer-pickers.tsx";
-export { ChatComposer, type ChatComposerOptions, type ChatHandBack } from "./chat-composer.tsx";
-export type { ChatUsage, ChatUsageWindow } from "./chat-usage-ring.tsx";
-export type {
-  ChatActivity,
-  ChatEntry,
-  ChatRequest,
-  ChatSpan,
-  ChatThreadProps,
-} from "./chat-thread.tsx";
-export type { ChatSubagent, ChatSubagentStatus, ChatSubagentTool } from "./chat-subagent-group.tsx";
-export type {
-  ChatTool,
-  ChatToolLine,
-  ChatToolOpen,
-  ChatToolSpan,
-  RenderToolLines,
-} from "./chat-tool-row.tsx";
-export { RequestCard } from "./request-card.tsx";
-export type { RequestCardProps, RequestOption, RequestSettled } from "./request-card.tsx";
+export { createChatDrafts, type ChatDrafts } from "./chat-drafts.ts";
+export type { OpenChatFile } from "./chat-lines.tsx";
+export type { ChatFileMatch, SearchChatFiles } from "./chat-composer-menu.tsx";
 export { AgentMark } from "./agent-mark.tsx";
 export type { AgentMarkProps } from "./agent-mark.tsx";
 export type {
@@ -86,6 +56,6 @@ export {
   selectTriggerVariants,
 } from "./select.tsx";
 export type { SelectOption, SelectProps } from "./select.tsx";
-export { MessageActions } from "./chat-thread-message.tsx";
+export { MessageActions } from "./message-actions.tsx";
 export { useCopied } from "./use-copied.ts";
 export type { CopyAction } from "./use-copied.ts";

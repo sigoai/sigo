@@ -1,6 +1,6 @@
-//! Worktree catalog & entry, Scratch terminal lifecycle, coding-agent availability,
-//! and local Agent limits RPCs (`sigo.terminals.v1.WorktreeService`) for `sigo-daemon`
-//! (ADR-0008, ADR-0009, ADR-0053, ADR-0057, ADR-0072, Decision 0113, SIGO-843).
+//! Worktree catalog & entry, Scratch terminal lifecycle, and coding-agent availability
+//! RPCs (`sigo.terminals.v1.WorktreeService`) for `sigo-daemon`
+//! (ADR-0008, ADR-0009, ADR-0057, ADR-0072, Decision 0113, SIGO-843).
 //!
 //! All procedures execute locally inside `sigo-daemon` (and via `herdr-core` RPCs) and
 //! NEVER spawn or wake the on-demand `sigo-runtime` process.
@@ -12,8 +12,6 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use herdr_client::error::CoreError;
 use herdr_client::layout::{
     CreateTerminalPlacement, HERDR_APP_DOC_NAME, LayoutEditOutcome, LayoutIntent, StartedTerminal,
@@ -24,25 +22,20 @@ use herdr_client::session::CoreSession;
 use herdr_client::types::{
     Terminal as CoreTerminal, TerminalListParams, TerminalRunParams, TerminalState,
 };
-use rusqlite::params;
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sigo_protocol::terminals::v1::{
-    AgentLimitEntry, AgentLimitState, AgentLimitWindow, AgentLimitWindowKind,
     AgentPresetAvailability, EnterWorktreeRequest, EnterWorktreeResponse,
-    GetAgentAvailabilityRequest, GetAgentAvailabilityResponse, GetAgentLimitsRequest,
-    GetAgentLimitsResponse, GetWorktreeCatalogRequest, GetWorktreeCatalogResponse,
-    RemoveScratchRequest, RemoveScratchResponse, RemoveWorktreeRequest, RemoveWorktreeResponse,
-    SummonScratchRequest, SummonScratchResponse, TerminalRef, WorktreeBranchPlanKind,
-    WorktreeCatalogCheckout, WorktreeCatalogKind, WorktreeIntent, WorktreeIntentKind,
-    WorktreeRemovalRefusal, WorktreeService, WorktreeSource, WorktreeSpaceRef,
+    GetAgentAvailabilityRequest, GetAgentAvailabilityResponse, GetWorktreeCatalogRequest,
+    GetWorktreeCatalogResponse, RemoveScratchRequest, RemoveScratchResponse, RemoveWorktreeRequest,
+    RemoveWorktreeResponse, SummonScratchRequest, SummonScratchResponse, TerminalRef,
+    WorktreeBranchPlanKind, WorktreeCatalogCheckout, WorktreeCatalogKind, WorktreeIntent,
+    WorktreeIntentKind, WorktreeRemovalRefusal, WorktreeService, WorktreeSource, WorktreeSpaceRef,
     enter_worktree_request, summon_scratch_request,
 };
 use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
-use sigo_store::open_query_only_existing;
 use sigo_types::error::codes;
-use sigo_types::time::{Clock, SystemClock, parse_rfc3339};
 use tokio::process::Command;
 use tokio::sync::{Mutex, watch};
 
@@ -66,7 +59,6 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 const SCRATCH_SUMMON_TIMEOUT: Duration = Duration::from_secs(15);
 const SCRATCH_CLEANUP_TIMEOUT: Duration = Duration::from_secs(10);
 const BACKGROUND_DISCOVERY_INTERVAL: Duration = Duration::from_secs(30);
-const AGY_INTERVAL: Duration = Duration::from_mins(5);
 
 const GIT_HARDENING: &[&str] = &[
     "-c",
@@ -102,34 +94,6 @@ const HOST_RUNTIME_DISCOVERY_COMMAND: &str = concat!(
     "probe opencode \"\" opencode",
     "'",
 );
-
-const LIMITS_MARKER: &str = "sigo-agent-limits:";
-const AGENT_LIMIT_FILES_SCRIPT: &str = concat!(
-    "m=sigo-agent-limits:; d=\"$HOME/.sigo/agent-limits\"\n",
-    "printf '\\n%sclaude\\n' \"$m\"; cat \"$d/claude-code.json\" 2>/dev/null\n",
-    "printf '\\n%sclaude-unreported\\n' \"$m\"; cat \"$d/claude-code.unreported.json\" 2>/dev/null\n",
-    "printf '\\n%scodex\\n' \"$m\"\n",
-    "ls -d \"${CODEX_HOME:-$HOME/.codex}\"/sessions/*/*/* 2>/dev/null | sort -r | head -n 2 | while IFS= read -r day; do\n",
-    "  ls -t \"$day\" 2>/dev/null | while IFS= read -r name; do\n",
-    "    case $name in rollout-*.jsonl) ;; *) continue ;; esac\n",
-    "    line=$(tail -c 2097152 \"$day/$name\" | grep -F '\"type\":\"token_count\"' | tail -n 1)\n",
-    "    [ -n \"$line\" ] && { printf '%s\\n' \"$line\"; exit 3; }\n",
-    "  done\n",
-    "  [ $? -eq 3 ] && break\n",
-    "done\n",
-    "exit 0",
-);
-
-const AGY_USAGE_COMMAND: &str = concat!(
-    "sh -c '",
-    "v=$(agy --version 2>/dev/null); v=${v%% *}\n",
-    "case $v in [0-9]*.[0-9]*.[0-9]*) ;; *) exit 0 ;; esac\n",
-    "case $v in 0.*|1.0.*|1.1.[0-9]|1.1.10) exit 0 ;; esac\n",
-    "AGY_CLI_DISABLE_AUTO_UPDATE=true exec agy -p /usage --output-format json --print-timeout 20s",
-    "' >&4 2>/dev/null",
-);
-
-const AGENT_LIMIT_AGENTS: &[&str] = &["claude-code", "codex", "antigravity"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct WorktreeLocation {
@@ -168,33 +132,6 @@ enum PathKind {
     Other,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-struct ParsedLimitWindow {
-    kind: AgentLimitWindowKind,
-    label: Option<String>,
-    used_percent: f64,
-    resets_at_ms: Option<i64>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-enum ParsedLimitReading {
-    None,
-    Unreported {
-        reported_at_ms: i64,
-    },
-    Reported {
-        reported_at_ms: i64,
-        windows: Vec<ParsedLimitWindow>,
-    },
-}
-
-#[derive(Clone, Debug)]
-struct AgyCacheEntry {
-    queried_at: Instant,
-    reading: Option<ParsedLimitReading>,
-    stopped: bool,
-}
-
 #[derive(Clone, Debug)]
 struct LocalAvailabilityCache {
     availability: GetAgentAvailabilityResponse,
@@ -205,7 +142,7 @@ type ScratchInFlightOutcome = Result<SummonScratchResponse, Trailer>;
 type ScratchInFlightMap =
     HashMap<(String, String), watch::Receiver<Option<ScratchInFlightOutcome>>>;
 
-/// Shared Worktree, Scratch, Agent availability, and local Agent limits service owned by `sigo-daemon`.
+/// Shared Worktree, Scratch, and Agent availability service owned by `sigo-daemon`.
 #[derive(Clone)]
 pub struct WorktreeManager {
     config: Config,
@@ -216,14 +153,12 @@ pub struct WorktreeManager {
     scratch_in_flight: Arc<Mutex<ScratchInFlightMap>>,
     local_availability: Arc<Mutex<Option<LocalAvailabilityCache>>>,
     remembered_availability: Arc<Mutex<HashMap<String, GetAgentAvailabilityResponse>>>,
-    agy_cache: Arc<Mutex<HashMap<String, AgyCacheEntry>>>,
 }
 
 mod availability;
 mod enter_support;
 mod git;
 mod helpers;
-mod limits;
 mod removal;
 mod repo;
 mod scratch_support;
@@ -254,10 +189,6 @@ use helpers::{
     canonicalize_path, invalid_req, is_valid_absolute_file_path, local_path_kind, login_shell,
     parent_directory_of_file, path_basename, same_root_or_canonical, short_sha,
     terminal_unavailable, validate_id, validate_path, validate_scratch_ref,
-};
-use limits::{
-    AgyUsageParse, exec_for_limits, limit_reading_to_proto, read_agent_limit_files, read_agy_usage,
-    read_local_bot_exhaustion, target_login_argv, with_bot_exhaustion, with_resets,
 };
 use scratch_support::{
     authorize_file_pane_target, collect_space_terminals, kill_and_rm_terminal, read_layout_doc,

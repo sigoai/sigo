@@ -4,7 +4,7 @@ component: apps/mobile/src/ui/patterns/chat-composer/ChatComposer.tsx#ChatCompos
 
 # ChatComposer
 
-Shared bottom capsule composer on mobile: multiline text input, send/stop toggle, optional attachment chip, attach button, and optional header and footer slots. The terminal message box is this composer with a terminal configuration (decision 0129 section 8): its footer holds the input switch and key bar row. Shared between [ChatThread](../chat-thread/ChatThread.spec.md) and [IOSTerminal](../../../../../../docs/design/IOSTerminal.dc.html); see [TerminalKeyBar](../terminal-key-bar/TerminalKeyBar.spec.md) for terminal usage.
+Shared bottom capsule composer on mobile: multiline text input, send/stop toggle, optional attachment chip, attach button, and optional header and footer slots. The terminal message box is this composer with a terminal configuration (decision 0129 section 8): its footer holds the input switch and key bar row. Used by the Bot chat and [IOSTerminal](../../../../../../docs/design/IOSTerminal.dc.html); Chat has its own field ([ChatThread](../chat-thread/ChatThread.spec.md)). See [TerminalKeyBar](../terminal-key-bar/TerminalKeyBar.spec.md) for terminal usage.
 
 ## Structure
 

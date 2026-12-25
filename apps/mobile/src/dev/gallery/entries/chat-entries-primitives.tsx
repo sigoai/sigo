@@ -3,7 +3,6 @@ import { View } from "react-native";
 
 import {
   ChatSurface,
-  ChatThreadComposerAttach,
   DateDivider,
   MessageActions,
   MessageRow,
@@ -29,7 +28,6 @@ import {
   ComposerAttachmentDemo,
   ComposerDemo,
   TerminalComposerDemo,
-  ThreadComposerDemo,
   WithRegistry,
 } from "./chat-fixtures.tsx";
 
@@ -150,46 +148,6 @@ export const chatPrimitiveEntries: readonly GalleryEntry[] = [
       {
         label: "Disconnected draft (Unsent)",
         render: () => <ComposerDemo busy={false} initial="1" ready={false} statusLabel="Unsent" />,
-      },
-    ],
-  },
-  {
-    component: "ChatThreadComposer",
-    states: [
-      { label: "Empty", render: () => <ThreadComposerDemo initial="" /> },
-      { label: "One line", render: () => <ThreadComposerDemo initial="Run the tests" /> },
-      {
-        label: "Expanded (lines above the toolbar)",
-        render: () => (
-          <ThreadComposerDemo
-            initial={"Run the tests in apps/mobile\nthen fix what fails and summarize the changes"}
-          />
-        ),
-      },
-      { label: "Stop (agent working)", render: () => <ThreadComposerDemo initial="" stoppable /> },
-      { label: "Uploading", render: () => <ThreadComposerDemo initial="Look at this" sending /> },
-      { label: "Not ready", render: () => <ThreadComposerDemo initial="Hello" ready={false} /> },
-    ],
-  },
-  {
-    component: "ChatThreadComposerAttach",
-    states: [
-      {
-        label: "Attach",
-        render: () => (
-          <ChatThreadComposerAttach testID="gallery-attach" label="Attach" onPress={noop} />
-        ),
-      },
-      {
-        label: "Paste",
-        render: () => (
-          <ChatThreadComposerAttach
-            testID="gallery-attach-paste"
-            label="Paste"
-            icon="clipboard-outline"
-            onPress={noop}
-          />
-        ),
       },
     ],
   },

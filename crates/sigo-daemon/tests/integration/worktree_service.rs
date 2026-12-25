@@ -1,7 +1,7 @@
 //! End-to-end integration tests for `sigo.terminals.v1.WorktreeService`
-//! (`GetWorktreeCatalog`, `EnterWorktree`, `GetAgentAvailability`, `GetAgentLimits`,
+//! (`GetWorktreeCatalog`, `EnterWorktree`, `GetAgentAvailability`,
 //! `SummonScratch`, `RemoveScratch`, `RemoveWorktree`) over a real `sigo-daemon` local Unix socket and
-//! an isolated `herdr-core` (SIGO-843, ADR-0008, ADR-0009, ADR-0053, ADR-0057, ADR-0072, Decision 0113).
+//! an isolated `herdr-core` (SIGO-843, ADR-0008, ADR-0009, ADR-0057, ADR-0072, Decision 0113).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,9 +15,8 @@ use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon}
 use sigo_host_core::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
-    AgentLimitState, AgentLimitWindowKind, EnterWorktreeRequest, EnterWorktreeResponse,
-    GetAgentAvailabilityRequest, GetAgentAvailabilityResponse, GetAgentLimitsRequest,
-    GetAgentLimitsResponse, GetWorktreeCatalogRequest, GetWorktreeCatalogResponse,
+    EnterWorktreeRequest, EnterWorktreeResponse, GetAgentAvailabilityRequest,
+    GetAgentAvailabilityResponse, GetWorktreeCatalogRequest, GetWorktreeCatalogResponse,
     RemoveScratchRequest, RemoveScratchResponse, RemoveWorktreeRequest, RemoveWorktreeResponse,
     ScratchFileTarget, ScratchSpaceTarget, ScratchTerminalTarget, SummonScratchRequest,
     SummonScratchResponse, TerminalRef, WorktreeBranchChoice, WorktreeBranchPlan,
@@ -140,7 +139,7 @@ async fn connect_rpc(socket_path: &Path) -> (MuxSession, RpcClient) {
 }
 
 #[tokio::test]
-async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_runtime_wakeups() {
+async fn worktree_scratch_and_availability_end_to_end_with_zero_runtime_wakeups() {
     let Some(hc) = find_hc() else {
         eprintln!("skipping real-core WorktreeService integration test: `hc` not found");
         return;
@@ -193,19 +192,6 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     fs::write(&outside_file, "nope\n").unwrap();
 
     let core = IsolatedHc::start(hc, &nested);
-
-    // Seed a synthetic Claude Code limits file in the isolated core's HOME so `GetAgentLimits`
-    // reads real local files via `machine.exec` with zero Runtime wakeups.
-    let limits_dir = core.root.join(".sigo/agent-limits");
-    fs::create_dir_all(&limits_dir).unwrap();
-    let future_reset_secs = 2_000_000_000i64;
-    fs::write(
-        limits_dir.join("claude-code.json"),
-        format!(
-            "1700000100\n{{\"rate_limits\":{{\"five_hour\":{{\"used_percentage\":37,\"resets_at\":{future_reset_secs}}}}}}}\n"
-        ),
-    )
-    .unwrap();
 
     // Connect directly to isolated core to inspect its core_id and seed `herdr-app`.
     let core_session = CoreSession::connect(&core.socket, CoreSessionOptions::default())
@@ -457,32 +443,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
         .unwrap();
     assert!(avail.claude > 0 && avail.codex > 0 && avail.opencode > 0 && avail.antigravity > 0);
 
-    // 8. GetAgentLimits reads local Claude Code limits file with ZERO Runtime wakeups.
-    let limits: GetAgentLimitsResponse = rpc
-        .unary(
-            worktree_methods::GET_AGENT_LIMITS,
-            &GetAgentLimitsRequest {
-                core_id: core_id.clone(),
-                agents: vec!["claude-code".to_owned(), "codex".to_owned()],
-            },
-            call_opts.clone(),
-        )
-        .await
-        .unwrap();
-    let claude_entry = limits
-        .entries
-        .iter()
-        .find(|e| e.agent == "claude-code")
-        .expect("claude-code limit entry");
-    assert_eq!(claude_entry.state, AgentLimitState::Reported as i32);
-    assert_eq!(claude_entry.windows.len(), 1);
-    assert_eq!(
-        claude_entry.windows[0].kind,
-        AgentLimitWindowKind::Session as i32
-    );
-    assert_eq!(claude_entry.windows[0].used_percent, 37.0);
-
-    // 9. SummonScratch (terminal target inside nested dir) resolves to Git worktree root and reuses same terminal.
+    // 8. SummonScratch (terminal target inside nested dir) resolves to Git worktree root and reuses same terminal.
     let scratch1: SummonScratchResponse = rpc
         .unary(
             worktree_methods::SUMMON_SCRATCH,
@@ -566,7 +527,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
         if status == StatusCode::PermissionDenied as i32 && domain_code == codes::OUTSIDE_ROOT
     ));
 
-    // 10. RemoveScratch refuses non-scratch terminals (`terminal_unavailable`) and removes labeled Scratch terminal.
+    // 9. RemoveScratch refuses non-scratch terminals (`terminal_unavailable`) and removes labeled Scratch terminal.
     let non_scratch_err = rpc
         .unary::<RemoveScratchRequest, RemoveScratchResponse>(
             worktree_methods::REMOVE_SCRATCH,

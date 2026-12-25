@@ -1,8 +1,0 @@
-Resume Session
-
-> Search sessions...
-
-❯ 1. Fix screen guard race (2m ago)
-  2. Refactor adapter registry (1h ago)
-
-↑/↓ to navigate · Enter to select · Esc to cancel

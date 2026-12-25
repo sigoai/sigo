@@ -1,7 +1,7 @@
-import { type Accessor, type Signal, Text, View } from "nsh";
+import { type Accessor, Text, View } from "nsh";
 import { type PaneSummarySnapshot, SigoFiles } from "sigo-native";
 
-import { type ChatDetailMode, ChatPane } from "../../chat/index.ts";
+import { ChatPane } from "../../chat/index.ts";
 import { PaneReadyExplainer } from "../../explainer-ready/index.ts";
 import { FilePaneContent } from "../../files/index.ts";
 import {
@@ -26,16 +26,17 @@ export interface PaneChromeBodyProps {
   readonly coreId: Accessor<string>;
   readonly showTerminal: Accessor<boolean>;
   readonly showChat: Accessor<boolean>;
-  readonly chatDetailMode: Signal<ChatDetailMode>;
   readonly focused: Accessor<boolean>;
   readonly livePane: Accessor<PaneSummarySnapshot | undefined>;
   readonly keyboardStatus: Accessor<string>;
   readonly terminalId: Accessor<string>;
-  readonly theme: Accessor<string>;
-  readonly fontSizePx: Accessor<number>;
+  /** Where the pane's agent works, for its Chat. */
+  readonly computer: Accessor<string>;
+  readonly folder: Accessor<string>;
+  /** Shows the changed files; null where there is no Files card. */
+  readonly onViewChanges: (() => void) | null;
   readonly onSurfaceRef: (node: PaneSurfaceHandle) => void;
   readonly onFocusTerminal: () => void;
-  readonly onSwitchToTerminal: () => void;
 }
 
 export function PaneChromeBody(props: PaneChromeBodyProps) {
@@ -112,19 +113,13 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
                   terminalId: props.terminalId(),
                 })}
                 active={props.showChat}
-                detailMode={props.chatDetailMode}
                 focused={props.focused}
-                theme={props.theme}
-                fontSizePx={props.fontSizePx}
-                onSwitchToTerminal={props.onSwitchToTerminal}
-                onOpenFile={(path, diffPatch) => {
+                computer={props.computer}
+                folder={props.folder}
+                onViewChanges={props.onViewChanges}
+                onOpenFile={(path, patch) => {
                   try {
-                    SigoFiles.openFileFromChat(
-                      props.environmentId(),
-                      props.coreId(),
-                      path,
-                      diffPatch ?? null,
-                    );
+                    SigoFiles.openFileFromChat(props.environmentId(), props.coreId(), path, patch);
                   } catch {
                     // Non-fatal in standalone fixtures.
                   }

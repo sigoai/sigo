@@ -25,7 +25,6 @@ impl WorktreeManager {
             scratch_in_flight: Arc::new(Mutex::new(HashMap::new())),
             local_availability: Arc::new(Mutex::new(None)),
             remembered_availability: Arc::new(Mutex::new(HashMap::new())),
-            agy_cache: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 

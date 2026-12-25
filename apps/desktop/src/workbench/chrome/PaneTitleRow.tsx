@@ -10,7 +10,6 @@ import {
 import { Button as NshButton, Input } from "nsh/base";
 import type { PaneChromeSliceVm } from "sigo-native";
 
-import type { PaneViewMode } from "../../chat/index.ts";
 import {
   AgentMark,
   AttentionDot,
@@ -25,6 +24,7 @@ import type { StripFiles } from "../tabs/index.ts";
 import { paneNote } from "./pane-chrome-model.ts";
 import type { ResizeActionsFit } from "./pane-resize.ts";
 import type { PaneSpace } from "./pane-space.ts";
+import type { PaneViewMode } from "./pane-view-mode.ts";
 
 /**
  * A pane out of view, by `Only this one` or because the window is narrow. It keeps running and

@@ -184,32 +184,9 @@
   }
 }
 
-/* Working line mark (decision 0117): a bright stretch runs along the S once every 1.6s; each dot lights as it passes
-   (`--mark-t` is the dot's place on the stroke) and fades behind it. Inline opacity is the still frame that shows under
-   reduced motion and while the window rests. */
-@keyframes sigo-mark-trace {
-  0%,
-  12% {
-    opacity: 1;
-  }
-  35% {
-    opacity: 0.7;
-  }
-  60%,
-  100% {
-    opacity: 0.35;
-  }
-}
-.chat-mark-dot {
-  animation: sigo-mark-trace 1.6s linear infinite;
-  animation-delay: calc(var(--mark-t) * 1.6s - 1.6s);
-}
-:root[data-motion-paused] .chat-mark-dot {
-  animation-play-state: paused;
-}
-
-/* Working line text (decision 0117): fg-muted with a lighter band passing through it. */
-@keyframes sigo-text-shimmer {
+/* What runs now is words (decision 0199): a light goes through them from left to right once in two seconds, and with
+   reduced motion they stand still. */
+@keyframes sigo-chat-light {
   from {
     background-position: 100% 0;
   }
@@ -217,22 +194,19 @@
     background-position: -100% 0;
   }
 }
-.chat-shimmer {
-  background: linear-gradient(90deg, var(--fg-muted) 40%, var(--fg) 50%, var(--fg-muted) 60%) 0 0 /
-    200% 100%;
+.chat-light {
+  background: linear-gradient(100deg, var(--fg-subtle) 36%, var(--fg) 50%, var(--fg-subtle) 64%) 0
+    0 / 200% 100%;
   background-clip: text;
   color: transparent;
-  animation: sigo-text-shimmer var(--duration-pulse) linear infinite;
+  animation: sigo-chat-light var(--duration-pulse) linear infinite;
 }
-:root[data-motion-paused] .chat-shimmer {
+:root[data-motion-paused] .chat-light {
   animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-mark-dot {
-    animation: none;
-  }
-  .chat-shimmer {
+  .chat-light {
     animation: none;
     background: none;
     color: var(--fg-muted);
