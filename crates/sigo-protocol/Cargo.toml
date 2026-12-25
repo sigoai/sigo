@@ -29,5 +29,9 @@ sigo-channel.workspace = true
 sigo-types = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "test-util", "time"] }
 
+# build.rs derives it on the generated types, which cargo-machete does not scan.
+[package.metadata.cargo-machete]
+ignored = ["serde"]
+
 [lints]
 workspace = true
