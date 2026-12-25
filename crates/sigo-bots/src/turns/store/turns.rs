@@ -1,3 +1,4 @@
+use super::machine::load_bot_state_conn;
 use super::{
     BotConversationItem, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
     CompactionMirrorRecord, InsertUserTurnInput, InsertUserTurnOutcome, StoreError,
@@ -5,7 +6,12 @@ use super::{
     append_turn_message_tx, compute_cli_cursor_prefix_hash, map_item_row, map_turn_row,
     query_bot_by_id, query_compaction_mirror, query_turn_by_id, query_turn_by_op, truncate_preview,
 };
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
+
+/// [`crate::turn_machine::BotDurableState::context_tainted`] for a turn about to be inserted.
+fn context_tainted_tx(conn: &Connection, bot_id: &str) -> Result<bool, StoreError> {
+    Ok(load_bot_state_conn(conn, bot_id, "")?.is_some_and(|state| state.context_tainted()))
+}
 
 impl TurnStore {
     pub fn get_turn(&self, turn_id: &str) -> Result<Option<TurnRecord>, StoreError> {
@@ -135,9 +141,7 @@ impl TurnStore {
                 }
             }
 
-            let mirror_tainted =
-                query_compaction_mirror(&tx, &input.bot_id)?.is_some_and(|m| m.tainted);
-            let effective_tainted = input.tainted || mirror_tainted;
+            let effective_tainted = input.tainted || context_tainted_tx(&tx, &input.bot_id)?;
 
             tx.execute(
                 "INSERT INTO bot_turns (
@@ -244,8 +248,7 @@ impl TurnStore {
             if query_turn_by_op(&tx, &operation_id)?.is_some() {
                 return Ok(None);
             }
-            let mirror_tainted = query_compaction_mirror(&tx, &bot_id)?.is_some_and(|m| m.tainted);
-            let effective_tainted = tainted || mirror_tainted;
+            let effective_tainted = tainted || context_tainted_tx(&tx, &bot_id)?;
             tx.execute(
                 "INSERT INTO bot_turns (
                     id, bot_id, operation_id, kind, status, tainted, taint_source,
@@ -346,20 +349,6 @@ impl TurnStore {
         let bot_id = bot_id.to_owned();
         self.sqlite
             .read(move |conn| query_compaction_mirror(conn, &bot_id))
-    }
-
-    pub fn any_bot_turn_tainted(&self, bot_id: &str) -> Result<bool, StoreError> {
-        let bot_id = bot_id.to_owned();
-        self.sqlite.read(move |conn| {
-            let found: Option<i32> = conn
-                .query_row(
-                    "SELECT 1 FROM bot_turns WHERE bot_id = ?1 AND tainted != 0 LIMIT 1",
-                    params![bot_id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            Ok(found.is_some())
-        })
     }
 
     /// Commits a compaction checkpoint atomically in one SQLite WAL transaction, latching

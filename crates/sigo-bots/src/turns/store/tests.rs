@@ -1,7 +1,9 @@
 use super::*;
 use crate::store::{BotStore, InsertBotRecord};
+use crate::turn_machine::{TurnEffect, TurnError, TurnEvent, step};
 use crate::turns::provider::BrainMessage;
 use sigo_store::ensure_private_dir;
+use sigo_types::time::UnixMs;
 use uuid::Uuid;
 
 fn test_msg(role: &str, text: &str) -> BrainMessage {
@@ -185,6 +187,86 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
             .unwrap()
             .is_none()
     );
+
+    bot_store.close();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i64) {
+    store
+        .insert_user_turn_and_message(InsertUserTurnInput {
+            bot_id: "bot_1".to_owned(),
+            turn_id: turn_id.to_owned(),
+            operation_id: format!("op_{turn_id}"),
+            display_text: "Look at this".to_owned(),
+            prompt_text: "Look at this".to_owned(),
+            steered_turn_id: None,
+            tainted,
+            taint_source: None,
+            reply_to_card_id: None,
+            reply_to_title: None,
+            now_ms,
+        })
+        .unwrap()
+        .unwrap();
+}
+
+/// Effects of an unapproved `bot_create_task` call without a command.
+fn create_task_effects(store: &TurnStore, turn_id: &str) -> Vec<TurnEffect> {
+    let state = store.load_bot_durable_state("bot_1").unwrap().unwrap();
+    let event = TurnEvent::ToolCall {
+        turn_id: turn_id.to_owned(),
+        call_id: format!("call_{turn_id}"),
+        tool_name: "bot_create_task".to_owned(),
+        effect: ToolEffect::OwnWrite,
+        args: serde_json::json!({ "title": "Injected" }),
+        approved_for_call: false,
+        expires_at: None,
+    };
+    step(state, event, UnixMs(9_000)).unwrap().1
+}
+
+#[test]
+fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_start() {
+    let dir = std::env::temp_dir().join(format!("sigo-context-taint-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
+    seed_test_bot(&bot_store, "bot_1");
+    let store = TurnStore::new(bot_store.sqlite().clone());
+
+    insert_turn(&store, "turn_a", true, 2_000);
+    store
+        .settle_turn_done("bot_1", "turn_a", "Read it.", &[], 10, 2_010)
+        .unwrap()
+        .unwrap();
+    insert_turn(&store, "turn_b", false, 3_000);
+    assert!(matches!(
+        create_task_effects(&store, "turn_b").as_slice(),
+        [TurnEffect::ParkTurn { .. }]
+    ));
+
+    // The turn itself blocks a clean start until it ends.
+    assert!(matches!(
+        store.start_clean_context("bot_1", 3_005).unwrap(),
+        Some(Err(TurnError::TurnNotSettled { .. }))
+    ));
+    store
+        .settle_turn_done("bot_1", "turn_b", "Done.", &[], 10, 3_010)
+        .unwrap()
+        .unwrap();
+    store
+        .start_clean_context("bot_1", 4_000)
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    insert_turn(&store, "turn_c", false, 5_000);
+    assert!(matches!(
+        create_task_effects(&store, "turn_c").as_slice(),
+        [
+            TurnEffect::RecordToolInFlight { .. },
+            TurnEffect::ExecuteTool { tainted: false, .. }
+        ]
+    ));
 
     bot_store.close();
     let _ = std::fs::remove_dir_all(&dir);

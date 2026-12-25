@@ -213,6 +213,14 @@ pub(crate) fn compute_tool_args_hash(bot_id: &str, tool_name: &str, args: &Value
     }))
 }
 
+/// The shell command a `bot_create_task` call asks to run, if any.
+pub(crate) fn task_command(args: &Value) -> Option<&str> {
+    args.get("command")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|command| !command.is_empty())
+}
+
 /// Input evaluated by `evaluate_capability_gate`.
 #[derive(Debug, Clone)]
 pub(crate) struct CapabilityGateRequest<'a> {
@@ -243,7 +251,8 @@ pub(crate) enum CapabilityGateDecision {
 
 /// Evaluates capability gate rules enforcing ADR-0031 / ADR-0072:
 /// 1. `external_send` always requires non-delegable human approval for this exact call.
-/// 2. When `tainted`, any `own_write` (e.g. `bot_update_memory`) requires non-delegable human
+/// 2. `bot_create_task` with a `command` always requires approval of that command.
+/// 3. When `tainted`, any `own_write` (e.g. `bot_update_memory`) requires non-delegable human
 ///    approval so untrusted content can never silently mutate durable Bot state.
 pub(crate) fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> CapabilityGateDecision {
     if req.approved_for_call {
@@ -277,6 +286,34 @@ pub(crate) fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> Capab
         };
     }
 
+    // A command the model wrote runs in a shell, whatever its context held.
+    if req.tool_name == "bot_create_task"
+        && let Some(command) = task_command(req.args)
+    {
+        let intent_hash = compute_intent_hash(&serde_json::json!({
+            "gate": "model_command",
+            "botId": req.bot_id,
+            "turnId": req.turn_id,
+            "callId": req.call_id,
+            "tool": req.tool_name,
+            "args": req.args,
+        }));
+        let detail = if req.tainted {
+            "The Bot wrote this command after reading untrusted external content. Approving starts a task that runs it on this computer."
+        } else {
+            "The Bot wrote this command. Approving starts a task that runs it on this computer."
+        };
+        return CapabilityGateDecision::ParkForDecision {
+            rule_id: "model_command".to_owned(),
+            rule_label: "Commands written by the Bot require human approval".to_owned(),
+            title: "Approve a task command".to_owned(),
+            action_command: command.to_owned(),
+            detail: detail.to_owned(),
+            signal_key,
+            intent_hash,
+        };
+    }
+
     if req.tainted && req.effect == ToolEffect::OwnWrite {
         let intent_hash = compute_intent_hash(&serde_json::json!({
             "gate": "tainted_write",
@@ -300,7 +337,7 @@ pub(crate) fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> Capab
                     "Approve MEMORY.md update from untrusted turn".to_owned(),
                     "Untrusted content taint guard".to_owned(),
                     format!("MEMORY.md += {clipped}"),
-                    "This turn processed untrusted external content. Approve only if you trust this note in MEMORY.md.".to_owned(),
+                    "The Bot's context includes untrusted external content. Approve only if you trust this note in MEMORY.md.".to_owned(),
                 )
             }
             "save_skill" => {
@@ -326,14 +363,14 @@ pub(crate) fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> Capab
                     format!("Approve skill /{slug} from untrusted turn"),
                     "Untrusted content taint guard".to_owned(),
                     cmd,
-                    "This turn processed untrusted content. Approving saves an untrusted SkillVersion; you can still review or cascade-revoke it later.".to_owned(),
+                    "The Bot's context includes untrusted content. Approving saves an untrusted SkillVersion; you can still review or cascade-revoke it later.".to_owned(),
                 )
             }
             _ => (
                 format!("Approve {} from untrusted turn", req.tool_name),
                 "Untrusted content taint guard".to_owned(),
                 action_command,
-                "This turn processed untrusted external content and requires explicit human approval.".to_owned(),
+                "The Bot's context includes untrusted external content, so this requires explicit human approval.".to_owned(),
             ),
         };
         return CapabilityGateDecision::ParkForDecision {

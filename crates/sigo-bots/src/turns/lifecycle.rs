@@ -1,11 +1,11 @@
 use super::{
     BOT_CONVERSATION_PROTOCOL_VERSION, BotDocument, BotId, BotSummary, BrainTargetError,
-    CliCursorRecord, DecisionCardView, HashMap, MAX_SUMMARY_CHARS, MAX_TAIL_LINE_CHARS,
-    ModelTargetError, MutexExt, ProviderFailure, ProviderStreamEvent, ResolvedBrainTarget,
-    ResolvedModelTarget, StartupRecoveryReport, StatusCode, StoreError, StreamEventEnvelope,
-    Trailer, TurnEngine, Value, bot_document_to_json, bot_item_to_json, bot_not_found,
-    bot_summary_to_json, clip_str, codes, compute_cli_cursor_prefix_hash, internal_err,
-    list_bot_tasks_for_snapshot, model_readiness_to_json,
+    CliCursorRecord, DecisionCardView, FinishedCliSession, HashMap, MAX_SUMMARY_CHARS,
+    MAX_TAIL_LINE_CHARS, ModelTargetError, MutexExt, ProviderFailure, ProviderStreamEvent,
+    ResolvedBrainTarget, ResolvedModelTarget, StartupRecoveryReport, StatusCode, StoreError,
+    StreamEventEnvelope, Trailer, TurnEngine, Value, bot_document_to_json, bot_item_to_json,
+    bot_not_found, bot_summary_to_json, clip_str, codes, compute_cli_cursor_prefix_hash,
+    internal_err, list_bot_tasks_for_snapshot, model_readiness_to_json,
 };
 
 impl TurnEngine {
@@ -419,7 +419,7 @@ impl TurnEngine {
         turn_id: &str,
         started_at: i64,
         reply_text: &str,
-        cli_cursor: Option<(&str, &str, String)>,
+        cli_session: Option<FinishedCliSession<'_>>,
     ) {
         let finished_at = self.core.now_ms();
         let duration_ms = (finished_at - started_at).max(0);
@@ -440,9 +440,16 @@ impl TurnEngine {
         ) {
             // Persist Coding plan session cursor in SQLite WAL BEFORE emitting `turn_finished`
             // so even an immediate `SIGKILL` after turn completion never loses the session cursor.
-            if let Some((adapter, model_id, cli_session_id)) = cli_cursor
+            // A checkpoint committed since the step started replaced the context this session holds.
+            if let Some(FinishedCliSession {
+                adapter,
+                model_id,
+                cli_session_id,
+                compaction_epoch,
+            }) = cli_session
                 && let Ok((post_system_prompt, post_history, post_epoch)) =
                     self.build_completed_history_prompt(bot_id)
+                && post_epoch == compaction_epoch
                 && !post_history.is_empty()
             {
                 let prefix_hash = compute_cli_cursor_prefix_hash(

@@ -6,7 +6,7 @@
 //! store, injects a crash at arbitrary `TurnEffect` boundaries, and calls the real startup
 //! reconciliation after each crash while asserting the six invariants:
 //! 1. zero silent double-execution (`<= 1` external sink call per `(bot_id, tool_call_id)`);
-//! 2. monotonic taint;
+//! 2. monotonic taint, and a model context that stays tainted until a clean start;
 //! 3. lease discipline and intact non-expired parked decisions;
 //! 4. lossless compaction and stale CLI cursor deletion;
 //! 5. terminal immutability;
@@ -50,6 +50,7 @@ enum SimOp {
     AdvanceClock { advance_ms: u64 },
     CompactionRequired,
     CompactionCommit { unquoted_candidate: bool },
+    StartCleanContext,
     ModelCompleted,
     StopTurn,
     ModelError,
@@ -74,6 +75,7 @@ fn op_strategy() -> impl Strategy<Value = SimOp> {
         2 => (50u64..=700).prop_map(|advance_ms| SimOp::AdvanceClock { advance_ms }),
         1 => Just(SimOp::CompactionRequired),
         2 => any::<bool>().prop_map(|unquoted_candidate| SimOp::CompactionCommit { unquoted_candidate }),
+        1 => Just(SimOp::StartCleanContext),
         2 => Just(SimOp::ModelCompleted),
         1 => Just(SimOp::StopTurn),
         1 => Just(SimOp::ModelError),
@@ -109,6 +111,8 @@ struct SimDriver {
     oracle: BotDurableState,
     clock: FakeClock,
     sink: HashMap<(String, String), u32>,
+    /// Whether any turn became tainted since the last clean context start.
+    untrusted_since_clean_start: bool,
     next_turn: u32,
     next_call: u32,
     next_op: u32,
@@ -192,6 +196,7 @@ impl SimDriver {
             oracle,
             clock,
             sink: HashMap::new(),
+            untrusted_since_clean_start: false,
             next_turn: 1,
             next_call: 1,
             next_op: 1,
@@ -431,6 +436,19 @@ impl SimDriver {
         }
 
         apply_effect(&mut self.oracle, effect);
+        let clean_start = matches!(effect, TurnEffect::StartCleanContext { .. });
+        if clean_start {
+            self.untrusted_since_clean_start = false;
+            assert!(self.oracle.cli_cursors.is_empty(), "old CLI session kept");
+        }
+        if self
+            .oracle
+            .turns
+            .iter()
+            .any(|turn| turn.tainted && taint_before.get(&turn.id) != Some(&true))
+        {
+            self.untrusted_since_clean_start = true;
+        }
 
         for (turn_id, before) in &terminal_before {
             let after = self
@@ -454,7 +472,7 @@ impl SimDriver {
                 assert!(after, "taint cleared on turn {turn_id}");
             }
         }
-        if mirror_taint_before {
+        if mirror_taint_before && !clean_start {
             assert!(
                 self.oracle
                     .compaction_mirror
@@ -714,17 +732,11 @@ impl SimDriver {
                 approved_for_call,
                 ..
             } if !approved_for_call && self.oracle.tool_call(&self.bot_id, call_id).is_none() => {
-                self.oracle.turn(turn_id).and_then(|turn| {
-                    let effective_tainted = turn.tainted
-                        || self
-                            .oracle
-                            .compaction_mirror
-                            .as_ref()
-                            .is_some_and(|mirror| mirror.tainted);
-                    let must_park = *effect == ToolEffect::ExternalSend
-                        || (*effect == ToolEffect::OwnWrite && effective_tainted);
-                    must_park.then_some((*effect, call_id.clone()))
-                })
+                let must_park = *effect == ToolEffect::ExternalSend
+                    || (*effect == ToolEffect::OwnWrite && self.untrusted_since_clean_start);
+                self.oracle
+                    .turn(turn_id)
+                    .map(|_| (must_park, call_id.clone()))
             }
             _ => None,
         };
@@ -734,18 +746,20 @@ impl SimDriver {
             assert_eq!(self.sink, sink_before, "rejected event changed sink");
             return StepOutcome::Rejected;
         };
-        if let Some((_, ref call_id)) = gate_check {
-            assert!(
+        if let Some((must_park, ref call_id)) = gate_check {
+            assert_eq!(
                 effects
                     .iter()
                     .any(|effect| matches!(effect, TurnEffect::ParkTurn { .. })),
-                "external_send/tainted own_write call {call_id} must park behind guardrail"
+                must_park,
+                "only external_send and own_write in an untrusted context park: {call_id}"
             );
-            assert!(
-                !effects
+            assert_eq!(
+                effects
                     .iter()
                     .any(|effect| matches!(effect, TurnEffect::ExecuteTool { .. })),
-                "parked tool call {call_id} must not execute before approval"
+                !must_park,
+                "a tool call executes exactly when it does not park: {call_id}"
             );
         }
         let crash_at = crash_pick.map(|pick| usize::from(pick) % (effects.len() + 1));
@@ -1014,6 +1028,9 @@ impl SimDriver {
                     candidates,
                 };
                 self.execute_event(event, crash_pick)
+            }
+            SimOp::StartCleanContext => {
+                self.execute_event(TurnEvent::StartCleanContext, crash_pick)
             }
             SimOp::ModelCompleted => {
                 let Some(turn_id) = self.latest_turn_with_status(&[TurnStatus::Running]) else {
