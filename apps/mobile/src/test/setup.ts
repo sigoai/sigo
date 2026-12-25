@@ -59,6 +59,9 @@ vi.mock("../terminal-history-keys.tsx", async () => {
   };
 });
 
+// The hardware keyboard signal is a native module; tests see no keyboard unless they mock `../hardware-keyboard.ts`.
+vi.mock("../../modules/hardware-keyboard/index.ts", () => ({ HardwareKeyboardNative: null }));
+
 // Dictation is a native module; tests cannot dictate unless they pass their own backend.
 vi.mock("../../modules/voice-dictation/index.ts", () => ({ VoiceDictationNative: null }));
 

@@ -6,8 +6,8 @@ import {
   type HardwareKeyboardModule,
 } from "../modules/hardware-keyboard/index.ts";
 
-// Whether a hardware keyboard is attached (SIGO-719, `modules/hardware-keyboard`). The terminal page feeds it to
-// each pane's way of typing: Direct typing while one is attached (decisions 0128 section 3, 0129 section 5).
+// Whether a hardware keyboard is attached (SIGO-719, `modules/hardware-keyboard`). Chat on
+// an iPad answers with its number keys.
 
 const changeEvent = z.object({ connected: z.boolean() });
 const digitEvent = z.object({ digit: z.int().min(1).max(9) });

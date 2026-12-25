@@ -4,7 +4,7 @@ component: apps/mobile/src/ui/patterns/terminal-message-box/TerminalMessageBox.t
 
 # TerminalMessageBox
 
-The card above the key bar for writing a prompt before it is sent ([IOSTerminal](../../../../../../docs/design/IOSTerminal.dc.html), decision [0200](../../../../../../docs/design/decisions/0200-terminal-input-like-herdr.md)). The Chat view has its own composer ([ChatThreadComposer](../chat-thread/ChatThreadComposer.tsx)).
+The card above the key bar for writing a prompt before it is sent ([IOSTerminal](../../../../../../docs/design/IOSTerminal.dc.html), decision [0200](../../../../../../docs/design/decisions/0200-terminal-input-like-herdr.md)). The Chat view has its own field ([ChatField](../chat-thread/ChatField.tsx)).
 
 ## Structure
 
