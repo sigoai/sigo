@@ -384,12 +384,38 @@ async fn phone_keeps_control_across_a_desktop_reconnect() {
     let h = Harness::new();
     let _desktop = h.mount(1, desktop()).await;
     let _phone = h.mount(2, phone()).await;
-    assert_eq!(h.take(2, false).await, TakeResult::Taken);
+    assert_eq!(h.take_at(2, false, PHONE_GRID).await, TakeResult::Taken);
 
     h.control.leave(ViewerId(1), Departure::ChannelClosed).await;
     let _desktop = h.mount(3, desktop()).await;
     assert_eq!(h.take(3, true).await, TakeResult::Conflict);
     assert_eq!(h.control.holds(ViewerId(2), 2).await, Ok(()));
+    assert_eq!(h.counters.pty(), PHONE_GRID);
+    assert_eq!(h.counters.resizes.load(Ordering::SeqCst), 0);
+    assert_eq!(h.counters.inputs.load(Ordering::SeqCst), 0);
+}
+
+/// ADR-0095 promises 10 seconds. Written out, so that changing `CONTROL_GRACE` fails here.
+#[tokio::test(start_paused = true)]
+async fn control_waits_for_its_holder_for_exactly_ten_seconds() {
+    let h = Harness::new();
+    let _desktop = h.mount(1, desktop()).await;
+    let mut phone = h.mount(2, phone()).await;
+    assert_eq!(h.take(1, false).await, TakeResult::Taken);
+    h.control.leave(ViewerId(1), Departure::ChannelClosed).await;
+    let _ = last_owner(&mut phone);
+
+    tokio::time::sleep(Duration::from_millis(9_999)).await;
+    tokio::task::yield_now().await;
+    assert_eq!(last_owner(&mut phone), None, "still held for Desktop");
+    assert_eq!(h.counters.open.load(Ordering::SeqCst), 1);
+    assert_eq!(h.counters.pty(), DESKTOP_GRID);
+
+    tokio::time::sleep(Duration::from_millis(2)).await;
+    tokio::task::yield_now().await;
+    assert_eq!(last_owner(&mut phone), Some(ControlOwner::None));
+    assert_eq!(h.counters.open.load(Ordering::SeqCst), 0);
+    assert_eq!(h.counters.pty(), UNCONTROLLED);
 }
 
 #[tokio::test(start_paused = true)]
