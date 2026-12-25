@@ -34,7 +34,6 @@ use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 
-use crate::conversations_port::{ConversationsChannelStream, open_conversations_channel_on_rpc};
 use crate::inbox_handoff::{
     InboxCursorInfo, InboxDisplayStreamEvent, InboxDisplayStreamPort,
     OperationApprovalDecisionKind, OperationApprovalInfo, build_decide_operation_approval_request,
@@ -810,13 +809,6 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
             call.close_requests();
             Ok::<Box<dyn RpcResponseStreamPort>, _>(Box::new(RelayRpcResponseStream { call }))
         })
-    }
-
-    fn open_conversations_channel(
-        &self,
-    ) -> Result<ConversationsChannelStream, EnvironmentClientError> {
-        let rpc = self.rpc()?;
-        open_conversations_channel_on_rpc(&rpc)
     }
 
     fn open_raw_mux_stream(

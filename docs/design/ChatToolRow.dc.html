@@ -19,11 +19,11 @@ body{margin:0}
 <!-- What the agent did between two pieces of text: one quiet line that reads as a sentence, and opens to what is behind it. A run of calls is one line (kind group); open, it lists its calls as the same lines -->
 <div class="{{themeClass}}" style="{{s.root}}">
   <button type="button" class="ctr-line" aria-expanded="{{expandedAttr}}" aria-label="{{line.label}}" style="{{line.style}}">
-    <span style="flex: none">{{line.verb}}</span>
+    <!-- What runs now has a light that goes through its first words, as the last line of the chat (board ChatThread); no spinner -->
+    <span style="{{line.verbStyle}}">{{line.verb}}</span>
     <sc-if value="{{line.what}}" hint-placeholder-val="{{ true }}"><span style="{{line.whatStyle}}">{{line.what}}</span></sc-if>
     <sc-if value="{{line.diff}}" hint-placeholder-val="{{ false }}"><span style="{{s.counts}}"><span style="color: var(--fg-diff-added)">+4</span> <span style="color: var(--fg-diff-removed)">−2</span></span></sc-if>
     <sc-if value="{{line.after}}" hint-placeholder-val="{{ false }}"><span style="{{line.afterStyle}}">{{line.after}}</span></sc-if>
-    <sc-if value="{{line.running}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.spin}}">&#x2839;</span></sc-if>
     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.chevron}}"><path d="m9 6 6 6-6 6"></path></svg>
   </button>
 
@@ -32,10 +32,9 @@ body{margin:0}
     <div role="group" aria-label="{{line.label}}" style="display: flex; flex-direction: column; gap: 6px; padding: 8px 0 0 16px">
       <sc-for list="{{calls}}" as="c" hint-placeholder-count="4">
         <button type="button" class="ctr-line" aria-expanded="false" style="{{c.style}}">
-          <span style="flex: none">{{c.verb}}</span>
+          <span style="{{c.verbStyle}}">{{c.verb}}</span>
           <span style="{{c.whatStyle}}">{{c.what}}</span>
           <sc-if value="{{c.after}}" hint-placeholder-val="{{ false }}"><span style="{{c.afterStyle}}">{{c.after}}</span></sc-if>
-          <sc-if value="{{c.running}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.spin}}">&#x2839;</span></sc-if>
         </button>
       </sc-for>
     </div>
@@ -74,7 +73,7 @@ class Component extends DCLogic {
     const mono = ' font-family: var(--font-mono); font-size: ' + (fs - 1) + 'px;';
     // The outcome is said only when it is not simply done; what failed is in danger, the words around it stay quiet
     const lineOf = (verb, what, o = {}) => ({
-      verb, what, diff: !!o.diff, after: o.after ?? '', running: !!o.running, label: [verb, what, o.after].filter(Boolean).join(' ') + (o.running ? ', running' : ''),
+      verb, verbStyle: 'flex: none;' + (o.running ? ' background: linear-gradient(100deg, var(--fg-subtle) 18%, var(--fg) 46%, var(--fg-subtle) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;' : ''), what, diff: !!o.diff, after: o.after ?? '', label: [verb, what, o.after].filter(Boolean).join(' ') + (o.running ? ', running' : ''),
       style: 'max-width: 100%; box-sizing: border-box; min-height: 20px; display: flex; align-items: baseline; gap: 6px; padding: 0; border: 0; background: transparent; color: ' + (o.open ? 'var(--fg-muted)' : 'var(--fg-subtle)') + '; font: inherit; font-size: ' + fs + 'px; line-height: ' + lh + 'px; text-align: left;',
       whatStyle: one + (o.mono ? mono : ''), afterStyle: 'flex: none; color: ' + (o.bad ? 'var(--danger)' : 'inherit') + ';'
     });
@@ -123,7 +122,6 @@ class Component extends DCLogic {
       s: {
         root: (this.props.bare ? '' : 'min-height: 100vh; box-sizing: border-box; padding: 20px; background: var(--surface-pane); ') + 'color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 20px; -webkit-font-smoothing: antialiased;',
         chevron: 'flex: none; align-self: center;' + (expanded ? ' transform: rotate(90deg);' : ''),
-        spin: 'flex: none; font-family: var(--font-mono); font-size: 13px; line-height: 16px;',
         counts: 'flex: none; font-variant-numeric: tabular-nums;',
         code: 'margin-top: 8px; padding: 10px 0; border-radius: var(--radius-row); background: var(--fill-faint); font-family: var(--font-mono); font-size: 12px; line-height: 19px; color: var(--fg);',
         no: 'width: 34px; flex: none; color: var(--fg-muted);',

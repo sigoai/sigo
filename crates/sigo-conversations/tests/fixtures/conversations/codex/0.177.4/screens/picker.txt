@@ -1,7 +1,0 @@
-Resume a previous session
-
-  Updated   Branch   Conversation
-› 2m ago    main     Fix rollout discovery
-  1h ago    main     Refactor channel handler
-
-Press enter to select · esc to cancel

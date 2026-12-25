@@ -57,6 +57,7 @@ export function HomeTabs({
   viewed,
   onInlineReply,
   active,
+  inboxActive,
   spacesOpen,
   onSpacesOpen,
   tab,
@@ -93,6 +94,8 @@ export function HomeTabs({
   onInlineReply: ((reply: InlineQuickReply) => void) | undefined;
   /** App is in foreground: pause all Inbox streams when backgrounded. */
   active: boolean;
+  /** Whether the Inbox is on the screen: the terminals that wait are followed only then. */
+  inboxActive: boolean;
   /** Whether the Spaces section is expanded in wide windows; the shell uses this to decide whether to keep polling (SIGO-195 review A9). */
   spacesOpen: boolean;
   onSpacesOpen: (open: boolean) => void;
@@ -271,6 +274,7 @@ export function HomeTabs({
       service={service}
       inboxes={inboxes}
       feed={feed}
+      live={inboxActive && !queueOpen}
       computersState={{
         loaded: computers !== undefined,
         failed: computersFailed,

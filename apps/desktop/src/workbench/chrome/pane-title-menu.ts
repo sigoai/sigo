@@ -1,4 +1,3 @@
-import type { ChatDetailMode } from "../../chat/index.ts";
 import { type DesktopMenuEntry, menuLabel } from "../../ui/index.ts";
 import { MAX_PANE_FONT_SIZE_PX, MIN_PANE_FONT_SIZE_PX } from "./pane-chrome-model.ts";
 import type { PaneSpace } from "./pane-space.ts";
@@ -13,7 +12,6 @@ export interface PaneMenuActions {
   readonly showChanges: () => void;
   readonly insertFile: () => void;
   readonly copyTerminalId: () => void;
-  readonly setChatView: (view: ChatDetailMode) => void;
   readonly resize: () => void;
   readonly stepFontSize: (direction: -1 | 0 | 1) => void;
   readonly close: () => void;
@@ -26,8 +24,6 @@ export interface PaneMenuContext {
   readonly terminalId: string;
   readonly copyableTerminalId: string;
   readonly fontSizePx: number;
-  /** `null` for a pane without Chat. */
-  readonly chatView: ChatDetailMode | null;
   /** Whether other panes of its split are there, and on screen. */
   readonly split: "none" | "hidden" | "shown";
   /** There is a Files card that can show the changed files. */
@@ -82,39 +78,14 @@ function resizeUnavailable({ split }: PaneMenuContext): string | null {
   return split === "hidden" ? "Show split first" : null;
 }
 
-function chatViewEntries(
-  view: ChatDetailMode,
-  setChatView: (view: ChatDetailMode) => void,
-): readonly DesktopMenuEntry[] {
-  return [
-    { id: "chat-view", label: "Chat view", disabled: true },
-    {
-      id: "chat-normal",
-      label: "Normal",
-      icon: "message-circle",
-      checked: view === "normal",
-      onSelect: () => setChatView("normal"),
-    },
-    {
-      id: "chat-detailed",
-      label: "Detailed",
-      icon: "chevrons-up-down",
-      checked: view === "detailed",
-      onSelect: () => setChatView("detailed"),
-    },
-    { type: "separator" },
-  ];
-}
-
 /**
- * `More` (decision 0183): Chat view, Resize pane and Font size, all one level deep. The headings
- * are disabled rows and a reason follows its label, because an `NSMenu` item has neither a heading
- * style nor a note on the right.
+ * `More` (decision 0183): Resize pane and Font size, one level deep. The heading is a disabled row
+ * and a reason follows its label, because an `NSMenu` item has neither a heading style nor a note on
+ * the right.
  */
 function moreEntries(ctx: PaneMenuContext, actions: PaneMenuActions): readonly DesktopMenuEntry[] {
   const unavailable = resizeUnavailable(ctx);
   return [
-    ...(ctx.chatView ? chatViewEntries(ctx.chatView, actions.setChatView) : []),
     {
       id: "resize-pane",
       label: menuLabel("Resize pane", unavailable),

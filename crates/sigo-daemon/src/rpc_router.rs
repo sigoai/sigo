@@ -6,8 +6,10 @@ use std::sync::{Arc, OnceLock};
 
 use sigo_access::{DeviceAccess, OwnerAccess, SessionCaller};
 use sigo_channel::session::MuxStream;
+use sigo_conversations::Chats;
 use sigo_protocol::access::v1::{DeviceAccessServiceServer, OwnerAccessServiceServer};
 use sigo_protocol::bots::v1::LivePreviewServiceServer;
+use sigo_protocol::chat::v1::ChatServiceServer;
 use sigo_protocol::conversations::v1::{ConversationsServiceServer, NativeExplainerServiceServer};
 use sigo_protocol::environment::v1::{
     CoreManagementServiceServer, EnvironmentServiceServer, EnvironmentStreamServiceServer,
@@ -164,8 +166,14 @@ impl DaemonRouter {
             allow_remote_writes: wiring.allow_remote_writes,
         });
         let (pool, peer_environment, peer_environment_target) =
-            new_peer_environment(&peer_deps, tasks, shutdown);
-        let services = Self::services(wiring, &peer_environment, &peer_environment_target);
+            new_peer_environment(&peer_deps, tasks.clone(), shutdown.clone());
+        let services = Self::services(
+            wiring,
+            &peer_environment,
+            &peer_environment_target,
+            tasks,
+            shutdown,
+        );
         let host = Arc::new(wiring.host_runtime());
         Arc::new(Self {
             host,
@@ -195,8 +203,14 @@ impl DaemonRouter {
         });
         let (pool, peer_environment, peer_environment_target) =
             new_peer_environment(&peer_deps, TaskTracker::new(), CancellationToken::new());
-        let services = Self::services(wiring, &peer_environment, &peer_environment_target)
-            .with_service(service);
+        let services = Self::services(
+            wiring,
+            &peer_environment,
+            &peer_environment_target,
+            TaskTracker::new(),
+            CancellationToken::new(),
+        )
+        .with_service(service);
         let host = Arc::new(wiring.host_runtime());
         Arc::new(Self {
             host,
@@ -215,16 +229,27 @@ impl DaemonRouter {
         wiring: &Arc<DaemonWiring>,
         peer_environment: &PeerEnvironmentRpc,
         peer_environment_target: &PeerEnvironmentTargetRpc,
+        tasks: TaskTracker,
+        shutdown: CancellationToken,
     ) -> RpcRouter<DaemonAuthorizer> {
-        let conversations_deps = crate::conversations_port::ConversationsDeps {
+        let conversations = Arc::new(ConversationsPort {
             state_dir: wiring.state_dir.clone(),
             claude_home: wiring.claude_home.clone(),
             streams: wiring.streams.clone(),
             inbox: wiring.inbox.clone(),
             access: wiring.access.clone(),
             allow_remote_writes: wiring.allow_remote_writes,
-        };
-        let conversations_port = Arc::new(ConversationsPort::new(&conversations_deps));
+        });
+        let paths = conversations.paths();
+        let chats = Chats::new(
+            Arc::<ConversationsPort>::clone(&conversations),
+            Arc::<ConversationsPort>::clone(&conversations),
+            Arc::<ConversationsPort>::clone(&conversations),
+            conversations,
+            paths,
+            tasks,
+            shutdown,
+        );
         let explainer_deps = wiring.explainer_deps();
         let environment_deps = Arc::new(EnvironmentDeps {
             state_dir: wiring.state_dir.clone(),
@@ -255,14 +280,6 @@ impl DaemonRouter {
             runtime: wiring.runtime.clone(),
         });
         let authorizer = DaemonAuthorizer::new(wiring.access.clone(), wiring.allow_remote_writes);
-        let conversations_terminal: Arc<dyn sigo_conversations::TerminalInputPort> =
-            Arc::<ConversationsPort>::clone(&conversations_port);
-        let conversations_inbox: Arc<dyn sigo_conversations::InboxSeenPort> =
-            Arc::<ConversationsPort>::clone(&conversations_port);
-        let conversations_access: Arc<dyn sigo_conversations::ConversationAccessPort> =
-            Arc::<ConversationsPort>::clone(&conversations_port);
-        let conversations_context: Arc<dyn sigo_conversations::CallerContextPort> =
-            Arc::<ConversationsPort>::clone(&conversations_port);
         let mut router = RpcRouter::new(authorizer)
             .with_service(EnvironmentServiceServer::new(Environment::new(Arc::clone(
                 &environment_deps,
@@ -282,15 +299,8 @@ impl DaemonRouter {
                     wiring.operation_approvals.clone(),
                 )),
             )))
-            .with_service(ConversationsServiceServer::new(
-                sigo_conversations::Conversations::new(
-                    conversations_port.config(),
-                    conversations_terminal,
-                    conversations_inbox,
-                    conversations_access,
-                    conversations_context,
-                ),
-            ))
+            .with_service(ChatServiceServer::new(chats.clone()))
+            .with_service(ConversationsServiceServer::new(chats))
             .with_service(FilesServiceServer::new(sigo_files::FilesRpc::new(
                 wiring.files.clone(),
             )))

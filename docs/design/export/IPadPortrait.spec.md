@@ -3,7 +3,7 @@
 # iPad · Portrait (IPadPortrait)
 
 - Source: [IPadPortrait.dc.html](../IPadPortrait.dc.html)
-- Source hash: `sha256:707f8725d5464793`
+- Source hash: `sha256:12f8bb8bd1af2d5e`
 - Page title: iPad · Portrait
 - Group: iPad / Android
 - Preview size: 820 × 1180
@@ -48,7 +48,7 @@ State screenshots (run `pnpm design:render IPadPortrait` into `docs/design/expor
 
 ## Token
 
-`--accent`, `--elevation-floating`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--line-overlay-divider`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-ground`, `--surface-grouped`, `--surface-modal`, `--surface-sidebar`
+`--accent`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--line-overlay-divider`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-ground`, `--surface-grouped`, `--surface-modal`, `--surface-sidebar`
 
 ## Structure
 
@@ -94,9 +94,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - div role=“group” aria-label=“Options”
         - each `{{options}}` as `o`
           - button aria-label=“{{o.label}}” type=“button”
-            - “{{o.text}}”
             - kbd “{{o.key}}”
-      - button type=“button” “Open terminal”
+            - “{{o.text}}”
     - button aria-label=“Add photo or file” type=“button”
       - svg
     - “Or answer in your own words”
@@ -181,7 +180,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Question”
 - “Mark the Android items as unverified and move on to done?”
 - “Options”
-- “Open terminal”
 - “Add photo or file”
 - “Or answer in your own words”
 - “Send”

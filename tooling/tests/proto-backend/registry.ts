@@ -66,23 +66,12 @@ export interface ProtoBackendRegistry {
     readonly loopback?: ProtoChannelOpener<[string, string | undefined, unknown?], unknown>;
     readonly relay?: ProtoChannelOpener<[unknown, unknown, unknown, unknown?], unknown>;
   }): void;
-  setConversationsChannelOpeners(openers: {
-    readonly loopback?: ProtoChannelOpener<[string, string | undefined], unknown>;
-    readonly relay?: ProtoChannelOpener<[unknown, unknown, unknown, unknown?], unknown>;
-  }): void;
   openLoopbackFiles(
     origin: string,
     cookie: string | undefined,
     options?: unknown,
   ): Promise<unknown>;
   openRelayFiles(
-    target: unknown,
-    device: unknown,
-    session: unknown,
-    proof?: unknown,
-  ): Promise<unknown>;
-  openLoopbackConversations(origin: string, cookie: string | undefined): Promise<unknown>;
-  openRelayConversations(
     target: unknown,
     device: unknown,
     session: unknown,
@@ -243,12 +232,6 @@ export function createProtoBackendRegistry(): ProtoBackendRegistry {
   let relayFilesOpener:
     | ProtoChannelOpener<[unknown, unknown, unknown, unknown?], unknown>
     | undefined;
-  let loopbackConversationsOpener:
-    | ProtoChannelOpener<[string, string | undefined], unknown>
-    | undefined;
-  let relayConversationsOpener:
-    | ProtoChannelOpener<[unknown, unknown, unknown, unknown?], unknown>
-    | undefined;
 
   const registry: ProtoBackendRegistry = {
     registerLocalOwnerRoute(path, handler) {
@@ -307,10 +290,6 @@ export function createProtoBackendRegistry(): ProtoBackendRegistry {
       if (openers.loopback) loopbackFilesOpener = openers.loopback;
       if (openers.relay) relayFilesOpener = openers.relay;
     },
-    setConversationsChannelOpeners(openers) {
-      if (openers.loopback) loopbackConversationsOpener = openers.loopback;
-      if (openers.relay) relayConversationsOpener = openers.relay;
-    },
     async openLoopbackFiles(origin, cookie, options) {
       if (!loopbackFilesOpener) {
         throw new ProtoBackendNotImplementedError("openLoopbackFilesChannel", origin);
@@ -322,21 +301,6 @@ export function createProtoBackendRegistry(): ProtoBackendRegistry {
         throw new ProtoBackendNotImplementedError("openRelayFilesChannel", "/api/files/channel");
       }
       return relayFilesOpener(target, device, session, proof);
-    },
-    async openLoopbackConversations(origin, cookie) {
-      if (!loopbackConversationsOpener) {
-        throw new ProtoBackendNotImplementedError("openLoopbackConversationsChannel", origin);
-      }
-      return loopbackConversationsOpener(origin, cookie);
-    },
-    async openRelayConversations(target, device, session, proof) {
-      if (!relayConversationsOpener) {
-        throw new ProtoBackendNotImplementedError(
-          "openRelayConversationsChannel",
-          "/api/conversations/channel",
-        );
-      }
-      return relayConversationsOpener(target, device, session, proof);
     },
   };
 

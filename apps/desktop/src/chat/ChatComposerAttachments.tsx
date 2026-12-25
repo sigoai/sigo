@@ -1,10 +1,10 @@
 import { type Accessor, computed, Image, View } from "nsh";
 
 import { Icon } from "../ui/index.ts";
-import type { ComposerAttachmentVm } from "./types.ts";
+import type { ChatAttachment } from "./chat-attachments.ts";
 
 export interface ChatComposerAttachmentsProps {
-  readonly attachments: Accessor<readonly ComposerAttachmentVm[]>;
+  readonly attachments: Accessor<readonly ChatAttachment[]>;
   readonly onRemove: (id: string) => void;
 }
 
@@ -26,7 +26,7 @@ export function ChatComposerAttachments(props: ChatComposerAttachmentsProps) {
           >
             <Each of={props.attachments()} key={(image) => image.id}>
               {(image, index) => {
-                const uploading = () => image().reference === null;
+                const uploading = () => image().path === null;
                 const name = () => `Picture ${index() + 1}`;
                 return (
                   <View class="relative w-[56px] h-[56px]">

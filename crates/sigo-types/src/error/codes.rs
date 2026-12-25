@@ -7,7 +7,6 @@ pub const ACCOUNT_MISMATCH: &str = "account_mismatch";
 pub const AGENT_AVAILABILITY_UNKNOWN: &str = "agent_availability_unknown";
 pub const AGENT_CHANGED: &str = "agent_changed";
 pub const AGENT_GONE: &str = "agent_gone";
-pub const AGENT_LIMITS_UNKNOWN: &str = "agent_limits_unknown";
 pub const APPROVAL_REQUIRED: &str = "approval_required";
 pub const APPROVAL_UNAVAILABLE: &str = "approval_unavailable";
 pub const AUTH_FAILED: &str = "auth_failed";
@@ -156,7 +155,6 @@ pub const ALL: &[&str] = &[
     AGENT_AVAILABILITY_UNKNOWN,
     AGENT_CHANGED,
     AGENT_GONE,
-    AGENT_LIMITS_UNKNOWN,
     APPROVAL_REQUIRED,
     APPROVAL_UNAVAILABLE,
     AUTH_FAILED,

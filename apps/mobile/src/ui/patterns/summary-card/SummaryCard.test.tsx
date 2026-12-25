@@ -1,4 +1,4 @@
-import { act, type ComponentProps, type ReactElement } from "react";
+import { act, createElement, type ComponentProps, type ReactElement } from "react";
 import { View } from "react-native";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
@@ -159,12 +159,12 @@ describe("SummaryCard 按 IOSInbox / AndroidInbox 画板", () => {
     act(() => enabled.unmount());
   });
 
-  it("iPad 侧栏选中底按 8pt 和 14pt 排版，选中态和回复键各自可读", () => {
+  it("iPad 侧栏选中底按 8pt 和 14pt 排版，选中态和回答各自可读", () => {
     const renderer = render(
       card({
         variant: "sidebar",
         selected: true,
-        replyKeys: [{ glyph: "1", label: "发送 1", testID: "reply-key-1", onPress: () => {} }],
+        answer: createElement("Answer", { testID: "answer" }),
       }),
       "ios",
     );
@@ -175,12 +175,10 @@ describe("SummaryCard 按 IOSInbox / AndroidInbox 画板", () => {
       overflow: "visible",
     });
     const row = renderer.container.queryAll((element) => element.props.testID === "row")[0];
-    const key = renderer.container.queryAll(
-      (element) => element.props.accessibilityLabel === "发送 1",
-    )[0];
     expect(row?.props.accessibilityState).toMatchObject({ selected: true });
-    expect(key?.props.accessibilityRole).toBe("button");
-    expect(row ? hasTestId(row, "reply-key-1") : undefined).toBe(false);
+    // A tap on an answer must not open the card.
+    expect(renderer.container.queryAll((element) => element.type === "Answer")).toHaveLength(1);
+    expect(row ? hasTestId(row, "answer") : undefined).toBe(false);
     act(() => renderer.unmount());
   });
 
@@ -191,48 +189,5 @@ describe("SummaryCard 按 IOSInbox / AndroidInbox 画板", () => {
       "dot",
       "shrink text-label text-fg-subtle:sigo · Mac",
     ]);
-  });
-
-  it.each([
-    ["ios", 44],
-    ["android", 48],
-  ] as const)("回复键有独立读屏名和触达面（%s）", (platform, minHeight) => {
-    const renderer = render(
-      card({
-        replyKeys: [
-          {
-            glyph: "1",
-            label: "发送 1",
-            testID: "reply-key-1",
-            busy: true,
-            disabled: true,
-            onPress: () => {},
-          },
-          {
-            glyph: "esc",
-            label: "发送 esc",
-            testID: "reply-key-esc",
-            wide: true,
-            onPress: () => {},
-          },
-        ],
-      }),
-      platform,
-    );
-    const row = renderer.container.queryAll((element) => element.props.testID === "row")[0];
-    const key = renderer.container.queryAll((element) => element.props.testID === "reply-key-1")[0];
-    const escape = renderer.container.queryAll(
-      (element) => element.props.testID === "reply-key-esc",
-    )[0];
-    expect(row).toBeDefined();
-    expect(hasTestId(row, "reply-key-1")).toBe(false);
-    expect(key?.props.accessibilityLabel).toBe("发送 1");
-    expect(key?.props.accessibilityState).toEqual({ disabled: true, busy: true });
-    expect(key?.props.style).toEqual(
-      expect.arrayContaining([expect.objectContaining({ flex: 1 }), { minHeight }]),
-    );
-    expect(escape?.props.accessibilityLabel).toBe("发送 esc");
-    expect(escape?.props.style).toContainEqual({ flex: 1.2 });
-    act(() => renderer.unmount());
   });
 });

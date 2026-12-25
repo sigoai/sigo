@@ -3227,6 +3227,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-chat-client"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "prost",
+ "serde",
+ "serde_json",
+ "sigo-environment-client",
+ "sigo-protocol",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
 name = "sigo-cli"
 version = "0.1.0"
 dependencies = [
@@ -3289,20 +3304,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sigo-conversation-client"
-version = "0.1.0"
-dependencies = [
- "prost",
- "serde",
- "serde_json",
- "sigo-environment-client",
- "sigo-protocol",
- "thiserror",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
 name = "sigo-conversations"
 version = "0.1.0"
 dependencies = [
@@ -3311,7 +3312,6 @@ dependencies = [
  "prost",
  "serde_json",
  "sha2",
- "sigo-channel",
  "sigo-platform",
  "sigo-protocol",
  "sigo-rpc",
@@ -3563,7 +3563,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-account-client",
- "sigo-conversation-client",
+ "sigo-chat-client",
  "sigo-environment-client",
  "sigo-host-core",
  "sigo-layout-client",
@@ -3661,6 +3661,7 @@ dependencies = [
  "prost-build",
  "prost-types",
  "protox",
+ "serde",
  "serde_json",
  "sigo-channel",
  "sigo-rpc",
@@ -3967,7 +3968,6 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "herdr-client",
- "rusqlite",
  "serde",
  "serde_json",
  "sha2",

@@ -98,6 +98,7 @@ vi.mock("../ui/index.ts", async () => {
     LoadingPanel: host("LoadingPanel"),
     SkeletonList: host("SkeletonList"),
     SkeletonBlocks: host("SkeletonBlocks"),
+    WorkingText: host("WorkingText"),
     Segmented: host("Segmented"),
     Sheet: host("Sheet"),
     SheetScrollView: host("SheetScrollView"),

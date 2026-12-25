@@ -310,140 +310,49 @@
     {
       "board": "ChatThread",
       "state": {
-        "state": "question|terminalOnly"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatPane.tsx#ChatPane"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
-      "status": "partial"
-    },
-    {
-      "board": "ChatThread",
-      "state": {
-        "state": "loading|notStarted|unavailable|error"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatPane.tsx#ChatPane"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
-      "status": "partial"
-    },
-    {
-      "board": "ChatThread",
-      "state": {
-        "state": "sent"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatPane.tsx#ChatPane"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "sent"
-          },
-          "what": "Until core reports the agent working, the working line under the sent message reads Working (the board says Starting)",
-          "reason": "The time comes from core's working report, like every other working line; a timer of Chat's own for the first second would count from a different start and jump when the report arrives"
-        }
-      ]
-    },
-    {
-      "board": "ChatThread",
-      "state": {
-        "state": "newMessages"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatPane.tsx#ChatPane"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
-      "status": "partial"
-    },
-    {
-      "board": "ChatThread",
-      "state": {
-        "state": "older"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatPane.tsx#ChatPane"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
-      "status": "partial"
-    },
-    {
-      "board": "ChatThread",
-      "state": {
-        "state": "working"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatTurnBlocks.tsx#ChatLiveActivityRow"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
-      "status": "partial"
-    },
-    {
-      "board": "ChatThread",
-      "state": {
-        "state": "agents"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatTurnBlocks.tsx#ChatBackgroundStrip"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
-      "status": "partial"
-    },
-    {
-      "board": "ChatThread",
-      "state": {
-        "state": "plan"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatTurnBlocks.tsx#ChatTaskBoard"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
-      "status": "partial"
-    },
-    {
-      "board": "ChatThread",
-      "state": {
-        "state": "result",
-        "textSize": "14"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatTurnBlocks.tsx#ChatTurnChangesCard"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
-      "status": "implemented",
-      "exceptions": [
-        {
-          "state": {
-            "state": "result"
-          },
-          "what": "The changes card has no View changes button; its file rows open each diff in the file peek",
-          "reason": "View changes opens the Changes view of decision 0038, which does not exist yet"
-        }
-      ]
-    },
-    {
-      "board": "ChatThread",
-      "state": {
-        "state": "described"
+        "state": "question|described|longOptions|many|several|longList|permission"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/chat/ChatRequestCard.tsx#ChatRequestCard"
       },
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "page|password|signIn"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatPanel.tsx#ChatPanel"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "answeredElsewhere"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatRequestCard.tsx#AnsweredCard"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "panel"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatPanel.tsx#ChatPanel"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatPanel.fixture.tsx",
       "status": "partial"
     },
     {
@@ -461,11 +370,115 @@
     {
       "board": "ChatThread",
       "state": {
-        "state": "longOptions|notSent|answeredElsewhere|queued|loadingLong"
+        "state": "working|sent"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/chat/ChatThread.tsx#ChatThread"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "agents|queued"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatSide.tsx#ChatSide"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "queued"
+          },
+          "what": "A queued message has no Take back",
+          "reason": "The Chat state has no call for it yet (ADR-0102)"
+        }
+      ]
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "result",
+        "textSize": "14"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatChanges.tsx#ChatChanges"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "result",
+            "textSize": "14"
+          },
+          "what": "A finished turn has no Undo",
+          "reason": "Undo is a message to the agent, and the Chat state has nothing for it yet (ADR-0102)"
+        }
+      ]
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "loading|notStarted|unavailable|error"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatStart.tsx#ChatStart"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "error"
+          },
+          "what": "The error state shows its sentence and Try again, without the terminal's screen",
+          "reason": "The computer sends no screen when it cannot be asked"
+        }
+      ]
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "plan|loadingLong|newMessages|older|unsent"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatPane.tsx#ChatPane"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "stopFailed|sendFailed|answerFailed|notSent"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatSide.tsx#ChatProblem"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "settingFailed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatSettingsRow.tsx#ChatSettingsRow"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "ChatThread",
@@ -495,8 +508,8 @@
             "state": "result",
             "textSize": "12|14|18"
           },
-          "what": "A finished turn has no next steps above the field, and its changes card has no Undo or View changes",
-          "reason": "Opening files and diffs belongs to SIGO-1285, and the agents report no next steps to the browser",
+          "what": "A finished turn has no Undo",
+          "reason": "Undo is a message to the agent, and the Chat state has nothing for it yet (ADR-0102)",
           "ticket": "SIGO-1282"
         },
         {
@@ -513,24 +526,38 @@
     {
       "board": "ChatThread",
       "state": {
-        "state": "question|terminalOnly"
+        "state": "question"
       },
       "platform": "web",
       "target": {
         "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
       },
       "fixture": "e2e:tooling/tests/web-chat.spec.ts#answers a permission request and a question with options, once each",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "question|terminalOnly"
-          },
-          "what": "The question and its options are rows with keys inside the message box, not buttons above it, and the field takes no answer in other words",
-          "reason": "Web keeps the request card that its other pages and the Gallery already use; Other reply opens the terminal",
-          "ticket": "SIGO-1282"
-        }
-      ]
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "password|several|permission|panel"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-card",
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "working|notStarted|unavailable"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "gallery:chat-thread",
+      "status": "partial"
     },
     {
       "board": "ChatThread",
@@ -577,7 +604,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+        "component": "apps/web/src/ui/chat-step.tsx#ChatStepLine"
       },
       "fixture": "e2e:tooling/tests/web-chat.spec.ts#shows the history, follows the reply, and is complete after a reload",
       "status": "partial"
@@ -593,18 +620,6 @@
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
       "fixture": "e2e:tooling/tests/web-chat.spec.ts#attaches images up to 8 MiB, and says why one was not attached",
-      "status": "partial"
-    },
-    {
-      "board": "ChatThread",
-      "state": {
-        "state": "stopFailed|sendFailed|answerFailed|settingFailed"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatNotice.tsx#ChatNotice"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
       "status": "partial"
     },
     {
@@ -1183,7 +1198,7 @@
       "board": "RequestCard",
       "state": {
         "platform": "desk",
-        "requestMode": "options|question|terminal",
+        "requestMode": "options|question|longOptions|many|several|longList|permission",
         "settled": "false"
       },
       "platform": "desktop",
@@ -1196,8 +1211,88 @@
     {
       "board": "RequestCard",
       "state": {
+        "platform": "desk",
+        "requestMode": "notSent",
+        "settled": "false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatSide.tsx#ChatProblem"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "desk",
+        "requestMode": "options",
+        "settled": "true"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatRequestCard.tsx#AnsweredCard"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "desk",
+        "requestMode": "approval|approval-expired|approval-unavailable",
+        "settled": "false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatApproval.tsx#ChatApproval"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desk",
+            "requestMode": "approval|approval-expired|approval-unavailable",
+            "settled": "false"
+          },
+          "what": "The operation card follows the available Inbox column width and native type metrics in the running client.",
+          "reason": "The shared board preview is 560 points wide. The desktop Inbox sidebar and iOS phone Gallery constrain the card to a narrower column.",
+          "ticket": "SIGO-707"
+        }
+      ]
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "desk",
+        "requestMode": "approval",
+        "settled": "true"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatApproval.tsx#ChatApproval"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desk",
+            "requestMode": "approval",
+            "settled": "true"
+          },
+          "what": "The operation card follows the available Inbox column width and native type metrics in the running client.",
+          "reason": "The shared board preview is 560 points wide. The desktop Inbox sidebar and iOS phone Gallery constrain the card to a narrower column.",
+          "ticket": "SIGO-707"
+        }
+      ]
+    },
+    {
+      "board": "RequestCard",
+      "state": {
         "platform": "ios",
-        "requestMode": "options|terminal",
+        "requestMode": "options",
         "settled": "false"
       },
       "platform": "ios",
@@ -1210,93 +1305,16 @@
     {
       "board": "RequestCard",
       "state": {
-        "platform": "desk",
-        "requestMode": "options",
-        "settled": "true"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatRequestCard.tsx#ChatRequestCard"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
-      "status": "partial"
-    },
-    {
-      "board": "RequestCard",
-      "state": {
         "platform": "ios",
         "settled": "true",
         "requestMode": "options"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "RequestCard",
-      "state": {
-        "platform": "desk",
-        "requestMode": "question",
-        "settled": "false"
-      },
-      "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatRequestCard.tsx#ChatRequestCard"
+        "component": "apps/mobile/src/ui/patterns/request-card/RequestCard.tsx#AnsweredRequest"
       },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
-      "status": "partial"
-    },
-    {
-      "board": "RequestCard",
-      "state": {
-        "platform": "desk",
-        "requestMode": "approval|approval-expired|approval-unavailable",
-        "settled": "false"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatRequestCard.tsx#ChatRequestCard"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "desk",
-            "requestMode": "approval|approval-expired|approval-unavailable",
-            "settled": "false"
-          },
-          "what": "The operation card follows the available Inbox column width and native type metrics in the running client.",
-          "reason": "The shared board preview is 560 points wide. The desktop Inbox sidebar and iOS phone Gallery constrain the card to a narrower column.",
-          "ticket": "SIGO-707"
-        }
-      ]
-    },
-    {
-      "board": "RequestCard",
-      "state": {
-        "platform": "desk",
-        "requestMode": "approval",
-        "settled": "true"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatRequestCard.tsx#ChatRequestCard"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "desk",
-            "requestMode": "approval",
-            "settled": "true"
-          },
-          "what": "The operation card follows the available Inbox column width and native type metrics in the running client.",
-          "reason": "The shared board preview is 560 points wide. The desktop Inbox sidebar and iOS phone Gallery constrain the card to a narrower column.",
-          "ticket": "SIGO-707"
-        }
-      ]
+      "fixture": "mobile-gallery:ChatThread"
     },
     {
       "board": "RequestCard",
@@ -1377,17 +1395,6 @@
       },
       "fixture": "mobile-gallery:OperationApprovalCard",
       "status": "partial"
-    },
-    {
-      "board": "RequestCard",
-      "state": {
-        "platform": "desk",
-        "requestMode": "longOptions|notSent",
-        "settled": "false"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
     },
     {
       "board": "RequestCard",
@@ -1397,14 +1404,17 @@
         "settled": "false"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/request-card/RequestCard.tsx#RequestCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:RequestCard"
     },
     {
       "board": "RequestCard",
       "state": {
         "platform": "android",
-        "requestMode": "options|terminal",
+        "requestMode": "options",
         "settled": "false"
       },
       "platform": "android",
@@ -1436,15 +1446,40 @@
       "status": "not-started"
     },
     {
+      "board": "RequestCard",
+      "state": {
+        "platform": "ios",
+        "requestMode": "many|several|longList|permission",
+        "settled": "false"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/request-card/RequestCard.tsx#RequestCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:RequestCard"
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "android",
+        "requestMode": "many|several|longList|permission",
+        "settled": "false"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "ChatToolRow",
       "state": {
         "kind": "command|file|edit|search|thinking|other",
         "status": "done",
-        "expanded": "false"
+        "expanded": "true|false"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatToolRow.tsx#ChatToolRow"
+        "component": "apps/desktop/src/chat/ChatStep.tsx#ChatStepLine"
       },
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
       "status": "partial"
@@ -1458,21 +1493,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatToolRow.tsx#ChatToolRow"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
-      "status": "partial"
-    },
-    {
-      "board": "ChatToolRow",
-      "state": {
-        "kind": "command|file|edit|search|thinking|other",
-        "status": "done",
-        "expanded": "true"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatToolRow.tsx#ChatToolRow"
+        "component": "apps/desktop/src/chat/ChatStep.tsx#ChatStepLine"
       },
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
       "status": "partial"
@@ -1486,9 +1507,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatToolRow.tsx#ChatToolRow"
+        "component": "apps/desktop/src/chat/ChatStep.tsx#ChatStepLine"
       },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -1500,9 +1521,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatToolRow.tsx#ChatToolGroup"
+        "component": "apps/desktop/src/chat/ChatRows.tsx#ChatRowView"
       },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
       "status": "partial"
     },
     {
@@ -1512,7 +1533,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatRowView.tsx#ChatRowView"
+        "component": "apps/desktop/src/chat/ChatRows.tsx#ChatRowView"
       },
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
       "status": "partial"
@@ -1524,7 +1545,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatRowView.tsx#ChatRowView"
+        "component": "apps/desktop/src/chat/ChatRows.tsx#ChatRowView"
       },
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
       "status": "partial"
@@ -1536,7 +1557,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatRowView.tsx#ChatRowView"
+        "component": "apps/desktop/src/chat/ChatRows.tsx#ChatRowView"
       },
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
       "status": "partial"
@@ -1548,7 +1569,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatRowView.tsx#ChatRowView"
+        "component": "apps/desktop/src/chat/ChatRows.tsx#ChatRowView"
       },
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
       "status": "partial"
@@ -1560,7 +1581,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatRowView.tsx#ChatRowView"
+        "component": "apps/desktop/src/chat/ChatRows.tsx#ChatRowView"
       },
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
       "status": "partial"
@@ -1569,7 +1590,7 @@
       "board": "ChatComposer",
       "state": {
         "agent": "claude",
-        "state": "idle"
+        "state": "idle|working|limitNear"
       },
       "platform": "desktop",
       "target": {
@@ -1582,89 +1603,66 @@
       "board": "ChatComposer",
       "state": {
         "agent": "claude",
-        "state": "typing"
+        "state": "typing|image|imageWaiting|notSent|queue"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
       },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
       "board": "ChatComposer",
       "state": {
         "agent": "claude",
-        "state": "image"
+        "state": "command|skill|mention|plus"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
+        "component": "apps/desktop/src/chat/ChatComposerMenus.tsx#ChatCommandList"
       },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
       "board": "ChatComposer",
       "state": {
         "agent": "claude",
-        "state": "imageWaiting"
+        "state": "model|effort|settingFailed"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
+        "component": "apps/desktop/src/chat/ChatSettingsRow.tsx#ChatSettingsRow"
       },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
       "board": "ChatComposer",
       "state": {
         "agent": "claude",
-        "state": "mention"
+        "state": "limits"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
+        "component": "apps/desktop/src/chat/ChatLimits.tsx#ChatLimits"
       },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatLimits.fixture.tsx",
       "status": "partial"
     },
     {
       "board": "ChatComposer",
       "state": {
-        "agent": "claude",
-        "state": "plus"
+        "agent": "codex",
+        "state": "idle|model|effort"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
+        "component": "apps/desktop/src/chat/ChatSettingsRow.tsx#ChatSettingsRow"
       },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
-    },
-    {
-      "board": "ChatComposer",
-      "state": {
-        "agent": "claude",
-        "state": "usage"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "usage"
-          },
-          "what": "Usage is a ring at the end of the settings row whenever the agent reported its limits, and its card has a title with the time of the report. The board shows words only when a limit is nearly used up, and a card without a title.",
-          "reason": "Decision 0119 section 1 asks for the ring and this card, and no later decision replaces it. The board was redrawn without one.",
-          "ticket": "SIGO-1226"
-        }
-      ]
     },
     {
       "board": "ChatComposer",
@@ -1674,50 +1672,103 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
+        "component": "apps/desktop/src/chat/ChatComposerMenus.tsx#ChatCommandList"
       },
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
-      "status": "partial"
-    },
-    {
-      "board": "ChatComposer",
-      "state": {
-        "agent": "claude",
-        "state": "working|model|effort"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/ChatPane.fixture.tsx",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
       "board": "ChatComposer",
       "state": {
         "agent": "codex",
-        "state": "idle|model|effort|permissions"
+        "state": "permissions"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
-      },
-      "fixture": "desktop-native:apps/desktop/src/chat/ChatPane.fixture.tsx",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Codex's configured permission profiles beyond Read Only, Default and Full Access are not listed; a profile the agent runs with that the menu does not list shows by its id",
-          "reason": "Reading them needs Codex's TOML config; the built-in three cover the common cases (decision 0114)"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "ChatComposer",
       "state": {
-        "agent": "claude",
-        "state": "queue|notSent|command|skill"
+        "agent": "agy",
+        "state": "idle|model|effort|limits"
       },
       "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatSettingsRow.tsx#ChatSettingsRow"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "ChatPanel",
+      "state": {
+        "platform": "desk",
+        "panel": "menu|page|password|signIn|stop|whole"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatPanel.tsx#ChatPanel"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatPanel.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatPanel",
+      "state": {
+        "platform": "ios",
+        "panel": "menu|page|password|signIn|stop|whole"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatPanelView.tsx#ChatPanelView"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatThread"
+    },
+    {
+      "board": "ChatPanel",
+      "state": {
+        "platform": "android",
+        "panel": "menu|page|password|signIn|stop|whole"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ChatLimits",
+      "state": {
+        "platform": "desk",
+        "reading": "normal|near|used|credits|startedAgain|old|groups"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatLimits.tsx#ChatLimits"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatLimits.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatLimits",
+      "state": {
+        "platform": "ios",
+        "reading": "normal|near|used|credits|startedAgain|old|groups"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatLimitsCard.tsx#ChatLimitsCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatSettingsSheet"
+    },
+    {
+      "board": "ChatLimits",
+      "state": {
+        "platform": "android",
+        "reading": "normal|near|used|credits|startedAgain|old|groups"
+      },
+      "platform": "android",
       "target": {},
       "status": "not-started"
     },
@@ -3046,7 +3097,7 @@
       "board": "IOSChat",
       "state": {
         "platform": "ios",
-        "state": "question|longOptions|terminalOnly"
+        "state": "question|longOptions|many|several|permission|panel|password|signIn|answeredElsewhere"
       },
       "platform": "ios",
       "target": {
@@ -3059,7 +3110,7 @@
       "board": "IOSChat",
       "state": {
         "platform": "ios",
-        "state": "loading|notStarted|unavailable|error"
+        "state": "working|steps|blocks|result|typing|image"
       },
       "platform": "ios",
       "target": {
@@ -3072,7 +3123,7 @@
       "board": "IOSChat",
       "state": {
         "platform": "ios",
-        "state": "working|steps|agents|blocks|older"
+        "state": "loading|notStarted|unavailable|error|offline"
       },
       "platform": "ios",
       "target": {
@@ -3085,13 +3136,13 @@
       "board": "IOSChat",
       "state": {
         "platform": "ios",
-        "state": "typing|mention|commands|image"
+        "state": "longList|page|unsent|stopFailed|notSent|home|plan|agents|queued|mention|commands|older"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
-      "fixture": "mobile-gallery:ChatThread",
+      "fixture": "manual:verify-mobile",
       "status": "partial"
     },
     {
@@ -3102,7 +3153,7 @@
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/terminal-chat.tsx#TerminalChat"
+        "component": "apps/mobile/src/terminal-chat-pictures.tsx#useChatPictures"
       },
       "fixture": "manual:verify-mobile",
       "status": "partial"
@@ -3124,20 +3175,20 @@
       "board": "IOSChat",
       "state": {
         "platform": "ios",
-        "state": "offline"
+        "state": "settings|settingsModel"
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatSettingsSheet.tsx#ChatSettingsSheet"
       },
-      "fixture": "mobile-gallery:ChatThread",
+      "fixture": "mobile-gallery:ChatSettingsSheet",
       "status": "partial"
     },
     {
       "board": "IOSChat",
       "state": {
         "platform": "ios",
-        "state": "notSent|next|home|answeredElsewhere|plan|queued|result|loadingLong|largeText"
+        "state": "next|loadingLong|largeText"
       },
       "platform": "ios",
       "target": {},
@@ -3160,6 +3211,16 @@
       "state": {
         "platform": "android",
         "state": "result|next|notSent|largeText"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "platform": "android",
+        "state": "many|several|longList|permission|panel|page|signIn|unsent|stopFailed|settings|settingsModel|password"
       },
       "platform": "android",
       "target": {},
