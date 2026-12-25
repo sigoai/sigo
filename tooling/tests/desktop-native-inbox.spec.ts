@@ -378,8 +378,8 @@ test("DU-018: showing a finished agent in the foreground window marks it read, a
     };
     const expectSeen = async () => {
       await expect
-        .poll(async () => (await entryOf(done))?.unread, { timeout: 2_000, intervals: [100] })
-        .toBe(false);
+        .poll(() => entryOf(done), { timeout: 2_000, intervals: [100] })
+        .toEqual({ group: "Idle", unread: false });
       await expect
         .poll(
           () => {
@@ -389,6 +389,9 @@ test("DU-018: showing a finished agent in the foreground window marks it read, a
           { timeout: 2_000 },
         )
         .toBe(true);
+      // The agent still reports `done`; the update that the label causes must not bring it back.
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      expect(await entryOf(done)).toEqual({ group: "Idle", unread: false });
     };
 
     await client.windowSetForeground(true);
@@ -505,7 +508,9 @@ test("a click on a Space leaves the Peek for its terminal, and deleting the agen
     await type("near-pane", "k", 40);
     await expect.poll(() => readFileSync(log("near"), "utf8")).toBe("k");
 
-    // Another Space, after typing in the Peek: one click is enough.
+    // Another Space, after typing in the Peek: one click is enough. The agent was seen, so it is
+    // idle and folded away.
+    await clickView(client, "sidebar-fold-group:without-tab");
     await openPeek("near");
     const before = readFileSync(log("loose"), "utf8");
     await type("__sigo_peek__", "k", 40);
@@ -518,8 +523,7 @@ test("a click on a Space leaves the Peek for its terminal, and deleting the agen
     await type("far-pane", "k", 40);
     await expect.poll(() => readFileSync(log("far"), "utf8")).toBe("k");
 
-    // Deleting the agent takes its Peek away too. It was seen, so it is idle and folded away.
-    await clickView(client, "sidebar-fold-group:without-tab");
+    // Deleting the agent takes its Peek away too.
     await openPeek("far");
     await openMenuFrom(client, agentRow, "right");
     await chooseMenuItem(client, "Delete…");
