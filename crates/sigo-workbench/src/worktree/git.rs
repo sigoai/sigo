@@ -256,13 +256,22 @@ pub(super) async fn git_short_head(cwd: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
-/// Checks `branch` out at `target`. `Err` holds what Git said, empty when it did not finish.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum CheckoutError {
+    #[error("Git could not create the checkout. {0}")]
+    Refused(String),
+    /// Git did not finish, so the checkout can exist.
+    #[error("Git did not finish.")]
+    Unfinished,
+}
+
+/// Checks `branch` out at `target`.
 pub(super) async fn checkout_worktree(
     base: &str,
     target: &str,
     branch: &str,
     create_branch: bool,
-) -> Result<(), String> {
+) -> Result<(), CheckoutError> {
     let args = if create_branch {
         ["add", "--quiet", "-b", branch, "--", target, "HEAD"].to_vec()
     } else {
@@ -271,8 +280,8 @@ pub(super) async fn checkout_worktree(
     let outcome = run_worktree_git(&args, Path::new(base), None, GIT_ADD_TIMEOUT).await;
     match GitOutput::of(outcome) {
         Ok(out) if out.ok => Ok(()),
-        Ok(out) => Err(out.said().to_owned()),
-        Err(()) => Err(String::new()),
+        Ok(out) => Err(CheckoutError::Refused(out.said().to_owned())),
+        Err(()) => Err(CheckoutError::Unfinished),
     }
 }
 

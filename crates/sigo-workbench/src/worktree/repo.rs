@@ -345,8 +345,8 @@ pub(crate) async fn add_new_worktree(
         return Err("worktree_exists");
     }
 
-    if let Err(said) = checkout_worktree(base_dir, &target, branch, true).await {
-        tracing::warn!(said, "Git could not create a worktree");
+    if let Err(err) = checkout_worktree(base_dir, &target, branch, true).await {
+        tracing::warn!(%err, "Git could not create a worktree");
         return Err("worktree_failed");
     }
 

@@ -3980,6 +3980,7 @@ dependencies = [
  "sigo-store",
  "sigo-terminal-streams",
  "sigo-types",
+ "thiserror",
  "tokio",
  "tokio-util",
  "tracing",

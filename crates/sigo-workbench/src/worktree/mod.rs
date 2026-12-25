@@ -235,9 +235,9 @@ use enter_support::{
     resolve_or_create_branch_checkout,
 };
 use git::{
-    GitOutput, checkout_worktree, compute_branch_intent, git_behind_count, git_has_local_branch,
-    git_location, git_short_head, git_symbolic_branch, git_valid_branch, git_worktree_list,
-    read_git, read_git_catalog, verify_git_checkout,
+    CheckoutError, GitOutput, checkout_worktree, compute_branch_intent, git_behind_count,
+    git_has_local_branch, git_location, git_short_head, git_symbolic_branch, git_valid_branch,
+    git_worktree_list, read_git, read_git_catalog, verify_git_checkout,
 };
 use helpers::{
     canonicalize_path, invalid_req, is_valid_absolute_file_path, local_path_kind, login_shell,

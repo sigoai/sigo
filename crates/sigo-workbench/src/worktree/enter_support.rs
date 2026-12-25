@@ -1,9 +1,9 @@
 use super::{
-    BranchIntent, CoreSession, CoreTerminal, Digest, EnterWorktreeResponse, GitCatalog,
-    HERDR_SPACE_LABEL, HERDR_TAB_LABEL, HashMap, HashSet, Sha256, StatusCode, TerminalListParams,
-    TerminalState, Trailer, Value, VersionedSnapshot, WorktreeBranchPlanKind, WorktreeIntent,
-    WorktreeIntentKind, checkout_worktree, codes, compute_branch_intent, git_location,
-    layout_shows_terminal, read_git_catalog,
+    BranchIntent, CheckoutError, CoreSession, CoreTerminal, Digest, EnterWorktreeResponse,
+    GitCatalog, HERDR_SPACE_LABEL, HERDR_TAB_LABEL, HashMap, HashSet, Sha256, StatusCode,
+    TerminalListParams, TerminalState, Trailer, Value, VersionedSnapshot, WorktreeBranchPlanKind,
+    WorktreeIntent, WorktreeIntentKind, checkout_worktree, codes, compute_branch_intent,
+    git_location, layout_shows_terminal, read_git_catalog,
 };
 
 pub(super) async fn resolve_or_create_branch_checkout(
@@ -116,9 +116,7 @@ pub(super) async fn resolve_or_create_branch_checkout(
             StatusCode::FailedPrecondition,
             codes::WORKTREE_FAILED,
             match checked_out {
-                Err(said) if !said.is_empty() => {
-                    format!("Git could not create the checkout. {said}")
-                }
+                Err(refused @ CheckoutError::Refused(_)) => refused.to_string(),
                 _ => "Git could not create the checkout.".to_owned(),
             },
         )),
