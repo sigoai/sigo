@@ -100,16 +100,22 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
         _caller: LocalOwnerCtx,
         _request: ListOwnerDevicesRequest,
     ) -> impl Future<Output = Result<ListOwnerDevicesResponse, Trailer>> + Send {
-        std::future::ready({
-            let access = &self.access;
-            let revoked = access.store().revoked_devices();
-            Ok(ListOwnerDevicesResponse {
-                policy: access.store().policy().as_str().to_owned(),
-                approvals: pending_approvals(access),
-                devices: trusted_devices(access),
-                revoked: revoked.into_iter().map(super::map_revoked).collect(),
-            })
-        })
+        let access = &self.access;
+        std::future::ready(
+            access
+                .store()
+                .require_readable()
+                .map_err(internal)
+                .map(|()| {
+                    let revoked = access.store().revoked_devices();
+                    ListOwnerDevicesResponse {
+                        policy: access.store().policy().as_str().to_owned(),
+                        approvals: pending_approvals(access),
+                        devices: trusted_devices(access),
+                        revoked: revoked.into_iter().map(super::map_revoked).collect(),
+                    }
+                }),
+        )
     }
 
     async fn set_owner_policy(

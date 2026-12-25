@@ -3847,6 +3847,7 @@ version = "0.1.0"
 dependencies = [
  "rusqlite",
  "serde",
+ "sha2",
  "sigo-platform",
  "sigo-types",
  "thiserror",

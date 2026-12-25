@@ -10,6 +10,8 @@ mod connectors_mcp;
 mod daemon_logging;
 mod document_cli;
 mod formatting;
+mod migration_drift;
+mod migration_lock;
 mod model_access_runtime;
 mod project_cli;
 mod runtime_host;

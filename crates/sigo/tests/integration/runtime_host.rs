@@ -26,11 +26,11 @@ use sigo_store::ensure_private_dir;
 use sigo_types::error::codes;
 use uuid::Uuid;
 
-fn sigo_bin() -> PathBuf {
+pub(crate) fn sigo_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_sigo"))
 }
 
-fn temp_dir(prefix: &str) -> PathBuf {
+pub(crate) fn temp_dir(prefix: &str) -> PathBuf {
     let dir = PathBuf::from("/tmp").join(format!(
         "{prefix}-{}-{}",
         std::process::id(),
@@ -68,13 +68,18 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     pids
 }
 
-struct SpawnedDaemon {
+pub(crate) struct SpawnedDaemon {
     child: Child,
     pid: u32,
 }
 
 impl SpawnedDaemon {
-    fn start(root: &Path, state_dir: &Path, hc_socket: &Path, extra_env: &[(&str, &str)]) -> Self {
+    pub(crate) fn start(
+        root: &Path,
+        state_dir: &Path,
+        hc_socket: &Path,
+        extra_env: &[(&str, &str)],
+    ) -> Self {
         let mut cmd = Command::new(sigo_bin());
         cmd.args(["daemon", "run"])
             .env("HOME", root)
@@ -120,7 +125,7 @@ impl SpawnedDaemon {
         Self { child, pid }
     }
 
-    fn stop(mut self) {
+    pub(crate) fn stop(mut self) {
         let _ = signal_process(self.pid, Signal::Terminate);
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
@@ -512,7 +517,7 @@ async fn unavailable_runtime_returns_structured_trailer_and_reports_degraded_in_
 }
 
 #[cfg(unix)]
-fn find_hc_binary() -> Option<PathBuf> {
+pub(crate) fn find_hc_binary() -> Option<PathBuf> {
     if let Ok(explicit) = std::env::var("SIGO_TEST_HC")
         && !explicit.is_empty()
     {

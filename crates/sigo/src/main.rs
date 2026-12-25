@@ -85,7 +85,7 @@ impl ForegroundOutput for ForegroundAdapter<'_, '_> {
     }
 
     fn degraded_probe(&self) -> sigo_daemon::DegradedProbe {
-        Arc::new(sigo_runtime::connector_degradations)
+        Arc::new(sigo_runtime::degraded_capabilities)
     }
 
     fn write_stdout_line(&mut self, line: &str) {
@@ -128,8 +128,15 @@ fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
         ENVIRONMENT_SCHEMA_PLAN, MIGRATION_PROGRESS_PREFIX, REHEARSED_SQLITE_STORES,
     };
     use sigo_store::{
-        SqliteStore, StoreConfig, StoreError, rehearse_and_apply, verify_existing_wal_database,
+        MigrationDrift, SqliteStore, StoreConfig, StoreError, verify_existing_wal_database,
     };
+
+    fn note_drift(store_name: &str, drift: &MigrationDrift) {
+        output::error_line(format_args!(
+            "Migration rehearsal skipped a namespace of {store_name}. {}",
+            drift.summary()
+        ));
+    }
 
     let [copy_dir] = args else {
         output::error_line("Migration rehearsal requires a single copy directory path.");
@@ -154,7 +161,6 @@ fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
         .collect();
     let total = present.len();
     let started = Instant::now();
-    let bots_plans = sigo_runtime::schema_plans();
 
     for (idx, store_name) in present.iter().enumerate() {
         let path = copy_dir.join(store_name);
@@ -166,22 +172,11 @@ fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
                 StoreConfig::default(),
             )
             .map(|store| store.close()),
-            "bots.sqlite" => (|| -> Result<(), StoreError> {
-                let store = SqliteStore::open(&path, None, StoreConfig::default())?;
-                let result: Result<(), StoreError> = (|| {
-                    for plan in &bots_plans {
-                        let db_path = path.clone();
-                        let plan = *plan;
-                        store.write(move |conn| {
-                            rehearse_and_apply(&db_path, conn, &plan)?;
-                            Ok(())
-                        })?;
-                    }
-                    Ok(())
-                })();
-                store.close();
-                result
-            })(),
+            "bots.sqlite" => sigo_runtime::rehearse_bots_store(&path).map(|drifts| {
+                for drift in &drifts {
+                    note_drift(store_name, drift);
+                }
+            }),
             "workspace-replica.sqlite" => SqliteStore::open(
                 &path,
                 Some(sigo_workspace_replica::schema_plan()),
@@ -201,7 +196,11 @@ fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
             }
             _ => verify_existing_wal_database(&path),
         };
-        if let Err(err) = step_result {
+        // Drift is as old as the installed release and stops only its own namespace, so it must not
+        // keep this computer from the release that may repair it.
+        if let Err(StoreError::MigrationDrift(drift)) = &step_result {
+            note_drift(store_name, drift);
+        } else if let Err(err) = step_result {
             output::error_line(format_args!(
                 "Migration rehearsal failed for {store_name}: {err}"
             ));

@@ -41,7 +41,7 @@ pub use snapshots::publisher::{
     DEFAULT_PUBLISH_DEBOUNCE_MS, SnapshotPublisherConfig, split_conversation_archive_pages,
 };
 pub use snapshots::service::{BotSnapshotsRpc, BotSnapshotsServiceState};
-pub use store::{BotStore, BotsStore, InsertBotRecord};
+pub use store::{BotStore, BotsStore, InsertBotRecord, verify_bots_ledger};
 pub use tasks::store::{BotDelegatedAnswer, BotTask, BotTaskCriterion, BotTerminalRef};
 pub use tasks::{CreateTaskToolError, StartRunError, TaskCoordinator, TaskStoreHandle};
 pub use turn_machine::{

@@ -91,6 +91,13 @@ pub struct BotMigrationBundle {
     pub connector_grants: Vec<BotMigrationGrantRecord>,
 }
 
+fn require_migration_available(bots: &BotsServiceState) -> Result<(), Trailer> {
+    match &bots.migration_blocked {
+        Some(reason) => Err(reason.clone().into()),
+        None => Ok(()),
+    }
+}
+
 /// Builds a complete plaintext [`BotMigrationBundle`] for `bot_id` (used both by explicit
 /// `ExportMigration` RPC and by background `migration-snapshot` publishing).
 pub(crate) fn build_migration_bundle(
@@ -98,6 +105,7 @@ pub(crate) fn build_migration_bundle(
     bot_id: &str,
     exported_at: i64,
 ) -> Result<Option<BotMigrationBundle>, Trailer> {
+    require_migration_available(bots)?;
     let Some(bot) = bots.core.bot_store.get_bot(bot_id).map_err(internal_err)? else {
         return Ok(None);
     };
@@ -253,6 +261,7 @@ pub(crate) async fn export_bot_migration(
     bots: &Arc<BotsServiceState>,
     req: ExportMigrationRequest,
 ) -> Result<ExportMigrationResponse, Trailer> {
+    require_migration_available(bots)?;
     let bot_id = req.bot_id.trim().to_owned();
     let target_env_id = req.target_environment_id.trim().to_owned();
     let target_runtime = req.target_runtime.trim().to_owned();
@@ -421,6 +430,7 @@ pub(crate) async fn import_bot_migration(
     bots: &Arc<BotsServiceState>,
     req: ImportMigrationRequest,
 ) -> Result<ImportMigrationResponse, Trailer> {
+    require_migration_available(bots)?;
     let migration_id = req.migration_id.trim().to_owned();
     let bot_id = req.bot_id.trim().to_owned();
     let source_env_id = req.source_environment_id.trim().to_owned();

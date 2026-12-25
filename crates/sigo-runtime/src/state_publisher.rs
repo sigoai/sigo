@@ -33,8 +33,10 @@ pub(crate) struct RuntimeStatePublisher {
 struct PublisherInner {
     state_dir: PathBuf,
     environment_id: String,
-    bots: Arc<BotsServiceState>,
-    routines: Arc<RoutinesServiceState>,
+    /// `None` while the namespace has migration drift: its state is then published as empty.
+    bots: Option<Arc<BotsServiceState>>,
+    /// `None` while the namespace has migration drift.
+    routines: Option<Arc<RoutinesServiceState>>,
     current: Mutex<Option<RuntimeStateSnapshot>>,
     updates: watch::Sender<Option<RuntimeStateSnapshot>>,
     notify: Arc<Notify>,
@@ -44,8 +46,8 @@ impl RuntimeStatePublisher {
     pub(crate) fn new(
         state_dir: PathBuf,
         environment_id: String,
-        bots: Arc<BotsServiceState>,
-        routines: Arc<RoutinesServiceState>,
+        bots: Option<Arc<BotsServiceState>>,
+        routines: Option<Arc<RoutinesServiceState>>,
     ) -> Self {
         let (updates, _) = watch::channel(None);
         Self {
@@ -70,13 +72,9 @@ impl RuntimeStatePublisher {
     }
 
     /// Spawns the event-driven publisher loop onto the Runtime `TaskTracker`.
-    pub(crate) fn spawn_loop(
-        &self,
-        tracker: &TaskTracker,
-        token: CancellationToken,
-        mut bot_events: broadcast::Receiver<StreamEventEnvelope>,
-    ) {
+    pub(crate) fn spawn_loop(&self, tracker: &TaskTracker, token: CancellationToken) {
         let publisher = self.clone();
+        let mut bot_events = publisher.subscribe_bot_events();
         tracker.spawn(async move {
             publisher.publish_now();
             loop {
@@ -84,9 +82,9 @@ impl RuntimeStatePublisher {
                     biased;
                     () = token.cancelled() => break,
                     () = publisher.inner.notify.notified() => {}
-                    evt = bot_events.recv() => {
+                    evt = next_bot_event(&mut bot_events) => {
                         if matches!(evt, Err(broadcast::error::RecvError::Closed)) {
-                            bot_events = publisher.inner.bots.subscribe_events();
+                            bot_events = publisher.subscribe_bot_events();
                         }
                     }
                 }
@@ -99,6 +97,10 @@ impl RuntimeStatePublisher {
                 publisher.publish_now();
             }
         });
+    }
+
+    fn subscribe_bot_events(&self) -> Option<broadcast::Receiver<StreamEventEnvelope>> {
+        self.inner.bots.as_ref().map(|bots| bots.subscribe_events())
     }
 
     /// Recomputes the snapshot, persists it atomically, and pushes a delta to subscribers.
@@ -136,20 +138,23 @@ impl RuntimeStatePublisher {
     }
 
     fn compute_snapshot(&self, now_ms: i64) -> RuntimeStateSnapshot {
-        let bots_response = self.inner.bots.list_bots().ok();
-        let bots = bots_response.map(|resp| resp.bots).unwrap_or_default();
-        let routines_snapshot = self.inner.routines.runtime_snapshot(now_ms);
-        let muted: HashSet<String> = routines_snapshot.muted_bot_ids.iter().cloned().collect();
-        let tasks = self
-            .inner
-            .bots
-            .task_store()
-            .list_all_tasks()
+        let bots_state = self.inner.bots.as_ref();
+        let bots = bots_state
+            .and_then(|state| state.list_bots().ok())
+            .map(|resp| resp.bots)
             .unwrap_or_default();
-        let cards = self
+        let routines_snapshot = self
             .inner
-            .bots
-            .list_push_decision_cards()
+            .routines
+            .as_ref()
+            .map(|routines| routines.runtime_snapshot(now_ms))
+            .unwrap_or_default();
+        let muted: HashSet<String> = routines_snapshot.muted_bot_ids.iter().cloned().collect();
+        let tasks = bots_state
+            .and_then(|state| state.task_store().list_all_tasks().ok())
+            .unwrap_or_default();
+        let cards = bots_state
+            .and_then(|state| state.list_push_decision_cards().ok())
             .unwrap_or_default();
 
         let bot_entries: Vec<RuntimeBot> = bots
@@ -202,9 +207,17 @@ impl RuntimeStatePublisher {
             })
             .collect();
 
-        let bots_pending = self.inner.bots.has_pending_durable_work().unwrap_or(false);
-        let routines_pending = self.inner.routines.has_pending_durable_work();
-        let wake_now = bots_pending || routines_pending || routines_snapshot.due_now;
+        let bots_pending =
+            bots_state.is_some_and(|state| state.has_pending_durable_work().unwrap_or(false));
+        let routines_pending = self
+            .inner
+            .routines
+            .as_ref()
+            .is_some_and(|routines| routines.has_pending_durable_work());
+        // A Routine runs as a turn of its Bot, so without readable Bots none is due.
+        let routines_runnable = bots_state.is_some();
+        let wake_now =
+            bots_pending || (routines_runnable && (routines_pending || routines_snapshot.due_now));
         let has_configured_work = !bot_entries.is_empty() || !routine_entries.is_empty();
         RuntimeStateSnapshot {
             revision: 0,
@@ -212,7 +225,9 @@ impl RuntimeStatePublisher {
             has_webhook_endpoints: routines_snapshot.has_webhook_endpoints,
             demand: Some(RuntimeDemand {
                 wake_now,
-                next_wake_at_ms: routines_snapshot.next_wake_at_ms,
+                next_wake_at_ms: routines_snapshot
+                    .next_wake_at_ms
+                    .filter(|_| routines_runnable),
             }),
             bots: bot_entries,
             routines: routine_entries,
@@ -220,6 +235,16 @@ impl RuntimeStatePublisher {
             live_activity: Some(live_activity),
             degraded_connectors,
         }
+    }
+}
+
+/// The next Bot event; never resolves while the `bots` namespace has no event source.
+pub(crate) async fn next_bot_event(
+    events: &mut Option<broadcast::Receiver<StreamEventEnvelope>>,
+) -> Result<StreamEventEnvelope, broadcast::error::RecvError> {
+    match events {
+        Some(events) => events.recv().await,
+        None => std::future::pending().await,
     }
 }
 

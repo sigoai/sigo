@@ -36,7 +36,8 @@ use sigo_rpc::{
     FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, RpcError, ServerResponseStream,
     StatusCode, Trailer, encode_open_header, encode_trailer_frame, in_rpc_span, new_trace_id,
 };
-use sigo_types::error::codes;
+use sigo_store::StoreError;
+use sigo_types::error::{DomainError, codes};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::net::UnixStream;
@@ -49,7 +50,7 @@ use tokio_util::task::TaskTracker;
 use crate::live_preview::LivePreviewBroker;
 use crate::relay_link::read_environment_snapshot;
 use sigo_host_core::{
-    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, SupervisionRegistry,
+    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, EnvironmentStoreError, SupervisionRegistry,
     startup_retry_delay_ms_with_bounds,
 };
 
@@ -166,10 +167,15 @@ pub(crate) fn has_webhook_endpoints(state_dir: &Path) -> bool {
 pub(crate) struct RuntimeUnavailable {
     pub message: String,
     pub retry_after_ms: Option<u64>,
+    /// The error to return instead when starting the Runtime would be unsafe, not just unavailable.
+    pub refusal: Option<DomainError>,
 }
 
 impl RuntimeUnavailable {
     pub(crate) fn into_trailer(self) -> Trailer {
+        if let Some(refusal) = self.refusal {
+            return refusal.into();
+        }
         let mut trailer = Trailer::error(
             StatusCode::Unavailable,
             codes::RUNTIME_UNAVAILABLE,
@@ -622,6 +628,7 @@ impl RuntimeSupervisorActor {
                         .map_err(|err| RuntimeUnavailable {
                             message: format!("Runtime wake failed: {err}"),
                             retry_after_ms: None,
+                            refusal: None,
                         });
                     OperationCompletion::Wake { result, reply }
                 });
@@ -651,6 +658,7 @@ impl RuntimeSupervisorActor {
                         .map_err(|err| RuntimeUnavailable {
                             message: format!("Runtime webhook delivery failed: {err}"),
                             retry_after_ms: None,
+                            refusal: None,
                         });
                     OperationCompletion::DeliverWebhook { result, reply }
                 });
@@ -677,6 +685,7 @@ impl RuntimeSupervisorActor {
                         .map_err(|err| RuntimeUnavailable {
                             message: format!("Runtime relay webhook sync failed: {err}"),
                             retry_after_ms: None,
+                            refusal: None,
                         });
                     OperationCompletion::SyncRelayWebhooks { result, reply }
                 });
@@ -1116,6 +1125,7 @@ impl RuntimeSupervisorActor {
             return Err(RuntimeUnavailable {
                 message: "Host daemon is shutting down.".to_owned(),
                 retry_after_ms: None,
+                refusal: None,
             });
         }
         if let Some(runtime) = &self.state.active {
@@ -1132,6 +1142,7 @@ impl RuntimeSupervisorActor {
                     self.state.consecutive_failures, remaining
                 ),
                 retry_after_ms: Some(remaining),
+                refusal: None,
             });
         }
         self.spawn_runtime_locked().await
@@ -1139,6 +1150,18 @@ impl RuntimeSupervisorActor {
 
     #[cfg(unix)]
     async fn spawn_runtime_locked(&mut self) -> Result<ActiveHandle, RuntimeUnavailable> {
+        // The Runtime writes the Environment ID into its rows. While the store that holds the ID
+        // has migration drift, a stand-in ID would split those rows, so the Runtime stays down.
+        let snapshot = match read_environment_snapshot(&self.config.state_dir) {
+            Err(EnvironmentStoreError::Store(StoreError::MigrationDrift(drift))) => {
+                return Err(RuntimeUnavailable {
+                    message: drift.to_string(),
+                    retry_after_ms: None,
+                    refusal: Some((*drift).into()),
+                });
+            }
+            outcome => outcome.ok().flatten(),
+        };
         let exe = match &self.config.executable {
             Some(path) => path.clone(),
             None => std::env::current_exe().map_err(|err| {
@@ -1160,9 +1183,7 @@ impl RuntimeSupervisorActor {
         })?;
         drop(child_std);
 
-        let environment_id = read_environment_snapshot(&self.config.state_dir)
-            .ok()
-            .flatten()
+        let environment_id = snapshot
             .map(|snapshot| snapshot.environment_id)
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| self.config.fallback_environment_id.clone());
@@ -1365,6 +1386,7 @@ impl RuntimeSupervisorActor {
         RuntimeUnavailable {
             message,
             retry_after_ms: (delay_ms > 0).then_some(delay_ms),
+            refusal: None,
         }
     }
 }
@@ -1664,6 +1686,7 @@ impl RuntimeSupervisor {
         RuntimeUnavailable {
             message: "Runtime supervisor is stopped.".to_owned(),
             retry_after_ms: None,
+            refusal: None,
         }
     }
 

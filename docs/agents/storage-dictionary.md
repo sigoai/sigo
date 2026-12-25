@@ -58,7 +58,7 @@ This document answers two questions: what Sigo actually persists, and which chan
 
 Schema evolution constraints:
 
-- Local SQLite stores (`access.sqlite`, `environment.sqlite`, `notifications.sqlite`, `inbox.sqlite`, `bots.sqlite`, `workspace-replica.sqlite`) are owned by Rust crates and use `sigo-store` copy-rehearsed `SchemaPlan` migrations (`schema_migrations(namespace, version, name, applied_at)`), with legacy column checks applied after the plan; `instance.lock` and `account-link.lock` are WAL lock files with inline lock DDL.
+- Local SQLite stores (`access.sqlite`, `environment.sqlite`, `notifications.sqlite`, `inbox.sqlite`, `bots.sqlite`, `workspace-replica.sqlite`) are owned by Rust crates and use `sigo-store` copy-rehearsed `SchemaPlan` migrations (see [Migration ledger](#migration-ledger)), with legacy column checks applied after the plan; `instance.lock` and `account-link.lock` are WAL lock files with inline lock DDL.
 - Bot domain storage (`bots.sqlite`) is assembled by `sigo-runtime` from `sigo-bots`, `sigo-skills`, `sigo-routines`, `sigo-connectors`, and `sigo-model-access` schema plans; Cloud Durable Object SQLite stores adopt `@sigo/sqlite-store`'s `runNamespaceMigrations`, enforcing disjoint table/index/trigger prefixes per namespace at startup and rolling back any violating migration atomically ([ADR-0031](../adr/0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md)).
 - Cloud D1 schemas live in Drizzle schema files; generate migrations with `drizzle-kit generate` and apply with `wrangler d1 migrations apply`. `pnpm db:check` fails if schema and committed migrations drift ([ADR-0003](../adr/0003-drizzle-on-d1.md)).
 - Browser and mobile key scopes are used to look up existing credentials; changing scope invalidates stored keys and requires compatibility handling or re-trusting via account.
@@ -204,10 +204,21 @@ Owned exclusively by `sigo-notifications` (`crates/sigo-notifications/src/config
 
 Owned exclusively by `sigo-inbox` (`crates/sigo-inbox/src/marks.rs`, `schema_plan()`). It stores the `inbox_marks` table (`core_id`, `address`, `kind`, `created_at`, `turn`, `state`, `since`, `until`, `fired`, `marked_at`) for Environment-owned read, snooze, and mute marks shared across trusted devices. The table was separated from `notifications.sqlite` with zero legacy migration and is not deleted on device revocation.
 
+## Migration ledger
+
+Each local SQLite store that uses `sigo-store` has the table `schema_migrations(namespace, version, name, applied_at, checksum)`, with primary key `(namespace, version)`.
+
+- **Checksum:** `checksum` is the lowercase hex sha256 of the exact migration SQL. The column is nullable. Releases before SIGO-1157 do not write it, and they name their columns, so they keep working on an upgraded store. `NULL` means "applied by such a release". The next start checks the version and name and fills it in.
+- **Upgrade:** adding the column, filling checksums and applying pending migrations commit in one transaction, so a crash leaves the old or the new state.
+- **Migration drift:** each open compares every applied migration of the namespace with the build. A different name or checksum, a missing version or an unknown version below the newest one in the build is drift. Nothing is written then. The error is `store_migration_drift` with `namespace`, `version`, `expected`, `actual` and `recovery_action`. Newer versions are accepted, because a rolled-back update runs the previous release on the same stores ([ADR-0068](../adr/0068-host-daemon-recovery-and-runtime-convergence.md)).
+- **Isolation:** `bots.sqlite` is checked per namespace, and only the services of a drifted namespace fail. With drift in `access`, no device is trusted. With drift in `environment`, the Relay link and the Bot Runtime stay down, and the daemon uses the ID in `<state_dir>/local-environment-id`, which it creates if needed and which a new store adopts. Terminals keep working for the Local owner in every case. An update is not blocked by drift.
+- **Lock file:** `crates/sigo-store/migrations.lock` has one `<namespace> <version> <name> <sha256>` line per migration. After adding a migration, run `pnpm migrations:lock` and commit the new line. `pnpm check:migration-lock` fails when a line that `main` or the last Desktop release has is changed or removed.
+- **Without a ledger:** `sigo-notifications` declares a plan but creates its tables directly. The TypeScript stores in `contexts/access`, `contexts/environment` and `contexts/notifications` also use `CREATE TABLE IF NOT EXISTS`.
+
 ## `bots.sqlite` (Bot Foundation Store, ADR-0031)
 
 - **`bots.sqlite`** is the single authoritative domain SQLite database mounted by `sigo-runtime` and used by the five Bot capability crates (`sigo-bots`, `sigo-skills`, `sigo-routines`, `sigo-connectors`, `sigo-model-access`) under WAL mode and `PRAGMA foreign_keys = ON`.
-  - Metadata table `schema_migrations(namespace, version, name, applied_at)` tracks independent forward-only migration streams per namespace (`sigo-store` `SchemaPlan`).
+  - The [migration ledger](#migration-ledger) tracks independent forward-only migration streams per namespace (`sigo-store` `SchemaPlan`).
   - Every table, index, and trigger created by a namespace must begin with its declared prefix (`bot_`, `skill_`, `routine_`, `conn_`, `model_`); startup verification fails closed on prefix violations or unregistered objects.
   - `sigo-bots` tables (`crates/sigo-bots/src/store.rs`, namespace `bots`, prefix `bot_`):
 

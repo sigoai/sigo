@@ -46,6 +46,18 @@ mod secret_redaction_tests;
 #[cfg(test)]
 mod structured_concurrency_tests;
 
+/// Schema plans of the databases that the Host daemon opens itself.
+pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
+    vec![
+        *sigo_access::schema_plan(),
+        sigo_host_core::ENVIRONMENT_SCHEMA_PLAN,
+        explainer_outbox::store::SCHEMA_PLAN,
+        sigo_inbox::schema_plan(),
+        *sigo_notifications::schema_plan(),
+        *sigo_workspace_replica::schema_plan(),
+    ]
+}
+
 pub use core_probe::CoreConfig;
 pub use daemon::{
     DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, ReplicaCredentialReader,
