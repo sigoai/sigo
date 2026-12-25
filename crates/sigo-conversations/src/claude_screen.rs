@@ -14,8 +14,8 @@ use sigo_protocol::conversations::v1::NeedsTerminalReason;
 
 use crate::adapter::ScreenState;
 use crate::screen_common::{
-    ACTIVE_WINDOW_LINES, is_blocking_interactive_footer, is_dim_ansi_prefix, is_horizontal_rule,
-    is_input_prompt_line, strip_box_sides, trailing_non_empty_window,
+    ACTIVE_WINDOW_LINES, has_open_panel, is_blocking_interactive_footer, is_dim_ansi_prefix,
+    is_horizontal_rule, is_input_prompt_line, strip_box_sides, trailing_non_empty_window,
 };
 
 const CLAUDE_PROMPT_PREFIXES: &[char] = &['❯', '>'];
@@ -47,7 +47,7 @@ pub(crate) fn detect_claude_screen(screen_text: &str) -> ScreenState {
     if is_claude_recognized_prompt(&window) {
         return ScreenState::RecognizedPrompt;
     }
-    if is_claude_picker(&window) {
+    if is_claude_picker(&window) || has_open_panel(screen_text) {
         return ScreenState::NeedsTerminal {
             reason: NeedsTerminalReason::Picker,
         };
@@ -204,6 +204,19 @@ mod tests {
             .join(name);
         std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("read fixture {}: {e}", path.display()))
+    }
+
+    #[test]
+    fn an_open_panel_needs_the_terminal_and_past_messages_are_no_draft() {
+        let screen =
+            include_str!("../tests/fixtures/conversations/claude/2.1.358/screens/status_panel.txt");
+        assert_eq!(
+            detect_claude_screen(screen),
+            ScreenState::NeedsTerminal {
+                reason: NeedsTerminalReason::Picker,
+            }
+        );
+        assert_eq!(read_claude_input_draft(screen), None);
     }
 
     #[test]
