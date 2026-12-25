@@ -4,6 +4,29 @@
 use crate::host_service::HostService;
 use crate::state::{ShellError, ShellStore, TrayItemProjection, TraySnapshot, tray_action};
 
+/// A row that Rust runs by itself. TSX runs the others, which open something in the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TrayCommand {
+    Open,
+    TurnOff,
+    TurnOn,
+    Reconnect,
+    Quit,
+}
+
+impl TrayCommand {
+    pub(crate) fn parse(label_or_id: &str) -> Option<Self> {
+        Some(match label_or_id {
+            "Open Sigo" | "open-sigo" => Self::Open,
+            "Turn off on this computer" | tray_action::TURN_OFF => Self::TurnOff,
+            "Turn on" | tray_action::TURN_ON => Self::TurnOn,
+            "Reconnect" | tray_action::RECONNECT => Self::Reconnect,
+            "Quit Sigo" | "quit-sigo" => Self::Quit,
+            _ => return None,
+        })
+    }
+}
+
 /// Coordinates menu-bar tray items.
 #[derive(Clone)]
 pub struct MenuBarController {
@@ -130,6 +153,7 @@ impl MenuBarController {
                 .map(|item| item.label.clone())
                 .collect();
             status.clone_into(&mut tray.status);
+            tray.dimmed = !service.opens_workbench();
             tray.labels = labels;
             tray.items = items;
         })
@@ -194,6 +218,49 @@ mod tests {
             labels(&HostService::Running, false, false)[..2],
             ["Sign in to reach it from your phone", "Sign in\u{2026}"]
         );
+    }
+
+    #[test]
+    fn every_enabled_row_has_somebody_who_runs_it() {
+        let lost = HostService::Unreachable { lost_at_ms: 1 };
+        for (service, signed_in) in [
+            (HostService::Running, false),
+            (HostService::Running, true),
+            (HostService::TurnedOff, true),
+            (lost, true),
+        ] {
+            for row in rows(&service, signed_in, true) {
+                let of_tsx = [tray_action::NEW_AGENT, tray_action::SIGN_IN];
+                assert!(
+                    !row.enabled
+                        || of_tsx.contains(&row.action.as_str())
+                        || TrayCommand::parse(&row.id).is_some(),
+                    "nothing runs {}",
+                    row.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_icon_is_dimmed_while_the_terminals_of_this_computer_are_off() {
+        let store = ShellStore::new();
+        assert!(store.tray_projection().dimmed);
+        let menu = MenuBarController::new(store.clone());
+        for (service, dimmed) in [
+            (HostService::Running, false),
+            (HostService::Updating, true),
+            (
+                HostService::Blocked {
+                    terminals_open: true,
+                },
+                false,
+            ),
+            (HostService::TurnedOff, true),
+        ] {
+            menu.sync_tray(&service, true, true).unwrap();
+            assert_eq!(store.tray_projection().dimmed, dimmed, "{service:?}");
+        }
     }
 
     #[test]

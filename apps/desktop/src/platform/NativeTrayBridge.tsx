@@ -31,6 +31,7 @@ const trayItemProjectionSchema = z.object({
 });
 const trayProjectionSchema = z.object({
   status: z.string(),
+  dimmed: z.boolean(),
   items: z.array(trayItemProjectionSchema),
 });
 
@@ -43,6 +44,8 @@ export interface TrayItemProjection {
 
 export interface TrayProjection {
   readonly status: string;
+  /** The terminals of this computer are off, or not there yet. */
+  readonly dimmed: boolean;
   readonly items: readonly TrayItemProjection[];
 }
 
@@ -51,6 +54,7 @@ function parseTrayProjectionValue(value: unknown): TrayProjection | null {
   if (!result.success) return null;
   return {
     status: result.data.status,
+    dimmed: result.data.dimmed,
     items: result.data.items.map((item) => ({
       id: item.id,
       label: item.label,
@@ -168,6 +172,7 @@ export function buildTrayCommitSignature(tooltip: string, menu: readonly MenuIte
 function buildTrayProjectionSignature(tray: TrayProjection): string {
   return JSON.stringify({
     status: tray.status,
+    dimmed: tray.dimmed,
     items: tray.items.map((item) => ({
       id: item.id,
       label: item.label,
@@ -179,7 +184,6 @@ function buildTrayProjectionSignature(tray: TrayProjection): string {
 
 export interface NativeTrayCommit {
   readonly tooltip: string;
-  /** The terminals of this computer are off, or not there yet. */
   readonly dimmed: boolean;
   readonly menu: MenuItem[];
   readonly signature: string;
@@ -201,8 +205,7 @@ export function createNativeTrayPresenter(
     if (signature === lastSignature) return false;
     lastSignature = signature;
     const menu = buildNativeTrayMenuItems(tray, handlers);
-    const dimmed = !tray.items.some(({ action }) => action === "turn-off");
-    onCommit({ tooltip: `Sigo - ${tray.status}`, dimmed, menu, signature });
+    onCommit({ tooltip: `Sigo - ${tray.status}`, dimmed: tray.dimmed, menu, signature });
     return true;
   };
 }
@@ -210,6 +213,7 @@ export function createNativeTrayPresenter(
 export interface NativeTrayBridgeProps {
   readonly trayProjection: Accessor<{
     readonly status: string;
+    readonly dimmed: boolean;
     readonly items: readonly {
       readonly id: string;
       readonly label: string;

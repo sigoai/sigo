@@ -47,6 +47,7 @@ test("Settings has four pages and Account, and old section names still open the 
 test("NativeTrayBridge maps tray projection items to a native menu", async () => {
   const raw = JSON.stringify({
     status: "Online",
+    dimmed: false,
     items: [
       { id: "status", label: "Online", enabled: false, action: "none" },
       { id: "open-sigo", label: "Open Sigo", enabled: true, action: "open-window" },

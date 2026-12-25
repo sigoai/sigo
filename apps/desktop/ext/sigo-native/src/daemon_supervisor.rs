@@ -37,7 +37,7 @@ use crate::host_service::{HostService, HostServiceStore, UpdateFailure};
 use crate::host_service_port::SystemHostService;
 use crate::layout::LayoutController;
 use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
-use crate::menu_bar::MenuBarController;
+use crate::menu_bar::{MenuBarController, TrayCommand};
 use crate::power::{PowerEventStream, PowerMonitor};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::state::{ShellError, ShellStore, TraySnapshot};
@@ -780,25 +780,23 @@ impl ComputerController {
     /// Handles a tray item click by its label or id.
     pub async fn click_tray_item(&self, label_or_id: &str) -> Result<TraySnapshot, ShellError> {
         let _ = self.menu_bar.record_click(label_or_id);
-        match label_or_id {
-            "Open Sigo" | "open-sigo" => {
+        match TrayCommand::parse(label_or_id) {
+            Some(TrayCommand::Open) => {
                 let _ = self.login_item.activate_window();
                 self.workbench.window_demand().set_open(true);
                 let _ = self.refresh_projection();
             }
-            "Turn off on this computer" | "turn-off" => {
+            Some(TrayCommand::TurnOff) => {
                 let _ = self.turn_off().await;
             }
-            "Turn on" | "turn-on" => {
+            Some(TrayCommand::TurnOn) => {
                 let _ = self.turn_on().await;
             }
-            "Reconnect" | "reconnect" => {
+            Some(TrayCommand::Reconnect) => {
                 let _ = self.reconnect_service().await;
             }
-            "Quit Sigo" | "quit-sigo" => {
-                self.request_quit().await;
-            }
-            _ => {}
+            Some(TrayCommand::Quit) => self.request_quit().await,
+            None => {}
         }
         self.shell_store.with_hooks(|h| h.tray.clone())
     }

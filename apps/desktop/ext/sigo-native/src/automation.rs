@@ -22,6 +22,7 @@ use crate::daemon_supervisor::ComputerController;
 use crate::handoff::HandoffController;
 use crate::inbox::InboxController;
 use crate::layout::{LayoutController, LayoutShellIntent};
+use crate::menu_bar::TrayCommand;
 use crate::runtime::ShellRuntime;
 use crate::scratch::ScratchController;
 use crate::shortcuts::{
@@ -2556,17 +2557,7 @@ async fn handle_tray_click(
             }
         }
     }
-    if matches!(
-        item_id,
-        "Open Sigo"
-            | "open-sigo"
-            | "Go offline"
-            | "go-offline"
-            | "Go online"
-            | "go-online"
-            | "Quit Sigo"
-            | "quit-sigo"
-    ) {
+    if TrayCommand::parse(item_id).is_some() {
         return match computer.click_tray_item(item_id).await {
             Ok(tray) => match store.dispatch(ShellIntent::TriggerTrayItem {
                 id: item_id.to_owned(),
