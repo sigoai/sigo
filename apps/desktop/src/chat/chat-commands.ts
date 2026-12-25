@@ -30,7 +30,7 @@ export interface CommandMenuWords {
   readonly retry: boolean;
 }
 
-/** The `/` and `$` menu over the message field (decision 0201). The field keeps the keyboard. */
+/** The `/` and `$` menu over the message field (decision 0202). The field keeps the keyboard. */
 export interface CommandMenu {
   readonly open: Accessor<boolean>;
   readonly label: Accessor<string>;

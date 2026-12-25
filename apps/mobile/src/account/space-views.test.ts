@@ -3,11 +3,8 @@ import type { TerminalDirectory } from "@sigo/terminals/contract";
 import { describe, expect, test } from "vitest";
 
 import {
-  emptyMachineCores,
   findOpenedSpace,
   layoutFailureState,
-  spaceCards,
-  spaceCounts,
   spaceTabs,
   unplacedTerminals,
 } from "./space-views.ts";
@@ -235,23 +232,6 @@ describe("spaceTabs", () => {
   });
 });
 
-describe("spaceCards", () => {
-  test("关联工作树跟在主检出 Space 后，作为同一张卡片的子行", () => {
-    expect(
-      spaceCards([space("sp-main", false), space("sp-wt", true), space("sp-note", false)]),
-    ).toEqual([
-      { space: space("sp-main", false), worktrees: [space("sp-wt", true)] },
-      { space: space("sp-note", false), worktrees: [] },
-    ]);
-  });
-
-  test("没有主检出 Space 时关联工作树自己是一张卡片", () => {
-    expect(spaceCards([space("sp-wt", true)])).toEqual([
-      { space: space("sp-wt", true), worktrees: [] },
-    ]);
-  });
-});
-
 describe("findOpenedSpace", () => {
   test("打开着的 Space 还在 rows 里时返回它，另一端关掉后返回 undefined", () => {
     const rows = [space("sp-main", false), space("sp-wt", true)];
@@ -279,43 +259,6 @@ describe("layoutFailureState", () => {
   test("没有本机 core 时沿用整台电脑的失败提示", () => {
     const cores = [{ coreId: "machine", machine: { name: "tx" } }];
     expect(layoutFailureState(cores, new Set(["machine"])).failed).toBe(true);
-  });
-});
-
-describe("emptyMachineCores", () => {
-  test("布局读不到的机器不再显示「在线 · 还没有 Space」（SIGO-195 review A8）", () => {
-    const directory = {
-      environmentId: "env-a",
-      name: "MacBook Pro",
-      cores: [
-        { coreId: "local", name: "default", terminals: [] },
-        {
-          coreId: "machine-1",
-          name: "tx",
-          machine: { id: "machine-1", name: "tx", state: "connected" },
-          terminals: [],
-        },
-        {
-          coreId: "machine-2",
-          name: "vps",
-          machine: { id: "machine-2", name: "vps", state: "connected" },
-          terminals: [],
-        },
-      ],
-    } as unknown as TerminalDirectory;
-    const layouts = [
-      { version: 1, value: { spaces: [{ id: "sp-a", name: "a", tabs: [] }] } } as LayoutView,
-      undefined,
-      { version: 1, value: { spaces: [] } } as LayoutView,
-    ];
-    const spaces = [
-      { coreId: "local", spaceId: "sp-a", name: "a", core: undefined, nested: false },
-    ];
-    expect(
-      emptyMachineCores(directory, layouts, spaces, new Set(["machine-1"])).map(
-        ({ coreId }) => coreId,
-      ),
-    ).toEqual(["machine-2"]);
   });
 });
 
@@ -359,12 +302,5 @@ describe("unplacedTerminals", () => {
       unplacedTerminals(directory, [onePaneLayout]).map(({ terminal }) => terminal.terminalId),
     ).toEqual(["t2"]);
     expect(unplacedTerminals(directory, [undefined])).toEqual([]);
-  });
-});
-
-describe("spaceCounts", () => {
-  test("统计标签和窗格，一个窗格一个终端", () => {
-    expect(spaceCounts(layout, "sp-main")).toEqual({ tabs: 2, panes: 3 });
-    expect(spaceCounts(layout, "sp-gone")).toEqual({ tabs: 0, panes: 0 });
   });
 });

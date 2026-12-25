@@ -1,34 +1,27 @@
-// Phone Spaces tab page (SIGO-660, design decision 0126, board IOSSpaces): hosts the Spaces screens under a pinned
-// native navigation bar with a large `Spaces` title, a trailing Settings gear, and the system navigation bar search
-// field that collapses with the title. Typing searches terminals and computers like the iPad sidebar
-// ("Jump to terminal or Space") and shows the results in place of the list; cancelling restores the list.
+// Phone Computers tab (board IOSSpaces, decisions 0126 and 0177): a pinned native bar with a large title, one action,
+// `+` for another computer, and the system search field that collapses with the title. Typing shows the matching
+// Spaces, terminals and computers in place of the list; cancelling restores it. Settings is on the Inbox tab.
 //
-// The Spaces screens (`ComputersScreen`, `ComputerScreen` states, `SpaceList`, `SpaceDetail`, `DeviceConfirmScreen`)
-// scroll in `SpacesScrollView` (`spaces-scroll.tsx`), which picks up this page's scroll props so the system insets
-// drive large-title collapse and the Android top app bar elevates once scrolled.
+// The screens inside scroll in `ComputersScrollView` (`computers-scroll.tsx`), which picks up this page's scroll props
+// so the system insets drive large-title collapse and the Android top app bar elevates once scrolled.
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { ReactNode } from "react";
 
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
-import {
-  backItem,
-  settingsHeaderItem,
-  type BackAction,
-  type PageHeader,
-} from "../page-header/page-header.ts";
+import { backItem, type BackAction, type PageHeader } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { JumpSearchLayout, useJumpSearch } from "../split/jump-search.tsx";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { HomeTabBottomInsetContext } from "../ui/patterns/home-tab-bar/homeTabContext.ts";
-import type { OpenedSpaceTarget } from "./space-list.tsx";
-import type { IndexedSpace } from "./spaces-home.tsx";
-import { SpacesScrollContext } from "./spaces-scroll.tsx";
+import type { OpenedSpaceTarget } from "./computer-tree-section.tsx";
+import type { IndexedSpace } from "./computers-home.tsx";
+import { ComputersScrollContext } from "./computers-scroll.tsx";
 
-export function SpacesPage({
+export function ComputersPage({
   inboxes,
   indexedSpaces,
-  onSettings,
+  onAddComputer,
   onOpenSpace,
   onOpenTerminal,
   onOpenComputer,
@@ -37,7 +30,8 @@ export function SpacesPage({
 }: {
   readonly inboxes: readonly ComputerInbox[];
   readonly indexedSpaces?: readonly IndexedSpace[] | undefined;
-  readonly onSettings: () => void;
+  /** Shows how to add a computer; left out where the page already does. */
+  readonly onAddComputer: (() => void) | undefined;
   readonly onOpenSpace?: ((target: OpenedSpaceTarget) => void) | undefined;
   readonly onOpenTerminal: (
     reference: TerminalReference,
@@ -52,10 +46,20 @@ export function SpacesPage({
   const jump = useJumpSearch("Search");
   const { scrolled, scrollProps } = usePageScrolled();
   const header: PageHeader = {
-    title: "Spaces",
+    title: "Computers",
     titleMode: "large",
-    ...(back !== undefined && { left: [backItem(back, "spaces-back")] }),
-    right: [settingsHeaderItem(onSettings, "spaces-settings")],
+    ...(back !== undefined && { left: [backItem(back, "computers-back")] }),
+    ...(onAddComputer && {
+      right: [
+        {
+          kind: "button",
+          icon: "add",
+          accessibilityLabel: "Add computer",
+          onPress: onAddComputer,
+          testID: "computers-add",
+        },
+      ],
+    }),
     search: jump.search,
     scrolled,
   };
@@ -63,7 +67,7 @@ export function SpacesPage({
     <PageStack header={header}>
       {/* The system insets already include the tab bar, so FormScrollView adds no extra tab spacer. */}
       <HomeTabBottomInsetContext value={0}>
-        <SpacesScrollContext value={scrollProps}>
+        <ComputersScrollContext value={scrollProps}>
           <JumpSearchLayout
             jump={jump}
             inboxes={inboxes}
@@ -75,7 +79,7 @@ export function SpacesPage({
           >
             {children}
           </JumpSearchLayout>
-        </SpacesScrollContext>
+        </ComputersScrollContext>
       </HomeTabBottomInsetContext>
     </PageStack>
   );

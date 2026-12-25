@@ -4,7 +4,7 @@ status: accepted
 
 # A Short-Lived Agent Process May Read an Agent's Commands and Skills
 
-Date: 2026-12-24. Decided by the owner in the SIGO-1301 spec. Brought in line on 2026-12-25 with [ADR-0102](./0102-one-chat-state-computed-by-the-host.md), which rebuilt Chat. Amends [ADR-0086](./0086-chat-view-over-the-agents-own-program.md); the design of the menu is [decision 0201](../design/decisions/0201-chat-commands-and-skills-from-the-agent.md).
+Date: 2026-12-24. Decided by the owner in the SIGO-1301 spec. Brought in line on 2026-12-25 with [ADR-0102](./0102-one-chat-state-computed-by-the-host.md), which rebuilt Chat. Amends [ADR-0086](./0086-chat-view-over-the-agents-own-program.md); the design of the menu is [decision 0202](../design/decisions/0202-chat-commands-and-skills-from-the-agent.md).
 
 ## Context
 

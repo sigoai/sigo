@@ -18,7 +18,7 @@ export interface ComposerMenuStatus {
   readonly retry: (() => void) | undefined;
 }
 
-/** The agent's commands and skills for `trigger` (decision 0201); undefined when the word is plain text. */
+/** The agent's commands and skills for `trigger` (decision 0202); undefined when the word is plain text. */
 export function useAgentCommands(
   trigger: AgentCommandTrigger | undefined,
   /** The agent and the folder: another one in this terminal has another list. */

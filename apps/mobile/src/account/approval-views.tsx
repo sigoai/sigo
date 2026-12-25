@@ -3,7 +3,7 @@ import { Text, View } from "react-native";
 
 import type { WaitingApproval } from "../environment/join.ts";
 import { Button, Callout, Card, IconHero, Spinner } from "../ui/index.ts";
-import { SpacesScrollView } from "./spaces-scroll.tsx";
+import { ComputersScrollView } from "./computers-scroll.tsx";
 
 // Both sides of "new device requires approval": the waiting-for-approval screen on the new device (IOSStateApproval board)
 // and the "<device> requests access" approval card on a Trusted device (mobile counterpart to DeskDevices showRequest, no dedicated board).
@@ -125,12 +125,12 @@ export function WaitingForApproval({
 
   return (
     <View className="shrink grow" testID="waiting-approval">
-      <SpacesScrollView
+      <ComputersScrollView
         className="bg-surface-grouped"
         contentContainerClassName="gap-5 px-4 pb-6 pt-6"
       >
         {body}
-      </SpacesScrollView>
+      </ComputersScrollView>
       {footer}
     </View>
   );

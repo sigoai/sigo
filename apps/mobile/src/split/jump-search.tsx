@@ -1,4 +1,4 @@
-// Jump search shared by the phone Spaces tab (SIGO-660) and the iPad sidebar (SIGO-663), design decision 0126: the
+// Jump search shared by the phone Computers tab (SIGO-660) and the iPad sidebar (SIGO-663), design decision 0126: the
 // system navigation bar search field filters terminals and computers across connected computers ("Jump to terminal
 // or Space"). While it has input the results replace the page content, which stays mounted (hidden) so opened
 // computers, Spaces, and Inbox filters keep their state; opening a result or cancelling clears the query.
@@ -6,8 +6,8 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { useState, type ReactNode } from "react";
 import { StyleSheet, View, type ScrollViewProps } from "react-native";
 
-import type { OpenedSpaceTarget } from "../account/space-list.tsx";
-import type { IndexedSpace } from "../account/spaces-home.tsx";
+import type { OpenedSpaceTarget } from "../account/computer-tree-section.tsx";
+import type { IndexedSpace } from "../account/computers-home.tsx";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import type { PageHeaderSearch } from "../page-header/page-header.ts";
 import type { TerminalPlace } from "../terminal-link.ts";

@@ -64,8 +64,8 @@ const INBOXES: ComputerInbox[] = [
 
 function sidebar(
   extra: Partial<{
-    spacesOpen: boolean;
-    spacesBack: { title: string; onPress: () => void };
+    computersOpen: boolean;
+    computersBack: { title: string; onPress: () => void };
     onOpenTerminal: () => void;
   }> = {},
 ): ReactElement {
@@ -75,10 +75,10 @@ function sidebar(
         <SplitSidebar
           inboxes={INBOXES}
           inbox={createElement("ScrollView", { testID: "inbox-screen" })}
-          spaces={createElement("SpacesList")}
-          spacesOpen={extra.spacesOpen ?? true}
-          onSpacesOpen={vi.fn()}
-          spacesBack={extra.spacesBack}
+          computersNode={createElement("SpacesList")}
+          computersOpen={extra.computersOpen ?? true}
+          onComputersOpen={vi.fn()}
+          computersBack={extra.computersBack}
           onOpenTerminal={extra.onOpenTerminal ?? vi.fn()}
           onOpenComputer={vi.fn()}
         />
@@ -144,15 +144,15 @@ describe("iPad sidebar column (SIGO-663)", () => {
 
   it("shows the My computers back in the docked Spaces section header", () => {
     const onPress = vi.fn();
-    const renderer = render(sidebar({ spacesBack: { title: "My computers", onPress } }));
-    const back = byTestID(renderer, "sidebar-spaces-back")[0];
+    const renderer = render(sidebar({ computersBack: { title: "My computers", onPress } }));
+    const back = byTestID(renderer, "sidebar-computers-back")[0];
     expect(back?.props.accessibilityLabel).toBe("Back to My computers");
     act(() => (back?.props.onPress as () => void)());
     expect(onPress).toHaveBeenCalledTimes(1);
     act(() => renderer.unmount());
 
     const root = render(sidebar());
-    expect(byTestID(root, "sidebar-spaces-back")).toHaveLength(0);
+    expect(byTestID(root, "sidebar-computers-back")).toHaveLength(0);
     act(() => root.unmount());
   });
 });

@@ -26,7 +26,7 @@ function pendingRequestsKey(inboxes: readonly ComputerInbox[]) {
 }
 
 const APPROVAL_REQUIRED =
-  "This computer requires new-device approval. Open it in Spaces and follow the instructions to approve on the computer.";
+  "This computer requires new-device approval. Open it in Computers and follow the instructions to approve on the computer.";
 
 function refusalOf(error: unknown): string | undefined {
   if (error instanceof AccessRefused) return refusalMessages[error.reason];

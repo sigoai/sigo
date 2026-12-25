@@ -7,7 +7,7 @@ import type {
   TerminalReference,
 } from "@sigo/terminals/contract";
 import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ScrollView } from "react-native";
 
 import { NoComputerGuide } from "../account/no-computer-guide.tsx";
@@ -60,17 +60,7 @@ export interface InlineQuickReply {
   request: InboxRequest;
   computerName: string;
   onMark: (action: InboxMarkAction) => void;
-  onShowInSpaces: () => void;
-}
-
-/** Current timestamp ticking every 30s for wait durations in Inbox and Quick reply. */
-export function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
+  onShowInComputers: () => void;
 }
 
 const EMPTY_BOT_TASKS: readonly BotTaskInboxEntry[] = [];
@@ -78,6 +68,7 @@ const EMPTY_WORKSPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
 const EMPTY_WORKSPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
 import type { InboxComputersState } from "./inbox-visibility.ts";
+import { useNow } from "./use-now.ts";
 
 export type { InboxComputersState } from "./inbox-visibility.ts";
 
@@ -94,7 +85,7 @@ export function InboxScreen({
   sidebarLeading,
   onInlineReply,
   openTerminal,
-  showInSpaces,
+  showInComputers,
   onSettings,
   botTasks = EMPTY_BOT_TASKS,
   mutedBotKeys,
@@ -127,8 +118,8 @@ export function InboxScreen({
   onInlineReply?: ((reply: InlineQuickReply) => void) | undefined;
   /** `title`: known terminal title when tapping an entry; `place`: actual working directory and computer name for header subtitle. */
   openTerminal: (reference: TerminalReference, title?: string, place?: TerminalPlace) => void;
-  /** Quick reply menu "Show in Space": switch to Spaces and open this computer. */
-  showInSpaces: (computer: { id: string; name: string }) => void;
+  /** Quick reply menu "Show in Space": switch to Computers and open this computer. */
+  showInComputers: (computer: { id: string; name: string }) => void;
   /** Top-right gear button. */
   onSettings: () => void;
   /** Bot tasks projected into Inbox across connected computers (SIGO-378). */
@@ -203,7 +194,7 @@ export function InboxScreen({
     inboxes,
     verification,
     openTerminal,
-    showInSpaces,
+    showInComputers,
     onInlineReply,
     computers: view.computers,
     setReplying,
@@ -405,8 +396,8 @@ export function InboxScreen({
             openTerminal(replying.entry.reference, replying.entry.title, placeOf(replying.entry));
           }}
           onMark={(action) => mark(replying.entry, action)}
-          onShowInSpaces={() =>
-            showInSpaces({
+          onShowInComputers={() =>
+            showInComputers({
               id: replying.entry.reference.environmentId,
               name: replyComputer?.name ?? "",
             })

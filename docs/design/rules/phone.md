@@ -1,6 +1,6 @@
 # Rules: phone and tablet
 
-What holds **now** on iOS, iPadOS and Android. Decisions [0014](../decisions/0014-swipe-harmless-actions-only.md), [0126](../decisions/0126-mobile-native-pinned-navigation-bars.md), [0177](../decisions/0177-the-phone-follows-the-same-line.md) and [0200](../decisions/0200-terminal-input-like-herdr.md) say why. How answers work is in [answering](./answering.md).
+What holds **now** on iOS, iPadOS and Android. Decisions [0014](../decisions/0014-swipe-harmless-actions-only.md), [0126](../decisions/0126-mobile-native-pinned-navigation-bars.md), [0177](../decisions/0177-the-phone-follows-the-same-line.md), [0201](../decisions/0201-the-phone-computers-page.md) and [0200](../decisions/0200-terminal-input-like-herdr.md) say why. How answers work is in [answering](./answering.md).
 
 ## The test
 
@@ -23,6 +23,7 @@ What holds **now** on iOS, iPadOS and Android. Decisions [0014](../decisions/001
 | T11 | No key numbers where there is no keyboard: options are their words. An iPad with a keyboard shows them, as on Desktop. Numbers appear only on the terminal's own chips. The terminal takes the keyboard itself; the key bar is always there, and the message box opens above it only when it is asked for.                                                                                    |
 | T12 | iPad has a sidebar with the three places as one tree, at touch size, and one card beside it. Nothing exists only there.                                                                                                                                                                                                                                                                       |
 | T13 | Text is `fg` or `fg-muted`, which keeps 4.5:1 on every surface of the phone. `fg-subtle` is below 4.5:1 on the phone, so it is only for icons and spinners. What is offline has a gray mark and says so.                                                                                                                                                                                      |
+| T14 | Computers is one tree: a computer is a heading, a Space a row that opens in place, a worktree a row indented under its Space, an agent two lines. A Remote machine has a small heading and a list of its own. Rows keep the order of the tabs, and a folded row shows the mark of what it hides.                                                                                              |
 
 ## Not settled
 

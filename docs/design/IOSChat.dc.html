@@ -133,7 +133,7 @@ body{margin:0}
       </div>
     </sc-if>
 
-    <!-- / and $: what the agent itself lists for this folder (decision 0201), the same list as on Desktop (ChatComposer). `/` alone shows the groups Project, Commands, Personal, Plugins; typed text gives one ranked list. A row is the text that goes into the message and what it takes, right beside it where it comes from, and under it what it does. A tap takes it. It scrolls after about five rows. What is not a list is one sentence: loading, nothing matches, it did not load -->
+    <!-- / and $: what the agent itself lists for this folder (decision 0202), the same list as on Desktop (ChatComposer). `/` alone shows the groups Project, Commands, Personal, Plugins; typed text gives one ranked list. A row is the text that goes into the message and what it takes, right beside it where it comes from, and under it what it does. A tap takes it. It scrolls after about five rows. What is not a list is one sentence: loading, nothing matches, it did not load -->
     <sc-if value="{{cmds}}" hint-placeholder-val="{{ false }}">
       <div role="listbox" aria-label="{{cmds.label}}" style="{{s.cmds}}">
         <sc-if value="{{cmds.status}}" hint-placeholder-val="{{ false }}">

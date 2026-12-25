@@ -1,4 +1,4 @@
-// The agent's commands and skills above the message field (IOSChat, `commands` to `codexSkills`, decision 0201): groups
+// The agent's commands and skills above the message field (IOSChat, `commands` to `codexSkills`, decision 0202): groups
 // after `/` alone, one ranked list once something is typed, or one line when there is no list. A tap takes a row.
 // Presentation only: `useChatCommands` finds them.
 import { agentCommandSource, type AgentCommandGroup } from "@sigo/commands/agent";

@@ -124,7 +124,7 @@ export function TerminalConnectionBanner({
   reconnecting = false,
   retryExhausted = false,
   onRetry,
-  onSpaces,
+  onComputers,
 }: {
   /** Four-scope failure classification, target name, identity mismatch, and core reachability info. */
   issue: TerminalBannerIssue;
@@ -134,16 +134,17 @@ export function TerminalConnectionBanner({
   /** Terminal unavailability was already re-checked once: do not offer another retry to avoid futile actions. */
   retryExhausted?: boolean | undefined;
   onRetry: () => void;
-  /** Prefer returning to Spaces when a terminal is unavailable or machine identity mismatches; omitted on iPad where sidebar stays visible. */
-  onSpaces?: (() => void) | undefined;
+  /** Prefer returning to Computers when a terminal is unavailable or machine identity mismatches; omitted on iPad where sidebar stays visible. */
+  onComputers?: (() => void) | undefined;
 }) {
   const colors = useThemeColors();
   const { kind, identityMismatch = false } = issue;
   const copy = resolveScopedCopy(issue);
   const busy = reconnecting && !identityMismatch;
-  const returnToSpaces = (kind === "unavailable" || identityMismatch) && onSpaces !== undefined;
-  const action = returnToSpaces
-    ? { label: "Back to Spaces", onPress: onSpaces }
+  const returnToComputers =
+    (kind === "unavailable" || identityMismatch) && onComputers !== undefined;
+  const action = returnToComputers
+    ? { label: "Back to Computers", onPress: onComputers }
     : identityMismatch || (kind === "unavailable" && retryExhausted)
       ? undefined
       : { label: copy.retry, onPress: onRetry };

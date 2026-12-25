@@ -4,11 +4,11 @@ component: apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.tsx#HomeTabBar
 
 # HomeTabBar
 
-Home screen container and native bottom tab bar for `Inbox`, `Bots`, and `Spaces`, built on native `NativeTabs` per [design decision 0018](../../../../../../docs/design/decisions/0018-platform-visual-style.md) and [design decision 0053](../../../../../../docs/design/decisions/0053-mobile-bots.md).
+Home screen container and native bottom tab bar for `Inbox`, `Bots`, and `Computers`, built on native `NativeTabs` per [design decision 0018](../../../../../../docs/design/decisions/0018-platform-visual-style.md) and [design decision 0053](../../../../../../docs/design/decisions/0053-mobile-bots.md).
 
 ## Structure
 
-A local `ExpoRoot` hosts the `index` (`Inbox`), `bots` (`Bots`), and `spaces` (`Spaces`) routes with caller-supplied screen contents. `NativeTabs` provides system materials, layout, typography, hit targets, active pill, and transitions. On iOS, tab safe areas include the bottom bar height and scroll content consumes the live inset; on Android, `NativeTabs` handles system bar avoidance without a hardcoded height.
+A local `ExpoRoot` hosts the `index` (`Inbox`), `bots` (`Bots`), and `computers` (`Computers`) routes with caller-supplied screen contents. `NativeTabs` provides system materials, layout, typography, hit targets, active pill, and transitions. On iOS, tab safe areas include the bottom bar height and scroll content consumes the live inset; on Android, `NativeTabs` handles system bar avoidance without a hardcoded height.
 
 ## Variants
 
@@ -16,24 +16,24 @@ iOS renders native Liquid Glass and SF Symbols (or the system native tab bar on 
 
 ## States
 
-`selected` toggles between `inbox`, `bots`, and `spaces` (launching on `inbox`) while preserving tab state. `hidden` hides the bottom bar while keeping the container mounted when Settings overlays the home tabs. Badges hide at zero and cap at `99+`.
+`selected` toggles between `inbox`, `bots`, and `computers` (launching on `inbox`) while preserving tab state. `hidden` hides the bottom bar while keeping the container mounted when Settings overlays the home tabs. Badges hide at zero and cap at `99+`.
 
 ## Props mapping
 
 No standalone component board; implemented per design decisions 0018 and 0053 (`IOSBotsList`).
 
-| Code prop                   | Notes                                                                   |
-| --------------------------- | ----------------------------------------------------------------------- |
-| `items`                     | Tab labels, platform native icons, `Needs you` badge count, a11y labels |
-| `selected`/`onSelect`       | Two-way sync with app shell for push deep links and terminal returns    |
-| `inbox` / `bots` / `spaces` | Screen content for the three home tabs                                  |
-| `hidden`                    | Hides the bottom bar while Settings is open                             |
+| Code prop                      | Notes                                                                   |
+| ------------------------------ | ----------------------------------------------------------------------- |
+| `items`                        | Tab labels, platform native icons, `Needs you` badge count, a11y labels |
+| `selected`/`onSelect`          | Two-way sync with app shell for push deep links and terminal returns    |
+| `inbox` / `bots` / `computers` | Screen content for the three home tabs                                  |
+| `hidden`                       | Hides the bottom bar while Settings is open                             |
 
 ## Tokens
 
 - `fg`: native active tint color
 - `surface-canvas`: Android bottom bar and Inbox background
-- `surface-grouped`: Spaces background
+- `surface-grouped`: Computers background
 - `fill-regular`: Android neutral active indicator
 
 ## Accessibility

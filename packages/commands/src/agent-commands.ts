@@ -1,4 +1,4 @@
-// The `/` and `$` list of a Chat view: the commands and skills of an agent, which Sigo only lists (decision 0201). They
+// The `/` and `$` list of a Chat view: the commands and skills of an agent, which Sigo only lists (decision 0202). They
 // are not Sigo's own Commands. When the list opens, what it shows, in which order, and what a choice does are the same
 // on every client; only the drawing is theirs.
 

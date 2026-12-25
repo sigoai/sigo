@@ -117,6 +117,7 @@ export const ICON_SF_SYMBOLS = {
   search: "magnifyingglass",
   "scan-outline": "viewfinder",
   "search-outline": "magnifyingglass",
+  "server-outline": "server.rack",
   "settings-outline": "gearshape",
   "share-outline": "square.and.arrow.up",
   "shield-checkmark": "checkmark.shield.fill",

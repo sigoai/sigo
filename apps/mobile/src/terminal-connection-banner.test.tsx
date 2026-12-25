@@ -74,15 +74,15 @@ describe("TerminalConnectionBanner", () => {
     );
   });
 
-  it("uses dedicated copy when terminal is unavailable and labels action Back to Spaces", () => {
-    const onSpaces = vi.fn();
+  it("uses dedicated copy when terminal is unavailable and labels action Back to Computers", () => {
+    const onComputers = vi.fn();
     const onRetry = vi.fn();
     const renderer = render(
       <TerminalConnectionBanner
         issue={{ kind: "unavailable" }}
         lastFrameAt={LAST_FRAME}
         onRetry={onRetry}
-        onSpaces={onSpaces}
+        onComputers={onComputers}
       />,
     );
     const banner = byTestID(renderer, "terminal-connection-banner");
@@ -92,9 +92,9 @@ describe("TerminalConnectionBanner", () => {
       "This terminal is no longer available; showing the last frame from 09:07",
     );
     const action = byTestID(renderer, "terminal-connection-banner-button");
-    expect(action.props.accessibilityLabel).toBe("Back to Spaces");
+    expect(action.props.accessibilityLabel).toBe("Back to Computers");
     act(() => (action.props.onPress as () => void)());
-    expect(onSpaces).toHaveBeenCalledTimes(1);
+    expect(onComputers).toHaveBeenCalledTimes(1);
     expect(onRetry).not.toHaveBeenCalled();
   });
 
@@ -206,7 +206,7 @@ describe("TerminalConnectionBanner", () => {
       "alpha is temporarily unreachable. This computer and other remote machines are unaffected",
     );
 
-    const onSpaces = vi.fn();
+    const onComputers = vi.fn();
     const mismatch = render(
       <TerminalConnectionBanner
         issue={{
@@ -217,14 +217,14 @@ describe("TerminalConnectionBanner", () => {
         }}
         lastFrameAt={LAST_FRAME}
         onRetry={vi.fn()}
-        onSpaces={onSpaces}
+        onComputers={onComputers}
       />,
     );
     expect(textOf(byTestID(mismatch, "terminal-connection-banner"))).toContain(
       "Remote machine identity changed",
     );
     expect(byTestID(mismatch, "terminal-connection-banner-button").props.accessibilityLabel).toBe(
-      "Back to Spaces",
+      "Back to Computers",
     );
   });
 });

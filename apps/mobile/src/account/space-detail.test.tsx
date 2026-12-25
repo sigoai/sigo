@@ -349,7 +349,7 @@ describe("SpaceDetail (IOSSpaceDetail)", () => {
     expect(onBack).toHaveBeenCalledTimes(1);
 
     const back = renderer.container.queryAll(
-      (element) => element.props?.accessibilityLabel === "Back to Spaces",
+      (element) => element.props?.accessibilityLabel === "Back to Computers",
     )[0];
     expect(back).toBeDefined();
     const style = Array.isArray(back?.props.style)

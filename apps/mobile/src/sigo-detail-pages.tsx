@@ -3,9 +3,9 @@ import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import type { OpenedSpaceTarget } from "./account/computer-tree-section.tsx";
 import { SpaceDetailScreen } from "./account/space-detail-screen.tsx";
 import { spaceDetailPageHeader } from "./account/space-detail.tsx";
-import type { OpenedSpaceTarget } from "./account/space-list.tsx";
 import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
 import type { InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { terminalPlace } from "./inbox/inbox-view.ts";
