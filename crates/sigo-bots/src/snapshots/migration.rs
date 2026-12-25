@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use rusqlite::params;
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
@@ -13,6 +13,7 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_protocol::routines::v1::{RoutineSummary, routine_trigger::Trigger as TriggerOneof};
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_store::StoreError;
 use sigo_types::error::IntoDomainError;
 use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
@@ -31,14 +32,16 @@ use crate::snapshots::crypto::{
     bot_migration_bundle_aad, decrypt_e2e_json, encrypt_e2e_json, generate_snapshot_key,
     is_valid_snapshot_key, sha256_hex_str,
 };
-use crate::turns::store::context_tainted_conn;
+use crate::turns::compaction::ConstraintLedgerEntry;
+use crate::turns::store::{context_tainted_conn, query_compaction_mirror};
 use crate::turns::{bot_item_to_json, bot_summary_to_json};
 use sigo_routines::{
     BotRoutinesMigrationBundle, PreparedWebhookKeys, RoutineMigrationEntry,
     WebhookRouteMigrationRecord, generate_webhook_crypto_material,
 };
 
-/// Version 2 leaves the webhook secrets behind and carries the context taint (SIGO-1265).
+/// Version 2 leaves the webhook secrets behind and says what the model context holds (SIGO-1265,
+/// SIGO-1230).
 const BUNDLE_VERSION: u32 = 2;
 const MAX_MIGRATION_CIPHERTEXT_BYTES: usize = 16 * 1024 * 1024;
 
@@ -78,14 +81,52 @@ pub struct BotCoreMigrationData {
     pub delegated_answers: Vec<Value>,
     #[serde(default)]
     pub proofs: Vec<Value>,
-    /// Whether the conversation holds untrusted content. A bundle of version 1 does not say, and
-    /// counts as tainted.
-    #[serde(default = "unknown_taint")]
-    pub context_tainted: bool,
+    /// A bundle of version 1 has none.
+    #[serde(default)]
+    pub context: Option<ContextMigrationData>,
 }
 
-const fn unknown_taint() -> bool {
-    true
+/// What the model context holds of the conversation: `summary` and `constraints` in place of the
+/// items up to `compacted_through_seq`, and every item after it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextMigrationData {
+    pub compacted_through_seq: u32,
+    pub summary: String,
+    pub constraints: Vec<ConstraintLedgerEntry>,
+    /// Whether it holds untrusted content. The turns that read it stay behind.
+    pub tainted: bool,
+}
+
+impl ContextMigrationData {
+    /// Nobody knows what the Bot forgot, so all of the conversation counts, as tainted.
+    pub(super) fn unknown() -> Self {
+        Self {
+            compacted_through_seq: 0,
+            summary: String::new(),
+            constraints: Vec::new(),
+            tainted: true,
+        }
+    }
+
+    fn read(conn: &Connection, bot_id: &str) -> Result<Self, StoreError> {
+        let tainted = context_tainted_conn(conn, bot_id)?;
+        let checkpoint = query_compaction_mirror(conn, bot_id)?;
+        let (compacted_through_seq, summary, constraints) =
+            checkpoint.map_or_else(Default::default, |checkpoint| {
+                (
+                    checkpoint.compacted_through_seq,
+                    checkpoint.summary,
+                    checkpoint.constraints,
+                )
+            });
+        Ok(Self {
+            compacted_through_seq,
+            summary,
+            constraints,
+            tainted,
+        })
+    }
 }
 
 /// Complete E2E-encrypted Bot migration bundle matching `botMigrationBundleSchema` in TS.
@@ -147,7 +188,7 @@ pub(crate) fn build_migration_bundle(
         .map_err(internal_err)?;
 
     let bid = bot_id.to_owned();
-    let (next_task_number, proofs, skills, connector_grants, context_tainted) = bots
+    let (next_task_number, proofs, skills, connector_grants, context) = bots
         .core
         .store
         .sqlite()
@@ -163,8 +204,8 @@ pub(crate) fn build_migration_bundle(
             let proofs = list_proofs_json_for_bot(conn, &bid)?;
             let skills = export_skills_bundle(conn, &bid)?;
             let grants = sigo_connectors::ConnectorsServiceState::export_bot_grants(conn, &bid)?;
-            let context_tainted = context_tainted_conn(conn, &bid)?;
-            Ok((next_num, proofs, skills, grants, context_tainted))
+            let context = ContextMigrationData::read(conn, &bid)?;
+            Ok((next_num, proofs, skills, grants, context))
         })
         .map_err(internal_err)?;
 
@@ -249,7 +290,7 @@ pub(crate) fn build_migration_bundle(
                 .filter_map(|d| serde_json::to_value(d).ok())
                 .collect(),
             proofs,
-            context_tainted,
+            context: Some(context),
         },
         skills,
         routines: BotRoutinesMigrationBundle {
