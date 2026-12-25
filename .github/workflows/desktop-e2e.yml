@@ -18,7 +18,7 @@ jobs:
     # so a shorter limit would cancel every run before the cache exists.
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -28,14 +28,14 @@ jobs:
       - uses: ./.github/actions/setup-sccache
       - uses: ./.github/actions/setup-herdr-core
       - name: Download prepared sigo release binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ${{ inputs.sigo-bin-artifact }}
           path: target/release
       - name: Mark sigo release binary executable
         run: chmod +x target/release/sigo
       - uses: ./.github/actions/setup-nsh
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: cargo-deny
       - name: Verify NSH app check, packaging, and automation smoke spec
@@ -53,7 +53,7 @@ jobs:
           pnpm --filter @sigo/desktop package:mac
           pnpm test:e2e --project=desktop-native --forbid-only desktop-native-smoke.spec.ts
           jq -e '.stats | .skipped == 0 and .expected == 2 and .unexpected == 0' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: desktop-native-smoke-results
