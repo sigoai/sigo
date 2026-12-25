@@ -111,23 +111,14 @@
     {
       "board": "DeskComputerOffline",
       "state": {
-        "state": "offline|startFailed|updateDesktop"
+        "state": "offline|startFailed|updating|updateFailed|blocked|updateDesktop"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/computer/StartupRecoveryView.tsx#StartupRecoveryView"
       },
-      "fixture": "manual:verify-desktop",
-      "status": "partial"
-    },
-    {
-      "board": "DeskComputerOffline",
-      "state": {
-        "state": "updating|updateFailed|blocked"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "fixture": "desktop-native:apps/desktop/src/computer/StartupRecoveryView.fixture.tsx",
+      "status": "implemented"
     },
     {
       "board": "DeskComputerService",
@@ -139,8 +130,18 @@
       "target": {
         "component": "apps/desktop/src/computer/ComputerServiceCard.tsx#ComputerServiceCard"
       },
-      "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
-      "status": "partial"
+      "fixture": "desktop-native:apps/desktop/src/computer/ComputerServiceCard.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "degraded"
+          },
+          "what": "Repair and Sign in in the rows of what needs attention",
+          "reason": "The Host daemon reports a module, a message and a next step, but it has no function that repairs saved work or signs a connector in again. The rows show the message and the command to copy, as sigo doctor does.",
+          "ticket": "SIGO-1312"
+        }
+      ]
     },
     {
       "board": "DeskComputerService",
@@ -148,13 +149,16 @@
         "state": "updating|updateFailed|blocked"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/computer/ComputerServiceCard.tsx#ComputerServiceCard"
+      },
+      "status": "implemented",
+      "fixture": "desktop-native:apps/desktop/src/computer/ComputerServiceCard.fixture.tsx"
     },
     {
       "board": "DeskComputerTray",
       "state": {
-        "state": "signed-out|offline|starting|attention"
+        "state": "signed-out|offline|starting|updating|attention"
       },
       "platform": "desktop",
       "target": {
@@ -165,10 +169,10 @@
       "exceptions": [
         {
           "state": {
-            "state": "signed-out|offline|starting|attention"
+            "state": "signed-out|offline|starting|updating|attention"
           },
           "what": "Native menu metrics and colors",
-          "reason": "Electron delegates the menu surface, typography, focus highlight, and dimensions to the operating system. The board specifies row order, status text, and actions.",
+          "reason": "macOS draws the menu surface, typography, focus highlight, and dimensions. The board specifies row order, status text, and actions.",
           "ticket": "SIGO-695"
         }
       ]
@@ -176,20 +180,24 @@
     {
       "board": "DeskComputerTray",
       "state": {
-        "state": "updating"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "DeskComputerTray",
-      "state": {
         "state": "needsYou|calm"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/platform/NativeTrayBridge.tsx#NativeTrayBridge"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "needsYou|calm"
+          },
+          "what": "Stays online is part of the label: Quit Sigo (Stays online)",
+          "reason": "A native NSH menu item has no field for a note beside its label. The owner chose the label on 2026-12-25.",
+          "ticket": "SIGO-1312"
+        }
+      ]
     },
     {
       "board": "DeskWebSurfaceHost",
