@@ -11,6 +11,7 @@ use sigo_types::reveal::reveal_hidden_characters;
 
 use crate::approval_text::{ApprovalText, ApprovalTextTooLong, mark_unreadable};
 use crate::presets::{DEFAULT_MAX_RUN_DURATION_MS, create_default_bot_guardrails};
+use crate::turns::store::DecisionCardView;
 
 /// Allowlisted keys a Bot Run terminal may press (`QUICK_REPLY_KEYS + ["tab"]`, decision 0141).
 pub(crate) const RUN_SEQUENCE_KEYS: &[&str] = &[
@@ -207,6 +208,23 @@ fn json_string_array(value: Option<&Value>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The answer that a quoted reply gives to an open card, or `None` when it only sends the text.
+///
+/// In the permission dialog of a coding agent the Enter after a typed text approves, so a reply to
+/// that guardrail card declines with the text as its note.
+pub(crate) fn answer_of_reply(card: &DecisionCardView, text: &str) -> Option<Value> {
+    if card.status != "pending" {
+        return None;
+    }
+    match card.kind.as_str() {
+        "question" => Some(json!({ "kind": "text", "text": text })),
+        "guardrail" if card.payload.get("declineKeys").is_some() => {
+            Some(json!({ "decision": "reject", "note": text }))
+        }
+        _ => None,
+    }
 }
 
 /// Formats a settled DecisionCard answer into keys and/or text sent to the live coding terminal

@@ -36,11 +36,11 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
-pub(crate) use self::guardrails::RunPermission;
 use self::guardrails::{
     RunInterruptionDecision, RunRequest, add_release, answer_to_run, evaluate_run_interruption,
     is_valid_autonomy_level, normalize_guardrails,
 };
+pub(crate) use self::guardrails::{RunPermission, answer_of_reply};
 use self::store::{
     BotDelegatedAnswer, BotTask, BotTaskCriterion, BotTerminalRef, CreateTaskInput,
     InsertDelegatedInput, InsertRunInput, RunPatch, TaskPatch, TaskStore,

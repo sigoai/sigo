@@ -469,3 +469,32 @@ fn a_question_about_a_command_shows_it_or_offers_no_yes() {
     assert_eq!(options.len(), 1);
     assert_eq!(options[0].key, "esc");
 }
+
+#[test]
+fn a_reply_to_the_dialog_of_an_agent_declines_instead_of_pressing_enter_on_yes() {
+    let mut open = DecisionCardView {
+        id: "card_1".to_owned(),
+        bot_id: "bot_1".to_owned(),
+        task_id: None,
+        task_number: None,
+        kind: "guardrail".to_owned(),
+        status: "pending".to_owned(),
+        version: 1,
+        payload: json!({ "approveKeys": ["1"], "declineKeys": ["esc"] }),
+        answer: None,
+        answered_by: None,
+        stale_reason: None,
+        created_at: 1,
+        updated_at: 1,
+        expires_at: None,
+        settled_at: None,
+    };
+    let answer = answer_of_reply(&open, "Wait, why?").unwrap();
+    let sent = answer_to_run("guardrail", &open.payload, &answer).unwrap();
+    assert_eq!(sent.keys, Some(vec!["esc".to_owned()]));
+    assert_eq!(sent.text.as_deref(), Some("Wait, why?"));
+
+    // A program without a dialog just gets the text, and the card stays open.
+    open.payload = json!({});
+    assert_eq!(answer_of_reply(&open, "Wait"), None);
+}

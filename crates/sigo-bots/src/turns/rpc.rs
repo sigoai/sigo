@@ -1,3 +1,5 @@
+use crate::tasks::answer_of_reply;
+
 use super::{
     AnswerCardOutcome, AnswerDecisionCardRequest, AnswerDecisionCardResponse, Arc,
     CompactBotContextRequest, CompactBotContextResponse, Duration, InsertUserTurnInput,
@@ -614,9 +616,9 @@ impl TurnEngine {
 
         let now_ms = self.core.now_ms();
 
-        // A reply quoted from an open `question` card settles it with `{ kind: "text", text }`
-        // and routes the answer to the live Run via `answer_to_run` (decision 0141).
-        if card.kind == "question" && card.status == "pending" {
+        // A reply quoted from an open card can settle it, and then `answer_to_run` routes it to the
+        // live Run (decision 0141).
+        if let Some(answer) = answer_of_reply(&card, text) {
             let has_terminal = self.ports.tasks.has_terminal_for_card(&card);
             let task_store = self.core.task_store.clone();
             let bid = bot_id.to_owned();
@@ -647,7 +649,7 @@ impl TurnEngine {
                     bot_id: bot_id.to_owned(),
                     card_id: card.id.clone(),
                     expected_version: card.version,
-                    answer_json: serde_json::json!({ "kind": "text", "text": text }).to_string(),
+                    answer_json: answer.to_string(),
                     device_label: req.device_label.clone(),
                 }))
                 .await?;
@@ -658,7 +660,9 @@ impl TurnEngine {
                         routed_to_terminal: has_terminal,
                     });
                 }
-                let routed = self.ports.tasks.route_decision_reply(&card, text).await;
+                // Typing into an agent's dialog could approve what the card did not decline.
+                let routed = card.kind == "question"
+                    && self.ports.tasks.route_decision_reply(&card, text).await;
                 return Ok(ReplyDecisionCardResponse {
                     bot: Some(bot),
                     user_item: Some(user_item),
