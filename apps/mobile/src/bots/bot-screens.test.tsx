@@ -4,6 +4,7 @@ import {
   type BotDecisionCardView,
   type BotSummary,
 } from "@sigo/bots/contract";
+import type { BotListStatus } from "@sigo/bots/headless";
 import {
   act,
   createElement,
@@ -75,6 +76,7 @@ vi.mock("../ui/index.ts", async () => {
   const { BotAvatar } = await import("../ui/primitives/bot-avatar/BotAvatar.tsx");
   const { BotDecisionCard } = await import("../ui/patterns/bot-decision-card/BotDecisionCard.tsx");
   const { Button } = await import("../ui/primitives/button/Button.tsx");
+  const { DegradedNotice } = await import("../ui/patterns/degraded-notice/DegradedNotice.tsx");
   const { Input } = await import("../ui/primitives/input/Input.tsx");
   const { useSheet } = await import("../ui/infra/sheet/useSheet.ts");
   const host = (name: string) => (props: Record<string, unknown>) =>
@@ -83,6 +85,7 @@ vi.mock("../ui/index.ts", async () => {
     BotAvatar,
     BotDecisionCard,
     Button,
+    DegradedNotice,
     Input,
     useSheet,
     Icon: host("Icon"),
@@ -91,7 +94,9 @@ vi.mock("../ui/index.ts", async () => {
     SwipeActions: host("SwipeActions"),
     Callout: host("Callout"),
     EmptyState: host("EmptyState"),
+    ListEmpty: host("ListEmpty"),
     LoadingPanel: host("LoadingPanel"),
+    SkeletonList: host("SkeletonList"),
     SkeletonBlocks: host("SkeletonBlocks"),
     Segmented: host("Segmented"),
     Sheet: host("Sheet"),
@@ -256,6 +261,50 @@ function sampleBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary 
 }
 
 describe("BotsListScreen and iPad BotsSidebarSection (IOSBotsList / IPadSplit)", () => {
+  it("offers a first Bot only when it is known that there are none", () => {
+    const onRetry = vi.fn();
+    const root = createRoot();
+    const has = (testID: string) =>
+      root.container.queryAll((node) => node.props.testID === testID).length > 0;
+    const show = (status: BotListStatus, sidebar: boolean) => {
+      const shared = { entries: [], prefs: { muted: [], pinned: [] }, now: 0, status, onRetry };
+      act(() =>
+        root.render(
+          sidebar ? (
+            <BotsSidebarSection
+              {...shared}
+              selected={undefined}
+              onSelectBot={vi.fn()}
+              onNewBot={vi.fn()}
+            />
+          ) : (
+            <BotsListScreen
+              {...shared}
+              onOpenBot={vi.fn()}
+              onNewBot={vi.fn()}
+              onToggleMute={vi.fn()}
+              onTogglePin={vi.fn()}
+            />
+          ),
+        ),
+      );
+    };
+    for (const [sidebar, empty] of [
+      [false, "bots-empty-state"],
+      [true, "sidebar-bots-empty"],
+    ] as const) {
+      for (const status of ["loading", "locked", "failed"] as const) {
+        show(status, sidebar);
+        expect(has(`bots-${status}`)).toBe(true);
+        expect(has(empty)).toBe(false);
+      }
+      act(() => byTestId(root, "bots-failed-retry").props.onPress());
+      show("ready", sidebar);
+      expect(has(empty)).toBe(true);
+    }
+    expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+
   it("renders Bot rows with amber pending counts, desaturated offline rows, and swipe-left Mute/Pin ONLY", () => {
     const entries: AccountBotEntry[] = [
       {
@@ -281,7 +330,8 @@ describe("BotsListScreen and iPad BotsSidebarSection (IOSBotsList / IPadSplit)",
           entries={entries}
           prefs={{ muted: [], pinned: [] }}
           now={3000}
-          loading={false}
+          status="ready"
+          onRetry={vi.fn()}
           onOpenBot={onOpenBot}
           onNewBot={onNewBot}
           onToggleMute={vi.fn()}
@@ -329,6 +379,8 @@ describe("BotsListScreen and iPad BotsSidebarSection (IOSBotsList / IPadSplit)",
           entries={entries}
           prefs={{ muted: [], pinned: [] }}
           now={3000}
+          status="ready"
+          onRetry={vi.fn()}
           selected={{ environmentId: "env-cloud", botId: "iris" }}
           onSelectBot={onSelectBot}
           onNewBot={onNewBot}
