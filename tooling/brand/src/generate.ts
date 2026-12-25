@@ -125,7 +125,7 @@ for (const output of OUTPUTS) {
 }
 
 // Pictures of the empty pages Desktop draws from files; Web draws the same dots itself (decision 0185).
-for (const shape of ["mark", "terminal", "computer"] as const) {
+for (const shape of ["mark", "terminal", "computer", "power"] as const) {
   for (const background of ["dark", "light"] as const) {
     write(
       `apps/desktop/src/ui/assets/empty/${shape}-${background}.svg`,

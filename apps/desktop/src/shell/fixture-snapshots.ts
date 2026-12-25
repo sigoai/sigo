@@ -7,6 +7,7 @@ import type {
   SidebarChromeSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
+  UpdaterSnapshot,
   WebSurfaceSnapshot,
   WindowChromeSliceVm,
 } from "sigo-native";
@@ -286,13 +287,9 @@ export {
 
 export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSnapshot {
   return {
-    servicePhase: corePhase === "connected" ? "running" : "offline",
-    startupRecovery: false,
-    canUpdateComputer: false,
-    incompatibleDaemonVersion: "",
+    service: { kind: "running" },
     actionError: "",
     actionInFlight: false,
-    daemonHolder: "desktop",
     daemonPid: 1234,
     transportBannerVisible: false,
     plannedRestartInFlight: false,
@@ -303,11 +300,6 @@ export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSn
     directoryFreshness: "fresh",
     powerState: "idle",
     inputAllowed: corePhase === "connected",
-    startupFailureVersion: "",
-    startupFailureCode: "",
-    startupFailureMessage: "",
-    startupFailureCount: 0,
-    startupFailureAtMs: 0,
     degradedCount: 0,
     degradedSummary: "",
     degradedModules: [],
@@ -318,6 +310,30 @@ export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSn
     windowOpen: true,
     trayStatus: corePhase === "connected" ? "Online" : "Offline",
     directoryEventCount: 1,
+    revision: 1,
+  };
+}
+
+export function makeFixtureUpdaterSnapshot(currentVersion = "0.4.0"): UpdaterSnapshot {
+  return {
+    state: "upToDate",
+    currentVersion,
+    availableVersion: "",
+    minimumVersion: "",
+    releaseNotes: "",
+    releaseNotesUrl: "",
+    downloadUrl: "",
+    progressPercent: 0,
+    errorMessage: "",
+    autoCheck: true,
+    dismissedVersion: "",
+    toastVisible: false,
+    bannerRequired: false,
+    restarting: false,
+    suppressConnectionNotices: false,
+    menuLabel: "Check for Updates...",
+    menuEnabled: true,
+    disabled: false,
     revision: 1,
   };
 }

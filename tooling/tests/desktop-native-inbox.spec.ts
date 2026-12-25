@@ -180,10 +180,7 @@ test("DP-058: native desktop loads Inbox agent rows from local Host daemon, and 
 
     app = await launchNativeDesktop(root, {
       coreSocket: socket,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
+      daemon: true,
     });
     const desktop = app;
 
@@ -347,7 +344,7 @@ test("DU-018: showing a finished agent in the foreground window marks it read, a
 
     app = await launchNativeDesktop(root, {
       coreSocket: socket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = app;
     await expect
@@ -460,7 +457,7 @@ test("a click on a Space leaves the Peek for its terminal, and deleting the agen
     await writeProbeSpaces(socket, ["near", "far"], [near, far]);
     app = await launchNativeDesktop(root, {
       coreSocket: socket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = app;
     await report(loose, "w", "working");

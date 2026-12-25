@@ -757,9 +757,6 @@ pub enum DaemonOwner {
 #[derive(Debug, Clone)]
 pub struct CutoverOptions {
     pub health_timeout: Duration,
-    /// Explicit Desktop bootstrap may replace a daemon owned by Desktop.
-    // removed by SIGO-1312, together with the Desktop child mode.
-    pub activate_desktop: bool,
     pub owner: DaemonOwner,
     /// Optional fallback executable to respawn on rollback if `<runtime_store>/current` was unset.
     pub fallback_previous_executable: Option<PathBuf>,
@@ -777,7 +774,6 @@ impl Default for CutoverOptions {
             .map(PathBuf::from);
         Self {
             health_timeout: timeout,
-            activate_desktop: false,
             owner: DaemonOwner::default(),
             fallback_previous_executable,
         }
@@ -822,7 +818,6 @@ struct RealRollbackPorts<'a> {
     state_dir: &'a Path,
     options: &'a CutoverOptions,
     supervision: &'a Supervision,
-    desktop_host: bool,
 }
 
 impl ActivationRollbackPorts for RealRollbackPorts<'_> {
@@ -883,9 +878,7 @@ impl ActivationRollbackPorts for RealRollbackPorts<'_> {
             Supervision::Service(reg) => run_selected_runtime(reg)
                 .map(|status| status.pid.unwrap_or(0))
                 .map_err(std::io::Error::other),
-            Supervision::Detached => {
-                spawn_daemon_process(executable, state_dir, port, self.desktop_host)
-            }
+            Supervision::Detached => spawn_daemon_process(executable, state_dir, port),
         }
     }
 
@@ -1008,7 +1001,7 @@ pub async fn activate_staged_candidate(
     let live_holder = read_instance_holder(state_dir, false)
         .ok()
         .flatten()
-        .filter(|h| h.host == "cli" || (options.activate_desktop && h.host == "desktop"));
+        .filter(|h| h.host == "cli");
 
     let Some(holder) = live_holder else {
         tx.swap_current_link(&target_rel)?;
@@ -1020,7 +1013,6 @@ pub async fn activate_staged_candidate(
     };
 
     let old_pid = holder.pid;
-    let desktop_host = holder.host == "desktop";
     let previous_port: Option<u16> = None;
     let previous_exe = previous_rel.map(|rel| tx.root().join(rel).join("sigo"));
     let supervision = supervision_of(state_dir, old_pid).await;
@@ -1032,15 +1024,11 @@ pub async fn activate_staged_candidate(
     // 2. Replace the serving daemon the way its supervisor allows.
     let replaced = match &supervision {
         Supervision::Service(reg) => restart_supervised_daemon(reg.clone()).await,
-        Supervision::Detached => hand_off_or_relaunch(
-            state_dir,
-            old_pid,
-            &candidate_exe,
-            previous_port,
-            desktop_host,
-        )
-        .await
-        .map(Some),
+        Supervision::Detached => {
+            hand_off_or_relaunch(state_dir, old_pid, &candidate_exe, previous_port)
+                .await
+                .map(Some)
+        }
     };
 
     let (failure_reason, failed_candidate_pid) = match replaced {
@@ -1072,7 +1060,6 @@ pub async fn activate_staged_candidate(
         state_dir,
         options,
         supervision: &supervision,
-        desktop_host,
     };
     Err(rollback_failed_activation(
         &ports,
@@ -1145,13 +1132,11 @@ async fn hand_off_or_relaunch(
     old_pid: u32,
     candidate_exe: &Path,
     port: Option<u16>,
-    desktop_host: bool,
 ) -> Result<u32, CutoverError> {
     match request_daemon_prepare_restart(state_dir, candidate_exe).await {
         Err(CutoverError::PrepareRestart(LocalClientError::UpdateDaemon { .. })) => {
             stop_process(old_pid, DAEMON_STOP_GRACE).await;
-            spawn_daemon_process(candidate_exe, state_dir, port, desktop_host)
-                .map_err(CutoverError::Spawn)
+            spawn_daemon_process(candidate_exe, state_dir, port).map_err(CutoverError::Spawn)
         }
         handed_off => handed_off,
     }
@@ -1507,7 +1492,7 @@ pub async fn install_bundled_runtime(
         return Ok(result(active, None, service));
     }
     // Only attempt live handoff if there was an existing usable selection and a live daemon.
-    if installed.is_some() || cutover_options.activate_desktop {
+    if installed.is_some() {
         let outcome = activate_staged_candidate(
             &tx,
             state_dir,
@@ -1667,16 +1652,12 @@ fn spawn_daemon_process(
     executable: &Path,
     state_dir: &Path,
     port: Option<u16>,
-    desktop_host: bool,
 ) -> Result<u32, std::io::Error> {
     let mut cmd = Command::new(executable);
     cmd.args(["daemon", "run"])
         .env_remove(ENV_HANDOFF_PATH)
         .env("SIGO_STATE_DIR", state_dir)
-        .env(
-            "SIGO_DAEMON_HOST",
-            if desktop_host { "desktop" } else { "cli" },
-        )
+        .env("SIGO_DAEMON_HOST", "cli")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -1942,7 +1923,7 @@ mod tests {
             ),
         );
 
-        let new_pid = hand_off_or_relaunch(&state_dir, old_pid, &candidate, Some(4123), false)
+        let new_pid = hand_off_or_relaunch(&state_dir, old_pid, &candidate, Some(4123))
             .await
             .unwrap();
         server.await.unwrap();
@@ -1972,7 +1953,7 @@ mod tests {
         let candidate = root.join("sigo");
         write_script(&candidate, "#!/bin/sh\nexit 0\n");
 
-        let error = hand_off_or_relaunch(&state_dir, old_pid, &candidate, None, false)
+        let error = hand_off_or_relaunch(&state_dir, old_pid, &candidate, None)
             .await
             .unwrap_err();
         assert!(matches!(error, CutoverError::Connect(_)), "{error}");

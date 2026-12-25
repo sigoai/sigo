@@ -94,8 +94,33 @@ export function nshEnvironment(env = process.env) {
   };
 }
 
+/**
+ * Environment for every NSH command that is not `run`: a throwaway state directory and no inherited
+ * core or credentials, so it never reaches the developer's Host daemon, account or Keychain.
+ * Builds need it as much as tests: NSH runs the crate to describe its exports.
+ */
+export function testEnvironment(stateRoot, env = process.env) {
+  const { HC_SOCKET: _core, SIGO_TOKEN: _token, SIGO_DEV_KEYCHAIN: _keychain, ...inherited } = env;
+  return {
+    ...inherited,
+    SIGO_STATE_DIR: join(stateRoot, "state"),
+    SIGO_TEST_DATA_DIR: join(stateRoot, "data"),
+  };
+}
+
+function runNsh(args, options = {}) {
+  // `run` opens the app for a person or a launcher, which chooses the state directory.
+  if (args[0] === "run") return spawnNsh(args, process.env, options);
+  const stateRoot = mkdtempSync(join(tmpdir(), "sigo-nsh-"));
+  try {
+    return spawnNsh(args, testEnvironment(stateRoot), options);
+  } finally {
+    rmSync(stateRoot, { recursive: true, force: true });
+  }
+}
+
 // Every NSH command runs on the committed Desktop Cargo.lock (ADR-0097 section 1).
-function runNsh(args, { cwd = APP_DIR, env = process.env } = {}) {
+function spawnNsh(args, env, { cwd = APP_DIR } = {}) {
   const bin = resolveNshBin(env);
   const nshEnv = nshEnvironment(env);
   if (nshEnv !== env) {
@@ -114,32 +139,13 @@ function runNsh(args, { cwd = APP_DIR, env = process.env } = {}) {
   });
 }
 
-/**
- * Environment for `nsh test`: a throwaway state directory and no inherited core, credentials or
- * daemon management, so tests never reach the developer's Host daemon, account or Keychain.
- */
-export function testEnvironment(stateRoot, env = process.env) {
-  const { HC_SOCKET: _core, SIGO_TOKEN: _token, SIGO_DEV_KEYCHAIN: _keychain, ...inherited } = env;
-  return {
-    ...inherited,
-    SIGO_STATE_DIR: join(stateRoot, "state"),
-    SIGO_TEST_DATA_DIR: join(stateRoot, "data"),
-    SIGO_MANAGE_HOST_DAEMON: "0",
-  };
-}
-
 function runTests(args) {
   if (args.includes("--release")) {
     throw new Error(
       "nsh test --release would use the login Keychain: only debug builds isolate it. Run without --release.",
     );
   }
-  const stateRoot = mkdtempSync(join(tmpdir(), "sigo-nsh-test-"));
-  try {
-    return runNsh(["test", ".", ...args], { env: testEnvironment(stateRoot) });
-  } finally {
-    rmSync(stateRoot, { recursive: true, force: true });
-  }
+  return runNsh(["test", ".", ...args]);
 }
 
 function stageAutomationApp(stageDir) {

@@ -11,7 +11,6 @@ import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { NativeTerminalInteractions } from "./desktop-native-terminal-client.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Presses real NSEvents and chooses real NSMenu items, then reads `WKWebView.pageZoom` and the page's
 // own width. `shortcuts.dispatchKey` skips AppKit's first responder and the NSH key monitor (DP-117).
@@ -51,7 +50,6 @@ test.describe("native Desktop page zoom @desktop-native", () => {
 
   test("DP-117: zoom keys and View items zoom Web content, never a covered terminal", async () => {
     test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core.");
-    const sigoBin = compiledSigo();
     test.setTimeout(180_000);
 
     root = mkdtempSync("/tmp/sigo-page-zoom-");
@@ -79,9 +77,8 @@ test.describe("native Desktop page zoom @desktop-native", () => {
       launchNativeDesktop(root!, {
         coreSocket,
         serviceOrigin: site!.service.origin.origin,
+        daemon: true,
         env: {
-          SIGO_HOST_DAEMON_BIN: sigoBin,
-          SIGO_MANAGE_HOST_DAEMON: "1",
           ...desktopLaunchEnvironment({ webOrigin: site!.webOrigin, webData: "ephemeral" }),
         },
       });

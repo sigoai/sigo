@@ -19,22 +19,28 @@ use sigo_types::sync::MutexExt;
 
 use crate::state::ShellError;
 
-/// `package-nsh-mac.sh --signed true` sets this while it compiles the app.
-#[cfg(not(any(debug_assertions, feature = "automation")))]
-const SIGNED_RELEASE: bool = match option_env!("SIGO_DESKTOP_SIGNED") {
-    Some(value) => matches!(value.as_bytes(), b"true"),
-    None => false,
-};
-
-/// Which runtimes a caller may run.
+/// How this app was built. Only a [`Build::Release`] installs and upgrades the Host daemon service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RuntimeSource {
-    /// The runtime inside this app. Installing or updating uses it, because Desktop must install
-    /// what it ships.
-    Bundle,
-    /// Also the runtime store, which development builds without a bundled runtime fall back to.
-    BundleOrStore,
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "a build constructs only its own kind")
+)]
+pub(crate) enum Build {
+    /// Signed by `package-nsh-mac.sh --signed true`, which sets `SIGO_DESKTOP_SIGNED`.
+    Release,
+    /// A release build without that signature.
+    Preview,
+    /// Development and automation.
+    Development,
 }
+
+#[cfg(any(debug_assertions, feature = "automation"))]
+pub(crate) const BUILD: Build = Build::Development;
+#[cfg(not(any(debug_assertions, feature = "automation")))]
+pub(crate) const BUILD: Build = match option_env!("SIGO_DESKTOP_SIGNED") {
+    Some(value) if matches!(value.as_bytes(), b"true") => Build::Release,
+    _ => Build::Preview,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum BundledRuntimeError {
@@ -61,7 +67,6 @@ impl VerifiedRuntime {
     pub(crate) fn command(&self, state_dir: &Path) -> Command {
         let mut command = Command::new(&self.executable);
         command
-            .env("SIGO_DAEMON_HOST", "desktop")
             .env("SIGO_STATE_DIR", state_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -70,7 +75,7 @@ impl VerifiedRuntime {
     }
 }
 
-type Locate = Box<dyn Fn(RuntimeSource) -> Option<PathBuf> + Send + Sync>;
+type Locate = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
 type Trust = Box<dyn Fn(&Path) -> bool + Send + Sync>;
 
 struct Inner {
@@ -112,14 +117,14 @@ impl BundledRuntime {
         trust: impl Fn(&Path) -> bool + Send + Sync + 'static,
     ) -> Self {
         Self::new(
-            Box::new(move |_| Some(executable.clone())),
+            Box::new(move || Some(executable.clone())),
             Some(Box::new(trust)),
         )
     }
 
     /// Whether a runtime file exists. It says nothing about its signature.
-    pub(crate) fn is_present(&self, source: RuntimeSource) -> bool {
-        (self.inner.locate)(source).is_some()
+    pub(crate) fn is_present(&self) -> bool {
+        (self.inner.locate)().is_some()
     }
 
     /// Whether the last verification failed, so the shell can say why the computer is offline.
@@ -128,23 +133,17 @@ impl BundledRuntime {
     }
 
     /// Verifies the runtime without blocking the caller's thread.
-    pub(crate) async fn verify(
-        &self,
-        source: RuntimeSource,
-    ) -> Result<VerifiedRuntime, ShellError> {
+    pub(crate) async fn verify(&self) -> Result<VerifiedRuntime, ShellError> {
         let runtime = self.clone();
-        tokio::task::spawn_blocking(move || runtime.verify_blocking(source))
+        tokio::task::spawn_blocking(move || runtime.verify_blocking())
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))?
             .map_err(ShellError::from)
     }
 
     /// Like [`Self::verify`], for callers that already run on a background thread.
-    pub(crate) fn verify_blocking(
-        &self,
-        source: RuntimeSource,
-    ) -> Result<VerifiedRuntime, BundledRuntimeError> {
-        let executable = (self.inner.locate)(source).ok_or(BundledRuntimeError::Missing)?;
+    pub(crate) fn verify_blocking(&self) -> Result<VerifiedRuntime, BundledRuntimeError> {
+        let executable = (self.inner.locate)().ok_or(BundledRuntimeError::Missing)?;
         let Some(trust) = &self.inner.trust else {
             return Ok(VerifiedRuntime { executable });
         };
@@ -212,27 +211,17 @@ impl Fingerprint {
 
 /// Release builds run only the runtime inside the app.
 #[cfg(not(any(debug_assertions, feature = "automation")))]
-fn locate(_source: RuntimeSource) -> Option<PathBuf> {
+fn locate() -> Option<PathBuf> {
     current_bundle_runtime()
 }
 
 /// Development and automation builds can name a runtime, and may have none bundled.
 #[cfg(any(debug_assertions, feature = "automation"))]
-fn locate(source: RuntimeSource) -> Option<PathBuf> {
-    let configured = std::env::var_os("SIGO_HOST_DAEMON_BIN")
+fn locate() -> Option<PathBuf> {
+    std::env::var_os("SIGO_HOST_DAEMON_BIN")
         .map(PathBuf::from)
-        .filter(|path| !path.as_os_str().is_empty() && path.exists());
-    let store = || {
-        let home = std::env::var_os("HOME").map(PathBuf::from)?;
-        let (executable, _) = sigo_host_core::resolve_current_runtime(&home).ok()?;
-        Some(executable)
-    };
-    configured
+        .filter(|path| !path.as_os_str().is_empty() && path.exists())
         .or_else(current_bundle_runtime)
-        .or_else(|| match source {
-            RuntimeSource::Bundle => None,
-            RuntimeSource::BundleOrStore => store(),
-        })
 }
 
 fn current_bundle_runtime() -> Option<PathBuf> {
@@ -255,7 +244,7 @@ fn build_trust() -> Option<Trust> {
 
 #[cfg(not(any(debug_assertions, feature = "automation")))]
 fn build_trust() -> Option<Trust> {
-    if !SIGNED_RELEASE {
+    if BUILD != Build::Release {
         return None;
     }
     let app_team = std::sync::OnceLock::new();
@@ -288,7 +277,6 @@ pub(crate) mod testing {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
-    use std::time::{Duration, Instant};
 
     /// A directory that holds a runtime script, removed on drop.
     pub(crate) struct FakeRuntime {
@@ -296,7 +284,7 @@ pub(crate) mod testing {
     }
 
     impl FakeRuntime {
-        /// The script records its arguments and environment, then runs `then`.
+        /// The script records its arguments, then runs `then`.
         pub(crate) fn new(then: &str) -> Self {
             let root = std::env::temp_dir().join(format!("sigo-runtime-{}", uuid::Uuid::new_v4()));
             fs::create_dir_all(root.join("state")).expect("create fake runtime directory");
@@ -309,7 +297,7 @@ pub(crate) mod testing {
         pub(crate) fn replace(&self, then: &str) {
             let next = self.root.join("sigo.next");
             let script = format!(
-                "#!/bin/sh\necho \"$SIGO_DAEMON_HOST $*\" > \"$SIGO_STATE_DIR/ran.tmp\"\nmv \"$SIGO_STATE_DIR/ran.tmp\" \"$SIGO_STATE_DIR/ran\"\n{then}\n"
+                "#!/bin/sh\necho \"$*\" > \"$SIGO_STATE_DIR/ran.tmp\"\nmv \"$SIGO_STATE_DIR/ran.tmp\" \"$SIGO_STATE_DIR/ran\"\n{then}\n"
             );
             fs::write(&next, script).expect("write fake runtime");
             fs::set_permissions(&next, fs::Permissions::from_mode(0o755)).expect("make executable");
@@ -329,18 +317,6 @@ pub(crate) mod testing {
             fs::read_to_string(self.state_dir().join("ran"))
                 .ok()
                 .map(|line| line.trim().to_owned())
-        }
-
-        /// Waits for a script that another task or process starts.
-        pub(crate) async fn wait_recorded(&self) -> String {
-            let deadline = Instant::now() + Duration::from_secs(10);
-            loop {
-                if let Some(line) = self.recorded() {
-                    return line;
-                }
-                assert!(Instant::now() < deadline, "the fake runtime never ran");
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
         }
     }
 
@@ -371,7 +347,7 @@ mod tests {
                 trusted.load(Ordering::Relaxed)
             }
         });
-        let verify = || runtime.verify_blocking(RuntimeSource::Bundle).map(drop);
+        let verify = || runtime.verify_blocking().map(drop);
 
         assert_eq!(verify(), Ok(()));
         assert_eq!(verify(), Ok(()));
@@ -400,7 +376,7 @@ mod tests {
             }
         });
         assert_eq!(
-            runtime.verify_blocking(RuntimeSource::Bundle).map(drop),
+            runtime.verify_blocking().map(drop),
             Err(BundledRuntimeError::Rejected)
         );
     }
@@ -420,13 +396,13 @@ mod tests {
     #[cfg(not(any(debug_assertions, feature = "automation")))]
     #[test]
     fn release_builds_use_only_their_own_bundle_and_enforce_the_signed_marker() {
-        assert_eq!(locate(RuntimeSource::BundleOrStore), None);
+        assert_eq!(locate(), None);
         let fake = FakeRuntime::new("exit 0");
         let executable = fake.executable();
         let runtime =
-            BundledRuntime::new(Box::new(move |_| Some(executable.clone())), build_trust());
-        let result = runtime.verify_blocking(RuntimeSource::Bundle).map(drop);
-        let expected = if SIGNED_RELEASE {
+            BundledRuntime::new(Box::new(move || Some(executable.clone())), build_trust());
+        let result = runtime.verify_blocking().map(drop);
+        let expected = if BUILD == Build::Release {
             Err(BundledRuntimeError::Rejected)
         } else {
             Ok(())
@@ -440,16 +416,16 @@ mod tests {
         let fake = FakeRuntime::new("exit 0");
         let executable = fake.executable();
         let runtime =
-            BundledRuntime::new(Box::new(move |_| Some(executable.clone())), build_trust());
+            BundledRuntime::new(Box::new(move || Some(executable.clone())), build_trust());
         let status = runtime
-            .verify_blocking(RuntimeSource::BundleOrStore)
+            .verify_blocking()
             .expect("an unsigned runtime is allowed")
             .command(&fake.state_dir())
             .args(["daemon", "run"])
             .status()
             .expect("run fake runtime");
         assert!(status.success());
-        assert_eq!(fake.recorded().as_deref(), Some("desktop daemon run"));
+        assert_eq!(fake.recorded().as_deref(), Some("daemon run"));
     }
 
     #[test]

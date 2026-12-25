@@ -211,11 +211,12 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       .map((entry) => entry.message?.content);
   }
 
-  function launchDesktop(coreSocket: string, sigoBin: string): Promise<NativeDesktopSession> {
+  function launchDesktop(coreSocket: string): Promise<NativeDesktopSession> {
     const home = root!;
     return launchNativeDesktop(home, {
       coreSocket,
-      env: { HOME: home, SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
+      env: { HOME: home },
     });
   }
 
@@ -260,7 +261,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       { id: "pane-codex", terminal: codex },
       { id: "pane-plain", terminal: plain },
     ]);
-    session = await launchDesktop(coreSocket, sigoBin!);
+    session = await launchDesktop(coreSocket);
 
     const health = await session.client.health();
     expect(health.capabilities).toContain("chat");
@@ -607,14 +608,15 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       )
       .toContain("codex permission confirmed choice 1");
 
-    // 10. DP-079: Kill the managed Host daemon; Desktop restarts it and Chat automatically reopens
+    // 10. DP-079: Kill the Host daemon; the service starts it again and Chat automatically reopens
     //     over a fresh channel and receives post-restart appended replies.
     const statusBefore = await session.client.daemonStatus();
     const beforePid = statusBefore.daemon?.pid ?? 0;
     expect(beforePid).toBeGreaterThan(0);
 
     process.kill(beforePid, "SIGKILL");
-    await waitForProcessesExit([beforePid], "managed host daemon SIGKILL");
+    await waitForProcessesExit([beforePid], "host daemon SIGKILL");
+    await session.startDaemon();
 
     await expect
       .poll(
@@ -664,7 +666,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     await session.close();
     session = undefined;
 
-    session = await launchDesktop(coreSocket, sigoBin!);
+    session = await launchDesktop(coreSocket);
     await expect
       .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 25_000 })
       .toBe("connected");
@@ -692,7 +694,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     // The pane shows Chat only for a terminal that carries this label.
     const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
     await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
-    session = await launchDesktop(coreSocket, sigoBin!);
+    session = await launchDesktop(coreSocket);
     const { client } = session;
     const labelOf = async (testId: string) =>
       z
@@ -756,7 +758,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     );
     const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
     await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
-    session = await launchDesktop(coreSocket, sigoBin!);
+    session = await launchDesktop(coreSocket);
     const { client } = session;
 
     await expect
@@ -791,7 +793,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     const { home, coreSocket, core } = startCore("/tmp/sigo-n1199-");
     const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
     await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
-    session = await launchDesktop(coreSocket, sigoBin!);
+    session = await launchDesktop(coreSocket);
     const { client } = session;
     const labelOf = async (testId: string) =>
       z
@@ -873,7 +875,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     const { home, coreSocket, core } = startCore("/tmp/sigo-n1228-");
     const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
     await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
-    session = await launchDesktop(coreSocket, sigoBin!);
+    session = await launchDesktop(coreSocket);
     const { client } = session;
     await expect
       .poll(

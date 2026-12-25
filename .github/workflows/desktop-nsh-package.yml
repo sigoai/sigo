@@ -11,6 +11,11 @@ on:
         required: false
         default: "0.1.0"
         type: string
+      signed-rehearsal:
+        description: Sign and notarize this version and run the upgrade gate. Publishes nothing.
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -68,7 +73,8 @@ jobs:
       ${{ !cancelled() &&
           (github.event_name == 'workflow_dispatch' ||
            (github.event_name == 'push' && needs.release-tag.result == 'success')) }}
-    environment: ${{ github.event_name == 'push' && 'desktop-signing' || null }}
+    # The protection rules of the environment decide which refs may sign, a rehearsal included.
+    environment: ${{ (github.event_name == 'push' || inputs.signed-rehearsal) && 'desktop-signing' || null }}
     permissions:
       contents: read
     runs-on: macos-15
@@ -76,7 +82,7 @@ jobs:
     env:
       VERSION: ${{ needs.release-tag.outputs.version || inputs.version || '0.1.0' }}
       TARGET: aarch64-apple-darwin
-      SIGO_DESKTOP_SIGNED: ${{ github.event_name == 'push' && 'true' || 'false' }}
+      SIGO_DESKTOP_SIGNED: ${{ (github.event_name == 'push' || inputs.signed-rehearsal) && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -87,13 +93,23 @@ jobs:
           playwright-cache: "false"
       - uses: ./.github/actions/setup-herdr-core
       - uses: ./.github/actions/setup-nsh
+      - name: Require a rehearsal version that upgrades every published one
+        if: github.event_name != 'push' && inputs.signed-rehearsal
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          newest=$(printf '%s\n' 0.1.30 "$VERSION" | sort -V | tail -1)
+          if [[ "$VERSION" == 0.1.30 || "$newest" != "$VERSION" ]]; then
+            echo "::error::A signed rehearsal needs a version above 0.1.30."
+            exit 1
+          fi
       - name: Build arm64 Rust Host daemon (sigo)
         env:
           SIGO_RUNTIME_RELEASE_VERSION: ${{ env.VERSION }}
-          SIGO_RUNTIME_PUBLIC_KEY: ${{ github.event_name == 'push' && vars.SIGO_RUNTIME_PUBLIC_KEY || '' }}
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ (github.event_name == 'push' || inputs.signed-rehearsal) && vars.SIGO_RUNTIME_PUBLIC_KEY || '' }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          if [[ "$SIGO_DESKTOP_SIGNED" == true ]]; then
             test -n "$SIGO_RUNTIME_PUBLIC_KEY"
           fi
           cargo build --release --locked --target "$TARGET" -p sigo
@@ -109,7 +125,7 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          if [[ "$SIGO_DESKTOP_SIGNED" == true ]]; then
             test -n "$SIGO_DESKTOP_UPDATE_PUBLIC_KEY"
           fi
           bash apps/desktop/scripts/package-nsh-mac.sh \
@@ -151,7 +167,7 @@ jobs:
       - name: Upload verified macOS arm64 NSH package set
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: desktop-nsh-${{ github.event_name == 'push' && 'release' || 'preview' }}-macos-aarch64
+          name: desktop-nsh-${{ github.event_name == 'push' && 'release' || inputs.signed-rehearsal && 'rehearsal' || 'preview' }}-macos-aarch64
           path: |
             .scratch/desktop-nsh-package/release/Sigo-${{ env.VERSION }}-macos-aarch64.tar.gz
             .scratch/desktop-nsh-package/release/Sigo-${{ env.VERSION }}-macos-aarch64.tar.gz.sha256
@@ -304,12 +320,108 @@ jobs:
           if-no-files-found: warn
           compression-level: 0
 
+  # The signed app takes over computers that run the published 0.1.25 and 0.1.30 (ADR-0101).
+  # Every computer in the gate has a private HOME, so the runner account keeps no service.
+  upgrade-gate:
+    needs: [release-tag, package-macos-arm64]
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'push' || inputs.signed-rehearsal) &&
+          needs.package-macos-arm64.result == 'success' }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.release-tag.outputs.version || inputs.version }}
+      COMMIT: ${{ needs.release-tag.outputs.commit || github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.release-tag.outputs.commit || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+      - uses: ./.github/actions/setup-herdr-core
+      - name: Download the signed candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: desktop-nsh-${{ github.event_name == 'push' && 'release' || 'rehearsal' }}-macos-aarch64
+          path: nsh-artifacts
+      - name: Verify and extract the signed candidate
+        env:
+          SIGO_DESKTOP_SIGNED: "true"
+        run: |
+          set -euo pipefail
+          archive="nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz"
+          name=$(basename "$archive")
+          sha256=$(shasum -a 256 "$archive" | cut -d ' ' -f 1)
+          jq -e --arg version "$VERSION" --arg commit "$COMMIT" --arg name "$name" --arg sha256 "$sha256" \
+            '.version == $version and .commit == $commit and
+             any(.files[]; .name == $name and .sha256 == $sha256)' nsh-artifacts/release-manifest.json
+          mkdir -p .scratch/desktop-upgrade-gate/app
+          tar -xzf "$archive" -C .scratch/desktop-upgrade-gate/app
+          bash apps/desktop/scripts/verify-nsh-bundle.sh \
+            --app .scratch/desktop-upgrade-gate/app/Sigo.app \
+            --archive "$archive" \
+            --mode release \
+            --expected-version "$VERSION"
+      - name: Download the published installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          published=.scratch/desktop-upgrade-gate/published
+          mkdir -p "$published"
+          gh release download desktop-v0.1.25 -p Sigo-0.1.25-mac-arm64.dmg -D "$published"
+          gh release download desktop-v0.1.30 -p Sigo-0.1.30-macos-aarch64.dmg -D "$published"
+      # No published version reports its activity, and none is newer than the candidate.
+      - name: Build the older and the newer Host daemon from this tree
+        env:
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ vars.SIGO_RUNTIME_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SIGO_RUNTIME_PUBLIC_KEY"
+          IFS=. read -r major minor patch <<< "$VERSION"
+          build() {
+            SIGO_RUNTIME_RELEASE_VERSION=$2 cargo build --locked -p sigo
+            mkdir -p ".scratch/desktop-upgrade-gate/$1"
+            cp target/debug/sigo ".scratch/desktop-upgrade-gate/$1/sigo"
+          }
+          build older 0.1.30
+          build newer "$major.$minor.$((patch + 1))"
+      - name: Upgrade computers that run a published Sigo
+        env:
+          SIGO_GATE_DRIVER: desktop
+          SIGO_GATE_APP: ${{ github.workspace }}/.scratch/desktop-upgrade-gate/app/Sigo.app
+          SIGO_GATE_PUBLISHED_DIR: ${{ github.workspace }}/.scratch/desktop-upgrade-gate/published
+          SIGO_GATE_OLDER_RUNTIME: ${{ github.workspace }}/.scratch/desktop-upgrade-gate/older/sigo
+          SIGO_GATE_NEWER_RUNTIME: ${{ github.workspace }}/.scratch/desktop-upgrade-gate/newer/sigo
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/desktop-upgrade-gate.json
+          # The Playwright config writes that JSON report only with this set.
+          SIGO_CHECK_PLAYWRIGHT_REPORT: "1"
+        run: |
+          set -euo pipefail
+          pnpm test:e2e --project=desktop-upgrade --forbid-only
+          jq -e '.stats | .skipped == 0 and .flaky == 0 and .unexpected == 0 and .expected == 13' \
+            "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - name: Upload the upgrade gate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-upgrade-gate-evidence
+          path: |
+            ${{ runner.temp }}/desktop-upgrade-gate.json
+            test-results/
+          if-no-files-found: warn
+
   publish-nsh:
-    needs: [release-tag, package-macos-arm64, idle-recovery-gate]
+    needs: [release-tag, package-macos-arm64, idle-recovery-gate, upgrade-gate]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
           needs.release-tag.result == 'success' &&
           needs.package-macos-arm64.result == 'success' &&
+          needs.upgrade-gate.result == 'success' &&
           (needs.idle-recovery-gate.result == 'success' ||
            (needs.release-tag.outputs.version == '0.1.30' &&
             needs.idle-recovery-gate.result == 'skipped')) }}

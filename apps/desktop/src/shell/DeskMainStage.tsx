@@ -124,7 +124,7 @@ export function DeskMainStage(props: DeskMainStageProps) {
 
       {() =>
         props.mode() === "recovery" ? (
-          <View class={`absolute bg-surface-pane ${CARD_CLASS}`} style={frame()}>
+          <View class="absolute flex-col" style={frame()}>
             {props.recovery()}
           </View>
         ) : null

@@ -86,8 +86,8 @@ test.describe("native Desktop Live Preview @desktop-native", () => {
     site = await startAccountSite({ github });
     session = await launchNativeDesktop(root, {
       serviceOrigin: site.service.origin.origin,
+      daemon: true,
       env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
         ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_TEST_MODE: "1",
       },

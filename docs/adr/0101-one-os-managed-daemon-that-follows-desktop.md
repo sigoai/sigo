@@ -4,7 +4,7 @@ status: accepted
 
 # One OS-Managed Host Daemon That Follows Desktop
 
-Date: 2026-12-25. Accepted by the owner on 2026-12-25, under the brief "ultimate user experience, no legacy constraints, no technical debt, large changes are fine, follow Rust community and NSH best practice". Amends [ADR-0062](./0062-os-managed-host-daemon.md), [ADR-0068](./0068-host-daemon-recovery-and-runtime-convergence.md) and [ADR-0087](./0087-native-desktop-workbench-on-nsh.md). Not implemented yet.
+Date: 2026-12-25. Accepted by the owner on 2026-12-25, under the brief "ultimate user experience, no legacy constraints, no technical debt, large changes are fine, follow Rust community and NSH best practice". Amends [ADR-0062](./0062-os-managed-host-daemon.md), [ADR-0068](./0068-host-daemon-recovery-and-runtime-convergence.md) and [ADR-0087](./0087-native-desktop-workbench-on-nsh.md). Implemented by SIGO-1311 and SIGO-1312 on 2026-12-25; the release gate still has to pass with a signed candidate.
 
 Desktop 0.1.30 was installed on a Mac whose LaunchAgent still served Host daemon 0.1.25. Desktop speaks only Environment protocol 2 and that daemon only protocol 1, so the window said "Run sigo update in a terminal on this computer" and offered `Try again`, which could not help. The bundled `sigo update --bootstrap` fixed it with one command.
 
@@ -23,7 +23,7 @@ A daemon that is older but still compatible is worse: Desktop connects to it and
 - **Quit Sigo closes Desktop only.** The computer stays reachable. `Turn off on this computer` stops the service and it stays off across logins and updates until the person turns it on. `Remove Sigo` uninstalls it. There is no question on quit.
 - **Start at login is about the app.** The service starts at login by itself unless it is turned off.
 - **The installed state directory belongs to the service.** A daemon that holds it any other way, such as a child left by Desktop 0.1.30 or older, is stopped and replaced by the service during convergence.
-- The child mode is deleted in the same release: `DaemonHolder::DesktopManaged`, `DaemonAction::SpawnManagedDaemon`, the managed restart backoff, `adopt_replacement_pid`, `desktop_daemon_pid`, `SIGO_DAEMON_HOST`, `can_update_computer`, and the quit confirmation.
+- The child mode is deleted in the same release: `DaemonHolder::DesktopManaged`, `DaemonAction::SpawnManagedDaemon`, the managed restart backoff, `adopt_replacement_pid`, `desktop_daemon_pid`, the `desktop` value of `SIGO_DAEMON_HOST`, `can_update_computer`, and the quit confirmation.
 
 ### The daemon follows Desktop (P1)
 
@@ -57,7 +57,7 @@ A daemon that is older but still compatible is worse: Desktop connects to it and
 ### Only the installed app does this (P4)
 
 - Convergence needs a signed release build and the default state directory of [ADR-0100](./0100-one-installed-environment-per-computer.md).
-- Development, automation and preview builds only attach to a daemon that their tooling started in another state directory. A preview build refuses the default state directory, so trying a build cannot replace the runtime of the daily one.
+- Development, automation and preview builds only attach to a daemon that their tooling started in another state directory. They refuse the default state directory, so trying or testing a build cannot replace the runtime of the daily one.
 
 ### NSH
 
@@ -103,3 +103,5 @@ A release gate installs the new Desktop over **published** 0.1.25 and 0.1.30 run
 - quit leaves the daemon serving with the same process.
 
 In every case the terminal processes keep their PIDs and no output is lost or repeated.
+
+The gate is `tooling/tests/desktop-upgrade-gate.spec.ts`. It starts and quits the signed app from outside and looks at launchd, processes and terminal output, so signed builds carry no test entry. Two scenarios need a daemon that no published version can be, so they run release variants built from the same tree: the Bot turn (published versions do not report their activity) and the newer daemon. The `upgrade-gate` job of the release workflow has to pass before anything is published, and `signed-rehearsal` runs the same job without publishing.

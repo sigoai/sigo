@@ -188,8 +188,8 @@ export async function setupTwoComputers(options: {
       activeDesktop = await launchNativeDesktop(localRoot, {
         serviceOrigin: site.service.origin.origin,
         coreSocket: local.socket,
+        daemon: true,
         env: {
-          SIGO_HOST_DAEMON_BIN: sigoBin,
           SIGO_COMPUTER_NAME: "Studio MacBook",
           ...extraEnv,
         },

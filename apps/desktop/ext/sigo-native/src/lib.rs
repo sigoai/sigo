@@ -33,6 +33,8 @@ mod fake_host;
 pub mod files;
 pub mod files_root;
 pub mod handoff;
+pub mod host_service;
+mod host_service_port;
 pub mod inbox;
 pub mod keychain;
 #[cfg(target_os = "macos")]
@@ -118,7 +120,7 @@ pub use crate::live_preview::controller::{LivePreviewSnapshot, LivePreviewWindow
 use crate::live_preview::port::DesktopPreviewPort;
 use crate::local_files::{LocalFileAction, LocalFileError};
 pub use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
-pub use crate::menu_bar::{MenuBarController, QuitOutcome};
+pub use crate::menu_bar::MenuBarController;
 pub use crate::menu_probe::{
     AlertRecord, MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
 };
@@ -155,8 +157,8 @@ pub use crate::shortcuts::{
 use crate::sidebar_chrome::ComputerFold;
 pub use crate::sidebar_chrome::{ComputerFoldVm, SidebarChromeController, SidebarChromeSnapshot};
 pub use crate::state::{
-    PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, QuitDialogRecord, ShellError,
-    ShellIntent, ShellSnapshot, ShellStore, TrayItemProjection, TrayProjection, TraySnapshot,
+    PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, ShellError, ShellIntent,
+    ShellSnapshot, ShellStore, TrayItemProjection, TrayProjection, TraySnapshot,
 };
 pub use crate::updater::{
     UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
@@ -200,7 +202,10 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         runtime::install_panic_hook();
         // Reject an invalid development launch before any state or window exists.
         #[cfg(target_os = "macos")]
-        launch::current();
+        {
+            launch::current();
+            host_service_port::refuse_installed_state();
+        }
         let runtime = ShellRuntime::new()?;
 
         // Check `--agent` launch mode before booting UI or persisting credentials (`DP-040..043`).
@@ -243,7 +248,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let layout = LayoutController::new(workbench.clone());
         let chat = ChatController::new(workbench.clone());
         layout.start_auto_attach(&runtime);
-        workbench.start_auto_connect(&runtime);
+        workbench.start_window_work_watcher(&runtime);
         let agent_origin = verified_agent.as_ref().map(|v| v.service_origin.clone());
         let account =
             AccountController::from_env_with_override(&runtime, store.clone(), agent_origin)?;
@@ -313,6 +318,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             scratch.clone(),
             explainer_ready.clone(),
             power_events.subscribe(),
+            &computers,
         );
         updater.start_background(
             &runtime,
@@ -1870,7 +1876,7 @@ pub struct SigoComputer;
 
 #[module]
 impl SigoComputer {
-    /// Returns a read-only reactive signal of the managed Host daemon & core-health snapshot.
+    /// Returns a read-only reactive signal of the Host daemon service & core-health snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ComputerSnapshot> {
         match root() {
             Ok(active) => {
@@ -1891,44 +1897,33 @@ impl SigoComputer {
         Ok(active.computer.snapshot())
     }
 
-    /// Retries connecting to the local Host daemon and `herdr-core` immediately.
+    /// Retries the local `herdr-core` at once.
     pub fn retry(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
-        let active = root()?;
-        let computer = active.computer.clone();
-        active.runtime.spawn_tracked(async move {
-            let _ = computer.retry_connection().await;
-        });
-        Ok(active.computer.snapshot())
+        change_computer(|computer, _| async move {
+            let _ = computer.retry_core_connection().await;
+        })
     }
 
-    /// Stops the local Host daemon and transitions `This computer` offline (`DP-007`).
-    pub fn go_offline(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
-        let active = root()?;
-        let computer = active.computer.clone();
-        active.runtime.spawn_tracked(async move {
-            let _ = computer.go_offline().await;
-        });
-        Ok(active.computer.snapshot())
+    /// `Turn off on this computer`: the service stops until `turn_on` (`DP-007`).
+    pub fn turn_off(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        change_computer(|computer, _| async move { drop(computer.turn_off().await) })
     }
 
-    /// Starts/reconnects the local Host daemon (`DP-007`).
-    pub fn go_online(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
-        let active = root()?;
-        let computer = active.computer.clone();
-        active.runtime.spawn_tracked(async move {
-            let _ = computer.go_online().await;
-        });
-        Ok(active.computer.snapshot())
+    /// `Turn on` (`DP-007`).
+    pub fn turn_on(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        change_computer(|computer, _| async move { drop(computer.turn_on().await) })
     }
 
-    /// Updates a Desktop-managed service using the matching bundled runtime.
-    pub fn update_computer(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
-        let active = root()?;
-        let computer = active.computer.clone();
-        active.runtime.spawn_tracked(async move {
-            let _ = computer.update_computer().await;
-        });
-        Ok(active.computer.snapshot())
+    /// `Try again` after the service could not start or update.
+    pub fn try_again(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        change_computer(|computer, spawner| async move {
+            drop(computer.try_service_again(&spawner).await);
+        })
+    }
+
+    /// `Reconnect`, when the other devices lost this computer.
+    pub fn reconnect(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        change_computer(|computer, _| async move { drop(computer.reconnect_service().await) })
     }
 
     /// Whether the app ships a runtime that `install_sigo_command` can install.
@@ -1946,14 +1941,9 @@ impl SigoComputer {
             .await
     }
 
-    /// Stops the service, unregisters OS registration, and disables launch-at-login (`DP-007`).
+    /// Uninstalls the service and disables launch-at-login (`DP-007`).
     pub fn remove_sigo(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
-        let active = root()?;
-        let computer = active.computer.clone();
-        active.runtime.spawn_tracked(async move {
-            let _ = computer.remove_sigo().await;
-        });
-        Ok(active.computer.snapshot())
+        change_computer(|computer, _| async move { drop(computer.remove_sigo().await) })
     }
 
     /// Toggles "Start in the background at login" explicitly (`DP-020`).
@@ -2023,7 +2013,7 @@ impl SigoComputer {
         }
     }
 
-    /// Dispatches a tray item click (`open-sigo`, `go-offline`, `go-online`, `quit-sigo`).
+    /// Dispatches a tray item click (`open-sigo`, `turn-off`, `turn-on`, `reconnect`, `quit-sigo`).
     pub async fn click_tray_item(item_id: String) -> Result<(), ShellError> {
         let active = root()?;
         let computer = active.computer.clone();
@@ -2034,66 +2024,29 @@ impl SigoComputer {
         Ok(())
     }
 
-    /// Evaluates quit confirmation policy for `Application.on("quitRequest")` (`DF-05`, SIGO-1119).
-    pub async fn request_quit(force: bool) -> Result<String, ShellError> {
+    /// Quits Desktop; the service keeps running (`DP-016`).
+    pub async fn request_quit() -> Result<(), ShellError> {
         let active = root()?;
         let computer = active.computer.clone();
-        let auto_answered = computer.has_default_quit_answer();
-        let outcome = active
+        active
             .runtime
-            .run_tracked(async move { computer.request_quit(force).await })
-            .await??;
-        let payload = match outcome {
-            QuitOutcome::Proceed {
-                stop_managed_daemon,
-            } => serde_json::json!({
-                "proceed": true,
-                "stopManagedDaemon": stop_managed_daemon,
-                "needsConfirmation": false,
-                "dialogId": 0,
-                "message": "",
-            }),
-            QuitOutcome::Cancelled { dialog_id, message } => serde_json::json!({
-                "proceed": false,
-                "stopManagedDaemon": false,
-                "needsConfirmation": !auto_answered,
-                "dialogId": dialog_id,
-                "message": message,
-            }),
-        };
-        serde_json::to_string(&payload)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize quit response: {err}")))
+            .run_tracked(async move { computer.request_quit().await })
+            .await
     }
+}
 
-    /// Resolves an interactive native `AlertDialog` quit prompt (`DF-05`, SIGO-1119).
-    pub async fn resolve_quit_dialog(
-        dialog_id: u64,
-        confirmed: bool,
-    ) -> Result<String, ShellError> {
-        let active = root()?;
-        let computer = active.computer.clone();
-        let outcome = active
-            .runtime
-            .run_tracked(async move { computer.resolve_quit_dialog(dialog_id, confirmed).await })
-            .await??;
-        let payload = match outcome {
-            QuitOutcome::Proceed {
-                stop_managed_daemon,
-            } => serde_json::json!({
-                "proceed": true,
-                "stopManagedDaemon": stop_managed_daemon,
-            }),
-            QuitOutcome::Cancelled { dialog_id, message } => serde_json::json!({
-                "proceed": false,
-                "stopManagedDaemon": false,
-                "dialogId": dialog_id,
-                "message": message,
-            }),
-        };
-        serde_json::to_string(&payload).map_err(|err| {
-            ShellError::InvalidIntent(format!("serialize resolve-quit response: {err}"))
-        })
-    }
+/// Starts a change of the service, which TSX follows in the snapshot signal.
+fn change_computer<F>(
+    change: impl FnOnce(ComputerController, RuntimeSpawner) -> F,
+) -> Result<ComputerSnapshot, ShellError>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let active = root()?;
+    active
+        .runtime
+        .spawn_tracked(change(active.computer.clone(), active.runtime.spawner()));
+    Ok(active.computer.snapshot())
 }
 
 /// Native keyboard shortcuts, Command palette, and `0600` keyboard preferences bridge exposed to
