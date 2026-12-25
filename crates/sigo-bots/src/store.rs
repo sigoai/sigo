@@ -1127,12 +1127,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sigo-bots-taint-{}", Uuid::new_v4()));
         sigo_store::ensure_private_dir(&dir).unwrap();
         let path = dir.join(BOTS_SQLITE_FILE);
-        let old = SqliteStore::open(
-            path.clone(),
-            Some(&BEFORE_CONTEXT_TAINT),
-            StoreConfig::default(),
-        )
-        .unwrap();
+        let old =
+            SqliteStore::open(path, Some(&BEFORE_CONTEXT_TAINT), StoreConfig::default()).unwrap();
         old.write(|conn| {
             for (bot, tool) in [
                 ("used", "linear_list_issues"),
