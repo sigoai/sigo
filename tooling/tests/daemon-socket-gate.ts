@@ -11,6 +11,11 @@ export interface DaemonSocketGate {
   reconnect(): void;
   /** Connections currently passing through the gate. */
   connections(): number;
+  /**
+   * Number of the oldest connection still open, counted from 1. Desktop's short probes come and go;
+   * this one changes only when the long-lived Secure channel closes.
+   */
+  oldestConnection(): number | undefined;
   close(): Promise<void>;
 }
 
@@ -20,15 +25,17 @@ export async function gateDaemonSocket(stateDir: string): Promise<DaemonSocketGa
   const daemonPath = join(stateDir, "gated.sock");
   renameSync(publicPath, daemonPath);
 
-  const clients = new Set<Socket>();
+  const clients = new Map<Socket, number>();
   let connected = true;
+  let accepted = 0;
   const server = createServer((client) => {
     if (!connected) {
       client.destroy();
       return;
     }
     const daemon = createConnection(daemonPath);
-    clients.add(client);
+    accepted += 1;
+    clients.set(client, accepted);
     const drop = () => {
       clients.delete(client);
       client.destroy();
@@ -44,7 +51,7 @@ export async function gateDaemonSocket(stateDir: string): Promise<DaemonSocketGa
 
   const disconnect = () => {
     connected = false;
-    for (const client of clients) client.destroy();
+    for (const client of clients.keys()) client.destroy();
   };
   return {
     disconnect,
@@ -52,6 +59,7 @@ export async function gateDaemonSocket(stateDir: string): Promise<DaemonSocketGa
       connected = true;
     },
     connections: () => clients.size,
+    oldestConnection: () => clients.values().next().value,
     async close() {
       disconnect();
       const closed = once(server, "close");

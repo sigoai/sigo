@@ -3,8 +3,6 @@
 
 mod channel;
 
-pub(crate) use channel::Replay;
-
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -21,6 +19,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::bots::{BOTS_DELETE_PATH, deleted_bot, encode_delete_bot_request};
 use crate::core_mgmt::{CorePowerEvent, CoreStateSnapshot, EnvironmentStreamEvent};
+use crate::error::{ChannelError, EnvironmentClientError};
 use crate::reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot, ReconnectTracker};
 use crate::transport::local::LocalUnixConnector;
 use crate::transport::relay::{RelayConnector, RelayCredentialPort};
@@ -30,9 +29,9 @@ use crate::transport::{
 };
 use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
-    EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
-    EnvironmentDevicesInfo, HelloInfo, LayoutEditOutcome, LayoutSnapshot, LinkAccountResult,
-    RelayAccessInfo, RelayTarget, TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
+    EnvironmentClientOptions, EnvironmentConnectionSnapshot, EnvironmentDevicesInfo, HelloInfo,
+    LayoutEditOutcome, LayoutSnapshot, LinkAccountResult, RelayAccessInfo, RelayTarget,
+    TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
 };
 
 /// Ending a program waits until it is gone.
@@ -277,10 +276,10 @@ impl EnvironmentClient {
                     }
                 }
                 () = tokio::time::sleep_until(deadline) => {
-                    return Err(EnvironmentClientError::Transport(format!(
+                    return Err(EnvironmentClientError::Channel(ChannelError::Unreachable(format!(
                         "timed out waiting for environment connection ({})",
                         snap.state_label
-                    )));
+                    ))));
                 }
             }
         }
@@ -304,9 +303,9 @@ impl EnvironmentClient {
         &self.inner.target
     }
 
-    /// Executes `EnvironmentService/Hello` (retries once after silent reconnect on transport drop).
+    /// Executes `EnvironmentService/Hello` (repeated once if its Secure channel closed).
     pub async fn hello(&self) -> Result<HelloInfo, EnvironmentClientError> {
-        self.call(Replay::Safe, |conn, options| {
+        self.call_replayable(|conn, options| {
             Box::pin(async move {
                 conn.hello(&options.app_version, &options.features, options.rpc_timeout)
                     .await
@@ -315,10 +314,10 @@ impl EnvironmentClient {
         .await
     }
 
-    /// Executes `EnvironmentService/Status` (retries once after silent reconnect on transport drop).
+    /// Executes `EnvironmentService/Status` (repeated once if its Secure channel closed).
     pub async fn status(&self) -> Result<DaemonStatus, EnvironmentClientError> {
         crate::metrics::record_status_call();
-        self.call(Replay::Safe, |conn, options| {
+        self.call_replayable(|conn, options| {
             Box::pin(async move { conn.status(options.rpc_timeout).await })
         })
         .await
@@ -327,7 +326,7 @@ impl EnvironmentClient {
     /// Executes `EnvironmentService/Diagnostics` (retries once after silent reconnect on drop).
     pub async fn diagnostics(&self) -> Result<DaemonDiagnostics, EnvironmentClientError> {
         crate::metrics::record_diagnostics_call();
-        self.call(Replay::Safe, |conn, options| {
+        self.call_replayable(|conn, options| {
             Box::pin(async move { conn.diagnostics(options.rpc_timeout).await })
         })
         .await
@@ -335,7 +334,7 @@ impl EnvironmentClient {
 
     /// Executes `WorkbenchService/GetCatalog` (retries once after silent reconnect on drop).
     pub async fn get_catalog(&self) -> Result<EnvironmentCatalog, EnvironmentClientError> {
-        self.call(Replay::Safe, |conn, options| {
+        self.call_replayable(|conn, options| {
             Box::pin(async move { conn.get_catalog(options.rpc_timeout).await })
         })
         .await
@@ -347,7 +346,7 @@ impl EnvironmentClient {
         core_id: &str,
     ) -> Result<LayoutSnapshot, EnvironmentClientError> {
         let core_id = core_id.to_owned();
-        self.call(Replay::Safe, move |conn, options| {
+        self.call_replayable(move |conn, options| {
             let core_id = core_id.clone();
             Box::pin(async move { conn.read_layout(&core_id, options.rpc_timeout).await })
         })
@@ -362,9 +361,11 @@ impl EnvironmentClient {
         version: u64,
         spec: CreateTerminalSpec,
     ) -> Result<LayoutEditOutcome, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
-        conn.create_terminal(core_id, version, spec, self.inner.options.rpc_timeout)
-            .await
+        self.call_once(|conn| async move {
+            conn.create_terminal(core_id, version, spec, self.inner.options.rpc_timeout)
+                .await
+        })
+        .await
     }
 
     /// Executes `TerminalDirectoryService/RerunTerminal`. Never auto-replayed.
@@ -374,13 +375,15 @@ impl EnvironmentClient {
         core_id: &str,
         terminal_id: &str,
     ) -> Result<String, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
-        conn.rerun_terminal(
-            environment_id,
-            core_id,
-            terminal_id,
-            self.inner.options.rpc_timeout,
-        )
+        self.call_once(|conn| async move {
+            conn.rerun_terminal(
+                environment_id,
+                core_id,
+                terminal_id,
+                self.inner.options.rpc_timeout,
+            )
+            .await
+        })
         .await
     }
 
@@ -391,20 +394,24 @@ impl EnvironmentClient {
         core_id: &str,
         terminal_id: &str,
     ) -> Result<(), EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
         let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
-        conn.end_terminal(environment_id, core_id, terminal_id, timeout)
-            .await
+        self.call_once(|conn| async move {
+            conn.end_terminal(environment_id, core_id, terminal_id, timeout)
+                .await
+        })
+        .await
     }
 
     /// Executes `BotsService/DeleteBot`, which first ends what the Bot runs. Never auto-replayed.
     pub async fn delete_bot(&self, bot_id: &str) -> Result<(), EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
         let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
         let request = encode_delete_bot_request(bot_id);
         deleted_bot(
-            conn.unary_rpc_bytes(BOTS_DELETE_PATH, request, timeout)
-                .await,
+            self.call_once(|conn| async move {
+                conn.unary_rpc_bytes(BOTS_DELETE_PATH, request, timeout)
+                    .await
+            })
+            .await,
         )
     }
 
@@ -414,14 +421,16 @@ impl EnvironmentClient {
         environment_id: &str,
         machine_id: &str,
     ) -> Result<(), EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
         let timeout = self
             .inner
             .options
             .rpc_timeout
             .max(RECONNECT_MACHINE_TIMEOUT);
-        conn.reconnect_machine(environment_id, machine_id, timeout)
-            .await
+        self.call_once(|conn| async move {
+            conn.reconnect_machine(environment_id, machine_id, timeout)
+                .await
+        })
+        .await
     }
 
     /// Executes `TerminalDirectoryService/RemoveMachine`. Never auto-replayed.
@@ -430,10 +439,12 @@ impl EnvironmentClient {
         environment_id: &str,
         machine_id: &str,
     ) -> Result<(), EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
         let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
-        conn.remove_machine(environment_id, machine_id, timeout)
-            .await
+        self.call_once(|conn| async move {
+            conn.remove_machine(environment_id, machine_id, timeout)
+                .await
+        })
+        .await
     }
 
     /// Executes `LayoutService/EditLayout` (`RenameIntent` for a Space). Never auto-replayed.
@@ -444,14 +455,16 @@ impl EnvironmentClient {
         space_id: &str,
         name: &str,
     ) -> Result<LayoutEditOutcome, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
-        conn.rename_space(
-            core_id,
-            version,
-            space_id,
-            name,
-            self.inner.options.rpc_timeout,
-        )
+        self.call_once(|conn| async move {
+            conn.rename_space(
+                core_id,
+                version,
+                space_id,
+                name,
+                self.inner.options.rpc_timeout,
+            )
+            .await
+        })
         .await
     }
 
@@ -466,19 +479,21 @@ impl EnvironmentClient {
         bearer: Option<&str>,
         replaces: Option<&str>,
     ) -> Result<LinkAccountResult, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
-        conn.link_account(
-            service_origin,
-            bearer,
-            replaces,
-            self.inner.options.rpc_timeout.max(LINK_ACCOUNT_TIMEOUT),
-        )
+        self.call_once(|conn| async move {
+            conn.link_account(
+                service_origin,
+                bearer,
+                replaces,
+                self.inner.options.rpc_timeout.max(LINK_ACCOUNT_TIMEOUT),
+            )
+            .await
+        })
         .await
     }
 
     /// Lists devices and pending approvals on this Environment.
     pub async fn list_devices(&self) -> Result<EnvironmentDevicesInfo, EnvironmentClientError> {
-        self.call(Replay::Safe, |conn, options| {
+        self.call_replayable(|conn, options| {
             Box::pin(async move { conn.list_devices(options.rpc_timeout).await })
         })
         .await
@@ -491,41 +506,43 @@ impl EnvironmentClient {
         expected_code: Option<&str>,
         expected_expires_at_ms: Option<i64>,
     ) -> Result<bool, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
-        conn.approve_device(
-            device_id,
-            expected_code,
-            expected_expires_at_ms,
-            self.inner.options.rpc_timeout,
-        )
+        self.call_once(|conn| async move {
+            conn.approve_device(
+                device_id,
+                expected_code,
+                expected_expires_at_ms,
+                self.inner.options.rpc_timeout,
+            )
+            .await
+        })
         .await
     }
 
     /// Denies a pending device request on this Environment.
     pub async fn deny_device(&self, device_id: &str) -> Result<bool, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
-        conn.deny_device(device_id, self.inner.options.rpc_timeout)
-            .await
+        self.call_once(|conn| async move {
+            conn.deny_device(device_id, self.inner.options.rpc_timeout)
+                .await
+        })
+        .await
     }
 
     /// Ends this device's own trust on a remote Environment, as signing out does (ADR-0098).
     /// Succeeds when the Environment does not trust this device in the first place.
     pub async fn end_own_trust(&self) -> Result<(), EnvironmentClientError> {
         let timeout = self.inner.options.rpc_timeout;
-        let ended = async {
-            let conn = self.ensure_channel().await?;
+        let ended = self.call_once(|conn| async move {
             let devices = conn.list_devices(timeout).await?;
             let Some(device_id) = devices.current_device_id else {
-                return Err(EnvironmentClientError::NotConnected);
+                return Err(ChannelError::NotConnected.into());
             };
             conn.revoke_device(&device_id, timeout).await
-        };
+        });
         match ended.await {
             Ok(_)
-            | Err(
-                EnvironmentClientError::DeviceRevoked
-                | EnvironmentClientError::ApprovalPending { .. },
-            ) => Ok(()),
+            | Err(EnvironmentClientError::Channel(
+                ChannelError::DeviceRevoked | ChannelError::ApprovalPending { .. },
+            )) => Ok(()),
             Err(err) => Err(err),
         }
     }
@@ -535,9 +552,11 @@ impl EnvironmentClient {
         &self,
         device_id: &str,
     ) -> Result<bool, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
-        conn.confirm_owner_device(device_id, self.inner.options.rpc_timeout)
-            .await
+        self.call_once(|conn| async move {
+            conn.confirm_owner_device(device_id, self.inner.options.rpc_timeout)
+                .await
+        })
+        .await
     }
 
     /// Revokes a trusted device on the local Environment (`OwnerAccessService`).
@@ -545,9 +564,11 @@ impl EnvironmentClient {
         &self,
         device_id: &str,
     ) -> Result<bool, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
-        conn.revoke_owner_device(device_id, self.inner.options.rpc_timeout)
-            .await
+        self.call_once(|conn| async move {
+            conn.revoke_owner_device(device_id, self.inner.options.rpc_timeout)
+                .await
+        })
+        .await
     }
 
     /// Restores a revoked device on the local Environment (`OwnerAccessService`).
@@ -555,16 +576,20 @@ impl EnvironmentClient {
         &self,
         device_id: &str,
     ) -> Result<bool, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
-        conn.restore_owner_device(device_id, self.inner.options.rpc_timeout)
-            .await
+        self.call_once(|conn| async move {
+            conn.restore_owner_device(device_id, self.inner.options.rpc_timeout)
+                .await
+        })
+        .await
     }
 
     /// Updates the new-device approval policy on the local Environment (`OwnerAccessService`).
     pub async fn set_owner_policy(&self, policy: &str) -> Result<String, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
-        conn.set_owner_policy(policy, self.inner.options.rpc_timeout)
-            .await
+        self.call_once(|conn| async move {
+            conn.set_owner_policy(policy, self.inner.options.rpc_timeout)
+                .await
+        })
+        .await
     }
 
     /// Opens a policy-approved raw mux stream on this Environment channel for the Web surface carrier.
@@ -574,8 +599,10 @@ impl EnvironmentClient {
         compressible: bool,
         open_header: Vec<u8>,
     ) -> Result<Box<dyn CarrierStreamPort>, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
-        conn.open_raw_mux_stream(priority, compressible, open_header)
+        self.call_once(|conn| async move {
+            conn.open_raw_mux_stream(priority, compressible, open_header)
+        })
+        .await
     }
 
     /// Opens a rev-7 binary `TerminalService/Records` stream on the active Environment session.
@@ -583,7 +610,7 @@ impl EnvironmentClient {
         &self,
         priority: TerminalStreamPriority,
     ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-        self.call(Replay::Safe, move |conn, _options| {
+        self.call_replayable(move |conn, _options| {
             Box::pin(async move { conn.open_terminal_records_stream(priority) })
         })
         .await
@@ -600,7 +627,7 @@ impl EnvironmentClient {
         if idempotent {
             let method = method.to_owned();
             return self
-                .call(Replay::Safe, move |conn, options| {
+                .call_replayable(move |conn, options| {
                     let method = method.clone();
                     let request = request.clone();
                     Box::pin(async move {
@@ -610,9 +637,11 @@ impl EnvironmentClient {
                 })
                 .await;
         }
-        let conn = self.ensure_channel().await?;
-        conn.unary_rpc_bytes(method, request, self.inner.options.rpc_timeout)
-            .await
+        self.call_once(|conn| async move {
+            conn.unary_rpc_bytes(method, request, self.inner.options.rpc_timeout)
+                .await
+        })
+        .await
     }
 
     /// Opens a server-streaming protobuf RPC on the active Environment channel.
@@ -622,7 +651,7 @@ impl EnvironmentClient {
         request: Vec<u8>,
     ) -> Result<Box<dyn RpcResponseStreamPort>, EnvironmentClientError> {
         let method = method.to_owned();
-        self.call(Replay::Safe, move |conn, _options| {
+        self.call_replayable(move |conn, _options| {
             let method = method.clone();
             let request = request.clone();
             Box::pin(async move { conn.open_server_stream_bytes(&method, request).await })
@@ -1023,17 +1052,20 @@ fn snapshot_terminal_error(snap: &EnvironmentConnectionSnapshot) -> Option<Envir
         return None;
     }
     match (snap.failure_reason, &snap.version_mismatch) {
-        (Some(DisconnectReason::ProtocolMismatch), Some(mismatch)) => {
-            Some(EnvironmentClientError::VersionMismatch {
+        (Some(DisconnectReason::ProtocolMismatch), Some(mismatch)) => Some(
+            EnvironmentClientError::Channel(ChannelError::VersionMismatch {
                 update_desktop: mismatch.update_desktop,
                 daemon_version: mismatch.daemon_version.clone(),
-            })
-        }
-        (Some(DisconnectReason::PermissionDenied), _) => Some(
-            EnvironmentClientError::PermissionDenied(String::from("connection permission denied")),
+            }),
         ),
-        _ => Some(EnvironmentClientError::Transport(String::from(
-            "environment connection failed",
+        _ if snap.relay_access == RelayAccessInfo::Revoked => {
+            Some(ChannelError::DeviceRevoked.into())
+        }
+        (Some(DisconnectReason::PermissionDenied), _) => Some(EnvironmentClientError::Channel(
+            ChannelError::PermissionDenied(String::from("connection permission denied")),
+        )),
+        _ => Some(EnvironmentClientError::Channel(ChannelError::Unreachable(
+            String::from("environment connection failed"),
         ))),
     }
 }
@@ -1052,6 +1084,9 @@ mod tests {
     use sigo_types::time::FakeClock;
 
     use super::*;
+    use sigo_types::error::ErrorKind;
+
+    use crate::error::CallError;
     use crate::inbox_handoff::{
         InboxCursorInfo, InboxDisplayStreamPort, OperationApprovalDecisionKind,
         OperationApprovalInfo,
@@ -1088,8 +1123,8 @@ mod tests {
     impl FakeConnection {
         fn check_alive(&self) -> Result<(), EnvironmentClientError> {
             if !self.channel.alive.load(Ordering::Acquire) {
-                return Err(EnvironmentClientError::Transport(String::from(
-                    "daemon restarted",
+                return Err(EnvironmentClientError::Channel(ChannelError::Lost(
+                    String::from("daemon restarted"),
                 )));
             }
             match self.next_call_error.lock().unwrap().take() {
@@ -1320,8 +1355,7 @@ mod tests {
             &'a self,
             _target: &'a TransportTarget,
             _timeout: Duration,
-        ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>>
-        {
+        ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, ChannelError>> {
             self.connects.fetch_add(1, Ordering::Relaxed);
             let pid = self.next_pid.fetch_add(1, Ordering::Relaxed);
             let channel = Arc::new(FakeChannel {
@@ -1386,23 +1420,18 @@ mod tests {
 
     /// Every way a call can fail while its Secure channel stays open.
     fn call_errors() -> Vec<EnvironmentClientError> {
-        vec![
-            EnvironmentClientError::Transport(String::from("stream reset by peer")),
-            EnvironmentClientError::ComputerOffline(String::from("relay hiccup")),
-            EnvironmentClientError::ApprovalPending {
-                verification_code: String::from("123456"),
-                expires_at_ms: 99_000,
-            },
-            EnvironmentClientError::PermissionDenied(String::from("denied on Web carrier")),
-            EnvironmentClientError::DeviceRevoked,
-            EnvironmentClientError::SignInRequired,
-            EnvironmentClientError::ProtocolMismatch(String::from("unknown method")),
-            EnvironmentClientError::SocketRefused,
-            EnvironmentClientError::Domain {
-                code: String::from("INTERNAL"),
-                message: String::from("SQLite error: no such column"),
-            },
-        ]
+        ErrorKind::ALL
+            .into_iter()
+            .flat_map(|kind| {
+                [
+                    CallError::new(kind, "SQLite error: no such column"),
+                    CallError::domain(kind, "feature_failed", "SQLite error: no such column"),
+                ]
+            })
+            .map(EnvironmentClientError::Call)
+            // A stream can report a loss that its channel does not confirm.
+            .chain([ChannelError::Lost(String::from("stream hiccup")).into()])
+            .collect()
     }
 
     async fn connect_fake(connector: &Arc<FakeConnector>) -> EnvironmentClient {
@@ -1487,8 +1516,10 @@ mod tests {
             .zip(call_errors());
         for ((read_err, write_err), stream_err) in calls {
             let label = format!("{read_err:?}");
+            // A read asks again once after a deadline, and the fake fails only one call.
+            let answered = read_err.is_deadline();
             connector.fail_next_call(read_err);
-            assert!(client.status().await.is_err(), "replay-safe read: {label}");
+            assert_eq!(client.status().await.is_ok(), answered, "read: {label}");
             connector.fail_next_call(write_err);
             let write = client
                 .create_terminal(
@@ -1510,7 +1541,7 @@ mod tests {
             let stream = client
                 .open_terminal_records_stream(TerminalStreamPriority::Background)
                 .await;
-            assert!(stream.is_err(), "stream open: {label}");
+            assert_eq!(stream.is_ok(), answered, "stream open: {label}");
 
             assert_eq!(
                 client.snapshot(),
@@ -1558,11 +1589,11 @@ mod tests {
         .unwrap();
         let attempts = AtomicU32::new(0);
         let pid = client
-            .call(Replay::Safe, |conn, options| {
+            .call_replayable(|conn, options| {
                 let attempt = attempts.fetch_add(1, Ordering::Relaxed);
                 Box::pin(async move {
                     if attempt == 0 {
-                        return Err(EnvironmentClientError::DeadlineExceeded);
+                        return Err(CallError::deadline().into());
                     }
                     conn.status(options.rpc_timeout).await
                 })
@@ -1760,7 +1791,9 @@ mod tests {
                 &self,
                 _priority: TerminalStreamPriority,
             ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-                Err(EnvironmentClientError::Transport(String::from("unused")))
+                Err(EnvironmentClientError::Channel(ChannelError::Lost(
+                    String::from("unused"),
+                )))
             }
 
             fn decide_operation_approval<'a>(
@@ -1893,7 +1926,7 @@ mod tests {
                 &'a self,
                 _target: &'a TransportTarget,
                 _timeout: Duration,
-            ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>>
+            ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, ChannelError>>
             {
                 let recorded_branch = Arc::clone(&self.recorded_branch);
                 Box::pin(async move {

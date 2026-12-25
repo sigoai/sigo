@@ -6,10 +6,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sigo_environment_client::{
-    BackoffConfig, BoxFuture, CorePowerEvent, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
-    EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionPort,
-    EnvironmentConnector, HelloInfo, LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort,
-    TerminalStreamPriority, TransportTarget,
+    BackoffConfig, BoxFuture, ChannelError, CorePowerEvent, DaemonDiagnostics, DaemonStatus,
+    DisconnectReason, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
+    EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, HelloInfo,
+    LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort, RelayAccessInfo, TerminalStreamPriority,
+    TransportTarget,
 };
 use sigo_types::time::{Clock, FakeClock, UnixMs};
 use tokio::sync::watch;
@@ -33,8 +34,12 @@ struct FakeConnInner {
     closed_tx: watch::Sender<bool>,
     close_count: AtomicU64,
     rpc_gate: Option<Arc<watch::Receiver<bool>>>,
+    answer: Option<Answer>,
     mismatch: Option<(bool, Option<String>)>,
 }
+
+/// What the Host answers to every feature call on a channel that stays open.
+type Answer = fn() -> EnvironmentClientError;
 
 #[derive(Clone)]
 struct FakeConn {
@@ -64,10 +69,12 @@ impl EnvironmentConnectionPort for FakeConn {
         let pid = self.inner.pid;
         Box::pin(async move {
             if let Some((update_desktop, daemon_version)) = mismatch {
-                return Err(EnvironmentClientError::VersionMismatch {
-                    update_desktop,
-                    daemon_version,
-                });
+                return Err(EnvironmentClientError::Channel(
+                    ChannelError::VersionMismatch {
+                        update_desktop,
+                        daemon_version,
+                    },
+                ));
             }
             Ok(HelloInfo {
                 protocol_version: 1,
@@ -178,12 +185,16 @@ impl EnvironmentConnectionPort for FakeConn {
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
         let gate = self.inner.rpc_gate.clone();
+        let answer = self.inner.answer;
         Box::pin(async move {
+            if let Some(answer) = answer {
+                return Err(answer());
+            }
             if let Some(gate) = gate {
                 let mut rx = (*gate).clone();
                 let _ = rx.wait_for(|open| *open).await;
-                return Err(EnvironmentClientError::Transport(String::from(
-                    "stale transport error",
+                return Err(EnvironmentClientError::Channel(ChannelError::Lost(
+                    String::from("stale transport error"),
                 )));
             }
             Ok(vec![1, 2, 3])
@@ -214,6 +225,7 @@ struct FakeConnector {
     gate: Mutex<Option<watch::Receiver<bool>>>,
     rpc_gate: Mutex<Option<Arc<watch::Receiver<bool>>>>,
     connections: Mutex<Vec<FakeConn>>,
+    answer: Option<Answer>,
     hanging: bool,
     mismatch: Option<(bool, Option<String>)>,
 }
@@ -228,6 +240,7 @@ impl FakeConnector {
             gate: Mutex::new(None),
             rpc_gate: Mutex::new(None),
             connections: Mutex::new(Vec::new()),
+            answer: None,
             hanging: false,
             mismatch: None,
         }
@@ -240,6 +253,11 @@ impl FakeConnector {
 
     fn with_rpc_gate(mut self, rx: Arc<watch::Receiver<bool>>) -> Self {
         self.rpc_gate = Mutex::new(Some(rx));
+        self
+    }
+
+    fn answering(mut self, answer: Answer) -> Self {
+        self.answer = Some(answer);
         self
     }
 
@@ -271,7 +289,7 @@ impl EnvironmentConnector for FakeConnector {
         &'a self,
         _target: &'a TransportTarget,
         _timeout: Duration,
-    ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>> {
+    ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, ChannelError>> {
         self.connect_calls.fetch_add(1, Ordering::AcqRel);
         if self.hanging {
             return Box::pin(std::future::pending());
@@ -282,6 +300,7 @@ impl EnvironmentConnector for FakeConnector {
         let gate = self.gate.lock().unwrap().clone();
         let rpc_gate = self.rpc_gate.lock().unwrap().clone();
         let mismatch = self.mismatch.clone();
+        let answer = self.answer;
         Box::pin(async move {
             if let Some(mut gate) = gate {
                 let _ = gate.wait_for(|open| *open).await;
@@ -293,6 +312,7 @@ impl EnvironmentConnector for FakeConnector {
                     closed_tx,
                     close_count: AtomicU64::new(0),
                     rpc_gate,
+                    answer,
                     mismatch,
                 }),
             };
@@ -546,10 +566,12 @@ async fn protocol_mismatch_snapshot_is_typed_and_non_retryable() {
     let result = client.wait_connected(Duration::from_secs(1)).await;
     assert!(matches!(
         result,
-        Err(EnvironmentClientError::VersionMismatch {
-            update_desktop: true,
-            ..
-        })
+        Err(EnvironmentClientError::Channel(
+            ChannelError::VersionMismatch {
+                update_desktop: true,
+                ..
+            }
+        ))
     ));
     let snap = client.snapshot();
     assert_eq!(snap.state_label, "failed");
@@ -563,4 +585,58 @@ async fn protocol_mismatch_snapshot_is_typed_and_non_retryable() {
     tokio::time::sleep(Duration::from_millis(80)).await;
     assert_eq!(connector.connect_calls(), 1);
     client.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_access_verdict_stops_the_channel_until_the_user_asks_again() {
+    for idempotent in [true, false] {
+        let connector = Arc::new(
+            FakeConnector::new()
+                .answering(|| EnvironmentClientError::Channel(ChannelError::DeviceRevoked)),
+        );
+        let client = EnvironmentClient::connect_with_ports(
+            TransportTarget::Local {
+                state_dir: PathBuf::from("/tmp/fake-sigo-revoked"),
+            },
+            Arc::<FakeConnector>::clone(&connector),
+            Arc::new(FakeClock::new(UnixMs(10_000))),
+            options(500),
+        )
+        .await
+        .unwrap();
+
+        let refused = client
+            .unary_rpc_bytes("/sigo.bots.v1.BotsService/ListBots", vec![], idempotent)
+            .await;
+        assert!(matches!(
+            refused,
+            Err(EnvironmentClientError::Channel(ChannelError::DeviceRevoked))
+        ));
+        let stopped = client.snapshot();
+        assert_eq!(stopped.state_label, "failed");
+        assert_eq!(stopped.relay_access, RelayAccessInfo::Revoked);
+        assert_eq!(
+            stopped.failure_reason,
+            Some(DisconnectReason::PermissionDenied)
+        );
+        assert_eq!(connector.connections()[0].close_count(), 1);
+
+        // Neither time, a wake, a background reconnect request nor another feature call dials.
+        client.request_reconnect();
+        client.apply_power_event(CorePowerEvent::Suspend).await;
+        client.apply_power_event(CorePowerEvent::Resume).await;
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        let again = client.status().await;
+        assert!(matches!(
+            again,
+            Err(EnvironmentClientError::Channel(ChannelError::DeviceRevoked))
+        ));
+        assert_eq!(connector.connect_calls(), 1);
+
+        // The Retry button is the recovery action.
+        client.retry_connect().await.unwrap();
+        assert!(client.snapshot().connected);
+        assert_eq!(client.snapshot().generation, 2);
+        client.shutdown().await;
+    }
 }

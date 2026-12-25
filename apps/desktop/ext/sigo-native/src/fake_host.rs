@@ -5,13 +5,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_environment_client::{
-    BoxFuture, CatalogTargetInfo, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics,
-    DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
-    EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, HelloInfo,
-    InboxMarkActionKind, InboxMarkTarget, LayoutEditOutcome, LayoutSnapshot,
-    OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
-    RecordsStreamPort, TerminalStreamPriority, TransportTarget, WorktreeRemovalInfo,
-    WorktreeRemovalStep,
+    BoxFuture, CallError, CatalogTargetInfo, ChannelError, CreateTerminalSpec,
+    DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient,
+    EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionPort,
+    EnvironmentConnector, HelloInfo, InboxMarkActionKind, InboxMarkTarget, LayoutEditOutcome,
+    LayoutSnapshot, OperationApprovalDecisionKind, OperationApprovalInfo,
+    OperationApprovalStateKind, RecordsStreamPort, TerminalStreamPriority, TransportTarget,
+    WorktreeRemovalInfo, WorktreeRemovalStep,
 };
 use sigo_types::time::SystemClock;
 
@@ -68,9 +68,7 @@ impl FakeHost {
 }
 
 fn unsupported<T>() -> Result<T, EnvironmentClientError> {
-    Err(EnvironmentClientError::Transport(String::from(
-        "not part of the fake Host",
-    )))
+    Err(CallError::unsupported("not part of the fake Host").into())
 }
 
 impl EnvironmentConnector for FakeHost {
@@ -78,7 +76,7 @@ impl EnvironmentConnector for FakeHost {
         &'a self,
         _target: &'a TransportTarget,
         _timeout: Duration,
-    ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>> {
+    ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, ChannelError>> {
         let connection: Box<dyn EnvironmentConnectionPort> = Box::new(self.clone());
         Box::pin(async move { Ok(connection) })
     }

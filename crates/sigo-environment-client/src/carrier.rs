@@ -13,15 +13,17 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use sigo_rpc::{StatusCode, decode_open_header};
-use sigo_types::error::codes::CARRIER_SERVICE_DENIED;
+use sigo_rpc::{StatusCode, Trailer, decode_open_header};
+use sigo_types::error::codes::{self, CARRIER_SERVICE_DENIED};
+use sigo_types::error::{DomainError, ErrorKind};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::client::EnvironmentClient;
+use crate::error::{ChannelError, EnvironmentClientError};
 use crate::transport::CarrierStreamPort;
-use crate::types::{CarrierStreamPriority, EnvironmentClientError};
+use crate::types::CarrierStreamPriority;
 
 /// Maximum concurrent carrier streams permitted per proxy instance.
 pub const MAX_CARRIER_STREAMS: usize = 128;
@@ -626,50 +628,46 @@ fn remove_stream(streams: &Mutex<HashMap<u32, ActiveCarrierStream>>, stream_id: 
 }
 
 fn map_open_error(err: &EnvironmentClientError) -> (i32, String, String) {
-    match err {
-        EnvironmentClientError::PermissionDenied(msg) => (
-            StatusCode::PermissionDenied as i32,
-            "permission_denied".to_owned(),
-            msg.clone(),
-        ),
-        EnvironmentClientError::DeviceRevoked => (
-            StatusCode::PermissionDenied as i32,
-            "device_revoked".to_owned(),
-            err.to_string(),
-        ),
-        EnvironmentClientError::SignInRequired => (
-            StatusCode::Unauthenticated as i32,
-            "sign_in_required".to_owned(),
-            err.to_string(),
-        ),
-        EnvironmentClientError::ComputerOffline(msg) => (
-            StatusCode::Unavailable as i32,
-            "computer_offline".to_owned(),
-            msg.clone(),
-        ),
-        EnvironmentClientError::DeadlineExceeded => (
-            StatusCode::DeadlineExceeded as i32,
-            String::new(),
-            err.to_string(),
-        ),
-        EnvironmentClientError::Domain { code, message } => (
-            StatusCode::FailedPrecondition as i32,
-            code.clone(),
-            message.clone(),
-        ),
-        EnvironmentClientError::SocketMissing
-        | EnvironmentClientError::SocketRefused
-        | EnvironmentClientError::NotConnected
-        | EnvironmentClientError::Closed
-        | EnvironmentClientError::Transport(_)
-        | EnvironmentClientError::ProtocolMismatch(_)
-        | EnvironmentClientError::VersionMismatch { .. }
-        | EnvironmentClientError::ApprovalPending { .. } => (
-            StatusCode::Unavailable as i32,
-            "unavailable".to_owned(),
-            err.to_string(),
-        ),
-    }
+    let (kind, code, message) = match err {
+        EnvironmentClientError::Channel(err) => match err {
+            ChannelError::PermissionDenied(msg) => (
+                ErrorKind::PermissionDenied,
+                "permission_denied",
+                msg.clone(),
+            ),
+            ChannelError::DeviceRevoked => (
+                ErrorKind::PermissionDenied,
+                codes::DEVICE_REVOKED,
+                err.to_string(),
+            ),
+            ChannelError::SignInRequired => (
+                ErrorKind::Unauthenticated,
+                "sign_in_required",
+                err.to_string(),
+            ),
+            ChannelError::ComputerOffline(msg) => {
+                (ErrorKind::Unavailable, "computer_offline", msg.clone())
+            }
+            ChannelError::SocketMissing
+            | ChannelError::SocketRefused
+            | ChannelError::ProtocolMismatch(_)
+            | ChannelError::VersionMismatch { .. }
+            | ChannelError::ApprovalPending { .. }
+            | ChannelError::LinkChanged(_)
+            | ChannelError::Unreachable(_)
+            | ChannelError::HandshakeFailed(_)
+            | ChannelError::Lost(_)
+            | ChannelError::Superseded
+            | ChannelError::NotConnected => {
+                (ErrorKind::Unavailable, "unavailable", err.to_string())
+            }
+        },
+        // The answer of the Host goes to the page as it is.
+        EnvironmentClientError::Call(call) => (call.kind, call.code(), call.message.clone()),
+        EnvironmentClientError::Closed => (ErrorKind::Unavailable, "unavailable", err.to_string()),
+    };
+    let status = Trailer::from(DomainError::new(kind, code.to_owned(), "")).status;
+    (status, code.to_owned(), message)
 }
 
 #[cfg(test)]
@@ -883,21 +881,21 @@ mod tests {
             &self,
             _timeout: Duration,
         ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::NotConnected) })
+            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
         }
 
         fn diagnostics(
             &self,
             _timeout: Duration,
         ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::NotConnected) })
+            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
         }
 
         fn get_catalog(
             &self,
             _timeout: Duration,
         ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::NotConnected) })
+            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
         }
 
         fn read_layout<'a>(
@@ -905,7 +903,7 @@ mod tests {
             _core_id: &'a str,
             _timeout: Duration,
         ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::NotConnected) })
+            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
         }
 
         fn create_terminal<'a>(
@@ -915,14 +913,14 @@ mod tests {
             _spec: CreateTerminalSpec,
             _timeout: Duration,
         ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::NotConnected) })
+            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
         }
 
         fn open_terminal_records_stream(
             &self,
             _priority: TerminalStreamPriority,
         ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-            Err(EnvironmentClientError::NotConnected)
+            Err(EnvironmentClientError::Channel(ChannelError::NotConnected))
         }
 
         fn open_raw_mux_stream(
@@ -969,8 +967,7 @@ mod tests {
             &'a self,
             _target: &'a TransportTarget,
             _timeout: Duration,
-        ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>>
-        {
+        ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, ChannelError>> {
             let planned = self.response_plan.lock().unwrap().drain(..).collect();
             let conn = CountingFakeConnection {
                 open_calls: Arc::clone(&self.open_calls),

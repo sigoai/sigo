@@ -11,10 +11,9 @@ use prost::Message as _;
 use sigo_rpc::{BidiReceiver, BidiSender, RpcCallOptions, RpcClient};
 
 use crate::EnvironmentClient;
-use crate::client::Replay;
+use crate::error::{CallError, EnvironmentClientError};
 use crate::proto_edge::map_rpc_error;
 use crate::transport::{BoxFuture, RpcResponseStreamPort};
-use crate::types::EnvironmentClientError;
 
 /// Reading Antigravity's limits runs its command line tool, which the Host daemon gives 30 s.
 const AGENT_LIMITS_TIMEOUT: Duration = Duration::from_secs(40);
@@ -62,9 +61,9 @@ impl ConversationsChannelSenderPort for RpcConversationsSender {
         Box::pin(async move {
             let req = sigo_protocol::conversations::v1::ChannelRequest::decode(bytes.as_slice())
                 .map_err(|err| {
-                    EnvironmentClientError::Transport(format!(
+                    EnvironmentClientError::Call(CallError::invalid_response(format!(
                         "encode/decode ConversationsService ChannelRequest: {err}"
-                    ))
+                    )))
                 })?;
             self.sender.send(&req).await.map_err(map_rpc_error)
         })
@@ -146,7 +145,7 @@ impl EnvironmentClient {
     pub async fn open_conversations_channel(
         &self,
     ) -> Result<ConversationsChannelStream, EnvironmentClientError> {
-        self.call(Replay::Safe, |conn, _options| {
+        self.call_replayable(|conn, _options| {
             Box::pin(async move { conn.open_conversations_channel() })
         })
         .await
@@ -187,7 +186,7 @@ impl EnvironmentClient {
         &self,
         request_bytes: Vec<u8>,
     ) -> Result<Vec<u8>, EnvironmentClientError> {
-        self.call(Replay::Safe, move |conn, _options| {
+        self.call_replayable(move |conn, _options| {
             let request = request_bytes.clone();
             Box::pin(async move {
                 conn.unary_rpc_bytes(

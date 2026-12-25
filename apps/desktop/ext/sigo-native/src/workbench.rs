@@ -16,9 +16,10 @@ use tokio_util::sync::CancellationToken;
 #[cfg(feature = "automation")]
 use serde_json::{Value, json};
 use sigo_environment_client::{
-    CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient,
-    EnvironmentClientError, EnvironmentClientOptions, FilesTarget, HelloInfo, LayoutEditOutcome,
-    SocketEndpoint, TerminalStreamPriority, default_local_state_dir, resolve_local_socket_endpoint,
+    ChannelError, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
+    EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions, FilesTarget, HelloInfo,
+    LayoutEditOutcome, SocketEndpoint, TerminalStreamPriority, default_local_state_dir,
+    resolve_local_socket_endpoint,
 };
 use sigo_host_core::{
     ServiceState, daemon_registration, has_service_definition, query_service_status,
@@ -717,7 +718,7 @@ impl WorkbenchManager {
     pub fn files_target(&self) -> Result<FilesTarget, EnvironmentClientError> {
         let handle = self
             .connected_core()
-            .ok_or(EnvironmentClientError::NotConnected)?;
+            .ok_or(EnvironmentClientError::Channel(ChannelError::NotConnected))?;
         FilesTarget::parse(&handle.environment_id, &handle.core_id)
     }
 
@@ -1890,14 +1891,18 @@ impl WorkbenchManager {
         .await
         {
             Ok(client) => return Ok(client),
-            Err(err @ EnvironmentClientError::VersionMismatch { .. }) => {
+            Err(err @ EnvironmentClientError::Channel(ChannelError::VersionMismatch { .. })) => {
                 return Err(self.record_local_mismatch(&err));
             }
             Err(
-                err @ (EnvironmentClientError::SocketMissing
-                | EnvironmentClientError::SocketRefused),
+                err @ EnvironmentClientError::Channel(
+                    ChannelError::SocketMissing | ChannelError::SocketRefused,
+                ),
             ) if should_manage_daemon() => {
-                matches!(err, EnvironmentClientError::SocketRefused)
+                matches!(
+                    err,
+                    EnvironmentClientError::Channel(ChannelError::SocketRefused)
+                )
             }
             Err(err) => return Err(ShellError::Workbench(err.to_string())),
         };
@@ -1922,11 +1927,17 @@ impl WorkbenchManager {
                     .await
                 {
                     Ok(client) => return Ok(client),
-                    Err(err @ EnvironmentClientError::VersionMismatch { .. }) => {
+                    Err(
+                        err @ EnvironmentClientError::Channel(ChannelError::VersionMismatch {
+                            ..
+                        }),
+                    ) => {
                         return Err(self.record_local_mismatch(&err));
                     }
-                    Err(EnvironmentClientError::SocketMissing) => refused = false,
-                    Err(EnvironmentClientError::SocketRefused) => {}
+                    Err(EnvironmentClientError::Channel(ChannelError::SocketMissing)) => {
+                        refused = false;
+                    }
+                    Err(EnvironmentClientError::Channel(ChannelError::SocketRefused)) => {}
                     Err(err) => return Err(ShellError::Workbench(err.to_string())),
                 }
             }
@@ -1959,7 +1970,7 @@ impl WorkbenchManager {
             .await
         {
             Ok(_) => Ok(env),
-            Err(err @ EnvironmentClientError::VersionMismatch { .. }) => {
+            Err(err @ EnvironmentClientError::Channel(ChannelError::VersionMismatch { .. })) => {
                 env.shutdown().await;
                 Err(self.record_local_mismatch(&err))
             }
@@ -1977,10 +1988,10 @@ impl WorkbenchManager {
     }
 
     fn record_local_mismatch(&self, err: &EnvironmentClientError) -> ShellError {
-        if let EnvironmentClientError::VersionMismatch {
+        if let EnvironmentClientError::Channel(ChannelError::VersionMismatch {
             update_desktop,
             daemon_version,
-        } = &err
+        }) = &err
         {
             *self
                 .inner

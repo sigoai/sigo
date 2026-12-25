@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use prost::Message;
+use sigo_channel::MuxError;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::access::v1::{
@@ -1187,7 +1188,7 @@ impl LocalDaemonClient {
 
     /// Opens a dedicated raw mux stream speaking revision 9 binary terminal records
     /// (`InteractiveTerminal` priority, compression strictly disabled per ADR-0072).
-    pub fn open_terminal_records_stream(&self) -> Result<MuxStream, LocalClientError> {
+    pub fn open_terminal_records_stream(&self) -> Result<MuxStream, MuxError> {
         self.open_terminal_records_stream_with_priority(StreamPriority::InteractiveTerminal)
     }
 
@@ -1197,26 +1198,22 @@ impl LocalDaemonClient {
     pub fn open_terminal_records_stream_with_priority(
         &self,
         priority: StreamPriority,
-    ) -> Result<MuxStream, LocalClientError> {
+    ) -> Result<MuxStream, MuxError> {
         let header = OpenHeader {
             method: METHOD_TERMINAL_RECORDS.to_owned(),
             deadline_ms: 0,
             trace_id: new_trace_id(),
         };
-        self.session
-            .open_stream(
-                &StreamOptions::new(priority)
-                    .with_compressible(false)
-                    .with_metadata(encode_open_header(&header)),
-            )
-            .map_err(|err| LocalClientError::Rpc(err.to_string()))
+        self.session.open_stream(
+            &StreamOptions::new(priority)
+                .with_compressible(false)
+                .with_metadata(encode_open_header(&header)),
+        )
     }
 
     /// Opens a raw policy-approved mux stream on the local Host daemon Unix socket session.
-    pub fn open_raw_stream(&self, options: &StreamOptions) -> Result<MuxStream, LocalClientError> {
-        self.session
-            .open_stream(options)
-            .map_err(|err| LocalClientError::Rpc(err.to_string()))
+    pub fn open_raw_stream(&self, options: &StreamOptions) -> Result<MuxStream, MuxError> {
+        self.session.open_stream(options)
     }
 
     /// Resolves with a close reason when the underlying mux session closes unexpectedly.

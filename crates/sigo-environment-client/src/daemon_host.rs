@@ -15,7 +15,8 @@ use sigo_host_core::StartupHealth;
 use sigo_types::time::{Clock, UnixMs};
 use tokio::sync::watch;
 
-use crate::types::{DegradedCapabilityInfo, EnvironmentClientError};
+use crate::error::EnvironmentClientError;
+use crate::types::DegradedCapabilityInfo;
 
 /// Domain summary of `<state_dir>/daemon-health.json` (`sigo-host-core::StartupHealth`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -370,6 +371,7 @@ mod tests {
     use sigo_types::time::FakeClock;
 
     use super::*;
+    use crate::error::ChannelError;
 
     struct FakeHostPort {
         next_pid: AtomicU64,
@@ -398,7 +400,9 @@ mod tests {
     impl DaemonHostPort for FakeHostPort {
         fn spawn_managed_daemon(&self, _state_dir: &Path) -> Result<u64, EnvironmentClientError> {
             if self.refuses_spawn.load(Ordering::Acquire) {
-                return Err(EnvironmentClientError::Transport("refused".to_owned()));
+                return Err(EnvironmentClientError::Channel(ChannelError::Unreachable(
+                    "refused".to_owned(),
+                )));
             }
             let pid = self.next_pid.fetch_add(1, Ordering::Relaxed);
             self.spawn_count.fetch_add(1, Ordering::Relaxed);

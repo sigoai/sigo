@@ -1,9 +1,9 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 use sigo_environment_client::{
-    FilesAgentWriteInfo, FilesDiffHunkInfo, FilesDiffHunkLineInfo, FilesDiffLineKindInfo,
-    FilesDiffMetaInfo, FilesDiffStatusInfo, FilesFileKindInfo, FilesReadFileMetaInfo,
-    FilesSearchBatchInfo, FilesSearchMatchSpanInfo, FilesTerminalTargetKind,
+    ErrorKind, FilesAgentWriteInfo, FilesDiffHunkInfo, FilesDiffHunkLineInfo,
+    FilesDiffLineKindInfo, FilesDiffMetaInfo, FilesDiffStatusInfo, FilesFileKindInfo,
+    FilesReadFileMetaInfo, FilesSearchBatchInfo, FilesSearchMatchSpanInfo, FilesTerminalTargetKind,
     FilesWatchChangesEvent, FilesWatchEvent, FilesWatchEventKindInfo, FilesWatchFileChangeInfo,
 };
 use tokio::sync::mpsc;
@@ -110,10 +110,11 @@ impl FilesSearchStreamPort for FakeSearchStream {
 }
 
 fn domain(code: &str) -> EnvironmentClientError {
-    EnvironmentClientError::Domain {
-        code: code.to_owned(),
-        message: String::from("Remote machine is disconnected."),
-    }
+    EnvironmentClientError::Call(CallError::domain(
+        ErrorKind::FailedPrecondition,
+        code.to_owned(),
+        String::from("Remote machine is disconnected."),
+    ))
 }
 
 const FIRST_TEXT: &str = "export function Files() {}\n";
@@ -179,10 +180,10 @@ impl FakeFilesPort {
 
     fn check(&self) -> Result<(), EnvironmentClientError> {
         if self.offline.load(Ordering::Acquire) {
-            return Err(EnvironmentClientError::NotConnected);
+            return Err(EnvironmentClientError::Channel(ChannelError::NotConnected));
         }
         if self.revoked.load(Ordering::Acquire) {
-            return Err(EnvironmentClientError::DeviceRevoked);
+            return Err(EnvironmentClientError::Channel(ChannelError::DeviceRevoked));
         }
         match *self.refuse_with.lock().unwrap() {
             Some(code) => Err(domain(code)),
@@ -527,10 +528,10 @@ impl FilesConnector for FakeConnector {
     fn connect<'a>(
         &'a self,
         _target: &'a FilesTarget,
-    ) -> BoxFuture<'a, Result<FilesConnection, EnvironmentClientError>> {
+    ) -> BoxFuture<'a, Result<FilesConnection, ChannelError>> {
         Box::pin(async {
             if self.port.offline.load(Ordering::Acquire) {
-                return Err(EnvironmentClientError::NotConnected);
+                return Err(ChannelError::NotConnected);
             }
             let port = Arc::clone(&self.port);
             Ok(FilesConnection {
@@ -1114,7 +1115,7 @@ fn pure_peek_builders_handle_chat_patches_loading_and_failures() {
     let failed = build_failed_file_slice(
         "terminal",
         "/repo/src/lib.rs",
-        &EnvironmentClientError::NotConnected,
+        &EnvironmentClientError::Channel(ChannelError::NotConnected),
     );
     assert_eq!(
         (failed.kind.as_str(), failed.content.as_str()),
