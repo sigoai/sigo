@@ -65,7 +65,7 @@ function Composer() {
     <ChatComposer
       chat={chat}
       computer={() => "MacBook Pro"}
-      terminalId={() => "t1"}
+      place={() => "t1"}
       approval={() => null}
       inFront={() => true}
       takesKeys={() => false}

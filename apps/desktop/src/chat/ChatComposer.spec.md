@@ -29,7 +29,7 @@ None.
 
 - It opens for the word before the caret, and what is after the caret stays when a row is taken.
 - The list is read again at each opening. The one from before stands there meanwhile, and a newer one keeps the highlighted row by its name. A read that fails leaves the list as it is.
-- The list belongs to the terminal and its agent. Another one in the same pane starts with `Loading commands and skills`.
+- The list belongs to the terminal, its agent and its folder. Another one in the same pane starts with `Loading commands and skills`.
 - A built-in command that takes nothing goes out at once only while a message can go out. Otherwise it goes into the draft.
 
 ## Props mapping

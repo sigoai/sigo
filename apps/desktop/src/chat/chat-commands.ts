@@ -61,7 +61,7 @@ export interface CommandMenuOptions {
   readonly composing: Accessor<boolean>;
   readonly draft: Accessor<string>;
   readonly caret: Accessor<number>;
-  /** Whose list it is: another terminal or agent has another one. */
+  /** Whose list it is: another terminal, agent or folder has another one. */
   readonly owner: Accessor<string>;
   /** A command that takes nothing can go out now. */
   readonly runs: Accessor<boolean>;

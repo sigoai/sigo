@@ -16,8 +16,8 @@ import { ChatProblem, ChatSide } from "./ChatSide.tsx";
 export interface ChatComposerProps extends Omit<ChatNextStepProps, "keysWork" | "onSay"> {
   readonly chat: ChatModel;
   readonly computer: Accessor<string>;
-  /** Id of the terminal: each has its own list of commands and skills. */
-  readonly terminalId: Accessor<string>;
+  /** The terminal and the folder of its agent: each has a list of commands and skills of its own. */
+  readonly place: Accessor<string>;
   /** The operation that this agent asks approval for. */
   readonly approval: Accessor<OperationApprovalVm | null>;
   /** This Chat has the keyboard of its window. */
@@ -43,7 +43,7 @@ export function ChatComposer(props: ChatComposerProps) {
     composing,
     draft: compose.value,
     caret,
-    owner: () => `${props.terminalId()} ${chat.agent()}`,
+    owner: () => `${chat.agent()} ${props.place()}`,
     runs: compose.canSend,
     read: chat.session.readCommands,
     onWrite: (draft, at) => {
