@@ -20,6 +20,7 @@ use crate::paint::Screen;
 pub(crate) enum Phase {
     Idle {
         suggestion: String,
+        example: String,
     },
     Working,
     /// The record holds the questions, so they are complete however small the screen is.
@@ -43,12 +44,13 @@ pub(crate) fn phase(
 ) -> Phase {
     let working = terminal.working() || (terminal.state.is_none() && open_turn);
     let questions = || asked.cloned().map(Phase::Questions);
-    let at_rest = |suggestion: &Option<String>| {
+    let at_rest = |suggestion: &Option<String>, example: &Option<String>| {
         if working {
             Phase::Working
         } else {
             Phase::Idle {
                 suggestion: suggestion.clone().unwrap_or_default(),
+                example: example.clone().unwrap_or_default(),
             }
         }
     };
@@ -84,7 +86,11 @@ pub(crate) fn phase(
             link: link.clone().unwrap_or_default(),
         },
         // An open message field wins over a report that it waits, when nothing says for what.
-        Look::Ready { suggestion, .. } => questions().unwrap_or_else(|| at_rest(suggestion)),
+        Look::Ready {
+            suggestion,
+            example,
+            ..
+        } => questions().unwrap_or_else(|| at_rest(suggestion, example)),
         Look::Unknown { link } => questions().unwrap_or_else(|| {
             if !working && (terminal.blocked() || link.is_some()) {
                 Phase::Panel {
@@ -92,7 +98,7 @@ pub(crate) fn phase(
                     link: link.clone().unwrap_or_default(),
                 }
             } else {
-                at_rest(&None)
+                at_rest(&None, &None)
             }
         }),
     }

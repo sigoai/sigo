@@ -10,9 +10,9 @@ use crate::paint::Screen;
 pub(crate) struct ScreenFacts {
     /// Marks the message field and the row a list is on.
     pub marks: &'static [char],
-    /// Starts of a dim text in the message field that is an example, not a suggestion.
+    /// Starts of a quiet text in the message field that is an example, not a suggestion.
     pub examples: &'static [&'static str],
-    /// Dim text in the message field is what the agent suggests to send next.
+    /// Quiet text in the message field is what the agent suggests to send next.
     pub suggests: bool,
     /// The line above a command that waits for permission, and the question below it.
     pub command_box: Option<(&'static str, &'static str)>,
@@ -24,6 +24,8 @@ pub(crate) enum Look {
     Ready {
         draft: Option<String>,
         suggestion: Option<String>,
+        /// What one could write, as the agent words it: `Try "fix lint errors"`.
+        example: Option<String>,
     },
     List(List),
     Panel {
@@ -236,7 +238,7 @@ fn message_field(
                 marked = true;
                 text = rest;
             }
-            if span.style.dim {
+            if span.style.is_quiet() {
                 quiet.push_str(text);
             } else {
                 line.push_str(text);
@@ -246,11 +248,16 @@ fn message_field(
         written.push(line.to_owned());
     }
     let draft = written.join("\n").trim().to_owned();
-    let quiet = quiet.trim();
-    let example = facts.examples.iter().any(|start| quiet.starts_with(start));
+    let quiet = Some(quiet.trim().to_owned()).filter(|text| draft.is_empty() && !text.is_empty());
+    let (example, suggestion): (Option<_>, Option<_>) = match quiet {
+        Some(text) if facts.examples.iter().any(|start| text.starts_with(start)) => {
+            (Some(text), None)
+        }
+        text => (None, text.filter(|_| facts.suggests)),
+    };
     Some(Look::Ready {
-        suggestion: (facts.suggests && draft.is_empty() && !quiet.is_empty() && !example)
-            .then(|| quiet.to_owned()),
+        suggestion,
+        example,
         draft: (!draft.is_empty()).then_some(draft),
     })
 }
@@ -836,19 +843,21 @@ pub(crate) mod tests {
 
     #[test]
     fn an_open_message_field_is_ready() {
-        for name in [
-            "cc-ready",
-            "cc-answered",
-            "cx-ready",
-            "cx-done",
-            "ag-ready",
-            "ag-question-done",
+        for (name, example) in [
+            ("cc-ready", Some("Try \"edit <filepath> to\u{2026}\"")),
+            ("cc-ready-light", Some("Try \"refactor <filepath>\"")),
+            ("cc-answered", None),
+            ("cx-ready", None),
+            ("cx-done", None),
+            ("ag-ready", None),
+            ("ag-question-done", None),
         ] {
             assert_eq!(
                 seen(name),
                 Look::Ready {
                     draft: None,
-                    suggestion: None
+                    suggestion: None,
+                    example: example.map(str::to_owned),
                 },
                 "{name}"
             );
@@ -866,19 +875,31 @@ pub(crate) mod tests {
                 &CLAUDE,
             )
         };
-        let ready = |draft: Option<&str>, suggestion: Option<&str>| Look::Ready {
-            draft: draft.map(str::to_owned),
-            suggestion: suggestion.map(str::to_owned),
+        let ready = |draft: &str, suggestion: &str, example: &str| {
+            let some = |text: &str| (!text.is_empty()).then(|| text.to_owned());
+            Look::Ready {
+                draft: some(draft),
+                suggestion: some(suggestion),
+                example: some(example),
+            }
         };
-        assert_eq!(field("\x1b[2mTry \"fix lint errors\""), ready(None, None));
-        assert_eq!(
-            field("\x1b[2mrun the tests"),
-            ready(None, Some("run the tests"))
-        );
-        assert_eq!(
-            field("run the\r\n  tests"),
-            ready(Some("run the\ntests"), None)
-        );
+        // Claude Code's dark theme dims them, its light theme draws them gray.
+        for quiet in ["\x1b[2m", "\x1b[38;2;95;95;95m"] {
+            let example = "Try \"fix lint errors\"";
+            assert_eq!(field(&format!("{quiet}{example}")), ready("", "", example));
+            assert_eq!(
+                field(&format!("{quiet}run the tests")),
+                ready("", "run the tests", "")
+            );
+            assert_eq!(
+                field(&format!("\x1b[38;2;76;76;238m/effort  {quiet}[low|high]")),
+                ready("/effort", "", "")
+            );
+        }
+        assert_eq!(field("run the\r\n  tests"), ready("run the\ntests", "", ""));
+        for typed in ["\x1b[38;2;0;0;0m", "\x1b[38;2;255;255;255m"] {
+            assert_eq!(field(&format!("{typed}fix it")), ready("fix it", "", ""));
+        }
     }
 
     #[test]

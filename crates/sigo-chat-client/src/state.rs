@@ -279,7 +279,9 @@ mod tests {
             })
         );
         let status = pb::ChatStatus {
-            phase: Some(pb::chat_status::Phase::NotStarted(pb::ChatNotStarted {})),
+            phase: Some(pb::chat_status::Phase::NotStarted(
+                pb::ChatNotStarted::default(),
+            )),
             tasks: Some(pb::ChatTasks {
                 tasks: vec![pb::ChatTask {
                     id: "1".to_owned(),
@@ -297,7 +299,7 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Value>(&json(&status)).unwrap(),
             value!({
-                "phase": { "case": "notStarted", "value": {} },
+                "phase": { "case": "notStarted", "value": { "example": "" } },
                 "tasks": {
                     "line": "",
                     "now": "",

@@ -31,3 +31,7 @@ tokio = { workspace = true, features = ["macros", "rt", "sync", "test-util", "ti
 
 [lints]
 workspace = true
+
+[package.metadata.cargo-machete]
+# Only the code that build.rs generates names serde.
+ignored = ["serde"]

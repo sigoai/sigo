@@ -40,7 +40,7 @@ One object, always sent whole. `phase` holds exactly one value, so a client cann
 
 | `phase`       | Carries                                                                                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `not_started` |                                                                                                                                           |
+| `not_started` | `example`: what the agent shows in its own empty field                                                                                    |
 | `idle`        | `suggestion`                                                                                                                              |
 | `working`     | `since`, `line` ("Running pnpm check"), `agents`                                                                                          |
 | `asking`      | `request`: `id`, `kind`, `command`, `files`, and `questions`: whether several answers fit, and every option's `id`, label and description |
