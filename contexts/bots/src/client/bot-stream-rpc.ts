@@ -2,8 +2,12 @@ import { BotsService, type DaemonRpcClient } from "@sigo/daemon-protocol";
 
 import { BOT_CONVERSATION_PROTOCOL_VERSION, type BotStreamEvent } from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
+import { decodeBotInboxChange, type BotInboxChange } from "./bot-tasks-rpc.ts";
 import { decodeStreamBotsEvent } from "./bots-codec.ts";
 import { botConversationReadError } from "./bots-errors.ts";
+
+/** `inbox` is set only when the subscription asked for it and the Host daemon can stream it. */
+export type BotEventHandler = (event: BotStreamEvent, inbox?: BotInboxChange) => void;
 
 /**
  * Consume one `StreamBots` subscription until the Runtime ends it or the caller aborts. The first
@@ -13,14 +17,15 @@ export async function streamBots(
   rpc: DaemonRpcClient,
   options: {
     readonly botId?: string | undefined;
+    readonly includeInbox?: boolean | undefined;
     readonly signal?: AbortSignal | undefined;
-    readonly onEvent: (event: BotStreamEvent) => void;
+    readonly onEvent: BotEventHandler;
   },
 ): Promise<void> {
-  const { botId, signal, onEvent } = options;
+  const { botId, includeInbox = false, signal, onEvent } = options;
   const frames = rpc.serverStream(
     BotsService.method.streamBots,
-    { botId: botId ?? "", protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
+    { botId: botId ?? "", protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION, includeInbox },
     signal && { signal },
   );
   let opening = true;
@@ -28,9 +33,10 @@ export async function streamBots(
     for await (const frame of frames) {
       if (signal?.aborted) return;
       const event = decodeStreamBotsEvent(frame);
+      const inbox = frame.inbox && decodeBotInboxChange(frame.inbox);
       if (opening && event.kind !== "snapshot") throw new BotConversationError("invalid_response");
       opening = false;
-      onEvent(event);
+      onEvent(event, inbox);
     }
   } catch (error) {
     if (signal?.aborted) return;
@@ -56,26 +62,31 @@ export async function runBotStream(
   rpc: DaemonRpcClient,
   options: {
     readonly botId?: string | undefined;
+    readonly includeInbox?: boolean | undefined;
     readonly signal: AbortSignal;
-    readonly onEvent: (event: BotStreamEvent) => void;
+    readonly onEvent: BotEventHandler;
+    /** Every failed attempt, before `onDisconnect`. */
+    readonly onFailure?: ((error: unknown) => void) | undefined;
     readonly onDisconnect: (error?: BotConversationError) => void;
   },
 ): Promise<void> {
-  const { signal, botId, onEvent, onDisconnect } = options;
+  const { signal, botId, includeInbox, onEvent, onFailure, onDisconnect } = options;
   let attempt = 0;
   while (!signal.aborted) {
     try {
       await streamBots(rpc, {
         botId,
+        includeInbox,
         signal,
-        onEvent(event) {
+        onEvent(event, inbox) {
           if (signal.aborted) return;
           attempt = 0;
-          onEvent(event);
+          onEvent(event, inbox);
         },
       });
     } catch (error) {
       if (signal.aborted) return;
+      onFailure?.(error);
       if (error instanceof BotConversationError) {
         onDisconnect(error);
         return;

@@ -7,6 +7,7 @@ import {
   useBotConversationSubscription,
   useBotMutations,
   type BotActionTarget,
+  type BotsProblem,
 } from "@sigo/bots/headless";
 import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
 import { createPersistedStore } from "@sigo/state";
@@ -86,6 +87,14 @@ export interface EnvironmentBotPresenceMeta {
   readonly quotaExhausted: boolean;
 }
 
+/** One computer that is online while its Bots are unavailable. */
+export interface UnavailableBots {
+  readonly environmentId: string;
+  readonly computerName: string;
+  readonly problem: BotsProblem;
+  readonly retry: () => void;
+}
+
 export interface AccountBotEnvironmentInput {
   readonly environmentId: string;
   readonly name?: string | undefined;
@@ -147,19 +156,29 @@ export function useAccountBotsFrom(
         avoidWake,
       });
     });
-  const { catalogs, entries } = useAccountBotQueries(targets, live);
+  const { catalogs, entries, problems, retry } = useAccountBotQueries(targets, live);
+  const unavailable: UnavailableBots[] = [];
   const presenceByEnv = new Map<string, EnvironmentBotPresenceMeta>();
   const bots = targets.flatMap((target, index) => {
     const data = catalogs[index]?.data;
+    const problem = problems[index];
+    // The name in the account; a snapshot has the one from when it was written.
+    const computerName =
+      metaById.get(target.environmentId)?.name ??
+      cloudById.get(target.environmentId)?.name ??
+      data?.computerName ??
+      target.name;
+    if (problem)
+      unavailable.push({
+        environmentId: target.environmentId,
+        computerName,
+        problem,
+        retry: () => retry(target.environmentKey),
+      });
     presenceByEnv.set(target.environmentId, {
       environmentId: target.environmentId,
-      // The name in the account; a snapshot has the one from when it was written.
-      computerName:
-        metaById.get(target.environmentId)?.name ??
-        cloudById.get(target.environmentId)?.name ??
-        data?.computerName ??
-        target.name,
-      offline: target.avoidWake || data?.source === "snapshot",
+      computerName,
+      offline: target.avoidWake || (data?.source === "snapshot" && !problem),
       queuedCount: data?.queuedCount ?? 0,
       isCloud: target.isCloud,
       cloudState: target.cloudState,
@@ -168,7 +187,7 @@ export function useAccountBotsFrom(
     return data?.bots ?? [];
   });
   bots.sort((a, b) => b.lastActivityAt - a.lastActivityAt || b.createdAt - a.createdAt);
-  return { bots, entries, presenceByEnv };
+  return { bots, entries, presenceByEnv, unavailable };
 }
 
 export function useBotInboxActions() {

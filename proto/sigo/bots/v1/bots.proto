@@ -292,6 +292,17 @@ message ReplyDecisionCardResponse {
 message StreamBotsRequest {
   string bot_id = 1;
   uint32 protocol_version = 2;
+  // Asks for `StreamBotsResponse.inbox`. A Host daemon that does not know this field never sets it.
+  bool include_inbox = 3;
+}
+
+// Change of the Bot task Inbox since the previous frame of the same stream.
+message BotInboxChange {
+  // The entries replace everything the client knows. Set on every snapshot.
+  bool reset = 1;
+  // New and changed entries, in the JSON form of `GetBotInboxResponse.entries_json`.
+  repeated string entries_json = 2;
+  repeated string removed_task_ids = 3;
 }
 
 message StreamBotsResponse {
@@ -299,6 +310,7 @@ message StreamBotsResponse {
   int64 revision = 2 [jstype = JS_NUMBER];
   uint32 protocol_version = 3;
   string event_json = 4;
+  BotInboxChange inbox = 5;
 }
 
 message CompactBotContextRequest {

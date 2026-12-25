@@ -1,4 +1,4 @@
-import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
+import { DOMAIN_CODES, isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { ZodError } from "zod";
 
 import { BotConversationError } from "./bot-conversation-protocol.ts";
@@ -6,6 +6,21 @@ import { BotConversationError } from "./bot-conversation-protocol.ts";
 /** Whether the Runtime refused a message because the Bot's model is not `Ready` (ADR-0057). */
 export function isModelNotReady(error: unknown): boolean {
   return isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.MODEL_NOT_READY;
+}
+
+/**
+ * Why the Bots of an online computer are unavailable, by who can end it: its owner on that computer
+ * (`needsFix`: Migration drift), an update of that computer, or another try.
+ */
+export type BotsProblem = "needsFix" | "needsUpdate" | "failing";
+
+/** Undefined when the computer did not answer: that is a state of the computer, not of its Bots. */
+export function botsProblem(error: unknown): BotsProblem | undefined {
+  if (error instanceof BotConversationError)
+    return error.kind === "unsupported_version" ? "needsUpdate" : "failing";
+  if (!isDaemonRpcError(error)) return undefined;
+  if (error.domainCode === DOMAIN_CODES.STORE_MIGRATION_DRIFT) return "needsFix";
+  return error.status === StatusCode.UNIMPLEMENTED ? "needsUpdate" : "failing";
 }
 
 /**
