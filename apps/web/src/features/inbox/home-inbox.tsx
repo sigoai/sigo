@@ -1,14 +1,14 @@
 import type { PendingApproval } from "@sigo/access/contract";
+import type { ChatSnapshot } from "@sigo/conversations/client";
+import type { ChatRequest } from "@sigo/daemon-protocol";
 import { useStore } from "@sigo/state/react";
-import type { InboxEntry, OperationApproval } from "@sigo/terminals/contract";
+import type { InboxEntry, OperationApproval, TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useState } from "react";
 
-import { requestKey } from "../conversations/chat-request.ts";
 import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
 import { useAccountInbox, type AccountInbox } from "./account-inbox.ts";
 import { DeviceRequest } from "./device-requests.tsx";
-import { entryQuestion, saidOf, type EntryQuestion } from "./entry-question.ts";
-import { answerId } from "./held-answers.ts";
+import { answerId, requestKey, saidOf } from "./held-answers.ts";
 import { OperationRequest } from "./operation-request.tsx";
 import { terminalKey } from "./question-reader.ts";
 import { keepPlaces, type Candidate, type ShownItem } from "./shown-items.ts";
@@ -25,7 +25,8 @@ type Item =
   | {
       readonly kind: "waiting";
       readonly entry: InboxEntry;
-      readonly question: EntryQuestion;
+      /** What it asks; undefined while that is read, and for an agent that shows its own screen instead. */
+      readonly asked: ChatRequest | undefined;
       readonly reading: boolean;
       /** This browser answered it; it comes back if the answer does not get through. */
       readonly answered: boolean;
@@ -47,7 +48,7 @@ function sameItem(before: Item, after: Item): boolean {
   if (!a.request || !b.request)
     return !a.request && !b.request && terminalKey(a.reference) === terminalKey(b.reference);
   // The options can arrive a moment after the request, so an unread question may be either one.
-  const names = [before.question.identity, after.question.identity];
+  const names = [before.asked?.id, after.asked?.id];
   return (
     requestKey(a.request) === requestKey(b.request) &&
     (names[0] === names[1] || names.includes(undefined))
@@ -58,10 +59,20 @@ function sameItem(before: Item, after: Item): boolean {
 const staysWhenGone = (item: Item) =>
   item.kind !== "waiting" || (!item.answered && item.entry.request !== null);
 
+/** The agent goes on, though the Inbox has not heard of it yet. */
+function wentOn({ since }: InboxEntry, chat: ChatSnapshot | undefined): boolean {
+  const { phase, answered } = chat?.state?.status ?? {};
+  return (
+    answered !== undefined &&
+    answered.at >= (since ?? 0) &&
+    (phase?.case === "working" || phase?.case === "idle")
+  );
+}
+
 function candidates(
-  { view, devices, answers, questions }: AccountInbox,
-  readings: ReturnType<typeof questions.store.getState>["readings"],
-  { answered, leaving }: ReturnType<typeof answers.store.getState>,
+  { view, devices }: AccountInbox,
+  chats: ReadonlyMap<string, ChatSnapshot>,
+  { answered, leaving }: ReturnType<AccountInbox["answers"]["store"]["getState"]>,
 ): readonly Candidate<Item>[] {
   return [
     ...devices.flatMap(({ environmentId, computer, requests }) =>
@@ -74,25 +85,33 @@ function candidates(
       id: approval.id,
       value: { kind: "operation" as const, approval },
     })),
-    ...view.waiting.map((entry) => {
-      const reading = readings.get(terminalKey(entry.reference));
-      const question = entryQuestion(entry, reading?.entries);
+    ...view.waiting.flatMap((entry) => {
+      const terminal = terminalKey(entry.reference);
+      const chat = chats.get(terminal);
+      if (wentOn(entry, chat)) return [];
+      const phase = chat?.state?.status.phase;
       const { request } = entry;
-      const { identity } = question;
-      return {
-        id: JSON.stringify([terminalKey(entry.reference), request, identity ?? null]),
-        value: {
-          kind: "waiting" as const,
-          entry,
-          question,
-          reading: identity === undefined && reading?.loading === true,
-          answered:
-            request !== null &&
-            (identity === undefined
-              ? leaving.get(requestKey(request)) === saidOf(entry)
-              : answered.has(answerId(request, identity))),
+      // Without the request's identity nothing can tell later whether this answer was still for it.
+      const asked = request && phase?.case === "asking" ? phase.value.request : undefined;
+      return [
+        {
+          id: JSON.stringify([terminal, request, asked?.id ?? null]),
+          value: {
+            kind: "waiting" as const,
+            entry,
+            asked,
+            // An agent that stopped on an error asks nothing.
+            reading:
+              entry.state === "needs_you" &&
+              (!chat || (!chat.state && ["idle", "waiting", "live"].includes(chat.connection))),
+            answered:
+              request !== null &&
+              (asked
+                ? answered.has(answerId(request, asked.id))
+                : leaving.get(requestKey(request)) === saidOf(entry)),
+          },
         },
-      };
+      ];
     }),
   ];
 }
@@ -102,18 +121,18 @@ const settledOperation = ({ value }: Candidate<Item>) =>
   value.approval.state !== "pending" &&
   value.approval.state !== "executing";
 
-/** Reads the options of the agents that wait while the page shows them. */
-function useReadings({ view, questions }: AccountInbox) {
-  const readings = useStore(questions.store, (state) => state.readings);
-  const unread = view.waiting.filter(
-    ({ state, request, permission }) => state === "needs_you" && request && !permission,
-  );
-  const key = JSON.stringify(unread.map(({ reference }) => reference));
+/** Follows what the shown agents ask while the page shows them. */
+function useChats(
+  { questions }: AccountInbox,
+  shown: readonly TerminalReference[],
+): ReadonlyMap<string, ChatSnapshot> {
+  const chats = useStore(questions.store, (state) => state.chats);
+  const key = JSON.stringify(shown);
   useEffect(() => {
     questions.follow(JSON.parse(key));
   }, [questions, key]);
   useEffect(() => () => questions.follow([]), [questions]);
-  return readings;
+  return chats;
 }
 
 /** What needs you on every computer, on the first page. Here it is answered; the sidebar opens it. */
@@ -122,9 +141,15 @@ export function HomeInbox() {
   const { view, answers, now } = inbox;
   const workspaceItems = useAccountWorkspaceInbox(true).items.length;
   const held = useStore(answers.store, (state) => state);
-  const readings = useReadings(inbox);
   const [shown, setShown] = useState<readonly ShownItem<Item>[]>([]);
-  const current = candidates(inbox, readings, held);
+  // One that has just left is followed on, because its chat says who answered it.
+  const chats = useChats(inbox, [
+    ...view.waiting.filter(({ state }) => state === "needs_you").map(({ reference }) => reference),
+    ...shown.flatMap(({ value, gone }) =>
+      gone && value.kind === "waiting" ? [value.entry.reference] : [],
+    ),
+  ]);
+  const current = candidates(inbox, chats, held);
   const items = keepPlaces(
     shown,
     // What ended before this page opened is no news.
@@ -156,16 +181,18 @@ export function HomeInbox() {
           now={now}
         />
       );
-    const { request } = value.entry;
-    const { identity } = value.question;
+    const { entry, asked } = value;
     return (
       <WaitingCard
         key={id}
-        entry={value.entry}
-        question={value.question}
+        entry={entry}
+        asked={asked}
         reading={value.reading}
-        computer={view.computerNames.get(value.entry.reference.environmentId) ?? "this computer"}
-        problem={request && identity ? held.problems.get(answerId(request, identity)) : undefined}
+        chat={chats.get(terminalKey(entry.reference))}
+        computer={view.computerNames.get(entry.reference.environmentId) ?? "this computer"}
+        problem={
+          entry.request && asked ? held.problems.get(answerId(entry.request, asked.id)) : undefined
+        }
         gone={gone}
         onLeft={() => setShown((before) => before.filter((other) => other.id !== id))}
       />
@@ -184,7 +211,7 @@ export function HomeInbox() {
             !value.reading &&
             !gone && (
               <p key={id}>
-                {`Waiting for reply, ${value.entry.title}: ${value.question.prompt.question}`}
+                {`Waiting for reply, ${value.entry.title}: ${value.asked?.questions[0]?.text ?? saidOf(value.entry)}`}
               </p>
             ),
         )}

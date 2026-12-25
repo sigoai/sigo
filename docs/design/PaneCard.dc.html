@@ -173,7 +173,7 @@ body{margin:0}
   </sc-if>
   <sc-if value="{{isChat}}" hint-placeholder-val="{{ false }}">
     <div style="{{chatBodyStyle}}">
-      <dc-import name="ChatThread" bare="{{ true }}" theme="{{theme}}" request-mode="{{requestMode}}" plan="{{chat.plan}}" next="{{chat.next}}" on-terminal="{{toTerminal}}" hint-size="100%,100%"></dc-import>
+      <dc-import name="ChatThread" bare="{{ true }}" theme="{{theme}}" request-mode="{{requestMode}}" plan="{{chat.plan}}" next="{{chat.next}}" hint-size="100%,100%"></dc-import>
     </div>
   </sc-if>
   <sc-if value="{{isTerminalView}}" hint-placeholder-val="{{ true }}">
@@ -248,7 +248,6 @@ class Component extends DCLogic {
     const isSummary = view === 'summary';
     // changes: read-only changes view (decision 0038); when diffStat has a value, the header and summary stay visible with +N −M
     const isChanges = view === 'changes';
-    // "Back to terminal" in the chat view (ChatThread on-terminal)
     const setView = (v) => { if (this.props.onView) this.props.onView(v); else this.setState({ view: v }); };
     const isChat = !isSummary && !isChanges && chatAvailable && view === 'chat';
     const diffStat = this.props.diffStat ?? null;
@@ -490,7 +489,6 @@ class Component extends DCLogic {
       focus: this.props.onFocus ?? (() => {}),
       cardStyle,
       headStyle: 'position: relative; height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 ' + (8 + tail) + 'px 0 ' + (lead || 16) + 'px;',
-      toTerminal: () => setView('terminal'),
       isChat, isSummary, isChanges, isTerminalView: !isChat && !isSummary && !isChanges,
       isChangesList: isChanges && (changesState === 'ready' || unpreviewable),
       isChangesMessage: isChanges && !!changesMsgs[changesState], changesMsg,

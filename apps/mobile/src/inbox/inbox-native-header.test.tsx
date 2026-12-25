@@ -105,6 +105,7 @@ function inbox(
       service={new URL("https://api.sigo.sh")}
       inboxes={inboxes}
       feed={feed()}
+      live
       onRetry={vi.fn()}
       openTerminal={vi.fn()}
       showInSpaces={vi.fn()}
@@ -250,6 +251,7 @@ describe("Inbox native pinned navigation bar (iOS)", () => {
         service={new URL("https://api.sigo.sh")}
         inboxes={TWO_COMPUTERS}
         feed={feed()}
+        live
         onRetry={vi.fn()}
         openTerminal={vi.fn()}
         showInSpaces={vi.fn()}

@@ -9,7 +9,6 @@
 pub mod bots;
 pub mod carrier;
 mod client;
-pub mod conversations_port;
 pub mod core_mgmt;
 pub mod daemon_host;
 mod error;
@@ -34,9 +33,6 @@ pub use carrier::{
     MAX_CARRIER_STREAMS, classify_open_header, classify_service, parse_rpc_service_name,
 };
 pub use client::{EnvironmentClient, jitter_seed};
-pub use conversations_port::{
-    ConversationsChannelReceiverPort, ConversationsChannelSenderPort, ConversationsChannelStream,
-};
 pub use core_mgmt::{
     AccountLinkStatusInfo, CoreCandidateInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
     CorePowerStatus, CoreReportInfo, CoreSelectOutcomeInfo, CoreSourceInfo, CoreStateSnapshot,

@@ -26,7 +26,7 @@ use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use crate::clock::now_ms_u64;
-use crate::conversations_port::ConversationsDeps;
+use crate::conversations_port::ConversationsPort;
 use crate::explainer_outbox::ExplainerOutbox;
 use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
 use crate::streams::TerminalStreamManager;
@@ -73,8 +73,8 @@ impl ExplainerDeps {
         self.follow_ups_wake.notify_one();
     }
 
-    pub(crate) fn conversations(&self) -> ConversationsDeps {
-        ConversationsDeps {
+    pub(crate) fn conversations(&self) -> ConversationsPort {
+        ConversationsPort {
             state_dir: self.state_dir.clone(),
             claude_home: self.claude_home.clone(),
             streams: self.streams.clone(),

@@ -9,6 +9,7 @@ import {
   type InboxEntry,
   type OperationApproval,
   type OperationApprovalDecision,
+  type TerminalReference,
 } from "@sigo/terminals/contract";
 import { useQueries } from "@tanstack/react-query";
 import { createContext, use, useEffect, useState } from "react";
@@ -16,22 +17,25 @@ import { createContext, use, useEffect, useState } from "react";
 import { toast } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
-import { requestKey } from "../conversations/chat-request.ts";
+import { environmentChat } from "../conversations/environment-chat.ts";
 import { newDevicesQuery, noticeRefreshMs } from "../devices/use-devices.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { resolveEnvironmentSession } from "../environment/environment-context.ts";
-import { entryQuestion, saidOf } from "./entry-question.ts";
-import { createHeldAnswers, UNDO_MS, type HeldAnswers } from "./held-answers.ts";
-import { sendAnswer } from "./inbox-calls.ts";
+import {
+  createHeldAnswers,
+  requestKey,
+  saidOf,
+  UNDO_MS,
+  type HeldAnswers,
+} from "./held-answers.ts";
 import { createInboxFeed } from "./inbox-feed.ts";
 import {
   accountInboxView,
   followedComputers,
-  inboxEntryOf,
   type AccountComputerInbox,
   type AccountInboxView,
 } from "./inbox-view.ts";
-import { backgroundConversations, createQuestionReader } from "./question-reader.ts";
+import { createQuestionReader } from "./question-reader.ts";
 
 // The account's Inbox in the browser workbench. The shell holds it once; the sidebar and the first
 // page read the same one.
@@ -80,28 +84,17 @@ function clientFor(service: URL, environmentId: string): EnvironmentClient {
 
 function createInbox(service: URL) {
   const feed = createInboxFeed(service);
-  const questions = createQuestionReader((environmentId) => {
+  const chatOf = (reference: TerminalReference) => {
+    const { environmentId } = reference;
     const client = resolveEnvironmentSession({ service, environmentId })?.client;
-    return client && backgroundConversations(client);
-  });
+    return client && environmentChat(client).client.terminal(reference);
+  };
+  const questions = createQuestionReader(chatOf);
   const answers = createHeldAnswers({
-    async send(answer) {
-      const { request } = answer;
-      const { environmentId } = request.reference;
-      const { connectedRpc } = clientFor(service, environmentId);
-      return sendAnswer(
-        connectedRpc,
-        answer,
-        async ({ permission }) => {
-          const conversation = permission ? undefined : await questions.read(request.reference);
-          // Read after the conversation, so that both are as new as they can be.
-          const entry = inboxEntryOf(feed.snapshot(), request.reference);
-          if (!entry?.request || requestKey(entry.request) !== requestKey(request))
-            return undefined;
-          return entryQuestion({ ...entry, permission }, conversation).identity;
-        },
-        () => feed.connectionToken(environmentId),
-      );
+    async send({ request, question, answers: given }) {
+      const chat = chatOf(request.reference);
+      if (!chat) return "Not sent. This computer is not in the account.";
+      return (await chat.answer(question, given))?.text;
     },
     onHeld(id, { text, whose }) {
       toast(`Answered "${text}"`, {

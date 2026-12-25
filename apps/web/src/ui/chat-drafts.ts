@@ -1,29 +1,31 @@
+import type { ChatRefusal } from "@sigo/daemon-protocol";
+
 import type { ComposerImage } from "./chat-composer-images.tsx";
-import type { ChatNotice } from "./chat-notice.tsx";
 
 // Chat drafts of conversations whose composer is off screen. Memory only: conversation text never reaches browser
 // storage, so a reload starts empty.
 
-/** What a composer leaves for the next one on its conversation: the text, its long pastes, and its images. */
+/** What a composer leaves for the next one on its conversation. */
 export interface KeptDraft {
   readonly text: string;
   readonly pastes: ReadonlyMap<number, string>;
   readonly images: readonly ComposerImage[];
+  /** Why the last thing done here did not go in. */
+  readonly refusal: ChatRefusal | undefined;
 }
+
+/** A message that did not go in. */
+export type ReturnedMessage = Omit<KeptDraft, "pastes">;
 
 /** One conversation's place in `ChatDrafts`. */
 export interface ChatDraftSlot {
   read(): KeptDraft | undefined;
   /** Replaces the draft; an empty one keeps nothing. */
   write(draft: KeptDraft): void;
-  /** The composer on screen takes text that comes back; returns its release. */
-  show(take: (text: string) => void): () => void;
-  /** Text that did not go out: to the composer on screen, else into the draft the next one starts with. */
-  giveBack(text: string): void;
-  /** The last action that did not go through, also when it failed after Chat left the screen. */
-  readonly notice: () => ChatNotice | undefined;
-  readonly notify: (notice: ChatNotice | undefined) => void;
-  readonly subscribe: (listener: () => void) => () => void;
+  /** The composer on screen takes a message that comes back; returns its release. */
+  show(take: (message: ReturnedMessage) => void): () => void;
+  /** To the composer on screen, else into the draft the next one starts with. */
+  giveBack(message: ReturnedMessage): void;
 }
 
 export interface ChatDrafts {
@@ -34,19 +36,18 @@ export interface ChatDrafts {
 
 /** Text that comes back goes ahead of what was typed since, on its own line. */
 export function withTextBack(current: string, text: string): string {
-  return current ? `${text}\n${current}` : text;
+  return current && text ? `${text}\n${current}` : text || current;
 }
 
 export function createChatDrafts(): ChatDrafts {
   const drafts = new Map<string, KeptDraft>();
-  const shown = new Map<string, (text: string) => void>();
-  const notices = new Map<string, ChatNotice>();
-  const listeners = new Set<() => void>();
+  const shown = new Map<string, (message: ReturnedMessage) => void>();
   let disposed = false;
 
   function slot(conversation: string): ChatDraftSlot {
     function write(draft: KeptDraft): void {
-      if (disposed || (!draft.text && draft.images.length === 0)) drafts.delete(conversation);
+      if (disposed || (!draft.text && draft.images.length === 0 && !draft.refusal))
+        drafts.delete(conversation);
       else drafts.set(conversation, draft);
     }
     return {
@@ -58,25 +59,16 @@ export function createChatDrafts(): ChatDrafts {
           if (shown.get(conversation) === take) shown.delete(conversation);
         };
       },
-      giveBack(text) {
+      giveBack(message) {
         const take = shown.get(conversation);
-        if (take) return take(text);
+        if (take) return take(message);
         const draft = drafts.get(conversation);
         write({
-          text: withTextBack(draft?.text ?? "", text),
+          text: withTextBack(draft?.text ?? "", message.text),
           pastes: draft?.pastes ?? new Map(),
-          images: draft?.images ?? [],
+          images: [...message.images, ...(draft?.images ?? [])],
+          refusal: message.refusal,
         });
-      },
-      notice: () => notices.get(conversation),
-      notify(notice) {
-        if (notice && !disposed) notices.set(conversation, notice);
-        else notices.delete(conversation);
-        for (const listener of listeners) listener();
-      },
-      subscribe(listener) {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
       },
     };
   }
@@ -88,7 +80,6 @@ export function createChatDrafts(): ChatDrafts {
       for (const { images } of drafts.values())
         for (const image of images) URL.revokeObjectURL(image.url);
       drafts.clear();
-      notices.clear();
     },
   };
 }

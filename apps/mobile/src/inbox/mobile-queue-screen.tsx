@@ -6,7 +6,7 @@ import type {
   BotTaskInboxEntry,
   GetProofDiffResponse,
 } from "@sigo/bots/contract";
-import type { InboxEntry, QuickReplyKey, TerminalReference } from "@sigo/terminals/contract";
+import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -26,12 +26,10 @@ import { PageStack } from "../page-header/page-stack.tsx";
 import { ScreenModal } from "../page-header/screen-modal.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Callout, Icon } from "../ui/index.ts";
-import { cardReplyProblem, type CardReplyOutcome } from "./card-reply.ts";
 import {
   QueueBotItem,
   QueueTerminalItem,
   buildMobileQueueItems,
-  queueReplyKey,
   type MobileQueueItem,
   type QueueMediaRequest,
 } from "./mobile-queue-items.tsx";
@@ -48,7 +46,6 @@ export function MobileQueueScreen({
   onOpenBotPreview,
   onFetchBotDiff,
   onOpenTerminal,
-  onTerminalKey,
 }: {
   readonly visible: boolean;
   readonly service: URL;
@@ -72,10 +69,6 @@ export function MobileQueueScreen({
     filePath?: string,
   ) => Promise<GetProofDiffResponse>;
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
-  /** Sends one key to the terminal that asks; anything but `sent` keeps the item and shows why. */
-  readonly onTerminalKey?:
-    | ((entry: InboxEntry, key: QuickReplyKey) => Promise<CardReplyOutcome>)
-    | undefined;
 }) {
   const colors = useThemeColors();
   const [handledIds, setHandledIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -166,27 +159,6 @@ export function MobileQueueScreen({
     } catch {
       setNotice(REPLY_NOT_SENT);
       return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleTerminalKey(
-    item: Extract<MobileQueueItem, { kind: "terminal" }>,
-    pressed: string,
-  ) {
-    const key = queueReplyKey(pressed);
-    if (!onTerminalKey || !key) {
-      openTerminal(item.entry.reference, item.entry.title);
-      return;
-    }
-    if (busy) return;
-    setBusy(true);
-    setNotice(null);
-    try {
-      const outcome = await onTerminalKey(item.entry, key);
-      if (outcome.kind === "sent") markHandled(item.id);
-      else setNotice(cardReplyProblem(outcome));
     } finally {
       setBusy(false);
     }
@@ -342,12 +314,11 @@ export function MobileQueueScreen({
                 />
               ) : (
                 <QueueTerminalItem
+                  key={current.id}
+                  service={service}
                   entry={current.entry}
-                  now={now}
-                  others={Math.max(0, orderedRemaining.length - 1)}
-                  onKey={(key) => void handleTerminalKey(current, key)}
+                  onAnswered={() => markHandled(current.id)}
                   onOpenTerminal={() => openTerminal(current.entry.reference, current.entry.title)}
-                  onInbox={onClose}
                 />
               )}
 

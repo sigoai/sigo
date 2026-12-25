@@ -656,11 +656,20 @@ impl EnvironmentClient {
                 })
                 .await;
         }
-        self.call_once(|conn| async move {
-            conn.unary_rpc_bytes(method, request, self.inner.options.rpc_timeout)
-                .await
-        })
-        .await
+        self.unary_rpc_bytes_once(method, request, self.inner.options.rpc_timeout)
+            .await
+    }
+
+    /// Executes a unary protobuf RPC that may take up to `timeout`. Never replayed: the Chat calls
+    /// type into a live terminal (ADR-0102).
+    pub async fn unary_rpc_bytes_once(
+        &self,
+        method: &str,
+        request: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, EnvironmentClientError> {
+        self.call_once(|conn| async move { conn.unary_rpc_bytes(method, request, timeout).await })
+            .await
     }
 
     /// Opens a server-streaming protobuf RPC on the active Environment channel.

@@ -32,7 +32,6 @@ use sigo_protocol::terminals::v1::{
 use sigo_rpc::{RpcCallOptions, RpcCallStream, ServerResponseStream};
 use tokio_util::sync::CancellationToken;
 
-use crate::conversations_port::{ConversationsChannelStream, open_conversations_channel_on_rpc};
 use crate::core_mgmt::{
     AccountLinkStatusInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
     CoreSelectOutcomeInfo, CoreStateSnapshot, EnvironmentStreamCursor, EnvironmentStreamEvent,
@@ -535,12 +534,6 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
             call.close_requests();
             Ok::<Box<dyn RpcResponseStreamPort>, _>(Box::new(MuxRpcResponseStream { call }))
         })
-    }
-
-    fn open_conversations_channel(
-        &self,
-    ) -> Result<ConversationsChannelStream, EnvironmentClientError> {
-        self.with_rpc(|c| open_conversations_channel_on_rpc(c.rpc()))
     }
 
     fn ping(&self, timeout: Duration) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {

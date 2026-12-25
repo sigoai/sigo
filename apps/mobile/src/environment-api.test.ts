@@ -52,20 +52,6 @@ describe("Inbox writes on a Secure channel", () => {
         markInboxEntry(connection, entry, "read", signal, canSend),
     },
   };
-  it("a reply tells the computer which question was on screen", async () => {
-    const questions: string[] = [];
-    const connection = await serveEnvironment((server) =>
-      server.handleUnary(InboxService.method.replyInbox, ({ question }) => {
-        questions.push(question);
-        return { status: InboxRequestStatus.SENT };
-      }),
-    );
-    const key = { kind: "key", key: "1" } as const;
-    await replyInboxRequest(connection, request, key, signal, () => true, "Run ls?");
-    await replyInboxRequest(connection, request, key, signal);
-    expect(questions).toEqual(["Run ls?", ""]);
-  });
-
   for (const [label, { serve, run }] of Object.entries(actions)) {
     it(`cancels ${label} when the initiating connection changes while the channel opens`, async () => {
       let current = true;

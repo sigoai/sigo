@@ -3,7 +3,7 @@
 # Component · ChatToolRow chat tool row (ChatToolRow)
 
 - Source: [ChatToolRow.dc.html](../ChatToolRow.dc.html)
-- Source hash: `sha256:16bf3aae660fb37d`
+- Source hash: `sha256:f26e7c7c6e95af1f`
 - Page title: Component · Chat work line
 - Group: Shared components
 - Preview size: 640 × 360
@@ -28,9 +28,8 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | kind=command, status=done, expanded=true / false | web | partial | 0 |
-| kind=command / file / edit / search / thinking / other, status=done, expanded=false | desktop | partial | 0 |
+| kind=command / file / edit / search / thinking / other, status=done, expanded=true / false | desktop | partial | 0 |
 | kind=command, status=running / failed / interrupted, expanded=false | desktop | partial | 0 |
-| kind=command / file / edit / search / thinking / other, status=done, expanded=true | desktop | partial | 0 |
 | kind=command, status=failed, expanded=true | desktop | partial | 0 |
 | kind=group, status=done / running / failed, expanded=true / false | desktop | partial | 0 |
 
@@ -42,14 +41,24 @@ State screenshots (run `pnpm design:render ChatToolRow` into `docs/design/export
 | kind=command, status=done, expanded=true | light | `ChatToolRow/kind-command__status-done__expanded-true.light.png` |
 | kind=command, status=done, expanded=false | dark | `ChatToolRow/kind-command__status-done__expanded-false.dark.png` |
 | kind=command, status=done, expanded=false | light | `ChatToolRow/kind-command__status-done__expanded-false.light.png` |
+| kind=file, status=done, expanded=true | dark | `ChatToolRow/kind-file__status-done__expanded-true.dark.png` |
+| kind=file, status=done, expanded=true | light | `ChatToolRow/kind-file__status-done__expanded-true.light.png` |
 | kind=file, status=done, expanded=false | dark | `ChatToolRow/kind-file__status-done__expanded-false.dark.png` |
 | kind=file, status=done, expanded=false | light | `ChatToolRow/kind-file__status-done__expanded-false.light.png` |
+| kind=edit, status=done, expanded=true | dark | `ChatToolRow/kind-edit__status-done__expanded-true.dark.png` |
+| kind=edit, status=done, expanded=true | light | `ChatToolRow/kind-edit__status-done__expanded-true.light.png` |
 | kind=edit, status=done, expanded=false | dark | `ChatToolRow/kind-edit__status-done__expanded-false.dark.png` |
 | kind=edit, status=done, expanded=false | light | `ChatToolRow/kind-edit__status-done__expanded-false.light.png` |
+| kind=search, status=done, expanded=true | dark | `ChatToolRow/kind-search__status-done__expanded-true.dark.png` |
+| kind=search, status=done, expanded=true | light | `ChatToolRow/kind-search__status-done__expanded-true.light.png` |
 | kind=search, status=done, expanded=false | dark | `ChatToolRow/kind-search__status-done__expanded-false.dark.png` |
 | kind=search, status=done, expanded=false | light | `ChatToolRow/kind-search__status-done__expanded-false.light.png` |
+| kind=thinking, status=done, expanded=true | dark | `ChatToolRow/kind-thinking__status-done__expanded-true.dark.png` |
+| kind=thinking, status=done, expanded=true | light | `ChatToolRow/kind-thinking__status-done__expanded-true.light.png` |
 | kind=thinking, status=done, expanded=false | dark | `ChatToolRow/kind-thinking__status-done__expanded-false.dark.png` |
 | kind=thinking, status=done, expanded=false | light | `ChatToolRow/kind-thinking__status-done__expanded-false.light.png` |
+| kind=other, status=done, expanded=true | dark | `ChatToolRow/kind-other__status-done__expanded-true.dark.png` |
+| kind=other, status=done, expanded=true | light | `ChatToolRow/kind-other__status-done__expanded-true.light.png` |
 | kind=other, status=done, expanded=false | dark | `ChatToolRow/kind-other__status-done__expanded-false.dark.png` |
 | kind=other, status=done, expanded=false | light | `ChatToolRow/kind-other__status-done__expanded-false.light.png` |
 | kind=command, status=running, expanded=false | dark | `ChatToolRow/kind-command__status-running__expanded-false.dark.png` |
@@ -58,16 +67,6 @@ State screenshots (run `pnpm design:render ChatToolRow` into `docs/design/export
 | kind=command, status=failed, expanded=false | light | `ChatToolRow/kind-command__status-failed__expanded-false.light.png` |
 | kind=command, status=interrupted, expanded=false | dark | `ChatToolRow/kind-command__status-interrupted__expanded-false.dark.png` |
 | kind=command, status=interrupted, expanded=false | light | `ChatToolRow/kind-command__status-interrupted__expanded-false.light.png` |
-| kind=file, status=done, expanded=true | dark | `ChatToolRow/kind-file__status-done__expanded-true.dark.png` |
-| kind=file, status=done, expanded=true | light | `ChatToolRow/kind-file__status-done__expanded-true.light.png` |
-| kind=edit, status=done, expanded=true | dark | `ChatToolRow/kind-edit__status-done__expanded-true.dark.png` |
-| kind=edit, status=done, expanded=true | light | `ChatToolRow/kind-edit__status-done__expanded-true.light.png` |
-| kind=search, status=done, expanded=true | dark | `ChatToolRow/kind-search__status-done__expanded-true.dark.png` |
-| kind=search, status=done, expanded=true | light | `ChatToolRow/kind-search__status-done__expanded-true.light.png` |
-| kind=thinking, status=done, expanded=true | dark | `ChatToolRow/kind-thinking__status-done__expanded-true.dark.png` |
-| kind=thinking, status=done, expanded=true | light | `ChatToolRow/kind-thinking__status-done__expanded-true.light.png` |
-| kind=other, status=done, expanded=true | dark | `ChatToolRow/kind-other__status-done__expanded-true.dark.png` |
-| kind=other, status=done, expanded=true | light | `ChatToolRow/kind-other__status-done__expanded-true.light.png` |
 | kind=command, status=failed, expanded=true | dark | `ChatToolRow/kind-command__status-failed__expanded-true.dark.png` |
 | kind=command, status=failed, expanded=true | light | `ChatToolRow/kind-command__status-failed__expanded-true.light.png` |
 | kind=group, status=done, expanded=true | dark | `ChatToolRow/kind-group__status-done__expanded-true.dark.png` |
@@ -102,7 +101,6 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “+4”
     - “−2”
   - if `{{line.after}}` “{{line.after}}”
-  - if `{{line.running}}` “⠹”
   - svg
 - if `{{calls}}`
   - div role=“group” aria-label=“{{line.label}}”
@@ -111,7 +109,6 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{c.verb}}”
         - “{{c.what}}”
         - if `{{c.after}}` “{{c.after}}”
-        - if `{{c.running}}` “⠹”
 - if `{{thought}}`
   - each `{{thought}}` as `t`
     - p “{{t}}”
@@ -131,7 +128,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “+4”
 - “−2”
-- “⠹”
 
 ### Script (default data and state-switched copy)
 

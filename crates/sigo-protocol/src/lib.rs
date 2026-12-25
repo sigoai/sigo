@@ -20,6 +20,16 @@ pub mod bots {
     }
 }
 
+pub mod chat {
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "prost messages mirror the .proto wire contract"
+    )]
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.chat.v1.rs"));
+    }
+}
+
 pub mod connectors {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.connectors.v1.rs"));
@@ -27,11 +37,6 @@ pub mod connectors {
 }
 
 pub mod conversations {
-    #[expect(
-        clippy::allow_attributes,
-        clippy::allow_attributes_without_reason,
-        reason = "prost emits bare `#[allow(deprecated)]` around deprecated proto fields"
-    )]
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.conversations.v1.rs"));
     }

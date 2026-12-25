@@ -1,0 +1,166 @@
+import type { ChatSnapshot, ChatTerminal } from "@sigo/conversations/client";
+import { ChatRefusalCode, type ChatPanel, type ChatQuestion } from "@sigo/daemon-protocol";
+import { useState, type Dispatch, type SetStateAction } from "react";
+
+import type { ChatAnswering } from "../request-card/useChatAnswer.ts";
+import type { ChatPicture } from "./ChatPictures.tsx";
+
+/** The pictures that go with the next message, saved on the computer as they are added. */
+export interface ChatPictureDraft {
+  readonly items: readonly ChatPicture[];
+  readonly set: Dispatch<SetStateAction<readonly ChatPicture[]>>;
+  readonly remove: (id: string) => void;
+  /** Offers the ways to add one. */
+  readonly add: () => void;
+  /** Why the last one is not here. */
+  readonly problem: string;
+}
+
+export interface ChatDraft {
+  readonly draft: string;
+  readonly onDraftChange: Dispatch<SetStateAction<string>>;
+  readonly pictures?: ChatPictureDraft | undefined;
+}
+
+/** What the message field holds and what Send does with it: a message, an answer, or text for the agent's screen. */
+export function useChatCompose({
+  chat,
+  snapshot,
+  agentName,
+  question,
+  answering,
+  panel,
+  draft,
+  onDraftChange,
+  pictures,
+  onSent,
+}: ChatDraft & {
+  readonly chat: ChatTerminal | undefined;
+  readonly snapshot: ChatSnapshot;
+  readonly agentName: string;
+  /** The question on the card. */
+  readonly question: ChatQuestion | undefined;
+  readonly answering: ChatAnswering;
+  readonly panel: ChatPanel | undefined;
+  /** A message goes out: the keyboard goes and the conversation follows it. */
+  readonly onSent: () => void;
+}) {
+  // What is typed for one screen of the agent stays out of the message's draft, which is kept on the device.
+  const [typed, setTyped] = useState({ panelId: "", text: "" });
+  const [problem, setProblem] = useState("");
+  /** Text in the terminal that nobody sent; `edits` once the person took it into the field. */
+  const [unsent, setUnsent] = useState<string>();
+  const [edits, setEdits] = useState(false);
+  const [stopping, setStopping] = useState(false);
+
+  const items = pictures?.items ?? [];
+  const answers = question !== undefined && (question.ownWords || answering.ticked.length > 0);
+  const value = panel ? (typed.panelId === panel.id ? typed.text : "") : draft;
+  const text = value.trim();
+  const live = snapshot.connection === "live" && snapshot.state?.mayType === true;
+  const pending = items.some(({ path, failed }) => path === undefined && !failed);
+  const canSend =
+    live &&
+    (panel
+      ? value !== ""
+      : answers
+        ? answering.ready && (answering.ticked.length > 0 || text !== "")
+        : (text !== "" || items.length > 0) && items.every(({ path }) => path !== undefined));
+
+  function setValue(next: SetStateAction<string>) {
+    setProblem("");
+    if (!panel) return onDraftChange(next);
+    setTyped({ panelId: panel.id, text: typeof next === "function" ? next(value) : next });
+  }
+
+  async function sendMessage(message: string, replaceDraft = false) {
+    if (!chat || !live) return;
+    setProblem("");
+    setUnsent(undefined);
+    setEdits(false);
+    onSent();
+    const paths = items.flatMap(({ path }) => path ?? []);
+    pictures?.set([]);
+    const refusal = await chat.send({ text: message, images: paths, replaceDraft });
+    if (!refusal) return;
+    // A message that did not go in comes back for the person to send again or edit.
+    onDraftChange((current) => current || message);
+    if (items.length > 0) pictures?.set((now) => (now.length > 0 ? now : items));
+    if (refusal.code === ChatRefusalCode.DRAFT) setUnsent(refusal.draft);
+    else setProblem(refusal.text);
+  }
+
+  async function submit() {
+    if (!canSend) return;
+    if (panel) {
+      setTyped({ panelId: panel.id, text: "" });
+      const refusal = await chat?.press(panel.id, { text: value });
+      if (!refusal) return;
+      setTyped((now) =>
+        now.panelId === panel.id && now.text === "" ? { ...now, text: value } : now,
+      );
+      setProblem(refusal.text);
+      return;
+    }
+    if (!answers) {
+      onDraftChange("");
+      return sendMessage(text, edits);
+    }
+    const words = question.ownWords ? text : "";
+    if (words !== "") onDraftChange("");
+    onSent();
+    if (!(await answering.submit(words)) && words !== "")
+      onDraftChange((current) => current || words);
+  }
+
+  return {
+    value,
+    setValue,
+    problem: problem || (panel || question ? "" : (pictures?.problem ?? "")),
+    canSend,
+    submit: () => void submit(),
+    /** Sends these words as they are. */
+    say: (words: string) => void sendMessage(words),
+    ticked: panel ? 0 : answering.ticked.length,
+    waiting: pending ? "The picture is being sent" : undefined,
+    /** Only a message takes pictures. */
+    takesPictures: !panel && question === undefined,
+    placeholder: panel
+      ? "Type into this screen"
+      : question?.ownWords
+        ? answering.ticked.length > 0
+          ? "Or your own words"
+          : "Or answer in your own words"
+        : `Message ${agentName}`,
+    stop:
+      live && snapshot.state?.status.phase.case === "working" && text === "" && items.length === 0
+        ? () => {
+            if (!chat || stopping) return;
+            setStopping(true);
+            setProblem("");
+            void chat.stop().then((refusal) => {
+              setStopping(false);
+              if (refusal) setProblem(refusal.text);
+            });
+          }
+        : undefined,
+    /** The terminal has text that was not sent: send this message in its place, or take that text into the field. */
+    unsent:
+      unsent === undefined
+        ? undefined
+        : {
+            text: unsent,
+            replace: () => {
+              onDraftChange("");
+              void sendMessage(text, true);
+            },
+            edit: () => {
+              onDraftChange(unsent);
+              setUnsent(undefined);
+              setEdits(true);
+            },
+          },
+  };
+}
+
+export type ChatCompose = ReturnType<typeof useChatCompose>;
