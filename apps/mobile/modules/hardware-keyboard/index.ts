@@ -7,8 +7,11 @@ import { requireOptionalNativeModule } from "expo";
 export interface HardwareKeyboardModule {
   /** Whether a hardware keyboard is attached right now. */
   isConnected(): boolean;
-  /** `onChange` fires with `{ connected: boolean }` when a keyboard attaches or detaches. */
-  addListener(name: "onChange", listener: (event: unknown) => void): { remove(): void };
+  /**
+   * `onChange` fires with `{ connected: boolean }` when a keyboard attaches or detaches; `onDigit` with
+   * `{ digit: 1..9 }` when one of its number keys goes down (iOS).
+   */
+  addListener(name: "onChange" | "onDigit", listener: (event: unknown) => void): { remove(): void };
 }
 
 export const HardwareKeyboardNative =

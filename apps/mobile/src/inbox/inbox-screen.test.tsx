@@ -148,6 +148,7 @@ describe("InboxScreen zero-computer guide", () => {
         service={new URL("https://api.sigo.sh")}
         inboxes={[]}
         feed={makeFeed()}
+        live
         computersState={{
           loaded: false,
           failed: false,
@@ -185,6 +186,7 @@ describe("InboxScreen zero-computer guide", () => {
         service={new URL("https://api.sigo.sh")}
         inboxes={[]}
         feed={makeFeed()}
+        live
         computersState={{
           loaded: false,
           failed: true,
@@ -233,6 +235,7 @@ describe("InboxScreen zero-computer guide", () => {
           service={new URL(origin)}
           inboxes={[]}
           feed={makeFeed()}
+          live
           computersState={{
             loaded: true,
             failed: false,
@@ -310,6 +313,7 @@ describe("InboxScreen zero-computer guide", () => {
         service={new URL("https://api.sigo.sh")}
         inboxes={[emptyComputerInbox]}
         feed={makeFeed()}
+        live
         computersState={{
           loaded: true,
           failed: false,

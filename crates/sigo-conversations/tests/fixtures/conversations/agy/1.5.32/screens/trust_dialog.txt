@@ -1,6 +1,0 @@
-Do you trust the contents of this project?
-
-/Users/dev/project
-
-> Yes, I trust this folder
-  No, exit

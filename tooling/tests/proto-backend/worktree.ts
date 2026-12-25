@@ -8,8 +8,6 @@ import {
   getWorktreeCatalog,
 } from "../../../contexts/layout/src/client.ts";
 import { agentAvailabilityTargetSchema } from "../../../contexts/layout/src/contract.ts";
-import { getAgentLimits } from "../../../contexts/model-access/src/client.ts";
-import { agentLimitsRequestSchema } from "../../../contexts/model-access/src/contract.ts";
 import { removeScratch, summonScratch } from "../../../contexts/terminals/src/client.ts";
 import {
   scratchReferenceRequestSchema,
@@ -29,7 +27,6 @@ import {
   WORKTREE_CATALOG_PATH,
   WORKTREE_ENTER_PATH,
   AGENT_AVAILABILITY_PATH,
-  AGENT_LIMITS_PATH,
   SCRATCH_SUMMON_PATH,
   SCRATCH_REMOVE_PATH,
 } from "./test-paths.ts";
@@ -40,10 +37,6 @@ const WORKTREE_ROUTES: Readonly<Record<string, TypedRoute>> = {
   [WORKTREE_ENTER_PATH]: typedRoute(worktreeEnterRequestSchema, enterWorktree),
   [AGENT_AVAILABILITY_PATH]: typedRoute(agentAvailabilityTargetSchema, (rpc, { coreId }, signal) =>
     getAgentAvailability(rpc, coreId, signal),
-  ),
-  [AGENT_LIMITS_PATH]: typedRoute(
-    agentLimitsRequestSchema,
-    (rpc, { coreId, agents = [] }, signal) => getAgentLimits(rpc, { coreId, agents }, signal),
   ),
   [SCRATCH_SUMMON_PATH]: typedRoute(scratchSummonRequestSchema, (rpc, input, signal) =>
     summonScratch(
@@ -79,7 +72,6 @@ const DOMAIN_CODE_HTTP_STATUS: Readonly<Record<string, number>> = {
   worktree_open_failed: 503,
   layout_unavailable: 503,
   agent_availability_unknown: 503,
-  agent_limits_unknown: 503,
   outcome_unknown: 504,
 };
 
@@ -87,7 +79,6 @@ const DEFAULT_ERROR: Readonly<Record<string, string>> = {
   [WORKTREE_CATALOG_PATH]: "worktree_catalog_unavailable",
   [WORKTREE_ENTER_PATH]: "worktree_open_failed",
   [AGENT_AVAILABILITY_PATH]: "agent_availability_unknown",
-  [AGENT_LIMITS_PATH]: "agent_limits_unknown",
 };
 
 interface WorktreeReply {

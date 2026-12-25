@@ -1,4 +1,10 @@
-use super::*;
+use super::{
+    Config, EnterWorktreeRequest, EnterWorktreeResponse, GetAgentAvailabilityRequest,
+    GetAgentAvailabilityResponse, GetWorktreeCatalogRequest, GetWorktreeCatalogResponse,
+    RemoveScratchRequest, RemoveScratchResponse, RemoveWorktreeRequest, RemoveWorktreeResponse,
+    RpcAuthorizer, SummonScratchRequest, SummonScratchResponse, Trailer, WorkbenchCall,
+    WorktreeManager, WorktreeService,
+};
 
 impl WorktreeManager {
     pub fn config(&self) -> &Config {
@@ -48,14 +54,6 @@ where
         self.worktree
             .get_agent_availability(request, may_control)
             .await
-    }
-
-    async fn get_agent_limits(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: GetAgentLimitsRequest,
-    ) -> Result<GetAgentLimitsResponse, Trailer> {
-        self.worktree.get_agent_limits(request).await
     }
 
     async fn summon_scratch(

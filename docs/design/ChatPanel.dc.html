@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Chat panel</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- What an agent shows and Sigo cannot read as a question: its own screen, live, above the message field, with a button for each key it takes. Nothing is guessed, and nobody has to leave the chat (rule A4). What is typed in the message field goes into it -->
+<section class="{{themeClass}}" aria-label="{{label}}" style="{{s.box}}">
+  <sc-if value="{{title}}" hint-placeholder-val="{{ false }}">
+    <div style="{{s.head}}"><p style="{{s.title}}">{{title}}</p><p style="{{s.text}}">{{text}}</p></div>
+  </sc-if>
+  <!-- The lines keep the agent's own columns. Where the screen is wider than the panel, they move sideways together; they never wrap, because a wrapped table cannot be read -->
+  <div role="log" aria-label="{{screenLabel}}" tabindex="0" style="{{s.screen}}">
+    <sc-for list="{{lines}}" as="l" hint-placeholder-count="6"><div style="{{l.style}}"><sc-for list="{{l.parts}}" as="p" hint-placeholder-count="1"><span style="{{p.style}}">{{p.text}}</span></sc-for></div></sc-for>
+  </div>
+  <!-- The agent's line of key hints becomes these buttons, with its own words, all alike (rule A5). The keyboard does the same while the message field is empty -->
+  <sc-if value="{{hasKeys}}" hint-placeholder-val="{{ true }}">
+    <div role="toolbar" aria-label="Keys" style="{{s.keys}}">
+      <sc-if value="{{link}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.link}}">{{link}}</button></sc-if>
+      <sc-for list="{{words}}" as="k" hint-placeholder-count="3"><button type="button" aria-label="{{k.label}}" style="{{s.word}}">{{k.text}}<sc-if value="{{k.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.key}}">{{k.key}}</span></sc-if></button></sc-for>
+      <!-- The arrows are one control right after the words -->
+      <sc-if value="{{arrows}}" hint-placeholder-val="{{ true }}">
+        <div role="group" aria-label="Arrow keys" style="{{s.arrows}}"><sc-for list="{{arrows}}" as="k" hint-placeholder-count="4"><button type="button" aria-label="{{k.label}}" style="{{s.arrow}}"><svg width="{{iconSize}}" height="{{iconSize}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{k.icon}}"></path></svg></button></sc-for></div>
+      </sc-if>
+    </div>
+  </sc-if>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"panel":{"editor":"enum","options":["menu","page","password","signIn","stop","whole"],"default":"menu"},"title":{"editor":null},"$preview":{"width":640,"height":380}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const platform = this.props.platform ?? 'desk';
+    const phone = platform !== 'desk', ios = platform === 'ios';
+    const theme = this.props.theme ?? 'dark';
+    // menu: a list that also searches or changes something else, here /model. page: something to read, here /status. password: a program asks, and the message field hides what is typed.
+    // signIn: the link opens on the device in hand. stop: Stop did not end the turn, so the agent's own keys are here. whole: a conversation Sigo cannot read; the panel takes the place of the messages
+    const panel = this.props.panel ?? 'menu';
+    const whole = panel === 'whole';
+    const tones = { f: 'var(--fg-terminal)', d: 'var(--fg-terminal-dim)', s: 'var(--fg)', g: 'var(--status-done)' };
+    // A line is a list of [tone, text]; a plain string is the terminal's own color
+    const line = (...parts) => ({ style: 'min-height: ' + (phone ? 19 : 18) + 'px; white-space: pre;', parts: parts.map((p) => typeof p === 'string' ? ['f', p] : p).map(([tone, text]) => ({ text, style: 'color: ' + tones[tone] + ';' + (tone === 's' ? ' font-weight: 500;' : '') })) });
+    const option = (mark, name, note, on) => line([on ? 's' : 'f', (on ? '❯ ' : '  ') + mark + ' ' + name.padEnd(24)], ['d', note]);
+    const fact = (name, value) => line(['s', name.padEnd(20)], value);
+    const ways = { up: ['Up', 'M12 19V5M5 12l7-7 7 7'], down: ['Down', 'M12 5v14M5 12l7 7 7-7'], left: ['Left', 'M19 12H5M12 5l-7 7 7 7'], right: ['Right', 'M5 12h14M12 5l7 7-7 7'] };
+    // The agent's words and its key; the phone shows the words only (rule T11)
+    const named = (text, key) => ({ text, key: phone ? '' : key, icon: '', label: phone ? text : text + ', key ' + key });
+    const arrow = (name) => ({ text: '', key: '', icon: ways[name][1], label: ways[name][0] });
+    const agy = 'Antigravity', claude = 'Claude Code';
+    const shows = {
+      menu: { who: claude, keys: [arrow('up'), arrow('down'), arrow('left'), arrow('right'), named('Use this session only', 's'), named('Save', '⏎'), named('Cancel', 'esc')], lines: [
+        line(['s', 'Select model']), line(['d', 'Your pick is the default for new sessions. For other models, use --model.']), line(''),
+        option('1.', 'Default (recommended)', 'Opus 5.6 · For complex work and everyday tasks'), option('2.', 'Opus 5.6', 'For complex work and everyday tasks', true), option('3.', 'Fable 5.2', 'For your toughest challenges'), option('4.', 'Sonnet 5.6', 'Most efficient for simpler tasks'), option('5.', 'Haiku 5.5', 'Fastest for quick answers'), option('▸ ', 'More models', ''),
+        line(''), line('● High effort ', ['d', '←/→ to adjust'])] },
+      page: { who: claude, keys: [arrow('left'), arrow('right'), named('Close', 'esc')], lines: [
+        line(['d', 'Settings  '], ['s', 'Status'], ['d', '  Config  Usage  Stats']), line(''),
+        fact('Version:', '2.1.358'), fact('Session name:', 'SIGO-13 wrap-up'), fact('cwd:', '~/code/sigo'), fact('Login method:', 'Claude Pro account'), fact('Model:', 'opus (claude-opus-5-6)'), fact('MCP servers:', '2 connected · /mcp')] },
+      password: { who: agy, keys: [named('Cancel', 'esc')], lines: [line(['g', '● '], 'sudo powermetrics -n 1'), line('  Password: ', ['s', '▮'])] },
+      signIn: { who: claude, link: 'Open sign-in page', keys: [named('Cancel', 'esc')], lines: [line(['s', 'Login']), line(''), line('Open this address to sign in:'), line(['d', 'https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c…']), line(''), line('Paste the code here: ', ['s', '▮'])] },
+      stop: { who: claude, title: 'Stop did not take effect', text: 'Claude Code still works. These are its own keys.', keys: [named('Interrupt', 'esc'), named('Run in the background', 'ctrl b')], lines: [line(['s', '⏺ '], 'Bash(pnpm check)'), line(['d', '  └  @sigo/mobile:test: 214 passed']), line(['d', '     @sigo/desktop:test: running']), line(''), line(['s', '✻ '], 'Running the full check… ', ['d', '(1m 12s · esc to interrupt)'])] },
+      whole: { who: claude, title: 'Shown as in the terminal', text: 'This version of Claude Code is newer than Sigo knows. You can answer and write here as always.', keys: [], lines: [
+        line(['d', '❯ Wrap up SIGO-13: merge what is left, run check, then tick acceptance.']), line(''),
+        line(['s', '⏺ '], 'SIGO-22 is merged into feat/sigo-13 as 5a993123.'), line(''), line(['s', '⏺ '], 'Bash(pnpm check)'), line(['d', '  └  412 passed']), line(''),
+        line(['s', '⏺ '], 'All four sub-tickets are merged and check passes.'), line('  Android was only tested up to the pairing page.'), line(''), line(['d', '✻ Worked for 4m 12s']), line(''), line(['s', '❯ '], ['d', '▮'])] }
+    }[panel];
+    const arrowKeys = shows.keys.filter((k) => k.icon);
+    const body = ios ? 17 : 16, touch = ios ? 44 : 48;
+    const word = phone
+      ? 'min-height: ' + touch + 'px; box-sizing: border-box; flex: none; display: flex; align-items: center; justify-content: center; padding: 0 14px; border: 0; border-radius: 999px; font: inherit; font-size: 15px; line-height: 20px; font-weight: 500; white-space: nowrap;'
+      : 'height: 28px; box-sizing: border-box; flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap;';
+    return {
+      themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
+      label: shows.who + ' shows this', screenLabel: 'The screen of ' + shows.who, title: this.props.title ?? shows.title ?? '', text: shows.text ?? '', lines: shows.lines, words: shows.keys.filter((k) => !k.icon), arrows: arrowKeys.length ? arrowKeys : null, hasKeys: shows.keys.length > 0, link: shows.link ?? '', iconSize: phone ? 18 : 14,
+      // The card at the bottom of the chat draws the frame (board ChatThread); the whole conversation has none
+      s: phone ? {
+        box: 'box-sizing: border-box; width: 100%; ' + (whole ? 'height: 100%; ' : '') + 'display: flex; flex-direction: column; overflow: hidden; color: var(--fg); font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'Roboto, system-ui, sans-serif;'),
+        head: 'padding: 18px 18px 0;', title: 'margin: 0; font-size: ' + body + 'px; line-height: 22px; font-weight: ' + (ios ? 600 : 500) + ';', text: 'margin: 2px 0 0; font-size: 15px; line-height: 20px; color: var(--fg-muted); text-wrap: pretty;',
+        screen: (whole ? 'flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; ' : 'max-height: 266px; ') + "overflow: auto; padding: 18px 18px 14px; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 19px;",
+        keys: 'flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 14px;', link: word + ' background: var(--fill-primary); color: var(--fg-on-primary);', word: word + ' background: var(--fill-regular); color: var(--fg);', key: '',
+        arrows: 'flex: 1 0 100%; display: flex; border-radius: 999px; background: var(--fill-regular);', arrow: 'flex: 1; min-height: ' + touch + 'px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg);'
+      } : {
+        box: (whole ? 'height: 100%; ' : '') + 'box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; color: var(--fg); font-family: var(--font-sans);',
+        head: 'padding: 16px 18px 0;', title: 'margin: 0; font-size: 15px; line-height: 22px; font-weight: 600;', text: 'margin: 2px 0 0; font-size: 13px; line-height: 20px; color: var(--fg-muted);',
+        screen: (whole ? 'flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; ' : 'max-height: 270px; ') + 'overflow: auto; padding: 16px 18px 12px; font-family: var(--font-mono); font-size: 12px; line-height: 18px;',
+        keys: 'flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 12px 12px 18px;', link: word + ' background: var(--fill-primary); color: var(--fg-on-primary);', word: word + ' background: var(--fill-regular); color: var(--fg);', key: 'font-weight: 400; color: var(--fg-subtle);',
+        arrows: 'flex: none; margin-left: 6px; display: flex; border-radius: var(--radius-capsule); background: var(--fill-regular);', arrow: 'width: 30px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted);'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

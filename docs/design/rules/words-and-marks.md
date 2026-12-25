@@ -17,6 +17,8 @@ What holds **now** for every word, number and state mark on every platform. The 
 | Error            | The word itself in `danger`                                     | `Error`     |
 | Offline          | None; the row turns `fg-subtle`                                 | `Offline`   |
 
+In a conversation, what runs now has no mark: it is the step in words with a light that goes through them, then the time. No spinner, and never the logo ([0199](../decisions/0199-one-card-at-the-bottom-of-a-chat.md)).
+
 A computer whose version cannot work with this app looks like one that is offline, and its word is what to do: `Needs an update` when it is the old one, `Update Sigo` when this app is.
 
 Only what works moves. With reduced motion the dots stand still. A phone row has room for one thing at its right end, so done and idle show the time there and no mark (rule [T6](./phone.md)).

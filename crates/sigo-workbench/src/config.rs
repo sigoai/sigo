@@ -68,7 +68,13 @@ pub struct AgentChatHook {
 
 /// Narrow port replacing the direct `sigo-conversations` dependency (ADR-0082 section 1).
 pub trait AgentLaunchHookPort: Send + Sync {
-    fn prepare_agent_chat_hook(&self, agent: &str, state_dir: &Path) -> Option<AgentChatHook>;
+    /// `cwd` is where the agent starts.
+    fn prepare_agent_chat_hook(
+        &self,
+        agent: &str,
+        state_dir: &Path,
+        cwd: &Path,
+    ) -> Option<AgentChatHook>;
     fn shell_quote(&self, arg: &str) -> String;
 }
 

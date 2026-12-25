@@ -1,6 +1,0 @@
-Update available: Antigravity CLI 1.5.32 -> 1.5.33
-
-> 1. Update now
-  2. Skip for now
-
-Enter to confirm · esc to cancel

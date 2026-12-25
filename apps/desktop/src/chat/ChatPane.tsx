@@ -1,432 +1,177 @@
-import {
-  type Accessor,
-  cleanup,
-  computed,
-  effect,
-  keymap,
-  type ListRef,
-  signal,
-  View,
-  type Signal,
-} from "nsh";
-import { SigoChat, type SidebarInboxSliceVm, type TerminalTargetVm } from "sigo-native";
+import { type Accessor, computed, effect, signal, View } from "nsh";
+import { SigoFiles, type SidebarInboxSliceVm, type TerminalTargetVm } from "sigo-native";
 
 import { bindAnswerKeys } from "../shortcuts/answer-keys.ts";
 import { runComponentCommand } from "../shortcuts/command-handlers.ts";
 import { copyText } from "../ui/index.ts";
+import { createChatFollow } from "./chat-follow.ts";
 import { createChatInbox } from "./chat-inbox.ts";
-import { createChatOutbox } from "./chat-outbox.ts";
-import { createChatSuggestion } from "./chat-suggestion.ts";
-import { createChatUsage } from "./chat-usage.ts";
+import { createChatModel } from "./chat-model.ts";
+import { type ChatSession, createChatSession, phaseOf } from "./chat-session.ts";
+import type { ChatFileChange } from "./chat-state.ts";
 import { ChatComposer } from "./ChatComposer.tsx";
-import { ChatNotice, type ChatNoticeVm } from "./ChatNotice.tsx";
-import { ChatStatusNotice } from "./ChatStatusNotice.tsx";
-import { ChatTranscriptList } from "./ChatTranscriptList.tsx";
-import { buildQueuedRow, collectChangedFilesFromRows, overrideConfigOption } from "./formatters.ts";
-import { FINISHED_WORDS, isTerminalOnly, lastTurn, resolveNextStep } from "./next-step.ts";
-import { createChatSessionSlot } from "./session-loop.ts";
-import type {
-  BackgroundWorkVm,
-  ChangedFileVm,
-  ChatDetailMode,
-  ChatRowVm,
-  ConversationSnapshotVm,
-  LiveActivityVm,
-} from "./types.ts";
+import type { OpenChatFile } from "./ChatLines.tsx";
+import { FINISHED_WORDS, type NextStep } from "./ChatNextStep.tsx";
+import { ChatPanel } from "./ChatPanel.tsx";
+import { ChatLoading, ChatSentence, ChatStart } from "./ChatStart.tsx";
+import { ChatThread } from "./ChatThread.tsx";
+import { patchOf } from "./line-patch.ts";
+
+const COPIED_MS = 1500;
 
 export interface ChatPaneProps {
   readonly paneId: string;
   readonly terminal: Accessor<TerminalTargetVm>;
+  /** This Chat is on screen. Only then is its conversation followed. */
   readonly active: Accessor<boolean>;
   /** Whether this pane has the keyboard: number keys answer in one Chat only. */
-  readonly focused?: Accessor<boolean>;
-  readonly theme: Accessor<string>;
-  readonly fontSizePx: Accessor<number>;
-  readonly onSwitchToTerminal: () => void;
-  /** File-open callback wired to FilePeek in SIGO-1112. */
-  readonly onOpenFile?: (path: string, diffPatch?: string | null) => void;
-  /** Optional static snapshot for deterministic NSH component fixtures. */
-  readonly fixtureSnapshot?: Accessor<ConversationSnapshotVm | undefined>;
-  /** What waits on every computer, for fixtures. */
-  readonly fixtureInbox?: Accessor<SidebarInboxSliceVm | undefined>;
-  /** Gets the words that a fixture would send to the agent. */
-  readonly fixtureSend?: (text: string) => void;
-  /** Normal or Detailed, when the pane that holds this Chat also changes it from its menu. */
-  readonly detailMode?: Signal<ChatDetailMode>;
-  /** Optional initial detail mode override (`"normal"` default). */
-  readonly initialDetailMode?: ChatDetailMode;
-  /** Optional initial jumpToLatest pill override for deterministic fixtures. */
-  readonly initialJumpToLatest?: boolean;
-  /** Starts as if a question was just answered here, for fixtures. */
-  readonly initialAnswered?: boolean;
-  /** Optional initial live activity expansion override for deterministic fixtures. */
-  readonly initialLiveExpanded?: boolean;
-  /** Optional initial action notice for deterministic fixtures. */
-  readonly initialNotice?: ChatNoticeVm;
+  readonly focused: Accessor<boolean>;
+  /** Name of the terminal's computer, and the folder the agent works in. */
+  readonly computer: Accessor<string>;
+  readonly folder: Accessor<string>;
+  /** Opens a file of the terminal's computer, or what a patch changed in it. */
+  readonly onOpenFile: (path: string, patch: string | null) => void;
+  /** Shows all changes of the Space; null where nothing can show them. */
+  readonly onViewChanges: (() => void) | null;
+  /** The conversation and what waits on every computer, for fixtures. */
+  readonly session?: ChatSession;
+  readonly inbox?: Accessor<SidebarInboxSliceVm | undefined>;
 }
 
-/**
- * Native Chat view mounted inside the same pane as `sigo.pane` (`ChatThread.dc.html`,
- * `ChatBlocks.dc.html`, `ChatToolRow.dc.html`, `ChatToolGroup.dc.html`, `ChatComposer.dc.html`,
- * `RequestCard.dc.html`, ADR-0086, ADR-0087, SIGO-1108).
- */
+/** What Undo asks the agent for: it takes its changes back itself. */
+function undoMessage(files: readonly ChatFileChange[]): string {
+  const which = files.length === 1 ? "this file" : `these ${files.length} files`;
+  const list = files.map(({ path }) => `- ${path}`).join("\n");
+  return `Undo the changes you made to ${which} in your last turn and restore them to their previous state:\n${list}`;
+}
+
+/** The Chat of one agent terminal, in the pane of its terminal (`ChatThread`, ADR-0102). */
 export function ChatPane(props: ChatPaneProps) {
-  const liveSnapshot = signal<ConversationSnapshotVm | undefined>(undefined);
-  const openError = signal<string | null>(null);
-  const fixtureConfigOverrides = signal<Readonly<Record<string, string>>>({});
-  const draftDismissed = signal(false);
-
-  const selectedText = signal("");
-  const copiedRowId = signal<string | null>(null);
-  const copyTimerId = signal<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const expandedRowIds = signal<ReadonlySet<string>>(new Set());
-  const detailMode =
-    props.detailMode ?? signal<ChatDetailMode>(props.initialDetailMode ?? "normal");
-  const liveExpanded = signal(props.initialLiveExpanded ?? false);
-  const awayFromBottom = signal(props.initialJumpToLatest ?? false);
-  const unreadWhileAway = signal(props.initialJumpToLatest ? 3 : 0);
-  const dismissedBgIds = signal<ReadonlySet<string>>(new Set());
-  const listRef = signal<ListRef | undefined>(undefined);
-
-  const terminalId = () => props.terminal().terminalId;
-  const sessionSlot = createChatSessionSlot(
-    props.paneId,
-    (next) => {
-      draftDismissed.set(false);
-      openError.set(null);
-      liveSnapshot.set(next);
-    },
-    (message) => openError.set(message),
-  );
-
-  const inbox = createChatInbox(
-    props.terminal,
-    (props.fixtureSnapshot ?? props.fixtureInbox) && (() => props.fixtureInbox?.()),
-  );
-
-  const snap = computed<ConversationSnapshotVm | undefined>(
-    () => props.fixtureSnapshot?.() ?? liveSnapshot(),
-  );
-  const status = computed(() =>
-    openError() !== null ? "error" : (snap()?.status ?? "connecting"),
-  );
-  const terminalLabel = computed(() => snap()?.terminalLabel ?? "");
-  const agentName = computed(() => snap()?.agentName ?? "Claude Code");
-
-  const rows = computed<readonly ChatRowVm[]>(() => {
-    const base = snap()?.rows ?? [];
-    const queued = snap()?.queuedMessages ?? [];
-    return queued.length === 0
-      ? base
-      : [...base, ...queued.map((q) => buildQueuedRow(q.id, q.text))];
-  });
-
-  const outbox = createChatOutbox({
-    terminalId,
-    snapshot: snap,
-    initiallyAnswered: props.initialAnswered ?? false,
-    inboxApproval: inbox.approval,
-    onArrived: () => {
-      draftDismissed.set(true);
-      awayFromBottom.set(false);
-      unreadWhileAway.set(0);
-      listRef()?.scrollToEnd({ animated: false });
-    },
-    session: () => sessionSlot.sessionId() ?? props.paneId,
-    onOpenTerminal: () => props.onSwitchToTerminal(),
-    ...(props.initialNotice !== undefined && { initialNotice: props.initialNotice }),
-    fixtureSend: props.fixtureSnapshot && ((text) => props.fixtureSend?.(text)),
-  });
-  const { draft, attachments, permission: activePermission, approval: activeApproval } = outbox;
-
-  const activePlan = computed(() => snap()?.activePlan ?? []);
-  const backgroundItems = computed<readonly BackgroundWorkVm[]>(() => {
-    const dismissed = dismissedBgIds();
-    return (snap()?.backgroundItems ?? []).filter((item) => !dismissed.has(item.id));
-  });
-
-  const changedFiles = computed<readonly ChangedFileVm[]>(() => {
-    const explicit = snap()?.changedFiles;
-    if (explicit && explicit.length > 0) return explicit;
-    return snap()?.streaming ? [] : collectChangedFilesFromRows(lastTurn(snap()?.rows ?? []));
-  });
-
-  const liveActivity = computed<LiveActivityVm | null>(() => {
-    const explicit = snap()?.liveActivity;
-    if (explicit !== undefined) return explicit;
-    if (snap()?.streaming || status() === "sent") {
-      return { step: "Thinking", elapsedLabel: "0s", agentCount: 0, calls: [] };
-    }
-    return null;
-  });
-
-  const configOptions = computed(() => {
-    const base = snap()?.configOptions ?? [];
-    const overrides = fixtureConfigOverrides();
-    if (Object.keys(overrides).length === 0) return base;
-    return base.map((opt) => {
-      const nextVal = overrides[opt.id];
-      return nextVal === undefined ? opt : overrideConfigOption(opt, nextVal);
-    });
-  });
-
-  const commands = computed(() => snap()?.commands ?? []);
-  const skills = computed(() => snap()?.skills ?? []);
-  const fileCandidates = computed(() => snap()?.fileCandidates ?? []);
-  const context = computed(() => snap()?.context ?? null);
-  const composerState = computed(() => snap()?.composerState ?? "connecting");
-  const draftConflict = computed(() => (draftDismissed() ? null : (snap()?.draftConflict ?? null)));
-  const unavailableMessage = computed(() => snap()?.unavailableMessage ?? null);
-  const needsTerminalMessage = computed(() => snap()?.needsTerminalMessage ?? null);
-  const lastError = computed(() => openError() ?? snap()?.lastError ?? null);
-  const streaming = computed(() => snap()?.streaming ?? false);
-  const hasOlder = computed(() => snap()?.hasOlder ?? false);
-  const loadingOlder = computed(() => snap()?.loadingOlder ?? false);
-  const isProblemStatus = computed(() => {
-    const s = status();
-    return s === "unavailable" || s === "error" || s === "ended";
-  });
-
-  const usage = createChatUsage({
-    open: props.active,
-    agent: () => snap()?.limitsAgent ?? null,
-    read: async () => {
-      const session = sessionSlot.sessionId();
-      return session === undefined ? "null" : SigoChat.readAgentLimits(session);
+  const session = props.session ?? createChatSession(props.paneId, props.terminal, props.active);
+  const follow = createChatFollow(session.rows);
+  /** The request whose `Next` a message sent since has taken away. */
+  const moved = signal<string | null>(null);
+  const chat = createChatModel({
+    session,
+    active: props.active,
+    computer: () => props.computer() || "the computer",
+    onSent: () => {
+      moved.set(session.view().answeredHere);
+      follow.toEnd(false);
     },
   });
+  const { compose, answers } = chat;
+  const { approval, nextName } = createChatInbox(props.terminal, props.inbox);
 
-  const suggestion = createChatSuggestion({
-    open: props.active,
-    snapshot: snap,
-    busy: () => outbox.sending() || activeApproval()?.state === "pending",
-    read: () => SigoChat.readSuggestion(sessionSlot.sessionId() ?? props.paneId),
+  const idle = phaseOf(chat.status, "idle");
+  const blank = computed(() => compose.value() === "" && compose.attachments.items().length === 0);
+  const step = computed<NextStep>(() => {
+    if (approval() || (chat.top() !== "none" && chat.top() !== "side")) return "none";
+    const changed = (session.rows().at(-1)?.end?.files.length ?? 0) > 0;
+    const { sent, answeredHere } = session.view();
+    if (idle() && chat.mayType() && changed && sent.length === 0 && blank()) return "finished";
+    return answeredHere !== null && answeredHere !== moved() && nextName() !== "" ? "next" : "none";
   });
-
-  const nextStep = computed(() =>
-    resolveNextStep({
-      permission: activePermission(),
-      approvalOpen: activeApproval()?.state === "pending",
-      ready: composerState() === "ready" && !streaming(),
-      changedFiles: changedFiles().length,
-      answered: outbox.answered(),
-    }),
-  );
-
-  if (!props.fixtureSnapshot) {
-    effect(() => {
-      if (props.active()) sessionSlot.ensure(terminalId());
-    });
-  }
-
-  effect(() => {
-    if (!props.active()) return;
-    const unbind = keymap.bind(
-      "ctrl+o",
-      () => detailMode.set(detailMode() === "normal" ? "detailed" : "normal"),
-      { when: "always", overFocused: true },
-    );
-    return () => unbind();
-  });
-
-  cleanup(() => {
-    const timer = copyTimerId();
-    if (timer !== undefined) clearTimeout(timer);
-    attachments.dispose();
-    sessionSlot.dispose();
-  });
-
-  const handleToggleExpand = (rowId: string) => {
-    expandedRowIds.update((current) => {
-      const next = new Set(current);
-      if (next.has(rowId)) next.delete(rowId);
-      else next.add(rowId);
-      return next;
-    });
-  };
-
-  const handleCopyText = (text: string, _label: string, rowId?: string) => {
-    void copyText(text, "the text").then((copied) => {
-      if (!copied || !rowId) return;
-      copiedRowId.set(rowId);
-      const prevTimer = copyTimerId();
-      if (prevTimer !== undefined) clearTimeout(prevTimer);
-      copyTimerId.set(
-        setTimeout(() => {
-          if (copiedRowId() === rowId) copiedRowId.set(null);
-        }, 1500),
-      );
-    });
-  };
-
-  const takesKeys = computed(
-    () =>
-      props.active() &&
-      (props.focused?.() ?? true) &&
-      draft().length === 0 &&
-      attachments.items().length === 0,
-  );
+  const inFront = computed(() => props.active() && props.focused());
+  const takesKeys = computed(() => inFront() && blank());
   bindAnswerKeys({
-    face: () => {
-      const permission = activePermission();
-      return JSON.stringify([nextStep(), permission?.entryId, permission?.question]);
-    },
+    face: () => JSON.stringify([step(), chat.top(), answers.request()?.id, answers.question()?.id]),
     enabled: takesKeys,
     onKey: (key) => {
       const index = Number(key) - 1;
-      const permission = activePermission();
+      const option = chat.top() === "request" ? answers.question()?.options[index] : undefined;
       const words = FINISHED_WORDS[index];
-      if (permission && !permission.settled && !isTerminalOnly(permission)) {
-        const option = permission.options[index];
-        if (option) outbox.answer(permission.entryId, option.keys, option.label);
-      } else if (nextStep() === "finished" && words) outbox.say(words);
+      if (option) answers.choose(option);
+      else if (step() === "finished" && words) compose.say(words);
     },
   });
 
-  const handleRetry = () => {
-    const sid = sessionSlot.sessionId();
-    if (sid) SigoChat.retry(sid);
-    else sessionSlot.ensure(terminalId());
+  const openFile: OpenChatFile = ({ path, diff, changed }) => {
+    if (changed === undefined) {
+      props.onOpenFile(path, diff ? patchOf(path, diff) : null);
+      return;
+    }
+    // A change that Files cannot show any more opens the file.
+    void SigoFiles.readChange(changed)
+      .catch(() => null)
+      .then((patch) => props.onOpenFile(path, patch || null));
+  };
+
+  const copiedId = signal("");
+  effect(() => {
+    if (copiedId() === "") return;
+    const timer = setTimeout(() => copiedId.set(""), COPIED_MS);
+    return () => clearTimeout(timer);
+  });
+  const copy = (id: string, text: string) =>
+    void copyText(text, "the message").then((copied) => {
+      if (copied) copiedId.set(id);
+    });
+
+  const place = () => {
+    switch (chat.place()) {
+      case "rows":
+        return (
+          <ChatThread
+            paneId={props.paneId}
+            chat={chat}
+            follow={follow}
+            onOpenFile={openFile}
+            imageOf={compose.attachments.sentPreview}
+            copiedId={copiedId}
+            onCopy={copy}
+            onUndo={() => (chat.mayType() ? (files) => compose.say(undoMessage(files)) : null)}
+            onViewChanges={props.onViewChanges}
+          />
+        );
+      case "start":
+        return (
+          <ChatStart
+            agent={chat.agent}
+            agentName={chat.agentName}
+            folder={props.folder}
+            onIdea={() => (chat.mayType() ? compose.setValue : null)}
+          />
+        );
+      case "screen":
+        return (
+          <If when={chat.panel()}>
+            {(panel) => (
+              <ChatPanel
+                whole
+                panel={panel}
+                agentName={chat.agentName}
+                title={() => "Shown as in the terminal"}
+                text={chat.sentence}
+                problem={compose.problem}
+                onPress={() => (chat.mayType() ? compose.press : null)}
+              />
+            )}
+          </If>
+        );
+      case "sentence":
+        return <ChatSentence text={chat.sentence()} />;
+      case "loading":
+        return <ChatLoading />;
+      default:
+        return <View class="flex-1" />;
+    }
   };
 
   return (
     <View testID={`pane-chat-surface-${props.paneId}`} class="flex-1">
-      {() => {
-        const s = status();
-        if (
-          s === "unavailable" ||
-          s === "error" ||
-          s === "ended" ||
-          s === "loading" ||
-          s === "connecting"
-        ) {
-          return (
-            <ChatStatusNotice
-              status={status}
-              agentName={agentName}
-              terminalLabel={terminalLabel}
-              unavailableMessage={unavailableMessage}
-              lastError={lastError}
-              context={context}
-              onInsertPrompt={(prefix) => draft.set(prefix)}
-              onRetry={handleRetry}
-              onSwitchToTerminal={props.onSwitchToTerminal}
-            />
-          );
-        }
-
-        return (
-          <ChatTranscriptList
-            paneId={props.paneId}
-            rows={rows}
-            status={status}
-            agentName={agentName}
-            terminalLabel={terminalLabel}
-            unavailableMessage={unavailableMessage}
-            lastError={lastError}
-            context={context}
-            streaming={streaming}
-            loadingOlder={loadingOlder}
-            changedFiles={changedFiles}
-            liveActivity={liveActivity}
-            liveExpanded={liveExpanded}
-            expandedRowIds={expandedRowIds}
-            detailMode={detailMode}
-            copiedRowId={copiedRowId}
-            awayFromBottom={awayFromBottom}
-            unreadWhileAway={unreadWhileAway}
-            onListRef={(node) => listRef.set(node)}
-            selectedText={selectedText}
-            onSelectionChange={(text) => selectedText.set(text)}
-            onLoadOlder={() => {
-              const sid = sessionSlot.sessionId();
-              if (sid && hasOlder() && !loadingOlder()) void SigoChat.loadOlder(sid);
-            }}
-            onAwayChange={(away) => {
-              if (props.initialJumpToLatest && !away) return;
-              if (away !== awayFromBottom()) {
-                awayFromBottom.set(away);
-                if (!away) unreadWhileAway.set(0);
-              }
-            }}
-            onJumpToLatest={() => {
-              awayFromBottom.set(false);
-              unreadWhileAway.set(0);
-              listRef()?.scrollToEnd({ animated: true });
-            }}
-            onToggleLiveExpanded={() => liveExpanded.set(!liveExpanded())}
-            onToggleExpand={handleToggleExpand}
-            onCopyText={handleCopyText}
-            onInsertPrompt={(prefix) => draft.set(prefix)}
-            onRetry={handleRetry}
-            onSwitchToTerminal={props.onSwitchToTerminal}
-            {...(props.onOpenFile !== undefined && { onOpenFile: props.onOpenFile })}
-          />
-        );
-      }}
-
-      {() =>
-        isProblemStatus() ? (
-          <View class="w-full max-w-[720px] self-center">
-            <ChatNotice notice={outbox.notice} onDismiss={outbox.dismissNotice} />
-          </View>
-        ) : (
-          <ChatComposer
-            agentName={agentName}
-            composerState={composerState}
-            streaming={streaming}
-            sending={outbox.sending}
-            answering={outbox.answering}
-            draft={draft}
-            draftConflict={draftConflict}
-            needsTerminalMessage={needsTerminalMessage}
-            notice={outbox.notice}
-            activePermission={activePermission}
-            activeApproval={activeApproval}
-            activePlan={activePlan}
-            backgroundItems={backgroundItems}
-            configOptions={configOptions}
-            commands={commands}
-            skills={skills}
-            fileCandidates={fileCandidates}
-            attachments={attachments.items}
-            detailMode={detailMode}
-            usage={usage}
-            suggestion={suggestion}
-            onDraftChange={(val) => draft.set(val)}
-            nextStep={nextStep}
-            takesKeys={takesKeys}
-            nextName={inbox.nextName}
-            onSend={outbox.sendDraft}
-            onSay={outbox.say}
-            onNext={() => runComponentCommand("next-attention")}
-            onDismissDraftConflict={() => {
-              draftDismissed.set(true);
-              const sid = sessionSlot.sessionId();
-              if (sid) SigoChat.clearDraftConflict(sid);
-            }}
-            onDismissNotice={outbox.dismissNotice}
-            onStop={outbox.stop}
-            onAnswerPermission={outbox.answer}
-            onDecideApproval={outbox.decide}
-            onSelectConfig={(configId, value) => {
-              if (props.fixtureSnapshot) {
-                fixtureConfigOverrides.update((prev) => ({ ...prev, [configId]: value }));
-                return;
-              }
-              outbox.setConfig(configId, value);
-            }}
-            onToggleDetailMode={() =>
-              detailMode.set(detailMode() === "normal" ? "detailed" : "normal")
-            }
-            onAttachImage={attachments.pick}
-            onPasteImages={attachments.paste}
-            onRemoveAttachment={attachments.remove}
-            onDismissBackground={(id) => dismissedBgIds.update((prev) => new Set([...prev, id]))}
-            onOpenTerminal={props.onSwitchToTerminal}
-          />
-        )
-      }
+      {place}
+      <ChatComposer
+        chat={chat}
+        computer={() => props.computer() || "the computer"}
+        inFront={inFront}
+        takesKeys={takesKeys}
+        step={step}
+        nextName={nextName}
+        approval={approval}
+        onNext={() => runComponentCommand("next-attention")}
+        onOpenFile={openFile}
+      />
     </View>
   );
 }

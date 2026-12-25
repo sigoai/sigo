@@ -21,7 +21,7 @@ const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Resolves the Antigravity home directory (`SIGO_AGY_HOME` override or
 /// `$HOME/.gemini/antigravity-cli`).
-pub fn resolve_agy_home() -> PathBuf {
+pub(crate) fn resolve_agy_home() -> PathBuf {
     if let Some(override_dir) = std::env::var_os("SIGO_AGY_HOME")
         && !override_dir.is_empty()
     {
@@ -201,35 +201,32 @@ pub(crate) fn detect_agy_version(argv: &[String]) -> Option<String> {
 }
 
 fn probe_binary_version(binary: &Path) -> Option<String> {
+    parse_agy_version_output(&run_agy(binary, &["--version"], VERSION_PROBE_TIMEOUT)?)
+}
+
+/// What `agy` prints when it is run once with these arguments and ends well.
+pub(crate) fn run_agy(binary: &Path, args: &[&str], timeout: Duration) -> Option<String> {
     let mut child = Command::new(binary)
-        .arg("--version")
+        .args(args)
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-
-    let deadline = Instant::now() + VERSION_PROBE_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                if !status.success() {
-                    return None;
-                }
                 let output = child.wait_with_output().ok()?;
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                return parse_agy_version_output(&stdout);
+                return status
+                    .success()
+                    .then(|| String::from_utf8_lossy(&output.stdout).into_owned());
             }
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return None;
-                }
+            Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            Err(_) => {
+            Ok(None) | Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return None;

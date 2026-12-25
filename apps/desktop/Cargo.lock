@@ -5485,16 +5485,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "sigo-conversation-client"
+name = "sigo-chat-client"
 version = "0.1.0"
 dependencies = [
  "prost",
  "serde",
+ "serde_json",
  "sigo-environment-client",
  "sigo-protocol",
- "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "uuid",
 ]
 
 [[package]]
@@ -5602,7 +5603,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-account-client",
- "sigo-conversation-client",
+ "sigo-chat-client",
  "sigo-environment-client",
  "sigo-host-core",
  "sigo-layout-client",
@@ -5644,6 +5645,7 @@ dependencies = [
  "prost-build",
  "prost-types",
  "protox",
+ "serde",
  "serde_json",
  "sigo-rpc",
  "sigo-types",

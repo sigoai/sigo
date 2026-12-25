@@ -5,7 +5,7 @@ import { Platform, type ViewStyle } from "react-native";
 import { z } from "zod";
 
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
-import { ChatThreadComposerAttach, GlassIconButton } from "./ui/index.ts";
+import { GlassIconButton } from "./ui/index.ts";
 
 const clipboardContent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("text"), text: z.string() }),
@@ -42,18 +42,14 @@ const PasteControl =
     ? requireNativeView<{
         ref: Ref<PasteView>;
         onPaste(event: { nativeEvent: unknown }): void;
-        plain: boolean;
         style: ViewStyle;
       }>("SigoTerminalPaste")
     : undefined;
 
 export function TerminalSystemPaste({
   onStart,
-  plain = false,
 }: {
   onStart: () => TerminalClipboardOperation | undefined;
-  /** A bare glyph for a control inside a surface of its own (the Chat composer); default a filled button. */
-  plain?: boolean;
 }) {
   const view = useRef<PasteView>(null);
   const pending = useRef<{ id: string; cancel(): void; finish(value: ClipboardContent): void }>(
@@ -93,7 +89,6 @@ export function TerminalSystemPaste({
     return (
       <PasteControl
         ref={view}
-        plain={plain}
         style={{ width: 44, height: 44 }}
         onPaste={({ nativeEvent }) => {
           const parsed = pasteEvent.safeParse(nativeEvent);
@@ -129,14 +124,7 @@ export function TerminalSystemPaste({
       if (pending.current === reading) reading.finish({ kind: "failed" });
     }
   }
-  return plain ? (
-    <ChatThreadComposerAttach
-      testID="terminal-system-paste"
-      label="Paste"
-      icon="clipboard-outline"
-      onPress={() => void paste()}
-    />
-  ) : (
+  return (
     <GlassIconButton
       name="clipboard-outline"
       accessibilityLabel="Paste"

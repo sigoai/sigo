@@ -1,44 +1,46 @@
-//! Layer 3 Conversations domain: Claude/Codex/Antigravity transcript tailing, unified Chat
-//! adapters, and Chat view RPC (ADR-0086, ADR-0082 sections 1 and 3).
+//! Layer 3 Conversations domain: one Chat state for every agent terminal, computed here and drawn by clients
+//! (ADR-0102, ADR-0082 sections 1 and 3).
 
 mod adapter;
 mod agy;
-mod budget;
+mod chats;
 mod claude;
-mod claude_screen;
 mod codex;
-mod codex_screen;
 mod commands;
 mod constants;
+mod detail;
+mod fold;
 mod hooks;
 mod images;
+mod keys;
+mod limits;
+mod log;
+mod look;
+mod model;
+mod paint;
+mod phase;
 mod ports;
 mod proc_files;
-mod question_name;
-mod raw_watch;
-mod rpc;
-mod screen_common;
-mod tail;
+mod reader;
+mod screen;
+mod service;
+mod session;
+#[cfg(test)]
+mod tests;
+mod updates;
+mod words;
 
-pub use adapter::{
-    AdapterPaths, AnswerContext, AnswerOutcome, BoxFuture, ChatAdapter, ChatAdapterRegistry,
-    FeedEvent, OpenFeed, OpenQuestion, ReadFeedRequest, ResolvedConversation, ResolvedSession,
-    ResolvedWithAdapter, ScreenState, StopAction, TerminalFacts, VersionRange,
-    default_detect_open_question, permission_entry_allows_key, version_within,
+pub use adapter::{AdapterPaths, TerminalFacts};
+pub use chats::Chats;
+pub use claude::claude_first_prompt;
+pub use constants::{
+    ANTIGRAVITY_APP, CLAUDE_CHAT_LABEL, CLAUDE_CODE_APP, CODEX_APP, CODEX_CHAT_LABEL,
 };
-pub use agy::AgyAdapter;
-pub use agy::resolve::resolve_agy_home;
-pub use claude::{ClaudeAdapter, claude_first_prompt};
-pub use codex::CodexAdapter;
-pub use constants::*;
 pub use hooks::{AgentChatHook, prepare_agent_chat_hook, shell_quote};
 pub use images::{terminal_image_extension, terminal_image_path_argument};
 pub use ports::{
-    AnswerClaim, AnswerKeyFailure, CallerContextPort, ChatHandlerHolder, ConversationAccessPort,
-    ConversationCaller, ConversationCatalog, Conversations, ConversationsConfig, InboxSeenPort,
-    NativeCallerInput, NativeCallerPane, PortFuture, TerminalInputPort, TerminalStatusSnapshot,
-    schema_plan,
+    AccessPort, CallerContextPort, InboxPort, InputFailure, NativeCallerInput, NativeCallerPane,
+    PortFuture, TerminalPort, resolve_claude_home, schema_plan,
 };
-pub use question_name::question_name;
-pub use raw_watch::{RawDirectoryWatcher, RawFsEvent};
-pub use rpc::resolve_claude_home;
+pub use screen::{AgentPrompt, AgentScreen, asks_silently, read_agent_screen};
+pub use service::{caller_context, caller_conversation, conversation_id};

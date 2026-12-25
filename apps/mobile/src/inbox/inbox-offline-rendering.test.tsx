@@ -49,12 +49,10 @@ vi.mock("./use-inbox-verification.ts", () => ({
   }),
 }));
 
-vi.mock("./use-card-reply.ts", () => ({
-  useCardReply: () => ({
-    state: { kind: "idle" },
-    sending: undefined,
-    reply: vi.fn(),
-  }),
+// What a waiting terminal asks has its own tests (waiting-answer.test.tsx).
+vi.mock("./waiting-answer.tsx", () => ({
+  useWaitingChat: () => ({ request: undefined }),
+  WaitingAnswer: "WaitingAnswer",
 }));
 
 vi.mock("./inbox-bot-rows.tsx", () => ({
@@ -99,16 +97,16 @@ vi.mock("../ui/index.ts", async () => {
       title,
       status,
       tag,
-      footer,
+      answer,
       ...props
     }: {
       leading?: ReactNode;
       title?: ReactNode;
       status?: ReactNode;
       tag?: ReactNode;
-      footer?: ReactNode;
+      answer?: ReactNode;
     } & Record<string, unknown>) =>
-      createElement("SummaryCard", { ...props, status, tag }, leading, title, status, tag, footer),
+      createElement("SummaryCard", { ...props, status, tag }, leading, title, status, tag, answer),
     SwipeActions: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("SwipeActions", props, children),
     Tag: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
@@ -233,6 +231,7 @@ describe("InboxScreen offline state (IOSStateOffline)", () => {
         service={new URL("https://api.sigo.sh")}
         inboxes={[onlineInbox, offlineInbox]}
         feed={makeFeed()}
+        live
         onRetry={onRetry}
         openTerminal={openTerminal}
         showInSpaces={vi.fn()}
@@ -278,7 +277,7 @@ describe("InboxScreen offline state (IOSStateOffline)", () => {
     expect(offlineCard.props.time).toBe("");
     expect(offlineCard.props.meta).toBe("Needs you · service-api · vps-tokyo");
     expect(offlineCard.props.disabled).toBe(true);
-    expect(offlineCard.props.replyKeys).toBeUndefined();
+    expect(offlineCard.props.answer).toBeUndefined();
     expect(offlineCard.props.onLongPress).toBeUndefined();
 
     // Verify no StatusDot or Tag renders anywhere inside the offline group, and offline titles use muted weight (not unread bold).

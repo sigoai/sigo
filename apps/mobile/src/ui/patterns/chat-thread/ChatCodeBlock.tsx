@@ -64,15 +64,15 @@ export function ChatCodeBlock({
   const content =
     grammar && text.length < 16000 ? renderTokens(Prism.tokenize(text, grammar)) : text;
   return (
-    <View className="overflow-hidden rounded-[12px] border-[0.5px] border-line-hair bg-fill-faint">
-      <View className="h-[36px] flex-row items-center justify-between gap-[8px] px-[12px]">
-        <Text numberOfLines={1} className="flex-1 text-label text-fg-subtle">
+    <View className="overflow-hidden rounded-[20px] bg-surface-card">
+      <View className="h-[44px] flex-row items-center justify-between gap-[8px] pl-[16px] pr-[6px]">
+        <Text numberOfLines={1} className="flex-1 text-label text-fg-muted">
           {language ?? ""}
         </Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Copy code"
-          hitSlop={6}
+          className="h-[44px] justify-center px-[10px] active:opacity-70"
           onPress={() =>
             void setStringAsync(text).then(
               (copied) => setCopy({ text, label: copied ? "Copied" : "Copy failed" }),
@@ -80,7 +80,7 @@ export function ChatCodeBlock({
             )
           }
         >
-          <Text accessibilityLiveRegion="polite" className="text-label text-accent underline">
+          <Text accessibilityLiveRegion="polite" className="text-body font-medium text-fg-muted">
             {copy?.text === text ? copy.label : "Copy"}
           </Text>
         </Pressable>
@@ -88,9 +88,9 @@ export function ChatCodeBlock({
       <ScrollView
         horizontal
         accessibilityLabel="Code"
-        contentContainerClassName="px-[12px] pb-[8px]"
+        contentContainerClassName="px-[16px] pb-[14px]"
       >
-        <Text selectable className="font-mono text-label text-fg">
+        <Text selectable className="font-mono text-[14px] leading-[21px] text-fg">
           {content}
         </Text>
       </ScrollView>

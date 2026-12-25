@@ -137,7 +137,7 @@ class Component extends DCLogic {
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 50 : 48;
-    // question: what `Terminal` in the chat's menu opens, the same question at the same place. keys: typing straight into the terminal, here a password no chat can take. shell: a terminal without an agent, after a jump to the previous command.
+    // question: what `Terminal` in the chat's menu opens, the same question at the same place. keys: typing straight into the terminal, here a password. shell: a terminal without an agent, after a jump to the previous command.
     // otherDevice: somebody types at the computer, so the lines are as wide as its window. reconnecting shows only after 2 seconds. restarted: the computer or its Sigo went away; restartedShell has no conversation to go back to
     const state = this.props.state ?? 'question';
     const is = (...names) => names.includes(state);

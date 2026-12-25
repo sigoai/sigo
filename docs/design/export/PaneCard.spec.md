@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:ab51a41e3d035199`
+- Source hash: `sha256:5e7bcb7eba5508b5`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -197,7 +197,7 @@ State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/Pa
 ## Shared components
 
 - **ChangeCounts** (theme={{theme}}, added={{mi.diff.added}}, removed={{mi.diff.removed}})
-- **ChatThread** (bare={{ true }}, theme={{theme}}, request-mode={{requestMode}}, plan={{chat.plan}}, next={{chat.next}}, on-terminal={{toTerminal}})
+- **ChatThread** (bare={{ true }}, theme={{theme}}, request-mode={{requestMode}}, plan={{chat.plan}}, next={{chat.next}})
 
 ## Token
 

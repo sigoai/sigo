@@ -1,7 +1,7 @@
 import { NO_INBOX_MARK, type InboxEntry, type OperationApproval } from "@sigo/terminals/contract";
 import { expect, test } from "vitest";
 
-import { accountInboxView, inboxEntryOf, type AccountComputerInbox } from "./inbox-view.ts";
+import { accountInboxView, type AccountComputerInbox } from "./inbox-view.ts";
 import { followedComputers } from "./inbox-view.ts";
 
 const NOW = Date.parse("2026-12-24T12:00:00Z");
@@ -141,13 +141,6 @@ test("a computer that is away keeps its last agents and says why nothing can be 
     ["OLD", "No access", 0],
   ]);
   expect(view.away[0]?.reason).toBe("You can open and answer these when it is online again.");
-});
-
-test("one terminal's entry is found on its own computer only", () => {
-  const inboxes = [computer("mac", [entry("mac", "t1")]), computer("vps", [entry("vps", "t1")])];
-  const reference = { environmentId: "vps", coreId: "core", terminalId: "t1" };
-  expect(inboxEntryOf(inboxes, reference)?.reference).toEqual(reference);
-  expect(inboxEntryOf(inboxes, { ...reference, terminalId: "t2" })).toBeUndefined();
 });
 
 test("a cloud computer, and one that may be one, is followed only while it is in front", () => {

@@ -6,8 +6,9 @@ use super::{
     EnvironmentTopicCursor, HISTORY_CAPACITY, HashMap, HashSet, ListDirectoryResponse,
     LocalCoreConnectionState, LocalCoreStatus, MachineView, Mutex, MutexExt, Notify,
     ProjectedTerminal, ProjectionHubState, RETRY_DELAY, SharedCoreFeedEvent, SharedFeedOrigin,
-    StdMutex, StreamEnvironmentResponse, SystemClock, TaskTracker, TerminalStreams, Uuid, VecDeque,
-    broadcast, mpsc, project_core_terminal, stream_environment_response, watch,
+    StdMutex, StreamEnvironmentResponse, SystemClock, TaskTracker, TerminalListener,
+    TerminalStreams, Uuid, VecDeque, broadcast, mpsc, project_core_terminal,
+    stream_environment_response, watch,
 };
 
 impl EnvironmentProjectionHub {
@@ -42,6 +43,7 @@ impl EnvironmentProjectionHub {
                 shutdown_tx,
                 watcher_exited: Notify::new(),
                 feed_listeners: StdMutex::new(Vec::new()),
+                terminal_listeners: StdMutex::new(Vec::new()),
                 ready_tx,
                 ready_rx,
             }),
@@ -107,6 +109,31 @@ impl EnvironmentProjectionHub {
     pub(super) fn emit_feed_event(&self, event: &SharedCoreFeedEvent) {
         let mut listeners = self.inner.feed_listeners.lock_unpoisoned();
         listeners.retain(|tx| tx.send(event.clone()).is_ok());
+        drop(listeners);
+        self.inner
+            .terminal_listeners
+            .lock_unpoisoned()
+            .retain(|listener| {
+                if listener.hears(event) {
+                    listener.tx.send(()).is_ok()
+                } else {
+                    !listener.tx.is_closed()
+                }
+            });
+    }
+
+    /// Says when the shared feed reports something about one terminal, for as long as the receiver is kept.
+    pub fn terminal_changes(&self, core_id: &str, terminal: &str) -> mpsc::UnboundedReceiver<()> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.inner
+            .terminal_listeners
+            .lock_unpoisoned()
+            .push(TerminalListener {
+                core_id: core_id.to_owned(),
+                terminal: terminal.to_owned(),
+                tx,
+            });
+        rx
     }
 
     /// Subscribes to the shared single-connection core event feed (used by `AgentProjectionManager`

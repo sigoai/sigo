@@ -1,7 +1,0 @@
-  Antigravity CLI v1.5.32
-  ~/work/sigo
-
-────────────────────────────────────────
-❯ refactor the lock watcher before
-────────────────────────────────────────
-  Gemini · Fast  ? for shortcuts

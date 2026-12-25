@@ -2,7 +2,6 @@
 //! quick reply handler attribution, display topic projection, and sequential `herdr.seen` /
 //! `herdr.pinned` core label writes (ADR-0007, ADR-0014, ADR-0066, ADR-0072).
 
-mod answered;
 mod quick_reply;
 mod rpc;
 mod stream;
@@ -29,20 +28,13 @@ use crate::approvals::{OperationApproval, OperationApprovals};
 use crate::config::Config;
 use crate::handler::{HandlerHolder, InboxHandlerRecord};
 use crate::handoff::DesktopHandoffTracker;
-use crate::inbox::{
-    AgentState, InboxGroup, InboxPermissionOption, InboxPermissionPrompt, TerminalInbox,
-    inbox_group_of,
-};
+use crate::inbox::{AgentState, InboxGroup, TerminalInbox, inbox_group_of};
 use crate::marks::{InboxEntryIdentity, InboxMarksStore, PersistedMarkAction};
-use crate::ports::{
-    InboxAccessPort, InboxNotificationsPort, InboxScreenState, ScreenPermissionPort,
-};
+use crate::ports::{AgentScreenPort, InboxAccessPort, InboxNotificationsPort, InboxScreen};
 use crate::projection::AgentProjectionManager;
 use crate::proto::{handler_to_proto, identity_from_proto, inbox_to_proto};
 use crate::replay::{InboxDisplayReplay, InboxReplay};
 
-use self::answered::AnsweredQuestions;
-pub use self::answered::AnsweredRequest;
 pub use self::rpc::InboxRpcService;
 
 const CORE_LABEL_TIMEOUT: Duration = Duration::from_secs(15);
@@ -51,22 +43,11 @@ const SEEN_LOCK_STRIPES: usize = 64;
 const SCREEN_PERMISSION_READ_TIMEOUT: Duration = Duration::from_secs(2);
 const SCREEN_PERMISSION_RETRY_INTERVAL: Duration = Duration::from_millis(300);
 
-fn screen_permission_to_inbox_prompt(
-    perm: &sigo_protocol::conversations::v1::PermissionEntry,
-) -> InboxPermissionPrompt {
-    InboxPermissionPrompt {
-        question: perm.question.clone(),
-        command: perm.command.clone(),
-        options: perm
-            .options
-            .iter()
-            .map(|opt| InboxPermissionOption {
-                key: opt.key.clone(),
-                text: opt.text.clone(),
-            })
-            .collect(),
-        escape: perm.escape.clone(),
-    }
+/// The blocked request of a terminal that was answered last.
+struct AnsweredRequest {
+    turn: u64,
+    blocked_at: u64,
+    handler: InboxHandlerRecord,
 }
 
 /// Service owning local & Trusted-device `InboxService` operations with constructor-injected
@@ -80,12 +61,12 @@ pub struct InboxService {
     approvals: OperationApprovals,
     access: Arc<dyn InboxAccessPort>,
     notifications: Arc<dyn InboxNotificationsPort>,
-    screen: Arc<dyn ScreenPermissionPort>,
+    screen: Arc<dyn AgentScreenPort>,
     screen_read: Arc<watch::Sender<u64>>,
     replay: Arc<StdMutex<InboxReplay>>,
     display_replay: Arc<StdMutex<InboxDisplayReplay>>,
     handlers: Arc<StdMutex<HashMap<String, InboxHandlerRecord>>>,
-    answered_requests: Arc<StdMutex<HashMap<String, AnsweredQuestions>>>,
+    answered_requests: Arc<StdMutex<HashMap<String, AnsweredRequest>>>,
     seen_locks: Arc<[Mutex<()>]>,
 }
 
@@ -102,7 +83,7 @@ impl InboxService {
         approvals: OperationApprovals,
         access: Arc<dyn InboxAccessPort>,
         notifications: Arc<dyn InboxNotificationsPort>,
-        screen: Arc<dyn ScreenPermissionPort>,
+        screen: Arc<dyn AgentScreenPort>,
     ) -> Self {
         let seen_locks: Arc<[Mutex<()>]> = (0..SEEN_LOCK_STRIPES)
             .map(|_| Mutex::new(()))
@@ -211,7 +192,7 @@ impl InboxService {
                 && entry
                     .agent
                     .as_deref()
-                    .is_some_and(|app| self.screen.screen_only_permissions(app))
+                    .is_some_and(|app| self.screen.asks_silently(app))
         })
     }
 
@@ -228,7 +209,7 @@ impl InboxService {
             let Some(app) = entry
                 .agent
                 .as_deref()
-                .filter(|app| self.screen.screen_only_permissions(app))
+                .filter(|app| self.screen.asks_silently(app))
             else {
                 continue;
             };
@@ -250,10 +231,7 @@ impl InboxService {
             else {
                 continue;
             };
-            if let InboxScreenState::PendingPermission(perm) =
-                self.screen.detect_screen(app, &read.text)
-            {
-                let prompt = screen_permission_to_inbox_prompt(&perm);
+            if let Some(InboxScreen::Asks(prompt)) = self.screen.read(app, &read.text) {
                 if entry.kind.is_none() {
                     entry.kind = Some("permission".to_owned());
                 }
@@ -671,12 +649,7 @@ impl InboxService {
         guard.insert(key, record)
     }
 
-    pub fn restore_handler(
-        &self,
-        core_id: &str,
-        address: &str,
-        previous: Option<InboxHandlerRecord>,
-    ) {
+    fn restore_handler(&self, core_id: &str, address: &str, previous: Option<InboxHandlerRecord>) {
         let key = format!("{core_id}\0{address}");
         let mut guard = self.handlers.lock_unpoisoned();
         match previous {
@@ -689,71 +662,38 @@ impl InboxService {
         }
     }
 
-    /// Atomically verifies no Sigo input has touched `(core_id, address)` since `since_ms`
-    /// and claims the handler slot before pressing answer keys (decision 0131).
-    pub fn try_claim_answer_handler(
-        &self,
-        core_id: &str,
-        address: &str,
-        holder: HandlerHolder,
-        since_ms: Option<u64>,
-    ) -> Result<Option<InboxHandlerRecord>, crate::error::InboxHandlerConflict> {
-        let key = format!("{core_id}\0{address}");
-        let mut guard = self.handlers.lock_unpoisoned();
-        if let Some(since) = since_ms
-            && guard.get(&key).is_some_and(|rec| rec.at >= since)
-        {
-            return Err(crate::error::InboxHandlerConflict);
-        }
-        if guard.len() >= MAX_HANDLER_RECORDS
-            && !guard.contains_key(&key)
-            && let Some(oldest_key) = guard
-                .iter()
-                .min_by_key(|(_, rec)| rec.at)
-                .map(|(k, _)| k.clone())
-        {
-            guard.remove(&oldest_key);
-        }
-        let previous = guard.insert(
-            key,
-            InboxHandlerRecord {
-                holder,
-                at: self.config.now_ms(),
-                input: None,
-            },
-        );
-        Ok(previous)
-    }
-
-    /// Records a successfully answered request so concurrent/duplicate replies observe first-answer-wins.
+    /// Remembers who answered the request, so that a second answer finds it handled.
     pub fn record_answered_request(
         &self,
         core_id: &str,
         address: &str,
-        request: AnsweredRequest,
+        (turn, blocked_at): (u64, u64),
         holder: HandlerHolder,
         input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
     ) {
         let key = format!("{core_id}\0{address}");
-        let handler = InboxHandlerRecord {
-            holder,
-            at: self.config.now_ms(),
-            input,
-        };
         let mut guard = self.answered_requests.lock_unpoisoned();
-        if let Some(answered) = guard.get_mut(&key) {
-            answered.record(request, handler);
-            return;
-        }
         if guard.len() >= MAX_HANDLER_RECORDS
+            && !guard.contains_key(&key)
             && let Some(oldest_key) = guard
                 .iter()
-                .min_by_key(|(_, answered)| answered.last_answer_at())
+                .min_by_key(|(_, answered)| answered.handler.at)
                 .map(|(k, _)| k.clone())
         {
             guard.remove(&oldest_key);
         }
-        guard.insert(key, AnsweredQuestions::new(request, handler));
+        guard.insert(
+            key,
+            AnsweredRequest {
+                turn,
+                blocked_at,
+                handler: InboxHandlerRecord {
+                    holder,
+                    at: self.config.now_ms(),
+                    input,
+                },
+            },
+        );
     }
 
     fn answered_request_handler(
@@ -762,14 +702,39 @@ impl InboxService {
         address: &str,
         turn: u64,
         blocked_at: u64,
-        question: &str,
     ) -> Option<InboxHandlerInfo> {
         let key = format!("{core_id}\0{address}");
         self.answered_requests
             .lock_unpoisoned()
             .get(&key)
-            .and_then(|answered| answered.handler(turn, blocked_at, question))
-            .map(handler_to_proto)
+            .filter(|answered| (answered.turn, answered.blocked_at) == (turn, blocked_at))
+            .map(|answered| handler_to_proto(&answered.handler))
+    }
+
+    /// This device answers the terminal's request in Chat: Quick replies wait until the guard is dropped, and the
+    /// device is not told that somebody else handled the request.
+    pub async fn hold_replies(
+        &self,
+        core_id: &str,
+        address: &str,
+        session_id: &str,
+    ) -> tokio::sync::MutexGuard<'_, ()> {
+        let guard = self.terminal_lock(core_id, address).lock().await;
+        let request = self.agents.current().and_then(|projected| {
+            projected
+                .inbox
+                .entries
+                .iter()
+                .find(|entry| {
+                    entry.reference.core_id.as_str() == core_id
+                        && entry.reference.address.as_str() == address
+                })
+                .and_then(|entry| entry.request.clone())
+        });
+        if let Some(request) = request {
+            self.notifications.record_replied(session_id, &request);
+        }
+        guard
     }
 
     /// Credits Chat input so subsequent stale checks know `holder` interacted with this terminal.

@@ -38,19 +38,7 @@ body{margin:0}
       </div>
     </sc-if>
 
-    <!-- How much of the agent's own limits is used, from the agent itself -->
-    <sc-if value="{{usage}}" hint-placeholder-val="{{ false }}">
-      <div role="dialog" aria-label="Usage" style="{{s.usageCard}}">
-        <sc-for list="{{usage}}" as="w" hint-placeholder-count="2">
-          <div style="display: flex; flex-direction: column; gap: 6px">
-            <div style="display: flex; gap: 8px"><span style="flex: 1">{{w.name}}</span><span style="font-variant-numeric: tabular-nums">{{w.used}}</span></div>
-            <div style="height: 4px; border-radius: var(--radius-capsule); background: var(--fill-strong); overflow: hidden"><div style="{{w.bar}}"></div></div>
-            <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{w.resets}}</span>
-          </div>
-        </sc-for>
-      </div>
-    </sc-if>
-
+    <sc-if value="{{hasField}}" hint-placeholder-val="{{ true }}">
     <div style="{{s.box}}">
       <sc-if value="{{images}}" hint-placeholder-val="{{ false }}">
         <div role="group" aria-label="2 images" style="display: flex; gap: 8px; padding: 4px 4px 0">
@@ -80,35 +68,39 @@ body{margin:0}
           <button type="button" aria-label="Stop {{agentName}}" title="Stop (esc)" style="{{s.stop}}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2.500" fill="currentColor"></rect></svg></button>
         </sc-if>
         <sc-if value="{{canSend}}" hint-placeholder-val="{{ true }}">
-          <button type="button" aria-label="Send" title="Send (⏎)" aria-disabled="{{sendOff}}" style="{{s.send}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"></path></svg></button>
+          <button type="button" aria-label="{{sendLabel}}" title="Send (⏎)" aria-disabled="{{sendOff}}" style="{{s.send}}">{{sendText}}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"></path></svg></button>
         </sc-if>
       </div>
     </div>
 
-    <!-- The agent's own settings, and only what is not normal beside them (rule W3): an upload, a message that did not leave, a limit that is nearly used up. A Bot has its settings in Bot home -->
+    </sc-if>
+
+    <!-- The agent's own settings, and only what is not normal beside them (rule W3): an upload, a message that did not leave, a setting the agent did not take. At the end the agent's limits (board ChatLimits), when it reported any. A Bot has its settings in Bot home -->
     <sc-if value="{{hasRow}}" hint-placeholder-val="{{ true }}">
-      <div style="min-height: 28px; display: flex; align-items: center; gap: 2px; padding: 0 4px">
+      <div style="min-height: 28px; display: flex; align-items: center; gap: 2px; padding: 0 10px">
         <sc-for list="{{settings}}" as="c" hint-placeholder-count="2">
           <button type="button" class="cc-quiet" aria-haspopup="menu" aria-expanded="{{c.open}}" aria-label="{{c.setting}}: {{c.label}}" title="{{c.setting}}" style="{{c.style}}">{{c.label}}<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m6 9 6 6 6-6"></path></svg></button>
         </sc-for>
         <span role="status" style="{{s.note}}">{{note}}</span>
-        <sc-if value="{{nearLimit}}" hint-placeholder-val="{{ false }}"><button type="button" class="cc-quiet" aria-haspopup="dialog" aria-expanded="true" style="{{s.limit}}">{{nearLimit}}</button></sc-if>
+        <sc-if value="{{limits}}" hint-placeholder-val="{{ true }}"><dc-import name="ChatLimits" platform="desk" theme="{{theme}}" bare="{{ true }}" reading="{{limits.reading}}" closed="{{limits.closed}}" hint-size="28px,28px"></dc-import></sc-if>
       </div>
     </sc-if>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"agent":{"editor":"enum","options":["claude","codex"],"default":"claude"},"state":{"editor":"enum","options":["idle","typing","working","queue","notSent","image","imageWaiting","plus","mention","command","skill","model","effort","permissions","usage"],"default":"idle"},"bare":{"editor":null},"who":{"editor":null},"placeholder":{"editor":null},"off":{"editor":null},"text":{"editor":null},"textSize":{"editor":null},"$preview":{"width":640,"height":380}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"agent":{"editor":"enum","options":["claude","codex","agy"],"default":"claude"},"state":{"editor":"enum","options":["idle","typing","working","queue","notSent","image","imageWaiting","plus","mention","command","skill","model","effort","permissions","settingFailed","limits","limitNear"],"default":"idle"},"bare":{"editor":null},"who":{"editor":null},"placeholder":{"editor":null},"off":{"editor":null},"text":{"editor":null},"part":{"editor":null},"ticked":{"editor":null},"textSize":{"editor":null},"limit":{"editor":null},"$preview":{"width":640,"height":380}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // typing: a message of several lines. working: the agent works, Stop takes the place of Send. queue: a message written meanwhile; it waits its turn. notSent: it stays in the field, and Send is how to try again (rule A14).
-    // plus, mention, command, skill: menus for what goes into the message. model, effort, permissions: the agent's own settings; model is drawn while the agent works. usage: a limit is nearly used up
+    // plus, mention, command, skill: menus for what goes into the message. model, effort, permissions: the agent's own settings; model is drawn while the agent works. settingFailed: the agent kept what it had. limits: the ring with its card open; limitNear: 80% or more, so words stand beside the ring
     const state = this.props.state ?? 'idle';
-    const codex = (this.props.agent ?? 'claude') === 'codex';
+    const who = this.props.agent ?? 'claude', codex = who === 'codex', agy = who === 'agy';
     // Mounted in a conversation: no ground of its own. who, placeholder: who gets the message; a Bot has no settings row. off: sending would fail now. text: what is written already
     const bare = !!this.props.bare, off = this.props.off === true || this.props.off === 'true';
-    const agentName = this.props.who ?? (codex ? 'Codex' : 'Claude Code');
+    // part: in a chat the field is the last row of the card at the bottom (board ChatThread) and the settings stand under that card, so the two are mounted apart. ticked: how many options of a question are ticked; Send sends them, and says so
+    const part = this.props.part ?? '', ticked = Number(this.props.ticked ?? 0);
+    const agentName = this.props.who ?? { codex: 'Codex', agy: 'Antigravity', claude: 'Claude Code' }[who];
     const size = Number(this.props.textSize ?? 14) + 1, line = Math.round(size * 1.6);
     const working = state === 'working' || state === 'queue' || state === 'model';
 
@@ -126,17 +118,19 @@ class Component extends DCLogic {
       mention: () => make('Files matching keymap', 420, 0, [file('keymap.ts', 'packages/keymap/src', true), file('keymap.test.ts', 'packages/keymap/src'), file('keymap-settings.tsx', 'apps/desktop/src/settings'), file('keymap.md', 'docs')]),
       command: () => make('Commands', 0, 0, codex
         ? [['/model', 'choose what model and reasoning effort to use'], ['/permissions', 'choose what Codex is allowed to do'], ['/review', 'review my current changes and find issues'], ['/new', 'start a new chat during a conversation'], ['/compact', 'summarize conversation to prevent hitting the context limit'], ['/diff', 'show git diff (including untracked files)']].map(([n, d], i) => item(n, d, { mono: true, width: 100, on: !i }))
-        : [['/model', 'Set the AI model for Claude Code'], ['/review', 'Review a pull request'], ['/clear', 'Start a new conversation'], ['/compact', 'Clear the history but keep a summary'], ['/cost', 'Show the cost and time of this session']].map(([n, d], i) => item(n, d, { mono: true, width: 100, on: !i }))),
+        : [['/model', 'Set the AI model for Claude Code'], ['/review', 'Review a pull request'], ['/clear', 'Start a new conversation'], ['/compact', 'Clear the history but keep a summary'], ['/status', 'Show the version, the account and what is connected']].map(([n, d], i) => item(n, d, { mono: true, width: 100, on: !i }))),
       skill: () => make('Skills matching pl', 0, 0, [['playwright', 'Drive a real browser to test and screenshot web pages'], ['plan-review', 'Check a plan against the code before work starts'], ['deploy-pipeline', 'Ship the current branch through staging to production']].map(([n, d], i) => item((codex ? '$' : '/') + n, d, { mono: true, width: 128, on: !i }))),
-      model: () => make('Model', 400, 0, codex
-        ? pick(108, 'GPT-6.1 Terra', [['GPT-6.2-Sol', 'Fast, go-to model for coding and everyday work'], ['GPT-6.2-Astra', 'Most capable for complex coding and professional work'], ['GPT-6.1 Terra', 'Efficient, and strong at pictures and computer use'], ['GPT-6-Luna', 'Fast and affordable for easier tasks']])
-        : pick(72, 'Sonnet', [['Default', 'Use the default model'], ['Opus', 'Most capable for ambitious work'], ['Sonnet', 'Most efficient for everyday tasks'], ['Haiku', 'Fastest for quick answers'], ['Fable', 'For your hardest and longest-running tasks']]),
-        { title: true, foot: codex ? 'Changes when Codex is done with this turn. Only this conversation.' : 'Changes when Claude Code is done with this turn. New conversations use it too.' }),
-      effort: () => make('Effort', 400, codex ? 112 : 80, codex
-        ? pick(72, 'xhigh', [['low', 'Fast responses with lighter reasoning'], ['medium', 'Balances speed and reasoning depth'], ['high', 'Greater reasoning depth for complex problems'], ['xhigh', 'Extra high reasoning depth for complex problems'], ['max', 'Maximum reasoning depth for the hardest problems']])
+      // A choice is for this conversation and never changes what new ones start with; the menu says so, and says when while the agent works
+      model: () => make('Model', 460, 10, codex
+        ? pick(108, 'GPT-6.2-Sol', [['GPT-6.2-Sol', 'Fast, go-to model for coding and everyday work'], ['GPT-6.2-Astra', 'Most capable for complex coding and professional work'], ['GPT-6.1 Terra', 'Efficient, and strong at pictures and computer use'], ['GPT-6-Luna', 'Fast and affordable for easier tasks']])
+        : agy ? pick(120, 'Gemini 4 Neon', [['Gemini 4 Neon', ''], ['Gemini 4 Carbon', '']])
+        : [...pick(148, 'Opus 5.6', [['Default (recommended)', 'Opus 5.6 · For complex work and everyday tasks'], ['Opus 5.6', 'For complex work and everyday tasks'], ['Fable 5.2', 'For your toughest challenges'], ['Sonnet 5.6', 'Most efficient for simpler tasks'], ['Haiku 5.5', 'Fastest for quick answers']]), item('More models…', '', { apart: true })],
+        { title: true, foot: 'Only for this conversation. Changes when ' + agentName + ' is done with this turn.' }),
+      effort: () => make('Effort', 400, agy ? 118 : 94, codex
+        ? pick(72, 'high', [['low', 'Fast responses with lighter reasoning'], ['medium', 'Balances speed and reasoning depth'], ['high', 'Greater reasoning depth for complex problems'], ['xhigh', 'Extra high reasoning depth for complex problems'], ['max', 'Maximum reasoning depth for the hardest problems']])
         : pick(72, 'High', [['Low', 'Quick, with minimal overhead'], ['Medium', 'Balanced, with standard testing'], ['High', 'Comprehensive, with extensive testing'], ['Extra high', 'Deeper reasoning than high'], ['Max', 'Deepest reasoning']]),
-        { title: true, foot: 'Only this conversation.' }),
-      permissions: () => make('Permissions', 440, 176, pick(80, 'Default', [['Read Only', 'Reads files in this folder. Asks before it changes a file or uses the internet.'], ['Default', 'Reads and changes files in this folder and runs commands. Asks before it uses the internet or changes other files.'], ['Full Access', 'Changes files anywhere and uses the internet without asking.']]), { title: true })
+        { title: true, foot: 'Only for this conversation.' }),
+      permissions: () => make('Permissions', 440, 152, pick(80, 'Default', [['Read Only', 'Reads files in this folder. Asks before it changes a file or uses the internet.'], ['Default', 'Reads and changes files in this folder and runs commands. Asks before it uses the internet or changes other files.'], ['Full Access', 'Changes files anywhere and uses the internet without asking.']]), { title: true })
     };
 
     const plain = (text) => ({ text, style: '' });
@@ -151,33 +145,30 @@ class Component extends DCLogic {
     }[state] ?? null;
     const asks = { model: 'Model', effort: 'Effort', permissions: 'Permissions' };
     const setting = (name, label) => ({ setting: name, label, open: String(asks[state] === name), style: 'height: 28px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: ' + (asks[state] === name ? 'var(--fill-regular); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + '; font: inherit; font-size: 12px; line-height: 16px; white-space: nowrap;' });
-    const settings = this.props.who ? [] : codex ? [setting('Model', 'GPT-6.1 Terra'), setting('Effort', 'xhigh'), setting('Permissions', 'Default permissions')] : [setting('Model', state === 'model' ? 'Sonnet' : 'Opus 5.5'), setting('Effort', 'High')];
+    const settings = this.props.who ? [] : codex ? [setting('Model', 'GPT-6.2-Sol'), setting('Effort', 'high'), setting('Permissions', 'Default permissions')] : [setting('Model', agy ? 'Gemini 4 Neon' : 'Opus 5.6'), setting('Effort', 'High')];
     // Before Send the note says only that images upload; after Send, that the message waits for them
-    const note = { image: 'Uploading 1 image', imageWaiting: 'Uploading 1 image. It is sent when that is done.', queue: 'Sent when ' + agentName + ' is done with this turn', notSent: 'Not sent. MacBook Pro did not reply.' }[state] ?? '';
+    const note = { image: 'Uploading 1 image', imageWaiting: 'Uploading 1 image. It is sent when that is done.', queue: 'Sent when ' + agentName + ' is done with this turn', notSent: 'Not sent. MacBook Pro did not reply.', settingFailed: agentName + ' kept ' + (codex ? 'GPT-6.2-Sol' : agy ? 'Gemini 4 Neon' : 'Opus 5.6') }[state] ?? '';
     const round = 'width: 32px; height: 32px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule);';
-    const bar = (n) => 'width: ' + n + '%; height: 100%; border-radius: var(--radius-capsule); background: var(--fg-muted);';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', agentName,
       placeholder: this.props.placeholder ?? 'Message ' + agentName,
       menu: menus[state] ? menus[state]() : null, plusOpen: String(state === 'plus'),
-      empty: !written, parts: written, settings, note, hasRow: settings.length > 0 || !!note,
+      empty: !written, parts: written, settings, note, hasField: part !== 'row', hasRow: part !== 'field' && (settings.length > 0 || !!note),
       images: withImages ? [['Picture 1', true], ['Picture 2', false]].map(([label, busy]) => ({ label, busy, style: 'display: block; border-radius: var(--radius-row); background: var(--surface-ground);' + (busy ? ' opacity: .4;' : '') })) : null,
-      canStop: working, canSend: !working || !!written, sendOff: String(!written || off),
-      nearLimit: state === 'usage' ? '82% of this week used' : '',
-      usage: state === 'usage' ? [{ name: '5 hours', used: '34%', resets: 'Starts again at 15:40', bar: bar(34) }, { name: 'This week', used: '82%', resets: 'Starts again on Monday, 9:00', bar: bar(82) }] : null,
+      canStop: working, canSend: !working || !!written, sendOff: String(!written && !ticked || off), sendText: ticked ? 'Send ' + ticked : '', sendLabel: ticked ? 'Send ' + ticked + ' answers' : 'Send',
+      // Mounted in a conversation the ring is closed; limit names another reading than the usual one
+      limits: this.props.who ? null : { reading: this.props.limit ?? (state === 'limitNear' ? 'near' : agy ? 'groups' : 'normal'), closed: String(state !== 'limits') },
       s: {
         root: 'color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased;' + (bare ? '' : ' min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 12px 6px; background: var(--surface-pane);'),
-        box: 'box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer' + (state === 'idle' || off ? '' : '-focus') + ');',
+        box: 'box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 8px;' + (part ? '' : ' border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer' + (state === 'idle' || off ? '' : '-focus') + ');'),
         area: 'flex: 1; height: ' + line + 'px; padding: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: ' + size + 'px; line-height: ' + line + 'px;',
         text: 'flex: 1; min-width: 0; padding: 4px; font-size: ' + size + 'px; line-height: ' + line + 'px; overflow-wrap: anywhere;',
         caret: 'display: inline-block; width: 1.5px; height: 18px; margin-left: 1px; vertical-align: -4px; background: var(--accent);',
         plus: 'width: 30px; height: 30px; margin: 1px 0; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (state === 'plus' ? 'var(--fill-regular); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + ';',
-        send: round + (written && !off ? ' background: var(--fill-primary); color: var(--fg-on-primary);' : ' background: var(--fill-regular); color: var(--fg-muted);'),
+        send: (ticked ? 'height: 32px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 500; font-variant-numeric: tabular-nums;' : round) + ((written || ticked) && !off ? ' background: var(--fill-primary); color: var(--fg-on-primary);' : ' background: var(--fill-regular); color: var(--fg-muted);'),
         stop: round + ' background: var(--fill-regular); color: var(--fg);',
         spin: 'color: var(--fg); font-family: var(--font-mono); font-size: 15px; line-height: 16px;',
-        note: 'flex: 1; min-width: 0; padding: 0 6px; text-align: ' + (settings.length ? 'right' : 'left') + '; font-size: 12px; line-height: 16px; color: ' + (state === 'notSent' ? 'var(--danger)' : 'var(--fg-subtle)') + ';',
-        limit: 'height: 28px; flex: none; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; line-height: 16px;',
-        usageCard: 'position: absolute; z-index: 5; right: 0; bottom: 34px; width: 280px; box-sizing: border-box; padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover);'
+        note: 'flex: 1; min-width: 0; padding: 0 6px; text-align: ' + (settings.length ? 'right' : 'left') + '; font-size: 12px; line-height: 16px; color: ' + (state === 'notSent' ? 'var(--danger)' : 'var(--fg-subtle)') + ';'
       }
     };
   }

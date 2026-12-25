@@ -32,27 +32,13 @@ export function quickReplyMenuItems(
   return items;
 }
 
-// Copy for Quick reply (IOSQuickReply) and Stale request (IOSStateStale). Keys are literal keystrokes without inferring TUI option meanings.
+// Copy for Stale request (IOSStateStale).
 
-/** Both summary cards and Quick reply show only 1-3, Enter, and Esc without inferring TUI options. */
-export const CARD_REPLY_KEYS: readonly QuickReplyKey[] = ["1", "2", "3", "enter", "esc"];
-
-/** Quick reply lays out all five keys in a single row per the design board. */
-export const KEY_ROWS: readonly (readonly QuickReplyKey[])[] = [CARD_REPLY_KEYS];
-
-export function keyGlyph(key: QuickReplyKey): string {
-  return key === "enter" ? "⏎" : key;
-}
-
-export function keyLabel(key: QuickReplyKey): string {
+/** A key somebody pressed, as the terminal got it. */
+function keyLabel(key: QuickReplyKey): string {
   if (key === "enter") return "Enter";
   if (key === "esc") return "Esc";
   return `Press ${key}`;
-}
-
-/** Screen-reader labels for inline reply keys: "Send 1", "Send Enter", "Send esc". */
-export function cardKeyLabel(key: QuickReplyKey): string {
-  return key === "enter" ? "Send Enter" : `Send ${keyGlyph(key)}`;
 }
 
 /** Relative past time: "6 min ago", or "just now" when under 1 minute. */

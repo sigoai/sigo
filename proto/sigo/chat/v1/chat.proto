@@ -1,0 +1,644 @@
+syntax = "proto3";
+
+package sigo.chat.v1;
+
+import "sigo/rpc/v1/rpc.proto";
+import "sigo/terminals/v1/terminal.proto";
+
+// The Chat view of one agent terminal (ADR-0102). The Host daemon turns the terminal into one Chat state, a list of
+// rows and one status, and clients draw it. All words in it are ready to show; clients neither regroup nor reword.
+//
+// Times are Unix milliseconds on the computer; 0 means unknown.
+service ChatService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
+  // The Chat state now, then every change. It reads the terminal only while somebody watches.
+  rpc Watch(ChatServiceWatchRequest) returns (stream ChatServiceWatchResponse);
+  // Rows before one the client has. NOT_FOUND when that row or conversation is gone: watch again.
+  rpc ReadOlder(ChatServiceReadOlderRequest) returns (ChatServiceReadOlderResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // What a row or a step opens to. NOT_FOUND when it is gone: watch again.
+  rpc ReadDetail(ChatServiceReadDetailRequest) returns (ChatServiceReadDetailResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // The commands and skills the `/` list offers.
+  rpc ReadCommands(ChatServiceReadCommandsRequest) returns (ChatServiceReadCommandsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // The choices of one setting. The agent may have to open its own list for a moment.
+  rpc ReadChoices(ChatServiceReadChoicesRequest) returns (ChatServiceReadChoicesResponse);
+
+  // Every call below reads the screen again before it presses a key, and needs a device that may type.
+  rpc Send(ChatServiceSendRequest) returns (ChatServiceSendResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  // Saves an image on the computer for a later Send.
+  rpc PutImage(ChatServicePutImageRequest) returns (ChatServicePutImageResponse);
+  rpc Answer(ChatServiceAnswerRequest) returns (ChatServiceAnswerResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  // A key or text for the open panel, the only place where a client names a key.
+  rpc Press(ChatServicePressRequest) returns (ChatServicePressResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  // Ends the turn. When it does not end, the status turns into a panel with the agent's own keys.
+  rpc Stop(ChatServiceStopRequest) returns (ChatServiceStopResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  // Changes a setting for this conversation only. Set while the agent works, it is applied when the turn ends.
+  rpc Set(ChatServiceSetRequest) returns (ChatServiceSetResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+}
+
+// Rows
+
+message ChatRow {
+  string id = 1;
+  int64 at = 2 [jstype = JS_NUMBER];
+  oneof kind {
+    ChatYou you = 3;
+    ChatReply reply = 4;
+    ChatSteps steps = 5;
+    ChatAgent agent = 6;
+    ChatNotice notice = 7;
+  }
+  // On the last row of a finished turn.
+  ChatTurnEnd end = 8;
+  // ReadDetail has more to show.
+  bool opens = 9;
+}
+
+// A message, or a slash or `!` command, the person sent.
+message ChatYou {
+  string text = 1;
+  // Paths on the computer.
+  repeated string images = 2;
+  bool command = 3;
+  // The Send this row came from, so the device that sent it can drop its own copy.
+  string send_id = 4;
+}
+
+message ChatReply {
+  // Markdown.
+  string text = 1;
+}
+
+// Everything the agent did between two messages, on one line.
+message ChatSteps {
+  // "Read 2 files, edited 1 file".
+  string line = 1;
+  // "1 failed"; empty when nothing did.
+  string problem = 2;
+  bool running = 3;
+  // Set when the row is a single step: draw it instead of `line`, and open it by its own id.
+  ChatStep step = 4;
+}
+
+enum ChatStepKind {
+  CHAT_STEP_KIND_UNSPECIFIED = 0;
+  CHAT_STEP_KIND_COMMAND = 1;
+  CHAT_STEP_KIND_FILE = 2;
+  CHAT_STEP_KIND_EDIT = 3;
+  CHAT_STEP_KIND_SEARCH = 4;
+  CHAT_STEP_KIND_THINKING = 5;
+  CHAT_STEP_KIND_QUESTION = 6;
+  CHAT_STEP_KIND_AGENT = 7;
+  CHAT_STEP_KIND_OTHER = 8;
+}
+
+enum ChatWorkState {
+  CHAT_WORK_STATE_UNSPECIFIED = 0;
+  CHAT_WORK_STATE_RUNNING = 1;
+  CHAT_WORK_STATE_DONE = 2;
+  CHAT_WORK_STATE_FAILED = 3;
+  CHAT_WORK_STATE_STOPPED = 4;
+}
+
+message ChatStep {
+  string id = 1;
+  ChatStepKind kind = 2;
+  // "Ran", "Running", "Thought for 12s".
+  string verb = 3;
+  // What it was done to: a command, a path, a pattern. A command is drawn in monospace.
+  string subject = 4;
+  // "4 places in 2 files"; quiet, after the subject.
+  string note = 5;
+  // "3 tests failed"; in the danger color.
+  string problem = 6;
+  uint32 added = 7;
+  uint32 removed = 8;
+  ChatWorkState state = 9;
+  int64 duration_ms = 10 [jstype = JS_NUMBER];
+  bool opens = 11;
+}
+
+// A subagent.
+message ChatAgent {
+  string name = 1;
+  string task = 2;
+  // What it does now, or how it ended: "Reading keymap.ts", "6 tools · 1m 12s".
+  string line = 3;
+  ChatWorkState state = 4;
+  bool background = 5;
+  uint32 tools = 6;
+  int64 duration_ms = 7 [jstype = JS_NUMBER];
+}
+
+enum ChatNoticeTone {
+  CHAT_NOTICE_TONE_UNSPECIFIED = 0;
+  CHAT_NOTICE_TONE_PLAIN = 1;
+  CHAT_NOTICE_TONE_FAILED = 2;
+  // A line across the conversation: a compaction, a new conversation.
+  CHAT_NOTICE_TONE_DIVIDER = 3;
+}
+
+message ChatNotice {
+  string text = 1;
+  // Drawn in monospace after the text.
+  string code = 2;
+  ChatNoticeTone tone = 3;
+}
+
+message ChatTurnEnd {
+  int64 at = 1 [jstype = JS_NUMBER];
+  int64 duration_ms = 2 [jstype = JS_NUMBER];
+  repeated ChatFileChange files = 3;
+}
+
+message ChatFileChange {
+  // As shown, from the agent's folder.
+  string path = 1;
+  // The whole path, to open it.
+  string file = 2;
+  uint32 added = 3;
+  uint32 removed = 4;
+  // The change itself, for one that waits for permission.
+  repeated ChatLine lines = 5;
+}
+
+// Details
+
+enum ChatLineKind {
+  CHAT_LINE_KIND_UNSPECIFIED = 0;
+  CHAT_LINE_KIND_PLAIN = 1;
+  CHAT_LINE_KIND_ADDED = 2;
+  CHAT_LINE_KIND_REMOVED = 3;
+  // A file name, or the head of a diff's part.
+  CHAT_LINE_KIND_HEAD = 4;
+  // What Sigo says, such as "Nothing printed yet".
+  CHAT_LINE_KIND_QUIET = 5;
+}
+
+message ChatLine {
+  string text = 1;
+  // The line number in the file; 0 when it has none.
+  uint32 number = 2;
+  ChatLineKind kind = 3;
+}
+
+message ChatDetail {
+  // The steps of a `steps` row, or of a subagent.
+  repeated ChatStep steps = 1;
+  // Output, a diff, part of a file, search results.
+  repeated ChatLine lines = 2;
+  // Thinking, a subagent's result, the summary of a compaction. Markdown.
+  string text = 3;
+  // "Lines 12 to 17 of 212", "Exit 1 · 21s".
+  string foot = 4;
+  // The file it is about, to open it there; `diff` opens its changes.
+  string file = 5;
+  uint32 line = 6;
+  bool diff = 7;
+}
+
+// Status
+
+message ChatStatus {
+  oneof phase {
+    ChatNotStarted not_started = 1;
+    ChatIdle idle = 2;
+    ChatWorking working = 3;
+    ChatAsking asking = 4;
+    ChatPanel panel = 5;
+    ChatUnavailable unavailable = 6;
+  }
+  ChatTasks tasks = 7;
+  ChatBackground background = 8;
+  // Messages that wait for the turn to end, for an agent that records them.
+  repeated ChatQueued queued = 9;
+  repeated ChatSetting settings = 10;
+  ChatLimits limits = 11;
+  // The last request that was answered.
+  ChatAnswered answered = 12;
+}
+
+message ChatNotStarted {}
+
+message ChatIdle {
+  // What the agent suggests to send next.
+  string suggestion = 1;
+}
+
+message ChatWorking {
+  int64 since = 1 [jstype = JS_NUMBER];
+  // "Running pnpm check".
+  string line = 2;
+  // Subagents at work.
+  uint32 agents = 3;
+}
+
+message ChatAsking {
+  ChatRequest request = 1;
+}
+
+enum ChatRequestKind {
+  CHAT_REQUEST_KIND_UNSPECIFIED = 0;
+  CHAT_REQUEST_KIND_QUESTION = 1;
+  CHAT_REQUEST_KIND_PERMISSION = 2;
+  // A plain list of the agent's own: trust, an update.
+  CHAT_REQUEST_KIND_LIST = 3;
+}
+
+message ChatRequest {
+  // Names exactly this request. An answer to another one fails as stale.
+  string id = 1;
+  ChatRequestKind kind = 2;
+  // What the agent says about it. Markdown.
+  string about = 3;
+  // The command a permission is for, word for word.
+  string command = 4;
+  // The changes a permission is for.
+  repeated ChatFileChange files = 5;
+  // Asked one by one, answered together.
+  repeated ChatQuestion questions = 6;
+  int64 since = 7 [jstype = JS_NUMBER];
+}
+
+message ChatQuestion {
+  string id = 1;
+  string text = 2;
+  // More than one option can be chosen.
+  bool several = 3;
+  repeated ChatOption options = 4;
+  // It also takes an answer in the person's own words.
+  bool own_words = 5;
+}
+
+message ChatOption {
+  string id = 1;
+  string label = 2;
+  string description = 3;
+}
+
+// The agent's own screen, for what Sigo does not read.
+message ChatPanel {
+  // Names this panel. A key for another one fails as stale.
+  string id = 1;
+  ChatScreen screen = 2;
+  // The keys its hint line names, in the agent's words.
+  repeated ChatPanelKey keys = 3;
+  // An address to open on the device in hand, such as a sign-in page.
+  string link = 4;
+  // Why it is here, when that is not plain: "Stop did not take effect".
+  string title = 5;
+  string text = 6;
+  // What is typed is a secret: hide it, and do not keep it.
+  bool secret = 7;
+}
+
+message ChatPanelKey {
+  // What Press takes: "esc", "enter", "up", "ctrl+b", "s".
+  string key = 1;
+  // "Use this session only". Empty for an arrow key.
+  string label = 2;
+}
+
+message ChatScreen {
+  repeated ChatScreenLine lines = 1;
+  // Where the cursor is, from 0; -1 when it is hidden.
+  int32 cursor_line = 2;
+  int32 cursor_column = 3;
+}
+
+message ChatScreenLine {
+  repeated ChatSpan spans = 1;
+}
+
+// Text in one style. Colors are 0xRRGGBB, absent for the terminal's own.
+message ChatSpan {
+  string text = 1;
+  optional uint32 color = 2;
+  optional uint32 background = 3;
+  bool bold = 4;
+  bool dim = 5;
+  bool underline = 6;
+  bool inverse = 7;
+}
+
+enum ChatUnavailableReason {
+  CHAT_UNAVAILABLE_REASON_UNSPECIFIED = 0;
+  // No agent runs in this terminal, or one Chat does not know.
+  CHAT_UNAVAILABLE_REASON_NO_AGENT = 1;
+  // The agent runs, but Sigo cannot read its conversation.
+  CHAT_UNAVAILABLE_REASON_NOT_READABLE = 2;
+  // The terminal itself is gone.
+  CHAT_UNAVAILABLE_REASON_NO_TERMINAL = 3;
+}
+
+message ChatUnavailable {
+  ChatUnavailableReason reason = 1;
+  // One sentence that says why.
+  string text = 2;
+  // The terminal, to show in place of the messages.
+  ChatPanel panel = 3;
+}
+
+message ChatTasks {
+  // "2 of 4 done".
+  string line = 1;
+  // "Running the full check"; empty when none is in progress.
+  string now = 2;
+  repeated ChatTask tasks = 3;
+}
+
+message ChatTask {
+  string id = 1;
+  string text = 2;
+  // Unspecified while it waits.
+  ChatWorkState state = 3;
+  // When it was started.
+  int64 since = 4 [jstype = JS_NUMBER];
+}
+
+message ChatBackground {
+  // "2 agents in the background".
+  string line = 1;
+  repeated ChatBackgroundItem items = 2;
+}
+
+message ChatBackgroundItem {
+  // Opens with ReadDetail.
+  string id = 1;
+  string text = 2;
+  ChatWorkState state = 3;
+  int64 since = 4 [jstype = JS_NUMBER];
+}
+
+message ChatQueued {
+  string id = 1;
+  string text = 2;
+  // As on a `you` row.
+  string send_id = 3;
+}
+
+message ChatSetting {
+  // "model", "effort".
+  string id = 1;
+  string name = 2;
+  // What the agent says it uses now.
+  string value = 3;
+  // Chosen, and applied when the turn ends.
+  string waiting = 4;
+  // The agent did not take the last choice: "Claude Code kept Opus 5.6".
+  string problem = 5;
+}
+
+message ChatChoice {
+  string id = 1;
+  string label = 2;
+  string description = 3;
+  bool current = 4;
+}
+
+message ChatLimits {
+  // One, unless the agent has limits for groups of models.
+  repeated ChatLimitGroup groups = 1;
+  int64 reported_at = 2 [jstype = JS_NUMBER];
+  // This agent does not report itself; the numbers are the computer's newest.
+  bool from_another = 3;
+  // Beside the ring, about the fullest window: "28%", "82% of this week used", "This week is used up".
+  string line = 4;
+  // How full the ring is; absent without a number.
+  optional uint32 used_percent = 5;
+  // Nothing is left, and no paid credits either.
+  bool used_up = 6;
+}
+
+message ChatLimitGroup {
+  string name = 1;
+  repeated ChatLimitWindow windows = 2;
+}
+
+message ChatLimitWindow {
+  // "5 hours", "This week".
+  string name = 1;
+  // Absent after the window was reset, until the agent reports again.
+  optional uint32 used_percent = 2;
+  int64 resets_at = 3 [jstype = JS_NUMBER];
+  // Used up, and the account goes on with paid credits.
+  bool paid_credits = 4;
+}
+
+message ChatAnswered {
+  string request_id = 1;
+  string question = 2;
+  string answer = 3;
+  // The device that answered; empty when that is not known.
+  string device = 4;
+  int64 at = 5 [jstype = JS_NUMBER];
+}
+
+// Watch
+
+message ChatServiceWatchRequest {
+  sigo.terminals.v1.TerminalRef terminal = 1;
+  // How many of the newest rows `full` has.
+  uint32 rows = 2;
+}
+
+message ChatServiceWatchResponse {
+  // The computer's clock, to count time from `since`.
+  int64 now = 1 [jstype = JS_NUMBER];
+  oneof update {
+    ChatFull full = 2;
+    ChatChanged changed = 3;
+  }
+}
+
+// Start over with this. Older rows a client has stay when the first of `rows` is among them.
+message ChatFull {
+  // The agent's app id and name.
+  string agent = 1;
+  string agent_name = 2;
+  string conversation = 3;
+  repeated ChatRow rows = 4;
+  // There are rows before the first one.
+  bool older = 5;
+  ChatStatus status = 6;
+  // This device may type into the terminal.
+  bool may_type = 7;
+}
+
+// Add `added` at the end; put each of `replaced` in the place of the row with its id, if that is loaded.
+message ChatChanged {
+  repeated ChatRow added = 1;
+  repeated ChatRow replaced = 2;
+  // Set when it differs.
+  ChatStatus status = 3;
+}
+
+message ChatServiceReadOlderRequest {
+  sigo.terminals.v1.TerminalRef terminal = 1;
+  string conversation = 2;
+  string before = 3;
+  uint32 rows = 4;
+}
+
+message ChatServiceReadOlderResponse {
+  repeated ChatRow rows = 1;
+  bool older = 2;
+}
+
+message ChatServiceReadDetailRequest {
+  sigo.terminals.v1.TerminalRef terminal = 1;
+  string conversation = 2;
+  string id = 3;
+}
+
+message ChatServiceReadDetailResponse {
+  ChatDetail detail = 1;
+}
+
+message ChatServiceReadCommandsRequest {
+  sigo.terminals.v1.TerminalRef terminal = 1;
+}
+
+message ChatServiceReadCommandsResponse {
+  repeated ChatCommand commands = 1;
+}
+
+message ChatCommand {
+  // With its mark: "/model", "$playwright".
+  string name = 1;
+  string description = 2;
+  // What it takes after its name: "[file]".
+  string hint = 3;
+}
+
+message ChatServiceReadChoicesRequest {
+  sigo.terminals.v1.TerminalRef terminal = 1;
+  string setting = 2;
+}
+
+message ChatServiceReadChoicesResponse {
+  repeated ChatChoice choices = 1;
+  // The agent's own list has more, which this command opens.
+  string more_command = 2;
+  ChatRefusal refusal = 3;
+}
+
+// What a person did
+
+enum ChatRefusalCode {
+  CHAT_REFUSAL_CODE_UNSPECIFIED = 0;
+  // The request or panel is not there any more.
+  CHAT_REFUSAL_CODE_STALE = 1;
+  // The terminal has text nobody sent; it is in `draft`.
+  CHAT_REFUSAL_CODE_DRAFT = 2;
+  // This device may only look.
+  CHAT_REFUSAL_CODE_FORBIDDEN = 3;
+  // The agent waits for something else first.
+  CHAT_REFUSAL_CODE_BUSY = 4;
+  // Nothing was pressed.
+  CHAT_REFUSAL_CODE_NOT_SENT = 5;
+  // It was pressed, but the agent did not react as expected. Look before trying again.
+  CHAT_REFUSAL_CODE_NOT_CONFIRMED = 6;
+}
+
+// Why something the person did had no effect. Absent when it worked.
+message ChatRefusal {
+  ChatRefusalCode code = 1;
+  // One sentence to show where it was done.
+  string text = 2;
+  string draft = 3;
+}
+
+message ChatServiceSendRequest {
+  sigo.terminals.v1.TerminalRef terminal = 1;
+  // Made by the client; comes back on the row.
+  string send_id = 2;
+  string text = 3;
+  // Paths from PutImage.
+  repeated string images = 4;
+  // Replace text in the terminal that nobody sent.
+  bool replace_draft = 5;
+}
+
+message ChatServiceSendResponse {
+  ChatRefusal refusal = 1;
+}
+
+message ChatServicePutImageRequest {
+  sigo.terminals.v1.TerminalRef terminal = 1;
+  bytes data = 2;
+  // "image/png".
+  string media_type = 3;
+}
+
+message ChatServicePutImageResponse {
+  string path = 1;
+  ChatRefusal refusal = 2;
+}
+
+message ChatServiceAnswerRequest {
+  sigo.terminals.v1.TerminalRef terminal = 1;
+  string request_id = 2;
+  // One for each question, in order.
+  repeated ChatQuestionAnswer answers = 3;
+}
+
+message ChatQuestionAnswer {
+  string question_id = 1;
+  repeated string option_ids = 2;
+  // The person's own words, alone or beside the options of a question that takes several.
+  string text = 3;
+}
+
+message ChatServiceAnswerResponse {
+  ChatRefusal refusal = 1;
+}
+
+message ChatServicePressRequest {
+  sigo.terminals.v1.TerminalRef terminal = 1;
+  string panel_id = 2;
+  oneof input {
+    // One of the panel's keys.
+    string key = 3;
+    string text = 4;
+  }
+}
+
+message ChatServicePressResponse {
+  ChatRefusal refusal = 1;
+}
+
+message ChatServiceStopRequest {
+  sigo.terminals.v1.TerminalRef terminal = 1;
+}
+
+message ChatServiceStopResponse {
+  ChatRefusal refusal = 1;
+}
+
+message ChatServiceSetRequest {
+  sigo.terminals.v1.TerminalRef terminal = 1;
+  string setting = 2;
+  // The id of a choice.
+  string choice = 3;
+}
+
+message ChatServiceSetResponse {
+  ChatRefusal refusal = 1;
+}

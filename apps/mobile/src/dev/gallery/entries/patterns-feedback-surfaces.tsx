@@ -21,15 +21,10 @@ import {
   Toggle,
   UnreadTitle,
 } from "../../../ui/index.ts";
-import {
-  MENU_OPTIONS,
-  noop,
-  REQUEST_TEXT,
-  SPACE,
-  SPACE_NAMES,
-  type MenuValue,
-} from "../fixtures.ts";
+import { QUESTIONS } from "../chat-states.ts";
+import { MENU_OPTIONS, noop, SPACE, SPACE_NAMES, type MenuValue } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
+import { RequestDemo } from "./chat-thread-states.tsx";
 
 const LONG_SUMMARY_TITLE = `${SPACE} · Organize terminal verification notes and verify summary card truncation`;
 
@@ -178,7 +173,7 @@ export const patternFeedbackSurfaceEntries: readonly GalleryEntry[] = [
     component: "SummaryCard",
     states: [
       {
-        label: "Needs you · long title, multi-line prompt, and inline reply keys",
+        label: "Needs you, with a long title and the options below",
         render: () => (
           <SummaryCard
             leading={<InitialTile letter="H" tone={1} />}
@@ -190,17 +185,12 @@ export const patternFeedbackSurfaceEntries: readonly GalleryEntry[] = [
             }
             status={<StatusDot status="attention" />}
             time="4 min"
-            request={`${REQUEST_TEXT} This checks formatting, types, Rust, and unit tests. Run now and attach the results?`}
+            request={null}
             tag={<Tag tone="warning">Permission</Tag>}
             meta="sigo · MacBook Pro"
             onPress={noop}
             accessibilityLabel={`${LONG_SUMMARY_TITLE}, Unread, Needs you, 4 min`}
-            replyKeys={["1", "2", "3", "⏎", "esc"].map((glyph) => ({
-              glyph,
-              label: `Send ${glyph === "⏎" ? "Enter" : glyph}`,
-              wide: glyph === "esc",
-              onPress: noop,
-            }))}
+            answer={<RequestDemo request={QUESTIONS.options} />}
           />
         ),
       },

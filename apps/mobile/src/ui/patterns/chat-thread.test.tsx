@@ -1,741 +1,607 @@
-import { act, type ReactElement } from "react";
+import type { ChatSnapshot } from "@sigo/conversations/client";
+import { ChatDetailSchema, ChatRefusalCode, createProto } from "@sigo/daemon-protocol";
+import { act, useState, type ComponentProps } from "react";
+import { Linking } from "react-native";
 import { KeyboardController, useKeyboardState } from "react-native-keyboard-controller";
-import { createRoot, type Root, type TestInstance } from "test-renderer";
-import { describe, expect, it, vi } from "vitest";
+import type { Root } from "test-renderer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  asking,
+  CHAT_RESULT_ROWS,
+  CHAT_ROWS,
+  CHAT_STEP_ROWS,
+  chatRow,
+  chatSnapshot,
+  QUESTIONS,
+  STATUSES,
+} from "../../dev/gallery/chat-states.ts";
+import { FIXED_NOW } from "../../dev/gallery/fixtures.ts";
+import {
+  byTestID,
+  fakeChat,
+  press,
+  refusal,
+  render,
+  shows,
+  textOf,
+} from "../../test/chat-harness.ts";
 import { ChatThread } from "./chat-thread/ChatThread.tsx";
-import type { ChatEntry } from "./chat-thread/chatThreadTypes.ts";
-import { RequestCard } from "./request-card/RequestCard.tsx";
+import { NEW_CARD_MS } from "./request-card/useChatAnswer.ts";
 
 vi.mock("react-native", () => ({
   ActivityIndicator: "ActivityIndicator",
+  Alert: { alert: vi.fn() },
   Image: "Image",
-  Platform: { OS: "android", Version: 36 },
+  Linking: { openURL: vi.fn(async () => true) },
+  Platform: { OS: "ios", Version: 26 },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
-  StyleSheet: { absoluteFill: {} },
+  StyleSheet: { absoluteFill: {}, hairlineWidth: 0.5 },
   Text: "Text",
   TextInput: "TextInput",
   View: "View",
   useWindowDimensions: () => ({ width: 390, height: 844 }),
 }));
-// The status palette mapping only; its animated badge is not under test here.
-vi.mock("../primitives/status-badge/StatusBadge.tsx", () => ({
-  statusColor: (status: string) => `status-${status}`,
-}));
 vi.mock("react-native-reanimated", async () =>
   (await import("../../test/reanimated.ts")).createReanimatedMock(),
 );
-vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 20, left: 0 }),
 }));
-vi.mock("../../platform/theme/useThemeColors.ts", () => ({
-  useThemeColors: () => ({
-    surfaceCanvas: "#07070c",
-    fillPrimary: "#PRIMARY",
-    fgOnPrimary: "#ONPRIMARY",
-    fg: "#FG",
-    fgMuted: "#MUTED",
-    fgSubtle: "#TEXT3",
-    danger: "#DANGER",
-    fgDisabled: "#DISABLED",
-  }),
-}));
 
-const minute = 60_000;
+type Props = ComponentProps<typeof ChatThread>;
 
-const ENTRIES: readonly ChatEntry[] = [
-  { kind: "separator", id: "s", label: "New conversation", time: "10:12" },
-  { kind: "user", id: "u", text: "Wrap up SIGO-13" },
-  { kind: "markdown", id: "m", text: "## Done\n\nMerged `5a993123`." },
-  {
-    kind: "tools",
-    id: "t",
-    tools: [
-      {
-        id: "check",
-        kind: "command",
-        label: "pnpm check",
-        summary: "412 passed",
-        status: "done",
-        block: { label: "Command output", lines: [{ parts: [{ text: "lint passed" }] }] },
-      },
-      {
-        id: "edit",
-        kind: "edit",
-        label: "Edit",
-        summary: "a.ts",
-        counts: { added: 4, removed: 2 },
-        status: "done",
-        block: { label: "File changes", lines: [], open: { file: "src/a.ts", diff: true } },
-      },
-      { id: "run", kind: "command", label: "pnpm test", summary: "12 s", status: "running" },
-    ],
-  },
-  {
-    kind: "subagent",
-    id: "sa",
-    agent: {
-      type: "Explore",
-      task: "Find record kinds",
-      meta: "4 tools · 31 s",
-      status: "done",
-      tools: [
-        { id: "1", label: "Read", summary: "a", status: "done" },
-        { id: "2", label: "Read", summary: "b", status: "done" },
-        { id: "3", label: "Read", summary: "c", status: "done" },
-        { id: "4", label: "Read", summary: "d", status: "done" },
-      ],
-      result: "Found 7 kinds.",
-    },
-  },
-];
-
-function render(node: ReactElement): Root {
-  const renderer = createRoot({ textComponentTypes: ["Text"] });
-  act(() => renderer.render(node));
-  return renderer;
+function Demo({ draft: initial, ...props }: Omit<Props, "onDraftChange">) {
+  const [draft, setDraft] = useState(initial);
+  return <ChatThread {...props} draft={draft} onDraftChange={setDraft} />;
 }
 
-function all(renderer: Root, match: (props: Record<string, unknown>) => boolean): TestInstance[] {
-  return renderer.container.queryAll((element) => match(element.props));
+function open(snapshot: ChatSnapshot = chatSnapshot(), props: Partial<Props> = {}) {
+  const fake = fakeChat();
+  const shown = (next: ChatSnapshot) => (
+    <Demo
+      chat={fake.chat}
+      snapshot={next}
+      computer="MacBook Pro"
+      agentName="Claude Code"
+      folder="sigo"
+      now={FIXED_NOW}
+      draft=""
+      {...props}
+    />
+  );
+  const renderer = render(shown(snapshot));
+  return {
+    ...fake,
+    renderer,
+    update: (next: ChatSnapshot) => act(() => renderer.render(shown(next))),
+  };
 }
 
-function byTestID(renderer: Root, testID: string): TestInstance {
-  const matches = all(renderer, (props) => props.testID === testID);
-  expect(matches).toHaveLength(1);
-  return matches[0] as TestInstance;
-}
+const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+const all = (renderer: Root) => textOf(renderer.container);
+const input = (renderer: Root) => byTestID(renderer, "chat-field-input").props;
+const type = (renderer: Root, text: string) => act(() => void input(renderer).onChangeText(text));
+const send = (renderer: Root) =>
+  act(async () => byTestID(renderer, "chat-field-send").props.onPress());
+const sendButton = (renderer: Root) => byTestID(renderer, "chat-field-send").props;
 
-function textOf(node: TestInstance): string {
-  return node.children.map((child) => (typeof child === "string" ? child : textOf(child))).join("");
-}
-
-describe("RequestCard（iOS）", () => {
-  it("按键模式：等待时长按起点算，五个 44 命中区键带动作读屏名，「还有 N 个」回 Inbox", () => {
-    const onKey = vi.fn();
-    const onTerminal = vi.fn();
-    const onInbox = vi.fn();
-    const renderer = render(
-      <RequestCard
-        quickKeys
-        waitedSince={0}
-        now={4 * minute + 5_000}
-        question="推进 done 吗？"
-        others={1}
-        onKey={onKey}
-        onTerminal={onTerminal}
-        onInbox={onInbox}
-      />,
-    );
-    const card = byTestID(renderer, "request-card");
-    expect(card.props.accessibilityLabel).toBe("Waiting for reply");
-    expect(textOf(card)).toContain("Waiting for reply · 4 min");
-    expect(textOf(byTestID(renderer, "request-card-inbox"))).toBe("1 more");
-
-    const keys = all(renderer, (props) => String(props.testID).startsWith("request-card-key-"));
-    expect(keys.map((key) => key.props.accessibilityLabel)).toEqual([
-      "Send key 1",
-      "Send key 2",
-      "Send key 3",
-      "Send Enter",
-      "Send Esc",
-    ]);
-    for (const key of keys) expect(String(key.props.className)).toContain("h-[44px]");
-    act(() => byTestID(renderer, "request-card-key-escape").props.onPress());
-    expect(onKey).toHaveBeenCalledWith("escape");
-    act(() => byTestID(renderer, "request-card-terminal").props.onPress());
-    expect(onTerminal).toHaveBeenCalledOnce();
-    act(() => byTestID(renderer, "request-card-inbox").props.onPress());
-    expect(onInbox).toHaveBeenCalledOnce();
-  });
-
-  it("选项模式：整行选项，读屏名是键位加原文；没有其他等待时不画「还有 N 个」", () => {
-    const onKey = vi.fn();
-    const renderer = render(
-      <RequestCard
-        waitedSince={0}
-        now={20_000}
-        question="下一步？"
-        others={0}
-        options={[{ key: "2", text: "先等我测完" }]}
-        onKey={onKey}
-        onTerminal={vi.fn()}
-        onInbox={vi.fn()}
-      />,
-    );
-    expect(textOf(byTestID(renderer, "request-card"))).toContain("Waiting for reply · just now");
-    expect(all(renderer, (props) => props.testID === "request-card-inbox")).toHaveLength(0);
-    expect(all(renderer, (props) => props.testID === "request-card-terminal")).toHaveLength(1);
-    const option = byTestID(renderer, "request-card-option-2");
-    expect(option.props.accessibilityLabel).toBe("2 先等我测完");
-    act(() => option.props.onPress());
-    expect(onKey).toHaveBeenCalledWith("2");
-  });
+beforeEach(() => void vi.useFakeTimers({ now: FIXED_NOW }));
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
 });
 
-describe("RequestCard question tool (decision 0119)", () => {
-  it("puts the header before the wait, a description under each label, and Other reply opens the terminal", () => {
-    const onKey = vi.fn();
-    const onTerminal = vi.fn();
-    const renderer = render(
-      <RequestCard
-        waitedSince={0}
-        now={20_000}
-        header="Acceptance"
-        question="Advance to done?"
-        others={0}
-        options={[
-          { key: "1", text: "Mark as unverified", description: "Android checks stay open." },
-          { key: "2", text: "Other reply…", opensTerminal: true },
-        ]}
-        onKey={onKey}
-        onTerminal={onTerminal}
-        onInbox={vi.fn()}
-      />,
+describe("the conversation", () => {
+  it("draws the rows as the computer grouped and worded them, under the name of their day", async () => {
+    const { renderer, readDetail } = open(chatSnapshot({ rows: CHAT_STEP_ROWS }));
+    const messages = () => textOf(byTestID(renderer, "chat-messages"));
+    expect(messages()).toMatch(/^Today, \d+:14Wrap up SIGO-13/);
+    expect(messages()).toContain("pnpm vitest run");
+    expect(messages()).toContain("1 test failed");
+    expect(messages()).toContain("Explore  Find every record kind in transcripts");
+    expect(messages()).toContain("The conversation was compacted");
+
+    readDetail.mockResolvedValue(
+      createProto(ChatDetailSchema, { text: "Found 7 kinds.", foot: "4 steps" }),
     );
-    const card = textOf(byTestID(renderer, "request-card"));
-    expect(card).toContain("Acceptance · Waiting for reply · just now");
-    expect(card).toContain("Android checks stay open.");
-    act(() => byTestID(renderer, "request-card-option-1").props.onPress());
-    expect(onKey).toHaveBeenCalledWith("1");
-    act(() => byTestID(renderer, "request-card-option-2").props.onPress());
-    expect(onTerminal).toHaveBeenCalledOnce();
-    expect(onKey).toHaveBeenCalledOnce();
+    await act(async () => byTestID(renderer, "chat-open-agent").props.onPress());
+    expect(readDetail).toHaveBeenCalledWith("agent", expect.any(AbortSignal));
+    expect(messages()).toContain("Found 7 kinds.4 steps");
   });
 
-  it("with several questions offers only the terminal", () => {
-    const onTerminal = vi.fn();
-    const renderer = render(
-      <RequestCard
-        waitedSince={0}
-        now={0}
-        question="Which areas?"
-        inTerminal
-        others={0}
-        onKey={vi.fn()}
-        onTerminal={onTerminal}
-        onInbox={vi.fn()}
-      />,
-    );
-    expect(textOf(byTestID(renderer, "request-card"))).toContain(
-      "The options are in the terminal; check them there, then come back",
-    );
-    expect(all(renderer, (props) => props.testID === "request-card-key-1")).toHaveLength(0);
-    act(() => byTestID(renderer, "request-card-terminal").props.onPress());
-    expect(onTerminal).toHaveBeenCalledOnce();
+  it("offers to read a row again when it did not load", async () => {
+    const { renderer, readDetail } = open(chatSnapshot({ rows: CHAT_STEP_ROWS }));
+    readDetail.mockRejectedValueOnce(new Error("gone"));
+    await act(async () => byTestID(renderer, "chat-open-agent").props.onPress());
+    expect(all(renderer)).toContain("This did not load.");
+    await press(renderer, "Try again");
+    expect(readDetail).toHaveBeenCalledTimes(2);
   });
-});
 
-describe("RequestCard several questions (decision 0141)", () => {
-  const questions = [
-    {
-      header: "Place",
-      question: "Where?",
-      options: [
-        { key: "1", text: "Materials" },
-        { key: "2", text: "Settings" },
-        { key: "3", text: "Other reply…", opensTerminal: true },
-      ],
-    },
-    {
-      question: "Which parts?",
-      options: [
-        { key: "1", text: "Rules" },
-        { key: "2", text: "Memory" },
-      ],
-      multiple: true,
-    },
-  ];
-
-  it("asks each question in turn and answers them all at once after the last", () => {
-    const onAnswer = vi.fn();
-    const renderer = render(
-      <RequestCard
-        waitedSince={0}
-        now={0}
-        question="Where?"
-        questions={questions}
-        others={0}
-        onKey={vi.fn()}
-        onAnswer={onAnswer}
-        onTerminal={vi.fn()}
-        onInbox={vi.fn()}
-      />,
-    );
-    expect(textOf(byTestID(renderer, "request-card"))).toContain(
-      "Place · 1 of 2 · Waiting for reply",
-    );
-    act(() => byTestID(renderer, "request-card-option-2").props.onPress());
-    expect(onAnswer).not.toHaveBeenCalled();
-    expect(textOf(byTestID(renderer, "request-card"))).toContain("2 of 2");
-    expect(byTestID(renderer, "request-card-next").props.disabled).toBe(true);
-    act(() => byTestID(renderer, "request-card-option-2").props.onPress());
-    expect(byTestID(renderer, "request-card-option-2").props.accessibilityState).toEqual({
-      checked: true,
+  it("ends a turn that changed files with the files and two messages to go on with", async () => {
+    const onOpenChanges = vi.fn();
+    const { renderer, send: sent } = open(chatSnapshot({ rows: CHAT_RESULT_ROWS }), {
+      onOpenChanges,
     });
-    act(() => byTestID(renderer, "request-card-next").props.onPress());
-    expect(onAnswer).toHaveBeenCalledExactlyOnceWith([["2"], ["2"]]);
-  });
-
-  it("goes back with the pick kept, and shows the terminal's last lines in keys mode", () => {
-    const onAnswer = vi.fn();
-    const renderer = render(
-      <RequestCard
-        waitedSince={0}
-        now={0}
-        question="Where?"
-        questions={questions}
-        others={0}
-        onKey={vi.fn()}
-        onAnswer={onAnswer}
-        onTerminal={vi.fn()}
-        onInbox={vi.fn()}
-      />,
-    );
-    act(() => byTestID(renderer, "request-card-option-1").props.onPress());
-    act(() => byTestID(renderer, "request-card-back").props.onPress());
-    expect(textOf(byTestID(renderer, "request-card"))).toContain("1 of 2");
-    const keys = render(
-      <RequestCard
-        waitedSince={0}
-        now={0}
-        question="Action Required"
-        quickKeys
-        tail={["", "Run mkdir?", "  1. Yes", ""]}
-        others={0}
-        onKey={vi.fn()}
-        onTerminal={vi.fn()}
-        onInbox={vi.fn()}
-      />,
-    );
-    expect(textOf(byTestID(keys, "request-card-tail"))).toBe("Run mkdir?\n  1. Yes");
-  });
-});
-
-describe("ChatThread (IOSChat)", () => {
-  function renderThread(props: Partial<Parameters<typeof ChatThread>[0]> = {}) {
-    const handlers = {
-      onSend: vi.fn(async () => true),
-      onKey: vi.fn(),
-      onTerminal: vi.fn(),
-      onInbox: vi.fn(),
-      onRetry: vi.fn(),
-      onLoadOlder: vi.fn(),
-    };
-    const renderer = render(<ChatThread entries={ENTRIES} {...handlers} {...props} />);
-    return { renderer, ...handlers };
-  }
-
-  it("draws the shared conversation: separator, bubble, Markdown, tool rows with status on the icon", () => {
-    const { renderer } = renderThread();
-    const messages = byTestID(renderer, "chat-thread-messages");
-    expect(textOf(messages)).toContain("New conversation · 10:12");
-    expect(textOf(messages)).toContain("Wrap up SIGO-13");
-    expect(textOf(messages)).toContain("Done");
-    expect(textOf(messages)).toContain("Merged 5a993123.");
-    expect(byTestID(renderer, "chat-thread-tool-edit").props.accessibilityLabel).toBe(
-      "Edit, a.ts, 4 lines added, 2 removed, done",
-    );
-    // Only the running row swaps its icon for a spinner (decision 0098).
-    expect(renderer.container.queryAll((node) => node.type === "ActivityIndicator")).toHaveLength(
-      1,
-    );
-
-    const tool = byTestID(renderer, "chat-thread-tool-check");
-    expect(tool.props.accessibilityState).toEqual({ expanded: false });
-    expect(textOf(messages)).not.toContain("lint passed");
-    act(() => tool.props.onPress());
-    expect(textOf(byTestID(renderer, "chat-thread-messages"))).toContain("lint passed");
-  });
-
-  it("opens an edit directly in Changes", () => {
-    const onOpenDiff = vi.fn();
-    const { renderer } = renderThread({ onOpenDiff });
-    const edit = byTestID(renderer, "chat-thread-tool-edit");
-    expect(edit.props.accessibilityRole).toBe("link");
-    act(() => edit.props.onPress());
-    expect(onOpenDiff).toHaveBeenCalledWith("src/a.ts");
-  });
-
-  it("dismisses the keyboard on message taps while leaving controls and the draft usable", () => {
-    const dismiss = vi.mocked(KeyboardController.dismiss).mockClear();
-    const visibility = vi.spyOn(KeyboardController, "isVisible").mockReturnValue(true);
-    try {
-      const onOpenDiff = vi.fn();
-      const { renderer } = renderThread({ draft: "Keep writing", onOpenDiff });
-      const [messageArea] = all(renderer, (props) => typeof props.onTouchStart === "function");
-      const edit = byTestID(renderer, "chat-thread-tool-edit");
-      const touch = (timestamp: number, pageX = 30, touches = [{}]) => ({
-        nativeEvent: { pageX, pageY: 40, timestamp, touches },
-      });
-
-      act(() => {
-        messageArea?.props.onTouchStart(touch(0));
-        messageArea?.props.onTouchEnd(touch(50, 30, []));
-      });
-      expect(dismiss).toHaveBeenCalledOnce();
-
-      act(() => {
-        messageArea?.props.onTouchStart(touch(100));
-        edit.props.onPress();
-        messageArea?.props.onTouchEnd(touch(150, 30, []));
-      });
-      expect(dismiss).toHaveBeenCalledTimes(2);
-      expect(onOpenDiff).toHaveBeenCalledExactlyOnceWith("src/a.ts");
-      expect(byTestID(renderer, "chat-thread-composer-input").props.value).toBe("Keep writing");
-
-      act(() => {
-        messageArea?.props.onTouchStart(touch(200));
-        messageArea?.props.onTouchMove(touch(230, 60));
-        messageArea?.props.onTouchEnd(touch(250, 30, []));
-        messageArea?.props.onTouchStart(touch(300));
-        messageArea?.props.onTouchEnd(touch(850, 30, []));
-        messageArea?.props.onTouchStart(touch(900));
-        messageArea?.props.onTouchCancel();
-        messageArea?.props.onTouchEnd(touch(950, 30, []));
-      });
-      expect(dismiss).toHaveBeenCalledTimes(2);
-    } finally {
-      visibility.mockRestore();
-      dismiss.mockClear();
-    }
-  });
-
-  it("keeps an unanswered request visible while typing and dismisses the keyboard when tapped", () => {
-    vi.mocked(useKeyboardState).mockReturnValue(true);
-    try {
-      const { renderer } = renderThread({
-        request: { waitedSince: 0, now: minute, question: "Advance to done?", others: 0 },
-      });
-      expect(all(renderer, (props) => props.testID === "request-card")).toHaveLength(0);
-      const folded = byTestID(renderer, "chat-thread-folded-request");
-      expect(folded.props.accessibilityLabel).toContain("Advance to done?");
-      act(() => folded.props.onPress());
-      expect(KeyboardController.dismiss).toHaveBeenCalledOnce();
-    } finally {
-      vi.mocked(useKeyboardState).mockReturnValue(false);
-      vi.mocked(KeyboardController.dismiss).mockClear();
-    }
-  });
-
-  it("allows an image-only draft and blocks Send while its upload is pending", async () => {
-    const items = [{ id: "a", uri: "file:///draft.jpg", status: "ready" as const }];
-    const { renderer, onSend } = renderThread({
-      images: { items, pending: false, failed: false, onRemove: vi.fn() },
+    await press(renderer, "2 files changed, 38 lines added, 12 removed. Show changes");
+    expect(onOpenChanges).toHaveBeenCalledWith(undefined);
+    await press(renderer, "Open a pull request");
+    expect(sent).toHaveBeenCalledWith({
+      text: "Open a pull request",
+      images: [],
+      replaceDraft: false,
     });
-    await act(async () => byTestID(renderer, "chat-thread-composer-send").props.onPress());
-    expect(onSend).toHaveBeenCalledWith("");
-    const pending = renderThread({
-      images: { items, pending: true, failed: false, onRemove: vi.fn() },
-    });
-    const send = byTestID(pending.renderer, "chat-thread-composer-send");
-    expect(send.props.disabled).toBe(true);
-    expect(send.props.accessibilityLabel).toBe("Uploading image");
   });
 
-  it("opens a subagent to three nested tools, then the rest and its report", () => {
-    const { renderer } = renderThread();
-    const head = byTestID(renderer, "chat-thread-subagent-Explore");
-    expect(textOf(byTestID(renderer, "chat-thread-messages"))).toContain("4 tools · 31 s");
-    act(() => head.props.onPress());
-    const messages = () => textOf(byTestID(renderer, "chat-thread-messages"));
-    expect(messages()).toContain("Readc");
-    expect(messages()).not.toContain("Readd");
-    expect(messages()).toContain("Found 7 kinds.");
-    const more = all(renderer, (props) => props.accessibilityRole === "button").find(
-      (node) => textOf(node) === "1 more tools",
+  it("shows what runs now, the queued messages, and Stop while there is nothing to send", async () => {
+    const { renderer, stop } = open(chatSnapshot({ status: STATUSES.working }));
+    expect(textOf(byTestID(renderer, "chat-working"))).toBe("Running pnpm check2m");
+    expect(all(renderer)).toContain("Then open a pull request.Waits for this turn to end");
+    expect(textOf(byTestID(renderer, "chat-work"))).toBe(
+      "2 of 4 doneRunning the full check1 agent in the background",
     );
-    act(() => more?.props.onPress());
-    expect(messages()).toContain("Readd");
+    await press(renderer, "2 of 4 done, Running the full check");
+    expect(textOf(byTestID(renderer, "chat-work"))).toContain("Verify on a device");
+
+    stop.mockResolvedValueOnce(refusal("Claude Code is still working."));
+    await act(async () => byTestID(renderer, "chat-field-stop").props.onPress());
+    expect(textOf(byTestID(renderer, "chat-problem"))).toBe("Claude Code is still working.");
+    type(renderer, "Also");
+    expect(shows(renderer, "chat-field-stop")).toBe(false);
+    expect(sendButton(renderer).disabled).toBe(false);
   });
 
-  it("shows why there is no conversation, with the way forward (decision 0091)", () => {
-    const unavailable = renderThread({
-      entries: [],
-      status: "unavailable",
-      statusDetail: "This version of the agent is not supported by this version of Sigo.",
-    });
-    const notice = byTestID(unavailable.renderer, "chat-thread-status");
-    expect(textOf(notice)).toContain("Chat isn't available for this terminal");
-    expect(textOf(notice)).toContain("not supported by this version of Sigo");
-    expect(all(unavailable.renderer, (props) => props.testID === "chat-thread-retry")).toHaveLength(
-      0,
-    );
-    expect(
-      all(unavailable.renderer, (props) => props.testID === "chat-thread-composer-input"),
-    ).toHaveLength(0);
-    act(() => byTestID(unavailable.renderer, "chat-thread-terminal").props.onPress());
-    expect(unavailable.onTerminal).toHaveBeenCalledOnce();
-
-    const failed = renderThread({ entries: [], status: "error" });
-    act(() => byTestID(failed.renderer, "chat-thread-retry").props.onPress());
-    expect(failed.onRetry).toHaveBeenCalledOnce();
-
-    const empty = renderThread({ entries: [], status: "notStarted" });
-    expect(textOf(byTestID(empty.renderer, "chat-thread-status"))).toContain("No conversation yet");
-    expect(all(empty.renderer, (props) => props.testID === "chat-thread-terminal")).toHaveLength(0);
-    byTestID(empty.renderer, "chat-thread-composer-input");
-
-    const loading = renderThread({ entries: [], status: "loading" });
-    expect(byTestID(loading.renderer, "chat-thread-loading").props.accessibilityLabel).toBe(
-      "Loading conversation",
-    );
-  });
-
-  it("asks for earlier messages near the top and shows the pill while they load", () => {
-    const { renderer, onLoadOlder } = renderThread();
-    const scroll = (y: number) =>
-      act(() => {
-        byTestID(renderer, "chat-thread-messages").props.onScroll({
+  const scroll = (renderer: Root, y: number) =>
+    act(
+      () =>
+        void byTestID(renderer, "chat-messages").props.onScroll({
           nativeEvent: {
             contentOffset: { y },
             contentSize: { height: 2000 },
             layoutMeasurement: { height: 600 },
           },
-        });
-      });
-    scroll(900);
-    expect(onLoadOlder).not.toHaveBeenCalled();
-    scroll(10);
-    expect(onLoadOlder).toHaveBeenCalledOnce();
-
-    const loading = renderThread({ loadingOlder: true });
-    expect(
-      all(loading.renderer, (props) => props.accessibilityLabel === "Loading earlier messages"),
-    ).toHaveLength(1);
-  });
-
-  it("keeps the reader's place only while they read earlier messages, so new ones show at the bottom", () => {
-    const { renderer } = renderThread();
-    const messages = () => byTestID(renderer, "chat-thread-messages");
-    const scroll = (y: number) =>
-      act(() => {
-        messages().props.onScroll({
-          nativeEvent: {
-            contentOffset: { y },
-            contentSize: { height: 2000 },
-            layoutMeasurement: { height: 600 },
-          },
-        });
-      });
-    // Holding the first message still would push a new one under the composer while the thread is short.
-    expect(messages().props.maintainVisibleContentPosition).toBeUndefined();
-    scroll(900);
-    expect(messages().props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
-    scroll(1400);
-    expect(messages().props.maintainVisibleContentPosition).toBeUndefined();
-  });
-
-  it("offers Jump to latest once the reader leaves the end, and it takes them back there", async () => {
-    const { renderer } = renderThread();
-    const messages = () => byTestID(renderer, "chat-thread-messages");
-    const jump = () => all(renderer, (props) => props.testID === "chat-thread-jump");
-    // The list stays hidden until it has landed at the end below the composer.
-    expect(messages().props.style).toEqual({ opacity: 0 });
-    act(() => {
-      messages().props.onContentSizeChange(390, 2000);
-      messages().props.onContentInsetChange({ top: 0, bottom: 120 });
-    });
-    // It lands on the next frame, once the new inset has reached the native scroll view.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(messages().props.style).toEqual({ opacity: 1 });
-    // A tap can reach an entry while the message area dismisses the keyboard.
-    expect(messages().props.keyboardShouldPersistTaps).toBe("always");
-    expect(messages().props.keyboardDismissMode).toBe("none");
-    expect(jump()).toHaveLength(0);
-    act(() => {
-      messages().props.onScroll({
-        nativeEvent: {
-          contentOffset: { y: 900 },
-          contentSize: { height: 2000 },
-          layoutMeasurement: { height: 600 },
-        },
-      });
-    });
-    const button = jump()[0];
-    expect(button?.props.accessibilityLabel).toBe("Jump to latest");
-    act(() => (button?.props.onPress as () => void)());
-    expect(jump()).toHaveLength(0);
-  });
-
-  it("puts the request card above the composer; sending trims, clears, and returns text that did not go out", async () => {
-    const onSend = vi.fn(async () => false);
-    const { renderer, onKey } = renderThread({
-      onSend,
-      request: {
-        waitedSince: 0,
-        now: minute,
-        question: "Advance to done?",
-        others: 0,
-        options: [{ key: "1", text: "Advance" }],
-      },
-    });
-    act(() => byTestID(renderer, "request-card-option-1").props.onPress());
-    expect(onKey).toHaveBeenCalledWith("1");
-
-    const input = byTestID(renderer, "chat-thread-composer-input");
-    expect(input.props.placeholder).toBe("Message claude");
-    act(() => input.props.onChangeText("  run check  "));
-    await act(async () => byTestID(renderer, "chat-thread-composer-send").props.onPress());
-    expect(onSend).toHaveBeenCalledExactlyOnceWith("run check");
-    expect(byTestID(renderer, "chat-thread-composer-input").props.value).toBe("run check");
-  });
-
-  it("lists files for @ above the composer and puts the picked one in the draft (SIGO-501)", async () => {
-    vi.useFakeTimers();
-    const searchFiles = vi.fn(async () => [
-      { mention: "src/app.ts", name: "app.ts", dir: "src" },
-      { mention: "docs/", folder: true as const, name: "docs/", dir: "" },
-    ]);
-    const { renderer } = renderThread({ searchFiles });
-    const input = () => byTestID(renderer, "chat-thread-composer-input");
-    act(() => input().props.onChangeText("look at @ap"));
-    act(() =>
-      input().props.onSelectionChange({ nativeEvent: { selection: { start: 11, end: 11 } } }),
-    );
-    await act(() => vi.advanceTimersByTimeAsync(200));
-    expect(searchFiles).toHaveBeenCalledWith("ap", expect.any(AbortSignal));
-    expect(textOf(byTestID(renderer, "chat-file-picker"))).toContain("app.ts");
-    const row = all(renderer, (props) => props.accessibilityLabel === "app.ts, src");
-    act(() => row[0]?.props.onPress());
-    expect(input().props.value).toBe("look at @src/app.ts ");
-    expect(input().props.selection).toEqual({ start: 20, end: 20 });
-    expect(all(renderer, (props) => props.testID === "chat-file-picker")).toHaveLength(0);
-    vi.useRealTimers();
-  });
-
-  it("lists the agent's commands for / at the start, and a tap puts one in the draft (SIGO-512)", async () => {
-    const onTerminal = vi.fn();
-    const listCommands = vi.fn(async () => [
-      { name: "compact", description: "Compact the conversation" },
-      { name: "review", description: "Review the changes", hint: "what to review" },
-      { name: "model", description: "Pick a model", terminal: true as const },
-    ]);
-    const { renderer, onSend } = renderThread({ listCommands, onTerminal });
-    const input = () => byTestID(renderer, "chat-thread-composer-input");
-    const typeAtEnd = (text: string) => {
-      act(() => input().props.onChangeText(text));
-      act(() =>
-        input().props.onSelectionChange({
-          nativeEvent: { selection: { start: text.length, end: text.length } },
         }),
+    );
+
+  it("loads earlier messages near the top, and says when they did not load", async () => {
+    const { renderer, loadOlder } = open(chatSnapshot({ older: true }));
+    scroll(renderer, 900);
+    expect(loadOlder).not.toHaveBeenCalled();
+    let fail: (error: Error) => void = () => undefined;
+    loadOlder.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    scroll(renderer, 10);
+    scroll(renderer, 5);
+    expect(loadOlder).toHaveBeenCalledOnce();
+    expect(all(renderer)).toContain("Loading earlier messages");
+    await act(async () => fail(new Error("gone")));
+    expect(all(renderer)).toContain("Earlier messages did not load.");
+    await press(renderer, "Try again");
+    expect(loadOlder).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the reader's place while they read further up, and counts what arrives below", async () => {
+    const { renderer, update } = open();
+    const list = () => byTestID(renderer, "chat-messages").props;
+    // The list stays hidden until it has landed at the end, above the card.
+    expect(list().style).toEqual({ opacity: 0 });
+    act(() => {
+      list().onContentSizeChange(390, 2000);
+      list().onContentInsetChange({ top: 0, bottom: 120 });
+    });
+    await wait(20);
+    expect(list().style).toEqual({ opacity: 1 });
+    // Holding the first message still would push a new one under the card while the reader is at the end.
+    expect(list().maintainVisibleContentPosition).toBeUndefined();
+    expect(shows(renderer, "chat-jump")).toBe(false);
+
+    scroll(renderer, 900);
+    expect(list().maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+    expect(byTestID(renderer, "chat-jump").props.accessibilityLabel).toBe("Jump to latest");
+    const reply = (id: string) =>
+      chatRow({ id, at: FIXED_NOW, kind: { case: "reply", value: { text: id } } });
+    update(chatSnapshot({ rows: [...CHAT_ROWS, reply("one"), reply("two")] }));
+    expect(byTestID(renderer, "chat-jump").props.accessibilityLabel).toBe("2 new messages");
+    act(() => void byTestID(renderer, "chat-jump").props.onPress());
+    expect(shows(renderer, "chat-jump")).toBe(false);
+  });
+
+  it("puts the keyboard away on a tap on the messages, not on a drag or a long press", () => {
+    const visible = vi.spyOn(KeyboardController, "isVisible").mockReturnValue(true);
+    const { renderer } = open();
+    const [area] = renderer.container.queryAll(
+      ({ props }) => typeof props.onTouchStart === "function",
+    );
+    const touch = (timestamp: number, pageX = 30, touches: readonly object[] = [{}]) => ({
+      nativeEvent: { pageX, pageY: 40, timestamp, touches },
+    });
+    act(() => {
+      area?.props.onTouchStart(touch(0));
+      area?.props.onTouchEnd(touch(50, 30, []));
+    });
+    expect(KeyboardController.dismiss).toHaveBeenCalledOnce();
+    act(() => {
+      area?.props.onTouchStart(touch(200));
+      area?.props.onTouchMove(touch(230, 60));
+      area?.props.onTouchEnd(touch(250, 30, []));
+      area?.props.onTouchStart(touch(300));
+      area?.props.onTouchEnd(touch(850, 30, []));
+    });
+    expect(KeyboardController.dismiss).toHaveBeenCalledOnce();
+    visible.mockRestore();
+  });
+});
+
+describe("a message", () => {
+  it("leaves the field at once, and comes back with the reason when it did not go in", async () => {
+    const { renderer, send: sent } = open();
+    expect(input(renderer).placeholder).toBe("Message Claude Code");
+    expect(sendButton(renderer).disabled).toBe(true);
+    type(renderer, "  Run tests \n");
+    let refuse: (reason: ReturnType<typeof refusal>) => void = () => undefined;
+    sent.mockReturnValueOnce(new Promise((resolve) => (refuse = resolve)));
+    await send(renderer);
+    expect(sent).toHaveBeenCalledWith({ text: "Run tests", images: [], replaceDraft: false });
+    expect(input(renderer).value).toBe("");
+    await act(async () => refuse(refusal("Not sent. MacBook Pro did not reply.")));
+    expect(input(renderer).value).toBe("Run tests");
+    expect(textOf(byTestID(renderer, "chat-problem"))).toBe("Not sent. MacBook Pro did not reply.");
+    // Nothing is sent again by itself.
+    await wait(60_000);
+    expect(sent).toHaveBeenCalledOnce();
+    type(renderer, "Run tests now");
+    expect(shows(renderer, "chat-problem")).toBe(false);
+  });
+
+  it("shows text in the terminal that nobody sent, and sends in its place or takes it over", async () => {
+    const { renderer, send: sent } = open();
+    const draft = refusal("", ChatRefusalCode.DRAFT, "half typed on computer");
+    sent.mockResolvedValueOnce(draft);
+    type(renderer, "Mine");
+    await send(renderer);
+    expect(all(renderer)).toContain("The terminal has text that was not sent");
+    expect(all(renderer)).toContain("half typed on computer");
+    expect(input(renderer).value).toBe("Mine");
+    await press(renderer, "Send mine instead");
+    expect(sent).toHaveBeenLastCalledWith({ text: "Mine", images: [], replaceDraft: true });
+    expect(input(renderer).value).toBe("");
+
+    sent.mockResolvedValueOnce(draft);
+    type(renderer, "Mine");
+    await send(renderer);
+    await press(renderer, "Edit that text");
+    expect(input(renderer).value).toBe("half typed on computer");
+    await send(renderer);
+    expect(sent).toHaveBeenLastCalledWith({
+      text: "half typed on computer",
+      images: [],
+      replaceDraft: true,
+    });
+  });
+
+  it("takes pictures with it, alone or with words, once they are on the computer", async () => {
+    const pictures = { set: vi.fn(), remove: vi.fn(), add: vi.fn(), problem: "" };
+    const saved = { id: "a", uri: "file:///a.jpg", path: "/tmp/a.jpg" };
+    const ready = open(chatSnapshot(), { pictures: { ...pictures, items: [saved] } });
+    await send(ready.renderer);
+    expect(ready.send).toHaveBeenCalledWith({
+      text: "",
+      images: ["/tmp/a.jpg"],
+      replaceDraft: false,
+    });
+    expect(pictures.set).toHaveBeenCalledWith([]);
+
+    const pending = open(chatSnapshot(), {
+      draft: "Look",
+      pictures: { ...pictures, items: [saved, { id: "b", uri: "file:///b.jpg" }] },
+    });
+    expect(sendButton(pending.renderer)).toMatchObject({
+      disabled: true,
+      accessibilityLabel: "The picture is being sent",
+    });
+  });
+
+  it("offers files after @ and the agent's commands after /, and a tap puts one in", async () => {
+    const searchFiles = vi.fn(async () => [
+      { name: "keymap.ts", dir: "src", mention: "src/keymap.ts" },
+    ]);
+    const { renderer, readCommands } = open(chatSnapshot(), { searchFiles });
+    readCommands.mockResolvedValue([
+      { name: "/compact", description: "Compact the conversation", hint: "" },
+      { name: "/model", description: "Choose a model", hint: "" },
+    ] as never);
+    const write = async (text: string) => {
+      type(renderer, text);
+      act(
+        () =>
+          void input(renderer).onSelectionChange({
+            nativeEvent: { selection: { start: text.length, end: text.length } },
+          }),
       );
+      await wait(200);
     };
-    typeAtEnd("/re");
-    await act(async () => undefined);
-    expect(listCommands).toHaveBeenCalledOnce();
-    expect(textOf(byTestID(renderer, "chat-command-picker"))).toBe(
-      "/review what to reviewReview the changes",
-    );
-    act(() => all(renderer, (props) => props.accessibilityLabel === "/review")[0]?.props.onPress());
-    expect(input().props.value).toBe("/review ");
-    expect(input().props.selection).toEqual({ start: 8, end: 8 });
-    expect(all(renderer, (props) => props.testID === "chat-command-picker")).toHaveLength(0);
+    await write("Fix @key");
+    expect(searchFiles).toHaveBeenCalledWith("key", expect.any(AbortSignal));
+    await press(renderer, "keymap.ts, src");
+    expect(input(renderer).value).toBe("Fix @src/keymap.ts ");
+    await write("/mo");
+    expect(byTestID(renderer, "chat-picker").props.accessibilityLabel).toBe("Commands");
+    expect(textOf(byTestID(renderer, "chat-picker"))).toBe("/modelChoose a model");
+    await press(renderer, "/model, Choose a model");
+    expect(input(renderer).value).toBe("/model ");
+  });
+});
 
-    // One that opens a dialog runs at once and brings up the terminal, where the dialog shows.
-    typeAtEnd("/mo");
-    await act(async () => undefined);
-    await act(async () =>
-      all(
-        renderer,
-        (props) => props.accessibilityLabel === "/model, opens in Terminal",
-      )[0]?.props.onPress(),
+describe("a question", () => {
+  const asks = (request: (typeof QUESTIONS)[keyof typeof QUESTIONS]) =>
+    chatSnapshot({ status: asking(request) });
+
+  it("is answered with one tap, but not by a tap meant for what was there before", async () => {
+    const { renderer, answer } = open(asks(QUESTIONS.options));
+    const option = () => byTestID(renderer, "request-option-2").props;
+    expect(option().disabled).toBe(true);
+    act(() => void option().onPress());
+    expect(answer).not.toHaveBeenCalled();
+    await wait(NEW_CARD_MS);
+    expect(option().disabled).toBe(false);
+    answer.mockResolvedValueOnce(refusal("Not sent. MacBook Pro did not reply."));
+    await press(renderer, "Wait for Android");
+    expect(answer).toHaveBeenCalledExactlyOnceWith("r1", [{ questionId: "q1", optionIds: ["2"] }]);
+    expect(textOf(byTestID(renderer, "request-card-problem"))).toBe(
+      "Not sent. MacBook Pro did not reply.",
     );
-    expect(onSend).toHaveBeenCalledExactlyOnceWith("/model");
-    expect(onTerminal).toHaveBeenCalledOnce();
-    // One that was not sent stays in Chat, back in the draft next to the reason.
-    onSend.mockResolvedValueOnce(false);
-    typeAtEnd("/mo");
-    await act(async () => undefined);
-    await act(async () =>
-      all(
-        renderer,
-        (props) => props.accessibilityLabel === "/model, opens in Terminal",
-      )[0]?.props.onPress(),
-    );
-    expect(onTerminal).toHaveBeenCalledOnce();
-    expect(input().props.value).toBe("/model");
-    // A slash later in a message is plain text.
-    typeAtEnd("see a/b");
-    expect(all(renderer, (props) => props.testID === "chat-command-picker")).toHaveLength(0);
   });
 
-  it("keeps Send waiting while a pasted image uploads, then puts its path before the draft", async () => {
-    let track: ((upload: Promise<string | undefined>) => void) | undefined;
-    const { renderer } = renderThread({
-      attach: (next) => {
-        track = next;
-        return null;
-      },
+  it("takes the person's own words from the message field, and gives them back when refused", async () => {
+    const { renderer, answer, send: sent } = open(asks(QUESTIONS.options));
+    await wait(NEW_CARD_MS);
+    expect(input(renderer).placeholder).toBe("Or answer in your own words");
+    answer.mockResolvedValueOnce(refusal("The question is gone."));
+    type(renderer, "Ask me tomorrow");
+    await send(renderer);
+    expect(answer).toHaveBeenCalledWith("r1", [{ questionId: "q1", text: "Ask me tomorrow" }]);
+    expect(input(renderer).value).toBe("Ask me tomorrow");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("counts the ticked answers on Send, and they leave together with the words", async () => {
+    const { renderer, answer } = open(asks(QUESTIONS.several));
+    await wait(NEW_CARD_MS);
+    expect(sendButton(renderer).disabled).toBe(true);
+    await press(renderer, "Types");
+    await press(renderer, "Lint");
+    await press(renderer, "Mobile tests");
+    await press(renderer, "Lint");
+    expect(byTestID(renderer, "request-option-3").props.accessibilityState.checked).toBe(true);
+    expect(input(renderer).placeholder).toBe("Or your own words");
+    expect(sendButton(renderer).accessibilityLabel).toBe("Send 2 answers");
+    expect(textOf(byTestID(renderer, "chat-field-send"))).toBe("Send 2");
+    expect(answer).not.toHaveBeenCalled();
+    type(renderer, "and the Web");
+    await send(renderer);
+    expect(answer).toHaveBeenCalledWith("r3", [
+      { questionId: "q1", optionIds: ["1", "3"], text: "and the Web" },
+    ]);
+  });
+
+  it("asks several questions one by one, goes back, and answers them together", async () => {
+    const { renderer, answer } = open(asks(QUESTIONS.many));
+    await wait(NEW_CARD_MS);
+    expect(all(renderer)).toContain("Question 1 of 2Where should it run?");
+    await press(renderer, "CI");
+    await wait(NEW_CARD_MS);
+    await press(renderer, "Question 2 of 2. Back to question 1");
+    await wait(NEW_CARD_MS);
+    await press(renderer, "Here");
+    await wait(NEW_CARD_MS);
+    expect(answer).not.toHaveBeenCalled();
+    await press(renderer, "Weekly");
+    expect(answer).toHaveBeenCalledWith("r4", [
+      { questionId: "q1", optionIds: ["1"] },
+      { questionId: "q2", optionIds: ["2"] },
+    ]);
+  });
+
+  it("shows a permission's command and files word for word", async () => {
+    const { renderer } = open(asks(QUESTIONS.permission));
+    const card = byTestID(renderer, "request-card");
+    expect(textOf(card)).toContain("pnpm --filter @sigo/mobile test");
+    expect(textOf(card)).toContain("src/keymap.ts+3 \u22121");
+    expect(textOf(card)).toContain("No, and tell Claude what to do differently");
+    // It takes no words of its own, so the field writes a message.
+    expect(input(renderer).placeholder).toBe("Message Claude Code");
+  });
+
+  it("has no numbers on a phone; an attached keyboard's keys choose while the field is empty", async () => {
+    const phone = open(asks(QUESTIONS.options));
+    expect(textOf(byTestID(phone.renderer, "request-option-1"))).toBe("Mark as unverified");
+
+    let digit: (key: number) => void = () => undefined;
+    const stop = vi.fn();
+    const numberKeys = vi.fn((onDigit: (key: number) => void) => {
+      digit = onDigit;
+      return stop;
     });
-    let finish: (text: string | undefined) => void = () => undefined;
-    act(() => track?.(new Promise((resolve) => (finish = resolve))));
-    act(() => byTestID(renderer, "chat-thread-composer-input").props.onChangeText("what is this"));
-    expect(byTestID(renderer, "chat-thread-composer-send").props.accessibilityLabel).toBe(
-      "Uploading image",
-    );
-    expect(textOf(renderer.container)).toContain("Uploading 1 image");
-    await act(async () => finish("'/tmp/sigo-chat.png'"));
-    expect(byTestID(renderer, "chat-thread-composer-input").props.value).toBe(
-      "'/tmp/sigo-chat.png' what is this",
-    );
-    expect(byTestID(renderer, "chat-thread-composer-send").props.accessibilityLabel).toBe("Send");
+    const pad = open(asks(QUESTIONS.options), { numberKeys });
+    await wait(NEW_CARD_MS);
+    expect(textOf(byTestID(pad.renderer, "request-option-1"))).toBe("1Mark as unverified");
+    type(pad.renderer, "2 more");
+    await act(async () => digit(2));
+    expect(pad.answer).not.toHaveBeenCalled();
+    expect(textOf(byTestID(pad.renderer, "request-option-1"))).toBe("Mark as unverified");
+    type(pad.renderer, "");
+    await act(async () => digit(2));
+    expect(pad.answer).toHaveBeenCalledWith("r1", [{ questionId: "q1", optionIds: ["2"] }]);
+    pad.update(chatSnapshot());
+    expect(stop).toHaveBeenCalledOnce();
   });
 
-  it("while the agent works, an empty draft shows Stop instead of Send; typing brings Send back (decision 0108)", async () => {
-    let finish: () => void = () => undefined;
-    const onStop = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
-    const { renderer } = renderThread({ onStop });
-    const stop = () => all(renderer, (props) => props.testID === "chat-thread-composer-stop");
-    expect(stop()).toHaveLength(1);
-    expect(all(renderer, (props) => props.testID === "chat-thread-composer-send")).toHaveLength(0);
-    act(() => byTestID(renderer, "chat-thread-composer-input").props.onChangeText("also the docs"));
-    expect(stop()).toHaveLength(0);
-    act(() => byTestID(renderer, "chat-thread-composer-input").props.onChangeText(""));
-    act(() => stop()[0]?.props.onPress());
-    act(() => stop()[0]?.props.onPress());
-    // One Stop at a time: a second tap waits for core's answer.
-    expect(onStop).toHaveBeenCalledOnce();
-    expect(stop()[0]?.props.accessibilityLabel).toBe("Stopping");
-    await act(async () => finish());
-    expect(stop()[0]?.props.accessibilityLabel).toBe("Stop");
+  it("stays while the person types, and its options come back with the keyboard down", async () => {
+    vi.mocked(useKeyboardState).mockReturnValue(true);
+    const { renderer } = open(asks(QUESTIONS.options));
+    expect(shows(renderer, "request-card")).toBe(false);
+    const folded = byTestID(renderer, "chat-folded-question");
+    expect(textOf(folded)).toBe("Mark the Android items as unverified and move on to done?");
+    act(() => void folded.props.onPress());
+    expect(KeyboardController.dismiss).toHaveBeenCalledOnce();
+    vi.mocked(useKeyboardState).mockReturnValue(false);
   });
 
-  it("supports controlled draft and onDraftChange so drafts survive remount and clear on send", async () => {
-    let value = "unsent message";
-    const onDraftChange = vi.fn((next: string | ((current: string) => string)) => {
-      value = typeof next === "function" ? next(value) : next;
+  it("leaves with the answer, and shows what waits next", async () => {
+    const onOpen = vi.fn();
+    const { renderer, update } = open(asks(QUESTIONS.options), {
+      next: { name: "relay", question: "Deploy now?", onOpen },
+      onHome: vi.fn(),
     });
-    const onSend = vi.fn(async () => false);
-    const { renderer } = renderThread({ draft: value, onDraftChange, onSend });
+    await wait(NEW_CARD_MS);
+    await press(renderer, "Mark as unverified");
+    update(chatSnapshot({ status: asking(QUESTIONS.options) }, { answeredHere: "r1" }));
+    expect(shows(renderer, "request-card")).toBe(false);
+    act(() => void byTestID(renderer, "chat-next").props.onPress());
+    expect(onOpen).not.toHaveBeenCalled();
+    await wait(NEW_CARD_MS);
+    await press(renderer, "Next: relay, needs you. Deploy now?");
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
 
-    expect(byTestID(renderer, "chat-thread-composer-input").props.value).toBe("unsent message");
-    act(() => byTestID(renderer, "chat-thread-composer-input").props.onChangeText("updated draft"));
-    expect(value).toBe("updated draft");
-
-    // Failed send clears optimistically then restores the controlled draft.
-    act(() =>
-      renderer.render(
-        <ChatThread
-          entries={ENTRIES}
-          draft={value}
-          onDraftChange={onDraftChange}
-          onSend={onSend}
-          onKey={vi.fn()}
-          onTerminal={vi.fn()}
-          onInbox={vi.fn()}
-        />,
-      ),
+  it("says for a minute where somebody else answered it, and not when it was this device", async () => {
+    const { renderer, update } = open(chatSnapshot({ status: STATUSES.answered }));
+    await wait(1);
+    expect(textOf(byTestID(renderer, "request-card-answered"))).toBe(
+      "Mark the Android items as unverified and move on to done?Answered on MacBook ProMark as unverified",
     );
-    await act(async () => byTestID(renderer, "chat-thread-composer-send").props.onPress());
-    expect(onSend).toHaveBeenCalledWith("updated draft");
-    expect(value).toBe("updated draft");
+    update(chatSnapshot({ status: STATUSES.answered }, { answeredHere: "r1" }));
+    expect(shows(renderer, "request-card-answered")).toBe(false);
+    update(chatSnapshot({ status: STATUSES.answered }));
+    await wait(60_000);
+    expect(shows(renderer, "request-card-answered")).toBe(false);
+  });
 
-    // Confirmed send clears the controlled draft.
-    onSend.mockResolvedValueOnce(true);
-    await act(async () => byTestID(renderer, "chat-thread-composer-send").props.onPress());
-    expect(value).toBe("");
+  it("cannot be answered from a device that may only look", async () => {
+    const { renderer } = open(chatSnapshot({ status: asking(QUESTIONS.options), mayType: false }));
+    await wait(NEW_CARD_MS);
+    expect(byTestID(renderer, "request-option-1").props.disabled).toBe(true);
+    expect(shows(renderer, "chat-field-input")).toBe(false);
+  });
+});
+
+describe("the agent's own screen", () => {
+  it("keeps its lines, and has the agent's words on the keys", async () => {
+    const { renderer, press: pressed } = open(chatSnapshot({ status: STATUSES.panel }));
+    expect(textOf(byTestID(renderer, "chat-panel-screen"))).toContain(
+      " > 1. Default (recommended)  Opus 5.6\n   2. Sonnet ",
+    );
+    const key = (name: string) => byTestID(renderer, `chat-panel-key-${name}`);
+    act(() => void key("enter").props.onPress());
+    expect(pressed).not.toHaveBeenCalled();
+    await wait(NEW_CARD_MS);
+    expect(textOf(key("s"))).toBe("Use this session only");
+    await act(async () => key("s").props.onPress());
+    expect(key("down").props.accessibilityLabel).toBe("Down");
+    pressed.mockResolvedValueOnce(refusal("This screen is gone."));
+    await act(async () => key("down").props.onPress());
+    expect(pressed.mock.calls).toEqual([
+      ["p1", { key: "s" }],
+      ["p1", { key: "down" }],
+    ]);
+    expect(all(renderer)).toContain("This screen is gone.");
+  });
+
+  it("takes what is typed, apart from the message's draft; a password shows as dots", async () => {
+    const { renderer, press: pressed, update } = open(chatSnapshot(), { draft: "My message" });
+    update(chatSnapshot({ status: STATUSES.password }));
+    expect(input(renderer)).toMatchObject({
+      value: "",
+      placeholder: "Type into this screen",
+      secureTextEntry: true,
+    });
+    type(renderer, "hunter2");
+    expect(all(renderer)).not.toContain("hunter2");
+    await send(renderer);
+    expect(pressed).toHaveBeenCalledWith("p2", { text: "hunter2" });
+    expect(input(renderer).value).toBe("");
+    update(chatSnapshot());
+    expect(input(renderer).value).toBe("My message");
+  });
+
+  it("opens a sign-in page on this device", async () => {
+    const { renderer } = open(chatSnapshot({ status: STATUSES.signIn }));
+    await press(renderer, "Open sign-in page");
+    expect(Linking.openURL).toHaveBeenCalledWith("https://claude.ai/oauth");
+  });
+
+  it("takes the place of messages Sigo cannot read, and the field goes on working", async () => {
+    const { renderer, press: pressed } = open(chatSnapshot({ rows: [], status: STATUSES.whole }));
+    expect(textOf(byTestID(renderer, "chat-panel"))).toContain(
+      "Shown as in the terminalSigo cannot read this version of Claude Code.",
+    );
+    type(renderer, "2");
+    await send(renderer);
+    expect(pressed).toHaveBeenCalledWith("p1", { text: "2" });
+  });
+});
+
+describe("without a conversation", () => {
+  const nothing = { state: undefined } as const;
+
+  it("starts a new one with the person's words or an idea for them", async () => {
+    const { renderer } = open(chatSnapshot({ rows: [], status: STATUSES.notStarted }));
+    expect(textOf(byTestID(renderer, "chat-page"))).toContain(
+      "What should we work on?Claude Code is ready in sigo.",
+    );
+    await press(renderer, "Fix the failing check");
+    expect(input(renderer).value).toBe("Fix the failing check");
+  });
+
+  it("says that no agent runs, without a field to write in", () => {
+    const { renderer } = open(chatSnapshot({ rows: [], status: STATUSES.noAgent }));
+    expect(textOf(byTestID(renderer, "chat-page"))).toBe("No agent runs in this terminal.");
+    expect(shows(renderer, "chat-field-input")).toBe(false);
+  });
+
+  it("loads quietly, also where only the status was watched, then says that it still waits", async () => {
+    const onHome = vi.fn();
+    const { renderer, update } = open(chatSnapshot({ rows: [], older: true }), { onHome });
+    expect(shows(renderer, "chat-loading")).toBe(true);
+    update(chatSnapshot({}, { ...nothing, connection: "waiting" }));
+    // Writing goes on meanwhile, but nothing can leave.
+    type(renderer, "Hello");
+    expect(sendButton(renderer).disabled).toBe(true);
+    expect(all(renderer)).not.toContain("Still waiting");
+    await wait(8000);
+    expect(all(renderer)).toContain("Still waiting for MacBook Pro");
+    await press(renderer, "Back to Home");
+    expect(onHome).toHaveBeenCalledOnce();
+  });
+
+  it("can be asked for again after an error", async () => {
+    const { renderer, retry } = open(chatSnapshot({}, { ...nothing, connection: "failed" }));
+    expect(all(renderer)).toContain("This conversation did not load");
+    await press(renderer, "Try again");
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it("says why it will not come", () => {
+    const old = open(chatSnapshot({}, { ...nothing, connection: "unsupported" }));
+    expect(textOf(byTestID(old.renderer, "chat-page"))).toBe(
+      "Update Sigo on MacBook Pro to read this conversation.",
+    );
+    const ended = open(chatSnapshot({}, { ...nothing, connection: "ended" }));
+    expect(textOf(byTestID(ended.renderer, "chat-page"))).toBe(
+      "This device can no longer open MacBook Pro.",
+    );
+    expect(shows(ended.renderer, "chat-field-input")).toBe(false);
+  });
+
+  it("keeps the messages and the draft of a computer that went offline", () => {
+    const { renderer } = open(chatSnapshot({}, { connection: "waiting" }), {
+      offline: true,
+      draft: "Later",
+    });
+    expect(textOf(byTestID(renderer, "chat-messages"))).toContain("Wrap up SIGO-13");
+    expect(all(renderer)).toContain("MacBook Pro is offline");
+    expect(input(renderer).value).toBe("Later");
+    expect(sendButton(renderer).disabled).toBe(true);
   });
 });

@@ -48,7 +48,7 @@ class Component extends DCLogic {
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, body = ios ? 17 : 16;
-    // terminalOnly: Sigo cannot read what it waits for, so the only answer is to open it (rule A4). A finished agent's menu is on IOSInbox, state menu
+    // terminalOnly: Sigo cannot read what it waits for, so the only answer is to open its chat (rule A4). A finished agent's menu is on IOSInbox, state menu
     const state = this.props.state ?? 'question';
     const d = (text) => ({ text, style: 'display: block; color: var(--fg-terminal-dim);' }), f = (text) => ({ text, style: 'display: block;' }), gap = d(' ');
     const views = {
@@ -63,7 +63,7 @@ class Component extends DCLogic {
     };
     const view = { options: null, time: '', runs: false, ...views[state] };
     const icons = {
-      open: 'M3 5h18v14H3zM7 10l3 2-3 2M12.500 14.500h4', stop: 'M7 7h10v10H7z',
+      chat: 'M21 11.500a8.500 8.500 0 0 1-12.400 7.600L3 21l1.900-5.600A8.500 8.500 0 1 1 21 11.500z', stop: 'M7 7h10v10H7z',
       pin: 'M12 17v5M9 10.760a2 2 0 0 1-1.110 1.790l-1.780.900A2 2 0 0 0 5 15.240V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.760a2 2 0 0 0-1.110-1.790l-1.780-.900A2 2 0 0 1 15 10.760V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z',
       remind: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2',
       mute: 'M8.700 3A6 6 0 0 1 18 8a21.300 21.300 0 0 0 .600 5M17 17H3s3-2 3-9a4.670 4.670 0 0 1 .300-1.700M10.300 21a1.940 1.940 0 0 0 3.400 0M2 2l20 20'
@@ -72,7 +72,7 @@ class Component extends DCLogic {
     const rest = [item('Pin', 'pin'), item('Remind in 1 hour', 'remind'), item('Mute', 'mute')];
     return {
       theme, platform, font, radius, strong, body, home: ios ? 108 : 100, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), ...view,
-      actions: { terminalOnly: [item('Open terminal', 'open'), ...rest], running: [item('Pin', 'pin'), item('Mute', 'mute'), item('Stop', 'stop')] }[state] ?? rest,
+      actions: { terminalOnly: [item('Open chat', 'chat'), ...rest], running: [item('Pin', 'pin'), item('Mute', 'mute'), item('Stop', 'stop')] }[state] ?? rest,
       s: {
         preview: 'flex: none; overflow: hidden; border-radius: ' + radius + 'px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); color: var(--fg); text-decoration: none;',
         end: "margin: 0 8px 8px; padding: 12px; border-radius: 18px; background: var(--surface-terminal); color: var(--fg-terminal); font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 19px; white-space: pre-wrap; box-shadow: var(--elevation-rest);",

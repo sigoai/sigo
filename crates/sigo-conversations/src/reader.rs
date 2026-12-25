@@ -1,0 +1,328 @@
+//! What the files of an agent say about the conversation in its terminal (ADR-0102). Everything here blocks.
+
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::{BufRead as _, BufReader, Read as _};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use sigo_protocol::chat::v1::{ChatDetail, ChatStep};
+
+use crate::adapter::{Adapter, AdapterPaths, Found, PermissionReport, SubagentFile, TerminalFacts};
+use crate::claude::subagent_source;
+use crate::fold::{Folded, Seed, Transcript, first_turn, fold};
+use crate::log::{Change, Line, LineParser, Log};
+use crate::model::{Entry, PermissionEntry, ToolCallEntry, ToolKind};
+
+const UNREADABLE: &str = "Sigo could not read this conversation.";
+/// A turn longer than this shows from its middle on.
+const LONGEST_TURN: u64 = 32 * 1024 * 1024;
+/// How far a permission report and the state core has may be apart to be about the same request.
+const SAME_REQUEST_MS: i64 = 30_000;
+
+/// No two readers share an epoch, so that a client never takes one for the other.
+static EPOCHS: AtomicU64 = AtomicU64::new(1);
+
+fn new_epoch() -> u64 {
+    EPOCHS.fetch_add(1, Ordering::Relaxed)
+}
+
+pub(crate) struct Reader {
+    adapter: &'static Adapter,
+    paths: AdapterPaths,
+    open: Option<Open>,
+    /// Another one when rows went away, so that clients start over.
+    epoch: u64,
+    /// Another one whenever anything it read is different.
+    version: u64,
+}
+
+struct Open {
+    id: String,
+    started_at: i64,
+    log: Log,
+    permission: Option<PermissionReport>,
+    list_subagents: Option<fn(&Path) -> Vec<SubagentFile>>,
+    subagents: HashMap<String, Log>,
+    seed: Seed,
+    watch: Vec<PathBuf>,
+}
+
+/// What reads the part of a transcript that the window does not have.
+pub(crate) struct Before {
+    path: PathBuf,
+    parser: LineParser,
+    until: u64,
+}
+
+impl Reader {
+    pub(crate) fn new(adapter: &'static Adapter, paths: AdapterPaths) -> Self {
+        Self {
+            adapter,
+            paths,
+            open: None,
+            epoch: new_epoch(),
+            version: 0,
+        }
+    }
+
+    /// Finds the conversation and reads what is new in it. An error is one sentence that says why it cannot be read.
+    pub(crate) fn read(&mut self, terminal: &TerminalFacts) -> Result<(), &'static str> {
+        let found = match (self.adapter.find)(terminal, &self.paths) {
+            Found::Open(found) => *found,
+            Found::NotStarted => {
+                self.close();
+                return Ok(());
+            }
+            Found::Unreadable(why) => {
+                self.close();
+                return Err(why);
+            }
+        };
+        match &mut self.open {
+            Some(open) if open.id == found.id && open.log.path() == found.source.path => {
+                open.permission = found.permission;
+                open.watch = found.watch;
+                match open.log.read_new().map_err(|_| UNREADABLE)? {
+                    Change::Nothing => {}
+                    Change::Grew => self.version += 1,
+                    Change::StartedOver => {
+                        self.version += 1;
+                        self.epoch = new_epoch();
+                    }
+                }
+            }
+            open => {
+                let mut log = Log::open(found.source).map_err(|_| UNREADABLE)?;
+                while first_turn(log.entries()).is_none()
+                    && log.span() < LONGEST_TURN
+                    && log.grow().map_err(|_| UNREADABLE)?
+                {}
+                self.version += 1;
+                self.epoch = new_epoch();
+                *open = Some(Open {
+                    id: found.id,
+                    started_at: found.started_at,
+                    log,
+                    permission: found.permission,
+                    list_subagents: found.subagents,
+                    subagents: HashMap::new(),
+                    seed: Seed::default(),
+                    watch: found.watch,
+                });
+            }
+        }
+        let Some(open) = &mut self.open else {
+            return Ok(());
+        };
+        if open.log.is_unreadable() {
+            return Err(UNREADABLE);
+        }
+        if open.read_subagents() {
+            self.version += 1;
+        }
+        Ok(())
+    }
+
+    fn close(&mut self) {
+        if self.open.take().is_some() {
+            self.version += 1;
+            self.epoch = new_epoch();
+        }
+    }
+
+    /// Reads further back. Returns whether there was more.
+    pub(crate) fn grow(&mut self) -> bool {
+        let grew = self
+            .open
+            .as_mut()
+            .is_some_and(|open| open.log.grow().unwrap_or(false));
+        self.version += u64::from(grew);
+        grew
+    }
+
+    pub(crate) fn version(&self) -> u64 {
+        self.version
+    }
+
+    pub(crate) fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// Empty before the first message.
+    pub(crate) fn conversation(&self) -> &str {
+        self.open.as_ref().map_or("", |open| &open.id)
+    }
+
+    pub(crate) fn transcript(&self) -> Option<&Path> {
+        self.open.as_ref().map(|open| open.log.path())
+    }
+
+    pub(crate) fn watch(&self) -> &[PathBuf] {
+        self.open.as_ref().map_or(&[], |open| &open.watch)
+    }
+
+    /// Whether the transcript has more before the rows of [`Reader::fold`].
+    pub(crate) fn older(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| open.log.start() > 0)
+    }
+
+    pub(crate) fn fold(&self, live: bool) -> Folded {
+        let Some(open) = &self.open else {
+            return Folded::default();
+        };
+        let mut folded = fold(&Transcript {
+            entries: open.log.entries(),
+            nested: &open.nested(),
+            seed: &open.seed,
+            live,
+            agent_name: self.adapter.name,
+            started_at: open.started_at,
+        });
+        // The window most likely starts in the middle of a turn, which shows once the rest of it is read.
+        if open.log.start() > 0
+            && let Some(first) =
+                first_turn(open.log.entries()).and_then(|at| open.log.entries().get(at))
+            && let Some(at) = folded.rows.iter().position(|row| row.id == first.id())
+        {
+            folded.rows.drain(..at);
+        }
+        folded
+    }
+
+    pub(crate) fn detail(
+        &self,
+        id: &str,
+        groups: &HashMap<String, Vec<ChatStep>>,
+    ) -> Option<ChatDetail> {
+        let open = self.open.as_ref()?;
+        crate::detail::detail(id, open.log.entries(), &open.nested(), groups)
+            .or_else(|| crate::detail::detail(id, &open.seed.background, &HashMap::new(), groups))
+    }
+
+    /// What the hook wrote about the request the agent waits on now.
+    pub(crate) fn report(&self, terminal: &TerminalFacts) -> Option<PermissionEntry> {
+        let open = self.open.as_ref()?;
+        let report = open.permission.as_ref()?;
+        let entry = (report.read)(&report.path, &open.id)?;
+        let near = (terminal.state_ms - entry.at).abs() < SAME_REQUEST_MS;
+        (terminal.blocked() && (near || entry.question == terminal.blocked_msg)).then_some(entry)
+    }
+
+    pub(crate) fn before(&self) -> Option<Before> {
+        let log = &self.open.as_ref()?.log;
+        (log.start() > 0).then(|| Before {
+            path: log.path().to_path_buf(),
+            parser: log.new_parser(),
+            until: log.start(),
+        })
+    }
+
+    pub(crate) fn plant(&mut self, conversation: &str, seed: Seed) {
+        if let Some(open) = &mut self.open
+            && open.id == conversation
+        {
+            open.seed = seed;
+            self.version += 1;
+        }
+    }
+}
+
+impl Open {
+    fn nested(&self) -> HashMap<String, &[Entry]> {
+        self.subagents
+            .iter()
+            .map(|(id, log)| (id.clone(), log.entries()))
+            .collect()
+    }
+
+    /// Only subagents the window shows are read. One that cannot be read shows without its steps. Tells whether anything
+    /// is new.
+    fn read_subagents(&mut self) -> bool {
+        let mut new = false;
+        for log in self.subagents.values_mut() {
+            new |= log.read_new().is_ok_and(|change| change != Change::Nothing);
+        }
+        let Some(list) = self.list_subagents else {
+            return new;
+        };
+        let shown: HashSet<&str> = self
+            .log
+            .entries()
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::ToolCall(call) if call.tool == ToolKind::Agent => {
+                    Some(call.tool_use_id.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        if shown.iter().all(|id| self.subagents.contains_key(*id)) {
+            return new;
+        }
+        for file in list(self.log.path()) {
+            if shown.contains(file.tool_use_id.as_str())
+                && !self.subagents.contains_key(&file.tool_use_id)
+                && let Ok(log) = Log::open(subagent_source(&file))
+            {
+                self.subagents.insert(file.tool_use_id, log);
+                new = true;
+            }
+        }
+        new
+    }
+}
+
+impl Before {
+    /// Goes through the file once and keeps only what still counts: the tasks, and work that went on in the background
+    /// and has not said that it ended.
+    pub(crate) fn read(mut self) -> Seed {
+        let mut seed = Seed::default();
+        let Ok(file) = File::open(&self.path) else {
+            return seed;
+        };
+        let mut calls: HashMap<String, ToolCallEntry> = HashMap::new();
+        for line in BufReader::new(file.take(self.until)).split(b'\n') {
+            let Ok(line) = line else { break };
+            let Line::Entries { entries, .. } =
+                (self.parser)(String::from_utf8_lossy(&line).trim())
+            else {
+                continue;
+            };
+            for entry in entries {
+                match entry {
+                    Entry::Plan(plan) => {
+                        if plan.replace {
+                            seed.plans.clear();
+                        }
+                        seed.plans.push(plan);
+                    }
+                    Entry::ToolCall(call) => {
+                        calls.insert(call.tool_use_id.clone(), call);
+                    }
+                    Entry::ToolResult(result) => {
+                        if let Some(call) = calls.remove(&result.tool_use_id)
+                            && (result.background
+                                || call.name.starts_with("Kill")
+                                || call.name == "TaskStop")
+                        {
+                            seed.background.push(Entry::ToolCall(call));
+                            seed.background.push(Entry::ToolResult(result));
+                        }
+                    }
+                    Entry::Notice(notice) => {
+                        if let Some(ended) = &notice.tool_use_id {
+                            seed.background.retain(|entry| match entry {
+                                Entry::ToolCall(call) => call.tool_use_id != *ended,
+                                Entry::ToolResult(result) => result.tool_use_id != *ended,
+                                _ => true,
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        seed
+    }
+}

@@ -1,5 +1,4 @@
 import { createTestQueryClient } from "@sigo/state/testing";
-import { previewProtoInbox } from "@sigo/terminals/client";
 import { NO_INBOX_MARK, type InboxEntry } from "@sigo/terminals/contract";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -15,10 +14,15 @@ import { AgentTerminalPane } from "./agent-terminal-pane.tsx";
 
 // The conversation never connects here (jsdom has no Worker); tooling/tests/web-chat.spec.ts covers it on a real core.
 
-vi.mock("@sigo/terminals/client", async (original) => ({
-  ...(await original<typeof import("@sigo/terminals/client")>()),
-  previewProtoInbox: vi.fn(async () => ({ status: "current", tail: ["Run ls?"], agent: null })),
-}));
+const watching = vi.hoisted(() => vi.fn());
+vi.mock("@sigo/conversations/headless", async (original) => {
+  const real = await original<typeof import("@sigo/conversations/headless")>();
+  const useChat: typeof real.useChat = (chat, rows) => {
+    watching(rows);
+    return real.useChat(chat, rows);
+  };
+  return { ...real, useChat };
+});
 vi.mock("../inbox/use-terminal-inbox-entry.ts", () => ({ useTerminalInboxEntry: vi.fn() }));
 
 const environmentId = "computer-1";
@@ -99,22 +103,18 @@ test("Chat stays chosen for the terminal, also before the Inbox arrives", () => 
   expect(screen.getByRole("textbox", { name: /^Message/ })).toHaveValue("secret draft");
 });
 
-test("Chat behind another tab does not read the terminal of a request", async () => {
-  const request = { reference, createdAt: 1, turn: 1, blockedAt: 5 };
-  vi.mocked(useTerminalInboxEntry).mockReturnValue({
-    ...report("claude-code"),
-    group: "attention",
-    state: "needs_you",
-    message: "Push now?",
-    request,
-  });
+test("Chat behind another tab, or in a page nobody sees, asks its computer for nothing", () => {
+  vi.mocked(useTerminalInboxEntry).mockReturnValue(report("claude-code"));
   show();
   fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
-  await screen.findByText("Run ls?");
+  expect(watching).toHaveBeenLastCalledWith(100);
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(watching).toHaveBeenLastCalledWith(undefined);
+  visibility.mockRestore();
   cleanup();
-  vi.mocked(previewProtoInbox).mockClear();
+
   show(false);
   expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
-  await act(async () => undefined);
-  expect(previewProtoInbox).not.toHaveBeenCalled();
+  expect(watching).toHaveBeenLastCalledWith(undefined);
 });

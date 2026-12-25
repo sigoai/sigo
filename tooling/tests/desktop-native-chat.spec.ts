@@ -18,10 +18,12 @@ import { z } from "zod";
 
 import { layoutRpc, waitForProcessesExit } from "./core-fixture.ts";
 import {
+  chatRefusalSchema,
   chatSnapshotSchema,
   FAKE_CLAUDE_SESSION_ID,
   NATIVE_CHAT_AGENT,
   NATIVE_CODEX_AGENT,
+  type NativeChatRequest,
   setViewModeResultSchema,
   viewModeResultSchema,
 } from "./desktop-native-chat-fixture.ts";
@@ -29,16 +31,16 @@ import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native
 import { clickView } from "./desktop-native-ui.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
-// Native NSH Desktop Chat view E2E suite (SIGO-1069, DP-079, ADR-0086, ADR-0087).
+// Native NSH Desktop Chat view E2E suite (SIGO-1069, DP-079, ADR-0086, ADR-0087, ADR-0102).
 // Verifies against real isolated `herdr-core`, real Rust `sigo` Host daemon, and the packaged
 // automation `.app`:
 //   1. Per-device default-to-Terminal view preference (persisted locally across restart, unsynced).
 //   2. Same-pane Terminal <-> Chat visibility toggle < 100 ms without unmounting `sigo.pane`.
-//   3. Real-shape Claude transcript streaming over `ConversationsService/Channel` + code block.
-//   4. Text selection & clipboard copy round-trip.
-//   5. Hybrid permission routing (`InboxService/ReplyInbox` -> agent PTY confirmation).
-//   6. ADR-0086 `Needs the terminal` (trust dialog), `Has draft` / `Replace and send`, and
-//      `Unavailable` (non-agent terminal).
+//   3. Real-shape Claude transcript as rows of the one Chat state, and a reply with a code block.
+//   4. Clipboard copy round-trip.
+//   5. A permission and the trust dialog answered in Chat, by the options the agent lists.
+//   6. Text nobody sent in the terminal holds a message up until it is replaced, and a terminal
+//      without an agent says that it has no Chat.
 //   7. Host daemon SIGKILL + automatic restart survival (`DP-079`) with live post-restart append.
 
 const hc = process.env.SIGO_TEST_HC;
@@ -140,7 +142,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
   }
 
   /** Runs the Claude Code stand-in in its own terminal and returns its address. */
-  function startClaude(core: (...args: string[]) => string): string {
+  function startClaude(core: (...args: string[]) => string, ...options: string[]): string {
     const home = root!;
     writeFileSync(join(home, "bin", "native-chat-agent.py"), NATIVE_CHAT_AGENT);
     copyFileSync(FIXTURE, join(home, "fixture.jsonl"));
@@ -154,6 +156,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
           "--no-notify",
           "--name",
           "claude",
+          ...options,
           "python3",
           "-u",
           join(home, "bin", "native-chat-agent.py"),
@@ -209,6 +212,49 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       .filter((entry) => entry.uuid?.startsWith("typed-"))
       .map((entry) => entry.message?.content);
   }
+
+  const chatOf = async (paneId: string) =>
+    chatSnapshotSchema.parse(await session!.client.call("chat.snapshot", { paneId }));
+
+  /** Waits until a row of the chat in `paneId` says `words`. */
+  const says = (paneId: string, words: string) =>
+    expect
+      .poll(async () => (await chatOf(paneId)).rows.some(({ text }) => text.includes(words)), {
+        timeout: 25_000,
+      })
+      .toBe(true);
+
+  /** Waits until the agent asks something with an option named `option`, and returns the request. */
+  async function asks(paneId: string, option: string): Promise<NativeChatRequest> {
+    let request: NativeChatRequest | null = null;
+    await expect
+      .poll(
+        async () => {
+          ({ request } = await chatOf(paneId));
+          return request?.questions[0]?.options.map(({ label }) => label) ?? [];
+        },
+        { timeout: 20_000 },
+      )
+      .toContain(option);
+    return request!;
+  }
+
+  /** Answers the request with the option named `option`. */
+  async function answer(paneId: string, request: NativeChatRequest, option: string) {
+    const [question] = request.questions;
+    const chosen = question?.options.find(({ label }) => label === option);
+    return chatRefusalSchema.parse(
+      await session!.client.call("chat.answer", {
+        paneId,
+        requestId: request.id,
+        answers: [{ questionId: question?.id, optionIds: [chosen?.id], text: "" }],
+      }),
+    ).refusal;
+  }
+
+  const send = async (paneId: string, text: string, replaceDraft = false) =>
+    chatRefusalSchema.parse(await session!.client.call("chat.send", { paneId, text, replaceDraft }))
+      .refusal;
 
   function launchDesktop(coreSocket: string, sigoBin: string): Promise<NativeDesktopSession> {
     const home = root!;
@@ -324,47 +370,21 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       }),
     );
 
-    // Switch pane-claude to Chat view and open its native ConversationsService/Channel session.
+    // Switch pane-claude to Chat view and open its native `ChatService/Watch`.
     await session.client.call("chat.setViewMode", { paneId: "pane-claude", mode: "chat" });
     await session.client.call("chat.open", { paneId: "pane-claude" });
 
-    // 3. Real-shape Claude transcript loads over ConversationsService/Channel.
-    await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
-          );
-          return (
-            snap.status === "connected" &&
-            snap.rows.some((r) => r.text.includes("[redacted user text]"))
-          );
-        },
-        { timeout: 25_000 },
-      )
-      .toBe(true);
+    // 3. The rows of the real-shape Claude transcript arrive.
+    await says("pane-claude", "[redacted user text]");
+    expect((await chatOf("pane-claude")).connection).toBe("live");
 
-    // 4. Streaming reply with Rust code block arrives live.
+    // 4. A reply with a Rust code block arrives live.
     core("keys", claude, "a", "enter");
-    await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
-          );
-          return (
-            snap.stats.hasCodeBlock && snap.rows.some((r) => r.text.includes("appended reply #1"))
-          );
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
+    await says("pane-claude", "appended reply #1");
 
-    // 5. Text selection & clipboard copy round-trip.
-    const streamedSnap = chatSnapshotSchema.parse(
-      await session.client.call("chat.snapshot", { paneId: "pane-claude" }),
-    );
-    const copiedRow = streamedSnap.rows.find((r) => r.text.includes("appended reply #1"));
+    // 5. Clipboard copy round-trip.
+    const { rows } = await chatOf("pane-claude");
+    const copiedRow = rows.find((r) => r.text.includes("appended reply #1"));
     expect(copiedRow).toBeDefined();
     const copyRes = z
       .object({
@@ -378,144 +398,41 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     expect(copyRes.matched).toBe(true);
     expect(copyRes.readBack).toContain("fn chat_ok()");
 
-    // 6. Hybrid permission routing (`InboxService/ReplyInbox` -> agent receives "1").
+    // 6. A permission is answered in Chat, and the agent receives "1".
     core("keys", claude, "b", "enter");
-    await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
-          );
-          return snap.activePermission !== null && !snap.activePermission.settled;
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
-    const permSnap = chatSnapshotSchema.parse(
-      await session.client.call("chat.snapshot", { paneId: "pane-claude" }),
-    );
-    const answerRes = z.object({ status: z.string(), via: z.string() }).parse(
-      await session.client.call("chat.answerPermission", {
-        paneId: "pane-claude",
-        entryId: permSnap.activePermission!.entryId,
-        keys: ["1"],
-        label: "1. Yes",
-      }),
-    );
-    expect(answerRes.status).toBe("answered");
-    expect(["inbox", "conversation"]).toContain(answerRes.via);
+    const permission = await asks("pane-claude", "Yes");
+    expect(await answer("pane-claude", permission, "Yes")).toBeNull();
+    await says("pane-claude", "permission confirmed choice 1");
+    // Answered once: the same request is not there any more.
+    expect(await answer("pane-claude", permission, "Yes")).toMatchObject({ code: 1 });
 
-    await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
-          );
-          return snap.rows.some((r) => r.text.includes("permission confirmed choice 1"));
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
-
-    // 7. ADR-0086 `Needs the terminal` (trust dialog detected on screen, cleared on prompt restore).
+    // 7. The trust dialog is a request like any other, and is gone with the dialog.
     core("keys", claude, "t", "enter");
-    await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
-          );
-          return (
-            snap.composerState === "needs_terminal" && snap.needsTerminalReason === "trust_dialog"
-          );
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
+    await asks("pane-claude", "Yes, proceed");
     core("keys", claude, "r", "enter");
     await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
-          );
-          return {
-            composerState: snap.composerState,
-            needsTerminalReason: snap.needsTerminalReason,
-            activePermission: snap.activePermission?.entryId ?? null,
-            activePermissionSettled: snap.activePermission?.settled ?? null,
-            streaming: snap.streaming,
-          };
-        },
-        { timeout: 20_000 },
-      )
-      .toEqual({
-        composerState: "ready",
-        needsTerminalReason: null,
-        activePermission: null,
-        activePermissionSettled: null,
-        streaming: false,
-      });
+      .poll(async () => (await chatOf("pane-claude")).phase, { timeout: 20_000 })
+      .toBe("idle");
 
-    // 8. ADR-0086 `Has draft` -> `Replace and send` protects unsent terminal input.
+    // 8. Text in the terminal that nobody sent holds a message up until it is replaced.
     core("keys", claude, "d", "enter");
     await expect
       .poll(async () => (await session!.client.paneGridText("pane-claude")).text, {
         timeout: 15_000,
       })
       .toContain("unsent terminal draft");
+    expect(await send("pane-claude", "from native chat")).toMatchObject({
+      code: 2,
+      draft: "unsent terminal draft",
+    });
+    expect(await send("pane-claude", "from native chat", true)).toBeNull();
+    await says("pane-claude", "from native chat");
 
-    const draftRes = z.object({ outcome: z.unknown() }).parse(
-      await session.client.call("chat.sendMessage", {
-        paneId: "pane-claude",
-        text: "from native chat",
-        replaceDraft: false,
-      }),
-    );
-    expect(draftRes.outcome).toMatchObject({ status: "has_draft" });
-
-    const conflictSnap = chatSnapshotSchema.parse(
-      await session.client.call("chat.snapshot", { paneId: "pane-claude" }),
-    );
-    expect(conflictSnap.draftConflict).toContain("unsent terminal draft");
-
-    const replaceRes = z.object({ outcome: z.unknown() }).parse(
-      await session.client.call("chat.sendMessage", {
-        paneId: "pane-claude",
-        text: "from native chat",
-        replaceDraft: true,
-      }),
-    );
-    expect(replaceRes.outcome).toEqual({ status: "sent" });
-
-    await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
-          );
-          return (
-            snap.draftConflict === null &&
-            snap.rows.some((r) => r.text.includes("from native chat"))
-          );
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
-
-    // 9. ADR-0086 `Unavailable` state on non-agent terminal (`pane-plain`).
+    // 9. A terminal without an agent has no Chat.
     await session.client.call("chat.open", { paneId: "pane-plain" });
     await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-plain" }),
-          );
-          return snap.status === "unavailable" && snap.unavailableReason === "not_agent_terminal";
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
+      .poll(async () => (await chatOf("pane-plain")).phase, { timeout: 20_000 })
+      .toBe("unavailable");
 
     // 9b. Codex terminal: toggle Terminal <-> Chat, send message, answer permission,
     //     and confirm terminal grid output matches Chat view.
@@ -525,79 +442,17 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     expect(codexToggle.mode).toBe("chat");
     expect(codexToggle.toggleElapsedMs).toBeLessThan(100);
     await session.client.call("chat.open", { paneId: "pane-codex" });
+    await says("pane-codex", "Codex ready for native Chat.");
 
-    await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-codex" }),
-          );
-          return (
-            snap.status === "connected" &&
-            snap.rows.some((r) => r.text.includes("Codex ready for native Chat."))
-          );
-        },
-        { timeout: 25_000 },
-      )
-      .toBe(true);
-
-    const codexSend = z.object({ outcome: z.unknown() }).parse(
-      await session.client.call("chat.sendMessage", {
-        paneId: "pane-codex",
-        text: "hello codex native",
-        replaceDraft: false,
-      }),
-    );
-    expect(codexSend.outcome).toEqual({ status: "sent" });
-
-    await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-codex" }),
-          );
-          return snap.rows.some((r) => r.text.includes("codex echoed: hello codex native"));
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
+    expect(await send("pane-codex", "hello codex native")).toBeNull();
+    await says("pane-codex", "codex echoed: hello codex native");
 
     // Trigger Codex permission prompt, answer from Chat, and confirm both Chat & Terminal match.
     core("keys", codex, "b", "enter");
-    await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-codex" }),
-          );
-          return snap.activePermission !== null && !snap.activePermission.settled;
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
-    const codexPermSnap = chatSnapshotSchema.parse(
-      await session.client.call("chat.snapshot", { paneId: "pane-codex" }),
-    );
-    const codexAnswer = z.object({ status: z.string() }).parse(
-      await session.client.call("chat.answerPermission", {
-        paneId: "pane-codex",
-        entryId: codexPermSnap.activePermission!.entryId,
-        keys: ["1"],
-        label: "1. Yes",
-      }),
-    );
-    expect(codexAnswer.status).toBe("answered");
-    await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-codex" }),
-          );
-          return snap.rows.some((r) => r.text.includes("codex permission confirmed choice 1"));
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
+    const codexPermission = await asks("pane-codex", "Yes, proceed");
+    expect(codexPermission.command).toContain("cargo test --workspace");
+    expect(await answer("pane-codex", codexPermission, "Yes, proceed")).toBeNull();
+    await says("pane-codex", "codex permission confirmed choice 1");
     await expect
       .poll(
         // The pane is narrow enough to wrap the line.
@@ -606,8 +461,8 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       )
       .toContain("codex permission confirmed choice 1");
 
-    // 10. DP-079: Kill the managed Host daemon; Desktop restarts it and Chat automatically reopens
-    //     over a fresh channel and receives post-restart appended replies.
+    // 10. DP-079: Kill the managed Host daemon; Desktop restarts it, and Chat watches the new one
+    //     and receives post-restart appended replies.
     const statusBefore = await session.client.daemonStatus();
     const beforePid = statusBefore.daemon?.pid ?? 0;
     expect(beforePid).toBeGreaterThan(0);
@@ -630,34 +485,9 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       )
       .toBeGreaterThan(0);
 
-    await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
-          );
-          return (
-            snap.status === "connected" &&
-            snap.reopenCount >= 1 &&
-            snap.rows.some((r) => r.text.includes("[redacted user text]"))
-          );
-        },
-        { timeout: 30_000 },
-      )
-      .toBe(true);
-
     core("keys", claude, "a", "enter");
-    await expect
-      .poll(
-        async () => {
-          const snap = chatSnapshotSchema.parse(
-            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
-          );
-          return snap.rows.some((r) => r.text.includes("appended reply #2"));
-        },
-        { timeout: 25_000 },
-      )
-      .toBe(true);
+    await says("pane-claude", "appended reply #2");
+    await says("pane-claude", "[redacted user text]");
 
     // 11. Per-device view preference persists across Desktop restart while unseen terminals default to Terminal.
     await session.close();
@@ -681,7 +511,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     expect(unseenPlain.persisted).toBe(false);
   });
 
-  test("SIGO-1219: a Stop the agent ignores says so in the conversation and opens the terminal", async () => {
+  test("SIGO-1219: a Stop the agent ignores says so, and shows the agent's own keys", async () => {
     const sigoBin = resolveSigoBin();
     test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
     test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
@@ -720,44 +550,40 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     core("keys", claude, "w", "enter");
 
     await expect.poll(() => clicked("chat-composer-stop"), { timeout: 25_000 }).toBe(true);
+    // The panel is titled `Stop did not take effect`, over the agent's own screen and keys.
     await expect
-      .poll(() => labelOf("chat-notice"), { timeout: 15_000 })
-      .toBe("Stop did not take effect. The agent is still working.");
-    expect(await labelOf("chat-notice-action")).toBe("Open terminal");
-    const snap = chatSnapshotSchema.parse(
-      await client.call("chat.snapshot", { paneId: "pane-claude" }),
-    );
-    expect(snap.rows.length).toBeGreaterThan(0);
-
-    expect(await clicked("chat-notice-action")).toBe(true);
-    await expect
-      .poll(async () => (await client.paneMetrics("pane-claude")).visible, { timeout: 10_000 })
-      .toBe(true);
+      .poll(() => labelOf("chat-panel"), { timeout: 15_000 })
+      .toBe("Claude Code shows this");
+    const { phase, rows } = await chatOf("pane-claude");
+    expect(phase).toBe("panel");
+    expect(rows.length).toBeGreaterThan(0);
   });
 
-  test("SIGO-1226: Chat shows a usage ring with the limits the agent reported to the Host", async () => {
+  test("SIGO-1226: Chat shows a ring with the limits the agent reported to the Host", async () => {
     const sigoBin = resolveSigoBin();
     test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
     test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
     test.setTimeout(120_000);
 
     const { home, coreSocket, core } = startCore("/tmp/sigo-n1226-");
-    // What Sigo's status line saves when Claude Code reports: the time, then its input. The second
-    // window has reset, so its 90% no longer counts.
+    const token = "00000000-0000-4000-9000-000000000001";
+    const claude = startClaude(core, "--label", `sigo.claude-chat=${token}`);
+    await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
+    session = await launchDesktop(coreSocket, sigoBin!);
+    // What the status line of a Claude Code that Sigo launched saves: its input. The second window
+    // has reset, so its 90% no longer counts.
     const now = Math.floor(Date.now() / 1000);
-    mkdirSync(join(home, ".sigo", "agent-limits"), { recursive: true });
+    const reports = join(home, "state", "codex-chat");
+    mkdirSync(reports, { recursive: true, mode: 0o700 });
     writeFileSync(
-      join(home, ".sigo", "agent-limits", "claude-code.json"),
-      `${now - 120}\n${JSON.stringify({
+      join(reports, `claude-${token}.status.json`),
+      JSON.stringify({
         rate_limits: {
           five_hour: { used_percentage: 37, resets_at: now + 3600 },
           seven_day: { used_percentage: 90, resets_at: now - 60 },
         },
-      })}\n`,
+      }),
     );
-    const claude = startClaude(core);
-    await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
-    session = await launchDesktop(coreSocket, sigoBin!);
     const { client } = session;
 
     await expect
@@ -776,11 +602,10 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         async () =>
           z
             .object({ label: z.string().nullable() })
-            .parse(await client.call("test.window.elementLabel", { testId: "chat-usage-ring" }))
-            .label,
+            .parse(await client.call("test.window.elementLabel", { testId: "chat-limits" })).label,
         { timeout: 25_000 },
       )
-      .toBe("Usage: 5-hour 37%, weekly 0%");
+      .toBe("Limits: 5 hours 37%");
   });
 
   test("SIGO-1199: images pasted into the message field reach the agent as files on its computer", async () => {
@@ -853,16 +678,10 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     expect(readFileSync(saved![1]!).equals(images[0]!)).toBe(true);
     expect(readFileSync(saved![2]!).equals(images[1]!)).toBe(true);
 
-    // The bubble names the images instead of their paths.
-    const sentRow = async () =>
-      chatSnapshotSchema
-        .parse(await client.call("chat.snapshot", { paneId: "pane-claude" }))
-        .rows.find((row) => row.text === message);
-    await expect.poll(sentRow, { timeout: 20_000 }).toBeDefined();
-    const row = (await sentRow())!;
-    await expect
-      .poll(() => labelOf(`chat-message-images-${row.id}`), { timeout: 10_000 })
-      .toBe("Picture 1, Picture 2");
+    // The bubble shows the images above the words, not their paths.
+    const row = async () =>
+      (await chatOf("pane-claude")).rows.find(({ text }) => text === "compare these");
+    await expect.poll(row, { timeout: 20_000 }).toBeDefined();
   });
 
   test("SIGO-1228: Tab in the empty message field takes the agent's suggestion, and Return sends it", async () => {

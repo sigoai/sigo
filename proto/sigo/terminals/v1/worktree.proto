@@ -20,9 +20,6 @@ service WorktreeService {
   rpc GetAgentAvailability(GetAgentAvailabilityRequest) returns (GetAgentAvailabilityResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  rpc GetAgentLimits(GetAgentLimitsRequest) returns (GetAgentLimitsResponse) {
-    option idempotency_level = NO_SIDE_EFFECTS;
-  }
   rpc SummonScratch(SummonScratchRequest) returns (SummonScratchResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
@@ -141,45 +138,6 @@ message GetAgentAvailabilityResponse {
   AgentPresetAvailability codex = 2;
   AgentPresetAvailability opencode = 3;
   AgentPresetAvailability antigravity = 4;
-}
-
-enum AgentLimitState {
-  AGENT_LIMIT_STATE_UNSPECIFIED = 0;
-  AGENT_LIMIT_STATE_NONE = 1;
-  AGENT_LIMIT_STATE_UNREPORTED = 2;
-  AGENT_LIMIT_STATE_REPORTED = 3;
-}
-
-enum AgentLimitWindowKind {
-  AGENT_LIMIT_WINDOW_KIND_UNSPECIFIED = 0;
-  AGENT_LIMIT_WINDOW_KIND_SESSION = 1;
-  AGENT_LIMIT_WINDOW_KIND_WEEKLY = 2;
-  AGENT_LIMIT_WINDOW_KIND_OTHER = 3;
-}
-
-message AgentLimitWindow {
-  AgentLimitWindowKind kind = 1;
-  optional string label = 2;
-  double used_percent = 3;
-  bool has_resets_at = 4;
-  int64 resets_at_ms = 5 [jstype = JS_NUMBER];
-}
-
-message AgentLimitEntry {
-  string agent = 1;
-  AgentLimitState state = 2;
-  bool has_reported_at = 3;
-  int64 reported_at_ms = 4 [jstype = JS_NUMBER];
-  repeated AgentLimitWindow windows = 5;
-}
-
-message GetAgentLimitsRequest {
-  string core_id = 1;
-  repeated string agents = 2;
-}
-
-message GetAgentLimitsResponse {
-  repeated AgentLimitEntry entries = 1;
 }
 
 message ScratchTerminalTarget {

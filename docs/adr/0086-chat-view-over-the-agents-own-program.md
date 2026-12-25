@@ -1,10 +1,12 @@
 ---
-status: accepted (amended by ADR-0087)
+status: accepted (amended by ADR-0087 and ADR-0102)
 ---
 
 # Chat View Is Always a View of the Agent's Own Interactive Program
 
 > Amended by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): on Desktop, the Chat view is native TSX inside the pane backed by `sigo-conversation-client` snapshots; Web retires the workbench and has no Chat view.
+
+> Amended by [ADR-0102](./0102-one-chat-state-computed-by-the-host.md): the Host daemon computes one Chat state for every client (`ChatService` replaces `ConversationsService/Channel`), Web and Mobile have the Chat view, and what Sigo cannot read is a live panel in Chat instead of `Needs the terminal`.
 
 A **Chat view** used to depend on how the agent was started ([ADR-0012](./0012-chat-view-from-agent-transcripts.md)). Claude Code always had one, Codex had one only when Sigo started it with its hook, and Antigravity had one only inside a **Chat bridge**: a Sigo program driving `agy acp`, which replaced agy's own terminal interface. When the Host daemon moved to Rust (SIGO-874), the Create menu stopped starting the bridge, so no agy terminal has a Chat view now. The rules were also impossible to explain to users: a hand-typed `agy` never had Chat, a bridge conversation could not move into agy's own interface, and the bridge's terminal view was not the agent's.
 

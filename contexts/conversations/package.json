@@ -27,9 +27,7 @@
   },
   "dependencies": {
     "@sigo/daemon-protocol": "workspace:*",
-    "@sigo/relay": "workspace:*",
     "@sigo/state": "workspace:*",
-    "@sigo/terminals": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

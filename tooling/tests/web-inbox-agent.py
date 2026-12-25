@@ -34,6 +34,7 @@ Run this command?
   2. No, cancel
 
   \u2191/\u2193 Navigate \u00b7 tab Amend
+esc to cancel
 """
 
 tty.setraw(0)

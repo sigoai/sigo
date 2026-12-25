@@ -346,7 +346,7 @@ crates/              native Rust workspace (5-layer DAG, ADR-0079 to ADR-0087)
                      sigo-peer-environment, sigo-model-access, sigo-connectors, sigo-routines,
                      sigo-skills, sigo-bots;
                      Desktop client domains: sigo-account-client, sigo-environment-client,
-                     sigo-terminal-client, sigo-layout-client, sigo-conversation-client;
+                     sigo-terminal-client, sigo-layout-client, sigo-chat-client;
                      Web workbench: sigo-web-bindings (all wasm-bindgen code, ADR-0098)
   Layer 4:           sigo-daemon (thin Host daemon shell), sigo-runtime (on-demand Runtime shell),
                      sigo-cli (CLI library), sigo (thin multi-personality binary),

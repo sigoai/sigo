@@ -3,7 +3,6 @@
 export const WORKTREE_CATALOG_PATH = "/api/worktrees/catalog";
 export const WORKTREE_ENTER_PATH = "/api/worktrees/enter";
 export const AGENT_AVAILABILITY_PATH = "/api/layout/agent-availability";
-export const AGENT_LIMITS_PATH = "/api/agents/limits";
 export const SCRATCH_SUMMON_PATH = "/api/scratch/summon";
 export const SCRATCH_REMOVE_PATH = "/api/scratch/remove";
 export const CORE_STATE_PATH = "/api/core";

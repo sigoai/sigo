@@ -22,6 +22,7 @@ export interface MobileHomeProps {
   readonly foregroundActive: boolean;
   readonly currentEnvironmentId?: string | undefined;
   readonly spacesActive: boolean;
+  readonly inboxActive: boolean;
   readonly spacesOpen: boolean;
   readonly networkEpoch: number;
   readonly tab: ComponentProps<typeof AccountHome>["tab"];
@@ -90,6 +91,7 @@ export function MobileHome(props: MobileHomeProps) {
       onInlineReply={props.inlineReplyEnabled ? props.onInlineReply : undefined}
       active={props.foregroundActive}
       spacesActive={props.spacesActive}
+      inboxActive={props.inboxActive}
       networkEpoch={props.networkEpoch}
       spacesOpen={props.spacesOpen}
       onSpacesOpen={props.onSpacesOpen}

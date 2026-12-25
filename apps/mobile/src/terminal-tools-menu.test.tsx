@@ -8,13 +8,16 @@ import { TerminalToolsMenu, useTerminalTools } from "./terminal-tools-menu.tsx";
 import { nativeSheetFake } from "./test/trueSheetFake.ts";
 import { SheetPresenceProvider } from "./ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 
-const { writeClipboard, announce, platform, openChanges, openPanes } = vi.hoisted(() => ({
-  writeClipboard: vi.fn<(value: string) => Promise<boolean>>(),
-  announce: vi.fn<(message: string) => void>(),
-  platform: { OS: "android" },
-  openChanges: vi.fn(),
-  openPanes: vi.fn(),
-}));
+const { writeClipboard, announce, platform, openChanges, openPanes, openSettings } = vi.hoisted(
+  () => ({
+    writeClipboard: vi.fn<(value: string) => Promise<boolean>>(),
+    announce: vi.fn<(message: string) => void>(),
+    platform: { OS: "android" },
+    openChanges: vi.fn(),
+    openPanes: vi.fn(),
+    openSettings: vi.fn(),
+  }),
+);
 
 vi.mock("expo-clipboard", () => ({ setStringAsync: writeClipboard }));
 vi.mock("react-native", () => ({
@@ -55,6 +58,7 @@ function TerminalMenu({ capture }: { capture: (item: PageHeaderItem) => void }) 
       changes: { count: 4, open: openChanges },
       panes: { count: 3, open: openPanes },
     },
+    onSettings: openSettings,
   });
   capture(tools.barItem);
   return (
@@ -141,7 +145,7 @@ describe("Terminal More copy actions", () => {
     );
     const more = config.headerRightBarButtonItems?.[0];
     if (more?.type !== "menu") throw new Error("Missing native terminal menu");
-    const [view, changes, panes, clipboard] = more.menu.items;
+    const [view, changes, settings, panes, clipboard] = more.menu.items;
     expect(view).toMatchObject({
       type: "submenu",
       items: [
@@ -150,16 +154,24 @@ describe("Terminal More copy actions", () => {
       ],
     });
     expect(changes).toMatchObject({ type: "action", title: "Changes", subtitle: "4 files" });
+    expect(settings).toMatchObject({ type: "action", title: "Model and limits" });
     expect(panes).toMatchObject({ type: "action", title: "Panes", subtitle: "3" });
     expect(clipboard).toMatchObject({
       type: "submenu",
       displayInline: true,
       items: [{ title: "Copy terminal ID", subtitle: "vps/t2" }, { title: "Copy terminal link" }],
     });
-    if (changes?.type !== "action" || panes?.type !== "action" || clipboard?.type !== "submenu")
+    if (
+      changes?.type !== "action" ||
+      settings?.type !== "action" ||
+      panes?.type !== "action" ||
+      clipboard?.type !== "submenu"
+    )
       throw new Error("Missing destination or clipboard group");
     changes.onPress();
+    settings.onPress();
     panes.onPress();
+    expect(openSettings).toHaveBeenCalledOnce();
     expect(openChanges).toHaveBeenCalledOnce();
     expect(openPanes).toHaveBeenCalledOnce();
     const [copyID] = clipboard.items;

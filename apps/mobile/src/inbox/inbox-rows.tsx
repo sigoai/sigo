@@ -1,10 +1,8 @@
 import {
-  QUICK_REPLY_KEYS,
   sameTerminalReference,
   type InboxEntry,
   type InboxMarkAction,
   type InboxSection,
-  type QuickReplyKey,
   type TerminalReference,
 } from "@sigo/terminals/contract";
 import { useState, type ReactNode } from "react";
@@ -12,7 +10,6 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import {
-  Callout,
   Icon,
   ListSectionHeader,
   InitialTile,
@@ -27,7 +24,6 @@ import {
   useListItemInsets,
   type SwipeAction,
 } from "../ui/index.ts";
-import { cardReplyProblem, replyNoticeAction } from "./card-reply.ts";
 import {
   elapsed,
   entryMeta,
@@ -36,12 +32,11 @@ import {
   tileLetter,
   tileName,
 } from "./inbox-view.ts";
-import { CARD_REPLY_KEYS, cardKeyLabel, keyGlyph } from "./quick-reply-view.ts";
-import { useCardReply } from "./use-card-reply.ts";
+import { WaitingAnswer, useWaitingChat } from "./waiting-answer.tsx";
 
 // Inbox groups and summary cards (decision 0036): iOS follows IOSInbox and Android follows AndroidInbox design boards.
 // Card fields come from the Inbox projection: group name, status dot, title, question / last summary, elapsed time, and entryMeta (cwd basename +
-// computer name). Needs you cards expose 1-3 / Enter / Esc reply keys without highlighting any option; tap opens the terminal, long-press peeks terminal tail.
+// computer name). A Needs you card carries the agent's question with its options in whole words (rules A2, A5); a tap elsewhere opens the terminal, long-press peeks terminal tail.
 // Left swipe offers only non-destructive actions: Mark read and Remind in 1 hour (Needs you only); screen reader users perform the same via named accessibility actions.
 // Row skeleton, section labels, and insets belong to ListSectionHeader / SummaryCard; both platforms share duration formatting.
 
@@ -53,15 +48,14 @@ export interface RowContext {
   sidebar: boolean;
   /** Highlighted terminal in the wide-window sidebar (the one currently viewed in the right pane). */
   selected: TerminalReference | undefined;
-  connectionToken: (reference: TerminalReference) => symbol | undefined;
+  /** The list is on the screen: only then the terminals that wait are followed. */
+  live: boolean;
   onOpen: (entry: InboxEntry) => void;
   /** Open the terminal directly without verifying the request against core (verifying would block already-handled requests on Stale request). */
   onOpenTerminal: (entry: InboxEntry) => void;
   onMark: (entry: InboxEntry, action: InboxMarkAction) => void;
   /** Long-press a Needs you request: opens Quick reply to view the terminal tail. */
   onQuickReply: (entry: InboxEntry) => void;
-  /** Reopen this computer in Spaces when access has been revoked. */
-  onShowInSpaces: (entry: InboxEntry) => void;
 }
 
 /** Non-destructive mark actions for an entry: unread entries can be marked read; unsnoozed Needs you entries can be snoozed for 1 hour. */
@@ -88,98 +82,6 @@ function markActions(entry: InboxEntry, context: RowContext): SwipeAction<InboxM
 
 function entryTestId(entry: InboxEntry) {
   return `inbox-entry-${entry.reference.environmentId}-${entry.reference.terminalId}`;
-}
-
-/** Inline reply feedback: never auto-resends on stale, verification failure, or unconfirmed outcomes; each provides its own next action. */
-function ReplyNotice({
-  entry,
-  context,
-  reply,
-}: {
-  entry: InboxEntry;
-  context: RowContext;
-  reply: ReturnType<typeof useCardReply>;
-}) {
-  if (reply.state.kind === "idle" || reply.state.kind === "checking") return null;
-  const action = (label: string, onPress: () => void) =>
-    replyNoticeAction(context.disabled, { label, onPress });
-  if (reply.state.kind === "sent") {
-    const next = action("Open terminal", () => context.onOpenTerminal(entry));
-    return (
-      <Callout
-        tone="accent"
-        alert
-        testID={`${entryTestId(entry)}-sent`}
-        {...(next && { action: next })}
-      >
-        Sent. Waiting for terminal update.
-      </Callout>
-    );
-  }
-  if (reply.state.kind === "stale") {
-    const next = action("View details", () => context.onQuickReply(entry));
-    return (
-      <Callout
-        tone="warning"
-        alert
-        testID={`${entryTestId(entry)}-stale`}
-        {...(next && { action: next })}
-      >
-        {cardReplyProblem(reply.state)}
-      </Callout>
-    );
-  }
-  if (reply.state.kind === "failed") {
-    return (
-      <Callout tone="destructive" alert testID={`${entryTestId(entry)}-failed`}>
-        {cardReplyProblem(reply.state)}
-      </Callout>
-    );
-  }
-  if (reply.state.kind === "forbidden") {
-    return (
-      <Callout tone="destructive" alert testID={`${entryTestId(entry)}-forbidden`}>
-        {cardReplyProblem(reply.state)}
-      </Callout>
-    );
-  }
-  if (reply.state.kind === "refused") {
-    const next = action("Back to Spaces", () => context.onShowInSpaces(entry));
-    return (
-      <Callout
-        tone="destructive"
-        alert
-        testID={`${entryTestId(entry)}-refused`}
-        {...(next && { action: next })}
-      >
-        {cardReplyProblem(reply.state)}
-      </Callout>
-    );
-  }
-  const next = action("Open terminal", () => context.onOpenTerminal(entry));
-  return (
-    <Callout
-      tone="warning"
-      alert
-      testID={`${entryTestId(entry)}-unconfirmed`}
-      {...(next && { action: next })}
-    >
-      {cardReplyProblem(reply.state)}
-    </Callout>
-  );
-}
-
-function isQuickReplyKey(value: string): value is QuickReplyKey {
-  return (QUICK_REPLY_KEYS as readonly string[]).includes(value);
-}
-
-function rowReplyKeys(entry: InboxEntry): readonly QuickReplyKey[] {
-  const permission = entry.permission;
-  if (!permission || permission.options.length === 0) return CARD_REPLY_KEYS;
-  const keys = permission.options.map((opt) => opt.key).filter(isQuickReplyKey);
-  if (keys.length === 0) return CARD_REPLY_KEYS;
-  if (permission.escape !== undefined && !keys.includes("esc")) keys.push("esc");
-  return keys;
 }
 
 function rowAskSummary(entry: InboxEntry): string | null {
@@ -214,9 +116,7 @@ function EntryRow({
   const actions = offline || context.disabled ? [] : markActions(entry, context);
   const canReply =
     entry.state === "needs_you" && entry.request !== null && !offline && !context.disabled;
-  const reply = useCardReply(context.service, entry, {
-    connectionToken: () => context.connectionToken(entry.reference),
-  });
+  const waiting = useWaitingChat(context.service, entry.reference, canReply && context.live);
   const a11yActions = [
     ...(canReply ? [{ name: "reply", label: "Quick reply" }] : []),
     ...actions.map(({ key, label }) => ({ name: key, label })),
@@ -243,7 +143,8 @@ function EntryRow({
           offline ? null : <StatusDot status={entry.group} pingKey={pingKey(entry.reference)} />
         }
         time={time}
-        request={ask}
+        // The card below says it in full when it can be answered here.
+        request={waiting.request ? null : ask}
         tag={
           kind ? <Tag tone={entry.state === "error" ? "destructive" : "warning"}>{kind}</Tag> : null
         }
@@ -277,17 +178,16 @@ function EntryRow({
         onPress={() => context.onOpen(entry)}
         {...(canReply && { onLongPress: () => context.onQuickReply(entry) })}
         {...(canReply && {
-          replyKeys: rowReplyKeys(entry).map((key) => ({
-            glyph: keyGlyph(key),
-            label: cardKeyLabel(key),
-            testID: `${entryTestId(entry)}-key-${key}`,
-            wide: key === "esc",
-            disabled: reply.sending !== undefined,
-            busy: reply.sending === key,
-            onPress: () => reply.reply(key),
-          })),
-          replyKeysTestID: `${entryTestId(entry)}-keys`,
-          footer: <ReplyNotice entry={entry} context={context} reply={reply} />,
+          answer: (
+            <WaitingAnswer
+              waiting={waiting}
+              onOpen={() => context.onOpenTerminal(entry)}
+              onLater={
+                entry.mark.snoozedUntil === null ? () => context.onMark(entry, "snooze") : undefined
+              }
+              testID={`${entryTestId(entry)}-answer`}
+            />
+          ),
         })}
       />
     </SwipeActions>
@@ -328,7 +228,6 @@ function HelperRow({ entry, context }: { entry: InboxEntry; context: RowContext 
   );
 }
 
-/** List key for an entry: resets inline reply and notices whenever the turn or blocked request changes. */
 /** Terminal identity for the In progress ping memory: rows remounting with an unchanged status do not replay it. */
 function pingKey({ environmentId, coreId, terminalId: address }: TerminalReference): string {
   return JSON.stringify([environmentId, coreId, address]);

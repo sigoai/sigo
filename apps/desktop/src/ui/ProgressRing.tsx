@@ -3,7 +3,7 @@ import { Image, View } from "nsh";
 export interface ProgressRingProps {
   /** From 0 to 100. */
   readonly percent: number;
-  readonly tone?: "muted" | "danger";
+  readonly tone?: "default" | "danger";
   readonly testID?: string;
 }
 
@@ -27,7 +27,11 @@ export function ProgressRing(props: ProgressRingProps) {
       class="relative w-[14px] h-[14px] shrink-0"
       {...(props.testID !== undefined && { testID: props.testID })}
     >
-      <Image src={TRACK} accessible={false} class="absolute inset-0 w-[14px] h-[14px] tint-line" />
+      <Image
+        src={TRACK}
+        accessible={false}
+        class="absolute inset-0 w-[14px] h-[14px] tint-fill-strong"
+      />
       {() =>
         props.percent > 0 ? (
           <Image
@@ -36,7 +40,7 @@ export function ProgressRing(props: ProgressRingProps) {
             class={
               props.tone === "danger"
                 ? "absolute inset-0 w-[14px] h-[14px] tint-danger"
-                : "absolute inset-0 w-[14px] h-[14px] tint-fg-muted"
+                : "absolute inset-0 w-[14px] h-[14px] tint-fg"
             }
           />
         ) : null

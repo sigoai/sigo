@@ -1,21 +1,37 @@
+import type { ChatAnswer } from "@sigo/conversations/client";
 import { createStore } from "@sigo/state";
-import type { InboxRequest, QuickReplySend } from "@sigo/terminals/contract";
-
-import { requestKey } from "../conversations/chat-request.ts";
+import type { InboxEntry, InboxRequest } from "@sigo/terminals/contract";
 
 /** How long an answer can be taken back before it leaves (rule A12). */
 export const UNDO_MS = 5_000;
 /** How long a computer may still report the request after its answer arrived. */
 export const LEAVING_MS = 10_000;
 
+/** Identity of a request as one comparable string: a new turn or a new blocked state is a new request. */
+export function requestKey({ reference, createdAt, turn, blockedAt }: InboxRequest): string {
+  return JSON.stringify([
+    reference.environmentId,
+    reference.coreId,
+    reference.terminalId,
+    createdAt,
+    turn,
+    blockedAt,
+  ]);
+}
+
+/** Inbox's own words for the request, which can be the same for two questions. */
+export function saidOf({ message, title }: Pick<InboxEntry, "message" | "title">): string {
+  return message ?? title;
+}
+
 export interface Answer {
   readonly request: InboxRequest;
-  /** Names the exact question that was on screen. An agent can ask again within one request. */
+  /** The id of the Chat request that was on screen. An agent can ask again within one Inbox request. */
   readonly question: string;
   /** Inbox's own words for the request. */
   readonly said: string;
-  readonly input: QuickReplySend;
-  /** The option's own words. */
+  readonly answers: readonly ChatAnswer[];
+  /** The options' own words. */
   readonly text: string;
   /** Whose question it answers. */
   readonly whose: string;

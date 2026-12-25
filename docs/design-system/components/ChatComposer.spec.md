@@ -8,8 +8,8 @@ The message field of every conversation: with an agent, and with a Bot. Board [C
 
 ## Structure
 
-- One box, `surface-float`, `radius-panel`, `elevation-composer`, padding 8: add (30px), the text (15 / 24, up to eight lines, then it scrolls), Send (32px).
-- Under it a 28px row: the agent's settings (Claude Code: Model, Effort; Codex also Permissions) at 12 / 16 `fg-muted`, and at the right only what is not normal: an upload, a queued message, `Not sent`, a limit from 75% on. A Bot has no such row.
+- One box, which in a chat with an agent is the last row of the card at the bottom (decision [0199](../../design/decisions/0199-one-card-at-the-bottom-of-a-chat.md)): `surface-float`, `radius-panel`, `elevation-composer`, padding 8: add (30px), the text (15 / 24, up to eight lines, then it scrolls), Send (32px).
+- Under it a 28px row: the agent's settings (Claude Code: Model, Effort; Codex also Permissions) at 12 / 16 `fg-muted`, and at the right only what is not normal: an upload, a queued message, `Not sent`, a setting the agent did not take. At its end is the ring of [ChatLimits](./ChatLimits.spec.md). A Bot has no such row.
 - Menus are the one 28px row with its explanation beside the name; a long explanation wraps. No row of key hints (rule M12).
 - While the agent works, Stop takes the place of Send; once something is written, both are there and the message waits for the turn to end.
 
@@ -19,28 +19,31 @@ The message field of every conversation: with an agent, and with a Bot. Board [C
 
 ## States
 
-- `agent`: claude / codex
-- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / skill / model / effort / permissions / usage
+- `agent`: claude / codex / agy
+- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / skill / model / effort / permissions / settingFailed / limits / limitNear
 
-`model` is drawn while the agent works: the new choice shows at once and holds after the turn.
+`model` is drawn while the agent works: the new choice shows at once and holds after the turn. A choice is only for this conversation.
 
 ## Props mapping
 
 | Board         | Code                                                               | Notes                                                                     |
 | ------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------- |
 | `agent`       | `agent`                                                            | Whose settings, commands and skills are shown; Sigo keeps no list of them |
-| `state`       | `draft`, `plusOpen`, `attachments`, `activeTrigger`, open selector | `queue`, `notSent` and the words of `usage` have no code yet              |
+| `state`       | `draft`, `plusOpen`, `attachments`, `activeTrigger`, open selector | `queue`, `notSent`, `settingFailed` and `limitNear` have no code yet      |
 | `bare`        | —                                                                  | Mounted in a conversation: no ground of its own                           |
 | `who`         | —                                                                  | The name of who gets the message; a Bot has no settings row               |
 | `placeholder` | placeholder                                                        | `Or answer in your own words` while a question waits                      |
 | `off`         | —                                                                  | Sending would fail now: the text stays, Send is quiet                     |
 | `text`        | `draft`                                                            | What is written already                                                   |
+| `part`        | —                                                                  | The field or the settings row alone, where a chat draws the card          |
+| `ticked`      | —                                                                  | How many options Send sends: `Send 2`                                     |
+| `limit`       | —                                                                  | Which reading of `ChatLimits` a mounting board shows                      |
 | `textSize`    | —                                                                  | Pending: the pane font size                                               |
 
 ## Tokens
 
 - `surface-float`: the box
-- `surface-popover`, `elevation-overlay`, `line-overlay`, `line-overlay-divider`: menus and the usage card
+- `surface-popover`, `elevation-overlay`, `line-overlay`, `line-overlay-divider`: menus
 - `elevation-composer`, `elevation-composer-focus`: the box at rest and with the focus
 - `fill-primary`, `fg-on-primary`: Send with something to send
 - `fill-regular`: Send with nothing to send, Stop, a file in the text, an open setting
@@ -61,4 +64,4 @@ The message field of every conversation: with an agent, and with a Bot. Board [C
 - Do not keep lists of models, commands or permissions in Sigo.
 - Do not shorten what a permission allows.
 - Do not lose what was typed when a message cannot be sent.
-- Do not show usage while it is normal.
+- Do not say a setting is for new conversations too: it is for this one.

@@ -51,7 +51,7 @@ body{margin:0}
           <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" kind="{{talk.card.kind}}" cause="{{talk.card.cause}}" state="open" focused="{{talk.card.focused}}" hint-size="100%,240px"></dc-import>
         </sc-if>
         <sc-if value="{{talk.now}}" hint-placeholder-val="{{ false }}">
-          <div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--fg-muted)"><span aria-hidden="true" style="color: var(--fg-subtle); font-family: var(--font-mono); font-size: 13px; line-height: 16px">&#x2839;</span>{{talk.now}}<span style="color: var(--fg-subtle)">2m</span></div>
+          <div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--fg-muted)"><span style="background: linear-gradient(100deg, var(--fg-subtle) 18%, var(--fg) 46%, var(--fg-subtle) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;">{{talk.now}}</span><span style="color: var(--fg-subtle)">2m</span></div>
         </sc-if>
       </div>
     </div>

@@ -1,12 +1,6 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useId,
-  useImperativeHandle,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import type { ChatTerminal } from "@sigo/conversations/client";
+import { ChatRefusalCode, type ChatPanel, type ChatStatus } from "@sigo/daemon-protocol";
+import { useEffect, useEffectEvent, useId, useImperativeHandle, useRef, useState } from "react";
 import type * as React from "react";
 
 import {
@@ -14,439 +8,393 @@ import {
   ComposerSendButton,
   ComposerStopButton,
 } from "./chat-composer-buttons.tsx";
+import { CHAT_IMAGE_TYPES, ComposerImages } from "./chat-composer-images.tsx";
 import {
-  COMPOSER_CONTROLS,
-  LEFT_NOTICE,
-  MENTION,
-  SEARCH_DELAY_MS,
-  uploadStatus,
-} from "./chat-composer-constants.ts";
-import { CHAT_IMAGE_TYPES, ComposerImages, useComposerImages } from "./chat-composer-images.tsx";
-import type {
-  ChatComposerHandle,
-  ChatComposerOptions,
-  ChatComposerSlotProps,
-  ChatHandBack,
-} from "./chat-composer-options.ts";
-import {
-  PASTE_COLLAPSE_CHARS,
-  PASTE_COLLAPSE_LINES,
-  PASTED,
-  pastedLabel,
-} from "./chat-composer-paste.ts";
-import {
-  CommandPicker,
-  FilePicker,
-  useCommandMenu,
-  type ChatFileMatch,
-} from "./chat-composer-pickers.tsx";
-import { ChatSettingMenus } from "./chat-composer-settings.tsx";
-import { withTextBack } from "./chat-drafts.ts";
-import { ChatUsageRing } from "./chat-usage-ring.tsx";
-import {
-  COMPOSER_BOX_CLASS,
-  COMPOSER_FIELD_CLASS,
-  COMPOSER_TEXT_CLASS,
-} from "./lib/composer-look.ts";
+  ComposerPicker,
+  useComposerMenu,
+  type ComposerMenuItem,
+  type SearchChatFiles,
+} from "./chat-composer-menu.tsx";
+import { ChatSettingMenu } from "./chat-composer-settings.tsx";
+import type { ChatDraftSlot } from "./chat-drafts.ts";
+import { ChatLimits } from "./chat-limits.tsx";
+import { panelKeyOf } from "./chat-panel.tsx";
+import { ChatProblem } from "./chat-problem.tsx";
+import { COMPOSER_TEXT_CLASS } from "./lib/composer-look.ts";
 import { isComposingKey } from "./lib/composing-key.ts";
 import { cn } from "./lib/utils.ts";
+import { useChatDraft } from "./use-chat-draft.ts";
+
+/** Something new has just come up below the hand: what was typed for the thing before does not go into it (rule A6). */
+const NEW_TARGET_MS = 600;
+
+/** Elements in the card that keep their own press: everything else focuses the field. */
+const CONTROLS = "button, a, input, textarea, section, [role='listbox'], [role='menu']";
+
+/** Where the words in the message field go. */
+export type ComposerTarget =
+  | { readonly kind: "message" }
+  | {
+      readonly kind: "answer";
+      readonly id: string;
+      /** The agent takes an answer in the person's own words. */
+      readonly words: boolean;
+      /** Options ticked in a question that takes several. */
+      readonly ticked: number;
+      readonly submit: (words: string) => Promise<boolean>;
+    }
+  | { readonly kind: "panel"; readonly panel: ChatPanel };
+
+export interface ChatComposerHandle {
+  readonly focus: () => void;
+  /** Nothing is written. */
+  readonly blank: () => boolean;
+  /** Puts the words into the field, to be read before they are sent. */
+  readonly fill: (words: string) => void;
+}
+
+interface ChatComposerProps {
+  readonly chat: ChatTerminal;
+  readonly agentName: string;
+  readonly status: ChatStatus | undefined;
+  readonly target: ComposerTarget;
+  /** What stands above the field in the same card. */
+  readonly top: React.ReactNode;
+  readonly draftSlot: ChatDraftSlot;
+  readonly searchFiles: SearchChatFiles | undefined;
+  /** While nothing is written, a digit may answer the card. */
+  readonly onBlank: (blank: boolean) => void;
+  readonly ref?: React.Ref<ChatComposerHandle> | undefined;
+}
 
 /**
- * A one-row box (decision 0119): `+`, the draft, then Send (or Stop); images and an open question sit above the row
- * inside the box. Under the box, unframed, the agent's settings on the left and its usage ring on the right, with
- * status text such as an upload before the ring. `@` opens a file picker above the box (decision 0090); the chosen file
- * goes in as `@path` text, which is what the agent reads. `/` at the start opens the agent's commands, as in Claude
- * Code's own input; one that opens a dialog switches to the terminal through `onTerminal`. Pasted, dropped or picked
- * images upload at once; Send waits for them, then puts their paths before the text.
+ * The bottom of a chat (ChatComposer board): one card with what waits on top and the message field as its last row, and
+ * under it the agent's settings, a note and its limits. The same field takes a message, an answer in the person's own
+ * words, and what is typed into the agent's own screen.
  */
-function ChatComposer({
-  agentName = "claude",
-  onSend,
-  onTerminal,
-  searchFiles,
-  attachImage,
-  listCommands,
-  onStop,
-  settings,
-  onSetting,
-  usage,
-  suggestion,
-  question,
-  refused,
+export function ChatComposer({
+  chat,
+  agentName,
+  status,
+  target,
+  top,
   draftSlot,
-  plusMenuOpen,
+  searchFiles,
+  onBlank,
   ref,
-}: ChatComposerOptions & ChatComposerSlotProps) {
-  const [kept] = useState(() => draftSlot?.read());
-  const [draft, setDraft] = useState(kept?.text ?? "");
-  /** Send was pressed, and the message waits for its images. */
-  const [waiting, setWaiting] = useState(false);
+}: ChatComposerProps) {
   const [stopping, setStopping] = useState(false);
-  const [caret, setCaret] = useState(0);
-  const [found, setFound] = useState<{ query: string; files: readonly ChatFileMatch[] }>();
-  const [selected, setSelected] = useState(0);
-  // Where the mention the user closed with esc starts, so it stays closed while they keep typing.
-  const [dismissed, setDismissed] = useState<number>();
   const input = useRef<HTMLTextAreaElement>(null);
+  const secret = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const nextCaret = useRef<number | undefined>(undefined);
+  const newTargetAt = useRef(Number.NEGATIVE_INFINITY);
   const listId = useId();
   const suggestionHint = useId();
-  const images = useComposerImages(attachImage, kept?.images, draftSlot !== undefined);
-  // Long pastes by number, while their stand-ins sit in the draft.
-  const pastes = useRef(new Map(kept?.pastes));
+  const draft = useChatDraft(chat, draftSlot, input);
+  const { text, caret, images, refusal, setRefusal } = draft;
 
-  // Every change is kept at once, so switching away loses nothing; an empty draft keeps nothing.
-  useEffect(() => {
-    draftSlot?.write({
-      text: draft,
-      pastes: new Map(pastes.current),
-      images: images.images,
-    });
-  }, [draftSlot, draft, images.images]);
-  // A message can come back after its composer left the screen.
-  useEffect(
-    () => draftSlot?.show((text) => setDraft((current) => withTextBack(current, text))),
-    [draftSlot],
-  );
-
-  const typed = searchFiles ? MENTION.exec(draft.slice(0, caret))?.[1] : undefined;
-  const start = typed === undefined ? -1 : caret - typed.length - 1;
-  // `@` alone already lists the agent's folder (decision 0090).
-  const query = typed !== undefined && dismissed !== start ? typed : undefined;
-  // Earlier search results stay up while a longer query is on its way, so the list does not blink per key; a folder's
-  // listing is only ever shown for that folder.
-  const searched = found && found.query !== "" && !found.query.endsWith("/");
-  const current = query === found?.query || (searched && query?.startsWith(found.query));
-  const files = found && current ? found.files : [];
-  const commandMenu = useCommandMenu(listCommands, draft, caret);
-  const commands = commandMenu.matches;
-  const menu = commands.length > 0 ? "commands" : files.length > 0 ? "files" : undefined;
-  const rows = menu === "commands" ? commands.length : files.length;
-  const active = Math.min(selected, rows - 1);
-
-  const search = useEffectEvent((text: string, signal: AbortSignal) => searchFiles?.(text, signal));
-  useEffect(() => {
-    if (query === undefined) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      search(query, controller.signal)?.then(
-        (matches) => {
-          if (controller.signal.aborted) return;
-          setFound({ query, files: matches });
-          setSelected(0);
-        },
-        // A search that fails or is cancelled just offers nothing; typing goes on.
-        () => undefined,
-      );
-    }, SEARCH_DELAY_MS);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [query]);
-
-  // Puts the caret after an inserted mention once React has written the new draft.
-  useLayoutEffect(() => {
-    if (nextCaret.current === undefined || !input.current) return;
-    input.current.setSelectionRange(nextCaret.current, nextCaret.current);
-    nextCaret.current = undefined;
+  const message = target.kind === "message";
+  const panel = target.kind === "panel" ? target.panel : undefined;
+  const phase = status?.phase;
+  const working = phase?.case === "working";
+  const suggestion = message && phase?.case === "idle" ? phase.value.suggestion : "";
+  const unsent = refusal?.code === ChatRefusalCode.DRAFT ? refusal : undefined;
+  const typed = text.trim() !== "";
+  const menu = useComposerMenu({
+    enabled: message,
+    draft: text,
+    caret,
+    searchFiles,
+    readCommands: () => chat.readCommands(),
   });
 
-  function insert(file: ChatFileMatch) {
-    // A folder stays open for the next part of the path; a file ends the mention.
-    const inserted = file.folder ? `@${file.mention}` : `@${file.mention} `;
-    setDraft(draft.slice(0, start) + inserted + draft.slice(caret));
-    setCaret(start + inserted.length);
-    nextCaret.current = start + inserted.length;
-    setFound(undefined);
+  const targetId = target.kind === "answer" ? target.id : panel?.id;
+  useEffect(() => {
+    if (targetId) newTargetAt.current = performance.now();
+  }, [targetId]);
+  const tooSoon = () => performance.now() - newTargetAt.current < NEW_TARGET_MS;
+  const tellBlank = useEffectEvent(onBlank);
+  useEffect(() => tellBlank(!typed), [typed]);
+
+  async function typeInto({ id, secret: hidden }: ChatPanel) {
+    const words = hidden ? (secret.current?.value ?? "") : draft.take();
+    if (!words) return;
+    if (secret.current) secret.current.value = "";
+    const refused = await chat.press(id, { text: words });
+    // A secret is never kept, so it is typed again.
+    if (refused) draft.giveBack({ text: hidden ? "" : words, refusal: refused });
   }
 
-  /** A message that did not go out is not lost: it comes back for the user to send again or edit. */
-  function giveBack(text: string) {
-    if (draftSlot) draftSlot.giveBack(text);
-    else setDraft((current) => withTextBack(current, text));
-  }
-
-  /** The text is on its way: gone from the kept draft at once, since sending can close Chat before the next render. */
-  function clearDraft() {
-    pastes.current.clear();
-    draftSlot?.write({ text: "", pastes: new Map(), images: images.images });
-    setDraft("");
-    setCaret(0);
-  }
-
-  function deliver(text: string) {
-    if (!text) return;
-    void onSend(text)?.then((sent) => {
-      if (!sent) giveBack(text);
-    });
-  }
-
-  function send() {
-    // One message waits for its images at a time; a second Send would take the same images again.
-    if (refused || waiting) return;
-    const typed = draft
-      .trim()
-      .replace(PASTED, (label, id) => pastes.current.get(Number(id)) ?? label);
-    if (!typed && images.images.length === 0) return;
-    clearDraft();
-    if (images.images.length === 0) return deliver(typed);
-    // Images still uploading hold the message back until they finish; their paths go before the text.
-    // Without one of its images the message would say something else, so it comes back.
-    setWaiting(true);
-    void images.settle().then((paths) => {
-      setWaiting(false);
-      if (paths === "left") draftSlot?.notify(LEFT_NOTICE);
-      if (typeof paths !== "string") deliver([...paths, typed].filter(Boolean).join(" "));
-      else if (typed) giveBack(typed);
-    });
+  async function send() {
+    if (tooSoon()) return;
+    if (panel) return typeInto(panel);
+    if (target.kind === "answer" && (target.words || !typed)) {
+      if (!typed && target.ticked === 0) return;
+      const words = draft.take();
+      // Why it did not go in is on the card.
+      if (!(await target.submit(words))) draft.giveBack({ text: words });
+      return;
+    }
+    return draft.sendMessage();
   }
 
   function stop() {
-    if (!onStop || stopping) return;
+    if (stopping) return;
     setStopping(true);
-    void onStop()
-      .then((back) => {
-        // Ahead of anything typed since, on its own line, as the agent holds it.
-        if (back) setDraft((current) => withTextBack(current, back.text));
-      })
+    setRefusal(undefined);
+    void chat
+      .stop()
+      .then(setRefusal)
       .finally(() => setStopping(false));
   }
 
-  /** Enter on a command runs it at once, like Claude Code; one that opens a dialog brings the terminal up for it. */
-  function runCommand(name: string, terminal: boolean) {
-    clearDraft();
-    deliver(`/${name}`);
-    if (terminal) onTerminal?.();
+  function insert(words: string) {
+    const start = menu?.start ?? caret;
+    draft.write(text.slice(0, start) + words + text.slice(caret), start + words.length);
   }
 
-  /** Tab completes the command, so arguments can follow. */
-  function completeCommand(name: string) {
-    const completed = `/${name} `;
-    setDraft(completed + draft.slice(caret));
-    setCaret(completed.length);
-    nextCaret.current = completed.length;
+  function pick(item: ComposerMenuItem, how: "run" | "complete") {
+    // A folder stays open for the next part of the path.
+    if (item.kind === "file")
+      return insert(item.file.folder ? `@${item.file.mention}` : `@${item.file.mention} `);
+    const { name, hint } = item.command;
+    // One that takes more words is completed, so they can follow; so is a skill, which is part of a message.
+    if (how === "run" && !hint && name.startsWith("/")) void draft.runCommand(name);
+    else insert(`${name} `);
   }
 
-  function pick(row: number, how: "run" | "complete") {
-    const command = menu === "commands" ? commands[row] : undefined;
-    // A command that takes input completes on Enter too, so the input can follow.
-    if (command && how === "run" && !command.hint)
-      return runCommand(command.name, command.terminal === true);
-    if (command) return completeCommand(command.name);
-    const file = files[row];
-    if (file) insert(file);
+  function onMenuKey(event: React.KeyboardEvent): boolean {
+    if (!menu) return false;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    const item = menu.items[menu.selected];
+    if (step) menu.move(step);
+    else if (event.key === "Escape") menu.close();
+    else if (item && event.key === "Enter" && !event.shiftKey) pick(item, "run");
+    else if (item && event.key === "Tab") pick(item, "complete");
+    else return false;
+    return true;
   }
 
-  /** `+` > Reference a file: an `@` at the caret, ready for the picker. */
-  function mentionFile() {
-    const before = draft.slice(0, caret);
-    const at = before === "" || /\s$/.test(before) ? "@" : " @";
-    setDraft(before + at + draft.slice(caret));
-    setCaret(caret + at.length);
-    nextCaret.current = caret + at.length;
+  /** Letters are typed; the other keys that the agent's screen names go to it. */
+  function onPanelKey(event: React.KeyboardEvent): boolean {
+    const written = panel?.secret ? secret.current?.value : text;
+    if (!panel || written || (event.key.length === 1 && !event.ctrlKey)) return false;
+    const key = panelKeyOf(event);
+    if (!panel.keys.some((known) => known.key === key)) return false;
+    if (!event.repeat && !tooSoon()) void chat.press(panel.id, { key }).then(setRefusal);
+    return true;
+  }
+
+  function onKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+    if (isComposingKey(event)) return;
+    if (onMenuKey(event) || onPanelKey(event)) event.stopPropagation();
+    else if (event.key === "Tab" && !event.shiftKey && suggestion && !text) draft.write(suggestion);
+    else if (event.key === "Escape" && working) {
+      event.stopPropagation();
+      stop();
+    } else if (event.key === "Enter" && !event.shiftKey) {
+      if (!event.repeat) void send();
+    } else return;
+    event.preventDefault();
   }
 
   useImperativeHandle(ref, () => ({
-    openMenu(key) {
-      if (key === "@") mentionFile();
-      else {
-        // Commands are read from the start of the draft, as in Claude Code's own input.
-        if (!draft.startsWith("/")) setDraft(`/${draft}`);
-        setCaret(1);
-        nextCaret.current = 1;
-        commandMenu.reset();
-      }
+    focus: () => (secret.current ?? input.current)?.focus(),
+    blank: () => !typed && images.images.length === 0,
+    fill(words) {
+      draft.write(words);
       input.current?.focus();
     },
   }));
 
-  function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (isComposingKey(event)) return;
-    if (menu) {
-      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-      if (step) {
-        event.preventDefault();
-        setSelected((active + step + rows) % rows);
-        return;
-      }
-      if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
-        event.preventDefault();
-        pick(active, event.key === "Tab" ? "complete" : "run");
-        return;
-      }
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        if (menu === "commands") commandMenu.close();
-        else setDismissed(start);
-        return;
-      }
-    }
-    if (event.key === "Tab" && !event.shiftKey && suggestion && !draft && !refused) {
-      event.preventDefault();
-      setDraft(suggestion);
-      setCaret(suggestion.length);
-      nextCaret.current = suggestion.length;
-      return;
-    }
-    if (event.key !== "Enter" || event.shiftKey) return;
-    event.preventDefault();
-    send();
-  }
-
-  const blank = !draft.trim() && images.images.length === 0;
-  const status = uploadStatus(images.uploading, waiting);
-  const focusDraft = (event: Event) => {
+  const backToField = (event: Event) => {
     event.preventDefault();
     input.current?.focus();
   };
-  const plus = (attachImage || searchFiles) && (
-    <ComposerPlusMenu
-      onAttachImage={attachImage && (() => picker.current?.click())}
-      onMentionFile={searchFiles && mentionFile}
-      onCloseAutoFocus={focusDraft}
-      defaultOpen={plusMenuOpen}
+  const ticked = target.kind === "answer" ? target.ticked : 0;
+  const words = target.kind === "answer" && target.words;
+  const answers = ticked > 0 && (words || !typed) ? ticked + (typed ? 1 : 0) : 0;
+  const label = panel
+    ? "Type into this screen"
+    : words
+      ? "Or answer in your own words"
+      : `Message ${agentName}`;
+  const nothing =
+    !panel?.secret && !typed && ticked === 0 && !(message && images.images.length > 0);
+  const note =
+    images.uploading > 0
+      ? uploadNote(images.uploading, draft.waiting)
+      : working && message && typed
+        ? `Sent when ${agentName} is done with this turn`
+        : status?.settings.find(({ problem }) => problem)?.problem;
+  const above = unsent ? (
+    <ChatProblem
+      title="The terminal has text that was not sent"
+      body={`“${unsent.draft}”`}
+      actions={[
+        { label: "Send mine instead", run: () => void draft.sendMessage(true) },
+        {
+          label: "Edit that text",
+          run() {
+            draft.editTerminalText(unsent.draft);
+            input.current?.focus();
+          },
+        },
+      ]}
     />
+  ) : (
+    top
   );
-  const slot =
-    onStop && blank ? (
-      <ComposerStopButton stopping={stopping} onClick={stop} />
-    ) : (
-      <ComposerSendButton
-        disabled={blank || refused !== undefined}
-        muted={Boolean(blank || refused)}
-        onClick={send}
-      />
-    );
-  const shownSettings = settings && onSetting && settings.length > 0;
+
   return (
-    <div data-slot="chat-composer" className="mx-3 mt-2.5 mb-1.5 flex flex-col gap-1.5">
+    <div data-slot="chat-composer" className="flex min-h-0 flex-col gap-1">
       <div
-        data-slot="chat-composer-box"
-        // A press anywhere in the box that is not a control focuses the text (0114); the field keyboard users reach is the textarea itself.
-        onMouseDown={(event) => {
-          if (!(event.target instanceof Element) || event.target.closest(COMPOSER_CONTROLS)) return;
-          event.preventDefault();
-          input.current?.focus();
-        }}
+        className="relative flex min-h-0 flex-col"
         onDragOver={(event) => {
-          if (attachImage && event.dataTransfer.types.includes("Files")) event.preventDefault();
+          if (message && event.dataTransfer.types.includes("Files")) event.preventDefault();
         }}
         onDrop={(event) => {
-          if (!images.add([...event.dataTransfer.files])) return;
+          if (!message || !images.add([...event.dataTransfer.files])) return;
           event.preventDefault();
           event.stopPropagation();
         }}
-        className={cn("relative box-border flex flex-col gap-2", COMPOSER_BOX_CLASS)}
       >
-        {menu === "commands" && (
-          <CommandPicker
-            id={listId}
-            commands={commands}
-            selected={active}
-            onPick={(command) => runCommand(command.name, command.terminal === true)}
-          />
-        )}
-        {menu === "files" && (
-          <FilePicker
-            id={listId}
-            query={query ?? ""}
-            files={files}
-            selected={active}
-            onPick={insert}
-          />
-        )}
-        {question && <div className="px-0.5 pt-1 pb-1.5">{question}</div>}
-        <ComposerImages images={images.images} onRemove={images.remove} />
-        {/* One row: `+` and Send stay on the draft's last line as it grows (decision 0119). */}
-        <div className="flex items-end gap-1">
-          {plus}
-          <label className={COMPOSER_FIELD_CLASS}>
-            <span className="sr-only">Message {agentName}</span>
-            <textarea
-              ref={input}
-              rows={1}
-              value={draft}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                setCaret(event.target.selectionStart);
-                setSelected(0);
-                if (!event.target.value.startsWith("/")) commandMenu.reset();
-              }}
-              onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-              onPaste={(event) => {
-                if (images.add([...event.clipboardData.files])) return event.preventDefault();
-                const text = event.clipboardData.getData("text/plain");
-                if (
-                  text.length <= PASTE_COLLAPSE_CHARS &&
-                  text.split("\n").length <= PASTE_COLLAPSE_LINES
-                )
-                  return;
-                event.preventDefault();
-                const id = Math.max(0, ...pastes.current.keys()) + 1;
-                pastes.current.set(id, text);
-                const label = pastedLabel(id, text);
-                const { selectionStart, selectionEnd } = event.currentTarget;
-                setDraft(draft.slice(0, selectionStart) + label + draft.slice(selectionEnd));
-                setCaret(selectionStart + label.length);
-                nextCaret.current = selectionStart + label.length;
-              }}
-              onKeyDown={onKeyDown}
-              aria-autocomplete={searchFiles || listCommands ? "list" : undefined}
-              aria-controls={menu ? listId : undefined}
-              aria-activedescendant={menu ? `${listId}-${active}` : undefined}
-              placeholder={refused ?? suggestion ?? `Message ${agentName}`}
-              aria-describedby={suggestion && !refused && !draft ? suggestionHint : undefined}
-              className={COMPOSER_TEXT_CLASS}
-            />
-          </label>
-          {suggestion && (
-            <span id={suggestionHint} className="sr-only">
-              Press Tab to use the suggestion
-            </span>
+        {menu && <ComposerPicker id={listId} menu={menu} onPick={(item) => pick(item, "run")} />}
+        <div
+          data-slot="chat-composer-card"
+          onMouseDown={(event) => {
+            if (!(event.target instanceof Element) || event.target.closest(CONTROLS)) return;
+            event.preventDefault();
+            input.current?.focus();
+          }}
+          className={cn(
+            "flex min-h-0 flex-col overflow-hidden rounded-panel bg-surface-popover transition-shadow focus-within:shadow-composer-focus",
+            above ? "shadow-composer-focus" : "shadow-composer",
           )}
-          {slot}
+        >
+          {above && (
+            <>
+              <div className="flex min-h-0 flex-col overflow-y-auto">{above}</div>
+              <div aria-hidden="true" className="mx-4.5 h-px flex-none bg-line-hair" />
+            </>
+          )}
+          <div className="flex flex-none flex-col gap-2 p-2">
+            <ComposerImages images={images.images} onRemove={images.remove} />
+            <div className="flex items-end gap-1">
+              <ComposerPlusMenu
+                disabled={!message}
+                onAttachImage={() => picker.current?.click()}
+                onMentionFile={
+                  searchFiles && (() => insert(/(^|\s)$/.test(text.slice(0, caret)) ? "@" : " @"))
+                }
+                onCloseAutoFocus={backToField}
+              />
+              {panel?.secret ? (
+                <input
+                  ref={secret}
+                  type="password"
+                  autoComplete="off"
+                  aria-label={label}
+                  placeholder={label}
+                  onKeyDown={onKeyDown}
+                  className="m-1 h-6 min-w-0 flex-1 border-0 bg-transparent p-0 text-body-xl text-fg outline-none placeholder:text-fg-subtle"
+                />
+              ) : (
+                <textarea
+                  ref={input}
+                  rows={1}
+                  value={text}
+                  aria-label={label}
+                  placeholder={suggestion || label}
+                  aria-describedby={suggestion && !text ? suggestionHint : undefined}
+                  aria-autocomplete="list"
+                  aria-controls={menu ? listId : undefined}
+                  aria-activedescendant={menu ? `${listId}-${menu.selected}` : undefined}
+                  onChange={({ target: field }) => draft.type(field.value, field.selectionStart)}
+                  onSelect={(event) => draft.setCaret(event.currentTarget.selectionStart)}
+                  onPaste={(event) => {
+                    const { clipboardData, currentTarget: field } = event;
+                    const taken =
+                      (message && images.add([...clipboardData.files])) ||
+                      draft.paste(
+                        clipboardData.getData("text/plain"),
+                        field.selectionStart,
+                        field.selectionEnd,
+                      );
+                    if (taken) event.preventDefault();
+                  }}
+                  onKeyDown={onKeyDown}
+                  className={cn(COMPOSER_TEXT_CLASS, "m-1 min-w-0")}
+                />
+              )}
+              {suggestion && (
+                <span id={suggestionHint} className="sr-only">
+                  Press Tab to use the suggestion
+                </span>
+              )}
+              {working && (
+                <ComposerStopButton agentName={agentName} disabled={stopping} onClick={stop} />
+              )}
+              {!(working && nothing) && (
+                <ComposerSendButton
+                  answers={answers}
+                  disabled={nothing}
+                  onClick={() => void send()}
+                />
+              )}
+            </div>
+            <input
+              ref={picker}
+              type="file"
+              accept={CHAT_IMAGE_TYPES}
+              multiple
+              hidden
+              onChange={({ target: files }) => {
+                images.add([...(files.files ?? [])]);
+                files.value = "";
+              }}
+            />
+          </div>
         </div>
-        {attachImage && (
-          <input
-            ref={picker}
-            type="file"
-            accept={CHAT_IMAGE_TYPES}
-            multiple
-            hidden
-            onChange={(event) => {
-              images.add([...(event.target.files ?? [])]);
-              event.target.value = "";
-            }}
-          />
-        )}
       </div>
-      {/* Under the box, unframed: the agent's settings, status text, and its usage (decision 0119). */}
-      <div className="flex h-7 items-center gap-0.5">
-        {shownSettings && (
-          <ChatSettingMenus
-            settings={settings}
-            onSetting={onSetting}
-            onMore={(command) => runCommand(command, true)}
-            // `onStop` is given exactly while the agent works (0108); its settings wait until it is idle (0114).
-            busy={onStop !== undefined}
-            agentName={agentName}
-            onCloseAutoFocus={focusDraft}
-          />
+      <div className="flex min-h-7 flex-none items-center gap-0.5 px-2.5">
+        {status && status.settings.length > 0 && (
+          <div
+            role="group"
+            aria-label={`${agentName} settings`}
+            className="flex min-w-0 items-center gap-0.5"
+          >
+            {status.settings.map((setting) => (
+              <ChatSettingMenu
+                key={setting.id}
+                chat={chat}
+                setting={setting}
+                working={working}
+                agentName={agentName}
+                onCommand={(command) => void draft.runCommand(command)}
+                onRefused={setRefusal}
+                onCloseAutoFocus={backToField}
+              />
+            ))}
+          </div>
         )}
         <span
           role="status"
-          className="min-w-0 flex-1 truncate pr-1 text-right text-caption leading-4 text-fg-subtle tabular-nums"
+          className={cn(
+            "min-w-0 flex-1 px-1.5 text-right text-label text-fg-subtle tabular-nums",
+            refusal && !unsent && "text-danger",
+          )}
         >
-          {status}
+          {refusal && !unsent ? refusal.text : note}
         </span>
-        {usage && usage.windows.length > 0 && <ChatUsageRing usage={usage} />}
+        {status?.limits && <ChatLimits limits={status.limits} agentName={agentName} />}
       </div>
     </div>
   );
 }
 
-export { ChatComposer };
-export type { ChatComposerHandle, ChatComposerOptions, ChatHandBack };
+/** Before Send it says only that images upload; after Send, that the message waits for them. */
+function uploadNote(images: number, waiting: boolean): string {
+  const uploading = `Uploading ${images} ${images === 1 ? "image" : "images"}`;
+  return waiting ? `${uploading}. It is sent when that is done.` : uploading;
+}

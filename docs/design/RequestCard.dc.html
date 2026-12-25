@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.rc-row:hover{background-color:var(--fill-hover)!important}
 </style>
 </helmet>
 <!-- The question an agent waits on, inside its own chat, so who and where are already on the screen and the question is enough (rule A1). Desktop: the chat or its message box draws the frame. Phone: the same card as on its Home, above the message field -->
@@ -41,30 +42,24 @@ body{margin:0}
   <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
     <!-- How long it has waited is in the sidebar, and on the phone's Home; Desktop repeats it only above options that are rows -->
     <sc-if value="{{hasWait}}" hint-placeholder-val="{{ false }}"><p style="{{s.waited}}">{{waited}}</p></sc-if>
+    <!-- Several questions come one by one. The count is the way back to an earlier one; the last answer sends them all, so there is no page to confirm -->
+    <sc-if value="{{step}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="{{stepLabel}}" style="{{s.step}}"><svg width="{{tick}}" height="{{tick}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M10 3.500 5.500 8l4.500 4.500"></path></svg>{{step}}</button></sc-if>
     <p style="{{s.question}}">{{question}}</p>
     <sc-if value="{{about}}" hint-placeholder-val="{{ false }}"><p style="{{s.about}}">{{about}}</p></sc-if>
+    <!-- What a permission is for, word for word -->
+    <sc-if value="{{command}}" hint-placeholder-val="{{ false }}"><pre aria-label="Will run" style="{{s.command}}">{{command}}</pre></sc-if>
     <!-- An answer that did not leave brings the card back; Sigo never sends it again by itself (rule A14) -->
     <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">{{problem}}</p></sc-if>
-    <!-- The agent's own words in its own order, whole and all alike (rules A2, A5). Keys only where there is a keyboard (rule T11) -->
-    <sc-if value="{{isOptions}}" hint-placeholder-val="{{ true }}">
+    <!-- The agent's own words in its own order, whole and all alike (rules A2, A5). The number key stands right before the words, in the column of the + below, so the eye never crosses the card; a box to tick takes its place. No numbers on the phone (rule T11). A long list scrolls inside the card, and the row that is cut shows that there is more. An answer in the person's own words goes into the message field below, on every device -->
       <div role="group" aria-label="Options" style="{{optionGroup}}">
-        <sc-for list="{{pills}}" as="o" hint-placeholder-count="3"><button type="button" aria-label="{{o.label}}" style="{{s.pill}}">{{o.text}}<span aria-hidden="true" style="font-size: 12px; font-variant-numeric: tabular-nums; opacity: .6">{{o.key}}</span></button></sc-for>
         <sc-for list="{{rows}}" as="o" hint-placeholder-count="0">
-          <button type="button" aria-label="{{o.label}}" style="{{s.option}}"><sc-if value="{{isDesk}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{s.keycap}}">{{o.key}}</span></sc-if><span style="{{s.optionBody}}"><span style="min-width: 0; overflow-wrap: anywhere">{{o.text}}</span><sc-if value="{{o.description}}" hint-placeholder-val="{{ false }}"><span style="{{s.optionDescription}}">{{o.description}}</span></sc-if></span></button>
+          <button type="button" class="rc-row" role="{{optionRole}}" aria-checked="{{o.checked}}" aria-label="{{o.label}}" style="{{s.option}}"><sc-if value="{{o.line}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{o.line}}"></span></sc-if><sc-if value="{{numbered}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{s.key}}">{{o.key}}</span></sc-if><sc-if value="{{picksMany}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{o.box}}"><sc-if value="{{o.on}}" hint-placeholder-val="{{ false }}"><svg width="{{tick}}" height="{{tick}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.500 11.500 12.500 4.500"></path></svg></sc-if></span></sc-if><span style="{{s.optionBody}}"><span style="min-width: 0; overflow-wrap: anywhere">{{o.text}}</span><sc-if value="{{o.description}}" hint-placeholder-val="{{ false }}"><span style="{{s.optionDescription}}">{{o.description}}</span></sc-if></span></button>
         </sc-for>
       </div>
-    </sc-if>
-    <!-- Options Sigo cannot read are not guessed: one button, to the terminal (rule A4) -->
-    <sc-if value="{{isTerminal}}" hint-placeholder-val="{{ false }}">
-      <div style="{{s.terminalRow}}"><button type="button" onClick="{{toTerminal}}" style="{{s.toTerminal}}">{{terminalLabel}}</button></div>
-    </sc-if>
-    <sc-if value="{{quietTerminal}}" hint-placeholder-val="{{ false }}">
-      <a href="IOSTerminal.dc.html" style="{{s.quiet}}">Open terminal</a>
-    </sc-if>
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","longOptions","question","terminal","notSent","approval","approval-expired","approval-unavailable"],"default":"options"},"settled":{"editor":"boolean","default":false},"waited":{"editor":null},"question":{"editor":null},"options":{"editor":null},"textScale":{"editor":null},"onTerminal":{"editor":null},"$preview":{"width":560,"height":300}}'>
+<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","longOptions","question","many","several","longList","permission","notSent","approval","approval-expired","approval-unavailable"],"default":"options"},"settled":{"editor":"boolean","default":false},"waited":{"editor":null},"question":{"editor":null},"options":{"editor":null},"textScale":{"editor":null},"$preview":{"width":560,"height":360}}'>
 class Component extends DCLogic {
   renderVals() {
     const platform = this.props.platform ?? 'desk';
@@ -73,81 +68,81 @@ class Component extends DCLogic {
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, body = ios ? 17 : 16, tap = ios ? 50 : 48;
     const theme = this.props.theme ?? 'dark';
     // question = Claude Code's question tool, whose options have descriptions (decision 0119); notSent = the answer did not leave
+    // many = several answers fit. several = the second of two questions, whose answer sends both. longList = more options than fit. permission = what the agent wants to run
     const mode = this.props.requestMode ?? 'options';
     const settled = this.props.settled === true || this.props.settled === 'true';
     const approval = mode.startsWith('approval');
     const asked = mode === 'question';
-    const terminal = mode === 'terminal';
-    const long = mode === 'longOptions';
+    const many = mode === 'many', list = mode === 'longList', permission = mode === 'permission';
     // The largest text size on the phone, 1 to 1.5 (checklist section 3)
     const k = Number(this.props.textScale ?? 1);
     const type = (size, line) => 'font-size: ' + Math.round(size * k) + 'px; line-height: ' + Math.round(line * k) + 'px;';
     const capsule = 'flex: 1; min-height: ' + tap + 'px; padding: 0 16px; border: 0; border-radius: 999px; font: inherit; font-weight: ' + strong + '; ' + type(body, 22);
     const deskCapsule = 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap;';
     const s = phone ? {
-      box: "box-sizing: border-box; width: 100%; display: flex; flex-direction: column; padding: 16px 18px 18px; border-radius: " + radius + "px; background: var(--surface-card); color: var(--fg); font-family: " + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'Roboto, system-ui, sans-serif;'),
+      box: "box-sizing: border-box; width: 100%; display: flex; flex-direction: column; padding: 18px 18px " + (list ? 0 : approval ? 18 : settled ? 16 : 4) + "px;" + (approval ? " border-radius: " + radius + "px; background: var(--surface-card);" : "") + " color: var(--fg); font-family: " + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'Roboto, system-ui, sans-serif;'),
       waited: '',
       question: 'margin: 0; font-weight: ' + strong + '; text-wrap: pretty; ' + (ios ? type(20, 26) : type(22, 28)),
       about: 'margin: 6px 0 0; color: var(--fg-muted); text-wrap: pretty; ' + type(16, 22),
       problem: 'margin: 10px 0 0; color: var(--danger); ' + type(15, 20),
       note: 'margin: 14px 0 0; color: var(--fg-muted); ' + type(15, 20),
-      option: 'width: 100%; min-height: ' + tap + 'px; box-sizing: border-box; padding: 13px 16px; border: 0; border-radius: 16px; background: var(--fill-strong); color: var(--fg); font: inherit; font-weight: 500; text-align: left; ' + type(body, 22),
-      optionBody: 'display: flex; flex-direction: column; gap: 2px;',
+      option: 'position: relative; background: transparent; width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 13px 18px; border: 0; color: var(--fg); font: inherit; font-weight: 500; text-align: left; ' + type(body, 22),
+      optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;', key: '',
       optionDescription: 'font-weight: 400; color: var(--fg-muted); ' + type(15, 20),
       settledQuestion: 'margin: 0; font-weight: ' + strong + '; color: var(--fg-muted); text-wrap: pretty; ' + type(body, 22),
       settledAnswer: 'margin: 10px 0 0; display: flex; flex-direction: column; gap: 2px; ' + type(16, 22),
       controls: 'display: flex; gap: 8px; margin-top: 16px;',
       approve: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);',
       decline: capsule + ' background: var(--fill-strong); color: var(--fg);',
-      terminalRow: 'display: flex; margin-top: 16px;',
-      toTerminal: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);',
-      quiet: 'align-self: flex-start; min-height: 48px; display: flex; align-items: center; margin: 4px -10px -10px; padding: 0 10px; color: var(--fg-muted); font-weight: 500; text-decoration: none; ' + type(16, 22)
+      step: 'align-self: flex-start; min-height: 44px; display: flex; align-items: center; gap: 6px; margin: -14px 0 -4px -10px; padding: 0 10px; border: 0; background: transparent; color: var(--fg-muted); font: inherit; ' + type(15, 20),
+      command: "margin: 12px 0 0; padding: 12px 14px; border-radius: 16px; background: var(--fill-faint); color: var(--fg); font-family: 'JetBrains Mono', monospace; white-space: pre-wrap; overflow-wrap: anywhere; " + type(14, 21)
     } : {
-      // The chat or its message box draws the frame (decision 0117)
-      box: 'display: flex; flex-direction: column; gap: 8px; color: var(--fg); font-family: var(--font-sans);' + (approval ? ' padding: 14px 16px 16px; border-radius: var(--radius-row); background: var(--surface-card); box-shadow: inset 0 0 0 .5px var(--line);' : ''),
-      waited: 'margin: 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
-      question: 'margin: 0; padding: 0 4px; font-size: 15px; line-height: 22px; font-weight: 500;',
-      about: 'margin: -4px 0 0; padding: 0 4px; font-size: 13px; line-height: 20px; color: var(--fg-muted);',
-      problem: 'margin: -4px 0 0; padding: 0 4px; font-size: 13px; line-height: 20px; color: var(--danger);',
-      note: 'margin: 0; padding: 0 4px; font-size: 13px; line-height: 20px; color: var(--fg-subtle);',
-      pill: deskCapsule + ' background: var(--fill-regular); color: var(--fg);',
+      // The card at the bottom of the chat draws the frame; the text of the question, the options and the message field share one left edge, 18px from it
+      box: 'display: flex; flex-direction: column; padding: 16px 0 ' + (list ? 0 : approval || settled ? 14 : 8) + 'px; color: var(--fg); font-family: var(--font-sans);' + (approval ? ' border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer);' : ''),
+      waited: 'margin: 0 0 4px; padding: 0 18px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
+      question: 'margin: 0; padding: 0 18px; font-size: 15px; line-height: 22px; font-weight: 600; text-wrap: pretty;',
+      about: 'margin: 2px 0 0; padding: 0 18px; font-size: 13px; line-height: 20px; color: var(--fg-muted);',
+      problem: 'margin: 2px 0 0; padding: 0 18px; font-size: 13px; line-height: 20px; color: var(--danger);',
+      note: 'margin: 10px 0 0; padding: 0 18px; font-size: 13px; line-height: 20px; color: var(--fg-subtle);',
       // Decision 0174: no option has the focus until the arrow keys move to one, so a stray Return answers nothing
-      option: 'width: 100%; min-height: 32px; display: flex; align-items: flex-start; gap: 10px; padding: 6px 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; text-align: left;',
-      keycap: 'width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-inner); background: var(--fill-faint); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-subtle);',
-      optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;',
-      optionDescription: 'font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
-      settledQuestion: 'margin: 0; padding: 0 4px; font-size: 15px; line-height: 22px; font-weight: 500; color: var(--fg-muted);',
-      settledAnswer: 'margin: 0; padding: 0 4px; display: flex; gap: 8px; font-size: 14px; line-height: 20px;',
-      controls: 'display: flex; gap: 8px; margin-top: 4px;',
+      option: 'position: relative; background: transparent; width: 100%; min-height: 34px; flex: none; box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px 7px 0; border: 0; border-radius: var(--radius-row); color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; text-align: left;',
+      // As wide as the + of the message field, so numbers, boxes and the + are one column and all the words start on one line
+      key: 'width: 30px; flex: none; font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; color: var(--fg-subtle);',
+      optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px;',
+      optionDescription: 'font-size: 13px; line-height: 18px; color: var(--fg-muted);',
+      settledQuestion: 'margin: 0; padding: 0 18px; font-size: 15px; line-height: 22px; font-weight: 500; color: var(--fg-muted);',
+      settledAnswer: 'margin: 4px 0 0; padding: 0 18px; display: flex; gap: 8px; font-size: 14px; line-height: 20px;',
+      controls: 'display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; padding: 0 14px;',
       approve: deskCapsule + ' background: var(--fill-primary); color: var(--fg-on-primary);',
       decline: deskCapsule + ' background: var(--fill-regular); color: var(--fg);',
-      terminalRow: 'display: flex;',
-      toTerminal: deskCapsule + ' background: var(--fill-regular); color: var(--fg);',
-      quiet: ''
+      step: 'align-self: flex-start; height: 24px; display: flex; align-items: center; gap: 4px; margin: -4px 0 2px 10px; padding: 0 8px 0 6px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 16px;',
+      command: 'margin: 10px 18px 0; padding: 9px 12px; border-radius: var(--radius-row); background: var(--fill-faint); color: var(--fg); font-family: var(--font-mono); font-size: 13px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere;'
     };
-    const words = long ? ['Change the app to match the keymap, as the docs say', 'Change the keymap to match the app, because people already use it'] : ['Mark as unverified', 'Wait for Android'];
-    const why = asked ? ['The Android checks stay open. The ticket moves to done now.', 'The ticket stays in review until Android is tested on a device.'] : [];
-    // On the phone the message field right below says `Other reply…`, so it is not also a row
-    const own = this.props.options ?? words.map((text, i) => ({ key: String(i + 1), text, description: why[i] ?? '' })).concat(phone || long ? [] : [{ key: '3', text: 'Other reply…' }]);
-    const options = own.map((o) => ({ description: '', ...o, label: phone ? o.text : o.text + ', key ' + o.key }));
-    // Rule A5, Desktop: at most three options of at most 28 characters and without descriptions are buttons in one row, others are rows
-    const short = !phone && !terminal && options.length <= 3 && options.every((o) => o.text.length <= 28 && !o.description);
+    const checks = ['Watching a terminal', 'Taking control of it', 'Typing with the keyboard on the screen'], phones = ['Android emulator', 'Pixel over USB'];
+    const words = { longOptions: ['Change the app to match the keymap, as the docs say', 'Change the keymap to match the app, because people already use it'], many: checks, several: phones,
+      longList: ['English', 'German', 'French', 'Spanish', 'Italian', 'Portuguese', 'Dutch', 'Polish', 'Turkish', 'Arabic', 'Japanese', 'Korean', 'Thai', 'Vietnamese'],
+      permission: ['Yes', 'Yes, and do not ask again for gh pr merge', 'No'] }[mode] ?? ['Mark as unverified', 'Wait for Android'];
+    const why = asked ? ['The Android checks stay open. The ticket moves to done now.', 'The ticket stays in review until Android is tested on a device.'] : mode === 'several' ? ['Starts at once. The keyboard is not the one of a phone.', 'Needs the phone on the cable. Shows what people get.'] : [];
+    // The message field right below takes an answer in the person's own words, so there is no row for it (rule A5). The number keys end at 9; the arrow keys reach every row
+    const own = this.props.options ?? words.map((text, i) => ({ key: i < 9 ? String(i + 1) : '', text, description: why[i] ?? '' }));
+    const box = (on) => (phone ? 'width: 22px; height: 22px;' : 'width: 16px; height: 16px; margin: 2px 7px;') + ' flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: ' + (phone ? '7px; ' : 'var(--radius-inner); ') + (on ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);');
+    // On the phone a hairline shows where one row ends, as no pointer lights it; on Desktop the numbers do that
+    const line = phone ? 'position: absolute; inset: 0; pointer-events: none; background: linear-gradient(var(--line-hair), var(--line-hair)) center top / calc(100% - 36px) .5px no-repeat;' : '';
+    const options = own.map((o, i) => ({ description: '', ...o, on: many && i < 2, checked: many ? String(i < 2) : undefined, box: box(i < 2), line, key: phone ? '' : o.key, label: phone || !o.key ? o.text : o.text + ', key ' + o.key }));
     const expired = { 'approval-expired': 'This request is too old now. Nothing was restarted. The agent can ask again.', 'approval-unavailable': 'Mac mini no longer has this request. Nothing was restarted. The agent can ask again.' }[mode];
     return {
-      s, isDesk: !phone, approval, approvalOpen: mode === 'approval' && !settled, approvalNote: expired ?? (settled ? 'Approved on ' + (phone ? 'MacBook Pro' : 'iPhone') : ''),
+      s, approval, approvalOpen: mode === 'approval' && !settled, approvalNote: expired ?? (settled ? 'Approved on ' + (phone ? 'MacBook Pro' : 'iPhone') : ''),
       answered: settled && !approval, open: !settled && !approval,
-      rows: short ? [] : options, pills: short ? options : [],
-      hasWait: !phone && !short && !terminal, waited: this.props.waited ?? 'Waiting for reply · 12 min',
-      question: this.props.question ?? (terminal ? 'Waiting for an answer in the terminal' : long ? 'Two shortcuts differ from the keymap. Which one is right?' : 'Mark the Android items as unverified and move on to done?'),
-      about: terminal ? 'Reading powermetrics needs sudo.' : '',
+      rows: options,
+      hasWait: !phone && !!this.props.waited && !many && !permission && mode !== 'several', waited: this.props.waited ?? '',
+      question: this.props.question ?? { longOptions: 'Two shortcuts differ from the keymap. Which one is right?', many: 'Which Android checks should I run first?', several: 'Which phone should I use?', longList: 'Which language should I check first?', permission: 'Allow this command?' }[mode] ?? 'Mark the Android items as unverified and move on to done?',
+      about: many ? 'You can choose more than one.' : permission ? 'Merge the pull request of SIGO-13' : '', command: permission ? 'gh pr merge 45 --squash --delete-branch' : '',
+      step: mode === 'several' ? 'Question 2 of 2' : '', stepLabel: 'Question 2 of 2. Back to question 1', picksMany: many, numbered: !phone && !many, optionRole: many ? 'checkbox' : 'button', tick: phone ? 14 : 10,
       problem: mode === 'notSent' ? 'Not sent. MacBook Pro did not reply.' : '',
-      isOptions: !terminal, isTerminal: terminal, quietTerminal: phone && !terminal,
-      terminalLabel: 'Open terminal',
       answeredOn: 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone'), answer: options[0].text,
-      optionGroup: short ? 'display: flex; flex-wrap: wrap; gap: 8px;' : 'display: flex; flex-direction: column; gap: ' + (phone ? '8px; margin-top: 16px;' : '2px;'),
+      optionGroup: 'display: flex; flex-direction: column; ' + (phone ? 'margin: 14px -18px 0;' : 'margin-top: 6px; padding: 0 8px;') + (list ? ' overflow-y: auto; max-height: ' + (phone ? 272 : 224) + 'px;' : ''),
       label: approval ? 'Approval' : settled ? 'Answered' : 'Waiting for reply',
-      themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
-      toTerminal: this.props.onTerminal ?? (() => {})
+      themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark')
     };
   }
 }

@@ -9,7 +9,7 @@ import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy
 import { storedText } from "./stored-text.ts";
 import {
   agentRecord,
-  queuedRecord,
+  joinedRecords,
   startWebChatCore,
   toolResultRecord,
   userRecord,
@@ -94,7 +94,7 @@ test("shows the history, follows the reply, and is complete after a reload", asy
   await expect(thread.getByRole("table")).toBeVisible();
   await expect(thread.locator("pre")).toContainText("export const secretMarker = 1;");
   await thread.getByRole("button", { name: /Ran ls docs/ }).click();
-  await expect(thread.getByRole("region", { name: "Command output" })).toContainText("keymap.md");
+  await expect(thread.getByText("keymap.md")).toBeVisible();
 
   agent.report("working");
   await expect(page.getByRole("button", { name: /^Stop/ })).toBeVisible();
@@ -156,6 +156,10 @@ test("Chat opens in a tab of a Space and keeps its text while another tab is in 
   await expect(field(page)).toHaveValue("half a message");
 });
 
+/** Longer than a message whose reply was lost waits for the conversation to show it. */
+const GIVEN_BACK_MS = 12_000;
+const NO_REPLY = /^Not sent\. .* did not reply\.$/;
+
 test.describe("across a lost connection", () => {
   async function openThroughProxy(browser: Browser, agent: WebChatAgent) {
     const relay = await shapeSecureInboxRelay(linked.site.service.relayOrigin, 0);
@@ -178,11 +182,11 @@ test.describe("across a lost connection", () => {
       await expect.poll(() => agent.messages()).toEqual(["ship it once"]);
       relay.drop();
       relay.restore();
-      // The reopened transcript shows it, so it leaves the field and nothing asks to check.
+      // The conversation shows it, so it does not come back to the field.
       await expect(conversation(page).getByText("ship it once")).toBeVisible({ timeout: 40_000 });
+      await page.waitForTimeout(GIVEN_BACK_MS);
       await expect(conversation(page).getByText("ship it once")).toHaveCount(1);
-      await page.waitForTimeout(4_000);
-      await expect(page.getByRole("alert")).toHaveCount(0);
+      await expect(page.getByText(NO_REPLY)).toHaveCount(0);
       await expect(field(page)).toHaveValue("");
       expect(agent.messages()).toEqual(["ship it once"]);
     } finally {
@@ -202,8 +206,8 @@ test.describe("across a lost connection", () => {
       relay.drop();
       relay.restore();
       await expect(conversation(page).getByText("/compact")).toBeVisible({ timeout: 40_000 });
-      await page.waitForTimeout(4_000);
-      await expect(page.getByRole("alert")).toHaveCount(0);
+      await page.waitForTimeout(GIVEN_BACK_MS);
+      await expect(page.getByText(NO_REPLY)).toHaveCount(0);
       await expect(field(page)).toHaveValue("");
       expect(agent.messages()).toEqual(["/compact"]);
     } finally {
@@ -224,18 +228,17 @@ test.describe("across a lost connection", () => {
       await field(page).press("Enter");
       await expect.poll(() => agent.messages()).toEqual(["then test it"]);
       relay.drop();
-      const notice = page.getByRole("alert");
-      await expect(notice).toContainText("Checking that your message arrived");
       relay.restore();
       agent.append(agentRecord("a2", "Still at it."));
       await expect(conversation(page).getByText("Still at it.")).toBeVisible({ timeout: 40_000 });
-      // Longer than an idle agent has to record it.
-      await page.waitForTimeout(5_000);
-      await expect(notice).toContainText("Checking that your message arrived");
+      const waits = conversation(page).getByText("Waits for this turn to end");
+      await expect(waits).toBeVisible();
+      await page.waitForTimeout(GIVEN_BACK_MS);
+      await expect(page.getByText(NO_REPLY)).toHaveCount(0);
       await expect(field(page)).toHaveValue("");
 
-      agent.append(queuedRecord("q1", "then test it"));
-      await expect(notice).toHaveCount(0);
+      agent.append(...joinedRecords("q1", "then test it"));
+      await expect(waits).toHaveCount(0);
       await expect(conversation(page).getByText("then test it")).toHaveCount(1);
       expect(agent.messages()).toEqual(["then test it"]);
     } finally {
@@ -263,16 +266,14 @@ test.describe("across a lost connection", () => {
       await expect(field(page)).toHaveValue("");
       relay.drop();
       relay.restore();
-      await expect(page.getByRole("alert")).toContainText("Your message may not have arrived", {
-        timeout: 40_000,
-      });
+      await expect(page.getByText(NO_REPLY)).toBeVisible({ timeout: 40_000 });
       await expect(field(page)).toHaveValue("lost on the way");
       expect(await page.evaluate(() => Reflect.get(window, "seen"))).toEqual({ gone: false });
       expect(agent.messages()).toEqual([]);
 
       await field(page).press("Enter");
       await expect.poll(() => agent.messages()).toEqual(["lost on the way"]);
-      await expect(page.getByRole("alert")).toHaveCount(0);
+      await expect(page.getByText(NO_REPLY)).toHaveCount(0);
       await expect(conversation(page).getByText("lost on the way")).toHaveCount(1);
     } finally {
       await relay.close();
@@ -285,37 +286,30 @@ test("answers a permission request and a question with options, once each", asyn
   const page = await openChat(browser, agent);
   await expect(conversation(page).getByText("Looking.")).toBeVisible();
 
-  const message = (text: string) => Buffer.from(text).toString("base64");
-  agent.report(`blocked:kind=permission:msg=${message("Remove the build folder?")}`);
-  await expect(page.getByText("Remove the build folder?", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Send key 1" }).click();
-  await expect.poll(() => agent.answers()).toEqual(["1"]);
-  await expect(page.getByText("Remove the build folder?", { exact: true })).toHaveCount(0);
+  const card = page.getByRole("region", { name: "Waiting for reply" });
+  agent.ask({
+    question: "Do you want to proceed?",
+    command: "rm -r build",
+    options: [{ label: "Yes" }, { label: "No" }],
+  });
+  await expect(card).toContainText("rm -r build", { timeout: 20_000 });
+  // The request moved no focus, and what is typed goes into the field.
+  await expect(page.getByRole("textbox", { name: "Or answer in your own words" })).toBeFocused();
+  await card.getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await expect.poll(() => agent.answers()).toEqual(["Yes"]);
 
-  agent.append(
-    agentRecord("ask1", {
-      type: "tool_use",
-      id: "ask",
-      name: "AskUserQuestion",
-      input: {
-        questions: [
-          {
-            question: "Which branch?",
-            header: "Branch",
-            multiSelect: false,
-            options: [
-              { label: "main", description: "The trunk" },
-              { label: "release", description: "The next version" },
-            ],
-          },
-        ],
-      },
-    }),
-  );
-  agent.report(`blocked:kind=question:msg=${message("Which branch?")}`);
-  await page.getByRole("button", { name: /release/ }).click();
-  await expect.poll(() => agent.answers()).toEqual(["1", "2"]);
-  await expect(page.getByRole("button", { name: /release/ })).toHaveCount(0);
+  agent.ask({
+    question: "Which branch?",
+    options: [
+      { label: "main", description: "The trunk" },
+      { label: "release", description: "The next version" },
+    ],
+  });
+  await expect(card).toContainText("Which branch?", { timeout: 20_000 });
+  await card.getByRole("button", { name: /release/ }).click();
+  await expect.poll(() => agent.answers()).toEqual(["Yes", "release"]);
+  await expect(card).toHaveCount(0);
 });
 
 /** A valid PNG of exactly `size` bytes: one pixel, and a private chunk that fills the rest. */
@@ -351,7 +345,7 @@ test("attaches images up to 8 MiB, and says why one was not attached", async ({ 
     buffer: png((8 << 20) + 1),
   });
   await field(page).fill("keep this text");
-  await expect(page.getByRole("alert")).toContainText("up to 8 MiB");
+  await expect(page.getByText(/8 Mi?B/)).toBeVisible();
   await expect(attached).toHaveCount(0);
   await expect(field(page)).toHaveValue("keep this text");
   expect(agent.messages()).toHaveLength(1);
@@ -382,13 +376,14 @@ test("leaving Chat while an image uploads keeps the message and the image, and s
   expect(agent.messages()).toEqual([]);
 
   await page.getByRole("tab", { name: "Chat" }).click();
-  await expect(page.getByRole("alert")).toContainText("Your message was not sent");
+  const why = page.getByText("Not sent. The chat closed before the images were uploaded.");
+  await expect(why).toBeVisible();
   await expect(field(page)).toHaveValue("compare this");
   await expect(page.getByRole("group", { name: "1 image attached" })).toBeVisible();
   await field(page).press("Enter");
   await expect.poll(() => agent.messages(), { timeout: 60_000 }).toHaveLength(1);
   expect(agent.messages()[0]).toMatch(/\.png\S* compare this$/s);
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(why).toHaveCount(0);
 });
 
 test("Enter that ends an input method's composition does not send", async ({ browser }) => {

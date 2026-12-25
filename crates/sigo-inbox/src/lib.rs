@@ -39,25 +39,26 @@ pub use cache::{
 };
 pub use collation::icu_root_cmp;
 pub use config::{Config, INBOX_DB_FILE, InboxEvent, schema_plan};
-pub use error::{InboxError, InboxHandlerConflict};
+pub use error::InboxError;
 pub use handler::{HandlerHolder, InboxHandlerRecord};
 pub use handoff::{DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffTarget};
 pub use inbox::{
     AgentState, BOT_OWNED_TERMINAL_LABEL, CoreMachineInfo, CoreTerminals, HERDR_PINNED_LABEL,
     HERDR_SEEN_LABEL, INBOX_GROUPS, InboxEntry, InboxGroup, InboxHandoff, InboxHelper, InboxMark,
-    InboxRequest, InboxResolution, InboxRow, InboxSection, InboxTerminal, ProjectedInbox,
-    SCRATCH_TERMINAL_LABEL, TerminalInbox, TerminalReference, agent_state_label, arrange_inbox,
-    attention_order, compare_inbox_entries, effective_agent_state_label, inbox_entry_title,
-    inbox_fallback_title, inbox_group_of, next_attention, partition_snoozed, project_inbox,
+    InboxPermissionOption, InboxPermissionPrompt, InboxRequest, InboxResolution, InboxRow,
+    InboxSection, InboxTerminal, ProjectedInbox, SCRATCH_TERMINAL_LABEL, TerminalInbox,
+    TerminalReference, agent_state_label, arrange_inbox, attention_order, compare_inbox_entries,
+    effective_agent_state_label, inbox_entry_title, inbox_fallback_title, inbox_group_of,
+    next_attention, partition_snoozed, project_inbox,
 };
 pub use marks::{
     DEFAULT_SNOOZE_MS, INBOX_MARKS_MODULE, INBOX_MARKS_SCHEMA, InboxEntryIdentity, InboxMarksStore,
     PersistedMarkAction, snooze_ms_from_env,
 };
 pub use ports::{
-    ApprovalOriginPort, ApprovalScopePort, CallerClassifierPort, CallerIdentityPort, CoreFeedEvent,
-    CoreFeedOrigin, CoreSessionRef, HandoffTitlePort, InboxAccessPort, InboxNotificationsPort,
-    InboxScreenState, PortFuture, ScreenPermissionPort, TerminalCorePort,
+    AgentScreenPort, ApprovalOriginPort, ApprovalScopePort, CallerClassifierPort,
+    CallerIdentityPort, CoreFeedEvent, CoreFeedOrigin, CoreSessionRef, HandoffTitlePort,
+    InboxAccessPort, InboxNotificationsPort, InboxScreen, PortFuture, TerminalCorePort,
 };
 pub use projection::{
     ANSWER_KEY_PAUSE_MS, AgentProjectionManager, AgentRpcService, DocInvalidatedEvent,
@@ -66,4 +67,4 @@ pub use projection::{
     is_valid_quick_reply_keys, is_valid_quick_reply_text,
 };
 pub use proto::{entry_from_proto, entry_to_proto};
-pub use service::{AnsweredRequest, InboxRpcService, InboxService};
+pub use service::{InboxRpcService, InboxService};

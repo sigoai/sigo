@@ -2,9 +2,9 @@
 // falling back to `main`). When the target branch does not yet contain `proto/`
 // (initial introduction PR), exits cleanly with an informational message.
 //
-// Fail-closed by default. Only an explicit, auditable ADR-0081 cutover marker
-// (`proto/ADR-0081-BREAKING-CUTOVER.json` or `SIGO_PROTO_BREAKING_ALLOW_ADR=0081`)
-// permits the one-shot Phase B breaking consolidation to pass during cutover.
+// Fail-closed by default. Only an explicit, auditable cutover marker of the one ADR below
+// (`proto/ADR-0102-BREAKING-CUTOVER.json` or `SIGO_PROTO_BREAKING_ALLOW_ADR=0102`)
+// permits its breaking change to pass. Remove the marker once that change is on main.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -13,8 +13,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const WAIVER_REL = "proto/ADR-0081-BREAKING-CUTOVER.json";
-const ALLOWED_ADR = "0081";
+const ALLOWED_ADR = "0102";
+const WAIVER_REL = `proto/ADR-${ALLOWED_ADR}-BREAKING-CUTOVER.json`;
 
 function git(cwd, ...args) {
   return execFileSync("git", args, {
@@ -64,7 +64,7 @@ export function readAdrWaiver({
     return {
       source: `SIGO_PROTO_BREAKING_ALLOW_ADR=${ALLOWED_ADR}`,
       adr: ALLOWED_ADR,
-      ticket: "ADR-0081",
+      ticket: `ADR-${ALLOWED_ADR}`,
       removeIn: "post-cutover",
     };
   }
@@ -86,8 +86,8 @@ export function readAdrWaiver({
   return {
     source: WAIVER_REL,
     adr: parsed.adr,
-    ticket: typeof parsed.ticket === "string" ? parsed.ticket : "ADR-0081",
-    removeIn: typeof parsed.removeIn === "string" ? parsed.removeIn : "SIGO-1008",
+    ticket: typeof parsed.ticket === "string" ? parsed.ticket : `ADR-${ALLOWED_ADR}`,
+    removeIn: typeof parsed.removeIn === "string" ? parsed.removeIn : "post-cutover",
   };
 }
 

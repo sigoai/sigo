@@ -249,10 +249,7 @@ export function BotChatTimeline({
             <ReplyMarkdown text={botReplyText(item.parts)} />
             {/* The session Chat's hover Copy, a check once copied (decision 0148). */}
             <MessageActions
-              text={botReplyText(item.parts)}
-              time={undefined}
-              onCopy={(text) => copyText(text, "Could not copy the message.")}
-              side="start"
+              onCopy={() => copyText(botReplyText(item.parts), "Could not copy the message.")}
             />
           </div>
         );

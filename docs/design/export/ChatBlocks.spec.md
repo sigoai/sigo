@@ -3,7 +3,7 @@
 # Component · ChatBlocks chat message blocks (ChatBlocks)
 
 - Source: [ChatBlocks.dc.html](../ChatBlocks.dc.html)
-- Source hash: `sha256:2d113ff53a5c066b`
+- Source hash: `sha256:b95b471ff91a9d9a`
 - Page title: Component · Chat blocks
 - Group: Shared components
 - Preview size: 640 × 680
@@ -111,7 +111,6 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{a.name}}”
       - “{{a.task}}”
       - “{{a.state}}”
-      - if `{{a.runs}}` “⠹”
       - svg
     - if `{{a.found}}`
       - component **ChatToolRow**
@@ -158,7 +157,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “/cost”
 - “Total cost $1.84 Total duration 41m 3s Total code changes 38 lines added, 12 lines removed”
 - “I am checking the docs and the app at the same time.”
-- “⠹”
 - “The docs and the keymap agree. Only the app is different, so I am changing the app.”
 - “Check every terminal shortcut against the keymap and fix what is wrong.”
 - “8:29”

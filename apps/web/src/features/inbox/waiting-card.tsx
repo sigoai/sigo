@@ -1,113 +1,95 @@
-import { chatAnswerKeys, chatPromptKeys } from "@sigo/conversations/headless";
-import { previewProtoInbox } from "@sigo/terminals/client";
+import type { ChatSnapshot } from "@sigo/conversations/client";
+import type { ChatRequest } from "@sigo/daemon-protocol";
 import type { InboxEntry } from "@sigo/terminals/contract";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent } from "react";
 
-import { AgentMark, Button, RequestCard, type RequestSettled } from "../../ui/index.ts";
-import { settledFrom } from "../conversations/chat-request.ts";
-import { SETTLED_MS } from "../conversations/use-chat-request.ts";
+import { AgentMark, Button } from "../../ui/index.ts";
+import { AnsweredCard, RequestCard } from "../../ui/request-card.tsx";
+import { useRequestAnswers } from "../../ui/use-request-answers.ts";
+import { openAsChat } from "../conversations/use-chat-view.ts";
 import { useOpenTerminalPane } from "../environment/use-open-terminal-pane.ts";
 import { useAccountInbox } from "./account-inbox.ts";
-import { replyInput, saidOf, type EntryQuestion } from "./entry-question.ts";
+import { saidOf } from "./held-answers.ts";
 import { entryFolder } from "./inbox-view.ts";
 
-const ASK_TIMEOUT_MS = 10_000;
+/** How long a card that somebody else answered says so (rule A13). */
+const ANSWERED_MS = 2_500;
+/** The Inbox can lose a request a moment before its chat says who answered it. */
+const GRACE_MS = 500;
 
-/** The request went away without this browser: says for a moment who answered it, then leaves (rule A13). */
-function useSettled(
-  { reference, request }: InboxEntry,
-  gone: boolean,
-  onLeft: () => void,
-): RequestSettled | undefined {
-  const { clientFor } = useAccountInbox();
-  const [settled, setSettled] = useState<RequestSettled>();
-  const ask = useEffectEvent((signal: AbortSignal) => {
-    if (!request) return Promise.resolve(undefined);
-    return previewProtoInbox(clientFor(reference.environmentId).connectedRpc, request, signal).then(
-      (preview) => (preview.status === "current" ? undefined : settledFrom(preview)),
-      () => undefined,
-    );
-  });
-  const leave = useEffectEvent(onLeft);
-  useEffect(() => {
-    if (!gone) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    void ask(AbortSignal.any([controller.signal, AbortSignal.timeout(ASK_TIMEOUT_MS)])).then(
-      (answer) => {
-        if (controller.signal.aborted) return;
-        setSettled(answer);
-        timer = setTimeout(leave, answer ? SETTLED_MS : 0);
-      },
-    );
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-      setSettled(undefined);
-    };
-  }, [gone]);
-  return settled;
-}
-
-/** An agent that needs you, on the first page: who asks, where, since when, and the options (A1). */
+/** An agent that needs you, on the first page: who asks, where, and the question with its options (rule A1). */
 export function WaitingCard({
   entry,
-  question: { prompt, identity },
+  asked,
   reading,
+  chat,
   computer,
   problem,
   gone,
   onLeft,
 }: {
-  entry: InboxEntry;
-  question: EntryQuestion;
-  /** The options may still arrive. */
-  reading: boolean;
-  computer: string;
+  readonly entry: InboxEntry;
+  /** What it asks; undefined for an agent whose own screen has to be seen. */
+  readonly asked: ChatRequest | undefined;
+  /** What it asks may still arrive. */
+  readonly reading: boolean;
+  readonly chat: ChatSnapshot | undefined;
+  readonly computer: string;
   /** Why the last answer did not get through. */
-  problem: string | undefined;
-  /** It no longer waits, and this browser did not answer it. */
-  gone: boolean;
-  onLeft: () => void;
+  readonly problem: string | undefined;
+  /** It no longer waits, and this page did not answer it. */
+  readonly gone: boolean;
+  readonly onLeft: () => void;
 }) {
-  const { answers, mark, now } = useAccountInbox();
+  const { answers: held, clientFor, mark } = useAccountInbox();
   const openTerminal = useOpenTerminalPane();
-  const settled = useSettled(entry, gone, onLeft);
-  const { request } = entry;
-  function open() {
-    openTerminal(entry.reference);
-    if (!entry.mark.read) mark(entry, "read");
-  }
-  function hold(keys: readonly string[], text: string) {
-    const input = replyInput(keys);
-    if (gone || !request || identity === undefined || !input) return;
-    answers.hold({
+  const { request, reference } = entry;
+  const last = chat?.state?.status.answered;
+  const answered =
+    gone && last && last.requestId === asked?.id && last.requestId !== chat?.answeredHere
+      ? last
+      : undefined;
+  const leave = useEffectEvent(onLeft);
+  const leavesAfter = gone ? (answered ? ANSWERED_MS : GRACE_MS) : undefined;
+  useEffect(() => {
+    if (leavesAfter === undefined) return;
+    const timer = setTimeout(() => leave(), leavesAfter);
+    return () => clearTimeout(timer);
+  }, [leavesAfter]);
+  const answers = useRequestAnswers(asked, async (question, given) => {
+    if (!request || gone) return undefined;
+    const labels = given.flatMap(({ questionId, optionIds = [] }) =>
+      (asked?.questions.find(({ id }) => id === questionId)?.options ?? [])
+        .filter(({ id }) => optionIds.includes(id))
+        .map(({ label }) => label),
+    );
+    held.hold({
       request,
-      question: identity,
+      question,
       said: saidOf(entry),
-      input,
-      text,
+      answers: given,
+      text: labels.join(", "),
       whose: `${entry.title} on ${computer}`,
     });
+    return undefined;
+  });
+  /** To the chat, where everything an agent asks can be finished (rule A4). */
+  function open() {
+    openAsChat(clientFor(reference.environmentId), reference);
+    openTerminal(reference);
+    if (!entry.mark.read) mark(entry, "read");
   }
-  function answer(key: string) {
-    const option = prompt.options?.find((item) => item.key === key);
-    if (option) hold(chatPromptKeys(prompt, key), option.text);
-  }
-  function answerAll(picks: readonly (readonly string[])[]) {
-    const words = prompt.questions?.flatMap(({ options }, index) =>
-      options.filter(({ key }) => picks[index]?.includes(key)).map(({ text }) => text),
-    );
-    hold(chatAnswerKeys(prompt, picks), words?.join(", ") ?? "");
-  }
+  const { question, ticked } = answers;
+  const said =
+    entry.state === "error" ? (entry.message ?? "The agent stopped on an error.") : saidOf(entry);
   return (
     <li
       aria-label={entry.title}
       data-slot="waiting-card"
-      data-terminal-id={entry.reference.terminalId}
-      className="ring-hairline flex flex-col gap-2 rounded-card bg-surface-card px-3 py-3 shadow-rest ring-line-hair"
+      data-terminal-id={reference.terminalId}
+      className="ring-hairline flex flex-col overflow-hidden rounded-card bg-surface-card pt-3 shadow-rest ring-line-hair"
     >
-      <div className="flex min-w-0 items-center gap-2 px-1">
+      <div className="flex min-w-0 items-center gap-2 px-4.5">
         <AgentMark agent={entry.agent} fallback="agent" />
         <span className="min-w-0 truncate text-body font-medium text-fg">{entry.title}</span>
         <span className="min-w-0 flex-1 truncate text-label text-fg-subtle">
@@ -115,52 +97,38 @@ export function WaitingCard({
         </span>
       </div>
       {problem && (
-        <p role="alert" className="m-0 px-1 text-label text-danger">
+        <p role="alert" className="m-0 mt-2 px-4.5 text-body text-danger">
           {problem}
         </p>
       )}
-      {entry.state === "error" ? (
-        <div className="flex flex-col items-start gap-2 px-1">
-          <p className="m-0 text-body text-fg">
-            {entry.message ?? "The agent stopped on an error."}
-          </p>
-          <Button type="button" variant="secondary" size="small" onClick={open}>
-            Open terminal
-          </Button>
-        </div>
+      {answered ? (
+        <AnsweredCard answered={answered} />
       ) : (
         <>
-          {reading ? (
-            <p className="m-0 px-1 text-body-xl leading-5.5 font-medium text-fg">
-              {prompt.question}
-            </p>
+          {asked && question ? (
+            <RequestCard request={asked} answers={answers} />
           ) : (
-            <RequestCard
-              // Another question starts with nothing picked.
-              key={identity}
-              waitedSince={entry.since}
-              now={now}
-              question={prompt.question}
-              header={prompt.header}
-              {...(identity === undefined
-                ? { inTerminal: true }
-                : { options: prompt.options, questions: prompt.questions, tool: prompt.tool })}
-              settled={settled}
-              onKey={answer}
-              onAnswer={answerAll}
-              onTerminal={open}
-            />
+            <p className="m-0 px-4.5 pt-2 text-body-xl leading-5.5 font-semibold wrap-anywhere text-fg">
+              {said}
+            </p>
           )}
-          {(reading || identity !== undefined) && !settled && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="small"
-              className="self-start"
-              onClick={open}
-            >
-              Open terminal
-            </Button>
+          {!gone && !reading && (
+            <div className="flex gap-2 px-2.5 pt-1 pb-3">
+              {question?.several && (
+                <Button
+                  type="button"
+                  size="small"
+                  disabled={ticked.length === 0}
+                  aria-label={`Send ${ticked.length} ${ticked.length === 1 ? "answer" : "answers"}`}
+                  onClick={() => void answers.submit("")}
+                >
+                  {ticked.length > 0 ? `Send ${ticked.length}` : "Send"}
+                </Button>
+              )}
+              <Button type="button" variant="ghost" size="small" onClick={open}>
+                Open
+              </Button>
+            </div>
           )}
         </>
       )}

@@ -24,7 +24,6 @@ function menu(context: Partial<PaneMenuContext>, actions: Partial<PaneMenuAction
       terminalId: "t1",
       copyableTerminalId: "t1",
       fontSizePx: 13,
-      chatView: null,
       split: "shown",
       tucked: [],
       canShowChanges: true,
@@ -40,7 +39,6 @@ function menu(context: Partial<PaneMenuContext>, actions: Partial<PaneMenuAction
       showChanges: noop,
       insertFile: noop,
       copyTerminalId: noop,
-      setChatView: noop,
       resize: noop,
       stepFontSize: noop,
       close: noop,
@@ -55,27 +53,17 @@ function more(context: Partial<PaneMenuContext>, actions: Partial<PaneMenuAction
   return find(items, "more")?.submenu ?? [];
 }
 
-test("More holds Chat view, Resize pane and Font size in one level", () => {
-  const views: string[] = [];
-  const entries = more({ chatView: "normal" }, { setChatView: (view) => views.push(view) });
-  const labels = entries.flatMap((entry) =>
+test("More holds Resize pane and Font size in one level", () => {
+  const labels = more({}).flatMap((entry) =>
     entry && "label" in entry && entry.label ? [entry.label] : [],
   );
   expect(labels).toEqual([
-    "Chat view",
-    "Normal",
-    "Detailed",
     "Resize pane",
     "Font size (13px)",
     "Increase font size",
     "Decrease font size",
     "Reset font size",
   ]);
-  expect(find(entries, "chat-normal")?.checked).toBe(true);
-  find(entries, "chat-detailed")?.onSelect?.();
-  expect(views).toEqual(["detailed"]);
-  // A pane without Chat has no Chat view.
-  expect(find(more({}), "chat-view")).toBe(undefined);
 });
 
 test("Resize pane says why it is off", () => {
@@ -146,7 +134,6 @@ test("every row that does something has an icon", () => {
     });
   const rows = menu({
     tucked: [{ paneId: "a", title: "a" }],
-    chatView: "normal",
     split: "shown",
     canShowChanges: true,
     space: {
@@ -156,6 +143,6 @@ test("every row that does something has an icon", () => {
       computerOnline: true,
     },
   });
-  expect(find(rows, "more")?.submenu?.length).toBeGreaterThan(6);
+  expect(find(rows, "more")?.submenu?.length).toBe(6);
   expect(plain(rows)).toEqual([]);
 });

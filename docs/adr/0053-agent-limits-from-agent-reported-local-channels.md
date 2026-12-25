@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (amended by ADR-0102)
 ---
 
 # Agent Limits from Agent-Reported Local Channels
+
+> Amended by [ADR-0102](./0102-one-chat-state-computed-by-the-host.md): Chat no longer asks for limits on their own (`GetAgentLimits` is gone). They are part of the one Chat state, and a launched Claude Code reports them through its status line again.
 
 Date: 2026-12-10. This builds on [ADR-0012](./0012-chat-view-from-agent-transcripts.md) (Sigo reads what agents write and never drives them through a consumer login) and amends [ADR-0032](./0032-stateful-subscription-cli-provider-adapter-and-quota-coalescing.md) (`QuotaWindowState`).
 

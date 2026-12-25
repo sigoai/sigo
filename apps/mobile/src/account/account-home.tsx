@@ -39,6 +39,7 @@ export function AccountHome({
   onInlineReply,
   active,
   spacesActive,
+  inboxActive,
   networkEpoch = 0,
   spacesOpen,
   onSpacesOpen,
@@ -73,6 +74,7 @@ export function AccountHome({
   active: boolean;
   /** Spaces is currently visible and app is foregrounded; when false, Environment directory projection stream and layouts pause. */
   spacesActive: boolean;
+  inboxActive: boolean;
   /** Network recovery counter: triggers immediate reconnection of the Environment projection stream upon recovery. */
   networkEpoch?: number | undefined;
   /** Expansion state of the Spaces section in wide windows (iPad); held by the shell so polling stops when collapsed (SIGO-195 review A9). */
@@ -219,6 +221,7 @@ export function AccountHome({
       viewed={viewed}
       onInlineReply={onInlineReply}
       active={active}
+      inboxActive={inboxActive}
       spacesOpen={spacesOpen}
       onSpacesOpen={onSpacesOpen}
       tab={tab}

@@ -13,7 +13,6 @@ use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::error::codes;
 use uuid::Uuid;
 
-use crate::conversations_port::caller_conversation;
 use crate::explainer_follow_ups::ExplainerDeps;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
@@ -160,8 +159,10 @@ async fn execute(
                 core_id: pane.terminal.core_id.to_string(),
                 terminal_id: pane.terminal.address.to_string(),
             };
-            if let Some(conversation) =
-                caller_conversation(&state.conversations(), pane, &terminal).await
+            if let Some(conversation) = state
+                .conversations()
+                .caller_conversation(pane, &terminal)
+                .await
             {
                 set_json_field(&mut identity, "conversationId", json!(conversation.id));
             }

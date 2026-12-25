@@ -4,7 +4,6 @@
     "agent_availability_unknown",
     "agent_changed",
     "agent_gone",
-    "agent_limits_unknown",
     "approval_required",
     "approval_unavailable",
     "auth_failed",

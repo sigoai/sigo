@@ -7,7 +7,7 @@ import { join } from "node:path";
 /**
  * Stand-in for Claude Code in raw mode, with an input box like its own. It writes the PID file and the transcript,
  * logs every message it is given, and does what the control file says: append transcript records, report a state, or
- * draw another screen. While it is blocked, the next key is the answer.
+ * ask something. Then it draws the options as Claude Code does, the arrows move its cursor, and Enter picks one.
  */
 const AGENT = String.raw`
 import json, os, sys, threading, time, tty
@@ -21,7 +21,7 @@ with open(root + '/.claude/sessions/' + str(os.getpid()) + '.json', 'w') as f:
 
 fd = sys.stdin.fileno()
 tty.setraw(fd)
-buf, blocked, seq, turn, busy = '', False, 0, 0, False
+buf, asked, at, seq, turn, busy = '', None, 0, 0, 0, False
 
 def append(records):
     with open(transcript, 'a') as f:
@@ -32,11 +32,10 @@ def log(name, value):
         f.write(json.dumps(value) + '\n')
 
 def report(state):
-    global blocked, turn, busy
+    global turn, busy
     turn += 1
     busy = state.startswith('working:busy')
     state = state.replace('working:busy', 'working')
-    blocked = state.startswith('blocked')
     os.write(1, ('\x1b]7501;state=' + state + ':app=claude-code\x1b\\').encode())
 
 def finish(started):
@@ -45,9 +44,20 @@ def finish(started):
 
 def draw():
     rule = '\u2500' * 40
-    os.write(1, ('\x1b[2J\x1b[H' + rule + '\r\n\u276f ' + buf + '\r\n' + rule + '\r\n').encode())
+    lines = [rule, '\u276f ' + buf, rule]
+    if asked:
+        command = asked.get('command')
+        dashes = '\u254c' * 40
+        lines = [rule, ' Bash command', dashes, ' ' + command, dashes] if command else [rule, '  Ask  Branch   Submit']
+        lines.append(' ' + asked['question'])
+        for index, option in enumerate(asked['options']):
+            lines.append((' \u276f ' if index == at else '   ') + str(index + 1) + '. ' + option['label'])
+            if option.get('description'): lines.append('      ' + option['description'])
+        lines.append(' \u2191/\u2193 to navigate \u00b7 enter to select \u00b7 esc to cancel')
+    os.write(1, ('\x1b[2J\x1b[H' + '\r\n'.join(lines) + '\r\n').encode())
 
 def control():
+    global asked, at
     done = 0
     while True:
         try:
@@ -56,7 +66,9 @@ def control():
         for line in lines[done:]:
             order = json.loads(line)
             if 'append' in order: append(order['append'])
-            if 'screen' in order: os.write(1, ('\x1b[2J\x1b[H' + order['screen'].replace('\n', '\r\n')).encode())
+            if 'ask' in order:
+                asked, at = order['ask'], 0
+                draw()
             if 'state' in order: report(order['state'])
         done = len(lines)
         time.sleep(0.02)
@@ -67,18 +79,25 @@ threading.Thread(target=control, daemon=True).start()
 while True:
     raw = os.read(fd, 65536)
     if not raw: break
-    for ch in raw.decode('utf-8', 'ignore').replace('\x1b[200~', '').replace('\x1b[201~', ''):
-        if blocked:
-            log('answers', ch)
-            report('idle')
+    keys = raw.decode('utf-8', 'ignore').replace('\x1b[200~', '').replace('\x1b[201~', '')
+    for up, down in (('\x1b[A', '\x1b[B'), ('\x1bOA', '\x1bOB')): keys = keys.replace(up, '\x01').replace(down, '\x02')
+    for ch in keys:
+        if asked:
+            if ch in '\x01\x02': at = (at + (1 if ch == '\x02' else -1)) % len(asked['options'])
+            elif ch == '\r':
+                log('answers', asked['options'][at]['label'])
+                asked = None
+                report('idle')
         elif ch == '\x15': buf = ''
         elif ch in '\r\n':
             text, buf = buf.strip(), ''
             if text:
                 seq += 1
                 log('messages', text)
-                # In the middle of a turn it queues the message, and records it only when the test says so.
-                if busy: continue
+                # In the middle of a turn the message waits; the test says when it joins.
+                if busy:
+                    append([{'type': 'queue-operation', 'operation': 'enqueue', 'content': text}])
+                    continue
                 command = '<command-name>' + text + '</command-name><command-args></command-args>'
                 append([{'type': 'user', 'uuid': 'typed-' + str(seq), 'isSidechain': False,
                          'message': {'role': 'user', 'content': command if text[0] == '/' else text}}])
@@ -86,7 +105,7 @@ while True:
                 report('working')
                 threading.Timer(0.3, finish, [turn]).start()
         elif ch >= ' ': buf += ch
-    if not blocked: draw()
+    draw()
 `;
 
 type Json = Readonly<Record<string, unknown>>;
@@ -96,15 +115,24 @@ export interface WebChatAgent {
   readonly session: string;
   /** Every message its input received, in order. */
   messages(): string[];
-  /** Every key that answered a request. */
+  /** The label of every option that was picked. */
   answers(): string[];
   append(...records: Json[]): void;
-  /**
-   * An `OSC 7501` state, such as `working` or `blocked:kind=permission:msg=<base64>`. In `working:busy` it queues
-   * messages without a record.
-   */
+  /** An `OSC 7501` state, such as `working`. In `working:busy` it queues messages. */
   report(state: string): void;
+  /** Asks, and waits for an answer. A `next` question follows the last one within the same request. */
+  ask(question: WebChatQuestion, next?: "next"): void;
 }
+
+export interface WebChatQuestion {
+  readonly question: string;
+  readonly options: readonly { readonly label: string; readonly description?: string }[];
+  /** It asks for permission to run this, which leaves no record. */
+  readonly command?: string;
+}
+
+/** What Claude Code reports for every request, whatever it asks. */
+const SAID = Buffer.from("Claude Code needs your attention").toString("base64");
 
 export const userRecord = (uuid: string, content: string): Json => ({
   type: "user",
@@ -115,13 +143,16 @@ export const userRecord = (uuid: string, content: string): Json => ({
 });
 
 /** What Claude Code writes when a message that waited in its queue joins the turn. */
-export const queuedRecord = (uuid: string, prompt: string): Json => ({
-  type: "attachment",
-  uuid,
-  isSidechain: false,
-  timestamp: new Date().toISOString(),
-  attachment: { type: "queued_command", prompt, origin: { kind: "human" } },
-});
+export const joinedRecords = (uuid: string, prompt: string): readonly Json[] => [
+  { type: "queue-operation", operation: "remove", content: prompt },
+  {
+    type: "attachment",
+    uuid,
+    isSidechain: false,
+    timestamp: new Date().toISOString(),
+    attachment: { type: "queued_command", prompt, origin: { kind: "human" } },
+  },
+];
 
 export const agentRecord = (uuid: string, content: string | Json): Json => ({
   type: "assistant",
@@ -163,6 +194,7 @@ export function startWebChatCore(root: string, hc: string) {
   mkdirSync(join(root, "agents"));
   writeFileSync(join(root, "agents", "agent.py"), AGENT);
   let started = 0;
+  let asks = 0;
 
   return {
     socketPath: env.HC_SOCKET,
@@ -209,6 +241,38 @@ export function startWebChatCore(root: string, hc: string) {
         answers: () => lines("answers"),
         append: (...records) => order({ append: records }),
         report: (state) => order({ state }),
+        ask(question, next) {
+          const { command, options } = question;
+          asks += 1;
+          order({
+            ...(!command && {
+              append: [
+                agentRecord(`ask-${asks}`, {
+                  type: "tool_use",
+                  id: `ask-${asks}`,
+                  name: "AskUserQuestion",
+                  input: {
+                    questions: [
+                      {
+                        question: question.question,
+                        header: "Branch",
+                        multiSelect: false,
+                        options: options.map(({ label, description = "" }) => ({
+                          label,
+                          description,
+                        })),
+                      },
+                    ],
+                  },
+                }),
+              ],
+            }),
+            ask: question,
+            ...(!next && {
+              state: `blocked:kind=${command ? "permission" : "question"}:msg=${SAID}`,
+            }),
+          });
+        },
       };
     },
     stop() {

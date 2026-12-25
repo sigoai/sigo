@@ -1,68 +1,25 @@
-export {
-  CHAT_AGENTS,
-  chatAgent,
-  chatLaunch,
-  missingChatSource,
-  type ChatAgent,
-  type ChatAgentRuntime,
-  type ChatHook,
-  type ChatSourceKind,
-} from "./contract/agents.ts";
-export {
-  ANSWER_MAX_KEYS,
-  PLAN_MAX_TASKS,
-  PLAN_TASK_MAX_CHARS,
-  conversationEntrySchema,
-  conversationToolKindSchema,
-  type ConversationAsk,
-  type ConversationEntry,
-  type ConversationToolKind,
-} from "./contract/entry.ts";
-export {
-  conversationNeedsTerminalReasonSchema,
-  conversationUnavailableReasonSchema,
-  type ConversationNeedsTerminalReason,
-  type ConversationUnavailableReason,
-} from "./contract/availability.ts";
-export {
-  CONVERSATIONS_MAX_COMMANDS,
-  CONVERSATIONS_MAX_SUGGESTION_CHARS,
-  CONVERSATIONS_MAX_CONFIG_CHOICES,
-  CONVERSATIONS_MAX_CONFIG_OPTIONS,
-  CONVERSATIONS_MAX_IMAGE_UPLOADS,
-  CONVERSATIONS_MAX_SUBSCRIPTIONS,
-  CONVERSATIONS_OLDER_PAGE_COUNT,
-  CONVERSATIONS_OPEN_LATEST_COUNT,
-  conversationCommandSchema,
-  conversationConfigFailureSchema,
-  conversationConfigOptionSchema,
-  ANSWER_KEYS,
-  answerKeysSchema,
-  conversationAnswerFailureSchema,
-  conversationImageFailureSchema,
-  conversationMessageTextSchema,
-  conversationSendFailureSchema,
-  conversationStopFailureSchema,
-  conversationsEndReasonSchema,
-  conversationsErrorCodeSchema,
-  conversationsRequestSchema,
-  conversationsResponseSchema,
-  decodeConversationsRequest,
-  decodeConversationsResponse,
-  decodeUnknownConversationsRequest,
-  MAX_CONVERSATION_MESSAGE_CHARS,
-  MAX_CONVERSATIONS_MESSAGE_BYTES,
-  type AnswerKey,
-  type ConversationAnswerFailure,
-  type ConversationCommand,
-  type ConversationConfigFailure,
-  type ConversationConfigOption,
-  type ConversationImageFailure,
-  type ConversationResume,
-  type ConversationSendFailure,
-  type ConversationStopFailure,
-  type ConversationsEndReason,
-  type ConversationsErrorCode,
-  type ConversationsRequest,
-  type ConversationsResponse,
-} from "./contract/protocol.ts";
+// The agents with a Chat view. An app looks one up before it opens a Chat view; everything about the conversation
+// itself comes from the Host daemon (ADR-0102).
+
+/** An agent's runtime as host runtime discovery and Agent limits name it (ADR-0053). */
+export type ChatAgentRuntime = "claude-code" | "codex" | "antigravity";
+
+export interface ChatAgent {
+  /** `status.app` the agent reports, verbatim. */
+  readonly app: string;
+  readonly name: string;
+  readonly runtime: ChatAgentRuntime;
+  /** Its key in the terminal program table, which is all a phone knows of `status.app`. */
+  readonly program: string;
+}
+
+export const CHAT_AGENTS: readonly ChatAgent[] = [
+  { app: "claude-code", name: "Claude Code", runtime: "claude-code", program: "claude" },
+  { app: "codex", name: "Codex", runtime: "codex", program: "codex" },
+  { app: "antigravity", name: "Antigravity", runtime: "antigravity", program: "antigravity" },
+];
+
+/** The agent reporting `app`, if Chat knows it. */
+export function chatAgent(app: string | null | undefined): ChatAgent | undefined {
+  return CHAT_AGENTS.find((agent) => agent.app === app);
+}

@@ -1,7 +1,9 @@
 // Shared chat pattern test harness: host rendering, testID lookup, text flattening, and a message fixture.
+import type { ChatTerminal } from "@sigo/conversations/client";
+import { ChatRefusalCode, ChatRefusalSchema, createProto } from "@sigo/daemon-protocol";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
 import type { ChatMessageView } from "../ui/patterns/chat/chatTypes.ts";
 
@@ -21,6 +23,52 @@ export function byTestID(renderer: Root, testID: string): TestInstance {
 
 export function textOf(node: TestInstance): string {
   return node.children.map((child) => (typeof child === "string" ? child : textOf(child))).join("");
+}
+
+/** Whether anything on the screen has this testID. */
+export function shows(renderer: Root, testID: string): boolean {
+  return renderer.container.queryAll((element) => element.props.testID === testID).length > 0;
+}
+
+/** Presses the one control with this label. */
+export async function press(renderer: Root, label: string): Promise<void> {
+  const [control, ...others] = renderer.container.queryAll(
+    (element) =>
+      typeof element.props.onPress === "function" &&
+      (element.props.accessibilityLabel ?? textOf(element)) === label,
+  );
+  expect(others).toEqual([]);
+  if (!control) throw new Error(`No control says "${label}".`);
+  expect(control.props.disabled ?? false).toBe(false);
+  await act(async () => {
+    (control.props.onPress as () => void)();
+    // A call to the computer and its answer go through a few promises.
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  });
+}
+
+export const refusal = (text: string, code: ChatRefusalCode = ChatRefusalCode.BUSY, draft = "") =>
+  createProto(ChatRefusalSchema, { code, text, draft });
+
+/** A terminal's chat whose computer takes everything. */
+export function fakeChat() {
+  const calls = {
+    send: vi.fn<ChatTerminal["send"]>(async () => undefined),
+    answer: vi.fn<ChatTerminal["answer"]>(async () => undefined),
+    press: vi.fn<ChatTerminal["press"]>(async () => undefined),
+    stop: vi.fn<ChatTerminal["stop"]>(async () => undefined),
+    set: vi.fn<ChatTerminal["set"]>(async () => undefined),
+    retry: vi.fn<ChatTerminal["retry"]>(),
+    loadOlder: vi.fn<ChatTerminal["loadOlder"]>(async () => undefined),
+    readDetail: vi.fn<ChatTerminal["readDetail"]>(async () => undefined),
+    readCommands: vi.fn<ChatTerminal["readCommands"]>(async () => []),
+    readChoices: vi.fn<ChatTerminal["readChoices"]>(async () => ({
+      choices: [],
+      moreCommand: "",
+      refusal: undefined,
+    })),
+  };
+  return { ...calls, chat: calls as unknown as ChatTerminal };
 }
 
 export function messageView(overrides: Partial<ChatMessageView> = {}): ChatMessageView {

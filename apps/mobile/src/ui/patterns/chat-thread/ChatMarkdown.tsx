@@ -1,5 +1,5 @@
-// Agent prose at phone size (decision 0094): body 16pt, headings 17pt; code blocks and tables scroll sideways instead
-// of wrapping.
+// What an agent and a Bot write, at phone size: Chat as on the IOSChat board, the Bot chat in its own smaller type.
+// Code blocks and tables scroll sideways instead of wrapping.
 import { completeStreamingMarkdown } from "@sigo/streaming-render";
 import { memo, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
@@ -8,15 +8,23 @@ import { openLink } from "../../../platform/open-link.ts";
 import { parseBotMarkdownBlocks } from "./botMarkdown.ts";
 import { ChatCodeBlock } from "./ChatCodeBlock.tsx";
 import { parseChatMarkdown, type ChatBlock, type ChatInline } from "./chatMarkdown.ts";
+import { useChatLook } from "./useChatLook.ts";
 
 const INLINE_CLASS: Record<Exclude<ChatInline["kind"], "text">, string> = {
-  code: "rounded-sm bg-fill-key font-mono text-keycap text-accent",
+  code: "rounded-sm bg-fill-regular font-mono text-[15px]",
   bold: "font-semibold",
   em: "italic",
   link: "text-accent underline",
 };
+const BOT_CODE = "rounded-sm bg-fill-key font-mono text-keycap text-accent";
 
-function Inlines({ inlines }: { readonly inlines: readonly ChatInline[] }) {
+function Inlines({
+  inlines,
+  bot = false,
+}: {
+  readonly inlines: readonly ChatInline[];
+  readonly bot?: boolean;
+}) {
   return inlines.map((inline, index) =>
     inline.kind === "text" ? (
       inline.text
@@ -25,7 +33,7 @@ function Inlines({ inlines }: { readonly inlines: readonly ChatInline[] }) {
         // oxlint-disable-next-line react/no-array-index-key -- inlines of one block are parsed in source order
         key={index}
         className={[
-          INLINE_CLASS[inline.kind],
+          bot && inline.kind === "code" ? BOT_CODE : INLINE_CLASS[inline.kind],
           inline.bold && "font-semibold",
           inline.italic && "italic",
         ]
@@ -43,30 +51,35 @@ function Inlines({ inlines }: { readonly inlines: readonly ChatInline[] }) {
 }
 
 function Block({ block, bot = false }: { readonly block: ChatBlock; readonly bot?: boolean }) {
+  const look = useChatLook();
+  const reading = bot ? "text-callout leading-[23px]" : look.reading;
   switch (block.kind) {
     case "heading":
       return (
-        <Text accessibilityRole="header" className="text-title font-semibold text-fg">
-          <Inlines inlines={block.inlines} />
+        <Text
+          accessibilityRole="header"
+          className={`text-fg ${bot ? "text-title font-semibold" : `text-title-lg ${look.strong}`}`}
+        >
+          <Inlines inlines={block.inlines} bot={bot} />
         </Text>
       );
     case "paragraph":
       return (
-        <Text className="text-callout leading-[23px] text-fg">
-          <Inlines inlines={block.inlines} />
+        <Text selectable={!bot} className={`text-fg ${reading}`}>
+          <Inlines inlines={block.inlines} bot={bot} />
         </Text>
       );
     case "quote":
       return (
         <View className="border-l-[2px] border-line pl-[10px]">
-          <Text className="text-callout leading-[23px] text-fg-muted">
-            <Inlines inlines={block.inlines} />
+          <Text className={`text-fg-muted ${reading}`}>
+            <Inlines inlines={block.inlines} bot={bot} />
           </Text>
         </View>
       );
     case "list":
       return (
-        <View className="gap-[4px]">
+        <View className={bot ? "gap-[4px]" : "gap-[2px]"}>
           {block.items.map((item, index) => (
             <View
               // oxlint-disable-next-line react/no-array-index-key -- items of one list are parsed in order and never reorder
@@ -74,11 +87,9 @@ function Block({ block, bot = false }: { readonly block: ChatBlock; readonly bot
               className="flex-row gap-[8px]"
               style={{ paddingLeft: item.depth * 16 }}
             >
-              <Text className="min-w-[14px] text-callout leading-[23px] text-fg-muted">
-                {item.marker}
-              </Text>
-              <Text className="flex-1 text-callout leading-[23px] text-fg">
-                <Inlines inlines={item.inlines} />
+              <Text className={`min-w-[14px] text-fg-muted ${reading}`}>{item.marker}</Text>
+              <Text selectable={!bot} className={`flex-1 text-fg ${reading}`}>
+                <Inlines inlines={item.inlines} bot={bot} />
               </Text>
             </View>
           ))}
@@ -103,28 +114,22 @@ function Block({ block, bot = false }: { readonly block: ChatBlock; readonly bot
         <ScrollView
           horizontal
           accessibilityLabel="Table"
-          className="rounded-[10px] border-[0.5px] border-line-hair"
+          showsHorizontalScrollIndicator={false}
+          className="rounded-[20px] bg-surface-card"
+          contentContainerClassName="min-w-full"
         >
-          <View>
+          <View className="flex-1">
             {[block.header, ...block.rows].map((row, rowIndex) => (
               <View
                 // oxlint-disable-next-line react/no-array-index-key -- rows of one table never reorder
                 key={rowIndex}
-                className={
-                  rowIndex === 0
-                    ? "flex-row bg-fill-faint"
-                    : "flex-row border-t-[0.5px] border-line-hair"
-                }
+                className={`flex-row gap-[12px] px-[16px] py-[11px] ${rowIndex === 0 ? "" : "border-t-[0.5px] border-line-hair"}`}
               >
                 {row.map((cell, cellIndex) => (
                   <Text
                     // oxlint-disable-next-line react/no-array-index-key -- cells of one row never reorder
                     key={cellIndex}
-                    className={
-                      rowIndex === 0
-                        ? "min-w-[96px] px-[12px] py-[6px] text-keycap font-semibold text-fg"
-                        : "min-w-[96px] px-[12px] py-[6px] text-keycap text-fg-muted"
-                    }
+                    className={`w-[104px] grow text-body text-fg ${rowIndex === 0 ? look.strong : ""}`}
                   >
                     <Inlines inlines={cell} />
                   </Text>
@@ -141,7 +146,7 @@ function Block({ block, bot = false }: { readonly block: ChatBlock; readonly bot
 
 export function ChatMarkdown({ text }: { readonly text: string }) {
   return (
-    <View className="gap-[10px]">
+    <View className="gap-[14px]">
       {parseChatMarkdown(text).map((block, index) => (
         // oxlint-disable-next-line react/no-array-index-key -- a message's blocks are parsed in order; streaming only appends
         <Block key={index} block={block} />
@@ -165,7 +170,7 @@ function BotMarkdownTable({ block }: { readonly block: Extract<ChatBlock, { kind
               style={{ textAlign: block.align?.[column] ?? "left" }}
               className="bg-fill-faint px-[12px] py-[6px] text-keycap font-semibold text-fg"
             >
-              <Inlines inlines={header} />
+              <Inlines inlines={header} bot />
             </Text>
             {block.rows.map((row, index) => (
               <Text
@@ -174,7 +179,7 @@ function BotMarkdownTable({ block }: { readonly block: Extract<ChatBlock, { kind
                 style={{ textAlign: block.align?.[column] ?? "left" }}
                 className="border-t-[0.5px] border-line-hair px-[12px] py-[6px] text-keycap text-fg-muted"
               >
-                <Inlines inlines={row[column] ?? []} />
+                <Inlines inlines={row[column] ?? []} bot />
               </Text>
             ))}
           </View>

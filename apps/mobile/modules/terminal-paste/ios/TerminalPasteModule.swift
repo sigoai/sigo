@@ -7,10 +7,6 @@ public final class TerminalPasteModule: Module {
     Name("SigoTerminalPaste")
     View(TerminalPasteView.self) {
       Events("onPaste")
-      // Plain: a bare glyph in the label color, for a control sitting inside a surface of its own (the Chat composer).
-      Prop("plain") { (view: TerminalPasteView, plain: Bool) in
-        view.setPlain(plain)
-      }
       AsyncFunction("cancel") { (view: TerminalPasteView, id: String) in
         view.cancel(id: id)
       }.runOnQueue(.main)
@@ -20,8 +16,6 @@ public final class TerminalPasteModule: Module {
 
 final class TerminalPasteView: ExpoView {
   private var active: (id: String, reader: TerminalPasteReader, deadline: DispatchWorkItem)?
-  private var control: UIPasteControl?
-  private var plain = false
   let onPaste = EventDispatcher()
 
   required init(appContext: AppContext? = nil) {
@@ -36,22 +30,9 @@ final class TerminalPasteView: ExpoView {
     mountControl()
   }
 
-  func setPlain(_ plain: Bool) {
-    guard plain != self.plain else { return }
-    self.plain = plain
-    mountControl()
-  }
-
-  /// A control's configuration is frozen once it is created, so a new look means a new control.
   private func mountControl() {
-    control?.removeFromSuperview()
     let configuration = UIPasteControl.Configuration()
     configuration.displayMode = .iconOnly
-    if plain {
-      configuration.cornerStyle = .capsule
-      configuration.baseBackgroundColor = .clear
-      configuration.baseForegroundColor = .label
-    }
     let control = UIPasteControl(configuration: configuration)
     control.translatesAutoresizingMaskIntoConstraints = false
     control.target = self
@@ -63,7 +44,6 @@ final class TerminalPasteView: ExpoView {
       control.leadingAnchor.constraint(equalTo: leadingAnchor),
       control.trailingAnchor.constraint(equalTo: trailingAnchor)
     ])
-    self.control = control
   }
 
   override func didMoveToWindow() {

@@ -136,6 +136,7 @@ impl AgentLaunchHookPort for FakeLaunchHooks {
         &self,
         _agent: &str,
         _state_dir: &Path,
+        _cwd: &Path,
     ) -> Option<sigo_workbench::AgentChatHook> {
         None
     }
@@ -563,7 +564,7 @@ async fn worktree_service_requires_control_permission_for_non_owner() {
 }
 
 #[tokio::test]
-async fn worktree_catalog_and_limits_validate_requests_without_waking_runtime() {
+async fn worktree_catalog_validates_requests_without_waking_runtime() {
     let harness = Harness::new(true, false);
 
     let catalog_err = harness
@@ -604,26 +605,6 @@ async fn worktree_catalog_and_limits_validate_requests_without_waking_runtime() 
         .unwrap_err();
     assert_eq!(
         domain_code(enter_err),
-        (
-            StatusCode::InvalidArgument as i32,
-            codes::INVALID_REQUEST.to_owned()
-        )
-    );
-
-    let limits_err = harness
-        .rpc
-        .unary::<_, sigo_protocol::terminals::v1::GetAgentLimitsResponse>(
-            worktree_methods::GET_AGENT_LIMITS,
-            &sigo_protocol::terminals::v1::GetAgentLimitsRequest {
-                core_id: String::new(),
-                agents: Vec::new(),
-            },
-            RpcCallOptions::default(),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(
-        domain_code(limits_err),
         (
             StatusCode::InvalidArgument as i32,
             codes::INVALID_REQUEST.to_owned()

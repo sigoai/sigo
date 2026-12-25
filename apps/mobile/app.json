@@ -53,7 +53,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Scan the Add phone QR code on your computer.",
+          "cameraPermission": "Scan the Add phone QR code on your computer, and take pictures for your messages.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }

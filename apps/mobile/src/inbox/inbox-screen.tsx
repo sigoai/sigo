@@ -85,6 +85,7 @@ export function InboxScreen({
   service,
   inboxes,
   feed,
+  live,
   computersState,
   onRetry,
   initialVerification,
@@ -109,6 +110,8 @@ export function InboxScreen({
   service: URL;
   inboxes: readonly ComputerInbox[];
   feed: AccountInboxFeed;
+  /** The list is on the screen, with the app in the foreground. */
+  live: boolean;
   computersState?: InboxComputersState | undefined;
   onRetry: (environmentId: string) => void;
   initialVerification?: InboxVerification | undefined;
@@ -194,19 +197,18 @@ export function InboxScreen({
     visibleWorkspaceNotifications.length +
     approvals.length;
   const hasEntries = entries > 0 || view.offline.length > 0;
-  const { isConnected, decide, mark, open, openDirect, quickReply, showEntryInSpaces, placeOf } =
-    useInboxActions({
-      service,
-      feed,
-      inboxes,
-      verification,
-      openTerminal,
-      showInSpaces,
-      onInlineReply,
-      computers: view.computers,
-      setReplying,
-      setMarkFailed,
-    });
+  const { isConnected, decide, mark, open, openDirect, quickReply, placeOf } = useInboxActions({
+    service,
+    feed,
+    inboxes,
+    verification,
+    openTerminal,
+    showInSpaces,
+    onInlineReply,
+    computers: view.computers,
+    setReplying,
+    setMarkFailed,
+  });
 
   const context: RowContext = {
     service,
@@ -215,12 +217,11 @@ export function InboxScreen({
     disabled: verification.verifying,
     sidebar,
     selected,
-    connectionToken: (reference) => feed.connectionToken(reference.environmentId),
+    live,
     onOpen: open,
     onOpenTerminal: openDirect,
     onMark: mark,
     onQuickReply: quickReply,
-    onShowInSpaces: showEntryInSpaces,
   };
   const replyComputer = replying && view.computers.get(replying.entry.reference.environmentId);
   const { computersFailed, waiting, showEmpty, accountName, onConfirmDevice, showNoComputerGuide } =

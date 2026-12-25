@@ -8,7 +8,7 @@ What an agent did between two pieces of text, as one line that reads like a sent
 
 ## Structure
 
-- One line, 14 / 20 `fg-subtle`, no icon, no fill: the verb in the past (`Read`, `Edited`, `Ran`), the object, the outcome only if it is not simply done, a gray spinner while it runs, a chevron.
+- One line, 14 / 20 `fg-subtle`, no icon, no fill: the verb in the past (`Read`, `Edited`, `Ran`), the object, the outcome only if it is not simply done, a light through the first words while it runs, a chevron.
 - A group counts its finished calls by kind and names the running one. Open, its calls are the same lines 16px in.
 - Open, a call shows at most twelve lines on `fill-faint` in mono 12 / 19, then its time and one way to see all: `Show all 412 lines`, `Open file`, `Open changes`.
 - Thinking opens to plain text.

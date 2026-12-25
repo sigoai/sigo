@@ -107,6 +107,21 @@ export const KNOWN_VIOLATIONS: readonly KnownViolation[] = [
     reason: "Same as select-open",
   },
   {
+    entry: "chat-composer-plus",
+    rule: "aria-hidden-focus",
+    themes: both,
+    nodes: 1,
+    reason: "Same as select-open: Radix DropdownMenu, which is modal like every menu here",
+  },
+  {
+    entry: "chat-card",
+    rule: "color-contrast",
+    themes: both,
+    nodes: 2,
+    reason:
+      "An agent's own screen: its blue as the computer resolves it (3.6-4.1), and fg-terminal-dim on the card in dark (4.39; token)",
+  },
+  {
     entry: "scroll-area",
     rule: "scrollable-region-focusable",
     themes: both,

@@ -78,11 +78,12 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use nsh_core::prelude::*;
+use sigo_chat_client::{ChatPress, ChatTarget, ChatTerminal};
 use sigo_shell_client::{FileLink, parse_file_link};
 
 pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
 pub use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
-pub use crate::chat::{ChatController, ChatViewModesSnapshot};
+pub use crate::chat::{ChatController, ChatRowVm, ChatViewModesSnapshot};
 pub use crate::computers::{
     ComputerConflictSnapshot, ComputerEntrySnapshot, ComputerInboxEntrySnapshot,
     ComputerSpaceSnapshot, ComputersManager, ComputersSnapshot, OpenComputerTerminalRequest,
@@ -2331,10 +2332,10 @@ impl SigoShortcuts {
     }
 }
 
-/// Native desktop Chat bridge exposed to TSX via `import { SigoChat } from "sigo-native"`.
+/// Chat views exposed to TSX via `import { SigoChat } from "sigo-native"` (ADR-0102).
 ///
-/// Uses per-session `tokio::sync::watch` awaited via `next_snapshot` so Chat streaming never
-/// mutates global shell/layout signals or re-renders terminal panes (ADR-0086, ADR-0087).
+/// `rows` and `view` are signals of one open view, so a reply that streams never redraws another
+/// pane. Calls return JSON of `sigo.chat.v1` messages.
 #[module]
 pub struct SigoChat;
 
@@ -2379,202 +2380,190 @@ impl SigoChat {
         Ok(updated)
     }
 
-    /// Opens (or reuses) a live conversation session for `pane_id` and returns its opaque session id.
+    /// Opens a Chat view of a pane's terminal and returns its id. It follows the terminal until
+    /// `close`.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn open(
         pane_id: String,
-        terminal_id: String,
+        environment_id: String,
         core_id: String,
-        env_id: String,
+        terminal_id: String,
     ) -> Result<String, ShellError> {
         let active = root()?;
-        let tid = (!terminal_id.trim().is_empty()).then_some(terminal_id.as_str());
-        let cid = (!core_id.trim().is_empty()).then_some(core_id.as_str());
-        let eid = (!env_id.trim().is_empty()).then_some(env_id.as_str());
-        active
-            .chat
-            .open_session(&active.runtime, &pane_id, tid, cid, eid)
+        let target = ChatTarget {
+            environment_id,
+            core_id,
+            terminal_id,
+        };
+        active.chat.open(&active.runtime.handle(), &pane_id, target)
     }
 
-    /// Returns the latest JSON-encoded `ConversationSnapshot` for `session_id`.
+    /// The rows of an open view, oldest first.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn snapshot(session_id: String) -> Result<String, ShellError> {
-        let active = root()?;
-        let snap = active.chat.snapshot(&session_id)?;
-        serde_json::to_string(&snap).map_err(|err| ShellError::Workbench(err.to_string()))
+    pub fn rows(view_id: String, _cx: &mut ModuleCx) -> Result<Signal<Vec<ChatRowVm>>, ShellError> {
+        root()?.chat.rows(&view_id)
     }
 
-    /// Awaits the next `ConversationSnapshot` whose version exceeds `after_version` (zero polling,
-    /// zero `!Send` callbacks). Returns an empty string once the session closes.
-    pub async fn next_snapshot(
-        session_id: String,
-        after_version: u64,
-    ) -> Result<String, ShellError> {
-        let active = root()?;
-        match active
-            .chat
-            .next_snapshot(&session_id, after_version)
+    /// JSON of everything else an open view draws: `{connection, state, sent, answeredHere}`.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn view(view_id: String, _cx: &mut ModuleCx) -> Result<Signal<SharedString>, ShellError> {
+        root()?.chat.view(&view_id)
+    }
+
+    /// Closes a view. Its terminal is followed while another view shows it.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn close(view_id: String) -> Result<(), ShellError> {
+        root()?.chat.close(&view_id);
+        Ok(())
+    }
+
+    /// Tries a failed connection again without waiting.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn retry(view_id: String) -> Result<(), ShellError> {
+        root()?.chat.chat(&view_id)?.retry();
+        Ok(())
+    }
+
+    /// Puts older rows in front of the ones loaded.
+    pub async fn load_older(view_id: String) -> Result<(), ShellError> {
+        chat_call(&view_id, |chat| async move { chat.load_older().await })
             .await?
-        {
-            Some(snap) => {
-                serde_json::to_string(&snap).map_err(|err| ShellError::Workbench(err.to_string()))
-            }
-            None => Ok(String::new()),
-        }
+            .map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
-    /// Sends a user message to the agent terminal (`replace_draft = true` after `HasDraft`).
-    pub async fn send_message(
-        session_id: String,
+    /// JSON of the `ChatDetail` a row or a step opens to, or `null`.
+    pub async fn read_detail(view_id: String, id: String) -> Result<String, ShellError> {
+        chat_call(&view_id, |chat| async move { chat.read_detail(id).await })
+            .await?
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// JSON of the `ChatCommand`s for the `/` and `$` lists.
+    pub async fn read_commands(view_id: String) -> Result<String, ShellError> {
+        chat_call(&view_id, |chat| async move { chat.read_commands().await })
+            .await?
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// JSON of the `ChatServiceReadChoicesResponse` for one setting.
+    pub async fn read_choices(view_id: String, setting: String) -> Result<String, ShellError> {
+        chat_call(
+            &view_id,
+            |chat| async move { chat.read_choices(setting).await },
+        )
+        .await
+    }
+
+    /// Sends a message with the paths of its images. JSON of the `ChatRefusal`, or `null`.
+    pub async fn send(
+        view_id: String,
         text: String,
+        images: Vec<String>,
         replace_draft: bool,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let outcome = active
-            .chat
-            .send_message(&session_id, text, replace_draft)
-            .await;
-        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+        chat_call(&view_id, |chat| async move {
+            chat.send(text, images, replace_draft).await
+        })
+        .await
     }
 
-    /// Answers an active permission or question prompt using hybrid Inbox/Conversation routing.
-    pub async fn answer_permission(
-        session_id: String,
-        entry_id: String,
-        keys_json: String,
-        label: String,
-    ) -> Result<String, ShellError> {
-        let active = root()?;
-        let keys: Vec<String> = serde_json::from_str(&keys_json)
-            .map_err(|err| ShellError::InvalidIntent(format!("invalid keys JSON: {err}")))?;
-        let chosen = (!label.trim().is_empty()).then_some(label);
-        let outcome = active
-            .chat
-            .answer_permission(&session_id, entry_id, keys, chosen)
-            .await;
-        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
-    }
-
-    /// Requests stopping the agent's active turn.
-    pub async fn stop_turn(session_id: String) -> Result<String, ShellError> {
-        let active = root()?;
-        let outcome = active.chat.stop_turn(&session_id).await;
-        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
-    }
-
-    /// Loads an older page of transcript entries.
-    pub async fn load_older(session_id: String) -> Result<String, ShellError> {
-        let active = root()?;
-        let outcome = active.chat.load_older(&session_id).await?;
-        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
-    }
-
-    /// Changes an agent setting (Model, Effort, Permissions).
-    pub async fn set_config(
-        session_id: String,
-        config_id: String,
-        value: String,
-    ) -> Result<String, ShellError> {
-        let active = root()?;
-        let outcome = active.chat.set_config(&session_id, config_id, value).await;
-        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
-    }
-
-    /// Uploads an image for a message to the terminal's computer. `upload_id` is the caller's name
-    /// for this upload in `cancelImage`.
-    pub async fn upload_image(
-        session_id: String,
-        upload_id: String,
+    /// Saves an image on the terminal's computer. JSON of the `ChatServicePutImageResponse`.
+    pub async fn put_image(
+        view_id: String,
         media_type: String,
         bytes: Vec<u8>,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let outcome = active
-            .chat
-            .upload_image(&session_id, upload_id, media_type, bytes)
-            .await;
-        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+        chat_call(&view_id, |chat| async move {
+            chat.put_image(bytes, media_type).await
+        })
+        .await
     }
 
-    /// Cancels an upload that has not finished.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
-    )]
-    pub fn cancel_image(session_id: String, upload_id: String) -> Result<bool, ShellError> {
-        let active = root()?;
-        active.chat.cancel_image(&session_id, upload_id);
-        Ok(true)
+    /// Answers every question of a request together: `answers_json` is
+    /// `[{questionId, optionIds, text}]`. JSON of the `ChatRefusal`, or `null`.
+    pub async fn answer(
+        view_id: String,
+        request_id: String,
+        answers_json: String,
+    ) -> Result<String, ShellError> {
+        let answers = serde_json::from_str(&answers_json)
+            .map_err(|err| ShellError::InvalidIntent(format!("invalid answers: {err}")))?;
+        chat_call(&view_id, |chat| async move {
+            chat.answer(request_id, answers).await
+        })
+        .await
     }
 
-    /// Reads what the terminal's agent last reported about its limits: `null` when it reported
-    /// none.
-    pub async fn read_agent_limits(session_id: String) -> Result<String, ShellError> {
-        let active = root()?;
-        let chat = active.chat.clone();
-        let limits = active
-            .runtime
-            .run_tracked(async move { chat.read_agent_limits(&session_id).await })
-            .await??;
-        serde_json::to_string(&limits).map_err(|err| ShellError::Workbench(err.to_string()))
+    /// Presses one of the open panel's keys. JSON of the `ChatRefusal`, or `null`.
+    pub async fn press_key(
+        view_id: String,
+        panel_id: String,
+        key: String,
+    ) -> Result<String, ShellError> {
+        chat_call(&view_id, |chat| async move {
+            chat.press(panel_id, ChatPress::Key(key)).await
+        })
+        .await
     }
 
-    /// Reads the next message that the terminal's agent suggests now: `null` when it suggests none.
-    pub async fn read_suggestion(session_id: String) -> Result<String, ShellError> {
-        let active = root()?;
-        let chat = active.chat.clone();
-        let suggestion = active
-            .runtime
-            .run_tracked(async move { chat.read_suggestion(&session_id).await })
-            .await??;
-        serde_json::to_string(&suggestion).map_err(|err| ShellError::Workbench(err.to_string()))
+    /// Types text into the open panel. JSON of the `ChatRefusal`, or `null`.
+    pub async fn press_text(
+        view_id: String,
+        panel_id: String,
+        text: String,
+    ) -> Result<String, ShellError> {
+        chat_call(&view_id, |chat| async move {
+            chat.press(panel_id, ChatPress::Text(text)).await
+        })
+        .await
     }
 
-    /// Clears a `HasDraft` conflict banner without sending.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
-    )]
-    pub fn clear_draft_conflict(session_id: String) -> Result<bool, ShellError> {
-        let active = root()?;
-        active.chat.clear_draft_conflict(&session_id)?;
-        Ok(true)
+    /// Ends the turn. JSON of the `ChatRefusal`, or `null`.
+    pub async fn stop(view_id: String) -> Result<String, ShellError> {
+        chat_call(&view_id, |chat| async move { chat.stop().await }).await
     }
 
-    /// Forces an immediate channel reopen ("Try again").
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
-    )]
-    pub fn retry(session_id: String) -> Result<bool, ShellError> {
-        let active = root()?;
-        active.chat.retry(&session_id)?;
-        Ok(true)
+    /// Changes a setting for this conversation. JSON of the `ChatRefusal`, or `null`.
+    pub async fn set(
+        view_id: String,
+        setting: String,
+        choice: String,
+    ) -> Result<String, ShellError> {
+        chat_call(
+            &view_id,
+            |chat| async move { chat.set(setting, choice).await },
+        )
+        .await
     }
+}
 
-    /// Closes an active Chat session.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
-    )]
-    pub fn close(session_id: String) -> bool {
-        if let Ok(active) = root() {
-            active.chat.close_session(&session_id);
-            return true;
-        }
-        false
-    }
-
-    /// Monotonic high-resolution milliseconds for toggle latency telemetry.
-    pub fn now_ms() -> f64 {
-        ChatController::now_ms()
-    }
+/// Runs a call of an open view on the Tokio runtime.
+async fn chat_call<T, F>(
+    view_id: &str,
+    call: impl FnOnce(ChatTerminal) -> F,
+) -> Result<T, ShellError>
+where
+    F: Future<Output = T> + Send + 'static,
+    T: Send + 'static,
+{
+    let active = root()?;
+    let chat = active.chat.chat(view_id)?;
+    active.runtime.run_tracked(call(chat)).await
 }
 
 /// Dedicated Inbox and agent-attention bridge exposed to TSX via `import { SigoInbox } from "sigo-native"`.

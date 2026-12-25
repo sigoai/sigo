@@ -1,7 +1,6 @@
 use super::{
     AgentPresetAvailability, Command, CoreSession, Duration, GetAgentAvailabilityResponse,
     HOST_RUNTIME_DISCOVERY_COMMAND, HashMap, PROBE_MARKER, PROBE_TIMEOUT, Stdio, login_shell,
-    target_login_argv,
 };
 
 // ---------------------------------------------------------------------------
@@ -102,4 +101,14 @@ pub(super) fn parse_agent_availability_output(output: &str) -> GetAgentAvailabil
         opencode: status_of("opencode"),
         antigravity: status_of("antigravity"),
     }
+}
+
+fn target_login_argv(command: &str) -> Vec<String> {
+    vec![
+        "/bin/sh".to_owned(),
+        "-c".to_owned(),
+        r#"exec 4>&1; exec "${SHELL:-/bin/sh}" -l -c "$1" </dev/null >/dev/null 2>&1"#.to_owned(),
+        "sigo-agent".to_owned(),
+        command.to_owned(),
+    ]
 }

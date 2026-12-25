@@ -1,0 +1,65 @@
+[
+  {
+    "what": "changed before any full is ignored",
+    "message": "CAEaCgoICgF4IgMKAXg=",
+    "rows": [],
+    "older": false,
+    "phase": ""
+  },
+  {
+    "what": "full starts",
+    "message": "CAESMAoFY29kZXgSBUNvZGV4GgJjMSIJCgFiIgQKAmIxIgkKAWMiBAoCYzEoATICEgA4AQ==",
+    "rows": ["b:b1", "c:c1"],
+    "older": true,
+    "phase": "idle"
+  },
+  {
+    "what": "changed adds at the end and replaces by id",
+    "message": "CAEaJgoJCgFkIgQKAmQxEgkKAWMiBAoCYzIaDhoMCAUSCFRoaW5raW5n",
+    "rows": ["b:b1", "c:c2", "d:d1"],
+    "older": true,
+    "phase": "working"
+  },
+  {
+    "what": "a replaced row that is not loaded is ignored",
+    "message": "CAEaCxIJCgFhIgQKAmEx",
+    "rows": ["b:b1", "c:c2", "d:d1"],
+    "older": true,
+    "phase": "working"
+  },
+  {
+    "what": "only the status changes",
+    "message": "CAEaBBoCEgA=",
+    "rows": ["b:b1", "c:c2", "d:d1"],
+    "older": true,
+    "phase": "idle"
+  },
+  {
+    "what": "full that goes on from loaded rows keeps the ones before it",
+    "message": "CAESOwoFY29kZXgSBUNvZGV4GgJjMSIJCgFjIgQKAmMzIgkKAWQiBAoCZDEiCQoBZSIECgJlMSgBMgISADgB",
+    "rows": ["b:b1", "c:c3", "d:d1", "e:e1"],
+    "older": true,
+    "phase": "idle"
+  },
+  {
+    "what": "full without a row in common starts over",
+    "message": "CAESIwoFY29kZXgSBUNvZGV4GgJjMSIJCgFtIgQKAm0xMgISADgB",
+    "rows": ["m:m1"],
+    "older": false,
+    "phase": "idle"
+  },
+  {
+    "what": "full of another conversation starts over",
+    "message": "CAESLgoFY29kZXgSBUNvZGV4GgJjMiIJCgFtIgQKAm0yIgkKAW4iBAoCbjEyAhIAOAE=",
+    "rows": ["m:m2", "n:n1"],
+    "older": false,
+    "phase": "idle"
+  },
+  {
+    "what": "an empty full empties",
+    "message": "CAESGAoFY29kZXgSBUNvZGV4GgJjMjICEgA4AQ==",
+    "rows": [],
+    "older": false,
+    "phase": "idle"
+  }
+]

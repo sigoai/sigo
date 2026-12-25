@@ -1,34 +1,8 @@
 import { expect, test } from "vitest";
 
-import {
-  agentNow,
-  ago,
-  CARD_REPLY_KEYS,
-  cardKeyLabel,
-  describeInput,
-  handlerName,
-  KEY_ROWS,
-  keyGlyph,
-  staleCopy,
-} from "./quick-reply-view.ts";
+import { agentNow, ago, describeInput, handlerName, staleCopy } from "./quick-reply-view.ts";
 
 const NOW = Date.parse("2026-11-26T12:00:00Z");
-
-test("quick reply key bar has a single row: 1–3, Enter, Esc", () => {
-  expect(KEY_ROWS).toEqual([["1", "2", "3", "enter", "esc"]]);
-  expect(KEY_ROWS.flat().map(keyGlyph)).toEqual(["1", "2", "3", "⏎", "esc"]);
-});
-
-test("card reply keys use Send accessibility labels", () => {
-  expect(CARD_REPLY_KEYS).toEqual(["1", "2", "3", "enter", "esc"]);
-  expect(CARD_REPLY_KEYS.map(cardKeyLabel)).toEqual([
-    "Send 1",
-    "Send 2",
-    "Send 3",
-    "Send Enter",
-    "Send esc",
-  ]);
-});
 
 test("stale request copy shows handler device and time when known, or fallback when unknown", () => {
   const handled = {

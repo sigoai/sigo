@@ -161,8 +161,6 @@ export async function replyProtoInbox(
   request: InboxRequest,
   input: QuickReplySend,
   signal?: AbortSignal,
-  /** Names the question that was on screen, so that an answer to another one of this request is not taken for it. */
-  question?: string,
 ): Promise<InboxReplyResult> {
   try {
     const response = await rpc.unary(
@@ -170,7 +168,6 @@ export async function replyProtoInbox(
       {
         request: encodeProtoAgentRequest(request),
         input: encodeProtoQuickReplyInput(input),
-        ...(question !== undefined && { question }),
       },
       signal ? { signal, priority: "control" } : { priority: "control" },
     );

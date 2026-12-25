@@ -3,13 +3,11 @@ import {
   arrangeInbox,
   attentionOrder,
   partitionSnoozed,
-  sameTerminalReference,
   type InboxEntry,
   type InboxGroup,
   type InboxRow,
   type OperationApproval,
   type TerminalInbox,
-  type TerminalReference,
 } from "@sigo/terminals/contract";
 
 import { offlineFor } from "../computers/offline-for.ts";
@@ -134,16 +132,6 @@ export function accountInboxView(
         !failure,
     ),
   };
-}
-
-/** What the Inbox holds about one terminal; undefined when its computer reported nothing about it. */
-export function inboxEntryOf(
-  inboxes: readonly AccountComputerInbox[],
-  reference: TerminalReference,
-): InboxEntry | undefined {
-  return inboxes
-    .find(({ computer }) => computer.id === reference.environmentId)
-    ?.inbox?.entries.find((entry) => sameTerminalReference(entry.reference, reference));
 }
 
 /** Where an agent works: the folder it runs in. */

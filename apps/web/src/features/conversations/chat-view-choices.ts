@@ -7,30 +7,16 @@ import {
   type PaletteAccount,
 } from "../preferences/palette-account.ts";
 
-// Which terminals the user reads as Chat, and with how much detail. Ids only, one list for each Service and account in
-// `localStorage`, newest last. An expired session keeps it; signing out clears it.
+// Which terminals the user reads as Chat. Ids only, one list for each Service and account in `localStorage`, newest
+// last. An expired session keeps it; signing out clears it.
 
 const PREFIX = "sigo:chat-views:v1:";
 /** Terminals come and go, so the oldest choices leave. */
 export const MAX_CHAT_VIEWS = 200;
 
-export interface ChatViewChoice {
-  readonly chat: boolean;
-  /** Detailed instead of Normal (decision 0150). */
-  readonly detailed: boolean;
-}
-
-const DEFAULT: ChatViewChoice = { chat: false, detailed: false };
-
 const id = z.string().min(1).max(256);
 const choicesSchema = z
-  .array(
-    z.object({
-      terminal: z.tuple([id, id, id]),
-      chat: z.boolean(),
-      detailed: z.boolean(),
-    }),
-  )
+  .array(z.object({ terminal: z.tuple([id, id, id]), chat: z.boolean() }))
   .max(MAX_CHAT_VIEWS);
 type Choices = z.infer<typeof choicesSchema>;
 
@@ -78,24 +64,19 @@ function names({ terminal }: Choices[number], reference: TerminalReference): boo
   );
 }
 
-export function readChatView(
-  account: PaletteAccount,
-  reference: TerminalReference,
-): ChatViewChoice {
-  const found = read(keyOf(account)).find((choice) => names(choice, reference));
-  return found ? { chat: found.chat, detailed: found.detailed } : DEFAULT;
+export function readChatView(account: PaletteAccount, reference: TerminalReference): boolean {
+  return read(keyOf(account)).find((choice) => names(choice, reference))?.chat ?? false;
 }
 
 export function recordChatView(
   account: PaletteAccount,
   reference: TerminalReference,
-  { chat, detailed }: ChatViewChoice,
+  chat: boolean,
 ): void {
   const key = keyOf(account);
   const others = read(key).filter((choice) => !names(choice, reference));
   const { environmentId, coreId, terminalId } = reference;
-  if (chat || detailed)
-    others.push({ terminal: [environmentId, coreId, terminalId], chat, detailed });
+  if (chat) others.push({ terminal: [environmentId, coreId, terminalId], chat });
   write(key, others.slice(-MAX_CHAT_VIEWS));
 }
 

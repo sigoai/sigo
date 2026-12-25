@@ -1,8 +1,0 @@
-› fix the flaky retry test             │  Diff       ×
-                                       │
-• Done. The retry test waits now.      │  src/retry.ts
-                                       │  - sleep(100)
-›                                      │  + await ready()
-                                       │
-  GPT-6.3-Astra low · ~/work/sigo      │
-                                       │ esc close · ↑/↓ read · f3 find

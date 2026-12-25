@@ -7,25 +7,13 @@ import {
   type BotProofMedia,
   type BotTaskInboxEntry,
 } from "@sigo/bots/contract";
-import { permissionPromptCard } from "@sigo/conversations/headless";
-import { QUICK_REPLY_KEYS, type InboxEntry, type QuickReplyKey } from "@sigo/terminals/contract";
+import type { InboxEntry } from "@sigo/terminals/contract";
 import { Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
-import {
-  BotAvatar,
-  BotDecisionCard,
-  InitialTile,
-  RequestCard,
-  initialTileTone,
-} from "../ui/index.ts";
+import { BotAvatar, BotDecisionCard, InitialTile, initialTileTone } from "../ui/index.ts";
 import { tileLetter, tileName } from "./inbox-view.ts";
-
-/** The key a request card button sends. The card's own quick keys name Esc `escape`. */
-export function queueReplyKey(pressed: string): QuickReplyKey | undefined {
-  const name = pressed === "escape" ? "esc" : pressed;
-  return QUICK_REPLY_KEYS.find((key) => key === name);
-}
+import { WaitingAnswer, useWaitingChat } from "./waiting-answer.tsx";
 
 export type MobileQueueItem =
   | { readonly kind: "bot_task"; readonly id: string; readonly entry: BotTaskInboxEntry }
@@ -125,35 +113,25 @@ export function QueueBotItem({
   );
 }
 
-/** Current terminal Needs you entry: its tile, title, agent, and the request card with reply keys. */
+/** Current terminal Needs you entry: its tile, title, agent, and the question with its answers. */
 export function QueueTerminalItem({
+  service,
   entry,
-  now,
-  others,
-  onKey,
+  onAnswered,
   onOpenTerminal,
-  onInbox,
 }: {
+  readonly service: URL;
   readonly entry: InboxEntry;
-  readonly now: number;
-  /** Other items still waiting after this one. */
-  readonly others: number;
-  readonly onKey: (key: string) => void;
+  readonly onAnswered: () => void;
   readonly onOpenTerminal: () => void;
-  readonly onInbox: () => void;
 }) {
-  const permissionCard = entry.permission
-    ? permissionPromptCard(
-        `inbox:${entry.reference.coreId}:${entry.reference.terminalId}:${entry.turn}`,
-        entry.permission,
-      )
-    : undefined;
+  const waiting = useWaitingChat(service, entry.reference, true, onAnswered);
   return (
     <View
       testID={`queue-terminal-item-${entry.reference.terminalId}`}
-      className="gap-3 rounded-card border border-line-hair bg-surface-card p-4"
+      className="overflow-hidden rounded-card border border-line-hair bg-surface-card pb-2 pt-4"
     >
-      <View className="flex-row items-center gap-2.5">
+      <View className="flex-row items-center gap-2.5 px-[18px]">
         <InitialTile letter={tileLetter(entry)} tone={initialTileTone(tileName(entry))} />
         <View className="min-w-0 flex-1">
           <Text numberOfLines={1} className="text-title font-semibold text-fg">
@@ -164,20 +142,12 @@ export function QueueTerminalItem({
           </Text>
         </View>
       </View>
-      <RequestCard
-        quickKeys
-        // Without a request there is nothing a key could answer: the card leads to the terminal only.
-        inTerminal={entry.request === null}
-        waitedSince={entry.since}
-        now={now}
-        question={permissionCard?.question ?? entry.message ?? "Waiting for your reply"}
-        {...(permissionCard?.options && { options: permissionCard.options })}
-        {...(permissionCard?.tool && { tool: permissionCard.tool })}
-        others={others}
-        onKey={onKey}
-        onTerminal={onOpenTerminal}
-        onInbox={onInbox}
-      />
+      {!waiting.request && (
+        <Text className="px-[18px] pt-3 text-title text-fg">
+          {entry.permission?.question ?? entry.message ?? "Waiting for your reply"}
+        </Text>
+      )}
+      <WaitingAnswer waiting={waiting} onOpen={onOpenTerminal} testID="queue-terminal-answer" />
     </View>
   );
 }

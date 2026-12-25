@@ -2,8 +2,10 @@
 import type { GalleryEntry } from "../gallery-types.ts";
 import { chatCompositeEntries } from "./chat-entries-composite.tsx";
 import { chatPrimitiveEntries } from "./chat-entries-primitives.tsx";
+import { chatStateEntries } from "./chat-thread-states.tsx";
 
 export const chatEntries: readonly GalleryEntry[] = [
   ...chatCompositeEntries,
+  ...chatStateEntries,
   ...chatPrimitiveEntries,
 ];

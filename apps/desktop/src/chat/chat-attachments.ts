@@ -1,14 +1,8 @@
 import { readFile, stat } from "fs/promises";
 
 import { type Accessor, type PasteEvent, Picker, signal } from "nsh";
-import { SigoChat } from "sigo-native";
 
-import {
-  type ChatImageFailure,
-  type ChatImageOutcome,
-  parseImageOutcome,
-} from "./action-outcomes.ts";
-import type { ComposerAttachmentVm } from "./types.ts";
+import type { ChatSession } from "./chat-session.ts";
 
 /** Largest image the Host daemon takes; the message field reads no larger pasted file. */
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -22,45 +16,43 @@ const IMAGE_TYPE_BY_EXTENSION: Readonly<Record<string, string>> = {
 };
 const IMAGE_TYPES = new Set(Object.values(IMAGE_TYPE_BY_EXTENSION));
 
-/** Said of files turned away before the session client sees them, as `ImageFailureKind::Invalid`. */
-const NOT_ATTACHABLE: ChatImageFailure = {
-  status: "failed",
-  reason: "invalid",
-  title: "The image was not attached",
-  message: "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.",
-};
-/** Said when the file or the native side fails without an answer, as `ImageFailureKind::Failed`. */
-const NOT_UPLOADED: ChatImageFailure = {
-  status: "failed",
-  reason: "failed",
-  title: "The image was not attached",
-  message: "The image did not upload. Try again.",
-};
+const NOT_ATTACHABLE = "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.";
+const NOT_UPLOADED = "The image did not upload. Try again.";
 
-/** Why an image is not in the composer: one sentence, and why or what to do. */
-export type ChatImageProblem = Pick<ChatImageFailure, "title" | "message">;
+/** An image of the next message. It has a `path` on the terminal's computer once it is there. */
+export interface ChatAttachment {
+  readonly id: string;
+  readonly preview: string | null;
+  readonly path: string | null;
+}
 
 export interface ChatAttachmentsOptions {
-  /** The open session, or the pane when none is open yet: the native side then answers `not_open`. */
-  readonly session: () => string;
+  readonly put: ChatSession["putImage"];
   /** An image is ready or was removed, so a message may no longer wait for it. */
   readonly onSettled: () => void;
-  /** An image is not attached; `id` names it when it already had a thumbnail. */
-  readonly onFailed: (failure: ChatImageProblem, id?: string) => void;
+  /** An image is not attached, and why. */
+  readonly onFailed: (why: string) => void;
 }
 
 export interface ChatAttachments {
-  readonly items: Accessor<readonly ComposerAttachmentVm[]>;
+  readonly items: Accessor<readonly ChatAttachment[]>;
   readonly pick: () => void;
   /** Attaches the images of a paste; false when there are none and the paste is plain text. */
   readonly paste: (event: PasteEvent) => boolean;
-  /** Takes an image out of the composer and cancels its upload. */
   readonly remove: (id: string) => void;
-  /** Takes the images of a sent message out of the composer. */
-  readonly clearSent: (ids: readonly string[]) => void;
-  /** Puts the images of a message the agent handed back ahead of the attached ones. */
-  readonly restore: (references: readonly string[]) => void;
+  /** Takes all images out for a message; `restore` puts them back when it did not go in. */
+  readonly take: () => readonly ChatAttachment[];
+  /** Puts the images of a message that did not go in back, ahead of newer ones. */
+  readonly restore: (images: readonly ChatAttachment[]) => void;
+  /** The picture of an image sent from here, by its path without quotes. */
+  readonly sentPreview: (path: string) => string | undefined;
   readonly dispose: () => void;
+}
+
+/** The path of an uploaded image, which the computer quotes for a shell and a row names as it is. */
+export function imagePath(quoted: string): string {
+  const inner = /^(['"])(.*)\1$/u.exec(quoted)?.[2];
+  return inner === undefined ? quoted : inner.replaceAll("'\\''", "'");
 }
 
 function isAttachable(file: Blob): boolean {
@@ -81,14 +73,11 @@ async function readCopiedFile(uri: string, type: string): Promise<Blob | undefin
 
 /** The images of one pane's composer: each uploads as soon as it is attached (decision 0090). */
 export function createChatAttachments(options: ChatAttachmentsOptions): ChatAttachments {
-  const items = signal<readonly ComposerAttachmentVm[]>([]);
-  /** Thumbnails of the last sent message by reference, in case the agent hands it back. */
-  let sentPreviews = new Map<string, string>();
+  const items = signal<readonly ChatAttachment[]>([]);
   let lastId = 0;
 
-  const nextId = () => `image-${++lastId}`;
   const find = (id: string) => items().find((item) => item.id === id);
-  const patch = (id: string, change: Partial<ComposerAttachmentVm>) =>
+  const patch = (id: string, change: Partial<ChatAttachment>) =>
     items.update((all) => all.map((item) => (item.id === id ? { ...item, ...change } : item)));
   const drop = (id: string) => {
     const preview = find(id)?.preview;
@@ -96,37 +85,35 @@ export function createChatAttachments(options: ChatAttachmentsOptions): ChatAtta
     if (preview) URL.revokeObjectURL(preview);
   };
 
+  /** Resolves with why the image is not there, or null when it is, or was removed meanwhile. */
   const transfer = async (
     id: string,
     read: () => Promise<Blob | undefined>,
-  ): Promise<ChatImageOutcome> => {
+  ): Promise<string | null> => {
     const image = await read();
     if (!image) return NOT_ATTACHABLE;
     const bytes = await image.bytes();
-    if (!find(id)) return { status: "cancelled" };
+    if (!find(id)) return null;
     patch(id, { preview: URL.createObjectURL(image) });
-    return parseImageOutcome(await SigoChat.uploadImage(options.session(), id, image.type, bytes));
+    // shortcut: an image removed while it uploads still arrives, cancel it when that costs someone
+    const { path, refusal } = await options.put(image.type, bytes);
+    if (refusal) return refusal.text;
+    patch(id, { path });
+    return null;
   };
 
   const attach = async (read: () => Promise<Blob | undefined>) => {
-    const id = nextId();
-    items.update((all) => [...all, { id, preview: null, reference: null }]);
-    let outcome: ChatImageOutcome;
-    try {
-      outcome = await transfer(id, read);
-    } catch {
-      // An unreadable file, a rejected call or an unreadable reply: the image is not attached.
-      outcome = NOT_UPLOADED;
-    }
+    lastId += 1;
+    const id = `image-${lastId}`;
+    items.update((all) => [...all, { id, preview: null, path: null }]);
+    const why = await transfer(id, read).catch(() => NOT_UPLOADED);
     // Removed, or the pane closed: nothing to explain.
     if (!find(id)) return;
-    if (outcome.status === "uploaded") {
-      patch(id, { reference: outcome.path });
-      options.onSettled();
-      return;
+    if (why !== null) {
+      drop(id);
+      options.onFailed(why);
     }
-    drop(id);
-    if (outcome.status === "failed") options.onFailed(outcome, id);
+    options.onSettled();
   };
 
   /** Attaches the files that can be; says once why the others were not (`null`: not read). */
@@ -148,10 +135,7 @@ export function createChatAttachments(options: ChatAttachmentsOptions): ChatAtta
       });
       attachFiles(picked.map((each) => each.file));
     } catch {
-      options.onFailed({
-        title: "The file picker did not open",
-        message: "Paste the image instead.",
-      });
+      options.onFailed("The file picker did not open. Paste the image instead.");
     }
   };
 
@@ -171,40 +155,35 @@ export function createChatAttachments(options: ChatAttachmentsOptions): ChatAtta
   };
 
   const remove = (id: string) => {
-    const item = find(id);
-    if (!item) return;
     drop(id);
-    if (item.reference === null) SigoChat.cancelImage(options.session(), id);
     options.onSettled();
   };
 
-  const releaseSentPreviews = () => {
-    for (const preview of sentPreviews.values()) URL.revokeObjectURL(preview);
-    sentPreviews = new Map();
-  };
-
-  const clearSent = (ids: readonly string[]) => {
-    releaseSentPreviews();
-    for (const { id, reference, preview } of items()) {
-      if (ids.includes(id) && reference && preview) sentPreviews.set(reference, preview);
-    }
-    items.update((all) => all.filter((item) => !ids.includes(item.id)));
-  };
-
-  const restore = (references: readonly string[]) => {
-    const restored = references.map((reference) => {
-      const preview = sentPreviews.get(reference) ?? null;
-      sentPreviews.delete(reference);
-      return { id: nextId(), preview, reference };
-    });
-    items.update((all) => [...restored, ...all]);
-  };
-
-  const dispose = () => {
-    releaseSentPreviews();
-    for (const { preview } of items()) if (preview) URL.revokeObjectURL(preview);
+  // shortcut: kept while the pane is open, drop the oldest when someone sends many images
+  const sent = new Map<string, string>();
+  const take = () => {
+    const taken = items();
     items.set([]);
+    for (const { path, preview } of taken) {
+      if (path && preview) sent.set(imagePath(path), preview);
+    }
+    return taken;
+  };
+  const restore = (images: readonly ChatAttachment[]) => items.update((all) => [...images, ...all]);
+  const dispose = () => {
+    const previews = [...items().map(({ preview }) => preview), ...sent.values()];
+    items.set([]);
+    for (const preview of new Set(previews)) if (preview) URL.revokeObjectURL(preview);
   };
 
-  return { items, pick: () => void pick(), paste, remove, clearSent, restore, dispose };
+  return {
+    items,
+    pick: () => void pick(),
+    paste,
+    remove,
+    take,
+    restore,
+    sentPreview: (path) => sent.get(path),
+    dispose,
+  };
 }

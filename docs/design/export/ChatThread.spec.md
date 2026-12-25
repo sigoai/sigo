@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:cb47f360917b97a7`
+- Source hash: `sha256:f22685fcaf38cb27`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 720 × 720
@@ -16,36 +16,36 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | question / described / longOptions / terminalOnly / notSent / answeredElsewhere / next / last / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error / stopFailed / sendFailed / answerFailed / settingFailed | "question" |
+| `state` | enum | question / described / longOptions / many / several / longList / permission / panel / page / password / signIn / unsent / notSent / answeredElsewhere / next / last / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error / stopFailed / sendFailed / answerFailed / settingFailed | "question" |
 | `textSize` | enum | 12 / 14 / 18 | "14" |
 | `requestMode` | data | — | — |
 | `plan` | data | — | — |
 | `next` | data | — | — |
-| `onTerminal` | data | — | — |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=question / terminalOnly | desktop | partial | 0 |
-| state=loading / notStarted / unavailable / error | desktop | partial | 0 |
-| state=sent | desktop | partial | 1 |
-| state=newMessages | desktop | partial | 0 |
-| state=older | desktop | partial | 0 |
-| state=working | desktop | partial | 0 |
-| state=agents | desktop | partial | 0 |
-| state=plan | desktop | partial | 0 |
-| state=result, textSize=14 | desktop | implemented | 1 |
-| state=described | desktop | partial | 0 |
+| state=question / described / longOptions / many / several / longList / permission | desktop | partial | 0 |
+| state=page / password / signIn | desktop | partial | 0 |
+| state=answeredElsewhere | desktop | partial | 0 |
+| state=panel | desktop | partial | 0 |
 | state=next / last | desktop | partial | 0 |
-| state=longOptions / notSent / answeredElsewhere / queued / loadingLong | desktop | not-started | 0 |
+| state=working / sent | desktop | partial | 0 |
+| state=agents / queued | desktop | partial | 1 |
+| state=result, textSize=14 | desktop | partial | 1 |
+| state=loading / notStarted / unavailable / error | desktop | partial | 1 |
+| state=plan / loadingLong / newMessages / older / unsent | desktop | partial | 0 |
+| state=stopFailed / sendFailed / answerFailed / notSent | desktop | partial | 0 |
+| state=settingFailed | desktop | partial | 0 |
 | state=result, textSize=12 / 18 | desktop | not-started | 0 |
 | state=result, textSize=12 / 14 / 18 | web | partial | 2 |
-| state=question / terminalOnly | web | partial | 1 |
+| state=question | web | partial | 0 |
+| state=password / several / permission / panel | web | partial | 0 |
+| state=working / notStarted / unavailable | web | partial | 0 |
 | state=sendFailed | web | partial | 0 |
 | state=newMessages / older | web | partial | 0 |
-| state=stopFailed / sendFailed / answerFailed / settingFailed | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/ChatThread/`, 2×, not committed):
 
@@ -53,8 +53,42 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 | --- | --- | --- |
 | state=question | dark | `ChatThread/state-question.dark.png` |
 | state=question | light | `ChatThread/state-question.light.png` |
-| state=terminalOnly | dark | `ChatThread/state-terminalOnly.dark.png` |
-| state=terminalOnly | light | `ChatThread/state-terminalOnly.light.png` |
+| state=described | dark | `ChatThread/state-described.dark.png` |
+| state=described | light | `ChatThread/state-described.light.png` |
+| state=longOptions | dark | `ChatThread/state-longOptions.dark.png` |
+| state=longOptions | light | `ChatThread/state-longOptions.light.png` |
+| state=many | dark | `ChatThread/state-many.dark.png` |
+| state=many | light | `ChatThread/state-many.light.png` |
+| state=several | dark | `ChatThread/state-several.dark.png` |
+| state=several | light | `ChatThread/state-several.light.png` |
+| state=longList | dark | `ChatThread/state-longList.dark.png` |
+| state=longList | light | `ChatThread/state-longList.light.png` |
+| state=permission | dark | `ChatThread/state-permission.dark.png` |
+| state=permission | light | `ChatThread/state-permission.light.png` |
+| state=page | dark | `ChatThread/state-page.dark.png` |
+| state=page | light | `ChatThread/state-page.light.png` |
+| state=password | dark | `ChatThread/state-password.dark.png` |
+| state=password | light | `ChatThread/state-password.light.png` |
+| state=signIn | dark | `ChatThread/state-signIn.dark.png` |
+| state=signIn | light | `ChatThread/state-signIn.light.png` |
+| state=answeredElsewhere | dark | `ChatThread/state-answeredElsewhere.dark.png` |
+| state=answeredElsewhere | light | `ChatThread/state-answeredElsewhere.light.png` |
+| state=panel | dark | `ChatThread/state-panel.dark.png` |
+| state=panel | light | `ChatThread/state-panel.light.png` |
+| state=next | dark | `ChatThread/state-next.dark.png` |
+| state=next | light | `ChatThread/state-next.light.png` |
+| state=last | dark | `ChatThread/state-last.dark.png` |
+| state=last | light | `ChatThread/state-last.light.png` |
+| state=working | dark | `ChatThread/state-working.dark.png` |
+| state=working | light | `ChatThread/state-working.light.png` |
+| state=sent | dark | `ChatThread/state-sent.dark.png` |
+| state=sent | light | `ChatThread/state-sent.light.png` |
+| state=agents | dark | `ChatThread/state-agents.dark.png` |
+| state=agents | light | `ChatThread/state-agents.light.png` |
+| state=queued | dark | `ChatThread/state-queued.dark.png` |
+| state=queued | light | `ChatThread/state-queued.light.png` |
+| state=result, textSize=14 | dark | `ChatThread/state-result__textSize-14.dark.png` |
+| state=result, textSize=14 | light | `ChatThread/state-result__textSize-14.light.png` |
 | state=loading | dark | `ChatThread/state-loading.dark.png` |
 | state=loading | light | `ChatThread/state-loading.light.png` |
 | state=notStarted | dark | `ChatThread/state-notStarted.dark.png` |
@@ -63,59 +97,44 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 | state=unavailable | light | `ChatThread/state-unavailable.light.png` |
 | state=error | dark | `ChatThread/state-error.dark.png` |
 | state=error | light | `ChatThread/state-error.light.png` |
-| state=sent | dark | `ChatThread/state-sent.dark.png` |
-| state=sent | light | `ChatThread/state-sent.light.png` |
+| state=plan | dark | `ChatThread/state-plan.dark.png` |
+| state=plan | light | `ChatThread/state-plan.light.png` |
+| state=loadingLong | dark | `ChatThread/state-loadingLong.dark.png` |
+| state=loadingLong | light | `ChatThread/state-loadingLong.light.png` |
 | state=newMessages | dark | `ChatThread/state-newMessages.dark.png` |
 | state=newMessages | light | `ChatThread/state-newMessages.light.png` |
 | state=older | dark | `ChatThread/state-older.dark.png` |
 | state=older | light | `ChatThread/state-older.light.png` |
-| state=working | dark | `ChatThread/state-working.dark.png` |
-| state=working | light | `ChatThread/state-working.light.png` |
-| state=agents | dark | `ChatThread/state-agents.dark.png` |
-| state=agents | light | `ChatThread/state-agents.light.png` |
-| state=plan | dark | `ChatThread/state-plan.dark.png` |
-| state=plan | light | `ChatThread/state-plan.light.png` |
-| state=result, textSize=14 | dark | `ChatThread/state-result__textSize-14.dark.png` |
-| state=result, textSize=14 | light | `ChatThread/state-result__textSize-14.light.png` |
-| state=described | dark | `ChatThread/state-described.dark.png` |
-| state=described | light | `ChatThread/state-described.light.png` |
-| state=next | dark | `ChatThread/state-next.dark.png` |
-| state=next | light | `ChatThread/state-next.light.png` |
-| state=last | dark | `ChatThread/state-last.dark.png` |
-| state=last | light | `ChatThread/state-last.light.png` |
-| state=longOptions | dark | `ChatThread/state-longOptions.dark.png` |
-| state=longOptions | light | `ChatThread/state-longOptions.light.png` |
+| state=unsent | dark | `ChatThread/state-unsent.dark.png` |
+| state=unsent | light | `ChatThread/state-unsent.light.png` |
+| state=stopFailed | dark | `ChatThread/state-stopFailed.dark.png` |
+| state=stopFailed | light | `ChatThread/state-stopFailed.light.png` |
+| state=sendFailed | dark | `ChatThread/state-sendFailed.dark.png` |
+| state=sendFailed | light | `ChatThread/state-sendFailed.light.png` |
+| state=answerFailed | dark | `ChatThread/state-answerFailed.dark.png` |
+| state=answerFailed | light | `ChatThread/state-answerFailed.light.png` |
 | state=notSent | dark | `ChatThread/state-notSent.dark.png` |
 | state=notSent | light | `ChatThread/state-notSent.light.png` |
-| state=answeredElsewhere | dark | `ChatThread/state-answeredElsewhere.dark.png` |
-| state=answeredElsewhere | light | `ChatThread/state-answeredElsewhere.light.png` |
-| state=queued | dark | `ChatThread/state-queued.dark.png` |
-| state=queued | light | `ChatThread/state-queued.light.png` |
-| state=loadingLong | dark | `ChatThread/state-loadingLong.dark.png` |
-| state=loadingLong | light | `ChatThread/state-loadingLong.light.png` |
+| state=settingFailed | dark | `ChatThread/state-settingFailed.dark.png` |
+| state=settingFailed | light | `ChatThread/state-settingFailed.light.png` |
 | state=result, textSize=12 | dark | `ChatThread/state-result__textSize-12.dark.png` |
 | state=result, textSize=12 | light | `ChatThread/state-result__textSize-12.light.png` |
 | state=result, textSize=18 | dark | `ChatThread/state-result__textSize-18.dark.png` |
 | state=result, textSize=18 | light | `ChatThread/state-result__textSize-18.light.png` |
-| state=sendFailed | dark | `ChatThread/state-sendFailed.dark.png` |
-| state=sendFailed | light | `ChatThread/state-sendFailed.light.png` |
-| state=stopFailed | dark | `ChatThread/state-stopFailed.dark.png` |
-| state=stopFailed | light | `ChatThread/state-stopFailed.light.png` |
-| state=answerFailed | dark | `ChatThread/state-answerFailed.dark.png` |
-| state=answerFailed | light | `ChatThread/state-answerFailed.light.png` |
-| state=settingFailed | dark | `ChatThread/state-settingFailed.dark.png` |
-| state=settingFailed | light | `ChatThread/state-settingFailed.light.png` |
 
 ## Shared components
 
 - **ChatToolRow** (theme={{theme}}, kind=group, bare={{ true }}, words={{talk.work}}, text-size={{textSize}})
+- **ChatPanel** (platform=desk, theme={{theme}}, panel=whole, title={{whole.title}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who=claude, size=32)
-- **RequestCard** (platform=desk, theme={{theme}}, request-mode={{request.mode}}, settled={{request.settled}}, waited={{request.waited}}, on-terminal={{toTerminal}})
-- **ChatComposer** (theme={{theme}}, bare={{ true }}, state={{field.state}}, who={{field.who}}, placeholder={{field.placeholder}}, text-size={{textSize}})
+- **RequestCard** (platform=desk, theme={{theme}}, request-mode={{request.mode}}, settled={{request.settled}})
+- **ChatPanel** (platform=desk, theme={{theme}}, panel={{panel}})
+- **ChatComposer** (theme={{theme}}, bare={{ true }}, part=field, state={{field.state}}, agent={{field.agent}}, text={{field.text}}, placeholder={{field.placeholder}}, ticked={{field.ticked}}, text-size={{textSize}})
+- **ChatComposer** (theme={{theme}}, bare={{ true }}, part=row, state={{row.state}}, agent={{row.agent}})
 
 ## Token
 
-`--danger`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-attention`, `--surface-pane`, `--surface-popover`
+`--danger`, `--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -123,15 +142,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - if `{{talk}}`
   - if `{{older}}`
-    - div role=“status”
-      - “⠹”
-      - “Loading earlier messages”
+    - div role=“status” “Loading earlier messages”
   - “{{talk.when}}”
   - “{{talk.ask}}”
-  - p
-    - each `{{talk.first}}` as `g` “{{g.t}}”
-  - component **ChatToolRow**
-  - p “{{talk.says}}”
+  - if `{{talk.work}}`
+    - p
+      - each `{{talk.first}}` as `g` “{{g.t}}”
+    - component **ChatToolRow**
+    - p “{{talk.says}}”
   - if `{{talk.list}}`
     - p “{{talk.listTitle}}”
     - ul
@@ -155,7 +173,6 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “−{{f.del}}”
   - if `{{now}}`
     - button aria-label=“Working: {{now.step}}, {{now.time}}” aria-expanded=“false” type=“button”
-      - “⠹”
       - “{{now.step}}”
       - “{{now.time}}”
   - if `{{queued}}`
@@ -168,9 +185,9 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “3 new messages”
 - if `{{sent}}`
   - “Check every terminal shortcut against the keymap and fix what is wrong.”
-  - div role=“status”
-    - “⠹”
-    - “Starting”
+  - div role=“status” “Starting”
+- if `{{whole}}`
+  - component **ChatPanel**
 - if `{{loading}}`
   - div aria-label=“Loading the conversation”
 - if `{{fresh}}`
@@ -179,18 +196,26 @@ Only semantic elements, control flow (if / each) and component references are ke
   - p “Claude Code is ready in sigo, on the branch feat/sigo-13.”
   - each `{{ideas}}` as `i`
     - button type=“button” “{{i}}”
+- if `{{steps}}`
+  - div role=“group” aria-label=“Next step”
+    - each `{{steps}}` as `n`
+      - button type=“button”
+        - if `{{n.dot}}`
+          - span role=“img” aria-label=“Needs you”
+        - “{{n.text}}”
+        - “{{n.key}}”
 - if `{{side}}`
   - section aria-label=“Working”
     - each `{{side}}` as `b`
       - button aria-expanded=“{{b.open}}” type=“button”
         - “{{b.name}}”
-        - “{{b.now}}”
+        - if `{{b.now}}` “{{b.now}}”
         - svg
       - each `{{b.items}}` as `i`
         - if `{{i.done}}`
           - svg role=“img” aria-label=“Done”
         - if `{{i.runs}}`
-          - span role=“img” aria-label=“Working” “⠹”
+          - span role=“img” aria-label=“Working”
         - if `{{i.waits}}`
         - “{{i.text}}”
         - “{{i.note}}”
@@ -202,22 +227,16 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button type=“button” “{{b.text}}”
 - if `{{request}}`
   - component **RequestCard**
-- if `{{steps}}`
-  - div role=“group” aria-label=“Next step”
-    - each `{{steps}}` as `n`
-      - button type=“button”
-        - if `{{n.dot}}`
-          - span role=“img” aria-label=“Needs you”
-        - “{{n.text}}”
-        - “{{n.key}}”
-- if `{{field}}`
-  - component **ChatComposer**
+- if `{{panel}}`
+  - component **ChatPanel**
+- if `{{line}}`
+- component **ChatComposer**
+- component **ChatComposer**
 
 ## Copy
 
 ### Template
 
-- “⠹”
 - “Loading earlier messages”
 - “Mark the Android items as unverified and move on to done?”
 - “Mark as unverified”
@@ -238,10 +257,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Loading the conversation”
 - “What should we work on?”
 - “Claude Code is ready in sigo, on the branch feat/sigo-13.”
-- “Working”
-- “Done”
 - “Next step”
 - “Needs you”
+- “Working”
+- “Done”
 
 ### Script (default data and state-switched copy)
 
@@ -265,28 +284,26 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The processor is busy, but no app says why. I am looking one level deeper.”
 - “Ran 5 commands”
 - “The next command measures power per process. macOS asks for your password before it runs.”
+- “All four sub-tickets are merged and check passes.”
+- “Today, 7:40”
+- “Translate every checkout error and check that no language wraps badly.”
+- “All 14 languages are translated. Now I open the checkout in each of them.”
+- “Edited 14 files, ran 3 commands”
+- “Each language takes about two minutes.”
 - “Both reviews found nothing that blocks the merge. I am running the full check now.”
 - “Next: Iris”
 - “⇧⌘J”
 - “Open a pull request”
 - “Explain it to me”
 - “Still waiting for MacBook Pro”
-- “The conversation is read from there. The terminal shows the same work.”
-- “Open terminal”
-- “Chat cannot show this agent yet”
-- “This version of Claude Code is newer than Sigo knows. In the terminal everything works.”
-- “This conversation did not load”
-- “Claude Code goes on with its work. You can follow it in the terminal.”
+- “It may be asleep or have a weak connection. The chat opens as soon as it replies.”
 - “Try again”
-- “Stop did not take effect”
-- “The agent is still working.”
-- “Dismiss”
-- “Your message may not have arrived”
-- “Check the terminal before you send it again.”
-- “Your answer may not have arrived”
-- “Check the terminal before you answer again.”
-- “The agent did not take that setting”
-- “You can change it in the terminal.”
+- “This conversation did not load”
+- “Until it does, you see what the terminal shows.”
+- “The terminal has text that was not sent”
+- ““also run the tests on Android””
+- “Send mine instead”
+- “Edit that text”
 - “Running the full check”
 - “Merge SIGO-19 to SIGO-22”
 - “Review the code and the spec”
@@ -300,7 +317,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Write a test for my last change”
 - “Running pnpm check”
 - “Updating the ticket”
-- “Waiting for reply · 14 min”
-- “Antigravity”
-- “Answer in the terminal first”
+- “Also add it to the changelog when you are done.”
+- “Type into this screen”
 - “Or answer in your own words”

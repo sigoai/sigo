@@ -12,7 +12,7 @@ use herdr_client::types::{
 
 use super::CORE_TIMEOUT;
 use crate::explainer_follow_ups::ExplainerDeps;
-use sigo_conversations::{CLAUDE_CODE_APP, CODEX_APP, ResolvedConversation, TerminalFacts};
+use sigo_conversations::{CLAUDE_CODE_APP, CODEX_APP, TerminalFacts, conversation_id};
 use sigo_inbox::is_bot_owned_terminal;
 
 const SEND_TIMEOUT: Duration = Duration::from_secs(15);
@@ -115,11 +115,8 @@ pub(super) async fn verify_live_original_conversation(
         return LiveOriginalLookup::Unavailable;
     }
     let facts = TerminalFacts::from_local_terminal(term, true);
-    let catalog = crate::conversations_port::catalog(&state.conversations());
-    let ResolvedConversation::Open(resolved) = catalog.resolve_chat(&facts).await else {
-        return LiveOriginalLookup::Unavailable;
-    };
-    if resolved.conversation_id != expected_conversation_id {
+    let open = conversation_id(facts, state.conversations().paths()).await;
+    if open.as_deref() != Some(expected_conversation_id) {
         return LiveOriginalLookup::Unavailable;
     }
     LiveOriginalLookup::Live(LiveOriginalTerminal {

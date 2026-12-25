@@ -6,8 +6,6 @@ import { Text, View } from "react-native";
 import {
   ChatCardRegistryProvider,
   ChatComposer,
-  ChatThreadComposer,
-  ChatThreadComposerAttach,
   GlassIconButton,
   MessageRow,
   TerminalKeyBar,
@@ -15,7 +13,7 @@ import {
   type ChatCardRegistry,
   type ChatMessageView,
 } from "../../../ui/index.ts";
-import { CHAT_REQUEST_OPTIONS, FIXED_NOW, noop, REQUEST_TEXT } from "../fixtures.ts";
+import { FIXED_NOW, noop, REQUEST_TEXT } from "../fixtures.ts";
 
 export const ACTIONS: readonly ChatAction[] = ["copy", "reply", "react", "remove"];
 
@@ -75,41 +73,6 @@ export function ComposerDemo({
       {...(locked === true && { locked })}
       {...(sending === true && { sending })}
       {...(statusLabel !== undefined && { statusLabel })}
-    />
-  );
-}
-
-export function ThreadComposerDemo({
-  initial,
-  stoppable = false,
-  sending = false,
-  ready = true,
-}: {
-  initial: string;
-  stoppable?: boolean;
-  sending?: boolean;
-  ready?: boolean;
-}) {
-  const [value, setValue] = useState(initial);
-  return (
-    <ChatThreadComposer
-      value={value}
-      onChangeText={setValue}
-      placeholder="Message claude"
-      onSend={() => setValue("")}
-      onStop={stoppable && value === "" ? noop : undefined}
-      stopLabel="Stop"
-      ready={ready}
-      sending={sending}
-      sendingLabel="Uploading image"
-      leading={
-        <ChatThreadComposerAttach
-          testID="gallery-thread-composer-attach"
-          label="Attach image or paste screenshot"
-          onPress={noop}
-        />
-      }
-      testID="gallery-thread-composer"
     />
   );
 }
@@ -193,11 +156,6 @@ export function TerminalComposerDemo() {
     />
   );
 }
-
-export const REQUEST_MODES = [
-  { mode: "keys", options: undefined },
-  { mode: "options", options: CHAT_REQUEST_OPTIONS },
-] as const;
 
 export const GALLERY_BOT_GUARDRAIL = {
   id: "gallery-guardrail",

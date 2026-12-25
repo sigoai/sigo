@@ -1,5 +1,5 @@
-//! Chat launch arguments and PermissionRequest hooks for Claude Code and Codex terminals
-//! (ADR-0086, decision 0131, decision 0141).
+//! Launch arguments that let Claude Code and Codex tell Sigo what they ask and use (ADR-0102): permission hooks, and
+//! for Claude Code a status line that also saves what it is given.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -39,6 +39,16 @@ pub(crate) fn is_valid_chat_token(token: &str) -> bool {
 /// Path where the Claude Code PermissionRequest hook for `token` writes its report.
 pub(crate) fn claude_permission_path(reports: &Path, token: &str) -> Option<PathBuf> {
     is_valid_chat_token(token).then(|| reports.join(format!("claude-{token}.permission.json")))
+}
+
+/// Path where Claude Code's status line for `token` saves its input: model, effort and limits.
+pub(crate) fn claude_status_path(reports: &Path, token: &str) -> Option<PathBuf> {
+    is_valid_chat_token(token).then(|| reports.join(format!("claude-{token}.status.json")))
+}
+
+/// The newest status line input of any Claude Code on this computer that has limits in it.
+pub(crate) fn claude_limits_path(reports: &Path) -> PathBuf {
+    reports.join("claude-limits.json")
 }
 
 /// Path where the Codex PermissionRequest hook for `token` writes its report.
@@ -91,56 +101,79 @@ pub(crate) fn codex_config_fingerprint(value: &Value) -> String {
     format!("sha256:{hex}")
 }
 
-/// Merges Sigo's `PermissionRequest` hook into Claude Code's `--settings` launch argument.
-pub(crate) fn claude_permission_settings(
-    own_args: &[String],
-    report_path: &Path,
+/// Claude Code's settings for one launch: a permission hook, and a status line that saves its input and then runs the
+/// person's own one. Sigo never writes Claude Code's settings files.
+fn claude_launch_args(
+    permission: &Path,
+    status: &Path,
+    limits: &Path,
+    own_status_line: Option<Map<String, Value>>,
 ) -> Option<Vec<String>> {
-    let report_str = report_path.to_str()?;
-    if has_unsafe_hook_path_char(report_str) {
-        return None;
-    }
-    let temporary = shell_quote(&format!("{report_str}.tmp"));
-    let command = format!(
-        "cat > {temporary} && mv {temporary} {}",
-        shell_quote(report_str)
-    );
-    let hooks = serde_json::json!({
-        "PermissionRequest": [{
-            "matcher": "*",
-            "hooks": [{
-                "type": "command",
-                "command": command,
-                "timeout": TIMEOUT_SEC,
+    let safe = |path: &Path| {
+        path.to_str()
+            .filter(|path| !has_unsafe_hook_path_char(path))
+            .map(shell_quote)
+    };
+    let (permission, status, limits) = (safe(permission)?, safe(status)?, safe(limits)?);
+    let mut settings = serde_json::json!({
+        "hooks": {
+            "PermissionRequest": [{
+                "matcher": "*",
+                "hooks": [{
+                    "type": "command",
+                    "command": format!("cat > {permission}.tmp && mv {permission}.tmp {permission}"),
+                    "timeout": TIMEOUT_SEC,
+                }]
             }]
-        }]
+        }
     });
-
-    let at = own_args.iter().position(|arg| arg == "--settings");
-    let mut settings = Map::new();
-    if let Some(pos) = at
-        && let Some(raw) = own_args.get(pos + 1)
-    {
-        let parsed: Value = serde_json::from_str(raw).ok()?;
-        settings.clone_from(parsed.as_object()?);
+    if let (Some(mut line), Some(settings)) = (own_status_line, settings.as_object_mut()) {
+        let own = line.get("command").and_then(Value::as_str);
+        let run = own.map_or_else(
+            || ":".to_owned(),
+            |own| format!("sh -c {}", shell_quote(own)),
+        );
+        // When saving fails, the person's command still gets its input.
+        let script = format!(
+            r#"t={status}.$$
+if (umask 077 && cat > "$t") 2>/dev/null; then
+  (umask 077; cp "$t" "$t.s" && mv -f "$t.s" {status}
+  grep -q '"rate_limits"' "$t" && cp "$t" "$t.l" && mv -f "$t.l" {limits}) 2>/dev/null
+  {run} < "$t"; s=$?; rm -f "$t"; exit $s
+fi
+{run}"#
+        );
+        line.insert("type".to_owned(), "command".into());
+        line.insert(
+            "command".to_owned(),
+            format!("sh -c {}", shell_quote(&script)).into(),
+        );
+        settings.insert("statusLine".to_owned(), Value::Object(line));
     }
-    settings.insert("hooks".to_owned(), hooks);
-    let json = serde_json::to_string(&Value::Object(settings)).ok()?;
+    Some(vec!["--settings".to_owned(), settings.to_string()])
+}
 
-    let mut out = own_args.to_vec();
-    match at {
-        Some(pos) if let Some(slot) = out.get_mut(pos + 1) => {
-            *slot = json;
-        }
-        Some(_) => {
-            out.push(json);
-        }
-        None => {
-            out.push("--settings".to_owned());
-            out.push(json);
+/// The person's own status line, from the first of Claude Code's settings files that has one; empty when none does.
+/// None when a file is not as expected, so that Claude Code starts without Sigo's status line instead of losing theirs.
+fn own_status_line(cwd: &Path, claude_home: &Path) -> Option<Map<String, Value>> {
+    for path in [
+        cwd.join(".claude/settings.local.json"),
+        cwd.join(".claude/settings.json"),
+        claude_home.join("settings.json"),
+    ] {
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+        };
+        let settings: Map<String, Value> = serde_json::from_str(&text).ok()?;
+        if let Some(line) = settings.get("statusLine") {
+            let line = line.as_object()?;
+            line.get("command")?.as_str()?;
+            return Some(line.clone());
         }
     }
-    Some(out)
+    Some(Map::new())
 }
 
 /// Builds Codex `-c` overrides for the per-launch `PermissionRequest` hook plus trusted state.
@@ -181,44 +214,44 @@ pub(crate) fn codex_chat_hook_args(perm_path: &Path) -> Option<Vec<String>> {
     ])
 }
 
-/// Generated launch arguments and label for a Claude Code or Codex Chat hook.
+/// Launch arguments, and the label that tells which files the hooks write.
 pub struct AgentChatHook {
     pub args: Vec<String>,
     pub label_key: &'static str,
     pub label_value: String,
 }
 
-/// Generates a UUID token, ensures `reports` exists with mode `0700`, and returns the hook args + label.
+/// Makes `reports`, readable only by its owner, and the arguments that write there. `cwd` is where the agent starts.
 pub fn prepare_agent_chat_hook(
     agent: &str,
     reports: &Path,
-    own_args: &[String],
+    cwd: &Path,
+    claude_home: &Path,
 ) -> Option<AgentChatHook> {
     let token = Uuid::new_v4().to_string();
     let (args, label_key) = match agent {
-        "claude" => {
-            let perm_path = claude_permission_path(reports, &token)?;
-            (
-                claude_permission_settings(own_args, &perm_path)?,
-                CLAUDE_CHAT_LABEL,
-            )
-        }
+        "claude" => (
+            claude_launch_args(
+                &claude_permission_path(reports, &token)?,
+                &claude_status_path(reports, &token)?,
+                &claude_limits_path(reports),
+                own_status_line(cwd, claude_home),
+            )?,
+            CLAUDE_CHAT_LABEL,
+        ),
         "codex" => {
-            let perm_path = codex_permission_path(reports, &token)?;
-            let mut merged: Vec<String> = CODEX_LAUNCH_BASE_ARGS
+            let permission = codex_permission_path(reports, &token)?;
+            let mut args: Vec<String> = CODEX_LAUNCH_BASE_ARGS
                 .iter()
                 .map(|arg| (*arg).to_owned())
                 .collect();
-            merged.extend(own_args.iter().cloned());
-            merged.extend(codex_chat_hook_args(&perm_path)?);
-            (merged, CODEX_CHAT_LABEL)
+            args.extend(codex_chat_hook_args(&permission)?);
+            (args, CODEX_CHAT_LABEL)
         }
         _ => return None,
     };
 
-    if std::fs::create_dir_all(reports).is_err() {
-        return None;
-    }
+    std::fs::create_dir_all(reports).ok()?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -236,26 +269,78 @@ pub fn prepare_agent_chat_hook(
 mod tests {
     use super::*;
 
-    #[test]
-    fn claude_permission_settings_merges_existing_status_line_and_rejects_unsafe_paths() {
-        let own = vec![
-            "--settings".to_owned(),
-            r#"{"statusLine":{"type":"command","command":"x"}}"#.to_owned(),
-        ];
-        let args =
-            claude_permission_settings(&own, Path::new("/tmp/codex-chat/claude-1.permission.json"))
-                .unwrap();
-        assert_eq!(args.len(), 2);
-        assert_eq!(args[0], "--settings");
-        let parsed: Value = serde_json::from_str(&args[1]).unwrap();
-        assert_eq!(parsed["statusLine"]["command"], "x");
-        assert_eq!(
-            parsed["hooks"]["PermissionRequest"][0]["matcher"],
-            Value::String("*".to_owned())
-        );
+    /// Runs the status line of a launch as Claude Code would, and gives what it printed.
+    fn run_status_line(args: &[String], input: &str) -> String {
+        use std::io::Write as _;
+        let settings: Value = serde_json::from_str(&args[1]).unwrap();
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", settings["statusLine"]["command"].as_str().unwrap()])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+    }
 
-        assert!(claude_permission_settings(&[], Path::new("/tmp\\bad/x.json")).is_none());
-        assert!(claude_permission_settings(&[], Path::new("/tmp/bad\nx.json")).is_none());
+    #[test]
+    fn the_status_line_saves_its_input_and_prints_what_the_persons_own_one_does() {
+        let dir = crate::log::tests::TestDir::new();
+        let (reports, cwd, home) = (dir.join("it's here"), dir.join("work"), dir.join("home"));
+        std::fs::create_dir_all(cwd.join(".claude")).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let launch = || prepare_agent_chat_hook("claude", &reports, &cwd, &home).unwrap();
+        let saved = |hook: &AgentChatHook| {
+            std::fs::read_to_string(claude_status_path(&reports, &hook.label_value).unwrap())
+        };
+
+        let hook = launch();
+        assert_eq!(run_status_line(&hook.args, r#"{"model":1}"#), "");
+        assert_eq!(saved(&hook).unwrap(), r#"{"model":1}"#);
+        assert!(!claude_limits_path(&reports).exists());
+
+        std::fs::write(
+            home.join("settings.json"),
+            r#"{"statusLine":{"type":"command","padding":2,"command":"echo \"it's $(cat)\"; exit 3"}}"#,
+        )
+        .unwrap();
+        let hook = launch();
+        let input = r#"{"rate_limits":{}}"#;
+        assert_eq!(
+            run_status_line(&hook.args, input),
+            format!("it's {input}\n")
+        );
+        assert_eq!(saved(&hook).unwrap(), input);
+        assert_eq!(
+            std::fs::read_to_string(claude_limits_path(&reports)).unwrap(),
+            input
+        );
+        let settings: Value = serde_json::from_str(&hook.args[1]).unwrap();
+        assert_eq!(settings["statusLine"]["padding"], 2);
+        assert_eq!(settings["hooks"]["PermissionRequest"][0]["matcher"], "*");
+        // Nothing is left behind but the two reports.
+        assert_eq!(std::fs::read_dir(&reports).unwrap().count(), 3);
+
+        // Settings that cannot be read may hold a status line, so it stays as it is.
+        std::fs::write(cwd.join(".claude/settings.json"), "{ // mine").unwrap();
+        let settings: Value = serde_json::from_str(&launch().args[1]).unwrap();
+        assert!(settings.get("statusLine").is_none());
+        assert!(settings.get("hooks").is_some());
+    }
+
+    #[test]
+    fn a_folder_the_shell_would_read_otherwise_gets_no_hooks() {
+        let nowhere = Path::new("/nowhere");
+        for reports in ["/tmp\\bad", "/tmp/bad\nx"] {
+            assert!(
+                prepare_agent_chat_hook("claude", Path::new(reports), nowhere, nowhere).is_none()
+            );
+        }
     }
 
     #[test]
@@ -279,7 +364,8 @@ mod tests {
     #[test]
     fn prepare_agent_chat_hook_for_codex_adds_no_daemon_update_disable_and_permission_hook() {
         let reports = std::env::temp_dir().join(format!("sigo-codex-hook-test-{}", Uuid::new_v4()));
-        let hook = prepare_agent_chat_hook("codex", &reports, &[]).expect("codex hook");
+        let hook =
+            prepare_agent_chat_hook("codex", &reports, Path::new("/"), Path::new("/")).unwrap();
         assert_eq!(hook.label_key, CODEX_CHAT_LABEL);
         assert!(is_valid_chat_token(&hook.label_value));
         assert_eq!(hook.args[0], "--no-daemon");

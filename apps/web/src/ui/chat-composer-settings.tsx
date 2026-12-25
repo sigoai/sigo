@@ -1,5 +1,7 @@
-import { ArrowUpRight, ChevronDown } from "lucide-react";
-import type * as React from "react";
+import type { ChatTerminal } from "@sigo/conversations/client";
+import type { ChatChoice, ChatRefusal, ChatSetting } from "@sigo/daemon-protocol";
+import { ChevronDown } from "lucide-react";
+import { useState } from "react";
 
 import {
   DropdownMenu,
@@ -12,155 +14,111 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./dropdown-menu.tsx";
-import { cn } from "./lib/utils.ts";
 
-// The agent's settings in the row under the Chat composer (decisions 0109, 0114, 0119): one selector per setting the
-// agent supplies (model, effort, permissions...), named and listed by the agent; Sigo names none itself.
-
-/** A setting the agent supplies and its choices; `value` is the current one. */
-interface ChatSetting {
-  id: string;
-  name: string;
-  value: string;
-  /** What the selector shows when it says more than the choice's name (`Opus 5.5` for Opus). */
-  label?: string | undefined;
-  /** The menu's last line, such as `For this session only`. */
-  note?: string | undefined;
-  /** A last item that runs the agent's own command in the terminal, for choices the menu does not list. */
-  more?: { name: string; command: string } | undefined;
-  choices: readonly {
-    value: string;
-    name: string;
-    description?: string | undefined;
-    /** Comes last, after a rule (Codex's Full Access); a choice, not an action, so it keeps the row's text colour (decision 0166). */
-    danger?: true | undefined;
-  }[];
-}
-
-/** Switches a setting; the owner shows the choice in `settings` at once (decision 0120), so nothing waits here. */
-type SetChatSetting = (id: string, value: string) => void;
-
-const SELECTOR =
-  "flex h-7 max-w-40 min-w-0 flex-none items-center gap-1 rounded-capsule border-0 bg-transparent px-2 text-label text-fg-muted outline-none focus-visible:ring-2 focus-visible:ring-line-focus";
-
-function ChatSettingMenus({
-  settings,
-  onSetting,
-  onMore,
-  busy,
+/**
+ * One of the agent's settings under the card (ChatComposer board): what it uses now, and on a click the agent's own
+ * choices, read when the menu opens. A choice shows at once; a refusal is said in the row. An agent that Sigo did not
+ * start may not say what it uses: then the button has the setting's name.
+ */
+export function ChatSettingMenu({
+  chat,
+  setting,
+  working,
   agentName,
+  onCommand,
+  onRefused,
   onCloseAutoFocus,
 }: {
-  settings: readonly ChatSetting[];
-  onSetting: SetChatSetting;
-  /** Runs a setting's `more` command in the terminal. */
-  onMore?: ((command: string) => void) | undefined;
-  /**
-   * The agent is working: a choice still goes in, and the menu says it switches once the agent is idle, as the agents
-   * refuse or hold a switch mid-turn (decision 0120); the terminal's own picker waits too.
-   */
-  busy?: boolean | undefined;
-  /** Named in the group and in a working agent's menu. */
-  agentName: string;
-  /** Back to the draft after a choice, so typing goes on. */
-  onCloseAutoFocus: (event: Event) => void;
+  readonly chat: ChatTerminal;
+  readonly setting: ChatSetting;
+  readonly working: boolean;
+  readonly agentName: string;
+  /** Runs the agent's own command, which lists what this menu does not. */
+  readonly onCommand: (command: string) => void;
+  readonly onRefused: (refusal: ChatRefusal | undefined) => void;
+  /** Back to the message field, so typing goes on. */
+  readonly onCloseAutoFocus: (event: Event) => void;
 }) {
-  if (settings.length === 0) return null;
-  return (
-    <div
-      role="group"
-      aria-label={`${agentName} settings`}
-      className="flex min-w-0 shrink items-center gap-0.5 overflow-hidden"
-    >
-      {settings.map((setting) => {
-        const current =
-          setting.label ??
-          setting.choices.find((choice) => choice.value === setting.value)?.name ??
-          setting.value;
-        const shown = (
-          <>
-            <span className="truncate">{current}</span>
-            <ChevronDown aria-hidden="true" className="size-3 flex-none" strokeWidth={1.6} />
-          </>
-        );
-        // Full Access and other choices the agent marks as dangerous come last, after a rule.
-        const safe = setting.choices.filter((choice) => !choice.danger);
-        const danger = setting.choices.filter((choice) => choice.danger);
-        return (
-          <DropdownMenu key={setting.id}>
-            <DropdownMenuTrigger
-              aria-label={`${setting.name}: ${current}`}
-              title={setting.name}
-              className={cn(
-                SELECTOR,
-                "cursor-pointer hover:bg-fill-hover hover:text-fg data-[state=open]:bg-fill-hover data-[state=open]:text-fg",
-              )}
-            >
-              {shown}
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="start"
-              side="top"
-              onCloseAutoFocus={onCloseAutoFocus}
-              className="w-80 max-w-[calc(100vw-1.5rem)]"
-            >
-              <DropdownMenuLabel>{setting.name}</DropdownMenuLabel>
-              <DropdownMenuRadioGroup
-                value={setting.value}
-                onValueChange={(value) => {
-                  if (value !== setting.value) onSetting(setting.id, value);
-                }}
-              >
-                {safe.map((choice) => (
-                  <Choice key={choice.value} choice={choice} />
-                ))}
-                {danger.length > 0 && <DropdownMenuSeparator />}
-                {danger.map((choice) => (
-                  <Choice key={choice.value} choice={choice} />
-                ))}
-              </DropdownMenuRadioGroup>
-              {setting.more && onMore && !busy && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => setting.more && onMore(setting.more.command)}>
-                    <span className="flex-1">{setting.more.name}</span>
-                    <ArrowUpRight aria-hidden="true" className="size-3 text-fg-subtle" />
-                  </DropdownMenuItem>
-                </>
-              )}
-              {(busy || setting.note) && (
-                <>
-                  <DropdownMenuSeparator />
-                  {busy && (
-                    <DropdownMenuFooter>Switches when {agentName} is idle</DropdownMenuFooter>
-                  )}
-                  {setting.note && <DropdownMenuFooter>{setting.note}</DropdownMenuFooter>}
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        );
-      })}
-    </div>
-  );
-}
+  const [read, setRead] = useState<Awaited<ReturnType<ChatTerminal["readChoices"]>>>();
+  const [chosen, setChosen] = useState<string>();
+  const { id, name } = setting;
+  const value = chosen ?? (setting.waiting || setting.value);
 
-/** One choice: its name, and under it the agent's description of it; the current one carries the check. */
-function Choice({ choice }: { choice: ChatSetting["choices"][number] }): React.ReactNode {
+  function onOpenChange(open: boolean) {
+    if (!open) return;
+    setRead(undefined);
+    void chat.readChoices(id).then(setRead);
+  }
+  function choose(choice: ChatChoice | undefined) {
+    if (!choice) return;
+    onRefused(undefined);
+    setChosen(choice.label);
+    void chat.set(id, choice.id).then((refusal) => {
+      setChosen(undefined);
+      if (refusal) onRefused(refusal);
+    });
+  }
+
   return (
-    <DropdownMenuRadioItem
-      value={choice.value}
-      className={choice.description ? "py-1.25" : undefined}
-    >
-      <span className="flex min-w-0 flex-col">
-        <span>{choice.name}</span>
-        {choice.description && (
-          <span className="text-label text-fg-subtle">{choice.description}</span>
+    <DropdownMenu onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger
+        aria-label={value ? `${name}: ${value}` : name}
+        title={name}
+        className="flex h-7 min-w-0 cursor-pointer items-center gap-1 rounded-capsule border-0 bg-transparent px-2 text-label text-fg-muted outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-regular data-[state=open]:text-fg"
+      >
+        <span className="truncate">{value || name}</span>
+        <ChevronDown aria-hidden="true" className="size-2.75 flex-none" strokeWidth={2} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        side="top"
+        sideOffset={6}
+        onCloseAutoFocus={onCloseAutoFocus}
+        className="w-110 max-w-[calc(100vw-1.5rem)]"
+      >
+        <DropdownMenuLabel>{name}</DropdownMenuLabel>
+        {!read && (
+          <p role="status" className="m-0 px-2 py-1.25 text-body">
+            <span className="chat-light">Loading</span>
+          </p>
         )}
-      </span>
-    </DropdownMenuRadioItem>
+        {read?.refusal && (
+          <p role="status" className="m-0 px-2 py-1.25 text-body text-danger">
+            {read.refusal.text}
+          </p>
+        )}
+        {read && read.choices.length > 0 && (
+          <DropdownMenuRadioGroup
+            value={read.choices.find(({ current }) => current)?.id ?? ""}
+            onValueChange={(picked) => choose(read.choices.find((choice) => choice.id === picked))}
+          >
+            {read.choices.map((choice) => (
+              <DropdownMenuRadioItem key={choice.id} value={choice.id} className="py-1.25">
+                <span className="flex min-w-0 flex-col">
+                  <span>{choice.label}</span>
+                  {choice.description && (
+                    <span className="text-label text-fg-subtle">{choice.description}</span>
+                  )}
+                </span>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        )}
+        {read?.moreCommand && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => onCommand(read.moreCommand)}>
+              More models…
+            </DropdownMenuItem>
+          </>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuFooter>
+          {working
+            ? `Only for this conversation. Changes when ${agentName} is done with this turn.`
+            : "Only for this conversation."}
+        </DropdownMenuFooter>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
-
-export { ChatSettingMenus };
-export type { ChatSetting, SetChatSetting };

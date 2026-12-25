@@ -792,7 +792,7 @@ for line in sys.stdin:
 }
 
 #[tokio::test]
-async fn a_late_answer_to_an_earlier_question_never_reaches_the_next_one_against_real_core() {
+async fn a_blocked_request_takes_one_quick_reply_against_real_core() {
     let Some(hc) = resolve_hc() else {
         eprintln!("skipping real-hc quick reply integration test: hc not found");
         return;
@@ -805,8 +805,8 @@ async fn a_late_answer_to_an_earlier_question_never_reaches_the_next_one_against
     let hc_socket = root.join("hc.sock");
     run_hc(&hc, &root, &hc_socket, &["server", "start"]);
 
-    // Stands in for Claude Code, with an input box like its own, because only registered agents answer a question once.
-    // It writes down every key it gets, and never reports that it works in between: one blocked request.
+    // Stands in for Claude Code asking for permission. It writes down every key it gets, keeps the question on the
+    // screen, and never reports that it works in between: one blocked request.
     let typed = root.join("typed");
     let probe_path = root.join("probe.py");
     fs::write(
@@ -814,9 +814,8 @@ async fn a_late_answer_to_an_earlier_question_never_reaches_the_next_one_against
         r"
 import os, sys, tty
 tty.setraw(0)
-rule = '\u2500' * 40
-print('\x1b[2J\x1b[H' + rule + '\r\n\u276f \r\n' + rule + '\r\n', end='')
-print('\x1b]7501;state=blocked:app=claude-code:kind=question\x1b\\', end='', flush=True)
+print('\x1b[2J\x1b[HDo you want to proceed?\r\n\u276f 1. Yes\r\n  2. No\r\n\r\nEsc to cancel\r\n', end='')
+print('\x1b]7501;state=blocked:app=claude-code:kind=permission\x1b\\', end='', flush=True)
 with open(sys.argv[1], 'ab', buffering=0) as typed:
     while key := os.read(0, 1): typed.write(key)
 ",
@@ -890,12 +889,8 @@ with open(sys.argv[1], 'ab', buffering=0) as typed:
     let request = request.expect("the probe never waited for an answer");
 
     let mut statuses = Vec::new();
-    for (question, key) in [
-        ("first", "1"),
-        ("second", "2"),
-        ("first", "3"),
-        ("third", "4"),
-    ] {
+    // `9` is no option, so nothing is pressed and the request still waits.
+    for key in ["9", "1", "2"] {
         let reply: ReplyInboxResponse = client
             .unary(
                 inbox_methods::REPLY_INBOX,
@@ -906,7 +901,6 @@ with open(sys.argv[1], 'ab', buffering=0) as typed:
                         value: key.to_owned(),
                         keys: Vec::new(),
                     }),
-                    question: question.to_owned(),
                 },
                 RpcCallOptions::default(),
             )
@@ -917,7 +911,7 @@ with open(sys.argv[1], 'ab', buffering=0) as typed:
     let mut got = Vec::new();
     for _ in 0..60 {
         got = fs::read(&typed).unwrap_or_default();
-        if got.ends_with(b"4") {
+        if !got.is_empty() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -928,10 +922,13 @@ with open(sys.argv[1], 'ab', buffering=0) as typed:
     run_hc(&hc, &root, &hc_socket, &["server", "stop"]);
     let _ = fs::remove_dir_all(&root);
 
-    let (sent, handled) = (
-        InboxRequestStatus::Sent as i32,
-        InboxRequestStatus::Handled as i32,
+    assert_eq!(
+        statuses,
+        [
+            InboxRequestStatus::Unverifiable as i32,
+            InboxRequestStatus::Sent as i32,
+            InboxRequestStatus::Handled as i32,
+        ]
     );
-    assert_eq!(statuses, [sent, sent, handled, sent]);
-    assert_eq!(String::from_utf8_lossy(&got), "124");
+    assert_eq!(String::from_utf8_lossy(&got), "1");
 }
