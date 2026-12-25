@@ -252,6 +252,8 @@ struct WorkbenchInner {
     connect_cancel: Mutex<CancellationToken>,
     environment_tx: watch::Sender<Option<EnvironmentClient>>,
     connected_core_tx: watch::Sender<Option<ConnectedCoreHandle>>,
+    /// The local daemon says that another Sigo took its place in the Account.
+    superseded_tx: watch::Sender<bool>,
     connection_epoch: AtomicU64,
     viewer_fit_locked: AtomicBool,
     interactions: TerminalInteractionController,
@@ -305,6 +307,7 @@ impl WorkbenchManager {
                 connect_cancel: Mutex::new(CancellationToken::new()),
                 environment_tx,
                 connected_core_tx,
+                superseded_tx: watch::channel(false).0,
                 connection_epoch: AtomicU64::new(0),
                 viewer_fit_locked: AtomicBool::new(false),
                 interactions,
@@ -692,6 +695,17 @@ impl WorkbenchManager {
     #[must_use]
     pub fn subscribe_environment(&self) -> watch::Receiver<Option<EnvironmentClient>> {
         self.inner.environment_tx.subscribe()
+    }
+
+    /// Changes when another Sigo takes the place of this Computer in the Account, or it gets it back.
+    pub(crate) fn subscribe_superseded(&self) -> watch::Receiver<bool> {
+        self.inner.superseded_tx.subscribe()
+    }
+
+    pub(crate) fn observe_superseded(&self, superseded: bool) {
+        self.inner
+            .superseded_tx
+            .send_if_modified(|known| std::mem::replace(known, superseded) != superseded);
     }
 
     /// Returns the currently connected Environment + core handle, if any.

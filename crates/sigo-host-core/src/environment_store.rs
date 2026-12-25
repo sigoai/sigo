@@ -16,6 +16,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rusqlite::{Connection, ErrorCode as SqliteErrorCode, OpenFlags, params};
 use sigo_service_client::signing::{
     CHANNEL_KEY_CERTIFICATE_LIFETIME_MS, ChannelKeyCertificate, EnvironmentSigner,
+    random_token_b64u,
 };
 use sigo_service_client::{ServiceError, ServiceOrigin};
 use sigo_store::{
@@ -23,25 +24,28 @@ use sigo_store::{
     rehearse_and_apply,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
-use sigo_types::secret::SecretBytes;
+use sigo_types::secret::{SecretBytes, SecretString};
 use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
 use url::Url;
 use uuid::Uuid;
+
+use crate::environment_origin::default_environment_name;
 
 /// Filename of the canonical per-Computer environment SQLite database inside `<state_dir>`.
 pub const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 
 const ACCOUNT_LINK_LOCK_FILE: &str = "account-link.lock";
 const LOCAL_ENV_ID_FILE: &str = "local-environment-id";
-const COMPUTER_NAME_MAX_LEN: usize = 64;
+pub(crate) const COMPUTER_NAME_MAX_LEN: usize = 64;
 const CHANNEL_KEY_ROTATE_BEFORE_MS: i64 = 86_400_000;
 const P256_UNCOMPRESSED_POINT_SIZE: usize = 65;
 
-const ENVIRONMENT_MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "initial_environment_schema",
-    sql: "
+const ENVIRONMENT_MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "initial_environment_schema",
+        sql: "
 CREATE TABLE IF NOT EXISTS environment (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     id TEXT NOT NULL
@@ -72,7 +76,35 @@ CREATE TABLE IF NOT EXISTS core_selection (
     selected_at INTEGER NOT NULL
 );
 ",
-}];
+    },
+    Migration {
+        version: 2,
+        name: "host_key_fallback",
+        sql: "
+CREATE TABLE IF NOT EXISTS host_key_fallback (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    secret TEXT NOT NULL
+);
+",
+    },
+    Migration {
+        version: 3,
+        name: "listed_name",
+        sql: "
+CREATE TABLE IF NOT EXISTS listed_name (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    service TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    name TEXT NOT NULL
+);
+",
+    },
+    Migration {
+        version: 4,
+        name: "account_link_superseded",
+        sql: "ALTER TABLE account_link ADD COLUMN superseded INTEGER NOT NULL DEFAULT 0;",
+    },
+];
 
 /// Canonical `sigo-store` migration plan for `environment.sqlite` (ADR-0082).
 pub const ENVIRONMENT_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
@@ -88,6 +120,9 @@ pub enum EnvironmentStoreError {
 
     #[error("failed to open environment.sqlite: {0}")]
     Open(#[source] rusqlite::Error),
+
+    #[error("could not read this user from the account database: {0}")]
+    AccountDatabase(#[source] io::Error),
 
     #[error("failed to open account-link.lock: {0}")]
     OpenLock(#[source] rusqlite::Error),
@@ -125,14 +160,77 @@ impl IntoDomainError for EnvironmentStoreError {
     }
 }
 
+/// Why an account link of this computer ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkEnd {
+    Unlinked,
+    /// Another Environment took the place of this one in the Account (ADR-0100).
+    Superseded,
+}
+
+/// The end of an account link of this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EndedLink {
+    pub at: i64,
+    pub reason: LinkEnd,
+}
+
+impl EndedLink {
+    pub fn now(reason: LinkEnd) -> Self {
+        Self {
+            at: SystemClock.now().0,
+            reason,
+        }
+    }
+
+    /// State of an `account_link` row as `StatusResponse.link_state` and the CLI report it.
+    pub const fn link_state(ended: Option<Self>) -> &'static str {
+        match ended {
+            None => "linked",
+            Some(Self {
+                reason: LinkEnd::Superseded,
+                ..
+            }) => "superseded",
+            Some(Self {
+                reason: LinkEnd::Unlinked,
+                ..
+            }) => "unlinked",
+        }
+    }
+}
+
 /// Persisted `account_link` row in `environment.sqlite`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountLinkRecord {
     pub service: String,
     pub account_id: String,
     pub linked_at: i64,
-    pub unlinked_at: Option<i64>,
+    pub ended: Option<EndedLink>,
     pub account_name: Option<String>,
+}
+
+impl AccountLinkRecord {
+    pub const fn state(&self) -> &'static str {
+        EndedLink::link_state(self.ended)
+    }
+
+    /// Reads the columns of [`account_link_columns`].
+    fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        let reason = if row.get(5)? {
+            LinkEnd::Superseded
+        } else {
+            LinkEnd::Unlinked
+        };
+        Ok(Self {
+            service: row.get(0)?,
+            account_id: row.get(1)?,
+            linked_at: row.get(2)?,
+            ended: row
+                .get::<_, Option<i64>>(3)?
+                .map(|at| EndedLink { at, reason }),
+            account_name: row.get::<_, Option<String>>(4)?.filter(|s| !s.is_empty()),
+        })
+    }
 }
 
 /// Persisted `relay_identity` row in `environment.sqlite`.
@@ -172,7 +270,7 @@ pub struct EnvironmentLinkSnapshot {
     pub service_origin: String,
     pub account_id: String,
     pub linked_at: i64,
-    pub unlinked_at: Option<i64>,
+    pub ended: Option<EndedLink>,
     pub account_name: Option<String>,
     pub identity_pkcs8: Option<SecretBytes>,
 }
@@ -524,7 +622,7 @@ impl EnvironmentStore {
     ) -> Result<Option<AccountLinkRecord>, EnvironmentStoreError> {
         Ok(self
             .read_account_link()?
-            .filter(|link| link.unlinked_at.is_none()))
+            .filter(|link| link.ended.is_none()))
     }
 
     /// Zero-timeout immutable/WAL-aware snapshot read of `account_link` for CLI completion fast
@@ -541,21 +639,11 @@ impl EnvironmentStore {
             return None;
         }
         read_sqlite_snapshot(&path, &info, |conn| {
-            let has_account_name = has_column(conn, "account_link", "account_name");
-            let sql = if has_account_name {
-                "SELECT service, account_id, linked_at, unlinked_at, account_name FROM account_link WHERE singleton = 1"
-            } else {
-                "SELECT service, account_id, linked_at, unlinked_at, NULL FROM account_link WHERE singleton = 1"
-            };
-            match conn.query_row(sql, [], |row| {
-                Ok(AccountLinkRecord {
-                    service: row.get(0)?,
-                    account_id: row.get(1)?,
-                    linked_at: row.get(2)?,
-                    unlinked_at: row.get(3)?,
-                    account_name: row.get(4)?,
-                })
-            }) {
+            let sql = format!(
+                "SELECT {} FROM account_link WHERE singleton = 1",
+                account_link_columns(conn)
+            );
+            match conn.query_row(&sql, [], AccountLinkRecord::from_row) {
                 Ok(row) => Ok(Some(row)),
                 Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
                 Err(err) if err.to_string().contains("no such table: account_link") => Ok(None),
@@ -581,6 +669,7 @@ impl EnvironmentStore {
                account_id = excluded.account_id,
                linked_at = max(account_link.linked_at + 1, excluded.linked_at),
                unlinked_at = NULL,
+               superseded = 0,
                account_name = excluded.account_name",
             params![service, account_id, SystemClock.now().0, trimmed_name],
         )?;
@@ -607,23 +696,71 @@ impl EnvironmentStore {
         Ok(())
     }
 
-    /// Marks the active `account_link` row as unlinked using CAS semantics on
+    /// The name that every client shows for this Computer: the one that the Service lists it under
+    /// in the linked Account, else the default name.
+    pub fn computer_name(&self) -> String {
+        self.read_listed_name()
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| default_environment_name(&self.state_dir))
+    }
+
+    fn read_listed_name(&self) -> Result<Option<String>, EnvironmentStoreError> {
+        let Some(conn) = self.open_ro()? else {
+            return Ok(None);
+        };
+        if !table_exists(&conn, "listed_name") || !table_exists(&conn, "account_link") {
+            return Ok(None);
+        }
+        match conn.query_row(
+            "SELECT listed_name.name FROM listed_name JOIN account_link USING (singleton, service, account_id)
+             WHERE singleton = 1 AND unlinked_at IS NULL",
+            [],
+            |row| row.get(0),
+        ) {
+            Ok(name) => Ok(Some(name)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// Records the name that the Service lists this Computer under in one Account.
+    pub fn save_listed_name(
+        &self,
+        service: &str,
+        account_id: &str,
+        name: &str,
+    ) -> Result<(), EnvironmentStoreError> {
+        self.open_rw()?.execute(
+            "INSERT OR REPLACE INTO listed_name (singleton, service, account_id, name) VALUES (1, ?1, ?2, ?3)",
+            params![service, account_id, name],
+        )?;
+        Ok(())
+    }
+
+    /// Marks the active `account_link` row as ended using CAS semantics on
     /// `(service, account_id, linked_at)`. Returns `true` if a row was updated.
-    pub fn mark_account_link_unlinked_cas(
+    pub fn mark_account_link_ended_cas(
         &self,
         service: &str,
         account_id: &str,
         linked_at: i64,
-        unlinked_at_ms: i64,
+        ended: EndedLink,
     ) -> Result<bool, EnvironmentStoreError> {
         if !self.db_path().exists() {
             return Ok(false);
         }
         let conn = self.open_rw()?;
         let updated = conn.execute(
-            "UPDATE account_link SET unlinked_at = ?1
+            "UPDATE account_link SET unlinked_at = ?1, superseded = ?5
              WHERE singleton = 1 AND service = ?2 AND account_id = ?3 AND linked_at = ?4 AND unlinked_at IS NULL",
-            params![unlinked_at_ms, service, account_id, linked_at],
+            params![
+                ended.at,
+                service,
+                account_id,
+                linked_at,
+                ended.reason == LinkEnd::Superseded
+            ],
         )?;
         Ok(updated > 0)
     }
@@ -639,25 +776,13 @@ impl EnvironmentStore {
         if !table_exists(&conn, "environment") || !table_exists(&conn, "account_link") {
             return Ok(None);
         }
-        let has_account_name = has_column(&conn, "account_link", "account_name");
-        let sql = if has_account_name {
-            "SELECT environment.id, service, account_id, linked_at, unlinked_at, account_name
-             FROM environment JOIN account_link USING (singleton)
-             WHERE singleton = 1"
-        } else {
-            "SELECT environment.id, service, account_id, linked_at, unlinked_at, NULL
-             FROM environment JOIN account_link USING (singleton)
-             WHERE singleton = 1"
-        };
-        let link = match conn.query_row(sql, [], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, i64>(3)?,
-                r.get::<_, Option<i64>>(4)?,
-                r.get::<_, Option<String>>(5)?,
-            ))
+        let sql = format!(
+            "SELECT {}, environment.id FROM environment JOIN account_link USING (singleton)
+             WHERE singleton = 1",
+            account_link_columns(&conn)
+        );
+        let (link, environment_id) = match conn.query_row(&sql, [], |row| {
+            Ok((AccountLinkRecord::from_row(row)?, row.get::<_, String>(6)?))
         }) {
             Ok(row) => row,
             Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(None),
@@ -676,12 +801,12 @@ impl EnvironmentStore {
         };
 
         Ok(Some(EnvironmentLinkSnapshot {
-            environment_id: link.0,
-            service_origin: link.1,
-            account_id: link.2,
-            linked_at: link.3,
-            unlinked_at: link.4,
-            account_name: link.5.filter(|s| !s.is_empty()),
+            environment_id,
+            service_origin: link.service,
+            account_id: link.account_id,
+            linked_at: link.linked_at,
+            ended: link.ended,
+            account_name: link.account_name,
             identity_pkcs8,
         }))
     }
@@ -694,7 +819,7 @@ impl EnvironmentStore {
         let Some(snapshot) = self.read_link_snapshot()? else {
             return Ok(None);
         };
-        if snapshot.unlinked_at.is_some() {
+        if snapshot.ended.is_some() {
             return Ok(None);
         }
         let Some(pkcs8) = snapshot.identity_pkcs8 else {
@@ -742,6 +867,32 @@ impl EnvironmentStore {
         Ok(())
     }
 
+    /// Loads or creates the random secret that stands in for the platform ID on a computer without a
+    /// readable one (ADR-0100). It lives as long as this state directory.
+    pub(crate) fn load_or_create_host_key_fallback(
+        &self,
+    ) -> Result<SecretString, EnvironmentStoreError> {
+        let conn = self.open_rw()?;
+        let read = |conn: &Connection| {
+            conn.query_row(
+                "SELECT secret FROM host_key_fallback WHERE singleton = 1",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+        };
+        let secret = match read(&conn) {
+            Err(rusqlite::Error::QueryReturnedNoRows) => {
+                conn.execute(
+                    "INSERT OR IGNORE INTO host_key_fallback (singleton, secret) VALUES (1, ?1)",
+                    params![random_token_b64u()?],
+                )?;
+                read(&conn)?
+            }
+            other => other?,
+        };
+        Ok(SecretString::new(secret))
+    }
+
     /// Acquires the cross-process `account-link.lock` (`BEGIN IMMEDIATE`) waiting up to `timeout`.
     pub fn acquire_account_link_lock(
         &self,
@@ -770,25 +921,42 @@ impl EnvironmentStore {
     }
 }
 
-/// Resolves this Computer's display name: valid `SIGO_COMPUTER_NAME` override, else normalized hostname.
-pub fn resolve_environment_name() -> String {
-    if let Ok(raw) = std::env::var("SIGO_COMPUTER_NAME") {
-        let trimmed = raw.trim();
-        if !trimmed.is_empty() && !trimmed.bytes().any(|b| b <= 0x1f || b == 0x7f) {
-            return trimmed.chars().take(COMPUTER_NAME_MAX_LEN).collect();
-        }
+/// The valid `SIGO_COMPUTER_NAME` override, if there is one.
+pub(crate) fn computer_name_override() -> Option<String> {
+    let raw = std::env::var("SIGO_COMPUTER_NAME").ok()?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.bytes().any(|b| b <= 0x1f || b == 0x7f) {
+        return None;
     }
-    let raw_host = read_hostname();
-    normalize_environment_name(raw_host.trim())
+    Some(trimmed.chars().take(COMPUTER_NAME_MAX_LEN).collect())
+}
+
+/// The name in the macOS System Settings, else the hostname.
+pub(crate) fn system_computer_name() -> String {
+    #[cfg(unix)]
+    if let Some(name) = sigo_platform::host::computer_name() {
+        return normalize_environment_name(&name);
+    }
+    name_from_hostname(&read_hostname())
+}
+
+/// Bonjour adds `.local` to the hostname; it is not part of the name.
+fn name_from_hostname(hostname: &str) -> String {
+    let hostname = hostname.trim();
+    normalize_environment_name(hostname.strip_suffix(".local").unwrap_or(hostname))
 }
 
 /// Normalizes a Computer display name to the 64-character ceiling with `"Sigo"` fallback.
 pub fn normalize_environment_name(raw: &str) -> String {
-    let truncated: String = raw.chars().take(COMPUTER_NAME_MAX_LEN).collect();
-    if truncated.is_empty() {
-        "Sigo".to_owned()
-    } else {
-        truncated
+    let printable: String = raw.chars().filter(|ch| !ch.is_control()).collect();
+    let truncated: String = printable
+        .trim()
+        .chars()
+        .take(COMPUTER_NAME_MAX_LEN)
+        .collect();
+    match truncated.trim_end() {
+        "" => "Sigo".to_owned(),
+        name => name.to_owned(),
     }
 }
 
@@ -832,27 +1000,34 @@ fn ensure_account_name_column(conn: &Connection) -> Result<(), EnvironmentStoreE
     Ok(())
 }
 
+/// Columns of `account_link` for [`AccountLinkRecord::from_row`]. A read-only open does not migrate,
+/// so a database from an older version can lack the later columns.
+fn account_link_columns(conn: &Connection) -> String {
+    let optional = |column, missing| {
+        if has_column(conn, "account_link", column) {
+            column
+        } else {
+            missing
+        }
+    };
+    format!(
+        "service, account_id, linked_at, unlinked_at, {}, {}",
+        optional("account_name", "NULL"),
+        optional("superseded", "0")
+    )
+}
+
 fn read_account_link_from_conn(
     conn: &Connection,
 ) -> Result<Option<AccountLinkRecord>, EnvironmentStoreError> {
     if !table_exists(conn, "account_link") {
         return Ok(None);
     }
-    let has_account_name = has_column(conn, "account_link", "account_name");
-    let sql = if has_account_name {
-        "SELECT service, account_id, linked_at, unlinked_at, account_name FROM account_link WHERE singleton = 1"
-    } else {
-        "SELECT service, account_id, linked_at, unlinked_at, NULL FROM account_link WHERE singleton = 1"
-    };
-    match conn.query_row(sql, [], |row| {
-        Ok(AccountLinkRecord {
-            service: row.get(0)?,
-            account_id: row.get(1)?,
-            linked_at: row.get(2)?,
-            unlinked_at: row.get(3)?,
-            account_name: row.get::<_, Option<String>>(4)?.filter(|s| !s.is_empty()),
-        })
-    }) {
+    let sql = format!(
+        "SELECT {} FROM account_link WHERE singleton = 1",
+        account_link_columns(conn)
+    );
+    match conn.query_row(&sql, [], AccountLinkRecord::from_row) {
         Ok(row) => Ok(Some(row)),
         Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
         Err(err) => Err(EnvironmentStoreError::from(err)),
@@ -930,5 +1105,23 @@ fn same_file_snapshot(a: &Metadata, b: &Metadata) -> bool {
     #[cfg(not(unix))]
     {
         a.len() == b.len() && a.modified().ok() == b.modified().ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_name_has_no_local_suffix_and_stays_whole() {
+        assert_eq!(name_from_hostname("Adas-MacBook.local\n"), "Adas-MacBook");
+        assert_eq!(name_from_hostname("vps-tokyo"), "vps-tokyo");
+        assert_eq!(name_from_hostname("db.example.com"), "db.example.com");
+        assert_eq!(name_from_hostname(".local"), "Sigo");
+        assert_eq!(
+            normalize_environment_name(&"\u{1f600}".repeat(70)),
+            "\u{1f600}".repeat(64)
+        );
+        assert_eq!(normalize_environment_name(" Ada\u{1b}[31m "), "Ada[31m");
     }
 }

@@ -13,6 +13,7 @@ import {
 import { accountSessionQuery, signedOutState } from "../account/account-session.ts";
 import { isOfficial, serviceHome } from "../account/service-choice.ts";
 import { useSignOut } from "../account/sign-out.ts";
+import { ComputersSettings } from "../computers/computers-settings.tsx";
 import { ApprovalPolicySwitch, ApprovalRequests } from "../devices/approval-views.tsx";
 import { DesktopDevices } from "../devices/desktop-devices.tsx";
 import { DeviceList, NewDeviceNotices, NOTICES_BLEED_CLASS } from "../devices/device-views.tsx";
@@ -23,9 +24,8 @@ import { AccountCard } from "./account-card.tsx";
 import { closeSettingsLink } from "./settings-links.ts";
 
 // "Account and devices" section of the Web settings dialog (DeskDevices web states, decisions 0164 and 0165): Account,
-// then "Devices that can access this computer" laid out like desktop. Shares data with desktop (account service +
-// environment Access); actions mutate only the environment and account without going through another client. Web has
-// no "My computers" list here: the account row links to it.
+// then the computers of the account, then "Devices that can access this computer" laid out like desktop. Shares data with desktop (account service +
+// environment Access); actions mutate only the environment and account without going through another client.
 
 function AccountBody({ service }: { service: URL }) {
   const account = useQuery(accountSessionQuery(service));
@@ -232,6 +232,7 @@ export function WebSettingsAccount({ service }: { service: URL }) {
       <SettingsSection title="Account">
         <AccountBody service={service} />
       </SettingsSection>
+      <ComputersSettings service={service} />
       {environment?.client.target.via === "local" && <DesktopDevices />}
       {environment?.client.target.via === "relay" && <RelayDevices />}
     </>

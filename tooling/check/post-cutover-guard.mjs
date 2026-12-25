@@ -104,6 +104,14 @@ export const FORBIDDEN_RULES = [
       "References deleted TypeScript Host daemon code; the Rust crates own this behavior (ADR-0072).",
   },
   {
+    id: "no-second-bots-sqlite-owner",
+    pattern:
+      /\bnamespace:\s*["'](?:bots|connectors|routines|model-access|skills)["']|\b(?:BOTS|CONNECTORS|ROUTINES|MODEL_ACCESS|SKILLS)_(?:NAMESPACE|TABLE_PREFIX)\b/,
+    message:
+      "Defines a migration namespace of `bots.sqlite` outside the Rust crate that owns it (ADR-0072).",
+    allowlist: [/^crates\/sigo-(?:bots|connectors|routines|model-access|skills)\//],
+  },
+  {
     id: "no-loopback-cookie-files",
     pattern: /\b(?:local-credential\.json|local-owner\.key)\b/,
     message: "References deleted daemon loopback Local owner credential file.",

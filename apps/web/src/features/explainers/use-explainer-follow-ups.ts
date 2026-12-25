@@ -4,6 +4,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 
 import { useBrowserAccountEnvironments } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
+import { shownComputers } from "../computers/workbench-computers.ts";
 import { browserRelayAccount } from "../environment/remote-connection.ts";
 import { canUseWebLease } from "../security/access-scopes.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
@@ -21,7 +22,7 @@ export { resolveVersionOrigin } from "./explainer-follow-up-requests.ts";
 export function useFollowUpComputers(enabled: boolean) {
   const { service } = useAccountScope();
   const browser = useBrowserAccountEnvironments(enabled ? service : undefined);
-  const computers = browser.data?.environments ?? [];
+  const computers = shownComputers(browser.data?.environments ?? []);
   const relay = service && browserRelayAccount(service);
   return { service, relay, computers };
 }

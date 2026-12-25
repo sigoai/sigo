@@ -5,6 +5,7 @@ import { useEffect } from "react";
 
 import { accountEnvironmentsQuery, accountSessionQuery } from "../account/account-session.ts";
 import { botLink } from "../bots/bot-links.ts";
+import { shownComputers } from "../computers/workbench-computers.ts";
 import { computerLink, terminalRouteLink } from "../environment/computer-links.ts";
 import { deviceKeyEnvironments } from "../environment/device-key.ts";
 import { webWorkbenchClosed } from "../web-workbench-closed/web-workbench-closed.ts";
@@ -43,7 +44,7 @@ function linkOf(location: LastLocation) {
 }
 
 /**
- * A computer is opened again only while the account has it and this browser holds its device key.
+ * A computer is opened again only while this build offers it and this browser holds its device key.
  * Without a key, opening it would send an approval request that nobody asked for.
  */
 async function canReturn(
@@ -57,7 +58,10 @@ async function canReturn(
     queryClient.ensureQueryData(accountEnvironmentsQuery(service)),
     deviceKeyEnvironments(service.origin),
   ]);
-  return listed.environments.some(({ id }) => id === environmentId) && keys.includes(environmentId);
+  return (
+    shownComputers(listed.environments).some(({ id }) => id === environmentId) &&
+    keys.includes(environmentId)
+  );
 }
 
 /** Throws the redirect to the last location when the first page of this document is the home page. */

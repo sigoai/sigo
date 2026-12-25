@@ -131,8 +131,6 @@ export {
   BOT_ID_PATTERN,
   BOT_RUNTIME_TARGETS,
   BOT_STATUSES,
-  BOTS_NAMESPACE,
-  BOTS_TABLE_PREFIX,
   MAX_BOT_DOCUMENT_CHARS,
   activeBotTurnSchema,
   answerDecisionCardRequestSchema,

@@ -139,6 +139,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         &'a self,
         _service_origin: &'a str,
         _bearer: Option<&'a str>,
+        _replaces: Option<&'a str>,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LinkAccountResult, EnvironmentClientError>> {
         Box::pin(async { Err(owner_only("link_account")) })

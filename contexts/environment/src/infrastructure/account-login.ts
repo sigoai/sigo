@@ -14,6 +14,7 @@ import {
   environmentLinkedSchema,
   readRelayOrigin,
   type EnvironmentTakenReason,
+  type ReportedEnvironmentOrigin,
 } from "@sigo/relay/contract";
 
 import { withDeviceSession, type DeviceConfirmation } from "./account-device-code.ts";
@@ -50,6 +51,7 @@ export interface LoginOptions extends DeviceConfirmation {
   service: URL;
   /** Display name shown in "My computers", typically the hostname. */
   name: string;
+  origin: ReportedEnvironmentOrigin;
 }
 
 export { LoginServiceError } from "./account-http.ts";
@@ -83,6 +85,7 @@ export interface LinkOptions {
   stateDirectory: string;
   /** Display name shown in "My computers", typically the hostname. */
   name: string;
+  origin: ReportedEnvironmentOrigin;
   signal?: AbortSignal;
 }
 
@@ -106,7 +109,9 @@ async function registerEnvironmentLink(
   const proof = await crypto.subtle.sign(
     { name: "ECDSA", hash: "SHA-256" },
     identity.signingKey,
-    new TextEncoder().encode(environmentLinkMessage(service.origin, account.id, environmentId)),
+    new TextEncoder().encode(
+      environmentLinkMessage(service.origin, account.id, environmentId, options.origin),
+    ),
   );
   return withAccountLinkMutation<LinkOutcome>(options.stateDirectory, signal, async () => {
     const current = loadAccountLink(options.stateDirectory);
@@ -129,6 +134,7 @@ async function registerEnvironmentLink(
         publicKey: identity.publicKey,
         name: options.name,
         proof: encodeBase64Url(proof),
+        origin: options.origin,
         channelKeyCertificate: channelKey.certificate,
       }),
       signal,
@@ -212,6 +218,7 @@ export interface TokenLoginOptions {
   stateDirectory: string;
   /** Display name shown in "My computers", typically the hostname. */
   name: string;
+  origin: ReportedEnvironmentOrigin;
   signal?: AbortSignal;
 }
 

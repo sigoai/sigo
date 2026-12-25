@@ -15,8 +15,11 @@ use sigo_host_core::{EnvironmentStore, SupervisionRegistry, ensure_private_socke
 use sigo_protocol::runtime::v1::{RuntimeBot, RuntimeDemand, RuntimeRoutine, RuntimeStateSnapshot};
 use sigo_protocol::runtime_state::write_runtime_state;
 use sigo_service_client::cloud::{CloudEnvironmentState, CloudWakeOutcome};
+use sigo_service_client::environment_origin::{
+    ReportedEnvironmentOrigin, environment_link_message,
+};
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
-use sigo_service_client::signing::{EnvironmentSigner, environment_link_message};
+use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -326,7 +329,15 @@ async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero
     // 1. Link Rust environment identity to real Miniflare Service.
     let env_id = Uuid::new_v4().to_string();
     let signer = EnvironmentSigner::generate().unwrap();
-    let link_msg = environment_link_message(origin.as_str(), &worker.fixture.account_id, &env_id);
+    let reported = ReportedEnvironmentOrigin::Installed {
+        host_key: "h".repeat(43),
+    };
+    let link_msg = environment_link_message(
+        origin.as_str(),
+        &worker.fixture.account_id,
+        &env_id,
+        &reported,
+    );
     let proof = signer.sign_b64u(link_msg.as_bytes()).unwrap();
     let linked = client
         .link_environment(
@@ -336,7 +347,9 @@ async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero
                 public_key: signer.public_key_b64u().to_owned(),
                 name: "Rust Cloud Box".to_owned(),
                 proof,
+                origin: reported,
                 channel_key_certificate: None,
+                replaces: None,
             },
         )
         .await

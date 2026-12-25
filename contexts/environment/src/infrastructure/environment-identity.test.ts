@@ -10,7 +10,7 @@ test("the computer name defaults to the hostname", () => {
   expect(environmentName({})).toBe(host);
 });
 
-test("SIGO_COMPUTER_NAME overrides the computer name (pnpm dev:desktop --agent names it after the worktree)", () => {
+test("SIGO_COMPUTER_NAME overrides the computer name", () => {
   expect(environmentName({ SIGO_COMPUTER_NAME: "feat-sigo-538" })).toBe("feat-sigo-538");
   expect(environmentName({ SIGO_COMPUTER_NAME: "  feat-sigo-538 \n" })).toBe("feat-sigo-538");
 });

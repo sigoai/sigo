@@ -7,20 +7,23 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use sigo_host_core::{LocalClientError, LocalDaemonClient};
+use sigo_host_core::{
+    EndedLink, EnvironmentStore, LinkEnd, LocalClientError, LocalDaemonClient,
+    default_environment_name, resolve_environment_origin,
+};
 use sigo_protocol::access::v1::ListOwnerDevicesResponse;
 use sigo_protocol::environment::v1::{
     EnvironmentMutationAction, EnvironmentMutationOutcome, MutateEnvironmentRequest,
 };
 use sigo_service_client::account::{AccountUser, DeviceCode, DeviceTokenPoll, format_user_code};
+use sigo_service_client::environment_origin::environment_link_message;
 use sigo_service_client::environments::{
-    AccountEnvironment, EnvironmentLinkOutcome, EnvironmentLinkRequest,
+    AccountEnvironment, ActiveComputer, EnvironmentLinkOutcome, EnvironmentLinkRequest,
     EnvironmentLinkStatusRequest, EnvironmentTakenReason,
 };
 use sigo_service_client::pat::{
     PersonalAccessTokenError, parse_personal_access_token, personal_access_token_expiry_warning,
 };
-use sigo_service_client::signing::environment_link_message;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::{AcquireOutcome, InstanceLock};
 use sigo_types::time::{Clock, SystemClock};
@@ -36,9 +39,8 @@ use crate::failure::{FailureContext, local_client_failure, reported_failure, ser
 use crate::local_state::{
     LocalAccountLink, acquire_account_link_lock, cli_state_dir, format_iso_utc_ms,
     load_or_create_channel_key_certificate, load_or_create_environment_id,
-    load_or_create_relay_identity, mark_local_account_link_unlinked, read_active_account_link,
-    read_environment_id_if_exists, read_local_account_link, resolve_computer_name,
-    save_local_account_link,
+    load_or_create_relay_identity, mark_local_account_link_ended, read_active_account_link,
+    read_environment_id_if_exists, read_local_account_link, save_local_account_link,
 };
 use crate::open_place::{OpenFlags, Place, open_place};
 use crate::output::{CliError, OutputWriter};
@@ -63,6 +65,18 @@ pub(crate) struct ComputerView {
     pub(crate) latency_ms: Option<u64>,
     pub(crate) linked_at: String,
     pub(crate) last_seen_at: Option<String>,
+    /// A `pnpm dev` instance or any other state directory than the default one.
+    pub(crate) development: bool,
+}
+
+/// What a list row says about the computer itself, after its connection.
+const fn format_marks(computer: &ComputerView) -> &'static str {
+    match (computer.local, computer.development) {
+        (true, true) => "This computer, Development",
+        (true, false) => "This computer",
+        (false, true) => "Development",
+        (false, false) => "",
+    }
 }
 
 #[derive(Clone)]
@@ -263,13 +277,14 @@ pub fn run_link(
     token: Option<SecretString>,
     token_stdin: bool,
     device_code: bool,
+    replace: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let rt = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(link_async(token, token_stdin, device_code, output)) {
+    match rt.block_on(link_async(token, token_stdin, device_code, replace, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -372,6 +387,7 @@ fn map_account_api_error(err: ServiceError) -> CliError {
 
 fn convert_environment(env: AccountEnvironment, local_id: Option<&str>) -> CatalogEntry {
     let local = local_id.is_some_and(|id| id == env.id);
+    let development = env.is_development();
     CatalogEntry {
         generation: env.generation,
         computer: ComputerView {
@@ -382,6 +398,7 @@ fn convert_environment(env: AccountEnvironment, local_id: Option<&str>) -> Catal
             latency_ms: env.latency_ms,
             linked_at: format_timestamp_value(&env.linked_at),
             last_seen_at: format_optional_timestamp(env.last_seen_at.as_ref()),
+            development,
         },
     }
 }
@@ -593,6 +610,14 @@ pub(crate) fn select_computer<'a>(
     }
 }
 
+/// Asks a yes-or-no question in the terminal. Anything but yes is a no.
+fn ask(question: &str) -> bool {
+    crate::output::prompt(format_args!("{question} [y/N]: "));
+    let mut line = String::new();
+    let _ = std::io::stdin().lock().read_line(&mut line);
+    matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
 fn confirm_change(yes: bool, prompt: &str, command: &str) -> Result<(), CliError> {
     if yes {
         return Ok(());
@@ -605,11 +630,7 @@ fn confirm_change(yes: bool, prompt: &str, command: &str) -> Result<(), CliError
             next,
         ));
     }
-    crate::output::prompt(format_args!("{prompt} [y/N]: "));
-    let mut line = String::new();
-    let _ = std::io::stdin().lock().read_line(&mut line);
-    let answer = line.trim().to_ascii_lowercase();
-    if answer == "y" || answer == "yes" {
+    if ask(prompt) {
         Ok(())
     } else {
         Err(CliError::new(
@@ -662,11 +683,7 @@ async fn list_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
                 sanitize_computer_name(&c.name),
                 c.id.clone(),
                 format_connection(c),
-                if c.local {
-                    "This computer".to_owned()
-                } else {
-                    String::new()
-                },
+                format_marks(c).to_owned(),
             ]
         })
         .collect();
@@ -854,10 +871,11 @@ async fn view_async(
         return Ok(());
     }
 
-    let suffix = if computer.local {
-        " (This computer)"
+    let marks = format_marks(computer);
+    let suffix = if marks.is_empty() {
+        String::new()
     } else {
-        ""
+        format!(" ({marks})")
     };
     let text = [
         format!("{}{suffix}", sanitize_computer_name(&computer.name)),
@@ -998,45 +1016,51 @@ async fn rename_async(
     let selector = name.map(|_| computer_or_name);
 
     let state_dir = cli_state_dir();
-    let mut catalog = load_computer_catalog(&state_dir).await?;
-    let selected_id = {
-        let selected = select_computer(&catalog, selector, "sigo computer rename")?;
-        mutate_computer(
-            &state_dir,
-            &catalog,
-            selected,
-            EnvironmentMutationAction::Rename,
-            Some(&validated_name),
-        )
-        .await?;
-        (selected.computer.id.clone(), selected.computer.name.clone())
-    };
-
-    // Update completion cache immediately with the new Computer name.
-    for entry in &mut catalog.entries {
-        if entry.computer.id == selected_id.0 {
-            entry.computer.name.clone_from(&validated_name);
-        }
-    }
-    write_catalog_completion_cache(
+    let catalog = load_computer_catalog(&state_dir).await?;
+    let selected = select_computer(&catalog, selector, "sigo computer rename")?;
+    mutate_computer(
         &state_dir,
-        catalog.completion_scope.as_ref(),
-        &catalog.entries,
-    );
+        &catalog,
+        selected,
+        EnvironmentMutationAction::Rename,
+        Some(&validated_name),
+    )
+    .await?;
 
-    let text = format!(
-        "Renamed {} to {validated_name}. Run sigo computer list to see your Computers.",
-        sanitize_computer_name(&selected_id.1)
-    );
+    // The Service adds a number when another Computer has the name, so read what it is now. This
+    // also updates the completion cache. The rename is done, so a failed read is not an error.
+    let id = &selected.computer.id;
+    let shown_name = load_computer_catalog(&state_dir)
+        .await
+        .ok()
+        .and_then(|listed| {
+            listed
+                .entries
+                .into_iter()
+                .find(|entry| entry.computer.id == *id)
+        })
+        .map_or_else(|| validated_name.clone(), |entry| entry.computer.name);
+
     output.result(
         &ComputerRenameRecord {
             record_type: "computer_rename",
-            id: &selected_id.0,
-            name: &validated_name,
+            id,
+            name: &shown_name,
         },
-        &text,
+        &rename_text(&selected.computer.name, &validated_name, &shown_name),
     );
     Ok(())
+}
+
+fn rename_text(previous: &str, requested: &str, shown: &str) -> String {
+    let previous = sanitize_computer_name(previous);
+    let shown = sanitize_computer_name(shown);
+    let reason = if shown == requested {
+        String::new()
+    } else {
+        format!(" because another Computer is named {requested}")
+    };
+    format!("Renamed {previous} to {shown}{reason}. Run sigo computer list to see your Computers.")
 }
 
 async fn computer_unlink_async(
@@ -1183,6 +1207,7 @@ async fn link_async(
     token: Option<SecretString>,
     token_stdin: bool,
     device_code: bool,
+    replace: bool,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
@@ -1220,12 +1245,13 @@ async fn link_async(
                             "sigo computer link",
                         )
                     })?;
-                register_environment_link(
+                link_or_replace(
                     &state_dir,
                     &service,
                     bearer.expose_secret(),
                     &session.user,
                     None,
+                    replace,
                 )
                 .await
             }
@@ -1233,7 +1259,7 @@ async fn link_async(
         .await?;
 
         return match outcome {
-            DeviceSessionOutcome::Completed((account, _)) => {
+            DeviceSessionOutcome::Completed(account) => {
                 finish_computer_link_output(&state_dir, &account, None, output).await
             }
             DeviceSessionOutcome::Denied => Err(CliError::new(
@@ -1322,15 +1348,81 @@ async fn link_async(
         (service, cred.bearer, session.user, expires_at, None)
     };
 
-    let (linked_account, _) = register_environment_link(
+    let linked_account = link_or_replace(
         &state_dir,
         &service,
         bearer.expose_secret(),
         &account,
         stored_scope,
+        replace,
     )
     .await?;
     finish_computer_link_output(&state_dir, &linked_account, token_expires_at, output).await
+}
+
+const LINK_COMMAND: &str = "sigo computer link";
+
+/// Links this computer. When another running link has its place in the Account, replaces that link
+/// only with `replace` or after a confirmation in the terminal (ADR-0100).
+async fn link_or_replace(
+    state_dir: &Path,
+    service: &ServiceOrigin,
+    bearer: &str,
+    account: &AccountUser,
+    stored_scope: Option<CompletionScope>,
+    replace: bool,
+) -> Result<AccountUser, CliError> {
+    let register = |replaces| {
+        register_environment_link(
+            state_dir,
+            service,
+            bearer,
+            account,
+            stored_scope.clone(),
+            replaces,
+        )
+    };
+    let LinkAttempt::ComputerActive(active) = register(None).await? else {
+        return Ok(account.clone());
+    };
+    if !replace {
+        confirm_replacement(&active)?;
+    }
+    match register(Some(active.generation)).await? {
+        LinkAttempt::Linked => Ok(account.clone()),
+        LinkAttempt::ComputerActive(_) => Err(CliError::new(
+            ErrorCode::Failed,
+            "The link of this computer changed in the meantime. Nothing was replaced.",
+            LINK_COMMAND,
+        )),
+    }
+}
+
+fn confirm_replacement(active: &ActiveComputer) -> Result<(), CliError> {
+    let name = sanitize_computer_name(&active.name);
+    let explanation = format!(
+        "This computer is already linked as {name}, by another Sigo that is running. Replacing it disconnects that Sigo from your account."
+    );
+    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            format!("{explanation} Nothing was changed."),
+            format!("{LINK_COMMAND} --replace"),
+        ));
+    }
+    if ask(&format!("{explanation}\nReplace it?")) {
+        return Ok(());
+    }
+    Err(CliError::new(
+        ErrorCode::Failed,
+        "No changes made.",
+        LINK_COMMAND,
+    ))
+}
+
+enum LinkAttempt {
+    Linked,
+    ComputerActive(ActiveComputer),
 }
 
 async fn register_environment_link(
@@ -1339,7 +1431,8 @@ async fn register_environment_link(
     bearer: &str,
     account: &AccountUser,
     stored_scope: Option<CompletionScope>,
-) -> Result<(AccountUser, String), CliError> {
+    replaces: Option<String>,
+) -> Result<LinkAttempt, CliError> {
     let environment_id = load_or_create_environment_id(state_dir).map_err(|_| {
         CliError::new(
             ErrorCode::Failed,
@@ -1354,7 +1447,20 @@ async fn register_environment_link(
             "sigo computer link",
         )
     })?;
-    let proof_msg = environment_link_message(service.as_str(), &account.id, &environment_id);
+    let origin = resolve_environment_origin(
+        &EnvironmentStore::new(state_dir),
+        service.as_str(),
+        &account.id,
+    )
+    .map_err(|_| {
+        CliError::new(
+            ErrorCode::Failed,
+            "Could not initialize local computer identity.",
+            "sigo computer link",
+        )
+    })?;
+    let proof_msg =
+        environment_link_message(service.as_str(), &account.id, &environment_id, &origin);
     let proof = identity.sign_b64u(proof_msg.as_bytes()).map_err(|_| {
         CliError::new(
             ErrorCode::Failed,
@@ -1400,7 +1506,7 @@ async fn register_environment_link(
             "sigo computer link",
         )
     })?;
-    let computer_name = resolve_computer_name();
+    let computer_name = default_environment_name(state_dir);
     let outcome = client
         .link_environment(
             bearer,
@@ -1409,7 +1515,9 @@ async fn register_environment_link(
                 public_key: identity.public_key_b64u().to_owned(),
                 name: computer_name,
                 proof,
+                origin,
                 channel_key_certificate: Some(cert),
+                replaces,
             },
         )
         .await
@@ -1450,7 +1558,10 @@ async fn register_environment_link(
                 write_catalog_completion_cache(state_dir, Some(&scope), &entries);
             }
 
-            Ok((account.clone(), environment_id))
+            Ok(LinkAttempt::Linked)
+        }
+        EnvironmentLinkOutcome::ComputerActive { computer } => {
+            Ok(LinkAttempt::ComputerActive(computer))
         }
         EnvironmentLinkOutcome::QuotaReached { quota } => Err(CliError::new(
             ErrorCode::Failed,
@@ -1529,7 +1640,7 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
 
     let state_dir = cli_state_dir();
     let link = read_local_account_link(&state_dir);
-    let Some(link) = link.filter(|l| l.unlinked_at.is_none()) else {
+    let Some(link) = link.filter(|l| l.ended.is_none()) else {
         output.result(
             &UnlinkRecord {
                 record_type: "unlink",
@@ -1600,7 +1711,7 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
                 "sigo unlink",
             ));
         }
-        let _ = mark_local_account_link_unlinked(&state_dir, &link, SystemClock.now().0);
+        let _ = mark_local_account_link_ended(&state_dir, &link, EndedLink::now(LinkEnd::Unlinked));
         notify_daemon_refresh_link_best_effort(&state_dir).await;
         output.result(
             &UnlinkRecord {
@@ -1666,8 +1777,11 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
                 .await
             {
                 Ok(()) => {
-                    let _ =
-                        mark_local_account_link_unlinked(&state_dir, &current, SystemClock.now().0);
+                    let _ = mark_local_account_link_ended(
+                        &state_dir,
+                        &current,
+                        EndedLink::now(LinkEnd::Unlinked),
+                    );
                     Ok(LocalUnlinkStep::Unlinked)
                 }
                 Err(ServiceError::PreconditionFailed) => Ok(LocalUnlinkStep::LinkChanged),
@@ -1927,6 +2041,18 @@ async fn device_change_async(action: &str, computer_ref: Option<&str>) -> Result
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_rename_says_which_name_the_computer_got_and_why() {
+        assert_eq!(
+            rename_text("Mac", "Studio", "Studio"),
+            "Renamed Mac to Studio. Run sigo computer list to see your Computers."
+        );
+        assert_eq!(
+            rename_text("Mac", "Studio", "Studio 2"),
+            "Renamed Mac to Studio 2 because another Computer is named Studio. Run sigo computer list to see your Computers."
+        );
+    }
+
     fn sample_catalog() -> ComputerCatalog {
         ComputerCatalog {
             service: ServiceOrigin::parse("http://127.0.0.1:8787").unwrap(),
@@ -1945,6 +2071,7 @@ mod tests {
                         latency_ms: Some(12),
                         linked_at: "2026-01-01T00:00:00.000Z".to_owned(),
                         last_seen_at: Some("2026-01-01T00:00:00.000Z".to_owned()),
+                        development: false,
                     },
                 },
                 CatalogEntry {
@@ -1957,6 +2084,7 @@ mod tests {
                         latency_ms: None,
                         linked_at: "2026-01-02T00:00:00.000Z".to_owned(),
                         last_seen_at: None,
+                        development: true,
                     },
                 },
             ],
@@ -2065,5 +2193,32 @@ mod tests {
 
         crate::completion::clear_completion_scope(&dir, &service);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_origin_marks_a_development_environment_and_its_name_does_not() {
+        let environment = |origin: &str| {
+            let json = format!(
+                r#"{{"id":"env","name":"MacBook Pro (main)","publicKey":"key","linkedAt":0,"online":true{origin}}}"#
+            );
+            let environment = serde_json::from_str(&json).expect("environment");
+            convert_environment(environment, None).computer
+        };
+        let development = environment(
+            r#","origin":{"kind":"development","hostKey":"host","label":"MacBook Pro (main)"}"#,
+        );
+        assert_eq!(format_marks(&development), "Development");
+        assert!(
+            serde_json::to_string(&development)
+                .expect("json")
+                .contains(r#""development":true"#)
+        );
+        assert_eq!(format_marks(&environment("")), "");
+        assert_eq!(
+            format_marks(&environment(
+                r#","origin":{"kind":"installed","hostKey":"host"}"#
+            )),
+            ""
+        );
     }
 }

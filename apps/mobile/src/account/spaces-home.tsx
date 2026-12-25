@@ -23,9 +23,11 @@ import { NoComputerGuide } from "./no-computer-guide.tsx";
 import { buildPaneStatusLookup, type PaneStatusLookup } from "./pane-geometry.ts";
 import { SpaceListSectionContent, type OpenedSpaceTarget } from "./space-list.tsx";
 import { ComputerSectionHeader } from "./spaces-computer-section-header.tsx";
+import { OfflineComputerSection } from "./spaces-offline-computer.tsx";
 import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { useApprovalCancel } from "./use-approval-cancel.ts";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
+import { useComputerRemoval } from "./use-computer-removal.ts";
 import {
   useApprovalRequests,
   useComputerAccess,
@@ -160,33 +162,6 @@ export function SpacesHome({
   );
 }
 
-function OfflineComputerSection({
-  computer,
-  now,
-  requestInterrupted,
-}: {
-  readonly computer: Computer;
-  readonly now: number;
-  /** This phone was waiting for approval when the computer went offline. */
-  readonly requestInterrupted: boolean;
-}) {
-  return (
-    <View style={styles.section} testID={`spaces-computer-${computer.id}`}>
-      <ComputerSectionHeader
-        name={computer.name}
-        via={computerStatus(computer, now)}
-        tone="offline"
-        testID={`spaces-computer-header-${computer.id}`}
-      />
-      {requestInterrupted && (
-        <Callout tone="neutral" alert testID={`computer-approval-interrupted-${computer.id}`}>
-          {`${computer.name} went offline before it approved this phone. Turn it on and connect it to the internet. This phone then asks again with a new code.`}
-        </Callout>
-      )}
-    </View>
-  );
-}
-
 function OnlineComputerSection({
   service,
   computer,
@@ -221,6 +196,7 @@ function OnlineComputerSection({
   // A refused connection stays closed. A checked reconnect returns the one that replaces it.
   const [reopened, setReopened] = useState<EnvironmentConnection>();
   const connection = reopened ?? relayConnectionFor(service, computer.id);
+  const removal = useComputerRemoval(service, computer);
   const { state, projection, banner, readAt, reconnecting, offlineSnapshotAt, retry } =
     useComputerAccess(connection, active, networkEpoch, !computer.online);
   const [requested, setRequested] = useState(false);
@@ -281,6 +257,7 @@ function OnlineComputerSection({
     return (
       <OfflineComputerSection
         computer={computer}
+        removal={removal}
         now={now}
         requestInterrupted={requested && approval.outcome === undefined}
       />
@@ -312,6 +289,7 @@ function OnlineComputerSection({
         name={computer.name}
         via={headerVia}
         tone={headerTone}
+        removal={removal}
         testID={`spaces-computer-header-${computer.id}`}
       />
       {offlineSnapshotAt !== undefined && (

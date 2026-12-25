@@ -308,12 +308,14 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         &'a self,
         service_origin: &'a str,
         bearer: Option<&'a str>,
+        replaces: Option<&'a str>,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<LinkAccountResult, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
         let req = LinkAccountRequest {
             service: service_origin.to_owned(),
             bearer: bearer.map(str::to_owned),
+            replaces: replaces.map(str::to_owned),
         };
         Box::pin(async move {
             let rpc = rpc?;

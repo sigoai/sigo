@@ -370,6 +370,8 @@ pub struct LinkAccountResult {
     pub linked_account_name: Option<String>,
     pub login_state: Option<String>,
     pub login_reason: Option<String>,
+    /// The running link in the way when `login_state` is `computer_active`.
+    pub active_computer: Option<sigo_service_client::environments::ActiveComputer>,
 }
 
 /// Trusted device record surfaced by `OwnerAccessService` or `DeviceAccessService`.
