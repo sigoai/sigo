@@ -231,11 +231,6 @@ impl ShellEnvironmentStreamPort for DirectoryEvents<'_> {
                 self.watch
                     .layout
                     .observe_shell_completion(self.env, event, self.spawner);
-                let _ = self
-                    .watch
-                    .workbench
-                    .recover_terminal_session(self.env)
-                    .await;
                 self.watch
                     .layout
                     .rebind_computer(self.environment_id, self.env)

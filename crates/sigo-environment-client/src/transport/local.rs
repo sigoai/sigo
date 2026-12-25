@@ -56,6 +56,7 @@ use crate::proto_edge::{
     map_rpc_error, map_select_core, map_status, map_stream_event, to_proto_power_event,
     to_proto_stream_cursor,
 };
+use crate::transport::records::MuxRecordsStream;
 use crate::transport::{
     BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
     RecordsStreamPort, RpcResponseStreamPort,
@@ -496,7 +497,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .open_terminal_records_stream_with_priority(mux_priority)
                 .map_err(|err| map_mux_error(&err))
         })?;
-        Ok(Box::new(MuxRecordsStream { stream }))
+        Ok(Box::new(MuxRecordsStream::new(stream)))
     }
 
     fn unary_rpc_bytes<'a>(
@@ -1044,29 +1045,6 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
     }
 }
 
-struct MuxRecordsStream {
-    stream: MuxStream,
-}
-
-impl RecordsStreamPort for MuxRecordsStream {
-    fn send(&self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {
-        Box::pin(async move {
-            self.stream
-                .send(bytes)
-                .await
-                .map_err(|err| map_mux_error(&err))
-        })
-    }
-
-    fn recv(&self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
-        Box::pin(async move { self.stream.recv().await.map_err(|err| map_mux_error(&err)) })
-    }
-
-    fn close(&self) {
-        self.stream.reset();
-    }
-}
-
 struct MuxRpcResponseStream {
     call: RpcCallStream,
 }
@@ -1301,6 +1279,8 @@ mod tests {
     use std::time::Duration;
 
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+    use sigo_rpc::{StatusCode, Trailer, encode_trailer_frame};
+    use sigo_types::error::ErrorKind;
     use tokio::net::UnixListener;
     use tokio::sync::mpsc;
 
@@ -1347,6 +1327,73 @@ mod tests {
             .expect("wait_closed must resolve on session close")
             .expect("closed session reports a reason");
         assert!(matches!(reason, ChannelClose::Lost(text) if !text.is_empty()));
+        server.await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A draining Host daemon answers a records stream with an RPC trailer. Read as records, its
+    /// first four bytes are a length far over the limit ("Terminal record too_large: record").
+    #[tokio::test]
+    async fn a_refused_records_stream_reports_the_refusal_and_not_record_bytes() {
+        let dir = PathBuf::from("/tmp").join(format!("sigo-refused-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let socket = dir.join("daemon.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let session = MuxSession::open_local_unix(
+                stream,
+                SessionRole::Responder,
+                SessionOptions::default(),
+            )
+            .unwrap();
+            let refused = session.accept_stream().await.unwrap();
+            let trailer = Trailer::error(
+                StatusCode::Unavailable,
+                "unavailable",
+                "Host daemon is draining.",
+            );
+            refused.send(encode_trailer_frame(&trailer)).await.unwrap();
+            refused.close_and_flush().await;
+            let served = session.accept_stream().await.unwrap();
+            // A hello record, then a record whose own first byte is the trailer tag.
+            for bytes in [vec![7, 0, 0, 0, 0x41], vec![1, 0, 0, 0, 0x4b]] {
+                served.send(bytes).await.unwrap();
+            }
+            session.closed().await;
+        });
+
+        let target = TransportTarget::Local {
+            state_dir: dir.clone(),
+        };
+        let conn = LocalUnixConnector
+            .connect(&target, Duration::from_secs(2))
+            .await
+            .unwrap();
+        let refused = conn
+            .open_terminal_records_stream(TerminalStreamPriority::Interactive)
+            .unwrap();
+        let Err(EnvironmentClientError::Call(err)) = refused.recv().await else {
+            panic!("the refusal must reach the caller as a call error");
+        };
+        assert_eq!(err.kind, ErrorKind::Unavailable);
+        assert!(
+            err.to_string().contains("Host daemon is draining."),
+            "{err}"
+        );
+
+        let served = conn
+            .open_terminal_records_stream(TerminalStreamPriority::Background)
+            .unwrap();
+        assert_eq!(
+            served.recv().await.unwrap(),
+            Some(vec![7, 0, 0, 0, 0x41]),
+            "records pass unchanged"
+        );
+        assert_eq!(served.recv().await.unwrap(), Some(vec![1, 0, 0, 0, 0x4b]));
+        conn.close();
         server.await.unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }

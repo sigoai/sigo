@@ -47,6 +47,7 @@ use crate::proto_edge::{
     map_hello_error, map_inbox, map_mux_error, map_read_layout, map_remote_devices, map_rpc_error,
     map_status,
 };
+use crate::transport::records::MuxRecordsStream;
 use crate::transport::{
     BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
     RecordsStreamPort, RpcResponseStreamPort,
@@ -765,7 +766,7 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
                     .with_metadata(metadata),
             )
             .map_err(|err| map_mux_error(&err))?;
-        Ok(Box::new(RelayRecordsStream { stream }))
+        Ok(Box::new(MuxRecordsStream::new(stream)))
     }
 
     fn unary_rpc_bytes<'a>(
@@ -867,10 +868,6 @@ fn channel_close(reason: &str) -> ChannelClose {
     }
 }
 
-struct RelayRecordsStream {
-    stream: MuxStream,
-}
-
 struct RelayInboxDisplayStream {
     stream: Option<ServerResponseStream<StreamInboxDisplayResponse>>,
 }
@@ -905,25 +902,6 @@ impl InboxDisplayStreamPort for RelayInboxDisplayStream {
 
     fn close(&mut self) {
         self.stream = None;
-    }
-}
-
-impl RecordsStreamPort for RelayRecordsStream {
-    fn send(&self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {
-        Box::pin(async move {
-            self.stream
-                .send(bytes)
-                .await
-                .map_err(|err| map_mux_error(&err))
-        })
-    }
-
-    fn recv(&self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
-        Box::pin(async move { self.stream.recv().await.map_err(|err| map_mux_error(&err)) })
-    }
-
-    fn close(&self) {
-        self.stream.reset();
     }
 }
 

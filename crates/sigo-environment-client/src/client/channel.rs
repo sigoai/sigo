@@ -19,7 +19,7 @@ use sigo_environment_machine::{
 use tokio_util::sync::CancellationToken;
 
 use super::channel_log::ChannelLog;
-use super::{EnvironmentClient, RelayStateDetail};
+use super::{EnvironmentClient, RelayStateDetail, jitter_seed};
 use crate::error::{ChannelError, EnvironmentClientError};
 use crate::transport::{BoxFuture, ChannelClose, EnvironmentConnectionPort};
 use crate::types::{
@@ -81,7 +81,7 @@ impl EnvironmentClient {
 
     /// Stops the channel when the computer answered that it no longer accepts this device. Every
     /// call passes here, and no other answer touches the channel.
-    async fn heed_access_verdict<T>(
+    pub(super) async fn heed_access_verdict<T>(
         &self,
         conn: &Arc<dyn EnvironmentConnectionPort>,
         result: Result<T, EnvironmentClientError>,
@@ -218,7 +218,7 @@ impl EnvironmentClient {
         self.update_relay_detail_for_error(err);
         let reason = err.disconnect_reason();
         let now = self.inner.clock.now();
-        let seed = self.next_jitter_seed();
+        let seed = jitter_seed();
         let changed = {
             let mut machine = self.inner.machine.lock().await;
             let generation = machine.generation();
@@ -275,7 +275,7 @@ impl EnvironmentClient {
             };
             let err = client.close_error(closed);
             let now = client.inner.clock.now();
-            let seed = client.next_jitter_seed();
+            let seed = jitter_seed();
             {
                 let mut machine = client.inner.machine.lock().await;
                 let refused = ConnectionState::Failed {
@@ -415,7 +415,7 @@ impl EnvironmentClient {
         }
 
         let now = self.inner.clock.now();
-        let seed = self.next_jitter_seed();
+        let seed = jitter_seed();
         let generation_before = {
             let mut machine = self.inner.machine.lock().await;
             let generation = machine.generation();
@@ -471,7 +471,7 @@ impl EnvironmentClient {
                 self.update_relay_detail_for_error(&err);
                 let reason = err.disconnect_reason();
                 let now = self.inner.clock.now();
-                let seed = self.next_jitter_seed();
+                let seed = jitter_seed();
                 let mut machine = self.inner.machine.lock().await;
                 if self.attempt_is_current(epoch, &cancel)
                     && machine.generation() == generation_before
@@ -579,7 +579,7 @@ impl EnvironmentClient {
                 self.update_relay_detail_for_error(&err);
                 let reason = err.disconnect_reason();
                 let now = self.inner.clock.now();
-                let seed = self.next_jitter_seed();
+                let seed = jitter_seed();
                 let mut machine = self.inner.machine.lock().await;
                 if self.attempt_is_current(epoch, &cancel)
                     && machine.generation() == generation_before

@@ -10,6 +10,7 @@ mod numeric;
 mod pane;
 pub mod paste;
 pub mod presence;
+mod recovery;
 pub mod resume;
 pub mod scrollback;
 pub mod search;

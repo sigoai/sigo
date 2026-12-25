@@ -39,6 +39,18 @@ impl RpcResponseStreamPort for Stream {
 }
 
 impl ChatPort for Computer {
+    fn next_generation(
+        &self,
+        after: Option<u64>,
+    ) -> BoxFuture<'_, Result<u64, EnvironmentClientError>> {
+        Box::pin(async move {
+            match after {
+                None => Ok(1),
+                Some(_) => std::future::pending().await,
+            }
+        })
+    }
+
     fn call<'a>(
         &'a self,
         method: &'a str,
@@ -76,6 +88,19 @@ impl ChatPort for Computer {
     }
 }
 
+/// A connection that stays open and is never replaced.
+struct Here(Arc<Computer>);
+
+impl ChatConnect for Here {
+    fn port(&self, _target: &ChatTarget) -> Option<Arc<dyn ChatPort>> {
+        Some(Arc::<Computer>::clone(&self.0))
+    }
+
+    fn changed(&self) -> BoxFuture<'static, ()> {
+        Box::pin(std::future::pending())
+    }
+}
+
 impl Computer {
     fn stream(&self) -> mpsc::UnboundedSender<Reply> {
         let (sender, receiver) = mpsc::unbounded_channel();
@@ -92,9 +117,8 @@ impl Computer {
         ChatTerminal::new(target("t1"), "MacBook Pro".to_owned(), self.connect())
     }
 
-    fn connect(self: &Arc<Self>) -> ChatConnect {
-        let port: Arc<dyn ChatPort> = Arc::<Self>::clone(self);
-        Arc::new(move |_| Some(Arc::clone(&port)))
+    fn connect(self: &Arc<Self>) -> Arc<dyn ChatConnect> {
+        Arc::new(Here(Arc::clone(self)))
     }
 }
 

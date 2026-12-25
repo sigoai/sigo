@@ -32,7 +32,7 @@ pub use carrier::{
     CarrierOpenOutcome, CarrierOpenRequest, CarrierProxy, CarrierServicePolicy,
     MAX_CARRIER_STREAMS, classify_open_header, classify_service, parse_rpc_service_name,
 };
-pub use client::EnvironmentClient;
+pub use client::{EnvironmentClient, jitter_seed};
 pub use core_mgmt::{
     AccountLinkStatusInfo, CoreCandidateInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
     CorePowerStatus, CoreReportInfo, CoreSelectOutcomeInfo, CoreSourceInfo, CoreStateSnapshot,

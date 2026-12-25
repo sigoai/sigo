@@ -1,6 +1,7 @@
 //! Transport ports for `sigo-environment-client` (local Unix mux and Relay v2 + Noise NK).
 
 pub mod local;
+mod records;
 pub mod relay;
 
 use std::future::Future;

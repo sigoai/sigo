@@ -11,9 +11,12 @@ export interface DaemonSocketGate {
   reconnect(): void;
   /** Connections currently passing through the gate. */
   connections(): number;
+  /** Every connection opened through the gate so far, also those that closed again. */
+  accepted(): number;
   /**
-   * Number of the oldest connection still open, counted from 1. Desktop's short probes come and go;
-   * this one changes only when the long-lived Secure channel closes.
+   * Number of the oldest connection still open, counted from 1. Short connections, such as one that
+   * a user action opens, come and go; this one changes only when the long-lived Secure channel
+   * closes.
    */
   oldestConnection(): number | undefined;
   close(): Promise<void>;
@@ -59,6 +62,7 @@ export async function gateDaemonSocket(stateDir: string): Promise<DaemonSocketGa
       connected = true;
     },
     connections: () => clients.size,
+    accepted: () => accepted,
     oldestConnection: () => clients.values().next().value,
     async close() {
       disconnect();

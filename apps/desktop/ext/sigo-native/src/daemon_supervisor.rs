@@ -5,7 +5,7 @@
 //! - Bundled Host daemon child process supervision and `PrepareRestart` replacement PID tracking
 //! - External CLI Host daemon detection and automatic failover/takeover when CLI exits (`DP-003`)
 //! - Unexpected daemon exit recovery with single reconnecting banner & input gating (`DP-024`, `DP-025`)
-//! - Seamless `TerminalSession::reconnect_on` stream resume with `MountMode::Resume` (`DP-023`, `DP-030`)
+//! - Seamless `TerminalSession::recover` stream resume with `MountMode::Resume` (`DP-023`, `DP-030`)
 //! - Multi-core discovery, persisted core selection, core-lost grace/warning/retry (`DP-010..014`, `DP-029`)
 //! - Event-driven `EnvironmentStreamService` directory projection & slow-directory tolerance (`DP-002`, `DP-015`)
 //! - System sleep/wake forwarding (`ReportCorePower`), startup health diagnostics, degraded modules (`DP-001`, `DP-005`, `DP-006`)
@@ -694,7 +694,7 @@ impl ComputerController {
         let _ = tokio::time::timeout(Duration::from_secs(15), wait_connected).await;
 
         // Seamlessly resume all mounted panes on the replacement daemon without losing history.
-        let _ = self.workbench.reconnect_terminal_session().await;
+        let _ = self.workbench.recover_terminal_session().await;
         let _ = self
             .coordinator
             .handle_event(DaemonEvent::PlannedRestartCompleted {
@@ -808,7 +808,7 @@ impl ComputerController {
                 "Local core is not responding. Choose a core or try again.",
             )));
         }
-        self.workbench.reconnect_terminal_session().await
+        self.workbench.remount_terminal_session().await
     }
 
     /// Stops the local Host daemon and transitions `This computer` to `offline` (`DP-007`).
@@ -1854,6 +1854,8 @@ impl ComputerController {
         tracker.spawn_on(
             async move {
                 let mut cursor = None;
+                // The last generation on which the core was seen connected.
+                let mut core_seen_on = None;
                 let mut rx = env.subscribe();
                 loop {
                     if task_cancel.is_cancelled() || shutdown.is_cancelled() {
@@ -1938,8 +1940,6 @@ impl ComputerController {
                                 if let EnvironmentStreamEvent::Heartbeat { superseded, .. } = event
                                 {
                                     controller.workbench.observe_superseded(superseded);
-                                    let _ =
-                                        controller.workbench.recover_terminal_session(&env).await;
                                     continue;
                                 }
                                 if let EnvironmentStreamEvent::ExplainerReady(ready) = event {
@@ -1954,7 +1954,6 @@ impl ComputerController {
                                 }
                                 layout.observe_shell_completion(&env, &event, &spawner);
                                 scratch.observe_environment_event(&env, &event);
-                                let _ = controller.workbench.recover_terminal_session(&env).await;
                                 if !env
                                     .ingest_stream_event_for_generation(&event, generation)
                                     .await
@@ -1998,10 +1997,17 @@ impl ComputerController {
                                     if previous_core_phase != "connected"
                                         && let Ok(_lifecycle) = controller.lifecycle.try_lock()
                                     {
-                                        let _ =
-                                            controller.workbench.reconnect_terminal_session().await;
-                                        let _ = controller.workbench.sync_store_snapshot();
+                                        let workbench = &controller.workbench;
+                                        // A new generation has already brought the streams back.
+                                        // A core that left and came back on this one took them.
+                                        let _ = if core_seen_on == Some(generation) {
+                                            workbench.remount_terminal_session().await
+                                        } else {
+                                            workbench.recover_terminal_session().await
+                                        };
+                                        let _ = workbench.sync_store_snapshot();
                                     }
+                                    core_seen_on = Some(generation);
                                 }
                                 let _ = controller.refresh_projection();
                             }
@@ -2291,9 +2297,10 @@ async fn handle_supervisor_environment_snapshot(
         if new_generation {
             if let Ok(_lifecycle) = controller.lifecycle.try_lock() {
                 let _ = controller.sync_environment_locked().await;
-                let _ = controller.workbench.recover_terminal_session(env).await;
+                // The terminal session follows the generation by itself. Only a window that opened
+                // while there was no connection still has its streams suspended.
+                let _ = controller.workbench.resume_window_work().await;
                 if previous_generation.is_some() && !was_connected {
-                    let _ = controller.workbench.reconnect_terminal_session().await;
                     let _ = controller.workbench.sync_store_snapshot();
                 }
             } else {
