@@ -964,7 +964,7 @@ async fn connect_and_hold(
                                         Ok(_) => {}
                                         Err(err) => {
                                             tracing::warn!(
-                                                error = %err.message,
+                                                error = %err,
                                                 "Relay webhook delivery deferred; leaving unacked for retry"
                                             );
                                         }
