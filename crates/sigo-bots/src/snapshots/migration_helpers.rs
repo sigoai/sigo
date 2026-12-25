@@ -241,11 +241,16 @@ pub(super) fn json_opt_i64(obj: &Value, key: &str) -> Option<i64> {
     obj.get(key).and_then(Value::as_i64)
 }
 
+/// The Environment that a moved Bot arrives at.
+pub(super) struct ImportDestination<'a> {
+    pub(super) environment_id: &'a str,
+    pub(super) environment_name: Option<&'a str>,
+    pub(super) runtime: &'a str,
+}
+
 pub(super) fn import_bot_core_tx(
     tx: &Connection,
-    env_id: &str,
-    env_name: Option<&str>,
-    target_runtime: &str,
+    destination: &ImportDestination<'_>,
     source_env_name: &str,
     core: &BotCoreMigrationData,
     webhook_secrets_needed: &[String],
@@ -253,10 +258,11 @@ pub(super) fn import_bot_core_tx(
 ) -> Result<BotSummary, StoreError> {
     let b = &core.bot;
     let bot_id = json_str(b, "id", "");
-    let dest_label = if target_runtime == "cloud" {
+    let dest_label = if destination.runtime == "cloud" {
         "cloud environment"
     } else {
-        env_name
+        destination
+            .environment_name
             .filter(|s| !s.trim().is_empty())
             .unwrap_or("this computer")
     };
@@ -309,13 +315,13 @@ pub(super) fn import_bot_core_tx(
          )",
         params![
             bot_id,
-            env_id,
+            destination.environment_id,
             json_str(b, "name", "Bot"),
             json_str(b, "preset", "blank"),
             avatar_seed,
             avatar_tone,
             json_str(b, "responsibility", ""),
-            target_runtime,
+            destination.runtime,
             json_str(b, "agentDriver", "claude-code"),
             effective_status,
             json_i64(b, "createdAt", timestamp),

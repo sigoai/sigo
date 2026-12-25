@@ -22,8 +22,9 @@ use uuid::Uuid;
 use crate::bots_service::BotsServiceState;
 
 use super::migration_helpers::{
-    export_skills_bundle, import_bot_core_tx, import_skills_tx, internal_err, invalid_request,
-    is_valid_sha256_hex, is_valid_uuid, list_proofs_json_for_bot, routine_trigger_to_json,
+    ImportDestination, export_skills_bundle, import_bot_core_tx, import_skills_tx, internal_err,
+    invalid_request, is_valid_sha256_hex, is_valid_uuid, list_proofs_json_for_bot,
+    routine_trigger_to_json,
 };
 use crate::presets::{is_valid_bot_id, is_valid_runtime_target};
 use crate::snapshots::crypto::{
@@ -540,9 +541,11 @@ pub(crate) async fn import_bot_migration(
                 let tx = conn.transaction()?;
                 let bot = import_bot_core_tx(
                     &tx,
-                    &env_id,
-                    env_name.as_deref(),
-                    &target_runtime,
+                    &ImportDestination {
+                        environment_id: &env_id,
+                        environment_name: env_name.as_deref(),
+                        runtime: &target_runtime,
+                    },
                     &bundle.source_environment_name,
                     &bundle.core,
                     &webhook_secrets_needed,
