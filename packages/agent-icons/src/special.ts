@@ -1,5 +1,5 @@
 // Geometry of the agent marks drawn with gradients, masks, or blur (Codex, Antigravity, Kiro), shared by the DOM `AgentMark` and the
-// native pane title bars (SIGO-529). React-free. See apps/web/licenses/agent-icons/LICENSES.md for attributions.
+// native pane title bars (SIGO-529). React-free. See packages/agent-icons/licenses/LICENSES.md for attributions.
 
 /** Codex mark (viewBox `2 2 20 20`), filled with a vertical user-space gradient from (12, 3) to (12, 21). */
 // Repeat the arc command explicitly because zeno stops at implicit repeated arcs.
