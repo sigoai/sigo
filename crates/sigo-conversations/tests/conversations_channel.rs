@@ -49,6 +49,10 @@ struct FakeTerminalState {
     sent_texts: Vec<String>,
     sent_keys: Vec<Vec<String>>,
     screen_text: String,
+    /// What the agent did with a message (`terminal.send`'s `started`).
+    started: Option<bool>,
+    /// The screen after each Enter pressed on its own, oldest first.
+    screens_after_enter: Vec<String>,
     interrupt_outcome: String,
     put_dir: PathBuf,
     saved_images: AtomicU64,
@@ -100,13 +104,20 @@ impl TerminalInputPort for FakeTerminal {
         _reference: &'a TerminalRef,
         text: String,
         clear_lines: Option<usize>,
-    ) -> PortFuture<'a, Result<(), sigo_protocol::conversations::v1::SendFailureReason>> {
+    ) -> PortFuture<'a, Result<Option<bool>, sigo_protocol::conversations::v1::SendFailureReason>>
+    {
         let mut state = self.state.lock().unwrap();
         if let Some(lines) = clear_lines {
             state.sent_keys.push(vec!["ctrl+u".to_owned(); lines]);
         }
+        if state.started == Some(false) && !text.starts_with('/') {
+            // The agent keeps the message in its input. A command runs without a turn.
+            let rule = "─".repeat(40);
+            state.screen_text = format!("{rule}\n❯ {text}\n{rule}\n");
+        }
         state.sent_texts.push(text);
-        Box::pin(async { Ok(()) })
+        let started = state.started;
+        Box::pin(async move { Ok(started) })
     }
 
     fn stop_turn<'a>(
@@ -128,11 +139,11 @@ impl TerminalInputPort for FakeTerminal {
         _reference: &'a TerminalRef,
         key: &'a str,
     ) -> PortFuture<'a, Result<(), AnswerKeyFailure>> {
-        self.state
-            .lock()
-            .unwrap()
-            .sent_keys
-            .push(vec![key.to_owned()]);
+        let mut state = self.state.lock().unwrap();
+        state.sent_keys.push(vec![key.to_owned()]);
+        if key == "enter" && !state.screens_after_enter.is_empty() {
+            state.screen_text = state.screens_after_enter.remove(0);
+        }
         Box::pin(async { Ok(()) })
     }
 
@@ -530,6 +541,8 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
         sent_texts: Vec::new(),
         sent_keys: Vec::new(),
         screen_text: format!("{rule}\n❯\u{00a0}run the tests\n{rule}\n"),
+        started: Some(true),
+        screens_after_enter: Vec::new(),
         interrupt_outcome: "stopped".to_owned(),
         put_dir: put_dir.clone(),
         saved_images: AtomicU64::new(0),
@@ -933,6 +946,8 @@ async fn send_guards_terminal_drafts_and_blocking_screens() {
         sent_texts: Vec::new(),
         sent_keys: Vec::new(),
         screen_text: format!("{rule}\n❯\u{00a0}run the tests\n{rule}\n"),
+        started: Some(true),
+        screens_after_enter: Vec::new(),
         interrupt_outcome: "stopped".to_owned(),
         put_dir: root.join("staged"),
         saved_images: AtomicU64::new(0),
@@ -1090,6 +1105,54 @@ async fn send_guards_terminal_drafts_and_blocking_screens() {
         let state = terminal_state.lock().unwrap();
         assert_eq!(state.sent_texts, ["first", "replacement"]);
         assert_eq!(state.sent_keys.len(), 1);
+    }
+
+    // The agent does not start. `/status` leaves the input empty, a held message gets one more
+    // Enter, and one that still stays there was not sent.
+    let empty_input = format!("{rule}\n❯ \n{rule}\n");
+    for (seq, text, pasted, after_enter, enters, unsent) in [
+        (5, "/status", "/status", None, 0, None),
+        (6, "ends in \\", "ends in \\ ", Some(&empty_input), 1, None),
+        (7, "stays here", "stays here", None, 1, Some("stays here")),
+    ] {
+        {
+            let mut state = terminal_state.lock().unwrap();
+            state.screen_text.clone_from(&empty_input);
+            state.started = Some(false);
+            state.screens_after_enter = after_enter.into_iter().cloned().collect();
+            state.sent_keys.clear();
+        }
+        call.send(&ChannelRequest {
+            id: 1,
+            payload: Some(channel_request::Payload::Send(SendMessage {
+                seq,
+                text: text.to_owned(),
+                replace_draft: false,
+            })),
+        })
+        .await
+        .unwrap();
+        let answer = loop {
+            match recv_response(&mut call).await.unwrap().payload.unwrap() {
+                channel_response::Payload::NeedsTerminal(_) => {}
+                other => break other,
+            }
+        };
+        match (answer, unsent) {
+            (channel_response::Payload::Sent(sent), None) => assert_eq!(sent.seq, seq),
+            (channel_response::Payload::SendFailed(failed), Some(draft)) => {
+                assert_eq!(failed.seq, seq);
+                assert_eq!(
+                    failed.reason,
+                    sigo_protocol::conversations::v1::SendFailureReason::HasDraft as i32
+                );
+                assert_eq!(failed.draft.as_deref(), Some(draft));
+            }
+            (other, _) => panic!("unexpected answer to {text:?}: {other:?}"),
+        }
+        let state = terminal_state.lock().unwrap();
+        assert_eq!(state.sent_texts.last().map(String::as_str), Some(pasted));
+        assert_eq!(state.sent_keys, vec![vec!["enter".to_owned()]; enters]);
     }
 
     dispatch.abort();

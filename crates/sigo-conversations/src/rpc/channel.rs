@@ -43,6 +43,8 @@ use sigo_types::time::{Clock, SystemClock};
 
 const SCREEN_MONITOR_POLL_INTERVAL: Duration = Duration::from_millis(300);
 const STOPPED_RETURNED_DRAFT_CLEAR_LINES_MAX: usize = 64;
+/// How long an agent gets to take a message after Enter was pressed again.
+const SUBMIT_AGAIN_WAIT: Duration = Duration::from_millis(500);
 
 struct ActiveFeed {
     adapter: Arc<dyn ChatAdapter>,
@@ -256,12 +258,23 @@ async fn send_chat_message_to_terminal(
         }
     }
     let sent_text = text.clone();
+    // Claude Code and Antigravity read a backslash before Enter as a line break. They trim the space.
+    let text = if text.ends_with('\\') {
+        text + " "
+    } else {
+        text
+    };
     match service
         .terminal
         .send_chat_message(reference, text, clear_draft_lines)
         .await
     {
-        Ok(()) => {
+        Ok(started) => {
+            if started == Some(false)
+                && let Some(adapter) = &adapter
+            {
+                confirm_submitted(service, reference, adapter.as_ref(), &sent_text).await?;
+            }
             last_sent_text_by_sub
                 .lock_unpoisoned()
                 .insert(sub_id, sent_text);
@@ -272,6 +285,47 @@ async fn send_chat_message_to_terminal(
         }
         Err(reason) => Err(SendError::Reason(reason)),
     }
+}
+
+/// Presses Enter once more when the agent did not start and its input still holds the message, and
+/// reports the message as unsent when it stays there. A command such as `/status` starts no turn
+/// either, but leaves the input empty.
+async fn confirm_submitted(
+    service: &Conversations,
+    reference: &TerminalRef,
+    adapter: &dyn ChatAdapter,
+    text: &str,
+) -> Result<(), SendError> {
+    if held_message(service, reference, adapter, text)
+        .await
+        .is_none()
+    {
+        return Ok(());
+    }
+    // A failed key press shows in the next look at the input.
+    let _ = service.terminal.press_answer_key(reference, "enter").await;
+    tokio::time::sleep(SUBMIT_AGAIN_WAIT).await;
+    match held_message(service, reference, adapter, text).await {
+        Some(draft) => Err(SendError::HasDraft(draft)),
+        None => Ok(()),
+    }
+}
+
+/// The agent's input when it still holds the message `text`, not something the user typed since.
+async fn held_message(
+    service: &Conversations,
+    reference: &TerminalRef,
+    adapter: &dyn ChatAdapter,
+    text: &str,
+) -> Option<String> {
+    let screen = service.terminal.read_terminal_text(reference).await?;
+    let draft = adapter.read_input_draft(&screen)?;
+    // The input wraps long lines anywhere and shows long pastes and images as placeholders.
+    let bare = |s: &str| s.split_whitespace().collect::<String>();
+    let holds = draft.starts_with("[Pasted ")
+        || draft.starts_with("[Image #")
+        || bare(&draft) == bare(text);
+    holds.then_some(draft)
 }
 
 async fn stop_agent_turn_in_terminal(
