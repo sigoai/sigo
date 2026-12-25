@@ -16,6 +16,8 @@ date: 2026-12-24
 > 2026-12-25, SIGO-1318: decided by the owner, Web has this whole menu too.
 >
 > 2026-12-25, SIGO-1301: another name of a command (`/cost` of `/usage`) finds it, and a row that only its description brought there is not highlighted by itself. Before, `/cost` and `⏎` ran the first command whose description has the word.
+>
+> 2026-12-25, decided by the owner after the review: a built-in command whose words are optional runs at once.
 
 ## Background
 
@@ -73,8 +75,8 @@ Boards: [ChatComposer](../ChatComposer.dc.html) on Desktop and in the browser, [
 
 ### 5. Taking a row
 
-- **A skill, and a command that takes something, goes into the draft**: its name and one space take the place of what was typed since `/` or `$`, the caret stands after it, and nothing is sent. What it needs can follow.
-- **A built-in command that takes nothing runs at once**, as before ([0099](./0099-chat-composer-commands-and-long-pastes.md)). It goes alone: pictures in the draft stay for the message they belong to. With other words in the draft it goes into the draft.
+- **A skill, and a command that needs words, goes into the draft**: its name and one space take the place of what was typed since `/` or `$`, the caret stands after it, and nothing is sent. What it needs can follow.
+- **A built-in command that needs no words runs at once**, also one that can take some, such as `/model` and `/compact`: they are mostly used alone. What it can do without stands in brackets in its hint (`[model]`), what it needs does not (`<name>`). On Desktop and in the browser `⇥` puts it into the draft, so words can follow; on the phone the person writes it. This is as before ([0099](./0099-chat-composer-commands-and-long-pastes.md)). It goes alone: pictures in the draft stay for the message they belong to. With other words in the draft it goes into the draft.
 - **A built-in entry that is a prompt for the model counts as a skill**, such as `/dataviz` of Claude Code: its source is `Built-in`, and it goes into the draft.
 - **A command that opens a dialog runs like any other.** Its dialog is a request or the agent's own screen in Chat ([0198](./0198-everything-an-agent-asks-is-answered-in-chat.md)); the pane does not switch to Terminal.
 - **Desktop**: the arrow keys move, `⏎` takes the highlighted row as above, `⇥` puts any row into the draft without running it, and `esc` closes the menu and keeps the text.
@@ -117,7 +119,7 @@ One line of words in the menu's own surface, in `fg-muted`, without an icon tile
 
 ## Superseded old decisions
 
-- [0099](./0099-chat-composer-commands-and-long-pastes.md) "`/` menu": built-in commands no longer come first, and `⏎` no longer runs a skill or a command that takes something. The full-width `／` also opens the menu. The terminal mark went with ADR-0102. Long pastes and `@` stay.
+- [0099](./0099-chat-composer-commands-and-long-pastes.md) "`/` menu": built-in commands no longer come first, and `⏎` no longer runs a skill or a command that needs words. The full-width `／` also opens the menu. The terminal mark went with ADR-0102. Long pastes and `@` stay.
 - [0109](./0109-chat-agent-settings-and-commands.md) "Commands": the phone shows every row and scrolls, not six at a time.
 - [0119](./0119-chat-composer-row-menus-live-row-and-edit-diffs.md) §2: Codex's `/` lists its skills as well as its built-in commands, `$` lists what Codex itself reports, and Claude Code's built-in commands come from Claude Code. Sigo adds only those that Claude Code leaves out of its own list (ADR-0099).
 

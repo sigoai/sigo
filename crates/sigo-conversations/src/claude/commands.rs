@@ -131,6 +131,21 @@ fn answer(line: &str) -> Option<Option<Reported>> {
     }))
 }
 
+/// Commands that also run alone, though their hint does not say so (2.1.358).
+const RUN_ALONE: &[&str] = &["compact", "config", "effort", "model"];
+
+/// What it can do without stands in brackets (`ChatCommand.hint`).
+fn hint(name: &str, reported: &str) -> String {
+    if reported.is_empty() || !RUN_ALONE.contains(&name) || reported.starts_with('[') {
+        return reported.to_owned();
+    }
+    let words = reported
+        .strip_prefix('<')
+        .and_then(|words| words.strip_suffix('>'))
+        .unwrap_or(reported);
+    format!("[{words}]")
+}
+
 fn command(reported: &Value) -> Option<ChatCommand> {
     let text = |key: &str| {
         reported
@@ -174,7 +189,7 @@ fn command(reported: &Value) -> Option<ChatCommand> {
     let mut command = entry(
         format!("/{name}"),
         described,
-        text("argumentHint"),
+        &hint(name, text("argumentHint")),
         kind,
         source,
     )?;

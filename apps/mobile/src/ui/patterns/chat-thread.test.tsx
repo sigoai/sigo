@@ -402,20 +402,25 @@ describe("the agent's commands and skills", () => {
     }
   });
 
-  it("a skill only goes into the draft, and the caret stands after it", async () => {
-    const { renderer, send: sent } = start();
+  it("a skill and a command that needs words only go into the draft, and the caret stands after it", async () => {
+    const { renderer, send: sent } = start(
+      listed(
+        ["/deploy", SKILL, PROJECT, "Ship it"],
+        ["/rename", COMMAND, BUILTIN, "Name this conversation", "<name>"],
+      ),
+    );
     await writes(renderer, "\uFF0Fdep");
     await press(renderer, "/deploy, Project, Ship it");
     expect(input(renderer).value).toBe("/deploy ");
     expect(input(renderer).selection).toEqual({ start: 8, end: 8 });
-    await writes(renderer, "/comp");
-    await press(renderer, "/compact, Built-in, Free up context");
-    expect(input(renderer).value).toBe("/compact ");
+    await writes(renderer, "/ren");
+    await press(renderer, "/rename, Built-in, Name this conversation");
+    expect(input(renderer).value).toBe("/rename ");
     expect(sent).not.toHaveBeenCalled();
     expect(shows(renderer, "chat-commands")).toBe(false);
   });
 
-  it("one of the agent's own commands that takes nothing runs, and pictures stay for the message", async () => {
+  it("one of the agent's own commands that needs no words runs, and pictures stay for the message", async () => {
     const pictures = {
       items: [{ id: "a", uri: "file:///a.jpg", path: "/tmp/a.jpg" }],
       set: vi.fn(),
@@ -424,10 +429,10 @@ describe("the agent's commands and skills", () => {
       problem: "",
     };
     const { renderer, send: sent } = start(CLAUDE, chatSnapshot(), { pictures });
-    await writes(renderer, "/mo");
-    await press(renderer, "/model, Built-in, Set the model");
+    await writes(renderer, "/comp");
+    await press(renderer, "/compact, Built-in, Free up context");
     expect(sent).toHaveBeenCalledExactlyOnceWith({
-      text: "/model",
+      text: "/compact",
       images: [],
       replaceDraft: false,
     });

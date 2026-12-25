@@ -24,6 +24,13 @@ const COMPACT = {
   kind: COMMAND,
   source: BUILTIN,
 };
+const RENAME = {
+  name: "/rename",
+  description: "Name this conversation",
+  hint: "<name>",
+  kind: COMMAND,
+  source: BUILTIN,
+};
 const DESIGN = {
   name: "/design",
   description: "Draw a screen",
@@ -191,7 +198,7 @@ describe("the keys", () => {
     expect(await screen.findByRole("listbox")).toBeVisible();
   });
 
-  test("Enter runs one of the agent's own commands that takes nothing; Tab only writes it", async () => {
+  test("Enter runs one of the agent's own commands that needs no words; Tab only writes it", async () => {
     const { sent } = showList(CLAUDE);
     write("/mo");
     await screen.findByRole("listbox");
@@ -202,14 +209,17 @@ describe("the keys", () => {
     press("Enter");
     await waitFor(() => expect(sent("Send")).toMatchObject([{ text: "/model" }]));
     expect(box()).toHaveValue("");
+    write("/comp");
+    press("Enter");
+    await waitFor(() => expect(sent("Send")).toMatchObject([{}, { text: "/compact" }]));
   });
 
-  test("a skill, a command that takes words, and an entry without a kind are only written", async () => {
-    const { sent } = showList([DESIGN, COMPACT, { name: "/old", description: "" }]);
+  test("a skill, a command that needs words, and an entry without a kind are only written", async () => {
+    const { sent } = showList([DESIGN, RENAME, { name: "/old", description: "" }]);
     for (const [typed, taken] of [
       ["/des", "/design "],
       ["\uFF0Fdes", "/design "],
-      ["/comp", "/compact "],
+      ["/ren", "/rename "],
       ["/old", "/old "],
     ] as const) {
       write(typed);

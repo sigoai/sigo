@@ -283,8 +283,17 @@ describe("what a choice does", () => {
     expect(take(command("/model", 2), "/mo")).toEqual({ draft: "", caret: 0, run: "/model" });
   });
 
+  test.each(["[instructions]", "[on|off]", "[auto|<tokens>]", "[model] [--level=<level>]"])(
+    "it also runs when it can do without what it takes: %s",
+    (hint) => {
+      expect(take(command("/model", 2, { hint }), "/mo").run).toBe("/model");
+    },
+  );
+
   test.each([
-    ["one that takes something", command("/compact", 2, { hint: "[instructions]" })],
+    ["one that needs words", command("/rename", 2, { hint: "<name>" })],
+    ["one that needs some of its words", command("/loop", 2, { hint: "[interval] <prompt>" })],
+    ["one whose hint is not closed", command("/odd", 2, { hint: "[name" })],
     ["a skill", command("/design", 1)],
     ["one of its own skills", command("/dataviz", 2, { kind: 2 })],
     ["the person's own command", command("/ship", 3, { kind: 1 })],

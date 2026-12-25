@@ -543,7 +543,8 @@ message ChatCommand {
   // With its mark: "/model", "$playwright". This and one space is what goes into a message.
   string name = 1;
   string description = 2;
-  // What it takes after its name: "[file]".
+  // What it takes after its name: "<file>", or "[file]" when it can do without. One of the agent's own commands runs at
+  // once when all of this stands in brackets, or when it is empty.
   string hint = 3;
   // Unspecified from a Host daemon from before these fields: such an entry goes into the draft and does not run at once.
   ChatCommandKind kind = 4;

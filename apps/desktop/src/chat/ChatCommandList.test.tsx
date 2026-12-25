@@ -111,23 +111,37 @@ test("the arrow keys go round the list and move it along, and Tab only fills the
   expect(done()).toEqual([]);
 });
 
-test("Return runs a built-in command that takes nothing, and fills in everything else", async () => {
-  const { app, done } = await openWith(claude);
+test("Return runs a built-in command that needs no words, and fills in everything else", async () => {
+  const { app, done } = await openWith(
+    listed(
+      ["/design-review", "project", "Compare"],
+      ["/rename", "builtin", "Name this conversation", "<name>"],
+      ["/compact", "builtin", "Keep a summary", "[instructions]"],
+      ["/status", "builtin", "Show the version"],
+    ),
+  );
   await write(app, "/design-r");
   await app.waitFor("/design-review");
   await app.submit(FIELD);
   expect(app.value(FIELD)).toBe("/design-review ");
+  await write(app, "/ren");
+  await app.waitFor("/rename");
+  await app.submit(FIELD);
+  expect(app.value(FIELD)).toBe("/rename ");
+  expect(done()).toEqual([]);
+
   await write(app, "/comp");
   await app.waitFor("/compact");
   await app.submit(FIELD);
-  expect(app.value(FIELD)).toBe("/compact ");
-  expect(done()).toEqual([]);
-
+  await app.waitUntil(() => done().length === 1);
   await write(app, "/stat");
   await app.waitFor("/status");
   await app.submit(FIELD);
-  await app.waitUntil(() => done().length === 1);
-  expect(done()).toEqual([["send", "/status", [], false]]);
+  await app.waitUntil(() => done().length === 2);
+  expect(done()).toEqual([
+    ["send", "/compact", [], false],
+    ["send", "/status", [], false],
+  ]);
   expect(app.value(FIELD)).toBe("");
 });
 

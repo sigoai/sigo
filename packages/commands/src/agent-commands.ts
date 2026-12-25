@@ -7,7 +7,7 @@ export interface AgentCommand {
   /** With its mark: `/model`, `$playwright`. */
   readonly name: string;
   readonly description: string;
-  /** What it takes after its name: `[file]`; empty when nothing. */
+  /** What it takes after its name: `<file>`, or `[file]` when it can do without; empty when nothing. */
   readonly hint: string;
   /** Other names it answers to, with their mark; none from an older Host daemon. */
   readonly aliases: readonly string[];
@@ -168,7 +168,7 @@ export interface TakenAgentCommand {
 }
 
 /**
- * Puts `command` in the place of the typed word. With `run`, one of the agent's own commands that takes nothing is sent
+ * Puts `command` in the place of the typed word. With `run`, one of the agent's own commands that needs no words is sent
  * instead. A skill never is, nor an entry that does not say what it is.
  */
 export function takeAgentCommand(
@@ -184,11 +184,22 @@ export function takeAgentCommand(
     how === "run" &&
     command.kind === AGENT_COMMAND_KIND.command &&
     command.source === AGENT_COMMAND_SOURCE.builtin &&
-    command.hint === "" &&
+    needsNoWords(command) &&
     `${before}${after}`.trim() === "";
   if (runs) return { draft: "", caret: 0, run: command.name };
   const put = `${before}${command.name} `;
   return { draft: put + after, caret: put.length, run: undefined };
+}
+
+/** All that the command takes stands in brackets, as in `[model] [--level=<level>]`. */
+function needsNoWords({ hint }: AgentCommand): boolean {
+  let depth = 0;
+  for (const letter of hint) {
+    if (letter === "[") depth += 1;
+    else if (letter === "]") depth -= 1;
+    else if (depth === 0 && letter !== " ") return false;
+  }
+  return depth === 0;
 }
 
 /**

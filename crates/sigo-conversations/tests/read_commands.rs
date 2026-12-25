@@ -58,9 +58,18 @@ async fn claude_code_reports_its_own_commands_and_every_skill() {
             Kind::Command,
             Source::Builtin,
             "Free up context by summarizing the conversation so far",
-            "<optional custom summarization instructions>"
+            "[optional custom summarization instructions]"
         )
     );
+    // In brackets: it also runs without.
+    for (name, hint) in [
+        ("/model", "[model]"),
+        ("/config", "[key=value]"),
+        ("/rename", "[name]"),
+        ("/batch", "<instruction>"),
+    ] {
+        assert_eq!(find(&list, name).hint, hint, "{name}");
+    }
     // From the person's folder, and from their account.
     for name in ["/personal-skill-01", "/anthropic-skills:computer-use"] {
         assert_eq!(find(&list, name).source(), Source::Personal, "{name}");
