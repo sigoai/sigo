@@ -364,25 +364,24 @@ function releaseCaches(sources, workflows) {
   );
 }
 
+const RELEASE_AUTHORITY =
+  /^ {4}environment:|^ {4}permissions: write-all|(?:contents|packages|id-token): write|^ {4}secrets: inherit/m;
+const WORKFLOW_WRITE =
+  /^permissions:(?: write-all|\n(?: {2}.*\n)*? {2}(?:contents|packages|id-token): write)/m;
+
 /** Jobs outside the release workflows that hold release authority of their own. */
 function unlistedReleaseJobs(sources, workflows) {
   return [...sources]
     .filter(([path]) => path.startsWith(".github/workflows/") && !workflows.includes(path))
-    .flatMap(([path, source]) => [
-      ...(/^permissions:(?: write-all|\n(?: {2}.*\n)*? {2}(?:contents|packages|id-token): write)/m.test(
-        source,
-      )
-        ? [`${path} (workflow permissions)`]
-        : []),
-      ...parseJobs(source)
+    .flatMap(([path, source]) => {
+      const jobs = parseJobs(source)
         .filter(
           ({ block, call }) =>
-            /^ {4}environment:|^ {4}permissions: write-all|(?:contents|packages|id-token): write|^ {4}secrets: inherit/m.test(
-              block,
-            ) && !workflows.includes(call?.replace(/^\.\//, "")),
+            RELEASE_AUTHORITY.test(block) && !workflows.includes(call?.replace(/^\.\//, "")),
         )
-        .map(({ name }) => `${path} ${name}`),
-    ]);
+        .map(({ name }) => `${path} ${name}`);
+      return WORKFLOW_WRITE.test(source) ? [`${path} (workflow permissions)`].concat(jobs) : jobs;
+    });
 }
 
 const sources = repositorySources();
@@ -397,7 +396,9 @@ describe("external actions are pinned by commit", () => {
     for (const [path, source] of sources) {
       const parsed = path.startsWith(".github/actions/")
         ? parseSteps(source, 4).map(({ uses }) => uses)
-        : parseJobs(source).flatMap(({ call, steps }) => [call, ...steps.map(({ uses }) => uses)]);
+        : parseJobs(source).flatMap(({ call, steps }) =>
+            [call].concat(steps.map(({ uses }) => uses)),
+          );
       const written = actionReferences(source).map((value) => value.replace(/\s+#.*$/, ""));
       assert.deepEqual(parsed.filter(Boolean), written, path);
     }
