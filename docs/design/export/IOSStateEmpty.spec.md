@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=welcome | ios | partial | 0 |
+| state=welcome | ios | partial | 1 |
 | state=signingIn / failed / offline | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSStateEmpty` into `docs/design/export/IOSStateEmpty/`, 2×, not committed):

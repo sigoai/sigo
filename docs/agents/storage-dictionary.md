@@ -500,6 +500,7 @@ All stored via `expo-secure-store`:
 SQLite keys under `sigo.access-fence.<kind>.<scope>` record the closed Service or Environment as JSON while access remains blocked. Startup retries scoped erasure for recorded fences. Verified authorization removes the applicable fence after erasure. Mobile Add phone can stage a Service fence with a SHA-256 receipt for the candidate bearer before the secure cookie is written. Startup applies and finishes the replacement only when the secure cookie matches the receipt. An explicit Service closure replaces the receipt with a regular closed-scope marker.
 
 - `<prefix>_cookie`, `<prefix>_session_data` → expoClient account session cookies & cache (credential; prefixed per service origin; cleared on sign-out).
+- `<prefix>_issuer` → origin of the Service that issued the session in `<prefix>_cookie` (not a credential; written after each cookie write by `issuerBoundStorage` in `account/service-storage.ts`; kept on sign-out). When it differs from the target Service, the cookie reads as signed out and is not sent. Migration (SIGO-1262): a cookie saved before this key existed stays valid, and the next asynchronous session read records the origin its prefix names.
 
 ## Mobile App Group File
 

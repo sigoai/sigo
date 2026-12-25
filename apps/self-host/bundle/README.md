@@ -69,7 +69,7 @@ Expect `"service":"sigo"`, your configured sign-in providers, `jwks` starting wi
 Next:
 
 1. On the Web or mobile sign-in screen, choose **Use self-hosted server** (or **Change server**) and enter `$R`. If anything is misconfigured, the screen reports why: invalid URL format, unreachable host, not a Sigo service, service-declared origin mismatch (check `SIGO_SERVICE_ORIGIN`), another Web origin required (check `SIGO_WEB_ORIGIN`), or no sign-in providers configured.
-2. Sign in with GitHub or Google.
+2. On Web, sign in with GitHub or Google. On mobile, scan the `Add phone` QR code from a signed-in computer (step 3 first).
 3. On your computer, run `SIGO_SERVICE_ORIGIN=$R sigo login`, confirm in your browser, accept the Computer link prompt, and open the computer from **My computers** to view terminals.
 
 Accounts and computers belong to a single service: switching services requires signing in again, and computers need to be unlinked and then linked to the new Service.
@@ -86,5 +86,5 @@ Apply the D1 migrations on the Service. See the [operator runbook](https://githu
 
 ## Not supported
 
-- Native Sign in with Apple / Google one-tap in the official mobile app is only available for the official service; self-hosted services sign in via the system browser. See `docs/self-host.md` in the upstream repository for the security rationale.
+- Sign in with Apple, GitHub, or Google on the mobile sign-in screen is only available for the official service; on a self-hosted service, the phone signs in by scanning `Add phone` on a signed-in computer. See `docs/self-host.md` in the upstream repository for the security rationale.
 - Docker and non-Cloudflare deployments are not currently supported.

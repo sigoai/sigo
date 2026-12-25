@@ -17,8 +17,7 @@ export function openMobilePush(
     readonly goToInbox: () => void;
     readonly dismissDetailOverlays: () => void;
     readonly setNav: (update: (current: MobileNavigationState) => MobileNavigationState) => void;
-    readonly setWorkspaceJoinService: (service: URL | undefined) => void;
-    readonly setWorkspaceJoin: (target: MobileWorkspaceJoinTarget | undefined) => void;
+    readonly openWorkspaceJoin: (target: MobileWorkspaceJoinTarget, service: URL) => void;
     readonly setVerification: (verification: InboxVerification | undefined) => void;
   },
 ) {
@@ -26,13 +25,15 @@ export function openMobilePush(
   if (deps.service?.origin !== pushService.origin && !deps.chooseService(pushService)) return;
   if (workspace) {
     if (workspace.kind === "workspace_invitation") {
-      deps.setWorkspaceJoinService(pushService);
-      deps.setWorkspaceJoin({
-        kind: "invitationId",
-        invitationId: workspace.invitationId,
-        workspaceId: workspace.workspaceId,
-        workspaceName: workspace.workspaceName,
-      });
+      deps.openWorkspaceJoin(
+        {
+          kind: "invitationId",
+          invitationId: workspace.invitationId,
+          workspaceId: workspace.workspaceId,
+          workspaceName: workspace.workspaceName,
+        },
+        pushService,
+      );
       return;
     }
     deps.goToInbox();
