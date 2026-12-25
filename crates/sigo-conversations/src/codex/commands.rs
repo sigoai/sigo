@@ -1,17 +1,16 @@
-//! The commands and skills of Codex. Transitional: SIGO-1306 replaces the scan of its folders by what Codex reports.
+//! The commands and skills of Codex: its skills as it reports them itself (ADR-0099), its commands from a table.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::process::Command;
 
+use serde_json::{Value, json};
 use sigo_protocol::chat::v1::{ChatCommand, ChatCommandKind, ChatCommandSource};
 
 use crate::adapter::{AdapterPaths, TerminalFacts};
-use crate::commands::{Listed, built_in, without_doubles};
-use crate::query::Queries;
-use crate::skill_files::{markdown_entry, read_head, skills_in};
+use crate::commands::{Listed, built_in, entry, without_doubles};
+use crate::query::{self, ANSWERS_WITHIN, Queries, QueryFailed};
 
-const MAX_FILES: usize = 400;
-
+/// The commands of its interface (0.179.0). It reports none of them, and it has no commands of the person's own.
 const BUILT_IN: &[(&str, &str)] = &[
     ("model", "Choose the model and how long it thinks"),
     ("status", "Show the session's settings and token usage"),
@@ -20,7 +19,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("skills", "Choose a skill"),
     ("resume", "Resume a saved chat"),
     ("mcp", "List MCP tools"),
-    ("fast", "Twice the speed, for more usage"),
+    ("fast", "Faster answers, for more usage"),
     ("presets", "Run or save prompts and commands"),
     ("ide", "Include the open files and selection of your editor"),
     ("keymap", "Change the shortcuts"),
@@ -33,6 +32,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("review", "Review the current changes"),
     ("rename", "Rename this chat"),
     ("new", "Start a new chat"),
+    ("clear", "Clear the terminal and start a new chat"),
     ("archive", "Archive this chat"),
     ("delete", "Delete this chat for good"),
     ("fork", "Fork this chat"),
@@ -47,6 +47,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("goal", "Work towards a goal for a long time"),
     ("persistent", "Turn on persistent mode"),
     ("agents", "Open the agents"),
+    ("subagents", "Switch between the subagents of this chat"),
     ("side", "Start a side conversation"),
     ("copy", "Copy the last response"),
     ("export", "Export the conversation as Markdown"),
@@ -71,45 +72,88 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("stop", "Stop all background terminals"),
 ];
 
-#[expect(clippy::unnecessary_wraps, reason = "every agent has the same lister")]
-pub(super) fn list(terminal: &TerminalFacts, paths: &AdapterPaths, _: &Queries) -> Listed {
-    let mut list = built_in(BUILT_IN);
-    for (folder, source) in [
-        (terminal.cwd.join(".codex"), ChatCommandSource::Project),
-        (terminal.cwd.join(".agents"), ChatCommandSource::Project),
-        (paths.codex_home.clone(), ChatCommandSource::Personal),
-    ] {
-        list.extend(command_files(&folder.join("commands"), source));
-        list.extend(skills_in(&folder.join("skills"), '$', source));
-    }
+/// The number of the question about skills.
+const SKILLS: u64 = 2;
+
+/// Asks a process of its own. It starts no thread, so there is no conversation, no hook, no MCP server and no model.
+pub(super) fn list(terminal: &TerminalFacts, paths: &AdapterPaths, queries: &Queries) -> Listed {
+    let program = queries
+        .find_program(&terminal.argv, &["codex"])
+        .ok_or(QueryFailed::DidNotStart)?;
+    let mut command = query::command(&program, &terminal.cwd);
+    command
+        .arg("app-server")
+        // It updates the person's plugin marketplaces at every start. Ended in the middle, that leaves half a copy.
+        .env("GIT_ALLOW_PROTOCOL", "none");
+    use_home(&mut command, paths);
+    let mut list = queries
+        .ask(command, &questions(&terminal.cwd), ANSWERS_WITHIN, answer)?
+        .ok_or(QueryFailed::NoAnswer)?;
+    list.extend(built_in(BUILT_IN));
     Ok(without_doubles(list))
 }
 
-fn collect_md_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if out.len() >= MAX_FILES {
-            break;
-        }
-        let path = entry.path();
-        if path.is_dir() {
-            collect_md_files(&path, out);
-        } else if path.extension().and_then(|e| e.to_str()) == Some("md") {
-            out.push(path);
-        }
+/// Set only when it is not the default: Codex refuses a folder that is named and not there.
+fn use_home(command: &mut Command, paths: &AdapterPaths) {
+    let default = std::env::var_os("HOME").map(|home| Path::new(&home).join(".codex"));
+    if default.as_ref() != Some(&paths.codex_home) {
+        command.env("CODEX_HOME", &paths.codex_home);
     }
 }
 
-fn command_files(folder: &Path, source: ChatCommandSource) -> Vec<ChatCommand> {
-    let mut paths = Vec::new();
-    collect_md_files(folder, &mut paths);
-    paths
-        .iter()
-        .filter_map(|path| {
-            let name = format!("/{}", path.file_stem()?.to_str()?);
-            markdown_entry(&name, &read_head(path)?, ChatCommandKind::Command, source)
-        })
-        .collect()
+fn questions(folder: &Path) -> String {
+    let sigo = json!({ "name": "sigo", "title": "Sigo", "version": env!("CARGO_PKG_VERSION") });
+    let hello = json!({ "id": 1, "method": "initialize", "params": { "clientInfo": sigo } });
+    let ready = json!({ "method": "initialized" });
+    let cwds = [folder.to_string_lossy()];
+    let skills = json!({ "id": SKILLS, "method": "skills/list", "params": { "cwds": cwds } });
+    format!("{hello}\n{ready}\n{skills}\n")
+}
+
+/// None while `line` is not the answer; none inside when the answer has no list.
+#[expect(
+    clippy::option_option,
+    reason = "no answer yet and an answer without a list are not the same"
+)]
+fn answer(line: &str) -> Option<Option<Vec<ChatCommand>>> {
+    let line: Value = serde_json::from_str(line).ok()?;
+    if line.get("id")?.as_u64()? != SKILLS {
+        return None;
+    }
+    let skills = line
+        .pointer("/result/data/0/skills")
+        .and_then(Value::as_array);
+    // The project's come first, so they win over the person's with the same name.
+    Some(skills.map(|skills| skills.iter().filter_map(skill).collect()))
+}
+
+fn skill(reported: &Value) -> Option<ChatCommand> {
+    let text = |path: &str| {
+        reported
+            .pointer(path)
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+    };
+    if reported.get("enabled").and_then(Value::as_bool) == Some(false) {
+        return None;
+    }
+    let source = match text("/scope") {
+        // A plugin's skills have the scope `user`.
+        _ if text("/pluginId").is_some() => ChatCommandSource::Plugin,
+        Some("repo") => ChatCommandSource::Project,
+        Some("system") => ChatCommandSource::System,
+        _ => ChatCommandSource::Personal,
+    };
+    // The short ones are for people, the long one tells the model when to use it.
+    let description = text("/interface/shortDescription")
+        .or_else(|| text("/shortDescription"))
+        .or_else(|| text("/description"))
+        .unwrap_or_default();
+    entry(
+        format!("${}", text("/name")?),
+        description,
+        "",
+        ChatCommandKind::Skill,
+        source,
+    )
 }

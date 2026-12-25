@@ -46,6 +46,7 @@ Each agent's adapter reads the list its own way, behind one interface (P3):
   3. `~/.gemini/antigravity-cli/skills`, then `~/.gemini/config/skills`, `~/.gemini/skills` and `~/.agents/skills`.
   4. The skills agy ships with. Only some of them are mounted, so they come from Sigo's table and not from their directory.
 - **Claude Code leaves commands out of its answer that exist only in its interface**, such as `/resume`, `/status` and `/permissions`. Sigo's table adds these and hides entries that make no sense in Chat. What Claude Code reports wins over the table. Other names of a command (`aliases`) are not entries.
+- **Codex's list query starts no thread**, and only a thread runs hooks and MCP servers. Codex also updates the user's plugin marketplaces with git whenever it starts; the query turns git's network off for its process, because ending it in the middle of an update leaves half a copy in the user's Codex folder.
 - **Only the list is read from an answer.** Claude Code's answer also carries account data; it is neither logged nor passed on.
 - **No entry says that it opens a dialog.** Every command works in Chat ([ADR-0102](./0102-one-chat-state-computed-by-the-host.md)).
 - **The Host daemon caches the list** per agent, working directory and configuration directory. It reads the list ahead when a Chat view opens, answers from the cache and refreshes behind it, drops an entry when a skill directory it came from changes, and runs one query per key at a time (P1: the menu has content at once).
