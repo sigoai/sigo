@@ -9,7 +9,10 @@ use std::time::Instant;
 
 use nsh_core::prelude::{JsObject, SharedString, Signal, signal, spawn};
 use serde::{Deserialize, Serialize};
-use sigo_chat_client::{ChatPort, ChatRow, ChatTarget, ChatTerminal, ChatTerminals, ChatWatch};
+use sigo_chat_client::{
+    ChatConnect, ChatPort, ChatRow, ChatTarget, ChatTerminal, ChatTerminals, ChatWatch,
+};
+use sigo_environment_client::transport::BoxFuture;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -84,6 +87,25 @@ struct ChatControllerInner {
     view_mode_revision: AtomicU64,
 }
 
+/// Chat reaches the computer in front of the window.
+struct FrontComputer(WorkbenchManager);
+
+impl ChatConnect for FrontComputer {
+    fn port(&self, target: &ChatTarget) -> Option<Arc<dyn ChatPort>> {
+        let connected = self.0.connected_core();
+        let front = connected.filter(|core| core.environment_id == target.environment_id)?;
+        Some(Arc::new(front.env))
+    }
+
+    fn changed(&self) -> BoxFuture<'static, ()> {
+        let mut front = self.0.subscribe_connected_core();
+        Box::pin(async move {
+            // The workbench lives as long as the app.
+            let _ = front.changed().await;
+        })
+    }
+}
+
 /// Process-wide native Chat controller owned by `CompositionRoot`.
 #[derive(Clone)]
 pub struct ChatController {
@@ -99,14 +121,7 @@ impl ChatController {
         let terminal_prefs = load_view_prefs(&prefs_path);
         let initial = build_view_modes_snapshot(&BTreeMap::new(), &terminal_prefs, 0);
         let (view_modes_tx, _) = watch::channel(initial);
-        let connections = workbench.clone();
-        let terminals = ChatTerminals::new(Arc::new(move |target| {
-            let connected = connections
-                .connected_core()
-                .filter(|core| core.environment_id == target.environment_id)?;
-            let port: Arc<dyn ChatPort> = Arc::new(connected.env);
-            Some(port)
-        }));
+        let terminals = ChatTerminals::new(Arc::new(FrontComputer(workbench.clone())));
         Self {
             inner: Arc::new(ChatControllerInner {
                 workbench,

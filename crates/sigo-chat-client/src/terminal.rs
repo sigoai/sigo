@@ -20,7 +20,8 @@ use crate::state::{ChatRow, ChatState, apply, json, prepend_older};
 const ROWS: u32 = 100;
 /// Terminals whose last rows stay in memory after their view closed.
 const KEPT_TERMINALS: usize = 20;
-/// The pause before the first new try; it doubles four times, to eight seconds.
+/// The pause before the first new try on the same connection; it doubles four times, to eight
+/// seconds.
 const RETRY: Duration = Duration::from_millis(500);
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long a message whose reply was lost may take to show up in the conversation once updates arrive again.
@@ -28,8 +29,15 @@ const ARRIVES: Duration = Duration::from_secs(10);
 /// An image of 8 MiB over a slow relay.
 const IMAGE_TIMEOUT: Duration = Duration::from_mins(5);
 
-/// The two kinds of call a Chat view makes to its computer.
+/// The connection a Chat view has to its computer. It connects again by itself.
 pub trait ChatPort: Send + Sync {
+    /// Waits until the connection is open with another generation than `after`. Fails when it will
+    /// not open again by itself.
+    fn next_generation(
+        &self,
+        after: Option<u64>,
+    ) -> BoxFuture<'_, Result<u64, EnvironmentClientError>>;
+
     fn call<'a>(
         &'a self,
         method: &'a str,
@@ -37,6 +45,7 @@ pub trait ChatPort: Send + Sync {
         timeout: Duration,
     ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>>;
 
+    /// Opens the stream on the connection as it is; it does not connect.
     fn watch(
         &self,
         request: Vec<u8>,
@@ -44,6 +53,13 @@ pub trait ChatPort: Send + Sync {
 }
 
 impl ChatPort for EnvironmentClient {
+    fn next_generation(
+        &self,
+        after: Option<u64>,
+    ) -> BoxFuture<'_, Result<u64, EnvironmentClientError>> {
+        Box::pin(self.next_generation(after))
+    }
+
     fn call<'a>(
         &'a self,
         method: &'a str,
@@ -57,12 +73,18 @@ impl ChatPort for EnvironmentClient {
         &self,
         request: Vec<u8>,
     ) -> BoxFuture<'_, Result<Box<dyn RpcResponseStreamPort>, EnvironmentClientError>> {
-        Box::pin(self.open_server_stream_bytes(methods::WATCH, request))
+        Box::pin(self.open_server_stream_bytes_on_channel(methods::WATCH, request))
     }
 }
 
-/// The connection to the computer a terminal runs on, as it is now; `None` while there is none.
-pub type ChatConnect = Arc<dyn Fn(&ChatTarget) -> Option<Arc<dyn ChatPort>> + Send + Sync>;
+/// Where Chat finds the connection to the computer a terminal runs on.
+pub trait ChatConnect: Send + Sync {
+    /// The connection as it is now; `None` while there is none.
+    fn port(&self, target: &ChatTarget) -> Option<Arc<dyn ChatPort>>;
+
+    /// Resolves once `port` may answer something else than at the time of this call.
+    fn changed(&self) -> BoxFuture<'static, ()>;
+}
 
 /// The agent terminal a Chat view shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,7 +192,7 @@ struct Inner {
     target: ChatTarget,
     /// The computer's name, for a message that says it did not reply.
     computer: String,
-    connect: ChatConnect,
+    connect: Arc<dyn ChatConnect>,
     data: Mutex<Data>,
     rows: watch::Sender<Arc<[ChatRow]>>,
     view: watch::Sender<Arc<str>>,
@@ -209,7 +231,7 @@ impl Drop for ChatWatch {
 
 impl ChatTerminal {
     #[must_use]
-    pub fn new(target: ChatTarget, computer: String, connect: ChatConnect) -> Self {
+    pub fn new(target: ChatTarget, computer: String, connect: Arc<dyn ChatConnect>) -> Self {
         let data = Data {
             connection: Connection::Idle,
             state: None,
@@ -515,7 +537,8 @@ impl Inner {
     }
 
     fn port(&self) -> Result<Arc<dyn ChatPort>, EnvironmentClientError> {
-        (self.connect)(&self.target).ok_or(ChannelError::NotConnected.into())
+        let port = self.connect.port(&self.target);
+        port.ok_or(ChannelError::NotConnected.into())
     }
 
     /// One call within `timeout`, connecting included.
@@ -574,42 +597,111 @@ impl Inner {
         }
     }
 
-    /// Follows the terminal, and connects again, until `stop`.
+    /// Follows the terminal until `stop`.
+    ///
+    /// The stream opens once for each generation of the connection, and at once when another
+    /// connection takes its place (ADR-0093). Only a stream that ended on a connection that stays
+    /// is opened again after a pause.
     async fn run(self: Arc<Self>, stop: CancellationToken) {
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => {}
+            () = self.follow_connections(&stop) => {}
+        }
+    }
+
+    async fn follow_connections(&self, stop: &CancellationToken) {
+        let mut replaced = self.connect.changed();
+        let mut tried = None;
         let mut failures = 0;
         loop {
-            let connection = tokio::select! {
+            let next = tokio::select! {
                 biased;
-                () = stop.cancelled() => return,
-                connection = self.follow(&stop, &mut failures) => connection,
-            };
-            self.update(|data| {
-                if !stop.is_cancelled() {
-                    data.connection = connection;
+                () = &mut replaced => {
+                    replaced = self.connect.changed();
+                    tried = None;
+                    continue;
                 }
-            });
+                next = self.next_connection(tried, RETRY * (1 << failures), stop) => next,
+            };
+            let Some((port, generation)) = next else {
+                self.stands(stop, Connection::Ended);
+                return;
+            };
+            failures = if tried == Some(generation) {
+                (failures + 1).min(4)
+            } else {
+                0
+            };
+            tried = Some(generation);
+            let connection = self.follow(&*port, stop, &mut failures).await;
+            self.stands(stop, connection);
             if matches!(connection, Connection::Ended | Connection::Unsupported) {
                 return;
-            }
-            let pause = RETRY * (1 << failures);
-            failures = (failures + 1).min(4);
-            tokio::select! {
-                biased;
-                () = stop.cancelled() => return,
-                () = self.retry.notified() => {}
-                () = tokio::time::sleep(pause) => {}
             }
         }
     }
 
+    /// The connection to open the stream on, and its generation. The generation that was `tried`
+    /// comes again after `pause`, or sooner with `retry`. `None` once this device lost access. It
+    /// never resolves while only another connection can help.
+    async fn next_connection(
+        &self,
+        tried: Option<u64>,
+        pause: Duration,
+        stop: &CancellationToken,
+    ) -> Option<(Arc<dyn ChatPort>, u64)> {
+        let Some(port) = self.connect.port(&self.target) else {
+            self.stands(stop, Connection::Waiting);
+            return std::future::pending().await;
+        };
+        if tried.is_some() {
+            tokio::select! {
+                biased;
+                _ = port.next_generation(tried) => {}
+                () = self.retry.notified() => {}
+                () = tokio::time::sleep(pause) => {}
+            }
+        }
+        let next = tokio::select! {
+            biased;
+            open = port.next_generation(None) => open,
+            () = std::future::ready(()) => {
+                self.stands(stop, Connection::Waiting);
+                port.next_generation(None).await
+            }
+        };
+        match next {
+            Ok(generation) => Some((port, generation)),
+            Err(EnvironmentClientError::Channel(ChannelError::DeviceRevoked)) => None,
+            Err(_) => {
+                self.stands(stop, Connection::Waiting);
+                std::future::pending().await
+            }
+        }
+    }
+
+    fn stands(&self, stop: &CancellationToken, connection: Connection) {
+        self.update(|data| {
+            if !stop.is_cancelled() {
+                data.connection = connection;
+            }
+        });
+    }
+
     /// Reads one stream to its end and says how the terminal stands then.
-    async fn follow(&self, stop: &CancellationToken, failures: &mut u32) -> Connection {
+    async fn follow(
+        &self,
+        port: &dyn ChatPort,
+        stop: &CancellationToken,
+        failures: &mut u32,
+    ) -> Connection {
         let read = async {
             let request = pb::ChatServiceWatchRequest {
                 terminal: Some(self.terminal()),
                 rows: ROWS,
             };
-            let mut stream = self.port()?.watch(request.encode_to_vec()).await?;
+            let mut stream = port.watch(request.encode_to_vec()).await?;
             while let Some(bytes) = stream.recv().await? {
                 let update: pb::ChatServiceWatchResponse = decode(&bytes)?;
                 *failures = 0;
@@ -673,14 +765,14 @@ fn now_ms() -> i64 {
 /// The terminals whose Chat was opened last. A view that opens again draws at once from what it
 /// had; nothing is written to disk.
 pub struct ChatTerminals {
-    connect: ChatConnect,
+    connect: Arc<dyn ChatConnect>,
     /// The one opened last at the end.
     recent: Mutex<Vec<ChatTerminal>>,
 }
 
 impl ChatTerminals {
     #[must_use]
-    pub fn new(connect: ChatConnect) -> Self {
+    pub fn new(connect: Arc<dyn ChatConnect>) -> Self {
         Self {
             connect,
             recent: Mutex::default(),

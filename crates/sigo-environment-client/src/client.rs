@@ -313,6 +313,35 @@ impl EnvironmentClient {
         self.inner.generation_tx.subscribe()
     }
 
+    /// Waits for an open Secure channel of another generation than `after`, and never dials.
+    ///
+    /// Fails only when no channel will come by itself: [`ChannelError::DeviceRevoked`] when the
+    /// computer no longer accepts this device, and [`EnvironmentClientError::Closed`] after
+    /// [`Self::shutdown`].
+    pub async fn next_generation(&self, after: Option<u64>) -> Result<u64, EnvironmentClientError> {
+        let mut snapshots = self.subscribe();
+        loop {
+            if self.inner.shutdown.is_cancelled() {
+                return Err(EnvironmentClientError::Closed);
+            }
+            {
+                let snapshot = snapshots.borrow_and_update();
+                if snapshot.connected && after != Some(snapshot.generation) {
+                    return Ok(snapshot.generation);
+                }
+                if let Some(err @ EnvironmentClientError::Channel(ChannelError::DeviceRevoked)) =
+                    snapshot_terminal_error(&snapshot)
+                {
+                    return Err(err);
+                }
+            }
+            tokio::select! {
+                () = self.inner.shutdown.cancelled() => {}
+                _ = snapshots.changed() => {}
+            }
+        }
+    }
+
     /// Returns the transport target this client connects to.
     #[must_use]
     pub fn target(&self) -> &TransportTarget {
@@ -685,6 +714,22 @@ impl EnvironmentClient {
             Box::pin(async move { conn.open_server_stream_bytes(&method, request).await })
         })
         .await
+    }
+
+    /// Opens a server-streaming protobuf RPC on the Secure channel that is open now. It never
+    /// dials: a stream that lives as long as its channel comes back with
+    /// [`Self::next_generation`].
+    pub async fn open_server_stream_bytes_on_channel(
+        &self,
+        method: &str,
+        request: Vec<u8>,
+    ) -> Result<Box<dyn RpcResponseStreamPort>, EnvironmentClientError> {
+        let conn = self
+            .current_connection()
+            .await
+            .ok_or(ChannelError::NotConnected)?;
+        let opened = conn.open_server_stream_bytes(method, request).await;
+        self.heed_access_verdict(&conn, opened).await
     }
 
     /// Requests an immediate reconnect attempt when disconnected or backing off.

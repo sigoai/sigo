@@ -81,7 +81,7 @@ impl EnvironmentClient {
 
     /// Stops the channel when the computer answered that it no longer accepts this device. Every
     /// call passes here, and no other answer touches the channel.
-    async fn heed_access_verdict<T>(
+    pub(super) async fn heed_access_verdict<T>(
         &self,
         conn: &Arc<dyn EnvironmentConnectionPort>,
         result: Result<T, EnvironmentClientError>,
