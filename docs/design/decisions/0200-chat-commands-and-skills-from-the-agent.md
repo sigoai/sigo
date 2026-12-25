@@ -9,6 +9,8 @@ date: 2026-12-24
 
 > 2026-12-24, decided by the owner in the SIGO-1301 spec after comparing Chat with T3 Code, where `/` finds the skills of the project at once. This page records those decisions and the drawing that follows from them. How the list is read is [ADR-0099](../../adr/0099-agent-command-lists-from-short-lived-processes.md).
 >
+> 2026-12-25, SIGO-1304: pictures no longer close the menu, and the words for a Remote machine are gone.
+>
 > 2026-12-25, brought in line with [ADR-0102](../../adr/0102-one-chat-state-computed-by-the-host.md) and the look of [0198](./0198-everything-an-agent-asks-is-answered-in-chat.md) and [0199](./0199-one-card-at-the-bottom-of-a-chat.md): every command works in Chat, so no row has a terminal mark and nothing switches to Terminal; a row says where it comes from right beside its name; loading is words with a light, without a spinner.
 
 ## Background
@@ -33,7 +35,7 @@ Boards: [ChatComposer](../ChatComposer.dc.html) on Desktop, [IOSChat](../IOSChat
 
 - **`/` opens it while it is the first character of the message**, up to the caret. The full-width `／` does the same. A `/` anywhere else is plain text.
 - **Codex also opens it with `$`**, at the start of the message or after a space, as in its terminal. `$` opens the menu for an agent whose skills are written with `$`, which the list itself says; for Claude Code and Antigravity `$` is plain text.
-- It opens with pictures in the draft (see "Open" below), and before the conversation has started.
+- It opens with pictures in the draft, and before the conversation has started. An agent reads a command only at the start of a message, so the Host daemon writes a message that starts with `/` or `$` before its pictures, and any other after them.
 - While an input method composes a word, Return belongs to the input method: it takes no row and sends nothing.
 
 ### 3. `/` alone shows groups, typed text shows one ranked list
@@ -65,7 +67,8 @@ Boards: [ChatComposer](../ChatComposer.dc.html) on Desktop, [IOSChat](../IOSChat
 ### 5. Taking a row
 
 - **A skill, and a command that takes something, goes into the draft**: its name and one space take the place of what was typed since `/` or `$`, the caret stands after it, and nothing is sent. What it needs can follow.
-- **A built-in command that takes nothing runs at once**, as before ([0099](./0099-chat-composer-commands-and-long-pastes.md)).
+- **A built-in command that takes nothing runs at once**, as before ([0099](./0099-chat-composer-commands-and-long-pastes.md)). It goes alone: pictures in the draft stay for the message they belong to. With other words in the draft it goes into the draft.
+- **A built-in entry that is a prompt for the model counts as a skill**, such as `/dataviz` of Claude Code: its source is `Built-in`, and it goes into the draft.
 - **A command that opens a dialog runs like any other.** Its dialog is a request or the agent's own screen in Chat ([0198](./0198-everything-an-agent-asks-is-answered-in-chat.md)); the pane does not switch to Terminal.
 - **Desktop**: the arrow keys move, `⏎` takes the highlighted row as above, `⇥` puts any row into the draft without running it, and `esc` closes the menu and keeps the text.
 - **Phone**: a tap takes the row as `⏎` does.
@@ -74,15 +77,15 @@ Boards: [ChatComposer](../ChatComposer.dc.html) on Desktop, [IOSChat](../IOSChat
 
 One line of words in the menu's own surface, in `fg-muted`, without an icon tile, a color or a bar at its side:
 
-| When                                  | Words                                                                                 | Board state                         |
-| ------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------- |
-| The first read is under way           | `Loading commands and skills`, with the light of 0199 going through the words         | `commandLoading`, `commandsLoading` |
-| Nothing fits the typed text           | `No command or skill matches /dpl.` For `$`: `No skill matches $dpl.`                 | `commandNone`, `commandsNone`       |
-| The read failed                       | `Commands and skills did not load.`, then the reason in one sentence, and `Try again` | `commandFailed`, `commandsFailed`   |
-| The terminal runs on a Remote machine | `Commands and skills are not listed on a remote machine yet. You can still type one.` | `commandRemote`, `commandsRemote`   |
+| When                        | Words                                                                                 | Board state                         |
+| --------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------- |
+| The first read is under way | `Loading commands and skills`, with the light of 0199 going through the words         | `commandLoading`, `commandsLoading` |
+| Nothing fits the typed text | `No command or skill matches /dpl.` For `$`: `No skill matches $dpl.`                 | `commandNone`, `commandsNone`       |
+| The read failed             | `Commands and skills did not load.`, then the reason in one sentence, and `Try again` | `commandFailed`, `commandsFailed`   |
 
 - **The message field works as if there were no menu.** Typing goes on, and Send and `⏎` send what is written. A command the list does not know can still be typed.
 - **`Try again` is a button**, not the highlighted row, so `⏎` never asks again by accident. A read that takes too long ends as a failed one, with its reason.
+- **A terminal without a list has no menu.** On a Remote machine Chat shows the terminal's own screen and types into it, so the menu cannot open and there are no words for it.
 - **A list that is already there is shown at once.** It is read again behind it: rows change in place, and a read that fails then leaves the list as it is.
 
 ## Rationale
@@ -93,7 +96,7 @@ One line of words in the menu's own surface, in `fg-muted`, without an icon tile
 - **Groups for looking, a ranked list for typing (P1).** With nothing typed the person reads down, and groups say where they are. With text typed they want the best row first, and group names would stand between the first and the second match.
 - **The source on every row (P3).** One row for both lists. In the ranked list it is the only thing that says where a row comes from, and under `Personal` it tells `System` from `Personal`.
 - **Filling the draft for skills (P1).** A skill almost always takes a sentence after it. Running it on `⏎`, as 0099 did for every command, sent it without one.
-- **Four states instead of an empty menu (P1, P4).** Each says what is the case and what to do next, and none of them stands in the way of typing.
+- **A line of words instead of an empty menu (P1, P4).** Each says what is the case and what to do next, and none of them stands in the way of typing.
 
 ## Not covered
 
@@ -106,9 +109,7 @@ One line of words in the menu's own surface, in `fg-muted`, without an icon tile
 
 ## Open
 
-- **Whether Web gets this whole menu** (groups, source, the four states). Until that is decided, Web keeps its flat menu, and what it puts into the draft and sends stays right.
-- **A command together with pictures.** The Host daemon writes the pictures before the text, so an agent no longer sees `/` at the start, and the phone offers no commands while there are pictures. Either the order changes or the menu stays closed; until then each platform stays as it is.
-- **The words for a Remote machine.** Since ADR-0102 a terminal there shows its screen in place of the messages, and the message field types into that screen, so no menu opens. The two board states stay until it is decided whether they are needed.
+- **Whether Web gets this whole menu** (groups, source, the lines of section 6). Until that is decided, Web keeps its flat menu, and what it puts into the draft and sends stays right.
 
 ## Superseded old decisions
 
@@ -118,4 +119,4 @@ One line of words in the menu's own surface, in `fg-muted`, without an icon tile
 
 ## Corresponding check rules
 
-Pending check: no automated check yet; relies on design review. Checked by eye on [ChatComposer](../ChatComposer.dc.html) (`command`, `commandMore`, `commandFilter`, `commandLoading`, `commandNone`, `commandFailed`, `commandRemote`, and for Codex `skill`, `skillFilter`) and [IOSChat](../IOSChat.dc.html) (`commands`, `commandsMore`, `commandsFilter`, `commandsLoading`, `commandsNone`, `commandsFailed`, `commandsRemote`, `codexCommands`, `codexSkills`).
+Pending check: no automated check yet; relies on design review. Checked by eye on [ChatComposer](../ChatComposer.dc.html) (`command`, `commandMore`, `commandFilter`, `commandLoading`, `commandNone`, `commandFailed`, and for Codex `skill`, `skillFilter`) and [IOSChat](../IOSChat.dc.html) (`commands`, `commandsMore`, `commandsFilter`, `commandsLoading`, `commandsNone`, `commandsFailed`, `codexCommands`, `codexSkills`).

@@ -133,7 +133,7 @@ body{margin:0}
       </div>
     </sc-if>
 
-    <!-- / and $: what the agent itself lists for this folder (decision 0200), the same list as on Desktop (ChatComposer). `/` alone shows the groups Project, Commands, Personal, Plugins; typed text gives one ranked list. A row is the text that goes into the message and what it takes, right beside it where it comes from, and under it what it does. A tap takes it. It scrolls after about five rows. What is not a list is one sentence: loading, nothing matches, it did not load, a remote machine -->
+    <!-- / and $: what the agent itself lists for this folder (decision 0200), the same list as on Desktop (ChatComposer). `/` alone shows the groups Project, Commands, Personal, Plugins; typed text gives one ranked list. A row is the text that goes into the message and what it takes, right beside it where it comes from, and under it what it does. A tap takes it. It scrolls after about five rows. What is not a list is one sentence: loading, nothing matches, it did not load -->
     <sc-if value="{{cmds}}" hint-placeholder-val="{{ false }}">
       <div role="listbox" aria-label="{{cmds.label}}" style="{{s.cmds}}">
         <sc-if value="{{cmds.status}}" hint-placeholder-val="{{ false }}">
@@ -247,7 +247,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","longOptions","many","several","longList","permission","panel","page","password","signIn","unsent","stopFailed","notSent","answeredElsewhere","next","home","working","steps","plan","agents","queued","result","blocks","typing","mention","commands","commandsMore","commandsFilter","commandsLoading","commandsNone","commandsFailed","commandsRemote","codexCommands","codexSkills","image","attach","menu","settings","settingsModel","older","loading","loadingLong","notStarted","unavailable","error","offline","largeText"],"default":"question"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","longOptions","many","several","longList","permission","panel","page","password","signIn","unsent","stopFailed","notSent","answeredElsewhere","next","home","working","steps","plan","agents","queued","result","blocks","typing","mention","commands","commandsMore","commandsFilter","commandsLoading","commandsNone","commandsFailed","codexCommands","codexSkills","image","attach","menu","settings","settingsModel","older","loading","loadingLong","notStarted","unavailable","error","offline","largeText"],"default":"question"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -259,11 +259,11 @@ class Component extends DCLogic {
     // question: what a tap on Home or on a notification opens. The names are those of Desktop (ChatThread) where the state is the same. next, home: answered here, and something else waits or nothing does. answeredElsewhere: the answer came from the computer while the notification was still on the lock screen.
     // steps: a run of calls, opened. plan, agents: what goes on beside the text. queued: a message sent while the agent works. older: earlier messages load above while new ones arrive below. largeText: the largest text size and a long name
     // panel, page, password, signIn, stopFailed: the agent's own screen (ChatPanel). unsent: the terminal has text nobody sent. settings, settingsModel: the agent's own settings and limits, behind Model and limits in the menu
-    // commands: `/` alone, the groups from the top. commandsMore: the same list moved on to its end. commandsFilter: `/de`, one ranked list. commandsLoading, commandsNone, commandsFailed, commandsRemote: what stands there when there is no list.
+    // commands: `/` alone, the groups from the top. commandsMore: the same list moved on to its end. commandsFilter: `/de`, one ranked list. commandsLoading, commandsNone, commandsFailed: what stands there when there is no list.
     // codexCommands: Codex's `/`, its commands and its skills, which it writes with `$`. codexSkills: Codex's `$` after a space, skills only. The names are those of Desktop (ChatComposer) with `commands` for `command`
     const state = this.props.state ?? 'question';
     const is = (...names) => names.includes(state);
-    const slash = is('commands', 'commandsMore', 'commandsFilter', 'commandsLoading', 'commandsNone', 'commandsFailed', 'commandsRemote', 'codexCommands');
+    const slash = is('commands', 'commandsMore', 'commandsFilter', 'commandsLoading', 'commandsNone', 'commandsFailed', 'codexCommands');
     const menus = slash || is('codexSkills');
     const under = is('question', 'menu', 'notSent', 'typing', 'mention') || menus;
     const capsule = 'width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-size: ' + body + 'px; line-height: 22px; font-weight: ' + strong + '; text-decoration: none;';
@@ -285,7 +285,6 @@ class Component extends DCLogic {
       password: { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro' },
       offline: { who: 'agy', name: 'Metrics API', place: 'service-api · vps-tokyo' },
       notStarted: { who: 'claude', name: 'Claude Code', place: 'sigo · MacBook Pro' },
-      commandsRemote: { who: 'claude', name: 'Claude Code', place: 'sigo · gpu-box' },
       codexCommands: { who: 'codex', name: 'Review MR 769', place: 'edgex-web · MacBook Pro' }, codexSkills: { who: 'codex', name: 'Review MR 769', place: 'edgex-web · MacBook Pro' },
       largeText: { who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', place: 'edgex-web · MacBook Pro' }
     }[state] ?? sigo;
@@ -406,7 +405,6 @@ class Component extends DCLogic {
       commandsLoading: () => words(all, 'Loading commands and skills', { busy: true }),
       commandsNone: () => words(all, 'No command or skill matches /dpl.'),
       commandsFailed: () => words(all, 'Commands and skills did not load. Claude Code did not answer in time.', { retry: true }),
-      commandsRemote: () => words(all, 'Commands and skills are not listed on a remote machine yet. You can still type one.'),
       codexSkills: () => rows('Skills', ranked(skills, ['$deploy', '$design-board', '$design-review', '$deep-research', '$caveman:caveman']))
     }[state];
     const sheet = sheets[state] ? { ...sheets[state], rows: sheets[state].rows.map((o, i) => ({ ...o, style: listRow(i) + ' align-items: center; gap: 10px; min-height: ' + (o.line ? 66 : 52) + 'px; padding: 8px 16px 8px 18px; font-size: ' + body + 'px; line-height: 22px;' })) } : null;

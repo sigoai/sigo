@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:7dde2869e6731990`
+- Source hash: `sha256:f6cc87ebd39ee5ba`
 - Page title: Component · Chat message field
 - Group: Shared components
 - Preview size: 640 × 380
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `agent` | enum | claude / codex / agy | "claude" |
-| `state` | enum | idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / commandRemote / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear | "idle" |
+| `state` | enum | idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear | "idle" |
 | `bare` | data | — | — |
 | `who` | data | — | — |
 | `placeholder` | data | — | — |
@@ -40,7 +40,7 @@ Manifest records (`docs/design/manifest.json`):
 | agent=claude, state=limits | desktop | partial | 0 |
 | agent=codex, state=idle / model / effort | desktop | partial | 0 |
 | agent=codex, state=command / skill | desktop | partial | 0 |
-| agent=claude, state=commandMore / commandFilter / commandLoading / commandNone / commandFailed / commandRemote | desktop | not-started | 0 |
+| agent=claude, state=commandMore / commandFilter / commandLoading / commandNone / commandFailed | desktop | not-started | 0 |
 | agent=codex, state=commandMore / commandFilter / skillFilter | desktop | not-started | 0 |
 | agent=codex, state=permissions | desktop | not-started | 0 |
 | agent=agy, state=idle / model / effort / limits | desktop | partial | 0 |
@@ -99,8 +99,6 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | agent=claude, state=commandNone | light | `ChatComposer/agent-claude__state-commandNone.light.png` |
 | agent=claude, state=commandFailed | dark | `ChatComposer/agent-claude__state-commandFailed.dark.png` |
 | agent=claude, state=commandFailed | light | `ChatComposer/agent-claude__state-commandFailed.light.png` |
-| agent=claude, state=commandRemote | dark | `ChatComposer/agent-claude__state-commandRemote.dark.png` |
-| agent=claude, state=commandRemote | light | `ChatComposer/agent-claude__state-commandRemote.light.png` |
 | agent=codex, state=commandMore | dark | `ChatComposer/agent-codex__state-commandMore.dark.png` |
 | agent=codex, state=commandMore | light | `ChatComposer/agent-codex__state-commandMore.light.png` |
 | agent=codex, state=commandFilter | dark | `ChatComposer/agent-codex__state-commandFilter.dark.png` |
@@ -308,7 +306,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “No command or skill matches /dpl.”
 - “Commands and skills did not load.”
 - “did not answer in time.”
-- “Commands and skills are not listed on a remote machine yet. You can still type one.”
 - “Skills”
 - “$caveman:caveman”
 - “Keep the app as it is and change the keymap. Then run check again, and tell me which shortcuts people have to learn anew, so I can write it in the release notes.”

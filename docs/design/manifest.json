@@ -1666,7 +1666,7 @@
       "board": "ChatComposer",
       "state": {
         "agent": "claude",
-        "state": "commandMore|commandFilter|commandLoading|commandNone|commandFailed|commandRemote"
+        "state": "commandMore|commandFilter|commandLoading|commandNone|commandFailed"
       },
       "platform": "desktop",
       "target": {},
@@ -3141,7 +3141,7 @@
       "board": "IOSChat",
       "state": {
         "platform": "ios",
-        "state": "longList|page|unsent|stopFailed|notSent|home|plan|agents|queued|mention|commands|older"
+        "state": "longList|page|unsent|stopFailed|notSent|home|plan|agents|queued|mention|commandsMore|older"
       },
       "platform": "ios",
       "target": {
@@ -3203,11 +3203,14 @@
       "board": "IOSChat",
       "state": {
         "platform": "ios",
-        "state": "commandsMore|commandsFilter|commandsLoading|commandsNone|commandsFailed|commandsRemote|codexCommands|codexSkills"
+        "state": "commands|commandsFilter|commandsLoading|commandsNone|commandsFailed|codexCommands|codexSkills"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "fixture": "mobile-gallery:ChatThread",
+      "status": "partial"
     },
     {
       "board": "IOSChat",
@@ -3248,7 +3251,9 @@
         "state": "commands|commandsFilter|commandsFailed|codexSkills"
       },
       "platform": "android",
-      "target": {},
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
       "status": "not-started"
     },
     {

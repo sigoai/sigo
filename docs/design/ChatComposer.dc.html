@@ -38,7 +38,7 @@ body{margin:0}
       </div>
     </sc-if>
 
-    <!-- / and $: what the agent itself lists for this folder (decision 0200). `/` alone shows the groups Project, Commands, Personal, Plugins; typed text gives one ranked list. A row is the text that goes into the message, what it takes, right after them where it comes from (decision 0199), and what it does. It scrolls after ten rows. What is not a list is one line of words: loading, nothing matches, it did not load, a remote machine -->
+    <!-- / and $: what the agent itself lists for this folder (decision 0200). `/` alone shows the groups Project, Commands, Personal, Plugins; typed text gives one ranked list. A row is the text that goes into the message, what it takes, right after them where it comes from (decision 0199), and what it does. It scrolls after ten rows. What is not a list is one line of words: loading, nothing matches, it did not load -->
     <sc-if value="{{picker}}" hint-placeholder-val="{{ false }}">
       <div role="listbox" aria-label="{{picker.label}}" style="{{picker.style}}">
         <sc-if value="{{picker.status}}" hint-placeholder-val="{{ false }}">
@@ -115,13 +115,13 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"agent":{"editor":"enum","options":["claude","codex","agy"],"default":"claude"},"state":{"editor":"enum","options":["idle","typing","working","queue","notSent","image","imageWaiting","plus","mention","command","commandMore","commandFilter","commandLoading","commandNone","commandFailed","commandRemote","skill","skillFilter","model","effort","permissions","settingFailed","limits","limitNear"],"default":"idle"},"bare":{"editor":null},"who":{"editor":null},"placeholder":{"editor":null},"off":{"editor":null},"text":{"editor":null},"part":{"editor":null},"ticked":{"editor":null},"textSize":{"editor":null},"limit":{"editor":null},"$preview":{"width":640,"height":380}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"agent":{"editor":"enum","options":["claude","codex","agy"],"default":"claude"},"state":{"editor":"enum","options":["idle","typing","working","queue","notSent","image","imageWaiting","plus","mention","command","commandMore","commandFilter","commandLoading","commandNone","commandFailed","skill","skillFilter","model","effort","permissions","settingFailed","limits","limitNear"],"default":"idle"},"bare":{"editor":null},"who":{"editor":null},"placeholder":{"editor":null},"off":{"editor":null},"text":{"editor":null},"part":{"editor":null},"ticked":{"editor":null},"textSize":{"editor":null},"limit":{"editor":null},"$preview":{"width":640,"height":380}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // typing: a message of several lines. working: the agent works, Stop takes the place of Send. queue: a message written meanwhile; it waits its turn. notSent: it stays in the field, and Send is how to try again (rule A14).
     // plus, mention: menus for what goes into the message. model, effort, permissions: the agent's own settings; model is drawn while the agent works. settingFailed: the agent kept what it had. limits: the ring with its card open; limitNear: 80% or more, so words stand beside the ring
-    // command: `/` alone, the groups from the top. commandMore: the same list moved on to its end with the arrow keys. commandFilter: `/de`, one ranked list. commandLoading, commandNone, commandFailed, commandRemote: what stands there when there is no list.
+    // command: `/` alone, the groups from the top. commandMore: the same list moved on to its end with the arrow keys. commandFilter: `/de`, one ranked list. commandLoading, commandNone, commandFailed: what stands there when there is no list.
     // skill, skillFilter: Codex's `$`, skills only, at the start or after a space; for the other agents `$` is plain text and no menu opens
     const state = this.props.state ?? 'idle';
     const who = this.props.agent ?? 'claude', codex = who === 'codex', agy = who === 'agy';
@@ -200,7 +200,6 @@ class Component extends DCLogic {
       commandLoading: () => words(all, 'Loading commands and skills', { busy: true }),
       commandNone: () => words(all, 'No command or skill matches /dpl.'),
       commandFailed: () => words(all, 'Commands and skills did not load. ' + agentName + ' did not answer in time.', { retry: true }),
-      commandRemote: () => words(all, 'Commands and skills are not listed on a remote machine yet. You can still type one.'),
       skill: () => codex ? list('Skills', grouped(skills, skills[0].name)) : null,
       skillFilter: () => codex ? list('Skills', ranked(skills, ['$deploy', '$design-board', '$design-review', '$deep-research', '$caveman:caveman'])) : null
     };
@@ -213,7 +212,7 @@ class Component extends DCLogic {
       queue: [plain('Also add it to the changelog when you are done.')],
       notSent: [plain('Also add it to the changelog when you are done.')],
       ...(withImages && { [state]: [plain('The hint is cut off in '), chip('keymap-settings.tsx'), plain(', see the pictures')] }),
-      mention: [plain('Compare the menu with @keymap')], command: [plain('/')], commandMore: [plain('/')], commandFilter: [plain('/de')], commandLoading: [plain('/')], commandNone: [plain('/dpl')], commandFailed: [plain('/')], commandRemote: [plain('/')],
+      mention: [plain('Compare the menu with @keymap')], command: [plain('/')], commandMore: [plain('/')], commandFilter: [plain('/de')], commandLoading: [plain('/')], commandNone: [plain('/dpl')], commandFailed: [plain('/')],
       skill: [plain('$')], skillFilter: [plain('Compare it with the board, use $de')]
     }[state] ?? null;
     const asks = { model: 'Model', effort: 'Effort', permissions: 'Permissions' };

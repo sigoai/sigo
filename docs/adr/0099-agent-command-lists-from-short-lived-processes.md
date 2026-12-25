@@ -28,7 +28,7 @@ A list query, for every agent, keeps these rules:
 - **No Conversation.** It saves no session and writes no **Transcript**. Nothing appears in the agent's history.
 - **No side effects.** It runs none of the user's hooks, connects to no MCP server and calls no model, so it costs nothing and changes nothing. Hooks and MCP are turned off for this one process; the user's own agent configuration is never edited, as in ADR-0086.
 - **The agent of the terminal.** The working directory is the one of the terminal's foreground program. The executable is that program when it is the agent, seen through Sigo's own launch wrapper, and otherwise the one the adapter already resolves. The configuration directory is the one the adapter already reads the agent's files from.
-- **Bounded.** It has a timeout and leaves no process behind, whether it ends, fails or times out.
+- **Bounded.** It has a timeout and leaves no process behind, whether it ends, fails or times out. It is asked to end first and killed only when it does not, because Claude Code removes the session record of its own process (`sessions/<pid>.json`) only when it ends by itself.
 - **It never touches the terminal.** It types nothing into the agent's own program and reads nothing from its screen ("Never type blind" in ADR-0086 is not involved).
 
 Each agent's adapter reads the list its own way, behind one interface (P3):
@@ -45,7 +45,7 @@ Each agent's adapter reads the list its own way, behind one interface (P3):
   2. The directories that `.agents/skills.json` declares.
   3. `~/.gemini/antigravity-cli/skills`, then `~/.gemini/config/skills`, `~/.gemini/skills` and `~/.agents/skills`.
   4. The skills agy ships with. Only some of them are mounted, so they come from Sigo's table and not from their directory.
-- **Claude Code leaves commands out of its answer that exist only in its interface**, such as `/resume`, `/status` and `/permissions`. Sigo's table adds these and hides entries that make no sense in Chat. What Claude Code reports wins over the table.
+- **Claude Code leaves commands out of its answer that exist only in its interface**, such as `/resume`, `/status` and `/permissions`. Sigo's table adds these and hides entries that make no sense in Chat. What Claude Code reports wins over the table. Other names of a command (`aliases`) are not entries.
 - **Only the list is read from an answer.** Claude Code's answer also carries account data; it is neither logged nor passed on.
 - **No entry says that it opens a dialog.** Every command works in Chat ([ADR-0102](./0102-one-chat-state-computed-by-the-host.md)).
 - **The Host daemon caches the list** per agent, working directory and configuration directory. It reads the list ahead when a Chat view opens, answers from the cache and refreshes behind it, drops an entry when a skill directory it came from changes, and runs one query per key at a time (P1: the menu has content at once).

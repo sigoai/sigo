@@ -3,7 +3,7 @@
 # iOS · Chat view (IOSChat)
 
 - Source: [IOSChat.dc.html](../IOSChat.dc.html)
-- Source hash: `sha256:76c81d6d8eedf077`
+- Source hash: `sha256:6c600665a23c6e93`
 - Page title: Sigo iOS chat view
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | question / longOptions / many / several / longList / permission / panel / page / password / signIn / unsent / stopFailed / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / commandsMore / commandsFilter / commandsLoading / commandsNone / commandsFailed / commandsRemote / codexCommands / codexSkills / image / attach / menu / settings / settingsModel / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText | "question" |
+| `state` | enum | question / longOptions / many / several / longList / permission / panel / page / password / signIn / unsent / stopFailed / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / commandsMore / commandsFilter / commandsLoading / commandsNone / commandsFailed / codexCommands / codexSkills / image / attach / menu / settings / settingsModel / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText | "question" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -26,12 +26,12 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=question / longOptions / many / several / permission / panel / password / signIn / answeredElsewhere | ios | partial | 0 |
 | platform=ios, state=working / steps / blocks / result / typing / image | ios | partial | 0 |
 | platform=ios, state=loading / notStarted / unavailable / error / offline | ios | partial | 0 |
-| platform=ios, state=longList / page / unsent / stopFailed / notSent / home / plan / agents / queued / mention / commands / older | ios | partial | 0 |
+| platform=ios, state=longList / page / unsent / stopFailed / notSent / home / plan / agents / queued / mention / commandsMore / older | ios | partial | 0 |
 | platform=ios, state=attach | ios | partial | 0 |
 | platform=ios, state=menu | ios | partial | 0 |
 | platform=ios, state=settings / settingsModel | ios | partial | 0 |
 | platform=ios, state=next / loadingLong / largeText | ios | not-started | 0 |
-| platform=ios, state=commandsMore / commandsFilter / commandsLoading / commandsNone / commandsFailed / commandsRemote / codexCommands / codexSkills | ios | not-started | 0 |
+| platform=ios, state=commands / commandsFilter / commandsLoading / commandsNone / commandsFailed / codexCommands / codexSkills | ios | partial | 0 |
 | platform=android, state=question / longOptions / working / menu / offline | android | not-started | 0 |
 | platform=android, state=result / next / notSent / largeText | android | not-started | 0 |
 | platform=android, state=many / several / longList / permission / panel / page / signIn / unsent / stopFailed / settings / settingsModel / password | android | not-started | 0 |
@@ -101,8 +101,8 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 | platform=ios, state=queued | light | `IOSChat/platform-ios__state-queued.light.png` |
 | platform=ios, state=mention | dark | `IOSChat/platform-ios__state-mention.dark.png` |
 | platform=ios, state=mention | light | `IOSChat/platform-ios__state-mention.light.png` |
-| platform=ios, state=commands | dark | `IOSChat/platform-ios__state-commands.dark.png` |
-| platform=ios, state=commands | light | `IOSChat/platform-ios__state-commands.light.png` |
+| platform=ios, state=commandsMore | dark | `IOSChat/platform-ios__state-commandsMore.dark.png` |
+| platform=ios, state=commandsMore | light | `IOSChat/platform-ios__state-commandsMore.light.png` |
 | platform=ios, state=older | dark | `IOSChat/platform-ios__state-older.dark.png` |
 | platform=ios, state=older | light | `IOSChat/platform-ios__state-older.light.png` |
 | platform=ios, state=attach | dark | `IOSChat/platform-ios__state-attach.dark.png` |
@@ -119,8 +119,8 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 | platform=ios, state=loadingLong | light | `IOSChat/platform-ios__state-loadingLong.light.png` |
 | platform=ios, state=largeText | dark | `IOSChat/platform-ios__state-largeText.dark.png` |
 | platform=ios, state=largeText | light | `IOSChat/platform-ios__state-largeText.light.png` |
-| platform=ios, state=commandsMore | dark | `IOSChat/platform-ios__state-commandsMore.dark.png` |
-| platform=ios, state=commandsMore | light | `IOSChat/platform-ios__state-commandsMore.light.png` |
+| platform=ios, state=commands | dark | `IOSChat/platform-ios__state-commands.dark.png` |
+| platform=ios, state=commands | light | `IOSChat/platform-ios__state-commands.light.png` |
 | platform=ios, state=commandsFilter | dark | `IOSChat/platform-ios__state-commandsFilter.dark.png` |
 | platform=ios, state=commandsFilter | light | `IOSChat/platform-ios__state-commandsFilter.light.png` |
 | platform=ios, state=commandsLoading | dark | `IOSChat/platform-ios__state-commandsLoading.dark.png` |
@@ -129,8 +129,6 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 | platform=ios, state=commandsNone | light | `IOSChat/platform-ios__state-commandsNone.light.png` |
 | platform=ios, state=commandsFailed | dark | `IOSChat/platform-ios__state-commandsFailed.dark.png` |
 | platform=ios, state=commandsFailed | light | `IOSChat/platform-ios__state-commandsFailed.light.png` |
-| platform=ios, state=commandsRemote | dark | `IOSChat/platform-ios__state-commandsRemote.dark.png` |
-| platform=ios, state=commandsRemote | light | `IOSChat/platform-ios__state-commandsRemote.light.png` |
 | platform=ios, state=codexCommands | dark | `IOSChat/platform-ios__state-codexCommands.dark.png` |
 | platform=ios, state=codexCommands | light | `IOSChat/platform-ios__state-codexCommands.light.png` |
 | platform=ios, state=codexSkills | dark | `IOSChat/platform-ios__state-codexSkills.dark.png` |
@@ -523,7 +521,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Metrics API”
 - “service-api · vps-tokyo”
 - “Claude Code”
-- “sigo · gpu-box”
 - “Review MR 769”
 - “Translate every checkout error and check that no language wraps badly”
 - “Wrap up SIGO-13: merge what is left, run check, then tick acceptance.”
@@ -671,7 +668,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Loading commands and skills”
 - “No command or skill matches /dpl.”
 - “Commands and skills did not load. Claude Code did not answer in time.”
-- “Commands and skills are not listed on a remote machine yet. You can still type one.”
 - “Skills”
 - “$caveman:caveman”
 - “Merge SIGO-19 to SIGO-22”
