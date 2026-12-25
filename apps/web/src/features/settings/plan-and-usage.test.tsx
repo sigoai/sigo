@@ -5,7 +5,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { BotOfflineStrip, BotQuotaLockCard } from "../bots/bot-chat-view.tsx";
+import { BotOfflineStrip, BotQuotaLockCard } from "../bots/bot-chat-cards.tsx";
 import { meterWarns, PlanAndUsageView } from "./plan-and-usage.tsx";
 
 afterEach(() => cleanup());

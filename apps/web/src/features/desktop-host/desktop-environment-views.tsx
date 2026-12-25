@@ -1,6 +1,6 @@
 import type { BotSummary } from "@sigo/bots/contract";
 
-import { BotChatView } from "../bots/bot-chat-view.tsx";
+import { BotPage } from "../bots/bot-page.tsx";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
 import { environmentClient } from "../environment/environment-api.ts";
 import { EnvironmentContext, type EnvironmentSession } from "../environment/environment-context.ts";
@@ -35,7 +35,7 @@ export function DesktopBotSurface({
         data-slot="desktop-bot-surface"
         className="absolute inset-0 flex flex-col bg-surface-ground text-fg"
       >
-        <BotChatView environmentId={environmentId} botId={botId} leading={null} />
+        <BotPage environmentId={environmentId} botId={botId} />
       </div>
     </EnvironmentContext>
   );

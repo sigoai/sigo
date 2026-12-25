@@ -1,4 +1,5 @@
 import type { BotAutonomyLevel, BotModelReadiness, BotSummary } from "@sigo/bots/contract";
+import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { botComputerName } from "@sigo/model-access/headless";
 import { ChevronRight, ChevronsUpDown, Ellipsis } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -11,14 +12,14 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-  INSET_GROUP_CLASS,
-  INSET_GROUP_DIVIDER_CLASS,
 } from "../../ui/index.ts";
 import { BotModelSettingsSection } from "./bot-model-settings.tsx";
+import { cloudTimeLeft } from "./bot-place.ts";
 import {
   BOT_SETTINGS_ROW_BUTTON_CLASS,
   BOT_SETTINGS_ROW_CLASS,
   BOT_SETTINGS_TEXT_ACTION_CLASS,
+  BOT_SETTINGS_VALUE_MENU_CLASS,
   BotSettingsRowText,
   BotSettingsSection,
 } from "./bot-settings-section.tsx";
@@ -30,24 +31,24 @@ const AUTONOMY_OPTIONS: readonly {
 }[] = [
   {
     id: "ask_everything",
-    label: "Ask everything",
-    description: "Pauses and asks you for every question.",
+    label: "Nothing",
+    description: "Stops and asks you every time.",
   },
   {
     id: "routine_questions",
-    label: "Routine questions",
-    description: "Answers routine engineering prompts for you; asks you on product choices.",
+    label: "Everyday questions",
+    description: "Asks you only about choices for the product.",
   },
   {
     id: "all_except_guardrails",
-    label: "All except guardrails",
-    description: "Answers every prompt for you except guardrails.",
+    label: "Everything else",
+    description: "Asks you only what it always asks first.",
   },
 ];
 
 /**
- * The `⋯` menu in the Bot settings card bar (decision 0137): Pause or Resume, and Delete, which only
- * opens the confirmation.
+ * The `...` menu at the end of the tabs of Bot home (decision 0203): Pause or Resume, and Delete,
+ * which only opens the confirmation.
  */
 export function BotActionsMenu({
   botName,
@@ -70,7 +71,8 @@ export function BotActionsMenu({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`More actions for ${botName}`}
+          aria-label={`More for ${botName}`}
+          title={`More for ${botName}`}
           className="right-rail-icon-btn"
         >
           <Ellipsis aria-hidden="true" className="size-4" />
@@ -98,9 +100,8 @@ export function BotActionsMenu({
 }
 
 /**
- * Bot settings view of the Bot home panel (DeskBotChat `panel=settings`, decisions 0132–0137): Bot
- * model, Autonomy, Triggers and automations, Connected services, and Advanced, all in one section
- * pattern. Pause and Delete sit in the card bar's `BotActionsMenu`.
+ * Settings (DeskBotMaterials `view=settings`): what it answers with, what it decides alone, what
+ * starts it, what it is connected to, and the computer it works on.
  */
 export function BotSettingsView({
   environmentId,
@@ -109,6 +110,7 @@ export function BotSettingsView({
   updatingPolicy,
   onUpdateAutonomy,
   onOpenMigration,
+  cloudUsage,
   triggersAndAutomationsSlot,
   connectedServicesSlot,
   remoteMcpServersSlot,
@@ -119,9 +121,10 @@ export function BotSettingsView({
   updatingPolicy: boolean;
   onUpdateAutonomy: (level: BotAutonomyLevel) => void;
   onOpenMigration?: ((direction: "to_cloud" | "to_local") => void) | undefined;
+  cloudUsage?: CloudUsageSummary | undefined;
   triggersAndAutomationsSlot?: ReactNode | undefined;
   connectedServicesSlot?: ReactNode | undefined;
-  /** Rows for the Advanced group, above Runs on. */
+  /** Rows for the servers that only the owner adds, below the connected services. */
   remoteMcpServersSlot?: ReactNode | undefined;
 }) {
   const [guardrailsOpen, setGuardrailsOpen] = useState(false);
@@ -130,7 +133,7 @@ export function BotSettingsView({
   const activeGuardrails = bot.guardrails.filter((rule) => rule.enabled).length;
 
   return (
-    <div className="flex flex-col gap-section-gap pt-0.5">
+    <div className="flex flex-col gap-5.5">
       <BotModelSettingsSection
         environmentId={environmentId}
         botId={bot.id}
@@ -139,107 +142,99 @@ export function BotSettingsView({
         modelReadiness={modelReadiness}
       />
 
-      <BotSettingsSection label="Autonomy">
-        <div className={INSET_GROUP_CLASS}>
-          <div className="px-3 pt-2.5 pb-2.75">
-            <div className="flex min-h-6 items-center gap-2.5">
-              <span className="min-w-0 flex-1 text-body text-fg">Delegated answers</span>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="Delegated-answer level"
-                    disabled={updatingPolicy}
-                    className="-mr-1.5 inline-flex h-6.5 flex-none cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent pr-1.5 pl-2 text-body whitespace-nowrap text-fg-muted transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50"
-                  >
-                    {autonomy?.label}
-                    <ChevronsUpDown aria-hidden="true" className="size-3 text-fg-subtle" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuRadioGroup
-                    value={bot.autonomyLevel}
-                    onValueChange={(value) => {
-                      const next = AUTONOMY_OPTIONS.find((opt) => opt.id === value);
-                      if (next && next.id !== bot.autonomyLevel) onUpdateAutonomy(next.id);
-                    }}
-                  >
-                    {AUTONOMY_OPTIONS.map((opt) => (
-                      <DropdownMenuRadioItem
-                        key={opt.id}
-                        value={opt.id}
-                        data-slot="bot-autonomy-option"
-                        data-autonomy={opt.id}
-                      >
-                        {opt.label}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-            <p className="m-0 mt-0.5 text-label text-fg-subtle">{autonomy?.description}</p>
-          </div>
-          <button
-            type="button"
-            aria-expanded={guardrailsOpen}
-            data-slot="bot-guardrails-toggle"
-            onClick={() => setGuardrailsOpen((open) => !open)}
-            className={cn(BOT_SETTINGS_ROW_BUTTON_CLASS, INSET_GROUP_DIVIDER_CLASS)}
-          >
-            <BotSettingsRowText title="Guardrails" sub="Always need your approval" />
-            <span className="flex-none text-body text-fg-subtle">{activeGuardrails} active</span>
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                "size-3 flex-none text-fg-subtle transition-transform",
-                guardrailsOpen && "rotate-90",
-              )}
-            />
-          </button>
-          {guardrailsOpen &&
-            bot.guardrails.map((rule) => (
-              <div
-                key={rule.id}
-                data-slot="bot-guardrail-row"
-                data-rule-id={rule.id}
-                className={cn(BOT_SETTINGS_ROW_CLASS, INSET_GROUP_DIVIDER_CLASS)}
+      <BotSettingsSection label="Working alone">
+        <div className={BOT_SETTINGS_ROW_CLASS}>
+          <BotSettingsRowText title="Decides by itself" />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`Decides by itself: ${autonomy?.label}`}
+                data-slot="bot-autonomy-menu"
+                disabled={updatingPolicy}
+                className={BOT_SETTINGS_VALUE_MENU_CLASS}
               >
-                <span className="min-w-0 flex-1">{rule.label}</span>
-              </div>
-            ))}
+                <span className="truncate">{autonomy?.label}</span>
+                <ChevronsUpDown aria-hidden="true" className="size-3 flex-none" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuRadioGroup
+                value={bot.autonomyLevel}
+                onValueChange={(value) => {
+                  const next = AUTONOMY_OPTIONS.find((opt) => opt.id === value);
+                  if (next && next.id !== bot.autonomyLevel) onUpdateAutonomy(next.id);
+                }}
+              >
+                {AUTONOMY_OPTIONS.map((opt) => (
+                  <DropdownMenuRadioItem
+                    key={opt.id}
+                    value={opt.id}
+                    data-slot="bot-autonomy-option"
+                    data-autonomy={opt.id}
+                  >
+                    <span className="flex min-w-0 flex-col">
+                      <span>{opt.label}</span>
+                      <span className="text-caption text-fg-muted">{opt.description}</span>
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
+        <button
+          type="button"
+          aria-expanded={guardrailsOpen}
+          data-slot="bot-guardrails-toggle"
+          onClick={() => setGuardrailsOpen((open) => !open)}
+          className={BOT_SETTINGS_ROW_BUTTON_CLASS}
+        >
+          <BotSettingsRowText title="Always asks you first" />
+          <span className="flex-none text-body text-fg-subtle">
+            {activeGuardrails} {activeGuardrails === 1 ? "thing" : "things"}
+          </span>
+          <ChevronRight
+            aria-hidden="true"
+            className={cn(
+              "size-3 flex-none text-fg-subtle transition-transform",
+              guardrailsOpen && "rotate-90",
+            )}
+          />
+        </button>
+        {guardrailsOpen && (
+          <ul className="m-0 flex list-none flex-col gap-1 py-1 pr-2 pl-4 text-body text-fg-muted">
+            {bot.guardrails.map((rule) => (
+              <li key={rule.id} data-slot="bot-guardrail-row" data-rule-id={rule.id}>
+                {rule.label}
+              </li>
+            ))}
+          </ul>
+        )}
       </BotSettingsSection>
 
       {triggersAndAutomationsSlot}
       {connectedServicesSlot}
+      {remoteMcpServersSlot}
 
-      {(remoteMcpServersSlot || onOpenMigration) && (
-        <BotSettingsSection label="Advanced">
-          <div className={INSET_GROUP_CLASS}>
-            {remoteMcpServersSlot}
-            {onOpenMigration && (
-              <div
-                data-slot="bot-runtime-settings"
-                className={cn(
-                  BOT_SETTINGS_ROW_CLASS,
-                  remoteMcpServersSlot && INSET_GROUP_DIVIDER_CLASS,
-                )}
-              >
-                <BotSettingsRowText
-                  title="Runs on"
-                  sub={bot.runtime === "cloud" ? "Cloud computer" : "This computer"}
-                />
-                <button
-                  type="button"
-                  data-slot="bot-settings-migrate-button"
-                  onClick={() => onOpenMigration(bot.runtime === "cloud" ? "to_local" : "to_cloud")}
-                  className={BOT_SETTINGS_TEXT_ACTION_CLASS}
-                >
-                  Move…
-                </button>
-              </div>
-            )}
+      {onOpenMigration && (
+        <BotSettingsSection label="Computer" data-slot="bot-runtime-settings">
+          <div className={BOT_SETTINGS_ROW_CLASS}>
+            <BotSettingsRowText
+              title="Works on"
+              sub={bot.runtime === "cloud" && cloudUsage ? cloudTimeLeft(cloudUsage) : undefined}
+            />
+            <span className="flex-none text-body text-fg-subtle">
+              {bot.runtime === "cloud" ? "Cloud computer" : "This computer"}
+            </span>
+            <button
+              type="button"
+              data-slot="bot-settings-migrate-button"
+              onClick={() => onOpenMigration(bot.runtime === "cloud" ? "to_local" : "to_cloud")}
+              className={BOT_SETTINGS_TEXT_ACTION_CLASS}
+            >
+              Move…
+            </button>
           </div>
         </BotSettingsSection>
       )}

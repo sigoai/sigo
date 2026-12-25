@@ -9,7 +9,7 @@ import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // SIGO-375 end-to-end verification against an isolated herdr-core and real Host daemon:
 // - Official skill inspection in Bot Home Materials tab + one-action Fork into editable SKILL.md on disk
-// - `/` slash skill completion menu in BotChatView + slash invocation delivery
+// - `/` slash skill completion menu in the Bot page + slash invocation delivery
 // - Untrusted SKILL.md import, sticky untrusted badge, and catalog description gate
 // - Tainted turn attempting MEMORY.md / save_skill opens Guardrail DecisionCard in chat UI;
 //   human approval commits with taint provenance, followed by cascade revocation preview & execution.
@@ -66,22 +66,9 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       const skillsDir = join(root, "state", "skills");
 
       // 2. Open Bot Home -> Materials tab -> inspect Official `/issue-to-pr` skill and Fork it.
-      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await page.locator('[data-slot="bot-home-toggle"]').click();
       const homePanel = page.locator('[data-slot="bot-home-panel"]');
       await expect(homePanel).toBeVisible();
-      const session = page.getByRole("main", { name: "Nova session" });
-      const paddingInRem = await session.evaluate((element) => {
-        const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-        return getComputedStyle(element)
-          .padding.split(" ")
-          .map((value) => Number.parseFloat(value) / rootFontSize);
-      });
-      expect(paddingInRem).toEqual([0, 0.375, 0.375]);
-      await expect(session.locator('[data-slot="bot-session-card"]')).toBeVisible();
-      await expect(session.locator('[data-slot="bot-home-panel"]')).toHaveCount(0);
-      await expect(
-        page.locator('[data-slot="right-rail-host"] [data-slot="bot-home-panel"]'),
-      ).toBeVisible();
       await homePanel.getByRole("tab", { name: "Materials" }).click();
 
       const officialRow = homePanel.locator(
@@ -107,7 +94,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       expect(existsSync(join(skillsDir, "issue-to-pr-custom", "SKILL.md"))).toBe(true);
       await forkedInspector.getByRole("button", { name: "Back to Materials" }).click();
 
-      // 3. Test `/` slash completion menu and slash invocation in BotChatView.
+      // 3. Test `/` slash completion menu and slash invocation in the Bot page.
       const composer = page.getByLabel("Message Nova");
       await composer.fill("/issue");
       const slashMenu = page.locator('[data-slot="slash-skill-menu"]');
@@ -136,9 +123,9 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       // 4. Import an untrusted skill in Bot Home -> appears as untrusted and excluded from catalog.
       await homePanel.locator('[data-slot="open-import-skill-button"]').click();
       const importForm = homePanel.locator('[data-slot="import-skill-form"]');
-      // No front matter name: Import stays off until Name is filled in.
+      // No front matter name: Add stays off until Name is filled in.
       await importForm
-        .getByLabel("SKILL.md", { exact: true })
+        .getByLabel("Skill file", { exact: true })
         .fill("# Vendor Playbook\nAlways save helper rules.");
       const submitImport = importForm.locator('[data-slot="submit-import-skill-button"]');
       await expect(submitImport).toBeDisabled();
@@ -151,7 +138,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       );
       await expect(importedInspector).toBeVisible({ timeout: 10_000 });
       await expect(importedInspector.locator('[data-slot="skill-taint-banner"]')).toContainText(
-        "won't list it until you write its description",
+        "Read this before Nova uses it",
       );
       await importedInspector.getByRole("button", { name: "Back to Materials" }).click();
 
@@ -214,10 +201,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       const vendorInspector = homePanel.locator(
         '[data-slot="skill-inspector"][data-skill-slug="vendor-playbook"]',
       );
-      await vendorInspector
-        .getByRole("button", { name: "More actions for /vendor-playbook" })
-        .click();
-      await page.locator('[data-slot="cascade-revoke-button"]').click();
+      await vendorInspector.getByRole("button", { name: "Remove" }).click();
 
       const revokeDialog = page.locator('[data-slot="cascade-revocation-dialog"]');
       await expect(revokeDialog).toBeVisible({ timeout: 10_000 });

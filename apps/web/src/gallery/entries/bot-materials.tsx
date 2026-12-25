@@ -1,11 +1,11 @@
-import type { BotDeliveryProof, BotDocument, BotSummary } from "@sigo/bots/contract";
+import type { BotDeliveryProof, BotDocument, BotSummary, BotTask } from "@sigo/bots/contract";
 import type { SkillDetail } from "@sigo/skills/contract";
 import type { ReactNode } from "react";
 
 import { BotDocumentView } from "../../features/bots/bot-document-view.tsx";
 import { BotHomeCardBody } from "../../features/bots/bot-home-card.tsx";
 import { BotHomeMaterialsTab } from "../../features/bots/bot-home-materials.tsx";
-import { BOT_HOME_CARD_CLASS } from "../../features/bots/bot-home-panel.tsx";
+import { BotHomeTasksTab } from "../../features/bots/bot-home-tasks.tsx";
 import { SkillList } from "../../features/skills/bot-skill-rows.tsx";
 import { SkillDetailSurface } from "../../features/skills/skill-detail-surface.tsx";
 import { skillDetail, skillSummary, skillVersion } from "../../features/skills/skill-fixtures.ts";
@@ -14,8 +14,8 @@ import type { GalleryGroup } from "../entry.ts";
 import { GALLERY_NOW } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// DeskBotMaterials (decision 0142): Bot home's Materials tab and its sub-views at rail size, with the
-// board's Iris content. The list shows the Materials body only; the identity above it is DeskBotChat.
+// DeskBotMaterials (decisions 0142, 0203): what the tabs of Bot home show, and the pages over Materials, at the size of
+// the card. The title row with the tabs is part of the Bot page, which the browser tests cover.
 
 const noop = () => undefined;
 const NOW = GALLERY_NOW.getTime();
@@ -94,6 +94,39 @@ const PROOFS = [
   proof(40, "coupon stacking", "PR #10806", DAY),
 ];
 
+function task(
+  number: number,
+  title: string,
+  status: BotTask["status"],
+  extra: Partial<BotTask> = {},
+): BotTask {
+  return {
+    id: `task_${number}`,
+    botId: IRIS.id,
+    number,
+    title,
+    source: "conversation",
+    acceptanceCriteria: [],
+    status,
+    attemptCount: 1,
+    retryCount: 0,
+    maxRetries: 2,
+    read: true,
+    createdAt: NOW - DAY,
+    updatedAt: NOW - 9 * MIN,
+    ...extra,
+  };
+}
+
+const TASKS = [
+  task(12, "Add an index to the orders table", "needs_you"),
+  task(13, "Make the checkout page open faster", "in_progress"),
+  task(11, "Let two coupons work together", "waiting", { waitingReason: "ci" }),
+  task(14, "Remove the old payment code", "planned"),
+  task(41, "Fix Safari pay click", "done", { completedAt: NOW - 20 * MIN }),
+  task(9, "Coupons show their end date", "done", { completedAt: NOW - DAY }),
+];
+
 const SOUL = `# Iris
 
 Checkout engineer for zio-labs.
@@ -133,6 +166,9 @@ const DOCUMENTS: readonly BotDocument[] = [
     updatedBy: "bot",
   },
 ];
+
+const NEW_DOCUMENTS = DOCUMENTS.map((doc) => ({ ...doc, content: "" }));
+const GALLERY_BOT = { environmentId: IRIS.environmentId, botId: IRIS.id };
 
 const official = { sourceKind: "official", readOnly: true } as const;
 const untrusted = {
@@ -203,13 +239,12 @@ const TEAM_LINT: SkillDetail = skillDetail("team-lint", {
 const importMarkdown = (withName: boolean) =>
   `---\n${withName ? "name: team-lint\n" : ""}description: Run the team lint rules\n---\n\n${TEAM_LINT_BODY}`;
 
-/** Bot home's rail card at the board's 340px width. */
+/** The card of Bot home, at the board's 332px. */
 function RailCard({ children }: { readonly children: ReactNode }) {
   return (
-    <div className="h-290 w-85 flex-none bg-surface-ground">
-      <div className="workbench-right-rail-surface bot-home-surface">
-        <div aria-hidden="true" className="h-11 flex-none" />
-        <div className={BOT_HOME_CARD_CLASS}>{children}</div>
+    <div className="flex h-225 w-87 flex-none">
+      <div className="bot-page">
+        <div className="bot-page-card bot-page-home w-83">{children}</div>
       </div>
     </div>
   );
@@ -245,7 +280,6 @@ function ImportCard({ withName }: { readonly withName: boolean }) {
           source: "github.com/zio-labs/skills",
         }}
         existingSlugs={[]}
-        botName="Iris"
         pending={false}
         onMarkdownChange={noop}
         onNameChange={noop}
@@ -261,10 +295,36 @@ function BotMaterialsGallery() {
   const [soul, memory] = DOCUMENTS as [BotDocument, BotDocument];
   return (
     <div className="flex flex-col gap-6">
-      <GalleryState title="Materials" code="view=list">
+      <GalleryState title="Tasks, and a Bot without any" code="view=tasks|tasksEmpty">
+        <RailCard>
+          <BotHomeCardBody>
+            <BotHomeTasksTab
+              botName="Iris"
+              tasks={TASKS}
+              decisionCards={[]}
+              onSelectTask={noop}
+              onWrite={noop}
+            />
+          </BotHomeCardBody>
+        </RailCard>
+        <RailCard>
+          <BotHomeCardBody>
+            <BotHomeTasksTab
+              botName="Iris"
+              tasks={[]}
+              decisionCards={[]}
+              onSelectTask={noop}
+              onWrite={noop}
+            />
+          </BotHomeCardBody>
+        </RailCard>
+      </GalleryState>
+
+      <GalleryState title="Materials, and those of a new Bot" code="view=list|listNew">
         <RailCard>
           <BotHomeCardBody>
             <BotHomeMaterialsTab
+              environmentId={IRIS.environmentId}
               bot={IRIS}
               proofs={PROOFS}
               documents={DOCUMENTS}
@@ -284,28 +344,49 @@ function BotMaterialsGallery() {
             />
           </BotHomeCardBody>
         </RailCard>
+        <RailCard>
+          <BotHomeCardBody>
+            <BotHomeMaterialsTab
+              environmentId={IRIS.environmentId}
+              bot={{ ...IRIS, memoryNoteCount: 0 }}
+              proofs={[]}
+              documents={NEW_DOCUMENTS}
+              savingDocument={false}
+              skillsSection={
+                <SkillList
+                  skills={SKILLS.filter((skill) => !skill.tainted)}
+                  botName="Iris"
+                  now={NOW}
+                  onToggle={noop}
+                  onOpen={noop}
+                  onImport={noop}
+                />
+              }
+              onOpenDocument={noop}
+              onSaveDocument={async () => undefined}
+            />
+          </BotHomeCardBody>
+        </RailCard>
       </GalleryState>
 
-      <GalleryState title="Rules with unsaved changes and Memory" code="view=rules|memory">
+      <GalleryState title="Rules and Memory" code="view=rules|memory">
         <RailCard>
           <BotDocumentView
-            doc={soul}
+            bot={GALLERY_BOT}
             botName="Iris"
-            draft={`${SOUL}\n\n## How to talk to me\n- Lead with what you need from me.`}
+            doc={soul}
             saving={false}
-            onDraftChange={noop}
-            onSave={noop}
+            onSaveDocument={async () => undefined}
             onBack={noop}
           />
         </RailCard>
         <RailCard>
           <BotDocumentView
-            doc={memory}
+            bot={GALLERY_BOT}
             botName="Iris"
-            draft={MEMORY}
+            doc={memory}
             saving={false}
-            onDraftChange={noop}
-            onSave={noop}
+            onSaveDocument={async () => undefined}
             onBack={noop}
           />
         </RailCard>
@@ -320,10 +401,7 @@ function BotMaterialsGallery() {
         <SkillCard detail={TEAM_LINT} />
       </GalleryState>
 
-      <GalleryState
-        title="Import skill, and a SKILL.md without a name"
-        code="view=import|importError"
-      >
+      <GalleryState title="Add a skill, and a file without a name" code="view=import|importError">
         <ImportCard withName />
         <ImportCard withName={false} />
       </GalleryState>

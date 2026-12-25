@@ -43,7 +43,7 @@ const morningTriage: RoutineSummary = {
 };
 
 function renderSection() {
-  render(<TriggersAndAutomationsSection environmentId="env_1" botId="bot_1" botName="Iris" />);
+  render(<TriggersAndAutomationsSection environmentId="env_1" botId="bot_1" />);
 }
 
 beforeEach(() => {
@@ -58,24 +58,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Triggers and automations in Bot settings", () => {
-  test("with no routines, one quiet row offers Add routine and opens the routine form", () => {
+describe("Starts by itself in Bot settings", () => {
+  test("with no routines, a note says what they are and Add opens the form", () => {
     renderSection();
 
-    expect(screen.getByText("Wake Iris on a schedule, condition, or webhook.")).toBeTruthy();
-    expect(screen.getByText("No routines yet")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Add routine" }));
+    expect(screen.getByText("A time, a condition or a webhook can start it.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add a routine" }));
     expect(screen.getByRole("textbox", { name: "Name" })).toBeTruthy();
     expect(screen.getByText("Mon–Fri at 09:00, your time (UTC+8)")).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "Model slot" })).toBeNull();
   });
 
-  test("Mute routine notifications is a Switch", () => {
+  test("Notify me about these is on until it is turned off", () => {
     renderSection();
 
-    const mute = screen.getByRole("switch", { name: "Mute routine notifications" });
-    expect(mute.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(mute);
+    const notify = screen.getByRole("switch", { name: "Notify me about these" });
+    expect(notify.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(notify);
     expect(setMuted).toHaveBeenCalledWith(true);
   });
 
@@ -83,7 +82,7 @@ describe("Triggers and automations in Bot settings", () => {
     routines = [morningTriage];
     renderSection();
 
-    expect(screen.queryByText("No routines yet")).toBeNull();
+    expect(screen.queryByText("A time, a condition or a webhook can start it.")).toBeNull();
     expect(screen.getByText("Weekdays at 17:00")).toBeTruthy();
     const enabled = screen.getByRole("switch", { name: "Toggle Morning triage" });
     expect(enabled.getAttribute("aria-checked")).toBe("true");

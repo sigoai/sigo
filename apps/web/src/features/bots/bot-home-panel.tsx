@@ -3,15 +3,12 @@ import {
   type BotDecisionCardView,
   type BotDeliveryProof,
   type BotDocument,
-  type BotDocumentKind,
   type BotModelReadiness,
   type BotSummary,
   type BotTask,
 } from "@sigo/bots/contract";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
-import { remainingQuotaPercent } from "@sigo/cloud-environments/headless";
-import { Settings } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { use, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import {
   AlertDialog,
@@ -22,40 +19,105 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  BotAvatar,
   cn,
 } from "../../ui/index.ts";
 import { BotSkillsSection } from "../skills/bot-skills-section.tsx";
 import { SkillDetailView } from "../skills/skill-detail-view.tsx";
 import { SkillImportView } from "../skills/skill-import-form.tsx";
 import { BotDocumentView } from "./bot-document-view.tsx";
-import { BotHomeCardBar, BotHomeCardBody } from "./bot-home-card.tsx";
+import { BotHomeCardBody } from "./bot-home-card.tsx";
 import { BotHomeMaterialsTab } from "./bot-home-materials.tsx";
 import { BotHomeTasksTab } from "./bot-home-tasks.tsx";
+import type { BotHomeTab, BotHomeView } from "./bot-home-view.ts";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
+import { RevealConversationContext } from "./bot-page-layout.tsx";
 import { BotActionsMenu, BotSettingsView } from "./bot-settings-view.tsx";
-
-type HomeTab = "tasks" | "materials";
-
-/** A sub-view of the card opened from Materials (decision 0142). */
-type HomeSubView =
-  | { readonly kind: "document"; readonly doc: BotDocumentKind }
-  | { readonly kind: "skill"; readonly slug: string }
-  | { readonly kind: "importSkill" };
-
-/** Bot home's own card, drawn like the Bot conversation card (`BOT_SESSION_CARD`); placement lives in styles.css. */
-export const BOT_HOME_CARD_CLASS =
-  "bot-home-card ring-hairline rounded-panel bg-surface-card shadow-rest ring-line-hair";
 
 const EMPTY_DECISION_CARDS: readonly BotDecisionCardView[] = [];
 const EMPTY_PROOFS: readonly BotDeliveryProof[] = [];
 
+const TABS: readonly { readonly id: BotHomeTab; readonly label: string }[] = [
+  { id: "tasks", label: "Tasks" },
+  { id: "materials", label: "Materials" },
+  { id: "settings", label: "Settings" },
+];
+
+const PANEL_ID = "bot-home-tabpanel";
+const tabId = (tab: BotHomeTab) => `bot-home-tab-${tab}`;
+
+/** The three tabs in the title row; the arrow keys, Home and End move between them. */
+function HomeTabs({
+  botName,
+  selected,
+  onSelect,
+}: {
+  readonly botName: string;
+  readonly selected: BotHomeTab;
+  readonly onSelect: (tab: BotHomeTab) => void;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  function onKeyDown(event: KeyboardEvent) {
+    const index = TABS.findIndex((tab) => tab.id === selected);
+    const next = {
+      ArrowLeft: (index + TABS.length - 1) % TABS.length,
+      ArrowRight: (index + 1) % TABS.length,
+      Home: 0,
+      End: TABS.length - 1,
+    }[event.key];
+    const tab = next === undefined ? undefined : TABS[next];
+    if (!tab) return;
+    event.preventDefault();
+    onSelect(tab.id);
+    listRef.current?.querySelector<HTMLElement>(`#${tabId(tab.id)}`)?.focus();
+  }
+  return (
+    <div ref={listRef} role="tablist" aria-label={botName} className="flex gap-0.5">
+      {TABS.map(({ id, label }) => (
+        <button
+          key={id}
+          id={tabId(id)}
+          type="button"
+          role="tab"
+          aria-selected={selected === id}
+          aria-controls={PANEL_ID}
+          tabIndex={selected === id ? 0 : -1}
+          onClick={() => onSelect(id)}
+          onKeyDown={onKeyDown}
+          className={cn(
+            "h-7 cursor-pointer rounded-row border-0 px-2.5 text-body font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
+            selected === id
+              ? "bg-fill-selected text-fg"
+              : "bg-transparent text-fg-muted hover:bg-fill-hover hover:text-fg",
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A page that opens takes the keyboard from the row that it replaced, and gives it back to its tab. */
+function useViewFocus(view: BotHomeView) {
+  const ref = useRef<HTMLDivElement>(null);
+  const shown = useRef(view);
+  useLayoutEffect(() => {
+    if (shown.current === view) return;
+    shown.current = view;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    ref.current
+      ?.querySelector<HTMLElement>(
+        '[data-slot="bot-home-card-bar"] button, [role="tab"][aria-selected="true"]',
+      )
+      ?.focus();
+  }, [view]);
+  return ref;
+}
+
 /**
- * Right-rail Bot home panel (DeskBotChat and DeskBotMaterials boards, ADR-0071, decisions 0051,
- * 0133, 0134, 0137 & 0142): an empty 44px title-bar row over its own card. Home holds the settings
- * gear in the card's top-right corner, the centred identity with `Tasks | Materials`, and one
- * thin-scroll body: grouped Tasks (`Needs you`, `In progress`, `Planned`, folded `Done N`) or
- * Materials. Settings, Rules / Memory, a skill and Import skill open as sub-views with a card bar.
+ * Bot home (DeskBotMaterials board, decision 0203): Tasks, Materials and Settings, named in the title
+ * row. Rules, Memory, a skill and Add a skill open over Materials, with a way back to it. The page
+ * around it owns the card, its width and whether it is open.
  */
 export function BotHomePanel({
   environmentId,
@@ -68,7 +130,6 @@ export function BotHomePanel({
   updatingBot,
   updatingPolicy,
   deletingBot,
-  open = true,
   onSelectTask,
   onOpenProofDiff,
   onOpenProofMedia,
@@ -79,13 +140,12 @@ export function BotHomePanel({
   onDelete,
   onOpenMigration,
   cloudUsage,
-  offlineInfo,
-  settingsOpen: settingsOpenProp,
-  onSettingsOpenChange,
+  view,
+  onViewChange,
+  onWrite,
   triggersAndAutomationsSlot,
   connectedServicesSlot,
   remoteMcpServersSlot,
-  initialSettingsOpen = false,
   modelReadiness,
 }: {
   environmentId: string;
@@ -100,8 +160,10 @@ export function BotHomePanel({
   updatingBot: boolean;
   updatingPolicy: boolean;
   deletingBot: boolean;
-  /** Whether the hosting DeskShell right rail is currently open; sets `aria-hidden` while hibernated. */
-  open?: boolean | undefined;
+  view: BotHomeView;
+  onViewChange: (view: BotHomeView) => void;
+  /** Gives the keyboard to the message field. */
+  onWrite: () => void;
   onSelectTask: (taskId: string) => void;
   onOpenProofDiff?: (proof: BotDeliveryProof) => void;
   onOpenProofMedia?: (proof: BotDeliveryProof) => void;
@@ -112,100 +174,129 @@ export function BotHomePanel({
   onDelete: () => void;
   onOpenMigration?: ((direction: "to_cloud" | "to_local") => void) | undefined;
   cloudUsage?: CloudUsageSummary | undefined;
-  offlineInfo?: { readonly computerName: string; readonly queuedCount: number } | undefined;
-  settingsOpen?: boolean | undefined;
-  onSettingsOpenChange?: ((open: boolean) => void) | undefined;
   triggersAndAutomationsSlot?: ReactNode | undefined;
   connectedServicesSlot?: ReactNode | undefined;
-  /** Remote MCP server rows for the Advanced group of Bot settings. */
   remoteMcpServersSlot?: ReactNode | undefined;
-  /** Open straight into Bot settings (for example from `Open model settings` on an `Error` card). */
-  initialSettingsOpen?: boolean | undefined;
 }) {
-  const [tab, setTab] = useState<HomeTab>(() => (tasks.length > 0 ? "tasks" : "materials"));
-  const [internalSettingsOpen, setInternalSettingsOpen] = useState(initialSettingsOpen);
-  const settingsOpen = settingsOpenProp ?? internalSettingsOpen;
-  function setSettingsOpen(next: boolean | ((open: boolean) => boolean)) {
-    const resolved = typeof next === "function" ? next(settingsOpen) : next;
-    if (onSettingsOpenChange) {
-      onSettingsOpenChange(resolved);
-    } else {
-      setInternalSettingsOpen(resolved);
-    }
-  }
-  const [subView, setSubView] = useState<HomeSubView | null>(null);
-  const [draft, setDraft] = useState("");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const revealConversation = use(RevealConversationContext);
+  const ref = useViewFocus(view);
 
-  const isQuotaExhausted =
-    bot.status === "quota_exhausted" || Boolean(bot.runtime === "cloud" && cloudUsage?.exhausted);
-  const isPaused = bot.status === "paused" || isQuotaExhausted;
-  const envLabel = bot.runtime === "cloud" ? "cloud environment" : "this computer";
-  const statusLine = isQuotaExhausted
-    ? "Paused · cloud time used up today"
-    : offlineInfo
-      ? offlineInfo.queuedCount > 0
-        ? `${offlineInfo.computerName} offline · ${offlineInfo.queuedCount} ${offlineInfo.queuedCount === 1 ? "event" : "events"} queued`
-        : `${offlineInfo.computerName} offline`
-      : isPaused
-        ? "Paused"
-        : bot.inProgressCount > 0
-          ? `${bot.inProgressCount} ${bot.inProgressCount === 1 ? "task" : "tasks"} in progress · ${envLabel}`
-          : bot.needsYouCount > 0
-            ? `${bot.needsYouCount} waiting on you · ${envLabel}`
-            : bot.runtime === "cloud"
-              ? "Cloud environment"
-              : "This computer";
-  const showWarning80 =
-    bot.runtime === "cloud" && Boolean(cloudUsage?.warning80) && !isQuotaExhausted;
-  const remainingPct = cloudUsage ? remainingQuotaPercent(cloudUsage) : 0;
+  const isPaused =
+    bot.status === "paused" ||
+    bot.status === "quota_exhausted" ||
+    Boolean(bot.runtime === "cloud" && cloudUsage?.exhausted);
+  const page = view.tab === "materials" ? view.page : undefined;
+  const openedDocument =
+    page?.kind === "document" ? documents.find((doc) => doc.kind === page.doc) : undefined;
+  const backToMaterials = () => onViewChange({ tab: "materials" });
+  const openSkill = (slug: string) =>
+    onViewChange({ tab: "materials", page: { kind: "skill", slug } });
 
-  const activeDocument =
-    subView?.kind === "document" ? documents.find((doc) => doc.kind === subView.doc) : undefined;
-  const closeSubView = () => setSubView(null);
-
-  function openEditor(doc: BotDocument) {
-    setSettingsOpen(false);
-    setSubView({ kind: "document", doc: doc.kind });
-    setDraft(doc.content);
-  }
-
-  async function saveEditor(kind: BotDocumentKind) {
-    await onSaveDocument(kind, draft);
-    setSubView(null);
-  }
-
-  return (
-    <aside
-      data-slot="bot-home-panel"
-      aria-label={`${bot.name} home`}
-      aria-hidden={!open || undefined}
-      className="workbench-right-rail-surface bot-home-surface"
-    >
-      {/* The title-bar row stays empty: it drags the window and clears the pinned rail toggle. */}
-      <div data-slot="bot-home-header" aria-hidden="true" className="bot-home-rail-header" />
-
-      <div data-slot="bot-home-card" className={BOT_HOME_CARD_CLASS}>
-        {settingsOpen ? (
-          <>
-            <BotHomeCardBar
-              backLabel="Back to Home"
-              onBack={() => {
-                setSubView(null);
-                setSettingsOpen(false);
-              }}
-            >
-              <h2 className="right-rail-title flex-1">Settings</h2>
-              <BotActionsMenu
+  let content: ReactNode;
+  if (openedDocument) {
+    content = (
+      <BotDocumentView
+        key={openedDocument.kind}
+        bot={{ environmentId, botId: bot.id }}
+        botName={bot.name}
+        doc={openedDocument}
+        saving={savingDocument}
+        onSaveDocument={onSaveDocument}
+        onBack={backToMaterials}
+      />
+    );
+  } else if (page?.kind === "skill") {
+    content = (
+      <SkillDetailView
+        key={page.slug}
+        environmentId={bot.environmentId}
+        botId={bot.id}
+        botName={bot.name}
+        slug={page.slug}
+        onBack={backToMaterials}
+        onOpenSkill={openSkill}
+      />
+    );
+  } else if (page?.kind === "importSkill") {
+    content = (
+      <SkillImportView
+        environmentId={bot.environmentId}
+        botId={bot.id}
+        onBack={backToMaterials}
+        onImported={openSkill}
+      />
+    );
+  } else {
+    content = (
+      <>
+        <div data-slot="bot-home-header" className="bot-home-bar">
+          <HomeTabs
+            botName={bot.name}
+            selected={view.tab}
+            onSelect={(tab) => onViewChange({ tab })}
+          />
+          <span className="flex-1" />
+          <BotActionsMenu
+            botName={bot.name}
+            isPaused={isPaused}
+            updatingBot={updatingBot}
+            deletingBot={deletingBot}
+            onTogglePause={onTogglePause}
+            onRequestDelete={() => setConfirmDeleteOpen(true)}
+          />
+        </div>
+        <div
+          key={view.tab}
+          id={PANEL_ID}
+          role="tabpanel"
+          aria-labelledby={tabId(view.tab)}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <BotHomeCardBody>
+            {view.tab === "tasks" && (
+              <BotHomeTasksTab
                 botName={bot.name}
-                isPaused={isPaused}
-                updatingBot={updatingBot}
-                deletingBot={deletingBot}
-                onTogglePause={onTogglePause}
-                onRequestDelete={() => setConfirmDeleteOpen(true)}
+                tasks={tasks}
+                decisionCards={decisionCards}
+                onSelectTask={(taskId) => {
+                  revealConversation();
+                  onSelectTask(taskId);
+                }}
+                onWrite={() => {
+                  revealConversation();
+                  onWrite();
+                }}
               />
-            </BotHomeCardBar>
-            <BotHomeCardBody>
+            )}
+            {view.tab === "materials" && (
+              <BotHomeMaterialsTab
+                environmentId={environmentId}
+                bot={bot}
+                proofs={proofs}
+                documents={documents}
+                savingDocument={savingDocument}
+                skillsSection={
+                  <BotSkillsSection
+                    environmentId={bot.environmentId}
+                    botId={bot.id}
+                    botName={bot.name}
+                    onOpenSkill={openSkill}
+                    onImportSkill={() =>
+                      onViewChange({ tab: "materials", page: { kind: "importSkill" } })
+                    }
+                  />
+                }
+                onOpenDocument={(doc) =>
+                  onViewChange({ tab: "materials", page: { kind: "document", doc } })
+                }
+                onSaveDocument={onSaveDocument}
+                onOpenProofDiff={onOpenProofDiff}
+                onOpenProofMedia={onOpenProofMedia}
+                onOpenProofPreview={onOpenProofPreview}
+              />
+            )}
+            {view.tab === "settings" && (
               <BotSettingsView
                 environmentId={environmentId}
                 bot={bot}
@@ -213,142 +304,21 @@ export function BotHomePanel({
                 updatingPolicy={updatingPolicy}
                 onUpdateAutonomy={onUpdateAutonomy}
                 onOpenMigration={onOpenMigration}
+                cloudUsage={cloudUsage}
                 triggersAndAutomationsSlot={triggersAndAutomationsSlot}
                 connectedServicesSlot={connectedServicesSlot}
                 remoteMcpServersSlot={remoteMcpServersSlot}
               />
-            </BotHomeCardBody>
-          </>
-        ) : activeDocument ? (
-          <BotDocumentView
-            doc={activeDocument}
-            botName={bot.name}
-            draft={draft}
-            saving={savingDocument}
-            onDraftChange={setDraft}
-            onSave={() => void saveEditor(activeDocument.kind)}
-            onBack={closeSubView}
-          />
-        ) : subView?.kind === "skill" ? (
-          <SkillDetailView
-            key={subView.slug}
-            environmentId={bot.environmentId}
-            botId={bot.id}
-            botName={bot.name}
-            slug={subView.slug}
-            onBack={closeSubView}
-            onOpenSkill={(slug) => setSubView({ kind: "skill", slug })}
-          />
-        ) : subView?.kind === "importSkill" ? (
-          <SkillImportView
-            environmentId={bot.environmentId}
-            botId={bot.id}
-            botName={bot.name}
-            onBack={closeSubView}
-            onImported={(slug) => setSubView({ kind: "skill", slug })}
-          />
-        ) : (
-          <>
-            <button
-              type="button"
-              aria-label="Bot settings"
-              title="Bot settings"
-              onClick={() => {
-                setSubView(null);
-                setSettingsOpen(true);
-              }}
-              className="right-rail-icon-btn bot-home-settings-btn"
-            >
-              <Settings aria-hidden="true" className="size-4" />
-            </button>
+            )}
+          </BotHomeCardBody>
+        </div>
+      </>
+    );
+  }
 
-            {/* Bot identity header: shown only on default Home view (Tasks / Materials) per Decision 0133 */}
-            <div
-              data-slot="bot-home-identity"
-              className="flex flex-none flex-col items-center gap-1.5 px-3 pt-5 pb-4"
-            >
-              <BotAvatar
-                seed={bot.avatar.seed}
-                tone={bot.avatar.tone}
-                size="lg"
-                muted={isPaused || Boolean(offlineInfo)}
-              />
-              <p className="m-0 mt-0.5 text-title font-bold text-fg">{bot.name}</p>
-              <span data-slot="bot-home-status" className="text-body text-fg-muted">
-                {statusLine}
-              </span>
-              {showWarning80 && (
-                <span data-slot="bot-home-quota-notice" className="text-label text-fg-subtle">
-                  {remainingPct}% cloud time left today
-                </span>
-              )}
-
-              <div
-                role="tablist"
-                aria-label="Home"
-                className="mt-2 flex gap-0.5 rounded-capsule bg-fill-segment p-0.5"
-              >
-                {(
-                  [
-                    { id: "tasks", label: "Tasks" },
-                    { id: "materials", label: "Materials" },
-                  ] as const
-                ).map((item) => {
-                  const selected = tab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      onClick={() => setTab(item.id)}
-                      className={cn(
-                        "h-7 cursor-pointer rounded-capsule border-0 px-4 text-body transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
-                        selected
-                          ? "bg-fill-segment-on font-semibold text-fg"
-                          : "bg-transparent font-normal text-fg-muted hover:text-fg",
-                      )}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <BotHomeCardBody>
-              {tab === "tasks" ? (
-                <BotHomeTasksTab
-                  tasks={tasks}
-                  decisionCards={decisionCards}
-                  onSelectTask={onSelectTask}
-                />
-              ) : (
-                <BotHomeMaterialsTab
-                  bot={bot}
-                  proofs={proofs}
-                  documents={documents}
-                  savingDocument={savingDocument}
-                  skillsSection={
-                    <BotSkillsSection
-                      environmentId={bot.environmentId}
-                      botId={bot.id}
-                      botName={bot.name}
-                      onOpenSkill={(slug) => setSubView({ kind: "skill", slug })}
-                      onImportSkill={() => setSubView({ kind: "importSkill" })}
-                    />
-                  }
-                  onOpenDocument={openEditor}
-                  onSaveDocument={onSaveDocument}
-                  onOpenProofDiff={onOpenProofDiff}
-                  onOpenProofMedia={onOpenProofMedia}
-                  onOpenProofPreview={onOpenProofPreview}
-                />
-              )}
-            </BotHomeCardBody>
-          </>
-        )}
-      </div>
+  return (
+    <div ref={ref} data-slot="bot-home-panel" className="flex min-h-0 flex-1 flex-col">
+      {content}
 
       <AlertDialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
         <AlertDialogContent>
@@ -374,6 +344,6 @@ export function BotHomePanel({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </aside>
+    </div>
   );
 }

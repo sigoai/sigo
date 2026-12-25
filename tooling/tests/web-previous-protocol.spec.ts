@@ -88,7 +88,7 @@ test("the workbench names the update, and Bots and Explainers open", async ({ pa
   await dialog.getByLabel("Name").fill("Iris");
   await dialog.getByRole("button", { name: /^Create/ }).click();
   await expect(page).toHaveURL(/\/bots\/bot_[a-f0-9]+(?:\?|$)/);
-  await expect(page.locator('[data-slot="bot-header-capsule"]')).toBeVisible();
+  await expect(page.locator('[data-slot="bot-page-title"]')).toBeVisible();
   await expect(update(page)).toHaveCount(0);
 
   await page.goto(`${environment().remoteHref}&explainers=open`);

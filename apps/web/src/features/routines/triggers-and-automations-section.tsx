@@ -12,15 +12,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
-  cn,
-  INSET_GROUP_CLASS,
-  INSET_GROUP_DIVIDER_CLASS,
   Switch,
   toast,
 } from "../../ui/index.ts";
 import {
   BOT_SETTINGS_ROW_CLASS,
   BOT_SETTINGS_TEXT_ACTION_CLASS,
+  BotSettingsNote,
   BotSettingsRowText,
   BotSettingsSection,
 } from "../bots/bot-settings-section.tsx";
@@ -35,18 +33,16 @@ import { RoutineList } from "./routine-list.tsx";
 import { useBotRoutines } from "./routines-api.ts";
 
 /**
- * `Triggers and automations` section inside Bot settings (`BotHomePanel`, Decision 0051).
+ * What starts the Bot by itself, in its settings (DeskBotMaterials `view=settings`).
  * Manages `Schedule`, deterministic hysteresis `Condition`, and sealed `Webhook` Routines,
  * displays one-time Webhook URLs strictly once on creation, and exposes per-Bot push muting.
  */
 export function TriggersAndAutomationsSection({
   environmentId,
   botId,
-  botName,
 }: {
   readonly environmentId: string;
   readonly botId: string;
-  readonly botName: string;
 }) {
   const { data, isLoading, create, update, toggle, remove, setMuted } = useBotRoutines(
     environmentId,
@@ -60,13 +56,10 @@ export function TriggersAndAutomationsSection({
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<RoutineSummary | null>(null);
 
-  const description = `Wake ${botName} on a schedule, condition, or webhook.`;
   if (isLoading || !data) {
     return (
-      <BotSettingsSection label="Triggers and automations" description={description}>
-        <div className={cn(INSET_GROUP_CLASS, BOT_SETTINGS_ROW_CLASS, "text-fg-subtle")}>
-          Loading routines…
-        </div>
+      <BotSettingsSection label="Starts by itself">
+        <BotSettingsNote>Loading…</BotSettingsNote>
       </BotSettingsSection>
     );
   }
@@ -174,20 +167,20 @@ export function TriggersAndAutomationsSection({
     <button
       type="button"
       data-slot="routine-add-button"
+      aria-label="Add a routine"
       aria-expanded={form?.mode === "create"}
       onClick={() => setForm(form ? null : defaultFormState())}
       className={BOT_SETTINGS_TEXT_ACTION_CLASS}
     >
-      Add routine
+      Add…
     </button>
   );
 
   return (
     <BotSettingsSection
-      label="Triggers and automations"
+      label="Starts by itself"
       data-slot="bot-triggers-and-automations"
-      description={description}
-      action={routines.length > 0 ? addRoutineButton : undefined}
+      action={addRoutineButton}
     >
       {/* One-time Webhook URL reveal banner (never shown again after dismissal or reload) */}
       {oneTimeUrl && (
@@ -259,10 +252,9 @@ export function TriggersAndAutomationsSection({
         />
       )}
 
-      <div className={INSET_GROUP_CLASS}>
+      <div className="flex flex-col">
         <RoutineList
           routines={routines}
-          emptyAction={addRoutineButton}
           togglePending={toggle.isPending}
           removePending={remove.isPending}
           onToggle={(routine, enabled) =>
@@ -276,18 +268,15 @@ export function TriggersAndAutomationsSection({
           onDelete={setPendingDelete}
         />
         {/* Per-Bot push notification mute (suppresses alerts without suppressing conversation runs) */}
-        <div className={cn(BOT_SETTINGS_ROW_CLASS, INSET_GROUP_DIVIDER_CLASS)}>
-          <BotSettingsRowText
-            title="Mute routine notifications"
-            sub="Results still appear in the conversation"
-          />
+        <div className={BOT_SETTINGS_ROW_CLASS}>
+          <BotSettingsRowText title="Notify me about these" />
           <Switch
-            aria-label="Mute routine notifications"
-            data-slot="routine-bot-mute-switch"
+            aria-label="Notify me about these"
+            data-slot="routine-bot-notify-switch"
             size="md"
-            checked={muted}
+            checked={!muted}
             disabled={setMuted.isPending}
-            onCheckedChange={(next) => setMuted.mutate(next)}
+            onCheckedChange={(next) => setMuted.mutate(!next)}
           />
         </div>
       </div>
