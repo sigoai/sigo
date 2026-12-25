@@ -71,7 +71,7 @@ Run partitioned read-only reviewers over `<base>..HEAD` per [references/review.m
 
 ```sh
 git rebase main            # if main moved; stop and ask on non-trivial conflicts
-pnpm check:full
+pnpm check
 $T start <PARENT> --here   # generates parent evidence template if missing
 ```
 
