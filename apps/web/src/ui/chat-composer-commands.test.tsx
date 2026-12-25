@@ -352,6 +352,19 @@ describe("a newer list", () => {
     expect(chosen()).toMatch(/^\/design /);
   });
 
+  test("does not wait behind the list of another folder", async () => {
+    const list = held();
+    const { moveTo } = show(list.read);
+    write("/");
+    await waitFor(() => expect(list.reads()).toBe(1));
+    await list.answer({ commands: CLAUDE });
+    moveTo("/work/other");
+    expect(screen.getByText("Loading commands and skills")).toBeVisible();
+    await waitFor(() => expect(list.reads()).toBe(2));
+    await list.answer({ commands: [MODEL] });
+    expect(options()).toEqual(["/model Built-in Set the AI model"]);
+  });
+
   test("that fails leaves the list as it is", async () => {
     const list = await openAgain();
     await list.answer(FAILED);

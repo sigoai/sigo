@@ -119,6 +119,7 @@ function ComposerMenu({ agent, typed, up = 0, read }: (typeof GALLERY_CHAT_COMMA
       <ChatComposer
         chat={chat}
         agentName={agent === "codex" ? "Codex" : "Claude Code"}
+        folder="sigo"
         status={useChat(chat, 0).state?.status}
         target={{ kind: "message" }}
         top={undefined}

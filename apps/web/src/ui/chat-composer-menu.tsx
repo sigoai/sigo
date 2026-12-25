@@ -68,12 +68,15 @@ export function useComposerMenu({
   draft,
   caret,
   searchFiles,
+  commandsOf,
   readCommands,
 }: {
   readonly enabled: boolean;
   readonly draft: string;
   readonly caret: number;
   readonly searchFiles: SearchChatFiles | undefined;
+  /** The agent and the folder whose commands and skills these are. */
+  readonly commandsOf: string;
   readonly readCommands: () => Promise<ChatCommandList>;
 }): ComposerMenu | undefined {
   const before = enabled ? draft.slice(0, caret) : "";
@@ -87,7 +90,7 @@ export function useComposerMenu({
   if (start === undefined && choice) setChoice(undefined);
   const open = start !== undefined && closed !== start;
   const files = useFiles(open ? mention : undefined, searchFiles);
-  const commands = useAgentCommands(open ? trigger : undefined, readCommands);
+  const commands = useAgentCommands(open ? trigger : undefined, commandsOf, readCommands);
 
   const word = before.slice(start);
   const groups: readonly ComposerMenuGroup[] = commands

@@ -21,6 +21,8 @@ export interface ComposerMenuStatus {
 /** The agent's commands and skills for `trigger` (decision 0201); undefined when the word is plain text. */
 export function useAgentCommands(
   trigger: AgentCommandTrigger | undefined,
+  /** The agent and the folder: another one in this terminal has another list. */
+  of: string,
   readCommands: () => Promise<ChatCommandList>,
 ):
   | {
@@ -30,6 +32,12 @@ export function useAgentCommands(
   | undefined {
   const [list, setList] = useState<ChatCommandList>();
   const [attempt, setAttempt] = useState(0);
+  const [listOf, setListOf] = useState(of);
+  if (listOf !== of) {
+    setListOf(of);
+    setList(undefined);
+    setAttempt((count) => count + 1);
+  }
   const read = useEffectEvent(readCommands);
   const listed = list?.status === "listed" ? list.commands : undefined;
   const offered = trigger && listed && offeredAgentCommands(listed, trigger);

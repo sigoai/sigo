@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { crc32 } from "node:zlib";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
@@ -345,8 +346,11 @@ test("the menu groups what the agent has, and the keys alone work it", async ({ 
 test("a list that does not load says so, can be read again, and does not stop a message", async ({
   browser,
 }) => {
-  const agent = core.agent([agentRecord("a1", "Ready.")]);
   core.failCommands(true);
+  // The Host daemon keeps the list of a folder that it has read; it has not read this one.
+  const folder = join(root, "unread");
+  mkdirSync(folder);
+  const agent = core.agent([agentRecord("a1", "Ready.")], "--cwd", folder);
   try {
     const page = await openChat(browser, agent);
     await field(page).fill("/context");

@@ -58,6 +58,8 @@ export interface ChatComposerHandle {
 interface ChatComposerProps {
   readonly chat: ChatTerminal;
   readonly agentName: string;
+  /** The terminal's folder; another one has other commands and skills. */
+  readonly folder: string | undefined;
   readonly status: ChatStatus | undefined;
   readonly target: ComposerTarget;
   /** What stands above the field in the same card. */
@@ -77,6 +79,7 @@ interface ChatComposerProps {
 export function ChatComposer({
   chat,
   agentName,
+  folder,
   status,
   target,
   top,
@@ -109,6 +112,7 @@ export function ChatComposer({
     draft: text,
     caret,
     searchFiles,
+    commandsOf: `${agentName}\n${folder ?? ""}`,
     readCommands: () => chat.readCommands(),
   });
 

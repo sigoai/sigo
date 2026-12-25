@@ -8,12 +8,13 @@ import { fakeChat, type FakeChatScript } from "./fake-chat.ts";
 /** The composer of a scripted chat, with a message to write. */
 export function showChatComposer(script: FakeChatScript, draftSlot: ChatDraftSlot) {
   const fake = fakeChat(script);
-  function Shown() {
+  function Shown({ folder }: { readonly folder: string }) {
     const { state } = useChat(fake.chat, 100);
     return (
       <ChatComposer
         chat={fake.chat}
         agentName="Claude Code"
+        folder={folder}
         status={state?.status}
         target={{ kind: "message" }}
         top={undefined}
@@ -23,10 +24,12 @@ export function showChatComposer(script: FakeChatScript, draftSlot: ChatDraftSlo
       />
     );
   }
-  render(<Shown />);
+  const { rerender } = render(<Shown folder="/work/app" />);
   const sent = (method: string) =>
     fake.calls.filter((call) => call.method === method).map(({ input }) => input);
-  return { ...fake, sent };
+  /** The terminal's program went to another folder. */
+  const moveTo = (folder: string) => rerender(<Shown folder={folder} />);
+  return { ...fake, sent, moveTo };
 }
 
 export const box = () => screen.getByRole("textbox", { name: "Message Claude Code" });
