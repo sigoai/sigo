@@ -2,7 +2,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { lazy, Suspense, use } from "react";
 import type { ScrollViewProps } from "react-native";
 
-import type { OpenedSpaceTarget } from "../account/computer-tree-section.tsx";
+import type { OpenedSpaceTarget } from "../account/space-target.ts";
 import { TerminalTile } from "../account/terminal-tile.tsx";
 import { MobileExplainerContext } from "../explainers/explainer-context.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
@@ -10,7 +10,7 @@ import { EmptyState, FormScrollView, SettingsGroup, SettingsRow } from "../ui/in
 import type { SidebarSearchResult } from "./sidebar-search.ts";
 
 // Results overlaying Inbox / Spaces when sidebar search has input: Spaces, Terminals, and Computers;
-// tapping a Space pushes SpaceDetail, tapping a terminal opens it, tapping a computer focuses it in Computers.
+// tapping a Space pushes SpaceDetail, tapping a terminal opens it, tapping a computer focuses it in Spaces.
 
 const ExplainerSearchResults = lazy(async () => ({
   default: (await import("../explainers/explainer-search.tsx")).ExplainerSearchResults,

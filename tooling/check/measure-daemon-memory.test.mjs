@@ -4,6 +4,7 @@ import {
   evaluateRustMemoryBudgets,
   formatRustMemoryBenchmarkMarkdown,
   RUST_MEMORY_BUDGETS,
+  summarizeSustainedRounds,
 } from "./measure-daemon-memory.mjs";
 
 describe("Rust Host daemon memory budget evaluation (ADR-0072)", () => {
@@ -43,6 +44,31 @@ describe("Rust Host daemon memory budget evaluation (ADR-0072)", () => {
     expect(terminalBreach.checks.find((c) => c.id === "peak")?.passed).toBe(false);
   });
 
+  const round = (perTerminalKiB, peakMiB) => ({
+    perTerminalKiB,
+    loadedPrimaryMiB: 18,
+    loadedRssMiB: 18,
+    peakPrimaryMiB: peakMiB,
+    peakRssMiB: peakMiB,
+  });
+
+  test("gates the median sustained round but the worst peak", () => {
+    const summary = summarizeSustainedRounds([round(697, 19), round(474, 61), round(525, 18)]);
+    expect(summary.perTerminalKiB).toBe(525);
+    expect(summary.peakPrimaryMiB).toBe(61);
+    expect(summary.roundsPerTerminalKiB).toEqual([697, 474, 525]);
+  });
+
+  test("still reports a breach when most rounds exceed the budget", () => {
+    const summary = summarizeSustainedRounds([round(650, 19), round(500, 19), round(660, 19)]);
+    expect(summary.perTerminalKiB).toBeGreaterThan(RUST_MEMORY_BUDGETS.perSustainedTerminalKiB);
+  });
+
+  test("rejects an even number of rounds, which has no middle round", () => {
+    expect(() => summarizeSustainedRounds([])).toThrow("odd number");
+    expect(() => summarizeSustainedRounds([round(1, 1), round(2, 2)])).toThrow("odd number");
+  });
+
   test("renders Markdown report with macOS physical footprint or Linux PSS label", () => {
     const md = formatRustMemoryBenchmarkMarkdown({
       generatedAt: "2026-12-15T00:00:00.000Z",
@@ -72,6 +98,7 @@ describe("Rust Host daemon memory budget evaluation (ADR-0072)", () => {
         peakPrimaryMiB: 8.1,
         peakRssMiB: 14.2,
         perTerminalKiB: 320.0,
+        roundsPerTerminalKiB: [310.0, 320.0, 700.0],
       },
       evaluation: evaluateRustMemoryBudgets({
         idlePrimaryMiB: 5.2,
@@ -87,5 +114,6 @@ describe("Rust Host daemon memory budget evaluation (ADR-0072)", () => {
     expect(md).toContain("<= 640 KiB");
     expect(md).toContain("<= 60 MiB");
     expect(md).toContain("PASS");
+    expect(md).toContain("median of 3 rounds (KiB/term): 310.0, 320.0, 700.0");
   });
 });

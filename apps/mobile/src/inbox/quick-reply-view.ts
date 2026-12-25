@@ -23,7 +23,7 @@ export function quickReplyMenuItems(
     items.push({ key: "read", label: "Mark as read", icon: "checkmark-circle-outline" });
   if (entry.mark.snoozedUntil === null)
     items.push({ key: "snooze", label: "Remind in 1 hour", icon: "time-outline" });
-  items.push({ key: "space", label: "Show in Computers", icon: "browsers-outline" });
+  items.push({ key: "space", label: "Show in Spaces", icon: "browsers-outline" });
   items.push(
     entry.mark.muted
       ? { key: "unmute", label: "Unmute this terminal", icon: "notifications-outline" }

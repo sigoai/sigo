@@ -18,9 +18,9 @@ import type { AgentMarkState } from "../ui/index.ts";
 import { compactElapsed } from "./pane-geometry.ts";
 import { layoutSpace, terminalLabel, terminalPlaceOf, unplacedTerminals } from "./space-views.ts";
 
-// The Spaces of one computer as the tree of the Computers page (board IOSSpaces, decisions 0177 and 0179): a Space is a
-// row, a worktree is indented under its Space, and an open Space shows its agents with their last line. Terminals that
-// report nothing are not rows: they are the tabs of the Space.
+// The Spaces of one computer (board IOSSpaces, decisions 0201 and 0202): a Space is a row, and a worktree is indented
+// under its Space. The phone says how many agents wait or work inside; the iPad sidebar opens a Space in place and shows
+// its agents. Terminals that report nothing are on the page of the Space only.
 
 /** One agent under its Space. */
 export interface TreeAgent {
@@ -74,6 +74,22 @@ export function foldedMark(agents: readonly TreeAgent[]): AgentMarkState | undef
   return agents.some(({ mark }) => mark === "working") ? "working" : undefined;
 }
 
+export interface Inside {
+  readonly mark: AgentMarkState;
+  readonly count: number;
+}
+
+/** How many agents need you; when none does, how many work. */
+export function insideOf(agents: readonly TreeAgent[]): Inside | undefined {
+  const mark = foldedMark(agents);
+  return mark && { mark, count: agents.filter((agent) => agent.mark === mark).length };
+}
+
+export function insideWords({ mark, count }: Inside): string {
+  if (mark === "working") return `${count} working`;
+  return count === 1 ? "1 needs you" : `${count} need you`;
+}
+
 export function spaceKeyOf(environmentId: string, space: ComputerSpace): string {
   return JSON.stringify([environmentId, space.coreId, space.spaceId]);
 }
@@ -83,16 +99,25 @@ function markOf(group: InboxGroup): AgentMarkState | undefined {
   return group === "active" ? "working" : undefined;
 }
 
-const agentKey = ({ environmentId, coreId, terminalId }: TerminalReference) =>
+export const agentKey = ({ environmentId, coreId, terminalId }: TerminalReference) =>
   JSON.stringify([environmentId, coreId, terminalId]);
 
 /** An agent with the state of its row: a helper that needs you makes its agent need you. */
-interface Reported {
+export interface Reported {
   readonly entry: InboxEntry;
   readonly group: InboxGroup;
 }
 
-function treeAgent(
+/** The agents that have a row of their own, by `agentKey`. A helper is part of what its agent does. */
+export function reportedAgents(entries: readonly InboxEntry[]): ReadonlyMap<string, Reported> {
+  return new Map(
+    arrangeInbox(entries).flatMap(({ group, rows }) =>
+      rows.map(({ entry }): [string, Reported] => [agentKey(entry.reference), { entry, group }]),
+    ),
+  );
+}
+
+export function treeAgent(
   { entry, group }: Reported,
   { directory, off, now }: Pick<ComputerTreeSource, "directory" | "off" | "now">,
 ): TreeAgent {
@@ -122,12 +147,7 @@ function machineNote(
 
 export function computerTree(source: ComputerTreeSource): ComputerTree {
   const { directory, layouts, failedCoreIds } = source;
-  // A helper is part of what its agent does, so it has no row of its own.
-  const reported = new Map(
-    arrangeInbox(source.entries).flatMap(({ group, rows }) =>
-      rows.map(({ entry }): [string, Reported] => [agentKey(entry.reference), { entry, group }]),
-    ),
-  );
+  const reported = reportedAgents(source.entries);
   const { environmentId } = directory;
   const layoutOf = new Map(directory.cores.map(({ coreId }, index) => [coreId, layouts[index]]));
   const agentsOf = (space: ComputerSpace) => {

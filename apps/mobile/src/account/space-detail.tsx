@@ -1,41 +1,27 @@
 import type { ComputerSpace, LayoutView } from "@sigo/layout/client";
-import { nodeTerminals } from "@sigo/layout/contract";
-import { tabLabel, type TerminalDirectory, type TerminalReference } from "@sigo/terminals/contract";
-import { useEffect, useState } from "react";
-import { BackHandler, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import type { TerminalDirectory } from "@sigo/terminals/contract";
+import { useEffect } from "react";
+import { BackHandler, Pressable, Text, View } from "react-native";
 
 import type {
   ComputerConnectionBanner,
   SpaceMachineIssue,
 } from "../environment/connection-scope.ts";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
+import { useNow } from "../inbox/use-now.ts";
 import type { PageHeader } from "../page-header/page-header.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import type { TerminalPlace } from "../terminal-link.ts";
-import { Callout, EmptyState, Icon, SkeletonList, Spinner } from "../ui/index.ts";
-import { ComputersScrollView } from "./computers-scroll.tsx";
-import { buildPaneStatusLookup, countLayoutPanes, tabUrgencyStatus } from "./pane-geometry.ts";
-import { LivePaneMap, PaneStatusDot } from "./pane-map.tsx";
+import { Callout, Card, EmptyState, Icon, SkeletonList } from "../ui/index.ts";
+import { AgentRow } from "./agent-row.tsx";
+import type { OpenTerminal } from "./computer-tree-rows.tsx";
 import { spaceDetailStyles as styles } from "./space-detail-styles.ts";
+import { spaceRows, type SpaceRow } from "./space-rows.ts";
+import { SpacesScrollView } from "./spaces-scroll.tsx";
 
-// Mobile Space detail (IOSSpaceDetail, decision 0061):
-// - Native pinned navigation bar with Space title, branch · computer subtitle, and More menu
-// - Horizontal tab chips with highest-urgency status dot and pane count
-// - Selected tab drawn in its real split geometry with live terminal thumbnails and Needs you outline
-// - Dashed `+ Terminal` action that appends a pane to the selected tab across all devices
+// The page of a Space (board IOSSpaceDetail, decision 0202): a native bar with the name and its place, and every pane as
+// a row in the order of the tabs, so any of them is found by its name and its last line.
 
-const EMPTY_PREVIEWS: Readonly<Record<string, string>> = {};
 const EMPTY_INBOXES: readonly ComputerInbox[] = [];
-
-/** Ticking clock (30s) for live pane duration footers (`Waiting for reply · 4m`) without importing InboxScreen. */
-function useSpaceClock(): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
 
 function SpaceHeaderTitle({
   title,
@@ -77,7 +63,7 @@ export function spaceDetailPageHeader({
   return {
     title,
     titleMode: "standard",
-    backTitle: "Computers",
+    backTitle: "Spaces",
     contentBehindBar: false,
     titleView: (
       <View style={styles.barTitleBox}>
@@ -95,7 +81,6 @@ export function SpaceDetail({
   directory,
   layout,
   inboxes = EMPTY_INBOXES,
-  previews = EMPTY_PREVIEWS,
   loading,
   failed,
   banner,
@@ -103,8 +88,6 @@ export function SpaceDetail({
   offlineSnapshot = false,
   machineIssue,
   active,
-  selectedTabId,
-  onSelectTab,
   creatingTerminal = false,
   createError,
   onAddTerminal,
@@ -118,7 +101,6 @@ export function SpaceDetail({
   readonly directory: TerminalDirectory;
   readonly layout: LayoutView | undefined;
   readonly inboxes?: readonly ComputerInbox[] | undefined;
-  readonly previews?: Readonly<Record<string, string>> | undefined;
   readonly loading: boolean;
   readonly failed: boolean;
   readonly banner?: ComputerConnectionBanner | undefined;
@@ -127,41 +109,27 @@ export function SpaceDetail({
   readonly machineIssue?: SpaceMachineIssue | undefined;
   /** True when visible and foregrounded; controls Android hardware back when embedded. */
   readonly active: boolean;
-  readonly selectedTabId?: string | undefined;
-  readonly onSelectTab?: ((tabId: string) => void) | undefined;
   readonly creatingTerminal?: boolean;
   readonly createError?: string | undefined;
-  /** Appends a new terminal pane to the currently selected tab (decision 0061). */
-  readonly onAddTerminal?: ((tabId: string) => void) | undefined;
+  /** Starts a terminal in a tab of its own; undefined while the computer is out of reach. */
+  readonly onAddTerminal?: (() => void) | undefined;
   /** Show inline back + header when embedded outside a native detail stack. */
   readonly showInlineHeader?: boolean;
   readonly onRetry: () => void;
   readonly onBack?: (() => void) | undefined;
-  readonly onOpenTerminal: (
-    reference: TerminalReference,
-    title: string,
-    place?: TerminalPlace,
-  ) => void;
+  readonly onOpenTerminal: OpenTerminal;
 }) {
   const colors = useThemeColors();
-  const { height: windowHeight } = useWindowDimensions();
-  const now = useSpaceClock();
-  const [internalTabId, setInternalTabId] = useState<string | undefined>(undefined);
-
-  const rawSpace = layout?.value?.spaces.find(({ id }) => id === space.spaceId);
-  const rawTabs = rawSpace?.tabs ?? [];
-  const coreTerminals =
-    directory.cores.find(({ coreId }) => coreId === space.coreId)?.terminals ?? [];
-  const lookup = buildPaneStatusLookup(inboxes);
-
-  const requestedTabId = selectedTabId ?? internalTabId;
-  const currentTab = rawTabs.find((candidate) => candidate.id === requestedTabId) ?? rawTabs[0];
-  const activeTabId = currentTab?.id;
-
-  function chooseTab(tabId: string) {
-    setInternalTabId(tabId);
-    onSelectTab?.(tabId);
-  }
+  const now = useNow();
+  const rows = spaceRows({
+    directory,
+    layout,
+    coreId: space.coreId,
+    spaceId: space.spaceId,
+    entries: inboxes.flatMap(({ inbox }) => inbox?.entries ?? []),
+    off: offlineSnapshot,
+    now,
+  });
 
   // Only intercept Android hardware back when embedded inside a tab (pushed screens use stack back).
   useEffect(() => {
@@ -176,18 +144,9 @@ export function SpaceDetail({
   const branch = space.repository?.branch;
   const hostName = computerName ?? directory.name;
   const subtitle = [space.machine?.name, branch, hostName].filter(Boolean).join(" · ");
-  const paneMapHeight = Math.max(320, Math.min(460, Math.round(windowHeight * 0.5)));
-
-  const currentTabName = currentTab
-    ? tabLabel({ name: currentTab.name, panes: nodeTerminals(currentTab.root) }, coreTerminals)
-    : "";
-  const currentPaneCount = currentTab ? countLayoutPanes(currentTab.root) : 0;
-  const mapLabel = currentTab
-    ? `${currentTabName}, ${currentPaneCount === 1 ? "1 pane" : `${currentPaneCount} panes`}`
-    : `${space.name}, no panes`;
 
   return (
-    <ComputersScrollView
+    <SpacesScrollView
       className="bg-surface-grouped"
       contentContainerClassName="pb-8"
       testID="space-detail"
@@ -197,12 +156,12 @@ export function SpaceDetail({
           {onBack && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Back to Computers"
+              accessibilityLabel="Back to Spaces"
               onPress={onBack}
               style={styles.inlineBack}
             >
               <Icon name="chevron-back" size={18} color={colors.accent} />
-              <Text className="text-body text-accent">Computers</Text>
+              <Text className="text-body text-accent">Spaces</Text>
             </Pressable>
           )}
           <View style={styles.inlineTitleGroup}>
@@ -271,121 +230,70 @@ export function SpaceDetail({
         </View>
       )}
 
-      {rawTabs.length > 0 && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabList}
-          accessibilityRole="tablist"
-          accessibilityLabel={`Tabs in ${space.name}`}
-          testID="space-tab-chips"
-        >
-          {rawTabs.map((tab) => {
-            const selected = tab.id === activeTabId;
-            const title = tabLabel(
-              { name: tab.name, panes: nodeTerminals(tab.root) },
-              coreTerminals,
-            );
-            const count = countLayoutPanes(tab.root);
-            const urgency = tabUrgencyStatus(
-              tab.root,
-              directory.environmentId,
-              space.coreId,
-              lookup,
-            );
-            return (
-              <Pressable
-                key={tab.id}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`${title}, ${count === 1 ? "1 pane" : `${count} panes`}`}
-                testID={`space-tab-chip-${tab.id}`}
-                onPress={() => chooseTab(tab.id)}
-                className="active:opacity-60"
-                style={[
-                  styles.tabChip,
-                  selected
-                    ? {
-                        backgroundColor: colors.surfaceCard,
-                        borderWidth: 1,
-                        borderColor: colors.line,
-                      }
-                    : { backgroundColor: colors.fillKey },
-                ]}
-              >
-                <PaneStatusDot status={urgency} pingKey={`tab:${space.coreId}:${tab.id}`} />
-                <Text className="text-body font-semibold text-fg" numberOfLines={1}>
-                  {title}
-                </Text>
-                <Text className="text-body text-fg-subtle">{count}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      )}
-
-      {currentTab ? (
-        <View style={styles.padded}>
-          <LivePaneMap
-            root={currentTab.root}
-            label={mapLabel}
-            height={paneMapHeight}
-            directory={directory}
-            environmentId={directory.environmentId}
-            coreId={space.coreId}
-            lookup={lookup}
-            previews={previews}
-            offlineSnapshot={offlineSnapshot}
-            now={now}
-            onOpenTerminal={onOpenTerminal}
-          />
+      {createError && (
+        <View style={styles.notices}>
+          <Callout tone="destructive" alert testID="space-add-terminal-error">
+            {createError}
+          </Callout>
         </View>
+      )}
+      {rows.length > 0 ? (
+        <SpaceRowList rows={rows} off={offlineSnapshot} onOpenTerminal={onOpenTerminal} />
       ) : (
         !loading && (
           <View style={styles.padded}>
             <EmptyState
               icon="terminal-outline"
-              title="No tabs in this Space"
-              text="Tabs opened on your computer will appear here."
+              title="Nothing runs here"
+              text={`Terminals and agents that you start in ${space.name} show up here.`}
+              {...(onAddTerminal && {
+                action: {
+                  label: creatingTerminal ? "Starting…" : "New terminal",
+                  onPress: onAddTerminal,
+                  testID: "space-add-terminal",
+                },
+              })}
             />
           </View>
         )
       )}
+    </SpacesScrollView>
+  );
+}
 
-      {currentTab && onAddTerminal && (
-        <View style={styles.addBlock}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Terminal"
-            accessibilityState={{ disabled: creatingTerminal, busy: creatingTerminal }}
-            disabled={creatingTerminal}
-            testID="space-add-terminal"
-            onPress={() => onAddTerminal(currentTab.id)}
-            className={creatingTerminal ? "opacity-60" : "active:opacity-60"}
-            style={[styles.addButton, { borderColor: colors.line }]}
-          >
-            {creatingTerminal ? (
-              <>
-                <Spinner tone="accent" />
-                <Text className="text-title font-semibold text-accent">Adding terminal…</Text>
-              </>
-            ) : (
-              <>
-                <Icon accessible={false} name="add" size={18} color={colors.accent} />
-                <Text className="text-title font-semibold text-accent">Terminal</Text>
-              </>
-            )}
-          </Pressable>
-          <Text className="px-1 text-label text-fg-subtle">
-            Adds a pane to this tab on every device. Thumbnails update while this page is open.
-          </Text>
-          {createError && (
-            <Callout tone="destructive" alert testID="space-add-terminal-error">
-              {createError}
-            </Callout>
-          )}
-        </View>
-      )}
-    </ComputersScrollView>
+/** The panes of a Space, or what no Space shows, as one card. */
+export function SpaceRowList({
+  rows,
+  off,
+  onOpenTerminal,
+}: {
+  readonly rows: readonly SpaceRow[];
+  readonly off: boolean;
+  readonly onOpenTerminal: OpenTerminal;
+}) {
+  return (
+    <View style={styles.list}>
+      <Card pad="none" radius="list" className="overflow-hidden">
+        {rows.map((row, index) => {
+          const { target } = row;
+          return (
+            <AgentRow
+              key={row.key}
+              agent={row}
+              lead={16}
+              off={off}
+              line={index < rows.length - 1}
+              joined={row.joined}
+              testID={
+                target
+                  ? `space-pane-${target.reference.terminalId}`
+                  : `space-placeholder-${row.key}`
+              }
+              onPress={target && (() => onOpenTerminal(target.reference, row.name, target.place))}
+            />
+          );
+        })}
+      </Card>
+    </View>
   );
 }

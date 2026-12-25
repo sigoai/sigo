@@ -16,7 +16,7 @@ import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 
 // The lists that open above the message field while typing: files after `@` (decision 0090), and the agent's commands
-// and skills after `/` or `$` (decision 0202). The field keeps the focus and points at the selected row with `aria-activedescendant`.
+// and skills after `/` or `$` (decision 0203). The field keeps the focus and points at the selected row with `aria-activedescendant`.
 
 /**
  * A file or folder the `@` picker offers: `mention` is the text inserted after `@` (a folder's ends in `/`), `matches`

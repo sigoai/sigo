@@ -24,7 +24,7 @@ import {
 
 import { type ChatCommand, type ChatCommands, COMMANDS_PROBLEM } from "./chat-state.ts";
 
-/** The `/` and `$` menu over the message field (decision 0202). The field keeps the keyboard. */
+/** The `/` and `$` menu over the message field (decision 0203). The field keeps the keyboard. */
 export interface CommandMenu {
   readonly open: Accessor<boolean>;
   readonly label: Accessor<string>;

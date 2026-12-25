@@ -33,11 +33,7 @@ export interface HomeOverlaysProps {
       readonly onOpen: () => void;
       readonly onClose: () => void;
       readonly onOpenSettings: () => void;
-      readonly openBot: (
-        ref: { environmentId: string; botId: string },
-        name: string,
-        online: boolean,
-      ) => void;
+      readonly openBot: (ref: { environmentId: string; botId: string }) => void;
     };
     readonly decision: {
       readonly entry: BotTaskInboxEntry | undefined;
@@ -72,12 +68,7 @@ export function HomeOverlays(props: HomeOverlaysProps) {
         onProvisionCloud={() => accountBots.provisionCloudEnvironment()}
         onCreate={async (environmentId, request) => {
           const created = await accountBots.createBotOnEnvironment(environmentId, request);
-          const computer = overlays.newBot.computers.find((item) => item.id === environmentId);
-          overlays.newBot.openBot(
-            { environmentId, botId: created.id },
-            computer?.name ?? "Cloud computer",
-            true,
-          );
+          overlays.newBot.openBot({ environmentId, botId: created.id });
         }}
       />
       {inspectingCard?.pendingCard && (

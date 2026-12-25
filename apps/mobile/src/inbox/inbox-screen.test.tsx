@@ -158,7 +158,7 @@ describe("InboxScreen zero-computer guide", () => {
         }}
         onRetry={vi.fn()}
         openTerminal={vi.fn()}
-        showInComputers={vi.fn()}
+        showInSpaces={vi.fn()}
         onSettings={vi.fn()}
       />,
     );
@@ -196,7 +196,7 @@ describe("InboxScreen zero-computer guide", () => {
         }}
         onRetry={vi.fn()}
         openTerminal={vi.fn()}
-        showInComputers={vi.fn()}
+        showInSpaces={vi.fn()}
         onSettings={vi.fn()}
       />,
     );
@@ -245,7 +245,7 @@ describe("InboxScreen zero-computer guide", () => {
           }}
           onRetry={vi.fn()}
           openTerminal={vi.fn()}
-          showInComputers={vi.fn()}
+          showInSpaces={vi.fn()}
           onSettings={vi.fn()}
         />,
       );
@@ -323,7 +323,7 @@ describe("InboxScreen zero-computer guide", () => {
         }}
         onRetry={vi.fn()}
         openTerminal={vi.fn()}
-        showInComputers={vi.fn()}
+        showInSpaces={vi.fn()}
         onSettings={vi.fn()}
       />,
     );

@@ -1,11 +1,11 @@
 ---
-id: 0202
+id: 0203
 title: "Chat composer: `/` and `$` list what the agent itself reports, the project first, each row with its source"
 group: Chat view (decided 2026-12-24)
 date: 2026-12-24
 ---
 
-# 0202 Chat composer: `/` and `$` list what the agent itself reports, the project first, each row with its source
+# 0203 Chat composer: `/` and `$` list what the agent itself reports, the project first, each row with its source
 
 > 2026-12-24, decided by the owner in the SIGO-1301 spec after comparing Chat with T3 Code, where `/` finds the skills of the project at once. This page records those decisions and the drawing that follows from them. How the list is read is [ADR-0099](../../adr/0099-agent-command-lists-from-short-lived-processes.md).
 >

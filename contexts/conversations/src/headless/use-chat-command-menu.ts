@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 
 import type { ChatCommandList, ChatTerminal } from "../client/chat-terminal.ts";
 
-/** The agent's commands and skills after `/` or `$` (decision 0202): the rows, or one line in their place. */
+/** The agent's commands and skills after `/` or `$` (decision 0203): the rows, or one line in their place. */
 export interface ChatCommandMenu extends Pick<AgentCommandMenu<ChatCommand>, "label" | "groups"> {
   /** Undefined with rows; `retry` only when reading the list again may help. */
   readonly status:

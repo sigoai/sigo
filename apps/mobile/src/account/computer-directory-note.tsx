@@ -5,7 +5,7 @@ import { elapsed } from "../inbox/inbox-view.ts";
 import { useNow } from "../inbox/use-now.ts";
 import { Button, Card, Skeleton } from "../ui/index.ts";
 
-// What the Computers page says about its own list (board IOSSpaces: noConnection, loading, waitingLong).
+// What the Spaces page says about its own list (board IOSSpaces: noConnection, loading, waitingLong).
 
 /** A list that is this late gets a sentence and a way to try again. */
 const LATE_MS = 10_000;

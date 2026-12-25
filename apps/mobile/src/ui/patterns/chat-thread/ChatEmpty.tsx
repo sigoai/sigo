@@ -1,5 +1,6 @@
 // Chat without messages to show (IOSChat): the shape of a conversation while it loads, the first page of a new one,
 // and one sentence where there is nothing to read.
+import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 
@@ -9,7 +10,7 @@ import { useAfter } from "./useAfter.ts";
 import { useChatLook } from "./useChatLook.ts";
 
 /** Faster than this, a skeleton would only flash. */
-const SKELETON_AFTER_MS = 300;
+export const SKELETON_AFTER_MS = 300;
 
 const BONES = ["w-[92%]", "w-[84%]", "w-[48%]", "w-[56%]", "w-[90%]", "w-[70%]"] as const;
 
@@ -27,6 +28,19 @@ export function CardSpace({ layout }: { readonly layout: ChatSurfaceLayout }) {
   return <Animated.View style={style} />;
 }
 
+/** The shape of a conversation, resting on the message box. */
+export function ChatBones({ children }: { readonly children?: ReactNode }) {
+  return (
+    <SkeletonBlocks className="w-full max-w-[720px] flex-1 justify-end gap-[14px] self-center px-[20px] pb-[14px]">
+      <Skeleton className="h-[62px] w-[66%] self-end rounded-[20px]" />
+      {BONES.map((width) => (
+        <Skeleton key={width} className={`h-[14px] rounded-[7px] ${width}`} />
+      ))}
+      {children}
+    </SkeletonBlocks>
+  );
+}
+
 export function ChatLoading({ layout }: { readonly layout: ChatSurfaceLayout }) {
   const slow = useAfter(SKELETON_AFTER_MS, "loading");
   return (
@@ -38,13 +52,9 @@ export function ChatLoading({ layout }: { readonly layout: ChatSurfaceLayout }) 
       className="flex-1"
     >
       {slow && (
-        <SkeletonBlocks className="w-full max-w-[720px] flex-1 justify-end gap-[14px] self-center px-[20px] pb-[14px]">
-          <Skeleton className="h-[62px] w-[66%] self-end rounded-[20px]" />
-          {BONES.map((width) => (
-            <Skeleton key={width} className={`h-[14px] rounded-[7px] ${width}`} />
-          ))}
+        <ChatBones>
           <CardSpace layout={layout} />
-        </SkeletonBlocks>
+        </ChatBones>
       )}
     </View>
   );

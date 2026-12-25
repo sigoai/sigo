@@ -16,9 +16,9 @@ import type { TerminalPlace } from "../terminal-link.ts";
 import { Callout, SkeletonList } from "../ui/index.ts";
 import { ApprovalRequests, WaitingForApproval } from "./approval-views.tsx";
 import { SpaceList } from "./computer-tree-section.tsx";
-import { ComputersScrollView } from "./computers-scroll.tsx";
 import { SpaceDetail } from "./space-detail.tsx";
 import { findOpenedSpace } from "./space-views.ts";
+import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
 import {
   useApprovalRequests,
@@ -85,14 +85,14 @@ export function ComputerScreen({
   const retryAction = { label: "Retry", onPress: retry };
   if (state.kind === "loading")
     return (
-      <ComputersScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
+      <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
         <SkeletonList
           count={3}
           accessibilityLabel="Opening this computer"
           itemClassName="h-[52px] w-full rounded-card"
           className="gap-2"
         />
-      </ComputersScrollView>
+      </SpacesScrollView>
     );
   if (state.kind === "waiting")
     return (
@@ -107,25 +107,25 @@ export function ComputerScreen({
     );
   if (state.kind === "refused")
     return (
-      <ComputersScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
+      <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
         <Callout tone="destructive" alert testID="computer-refused">
           {refusalMessages[state.reason]}
         </Callout>
-      </ComputersScrollView>
+      </SpacesScrollView>
     );
   if (state.kind === "update-required")
     return (
-      <ComputersScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
+      <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
         <ComputerUpdateCallout action={state.action} testID="computer-update-required" />
-      </ComputersScrollView>
+      </SpacesScrollView>
     );
   if (state.kind === "failed")
     return (
-      <ComputersScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
+      <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
         <Callout tone="destructive" alert action={retryAction} testID="computer-failed">
           Computer offline. Check that it is on and connected to the internet.
         </Callout>
-      </ComputersScrollView>
+      </SpacesScrollView>
     );
 
   const approvals = (

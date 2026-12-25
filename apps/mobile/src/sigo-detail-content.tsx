@@ -2,11 +2,14 @@
 import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 import { lazy, Suspense, use } from "react";
 
-import { BotChatScreen } from "./bots/bot-chat-screen.tsx";
 import { MobileExplainerContext } from "./explainers/explainer-context.ts";
 import type { MobileDetailEntry } from "./mobile-navigation.ts";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
-import { detailPageHeader, SpaceDetailScreenHost } from "./sigo-detail-pages.tsx";
+import {
+  BotDetailScreenHost,
+  detailPageHeader,
+  SpaceDetailScreenHost,
+} from "./sigo-detail-pages.tsx";
 import { TerminalScreen } from "./sigo-terminal-screen.tsx";
 import { TerminalChangesScreen } from "./terminal-changes.tsx";
 import type { TerminalPlace } from "./terminal-link.ts";
@@ -29,7 +32,7 @@ export interface DetailContentProps {
   readonly headerHidden: boolean;
   readonly onPopDetail: () => void;
   readonly onGoToInbox: () => void;
-  readonly onGoToComputers: () => void;
+  readonly onGoToSpaces: () => void;
   readonly terminalDetails: {
     readonly openChanges: (title: string, path?: string) => void;
     readonly openDiff: (path: string) => void;
@@ -65,7 +68,7 @@ export function DetailContent(props: DetailContentProps) {
     headerHidden,
     onPopDetail,
     onGoToInbox,
-    onGoToComputers,
+    onGoToSpaces,
     terminalDetails,
     onOpenBotTerminal,
     onOpenSpaceTerminal,
@@ -103,12 +106,11 @@ export function DetailContent(props: DetailContentProps) {
   if (entry.kind === "bot") {
     if (!service) return null;
     return (
-      <BotChatScreen
+      <BotDetailScreenHost
         service={service}
         environmentId={entry.ref.environmentId}
-        environmentName={entry.environmentName}
-        online={entry.online}
         botId={entry.ref.botId}
+        botName={entry.name}
         active={foregroundActive && entryVisible}
         tablet={split}
         now={now}
@@ -166,7 +168,7 @@ export function DetailContent(props: DetailContentProps) {
       headerHidden={headerHidden}
       visible={entryVisible}
       onInbox={onGoToInbox}
-      onComputers={onGoToComputers}
+      onSpaces={onGoToSpaces}
       onOpenChanges={terminalDetails.openChanges}
       onSelectPane={terminalDetails.selectPane}
       now={now}

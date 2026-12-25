@@ -85,7 +85,7 @@ export function InboxScreen({
   sidebarLeading,
   onInlineReply,
   openTerminal,
-  showInComputers,
+  showInSpaces,
   onSettings,
   botTasks = EMPTY_BOT_TASKS,
   mutedBotKeys,
@@ -119,7 +119,7 @@ export function InboxScreen({
   /** `title`: known terminal title when tapping an entry; `place`: actual working directory and computer name for header subtitle. */
   openTerminal: (reference: TerminalReference, title?: string, place?: TerminalPlace) => void;
   /** Quick reply menu "Show in Space": switch to Computers and open this computer. */
-  showInComputers: (computer: { id: string; name: string }) => void;
+  showInSpaces: (computer: { id: string; name: string }) => void;
   /** Top-right gear button. */
   onSettings: () => void;
   /** Bot tasks projected into Inbox across connected computers (SIGO-378). */
@@ -194,7 +194,7 @@ export function InboxScreen({
     inboxes,
     verification,
     openTerminal,
-    showInComputers,
+    showInSpaces,
     onInlineReply,
     computers: view.computers,
     setReplying,
@@ -397,7 +397,7 @@ export function InboxScreen({
           }}
           onMark={(action) => mark(replying.entry, action)}
           onShowInComputers={() =>
-            showInComputers({
+            showInSpaces({
               id: replying.entry.reference.environmentId,
               name: replyComputer?.name ?? "",
             })

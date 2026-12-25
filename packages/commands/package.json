@@ -2,7 +2,7 @@
   "name": "@sigo/commands",
   "version": "0.0.0",
   "private": true,
-  "description": "Command registry and Command palette model (ADR-0065): Item refs, Commands, Palette items, Scopes, matching, ranking, and Palette memory. React-free. `./agent` is the `/` and `$` list of an agent in a Chat view (decision 0202).",
+  "description": "Command registry and Command palette model (ADR-0065): Item refs, Commands, Palette items, Scopes, matching, ranking, and Palette memory. React-free. `./agent` is the `/` and `$` list of an agent in a Chat view (decision 0203).",
   "type": "module",
   "exports": {
     ".": {
