@@ -99,7 +99,7 @@ pnpm dev:desktop --agent --dev-core
 
 - Wait for the single `READY` line; Desktop runs natively (`apps/desktop`) with embedded Web surface on `sigo-app://web/`.
 - Service defaults to staging; set `SIGO_SERVICE_ORIGIN` (shell or `.env.local`; the shell wins) to target another Service, such as a local Miniflare Service.
-- Each worktree has its own state dir (`.scratch/dev/state`), so its own Environment id and key, and it appears in "My computers" as a separate computer named after the worktree directory.
+- Each worktree has its own state dir (`.scratch/dev/state`), so its own Environment id and key, and it appears in "My computers" as a separate computer named `<computer name> (<worktree directory>)`, `(main)` for the primary checkout. Settings > Devices lists it under `Development`; release builds show it nowhere else.
 - The token stays in the Desktop main-process memory: it is not written to the session file, logs, or the `READY` line, and Host daemon, Vite, and the renderer never receive it. Revoke it in Settings when done.
 - A missing, malformed, or rejected token prints an `ERROR` line and the command exits non-zero; a token expiring within 7 days prints a `WARN` line before `READY`.
 - Packaged Sigo ignores `--agent` and `SIGO_TOKEN`.

@@ -66,6 +66,8 @@ export interface ApiEnv extends ApnsBindings, EmailEnv, ExplainerModerationBindi
   APPLE_KEY_ID?: string;
   APPLE_PRIVATE_KEY?: string;
   SIGO_ENVIRONMENT_QUOTA?: string;
+  /** Day (`2027-01-24`) by which computers without an origin must run a newer Sigo; clients show nothing while unset. */
+  SIGO_COMPUTER_UPDATE_BY?: string;
   // Access token passed by the push gateway when forwarding to Expo Push (required when enhanced push security is enabled on the Expo project).
   EXPO_ACCESS_TOKEN?: string;
   // Server-side billing/admin secret required to call `PUT /v1/cloud/plan` (fails closed with 403 when unset).

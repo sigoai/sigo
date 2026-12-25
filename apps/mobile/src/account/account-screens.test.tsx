@@ -53,6 +53,7 @@ vi.mock("../platform/theme/useThemeColors.ts", () => ({
 
 vi.mock("./use-computers.ts", () => ({
   useComputers: () => computersState,
+  useAccountComputerCount: () => computersState.computers?.environments.length,
 }));
 
 vi.mock("./account-client.ts", () => ({

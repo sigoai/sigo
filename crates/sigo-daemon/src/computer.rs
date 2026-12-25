@@ -10,10 +10,9 @@ use sigo_protocol::environment::v1::{
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::error::codes;
-use sigo_types::time::{Clock, SystemClock};
 
 use crate::relay_link::{RelayState, read_environment_snapshot};
-use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
+use sigo_host_core::{EndedLink, EnvironmentStore, LinkEnd};
 
 const ACCOUNT_LINK_LOCK_TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -22,23 +21,6 @@ fn error_response(code: &str) -> MutateEnvironmentResponse {
         outcome: EnvironmentMutationOutcome::Error as i32,
         error_code: code.to_owned(),
     }
-}
-
-/// Marks the active local `account_link` row as unlinked using CAS semantics on
-/// `(service, account_id, linked_at)`.
-pub(crate) fn mark_account_link_unlinked_cas(
-    state_dir: &Path,
-    service: &str,
-    account_id: &str,
-    linked_at: i64,
-    unlinked_at_ms: i64,
-) -> Result<bool, EnvironmentStoreError> {
-    EnvironmentStore::new(state_dir).mark_account_link_unlinked_cas(
-        service,
-        account_id,
-        linked_at,
-        unlinked_at_ms,
-    )
 }
 
 /// Executes `EnvironmentService/MutateEnvironment` (rename/unlink with remote-write gating).
@@ -57,7 +39,7 @@ pub(crate) async fn handle_mutate_environment(
     let Some(link) = read_environment_snapshot(state_dir).ok().flatten() else {
         return error_response(codes::ACCOUNT_MISMATCH);
     };
-    if link.unlinked_at.is_some() || link.service_origin != req.service_origin {
+    if link.ended.is_some() || link.service_origin != req.service_origin {
         return error_response(codes::ACCOUNT_MISMATCH);
     }
 
@@ -100,7 +82,7 @@ pub(crate) async fn handle_mutate_environment(
     let Some(current) = read_environment_snapshot(state_dir).ok().flatten() else {
         return error_response(codes::LINK_CHANGED);
     };
-    if current.unlinked_at.is_some()
+    if current.ended.is_some()
         || current.service_origin != link.service_origin
         || current.account_id != link.account_id
         || current.linked_at != link.linked_at
@@ -114,10 +96,15 @@ pub(crate) async fn handle_mutate_environment(
                 .rename_environment(&req.bearer, &req.environment_id, &req.generation, &req.name)
                 .await
             {
-                Ok(()) => MutateEnvironmentResponse {
-                    outcome: EnvironmentMutationOutcome::Renamed as i32,
-                    error_code: String::new(),
-                },
+                Ok(()) => {
+                    if is_local {
+                        relay_state.notify_link_changed();
+                    }
+                    MutateEnvironmentResponse {
+                        outcome: EnvironmentMutationOutcome::Renamed as i32,
+                        error_code: String::new(),
+                    }
+                }
                 Err(ServiceError::Unauthorized) => error_response(codes::SIGN_IN_REQUIRED),
                 Err(ServiceError::PreconditionFailed) => error_response(codes::LINK_CHANGED),
                 Err(ServiceError::Status {
@@ -133,12 +120,11 @@ pub(crate) async fn handle_mutate_environment(
             {
                 Ok(()) => {
                     if is_local {
-                        let _ = mark_account_link_unlinked_cas(
-                            state_dir,
+                        let _ = EnvironmentStore::new(state_dir).mark_account_link_ended_cas(
                             &current.service_origin,
                             &current.account_id,
                             current.linked_at,
-                            SystemClock.now().0,
+                            EndedLink::now(LinkEnd::Unlinked),
                         );
                         relay_state.notify_link_changed();
                     }
@@ -173,13 +159,8 @@ pub(crate) fn handle_refresh_link(
             environment_id: String::new(),
             service_origin: String::new(),
         },
-        Some(snap) if snap.unlinked_at.is_some() => RefreshLinkResponse {
-            link_state: "unlinked".to_owned(),
-            environment_id: snap.environment_id,
-            service_origin: snap.service_origin,
-        },
         Some(snap) => RefreshLinkResponse {
-            link_state: "linked".to_owned(),
+            link_state: EndedLink::link_state(snap.ended).to_owned(),
             environment_id: snap.environment_id,
             service_origin: snap.service_origin,
         },

@@ -7,6 +7,7 @@ use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 
 use crate::ServiceClient;
+use crate::environment_origin::{EnvironmentOrigin, ReportedEnvironmentOrigin};
 use crate::error::{ServiceError, ServiceResult};
 use crate::signing::{
     ChannelKeyCertificate, DeviceKeyJwk, EnvironmentSigner, format_environment_auth_header,
@@ -27,8 +28,29 @@ pub struct AccountEnvironment {
     pub last_seen_at: Option<serde_json::Value>,
     #[serde(default)]
     pub generation: Option<String>,
+    /// `None` for a link from before origins whose daemon has not reported one yet.
+    #[serde(default)]
+    pub origin: Option<EnvironmentOrigin>,
+    /// The Environment that has the place of this computer, when both are linked and the user has to
+    /// keep one (ADR-0100).
+    #[serde(default)]
+    pub duplicate_of: Option<String>,
+    /// The day (`2027-01-24`) by which a computer without an `origin` must run a newer Sigo.
+    #[serde(default)]
+    pub update_by: Option<String>,
     #[serde(default)]
     pub channel_key_certificate: Option<ChannelKeyCertificate>,
+}
+
+impl AccountEnvironment {
+    /// Whether the Service knows this as a development instance. One that has not reported an
+    /// origin yet is an ordinary computer.
+    #[must_use]
+    pub fn is_development(&self) -> bool {
+        self.origin
+            .as_ref()
+            .is_some_and(EnvironmentOrigin::is_development)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -44,8 +66,20 @@ pub struct EnvironmentLinkRequest {
     pub public_key: String,
     pub name: String,
     pub proof: String,
+    pub origin: ReportedEnvironmentOrigin,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channel_key_certificate: Option<ChannelKeyCertificate>,
+    /// Generation of the link that the user agreed to replace.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+}
+
+/// The running link that has the place of this computer in the Account.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ActiveComputer {
+    pub id: String,
+    pub name: String,
+    pub generation: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -65,6 +99,10 @@ pub enum EnvironmentLinkOutcome {
     },
     EnvironmentTaken {
         reason: Option<EnvironmentTakenReason>,
+    },
+    /// Nothing changed. Send [`EnvironmentLinkRequest::replaces`] once the user agrees.
+    ComputerActive {
+        computer: ActiveComputer,
     },
     UnlinkPending,
     LinkPending,
@@ -87,6 +125,15 @@ pub struct EnvironmentLinkStatus {
     pub active: Option<bool>,
     pub key_matches: Option<bool>,
     pub generation: Option<String>,
+    /// Another Environment took the place of this one, which is why it is not linked.
+    pub superseded: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvironmentOriginReport<'a> {
+    account_id: &'a str,
+    origin: &'a ReportedEnvironmentOrigin,
 }
 
 #[derive(Deserialize)]
@@ -103,6 +150,8 @@ struct EnvironmentLinkErrorBody {
     quota: Option<u64>,
     #[serde(default)]
     reason: Option<EnvironmentTakenReason>,
+    #[serde(default)]
+    computer: Option<ActiveComputer>,
 }
 
 #[derive(Deserialize)]
@@ -113,6 +162,13 @@ struct EnvironmentLinkStatusBody {
     active: Option<bool>,
     #[serde(default)]
     key_matches: Option<bool>,
+    #[serde(default)]
+    superseded: bool,
+}
+
+#[derive(Deserialize)]
+struct EnvironmentNameBody {
+    name: String,
 }
 
 #[derive(Serialize)]
@@ -199,6 +255,11 @@ impl ServiceClient {
         }
         let err_body = response.json::<EnvironmentLinkErrorBody>().await.ok();
         if let Some(body) = err_body {
+            if body.error == "computer_active"
+                && let Some(computer) = body.computer
+            {
+                return Ok(EnvironmentLinkOutcome::ComputerActive { computer });
+            }
             match body.error.as_str() {
                 "quota_reached" => {
                     return Ok(EnvironmentLinkOutcome::QuotaReached {
@@ -265,14 +326,40 @@ impl ServiceClient {
         }
     }
 
-    /// Unlinks an Environment (`DELETE /v1/account/environments/:id`, guarded by `If-Match`).
+    /// Unlinks an Environment (`DELETE /v1/account/environments/:id`, guarded by `If-Match`), also
+    /// while it is online: a Computer that unlinks itself.
     pub async fn unlink_environment(
         &self,
         bearer: &str,
         environment_id: &str,
         generation: &str,
     ) -> ServiceResult<()> {
-        let url = self.endpoint(&format!("{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}"))?;
+        self.delete_link(bearer, environment_id, generation, "")
+            .await
+    }
+
+    /// Removes another Computer from a list, only while it is offline. One that is back online
+    /// keeps its generation, and the Service answers [`ServiceError::PreconditionFailed`].
+    pub async fn remove_offline_environment(
+        &self,
+        bearer: &str,
+        environment_id: &str,
+        generation: &str,
+    ) -> ServiceResult<()> {
+        self.delete_link(bearer, environment_id, generation, "?when=offline")
+            .await
+    }
+
+    async fn delete_link(
+        &self,
+        bearer: &str,
+        environment_id: &str,
+        generation: &str,
+        condition: &str,
+    ) -> ServiceResult<()> {
+        let url = self.endpoint(&format!(
+            "{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}{condition}"
+        ))?;
         let response = self
             .http()
             .delete(url)
@@ -329,6 +416,68 @@ impl ServiceClient {
         }
     }
 
+    /// Records the origin of a linked Environment (`PUT /v1/account/environments/:id/origin`),
+    /// signed with its identity key: a daemon holds no Account credential.
+    pub async fn report_environment_origin(
+        &self,
+        signer: &EnvironmentSigner,
+        environment_id: &str,
+        account_id: &str,
+        origin: &ReportedEnvironmentOrigin,
+    ) -> ServiceResult<()> {
+        let body = serde_json::to_vec(&EnvironmentOriginReport { account_id, origin })
+            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+        let path = format!("{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/origin");
+        let response = self
+            .signed_environment_request(signer, reqwest::Method::PUT, &path, body)
+            .await?;
+        match response.status().as_u16() {
+            204 => Ok(()),
+            404 => Err(ServiceError::NotFound),
+            429 => Err(ServiceError::RateLimited),
+            status => {
+                let code = response
+                    .json::<EnvironmentLinkErrorBody>()
+                    .await
+                    .ok()
+                    .map(|b| b.error);
+                Err(ServiceError::Status {
+                    status,
+                    code,
+                    message: None,
+                })
+            }
+        }
+    }
+
+    /// Reads the name that every client shows for a linked Environment
+    /// (`GET /v1/account/environments/:id/name`), signed with its identity key.
+    pub async fn read_environment_name(
+        &self,
+        signer: &EnvironmentSigner,
+        environment_id: &str,
+    ) -> ServiceResult<String> {
+        let path = format!("{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/name");
+        let response = self
+            .signed_environment_request(signer, reqwest::Method::GET, &path, Vec::new())
+            .await?;
+        match response.status().as_u16() {
+            200 => response
+                .json::<EnvironmentNameBody>()
+                .await
+                .map(|body| body.name)
+                .map_err(|err| ServiceError::InvalidResponse(err.to_string())),
+            401 => Err(ServiceError::Unauthorized),
+            404 => Err(ServiceError::NotFound),
+            429 => Err(ServiceError::RateLimited),
+            status => Err(ServiceError::Status {
+                status,
+                code: None,
+                message: None,
+            }),
+        }
+    }
+
     /// Checks whether an Environment is still linked to an Account (`POST /v1/environment-link`).
     pub async fn environment_link_status(
         &self,
@@ -361,6 +510,7 @@ impl ServiceClient {
             active: body.active,
             key_matches: body.key_matches,
             generation,
+            superseded: body.superseded,
         })
     }
 

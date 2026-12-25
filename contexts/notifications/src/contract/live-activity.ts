@@ -135,11 +135,14 @@ export const liveActivityInstallationSchema: z.ZodObject<{
   apnsEnvironment: z.ZodEnum<{ sandbox: "sandbox"; production: "production" }>;
   startToken: z.ZodOptional<z.ZodString>;
   activity: z.ZodOptional<z.ZodNullable<z.ZodObject<{ token: z.ZodString }>>>;
+  development: z.ZodOptional<z.ZodBoolean>;
 }> = z
   .object({
     apnsEnvironment: z.enum(APNS_ENVIRONMENTS),
     startToken: apnsToken.optional(),
     activity: z.object({ token: apnsToken }).strict().nullable().optional(),
+    /** A development build of the app: its Live Activity also counts development Environments (ADR-0100). */
+    development: z.boolean().optional(),
   })
   .strict();
 export type LiveActivityInstallation = z.infer<typeof liveActivityInstallationSchema>;

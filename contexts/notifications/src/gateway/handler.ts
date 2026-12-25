@@ -1,3 +1,4 @@
+import { environmentLinks } from "@sigo/relay/schema";
 import { and, eq, inArray, lt } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
@@ -16,7 +17,7 @@ import {
   sendResponseSchema,
   type ExpoTicket,
 } from "./expo.ts";
-import { pushForwards, pushRegistrations } from "./schema.ts";
+import { accountPushTokens, pushForwards, pushRegistrations } from "./schema.ts";
 
 // Push gateway: environments (signature already verified by caller via EnvironmentLink) register device tokens, submit sealed deliveries, and check receipts.
 // The gateway injects the token and forwards to Expo Push; it persists only tokens and forward records, never message payloads.
@@ -85,6 +86,8 @@ export async function handlePushGateway(
       )
       .limit(1);
     if (!registration) return failure("device_not_registered", 404);
+    if (!(await mayReceive(db, environmentId, registration.token)))
+      return failure("development_build_required", 403);
     const [, reserved] = await db.batch([
       db
         .delete(pushForwards)
@@ -159,6 +162,28 @@ export async function handlePushGateway(
       await removeToken(db, environmentId, device, token);
   }
   return json({ data: visible });
+}
+
+/**
+ * A development Environment reaches only a development build of the app (ADR-0100), which says so when it registers its
+ * token with the Account. An unknown token gets nothing. The refusal is not `device_not_registered`: a daemon answers that
+ * one by registering again, and may send straight to Expo until it has.
+ */
+async function mayReceive(db: PushGatewayDatabase, environmentId: string, token: string) {
+  const [link] = await db
+    .select({ originKind: environmentLinks.originKind, development: accountPushTokens.development })
+    .from(environmentLinks)
+    .leftJoin(
+      accountPushTokens,
+      and(
+        eq(accountPushTokens.accountId, environmentLinks.accountId),
+        eq(accountPushTokens.token, token),
+        eq(accountPushTokens.development, true),
+      ),
+    )
+    .where(eq(environmentLinks.environmentId, environmentId))
+    .limit(1);
+  return link?.originKind !== "development" || link.development === true;
 }
 
 async function removeToken(

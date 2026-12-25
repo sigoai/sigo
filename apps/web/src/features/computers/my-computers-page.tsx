@@ -1,10 +1,8 @@
-import { useRefreshAccountEnvironments } from "@sigo/accounts/headless";
 import type { AccountEnvironments } from "@sigo/relay/contract";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
 import { Alert, AlertDescription, Button, cn } from "../../ui/index.ts";
-import { AccountSessionExpired, removeAccountEnvironment } from "../account/account-api.ts";
 import { LaptopIcon } from "../account/account-chrome.tsx";
 import { DeleteAccountSection } from "../account/account-deletion.tsx";
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
@@ -13,7 +11,9 @@ import { ExplainerEntry } from "../explainers/explainer-entry.tsx";
 import { HomeInbox } from "../inbox/home-inbox.tsx";
 import { webWorkbenchClosed } from "../web-workbench-closed/web-workbench-closed.ts";
 import { offlineFor } from "./offline-for.ts";
-import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./remove-computer.tsx";
+import { removableComputer, RemoveComputerDialog } from "./remove-computer.tsx";
+import { useAccountComputerRemoval } from "./use-account-computer-removal.ts";
+import { shownComputers } from "./workbench-computers.ts";
 
 // "My computers" (route `/`): WebEnvironments design board (ADR-0087 §6).
 // Lists linked Computers with online status, latency, and last-seen time from the Relay.
@@ -109,16 +109,8 @@ function EnvironmentList({ service }: { service: URL }) {
   const desktopHost = useDesktopHost();
   const environments = useSuspenseQuery(accountEnvironmentsQuery(service, desktopHost));
   const { quota, environments: list } = environments.data;
-  const refresh = useRefreshAccountEnvironments(service.origin);
-  const removal = useComputerRemoval(async ({ id, generation }) => {
-    try {
-      return await removeAccountEnvironment(service, id, generation, desktopHost);
-    } catch (error) {
-      // An ended session leaves the page through the session query; the dialog just closes.
-      if (error instanceof AccountSessionExpired) return "signed_out";
-      throw error;
-    }
-  }, refresh);
+  const shown = shownComputers(list);
+  const removal = useAccountComputerRemoval(service);
   return (
     <>
       <p className={cn("m-0 text-body-sm text-fg-muted", desktopHost && "-mt-3")}>
@@ -132,7 +124,7 @@ function EnvironmentList({ service }: { service: URL }) {
           </AlertDescription>
         </Alert>
       )}
-      {list.length === 0 ? (
+      {shown.length === 0 ? (
         <section
           aria-label="Computers"
           className="ring-hairline rounded-card bg-surface-card px-4 py-8 text-center text-fg-muted shadow-rest ring-line-hair"
@@ -144,7 +136,7 @@ function EnvironmentList({ service }: { service: URL }) {
           aria-label="Computers"
           className="ring-hairline m-0 flex list-none flex-col overflow-hidden rounded-card bg-surface-card p-0 shadow-rest ring-line-hair"
         >
-          {list.map((environment) => {
+          {shown.map((environment) => {
             const computer = removableComputer(environment);
             return (
               <EnvironmentRow

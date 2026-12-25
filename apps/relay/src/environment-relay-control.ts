@@ -11,6 +11,7 @@ import {
   MAX_RELAY_CHANNELS,
   RELAY_CHALLENGE,
   RELAY_STANDBY_CHALLENGE,
+  RELAY_V2_CLOSE,
 } from "@sigo/relay/contract";
 
 import { RELAY_ACCOUNT_HEADER } from "./environment-relay-state.ts";
@@ -21,7 +22,7 @@ import {
   retiredConnection,
   randomNonce,
 } from "./environment-relay-state.ts";
-import { EnvironmentRelayState } from "./environment-relay-state.ts";
+import { EnvironmentRelayState, isHostControl } from "./environment-relay-state.ts";
 import { matchRoute } from "./routes.ts";
 export class EnvironmentRelayControl extends EnvironmentRelayState {
   async status(): Promise<EnvironmentStatus> {
@@ -45,27 +46,43 @@ export class EnvironmentRelayControl extends EnvironmentRelayState {
     return applied;
   }
 
-  /** Close admission before the API marks the link unlinking in D1. */
-  async fenceLink(generation: string): Promise<void> {
+  /**
+   * Close admission before the API marks the link unlinking in D1. With `onlyOffline`, a connected Host daemon keeps the
+   * link open and the answer is false; nothing can connect between this check and the fence.
+   */
+  async fenceLink(generation: string, onlyOffline = false): Promise<boolean> {
+    if (onlyOffline && this.hostDaemon()) return false;
     this.fenceGeneration(generation, true);
     this.v2.unlink(generation);
     await this.ctx.storage.sync();
+    return true;
   }
   protected fenceGeneration(generation: string, admissionClosed = false) {
     if (!environmentLinkGenerationSchema.safeParse(generation).success)
       throw new Error("Invalid Relay link generation.");
     this.links.fence(generation, admissionClosed);
   }
-  async disconnectLink(_environmentId: string, generation: string): Promise<void> {
+  async disconnectLink(
+    _environmentId: string,
+    generation: string,
+    superseded?: RelayLink,
+  ): Promise<void> {
     this.fenceGeneration(generation);
+    if (superseded) this.links.supersede(superseded);
     this.v2.unlink(generation);
     if (this.ctx.storage.kv.get<string>(INCOMPATIBLE_LINK_KEY) === generation)
       this.ctx.storage.kv.delete(INCOMPATIBLE_LINK_KEY);
     for (const [socket, connection] of this.connections()) {
-      if (connection.role !== "v2-closed" && connection.linkGeneration === generation)
-        socket.close(1008, "Computer unlinked");
+      if (connection.role === "v2-closed" || connection.linkGeneration !== generation) continue;
+      if (superseded && isHostControl(connection))
+        socket.close(RELAY_V2_CLOSE.superseded, "superseded");
+      else socket.close(1008, "Computer unlinked");
     }
     await this.ctx.storage.sync();
+  }
+
+  async isSuperseded(accountId: string): Promise<boolean> {
+    return this.links.superseded()?.accountId === accountId;
   }
 
   /** Queues an X25519-sealed webhook delivery and immediately pushes it if Host daemon is online. */
@@ -231,10 +248,18 @@ export class EnvironmentRelayControl extends EnvironmentRelayState {
         request.signal,
       );
     }
-    if (!link)
+    if (!link) {
+      const superseded = this.links.superseded();
+      if (
+        route.role === "host" &&
+        superseded &&
+        url.searchParams.get("key") === superseded.publicKey
+      )
+        return this.v2.reject("superseded");
       return new Response(null, {
         status: 404,
       });
+    }
     if (route.role === "data")
       return this.v2.claim(url.searchParams.get("ticket"), link.generation);
     return this.challenge(route.id, link, url, url.searchParams.get("standby") === "1");

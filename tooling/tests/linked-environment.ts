@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { expect, type Browser, type Locator, type Page } from "@playwright/test";
 
@@ -136,6 +136,8 @@ export async function startLinkedEnvironment(
     const existing = new Set((await readEnvironments(site, owner)).map(({ id }) => id));
     const env: NodeJS.ProcessEnv = {
       ...process.env,
+      // One account lists the same origin of one computer once, and a label tells two origins apart.
+      ...(options.account && { SIGO_COMPUTER_NAME: basename(root) }),
       ...options.env,
       HOME: root,
       SIGO_STATE_DIR: join(root, "state"),

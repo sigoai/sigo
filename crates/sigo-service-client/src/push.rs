@@ -35,6 +35,7 @@ const KNOWN_GATEWAY_ERRORS: &[&str] = &[
     "invalid_signature",
     "invalid_credential",
     "device_not_registered",
+    "development_build_required",
     "duplicate",
     "provider_unavailable",
     "rate_limited",

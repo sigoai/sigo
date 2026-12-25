@@ -7,12 +7,24 @@ Sigo is an AI workbench: users run and supervise coding agents in terminals on t
 ### Environments & access
 
 **Environment**:
-A computer or server that runs terminals and owns its own trust boundary. An environment links to one account, but only the environment decides which devices to trust and when to revoke them ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
+The Sigo server running on a computer, together with the state and trust boundary it owns. A computer has one **Installed environment** per OS user and account, and may also run **Development environments** ([ADR-0100](./docs/adr/0100-one-installed-environment-per-computer.md), implemented, not released yet (SIGO-1299)). An environment links to one account, but only the environment decides which devices to trust and when to revoke them ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
 _Avoid_: Machine (in architecture/API), Host (when referring to the Sigo trust domain)
 
 **Computer**:
-The user-facing name for an environment in the UI (`My computers`, `This computer`, `Add computer`, `Computer offline`). Use `Environment` in architecture, API, and cloud concepts, and `Computer` in user-facing screens ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
+The user-facing name for an installed or cloud environment in the UI (`My computers`, `This computer`, `Add computer`, `Computer offline`). Use `Environment` in architecture, API, and cloud concepts, and `Computer` in user-facing screens ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
 _Avoid_: Machine (as the primary user-facing name for a host computer)
+
+**Installed environment**:
+The environment in the default state directory of a computer. An account lists it once per computer and OS user, even after a reinstall ([ADR-0100](./docs/adr/0100-one-installed-environment-per-computer.md), implemented, not released yet (SIGO-1299)). The UI calls it a `Computer`.
+_Avoid_: Production environment, primary environment
+
+**Development environment**:
+An environment in any other state directory, such as one started by `pnpm dev`. It carries a label, and release builds show it only in Settings under `Development` ([ADR-0100](./docs/adr/0100-one-installed-environment-per-computer.md), implemented, not released yet (SIGO-1299)).
+_Avoid_: Dev computer, test computer
+
+**Host key**:
+An account-specific fingerprint of a computer and OS user, used only to recognize that two environments share a computer. It is not a credential and grants no trust ([ADR-0100](./docs/adr/0100-one-installed-environment-per-computer.md), implemented, not released yet (SIGO-1299)).
+_Avoid_: Machine ID, device ID, SSH host key
 
 **Cloud environment**:
 A 24/7 isolated environment hosted by Sigo for a user (`Running`, `Hibernated`, or `Waking`). In both the domain model and UI it behaves like any other environment, with automatic hibernation/wake. It runs within the owning account's daily **cloud computer time** ([Design Decision 0054](./docs/design/decisions/0054-cloud-environment-quota.md), [ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)). UI calls it the `Cloud computer`.
