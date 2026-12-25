@@ -65,6 +65,19 @@ node tooling/bench/desktop-nsh/release-evidence.mjs signoff \
 
 Commit the signed-off `release-limits.json` with the signoff evidence before the first ADR-0093 Desktop publication. Reuse the same verified signed archive file for the three reference runs so their candidate/package identity matches. Never edit signed-off limits by hand or lower them to accept a noisy or regressing candidate; rerun the gate or investigate the regression.
 
+### Terminal control evidence (ADR-0095)
+
+Gate 10 does not measure terminal control. Before you push the release tag, run this spec on the candidate commit, against a real isolated core:
+
+```sh
+SIGO_TEST_HC="$(command -v hc)" pnpm test:e2e --project=desktop-native tooling/tests/desktop-native-control-grace.spec.ts
+```
+
+All its tests must pass, and a skipped test is not evidence. Two of them are the release evidence that [ADR-0095](../adr/0095-control-survives-channel-reconnect.md#consequences) requires:
+
+- `a reconnect inside the grace keeps control with zero size changes and zero input bytes`: zero core size events, and the probe `keys` do not change.
+- `a phone that already holds control keeps it and its size when Desktop reconnects`.
+
 ### Signed two-phase publication
 
 `apps/desktop/scripts/publish-nsh-update.ts` has three commands (the CLI implementation is `publish-nsh-update-cli.ts`):
