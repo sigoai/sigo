@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotConversationItem, BotGuardrailRule, BotReplyPart, BotSummary,
 };
-use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError};
+use sigo_store::{
+    Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError, verify_migration_ledger,
+};
 
 use crate::presets::{DEFAULT_AUTONOMY_LEVEL, create_default_bot_guardrails};
 
@@ -395,6 +397,23 @@ CREATE TABLE IF NOT EXISTS bot_cli_cursors (
 DROP TABLE IF EXISTS bot_engine_outbox;
 ";
 
+fn is_pre_rust_ledger(conn: &Connection) -> Result<bool, StoreError> {
+    let applied: Vec<String> = conn
+        .prepare("SELECT name FROM schema_migrations WHERE namespace = 'bots' ORDER BY version")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(applied == PRE_RUST_BOTS_MIGRATION_NAMES)
+}
+
+/// Checks the `bots` ledger without writing. A pre-Rust ledger is not drift: the next Runtime
+/// start repairs it.
+pub fn verify_bots_ledger(path: &Path, conn: &Connection) -> Result<(), StoreError> {
+    match verify_migration_ledger(path, conn, &BOTS_SCHEMA_PLAN) {
+        Err(StoreError::MigrationDrift(_)) if is_pre_rust_ledger(conn)? => Ok(()),
+        outcome => outcome,
+    }
+}
+
 /// Repairs a pre-Rust `bots.sqlite` in one transaction before the migration runner opens it, then
 /// records the current migration names so the repair runs once. Other databases are untouched.
 fn repair_pre_rust_bots_schema(path: &Path) -> Result<(), StoreError> {
@@ -410,11 +429,7 @@ fn repair_pre_rust_bots_schema(path: &Path) -> Result<(), StoreError> {
     if !has_ledger {
         return Ok(());
     }
-    let applied: Vec<String> = conn
-        .prepare("SELECT name FROM schema_migrations WHERE namespace = 'bots' ORDER BY version")?
-        .query_map([], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    if applied != PRE_RUST_BOTS_MIGRATION_NAMES {
+    if !is_pre_rust_ledger(&conn)? {
         return Ok(());
     }
     let tx = conn.transaction()?;

@@ -85,7 +85,7 @@ impl ForegroundOutput for ForegroundAdapter<'_, '_> {
     }
 
     fn degraded_probe(&self) -> sigo_daemon::DegradedProbe {
-        Arc::new(sigo_runtime::connector_degradations)
+        Arc::new(sigo_runtime::degraded_capabilities)
     }
 
     fn write_stdout_line(&mut self, line: &str) {

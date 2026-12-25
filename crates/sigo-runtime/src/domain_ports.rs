@@ -10,23 +10,24 @@ use sigo_types::error::DomainError;
 use sigo_types::id::BotId;
 use sigo_types::time::UnixMs;
 
+use crate::namespace::Namespace;
 use crate::rpc_auth::WorkbenchCtx;
 use crate::wake::RuntimeActivityTracker;
 
 /// Narrow `BotExistsPort` adapter backed by the Runtime `BotsStore`.
 pub(crate) struct BotStoreExistsPort {
-    store: BotsStore,
+    store: Namespace<BotsStore>,
 }
 
 impl BotStoreExistsPort {
-    pub(crate) fn new(store: BotsStore) -> Self {
+    pub(crate) fn new(store: Namespace<BotsStore>) -> Self {
         Self { store }
     }
 }
 
 impl sigo_model_access::BotExistsPort for BotStoreExistsPort {
     fn bot_exists(&self, bot_id: &BotId) -> Result<bool, DomainError> {
-        self.store.bot_exists(bot_id)
+        self.store.require()?.bot_exists(bot_id)
     }
 }
 

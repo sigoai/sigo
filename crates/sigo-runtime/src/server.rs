@@ -7,18 +7,20 @@ use std::sync::Arc;
 
 use sigo_bots::BotSnapshotsServiceState;
 use sigo_bots::{
-    BotSnapshotPublisher, BotSnapshotsRpc, BotsOpenError, BotsRpc, BotsServiceState, BotsStore,
-    Config as BotsConfig, SnapshotPublisherConfig,
+    BotSnapshotPublisher, BotSnapshotsRpc, BotsOpenError, BotsRpc, BotsServiceState,
+    Config as BotsConfig, SnapshotPublisherConfig, StreamEventEnvelope,
 };
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_connectors::{ConnectorsRpc, ConnectorsServiceState};
 use sigo_model_access::{ModelAccessRpc, ModelAccessServiceState};
 #[cfg(unix)]
 use sigo_platform::fd::adopt_inherited_fd;
-use sigo_protocol::bots::v1::{BotSnapshotsServiceServer, BotsServiceServer};
-use sigo_protocol::connectors::v1::ConnectorsServiceServer;
-use sigo_protocol::model_access::v1::ModelAccessServiceServer;
-use sigo_protocol::routines::v1::RoutinesServiceServer;
+use sigo_protocol::bots::v1::{
+    BotSnapshotsServiceServer, BotsServiceServer, bot_snapshots_service, bots_service,
+};
+use sigo_protocol::connectors::v1::{ConnectorsServiceServer, connectors_service};
+use sigo_protocol::model_access::v1::{ModelAccessServiceServer, model_access_service};
+use sigo_protocol::routines::v1::{RoutinesServiceServer, routines_service};
 use sigo_protocol::runtime::v1::{
     BotEventsRequest, BotEventsResponse, DrainRequest, DrainResponse, FlushSnapshotsRequest,
     FlushSnapshotsResponse, IdleCheckRequest, IdleCheckResponse, PrepareLivePreviewRequest,
@@ -26,27 +28,28 @@ use sigo_protocol::runtime::v1::{
     RuntimeInternalServiceServer, WakeRequest, WakeResponse, WakeSource, WatchRuntimeStateRequest,
     WatchRuntimeStateResponse, WebhookDeliverRequest, WebhookDeliverResponse,
 };
-use sigo_protocol::skills::v1::SkillsServiceServer;
+use sigo_protocol::skills::v1::{SkillsServiceServer, skills_service};
 use sigo_routines::{RoutinesRpc, RoutinesServiceState};
 use sigo_rpc::{
     ResponseSink, RpcCall, RpcHandlerFuture, RpcRouter, ServiceDispatcher, StatusCode, Trailer,
 };
 use sigo_skills::{SkillsRpc, SkillsServiceState};
-use sigo_store::{SchemaPlan, SqliteStore, StoreError, rehearse_and_apply};
-use sigo_types::error::codes;
+use sigo_store::StoreError;
+use sigo_types::error::{DomainError, codes};
 use sigo_types::time::SystemClock;
 use thiserror::Error;
 use tokio::net::UnixStream;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, broadcast, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::domain_ports::{BotStoreExistsPort, ConnectorsActivityPort, ModelAccessActivityPort};
+use crate::namespace::{BOTS_DB_FILE, BotsDatabase, DriftedService, Namespace};
 use crate::rpc_auth::{DaemonPeer, RuntimeAuthorizer, RuntimeInternalCtx};
 use crate::runtime_ports::{
     BotStoreDirectory, ConnectorsAdapter, ModelAccessAdapter, RoutinesAdapter, SkillsAdapter,
 };
-use crate::state_publisher::RuntimeStatePublisher;
+use crate::state_publisher::{RuntimeStatePublisher, next_bot_event};
 use crate::wake::{RuntimeActivityTracker, RuntimeWakeSource};
 
 /// Rooted cancellation token hierarchy and [`TaskTracker`] for an on-demand `sigo-runtime`
@@ -103,14 +106,28 @@ pub enum RuntimeHostError {
     Mux(#[from] sigo_channel::error::MuxError),
 }
 
-struct RuntimeInternalRpc {
-    bots: Arc<BotsServiceState>,
-    routines: Arc<RoutinesServiceState>,
+/// What the Runtime runs on top of the `bots` namespace.
+#[derive(Clone)]
+struct BotsServices {
+    state: Arc<BotsServiceState>,
     snapshots: BotSnapshotPublisher,
+}
+
+struct RuntimeInternalRpc {
+    bots: Namespace<BotsServices>,
+    routines: Namespace<Arc<RoutinesServiceState>>,
     state_publisher: RuntimeStatePublisher,
     bot_events_notify: Arc<Notify>,
     activity: RuntimeActivityTracker,
     drain_tx: watch::Sender<bool>,
+}
+
+impl RuntimeInternalRpc {
+    /// Recomputes the next Routine wake. Without readable Bots no Routine can run, so none is due.
+    fn refresh_next_wake(&self) -> Option<i64> {
+        self.bots.ready()?;
+        self.routines.ready()?.refresh_next_wake()
+    }
 }
 
 impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
@@ -129,20 +146,23 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
                     "Invalid WakeSource.",
                 )
             })?;
-        if matches!(
+        let runs_due_work = matches!(
             source,
             RuntimeWakeSource::Schedule | RuntimeWakeSource::ConditionCheck
-        ) {
-            self.routines.tick_due_work().await;
-        } else {
-            self.routines.refresh_next_wake();
+        );
+        if runs_due_work
+            && self.bots.ready().is_some()
+            && let Some(routines) = self.routines.ready()
+        {
+            routines.tick_due_work().await;
         }
+        let next_wake_at_ms = self.refresh_next_wake();
         self.state_publisher.publish_now();
         Ok(WakeResponse {
             accepted: true,
             pid: std::process::id(),
             active_leases: self.activity.active_leases() as u64,
-            next_wake_at_ms: self.activity.next_wake_at_ms(),
+            next_wake_at_ms,
         })
     }
 
@@ -152,13 +172,21 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         _request: IdleCheckRequest,
     ) -> Result<IdleCheckResponse, Trailer> {
         let leases = self.activity.active_leases();
-        let next_wake = self.routines.refresh_next_wake();
-        let pending_routines = self.routines.has_pending_durable_work();
-        let bots = Arc::clone(&self.bots);
-        let pending_bots = tokio::task::spawn_blocking(move || bots.has_pending_durable_work())
-            .await
-            .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
-            .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?;
+        let next_wake = self.refresh_next_wake();
+        let pending_routines = self
+            .routines
+            .ready()
+            .is_some_and(|routines| routines.has_pending_durable_work());
+        let pending_bots = match self.bots.ready() {
+            Some(bots) => {
+                let bots = Arc::clone(&bots.state);
+                tokio::task::spawn_blocking(move || bots.has_pending_durable_work())
+                    .await
+                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
+                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
+            }
+            None => false,
+        };
         Ok(IdleCheckResponse {
             idle: leases == 0 && !pending_bots && !pending_routines,
             active_leases: leases as u64,
@@ -185,6 +213,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
     ) -> Result<WebhookDeliverResponse, Trailer> {
         let response = self
             .routines
+            .require()?
             .deliver_relay_webhook_json(&request.delivery_json)
             .await?;
         self.state_publisher.notify();
@@ -196,7 +225,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         _caller: RuntimeInternalCtx,
         _request: RelaySyncRequest,
     ) -> Result<RelaySyncResponse, Trailer> {
-        let response = self.routines.sync_relay_webhooks().await?;
+        let response = self.routines.require()?.sync_relay_webhooks().await?;
         self.state_publisher.notify();
         Ok(response)
     }
@@ -206,7 +235,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         _caller: RuntimeInternalCtx,
         request: PrepareLivePreviewRequest,
     ) -> Result<PrepareLivePreviewResponse, Trailer> {
-        let bots = Arc::clone(&self.bots);
+        let bots = Arc::clone(&self.bots.require()?.state);
         let _lease = self.activity.acquire_lease();
         tokio::task::spawn_blocking(move || bots.prepare_live_preview(&request))
             .await
@@ -218,12 +247,18 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         _caller: RuntimeInternalCtx,
         _request: FlushSnapshotsRequest,
     ) -> Result<FlushSnapshotsResponse, Trailer> {
-        let resp = self.snapshots.publish_all_now().await;
+        let flushed = match self.bots.ready() {
+            Some(bots) => {
+                let resp = bots.snapshots.publish_all_now().await;
+                FlushSnapshotsResponse {
+                    published: resp.published,
+                    bots_published: resp.bots_published,
+                }
+            }
+            None => FlushSnapshotsResponse::default(),
+        };
         self.state_publisher.publish_now();
-        Ok(FlushSnapshotsResponse {
-            published: resp.published,
-            bots_published: resp.bots_published,
-        })
+        Ok(flushed)
     }
 
     async fn watch_runtime_state(
@@ -267,12 +302,12 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         _request: BotEventsRequest,
         responses: ResponseSink<BotEventsResponse>,
     ) -> Result<(), Trailer> {
-        let mut rx = self.bots.subscribe_events();
+        let mut events = self.bots.ready().map(|bots| bots.state.subscribe_events());
         loop {
             let should_ping = tokio::select! {
                 () = caller.call().cancelled() => break,
                 () = self.bot_events_notify.notified() => true,
-                evt = rx.recv() => match evt {
+                evt = next_bot_event(&mut events) => match evt {
                     Ok(env) => matches!(
                         env.kind.as_str(),
                         "decision_card_updated"
@@ -281,8 +316,8 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
                             | "bot_deleted"
                             | "turn_finished"
                     ),
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => true,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    Err(broadcast::error::RecvError::Lagged(_)) => true,
+                    Err(broadcast::error::RecvError::Closed) => break,
                 },
             };
             if should_ping && responses.send(&BotEventsResponse {}).await.is_err() {
@@ -331,17 +366,6 @@ impl<S: ServiceDispatcher<RuntimeAuthorizer>> ServiceDispatcher<RuntimeAuthorize
     }
 }
 
-fn apply_schema_plans(sqlite: &SqliteStore, plans: &[SchemaPlan]) -> Result<(), StoreError> {
-    let db_path = sqlite.path().to_path_buf();
-    let plans: Vec<SchemaPlan> = plans.to_vec();
-    sqlite.write(move |conn| {
-        for plan in &plans {
-            rehearse_and_apply(&db_path, conn, plan)?;
-        }
-        Ok(())
-    })
-}
-
 /// Runs the Runtime host over an already-connected private `UnixStream` until drained,
 /// parent-disconnected, or signalled.
 pub async fn serve_runtime_unix_stream(
@@ -358,12 +382,13 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     config: RuntimeHostConfig,
     lifecycle: RuntimeLifecycle,
 ) -> Result<(), RuntimeHostError> {
-    let bots_store = BotsStore::open_in_state_dir(&config.state_dir)?;
-    let sqlite = bots_store.sqlite().clone();
-    apply_schema_plans(
-        &sqlite,
-        &[sigo_routines::schema_plan(), sigo_skills::schema_plan()],
-    )?;
+    let database = BotsDatabase::open(&config.state_dir.join(BOTS_DB_FILE))?;
+    let sqlite = database.sqlite.clone();
+    let migration_blocked = [&database.connectors, &database.routines, &database.skills]
+        .into_iter()
+        .find_map(Namespace::drift)
+        .map(|drift| DomainError::from(drift.clone()));
+    let bots_store = database.bots;
     let activity = RuntimeActivityTracker::new();
     let environment_id_value =
         sigo_types::id::EnvironmentId::try_from(config.environment_id.clone()).map_err(|err| {
@@ -372,17 +397,20 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 err.to_string(),
             ))
         })?;
-    let model_access_state = Arc::new(ModelAccessServiceState::open(
-        sigo_model_access::Config::new(
-            environment_id_value.clone(),
-            config.state_dir.clone(),
-            lifecycle.tracker.clone(),
-        ),
-        sqlite.clone(),
-        Arc::new(BotStoreExistsPort::new(bots_store.clone())),
-        Arc::new(ModelAccessActivityPort::new(activity.clone())),
-    )?);
-    let routines_state = Arc::new(
+    let model_access_state = database.model_access.try_map(|()| {
+        ModelAccessServiceState::open(
+            sigo_model_access::Config::new(
+                environment_id_value.clone(),
+                config.state_dir.clone(),
+                lifecycle.tracker.clone(),
+            ),
+            sqlite.clone(),
+            Arc::new(BotStoreExistsPort::new(bots_store.clone())),
+            Arc::new(ModelAccessActivityPort::new(activity.clone())),
+        )
+        .map(Arc::new)
+    })?;
+    let routines_state = database.routines.try_map(|()| {
         RoutinesServiceState::open(sigo_routines::Config::new(
             config.state_dir.clone(),
             config.environment_id.clone(),
@@ -390,58 +418,80 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
             Arc::new(activity.clone()),
             Arc::new(BotStoreDirectory::new(bots_store.clone())),
         ))
-        .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?,
-    );
-    let connectors_state = match ConnectorsServiceState::open(
-        sigo_connectors::Config::new(
-            environment_id_value,
-            config.state_dir.clone(),
-            lifecycle.tracker.clone(),
-        )
-        .with_clock(Arc::new(SystemClock)),
-        sqlite.clone(),
-        Arc::new(ConnectorsActivityPort::new(activity.clone())),
-    ) {
-        Ok(conn_state) => Some(Arc::new(conn_state)),
-        Err(err) => {
+        .map(Arc::new)
+        .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))
+    })?;
+    let connectors_state = database
+        .connectors
+        .try_map(|()| {
+            ConnectorsServiceState::open(
+                sigo_connectors::Config::new(
+                    environment_id_value.clone(),
+                    config.state_dir.clone(),
+                    lifecycle.tracker.clone(),
+                )
+                .with_clock(Arc::new(SystemClock)),
+                sqlite.clone(),
+                Arc::new(ConnectorsActivityPort::new(activity.clone())),
+            )
+            .map(Arc::new)
+        })
+        .inspect_err(|err| {
             tracing::warn!(%err, "Connectors initialization degraded; Bots remain available.");
-            None
-        }
-    };
-    let skills_state = Arc::new(
+        })
+        .ok();
+    let connectors = connectors_state.as_ref().and_then(Namespace::ready);
+    let skills_state = database.skills.try_map(|()| {
         SkillsServiceState::open(sigo_skills::Config::new(
             config.state_dir.clone(),
             sqlite.clone(),
             Arc::new(activity.clone()),
             Arc::new(sigo_bots::BotSkillsEventSink),
         ))
-        .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?,
-    );
+        .map(Arc::new)
+        .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))
+    })?;
 
-    let mut bots_config = BotsConfig::new(
-        config.state_dir.clone(),
-        config.environment_id.clone(),
-        config.environment_name.clone(),
-        bots_store.clone(),
-        Arc::new(activity.clone()),
-        lifecycle.active_turns_token.clone(),
-        lifecycle.run_supervisor_token.clone(),
-        lifecycle.tracker.clone(),
-    )
-    .with_model_access(Arc::new(ModelAccessAdapter::new(Arc::clone(
-        &model_access_state,
-    ))))
-    .with_skills(Arc::new(SkillsAdapter::new(Arc::clone(&skills_state))))
-    .with_routines(Arc::new(RoutinesAdapter::new(Arc::clone(&routines_state))));
-    if let Some(ref conn_state) = connectors_state {
-        bots_config =
-            bots_config.with_connectors(Arc::new(ConnectorsAdapter::new(Arc::clone(conn_state))));
-    }
-    let bots_state = Arc::new(BotsServiceState::open(bots_config)?);
-    {
-        let bots_for_readiness = Arc::clone(&bots_state);
-        model_access_state.set_on_readiness_changed(Arc::new(move || {
-            bots_for_readiness.publish_model_readiness(None);
+    let bots_services = bots_store.clone().try_map(|store| {
+        let mut bots_config = BotsConfig::new(
+            config.state_dir.clone(),
+            config.environment_id.clone(),
+            config.environment_name.clone(),
+            store,
+            Arc::new(activity.clone()),
+            lifecycle.active_turns_token.clone(),
+            lifecycle.run_supervisor_token.clone(),
+            lifecycle.tracker.clone(),
+        )
+        .with_migration_blocked(migration_blocked);
+        if let Some(state) = model_access_state.ready() {
+            bots_config =
+                bots_config.with_model_access(Arc::new(ModelAccessAdapter::new(Arc::clone(state))));
+        }
+        if let Some(state) = skills_state.ready() {
+            bots_config = bots_config.with_skills(Arc::new(SkillsAdapter::new(Arc::clone(state))));
+        }
+        if let Some(state) = routines_state.ready() {
+            bots_config =
+                bots_config.with_routines(Arc::new(RoutinesAdapter::new(Arc::clone(state))));
+        }
+        if let Some(state) = connectors {
+            bots_config =
+                bots_config.with_connectors(Arc::new(ConnectorsAdapter::new(Arc::clone(state))));
+        }
+        let state = Arc::new(BotsServiceState::open(bots_config)?);
+        let snapshots = BotSnapshotPublisher::open(
+            config.state_dir.clone(),
+            Arc::clone(&state),
+            SnapshotPublisherConfig::from_env(),
+        )
+        .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?;
+        Ok::<_, RuntimeHostError>(BotsServices { state, snapshots })
+    })?;
+    if let (Some(bots), Some(model_access)) = (bots_services.ready(), model_access_state.ready()) {
+        let bots = Arc::clone(&bots.state);
+        model_access.set_on_readiness_changed(Arc::new(move || {
+            bots.publish_model_readiness(None);
         }));
     }
 
@@ -449,80 +499,104 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     let state_publisher = RuntimeStatePublisher::new(
         config.state_dir.clone(),
         config.environment_id.clone(),
-        Arc::clone(&bots_state),
-        Arc::clone(&routines_state),
+        bots_services.ready().map(|bots| Arc::clone(&bots.state)),
+        routines_state.ready().map(Arc::clone),
     );
-    {
+    if let Some(routines) = routines_state.ready() {
         let notify = Arc::clone(&bot_events_notify);
         let publisher = state_publisher.clone();
-        routines_state.set_on_change(Arc::new(move || {
+        routines.set_on_change(Arc::new(move || {
             notify.notify_waiters();
             publisher.notify();
         }));
     }
-    if let Some(conn_state) = &connectors_state {
+    if let Some(state) = connectors {
         let publisher = state_publisher.clone();
-        conn_state.set_on_change(Arc::new(move || publisher.publish_now()));
+        state.set_on_change(Arc::new(move || publisher.publish_now()));
     }
 
-    let snapshot_publisher = BotSnapshotPublisher::open(
-        config.state_dir.clone(),
-        Arc::clone(&bots_state),
-        SnapshotPublisherConfig::from_env(),
-    )
-    .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?;
-    let snapshots_state = Arc::new(BotSnapshotsServiceState::new(
-        Arc::clone(&bots_state),
-        snapshot_publisher.clone(),
-    ));
-
     let (drain_tx, mut drain_rx) = watch::channel(false);
-    snapshot_publisher.spawn_background_loop_tracked(
-        &lifecycle.tracker,
-        lifecycle.snapshot_publisher_token.clone(),
-    );
+    if let Some(bots) = bots_services.ready() {
+        bots.snapshots.spawn_background_loop_tracked(
+            &lifecycle.tracker,
+            lifecycle.snapshot_publisher_token.clone(),
+        );
+    }
     state_publisher.spawn_loop(
         &lifecycle.tracker,
         lifecycle.snapshot_publisher_token.clone(),
-        bots_state.subscribe_events(),
     );
 
-    let mut router = RpcRouter::new(RuntimeAuthorizer)
-        .with_service(notifying(
-            BotsServiceServer::new(BotsRpc::new(Arc::clone(&bots_state))),
-            &state_publisher,
-        ))
-        .with_service(notifying(
-            BotSnapshotsServiceServer::new(BotSnapshotsRpc::new(snapshots_state)),
-            &state_publisher,
-        ))
-        .with_service(notifying(
-            ModelAccessServiceServer::new(ModelAccessRpc::new(Arc::clone(&model_access_state))),
-            &state_publisher,
-        ))
-        .with_service(notifying(
-            RoutinesServiceServer::new(RoutinesRpc::new(Arc::clone(&routines_state))),
-            &state_publisher,
-        ))
-        .with_service(notifying(
-            SkillsServiceServer::new(SkillsRpc::new(skills_state)),
-            &state_publisher,
-        ))
-        .with_service(RuntimeInternalServiceServer::new(RuntimeInternalRpc {
-            bots: Arc::clone(&bots_state),
-            routines: routines_state,
-            snapshots: snapshot_publisher,
+    let mut router = RpcRouter::new(RuntimeAuthorizer).with_service(
+        RuntimeInternalServiceServer::new(RuntimeInternalRpc {
+            bots: bots_services.clone(),
+            routines: routines_state.clone(),
             state_publisher: state_publisher.clone(),
             bot_events_notify,
             activity,
             drain_tx,
-        }));
-    if let Some(conn_state) = connectors_state {
-        router = router.with_service(notifying(
-            ConnectorsServiceServer::new(ConnectorsRpc::new(conn_state)),
+        }),
+    );
+    router = match &bots_services {
+        Namespace::Ready(bots) => router
+            .with_service(notifying(
+                BotsServiceServer::new(BotsRpc::new(Arc::clone(&bots.state))),
+                &state_publisher,
+            ))
+            .with_service(notifying(
+                BotSnapshotsServiceServer::new(BotSnapshotsRpc::new(Arc::new(
+                    BotSnapshotsServiceState::new(
+                        Arc::clone(&bots.state),
+                        bots.snapshots.clone(),
+                    ),
+                ))),
+                &state_publisher,
+            )),
+        Namespace::Drifted(drift) => router
+            .with_service(DriftedService::new(bots_service::SERVICE_NAME, drift))
+            .with_service(DriftedService::new(
+                bot_snapshots_service::SERVICE_NAME,
+                drift,
+            )),
+    };
+    router = match &model_access_state {
+        Namespace::Ready(state) => router.with_service(notifying(
+            ModelAccessServiceServer::new(ModelAccessRpc::new(Arc::clone(state))),
             &state_publisher,
-        ));
-    }
+        )),
+        Namespace::Drifted(drift) => router.with_service(DriftedService::new(
+            model_access_service::SERVICE_NAME,
+            drift,
+        )),
+    };
+    router = match &routines_state {
+        Namespace::Ready(state) => router.with_service(notifying(
+            RoutinesServiceServer::new(RoutinesRpc::new(Arc::clone(state))),
+            &state_publisher,
+        )),
+        Namespace::Drifted(drift) => {
+            router.with_service(DriftedService::new(routines_service::SERVICE_NAME, drift))
+        }
+    };
+    router = match &skills_state {
+        Namespace::Ready(state) => router.with_service(notifying(
+            SkillsServiceServer::new(SkillsRpc::new(Arc::clone(state))),
+            &state_publisher,
+        )),
+        Namespace::Drifted(drift) => {
+            router.with_service(DriftedService::new(skills_service::SERVICE_NAME, drift))
+        }
+    };
+    router = match &connectors_state {
+        Some(Namespace::Ready(state)) => router.with_service(notifying(
+            ConnectorsServiceServer::new(ConnectorsRpc::new(Arc::clone(state))),
+            &state_publisher,
+        )),
+        Some(Namespace::Drifted(drift)) => {
+            router.with_service(DriftedService::new(connectors_service::SERVICE_NAME, drift))
+        }
+        None => router,
+    };
     let router = Arc::new(router);
 
     let session =
@@ -597,17 +671,21 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     }
 
     lifecycle.runtime_token.cancel();
-    let _ = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        bots_state.wait_for_active_turns(),
-    )
-    .await;
-    bots_state.shutdown();
-    model_access_state.shutdown();
+    if let Some(bots) = bots_services.ready() {
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            bots.state.wait_for_active_turns(),
+        )
+        .await;
+        bots.state.shutdown();
+    }
+    if let Some(model_access) = model_access_state.ready() {
+        model_access.shutdown();
+    }
     state_publisher.publish_now();
     lifecycle.tracker.close();
     lifecycle.tracker.wait().await;
-    bots_store.close();
+    sqlite.close();
     Ok(())
 }
 

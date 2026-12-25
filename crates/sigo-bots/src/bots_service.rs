@@ -40,6 +40,7 @@ pub struct BotsServiceState {
     pub proofs: Arc<ProofCoordinator>,
     pub(crate) skills: Option<Arc<dyn SkillsPort>>,
     pub(crate) routines: Option<Arc<dyn RoutinesPort>>,
+    pub(crate) migration_blocked: Option<sigo_types::error::DomainError>,
 }
 
 impl BotsServiceState {
@@ -88,6 +89,7 @@ impl BotsServiceState {
             proofs,
             skills: config.skills,
             routines: config.routines,
+            migration_blocked: config.migration_blocked,
         })
     }
 
