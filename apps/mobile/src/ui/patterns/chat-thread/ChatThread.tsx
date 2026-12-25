@@ -109,7 +109,8 @@ export function ChatThread({
     value: takesWords ? compose.value : "",
     setValue: compose.setValue,
     searchFiles,
-    readCommands: chat ? () => chat.readCommands() : undefined,
+    chat,
+    commandsOf: `${agentName}\n${folder ?? ""}`,
     onRun: compose.run,
   });
 
