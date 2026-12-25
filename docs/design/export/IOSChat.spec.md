@@ -3,7 +3,7 @@
 # iOS · Chat view (IOSChat)
 
 - Source: [IOSChat.dc.html](../IOSChat.dc.html)
-- Source hash: `sha256:38f2cf26134c1193`
+- Source hash: `sha256:808255deaf5de72d`
 - Page title: Sigo iOS chat view
 - Group: iOS
 - Preview size: 390 × 844
@@ -603,6 +603,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Or your own words”
 - “Or answer in your own words”
 - “Type into this screen”
+- “Try "fix lint errors"”
 - “Message”
 - “Make the list look like these”
 - “Also count failed requests”

@@ -720,6 +720,10 @@ describe("without a conversation", () => {
     expect(textOf(byTestID(renderer, "chat-page"))).toContain(
       "What should we work on?Claude Code is ready in sigo.",
     );
+    expect(input(renderer)).toMatchObject({
+      accessibilityLabel: "Message Claude Code",
+      placeholder: 'Try "fix lint errors"',
+    });
     await press(renderer, "Fix the failing check");
     expect(input(renderer).value).toBe("Fix the failing check");
   });

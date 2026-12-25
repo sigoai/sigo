@@ -188,7 +188,12 @@ impl Claude {
     }
 }
 
+/// What the empty field shows, painted as in Claude Code's light theme.
+const EXAMPLE: &str = "Try \"fix lint errors\"";
+
 fn field(draft: &str) -> String {
+    let example = format!("\x1b[38;2;95;95;95m{EXAMPLE}\x1b[0m");
+    let draft = if draft.is_empty() { &example } else { draft };
     let rule = "\u{2500}".repeat(40);
     format!("{rule}\n\u{276f}\u{a0}{draft}\n{rule}\n  ? for shortcuts")
 }
@@ -707,8 +712,13 @@ const CHECKS: Ask = Ask {
 async fn a_message_goes_in_and_its_row_comes_back() {
     let claude = Claude::new();
     let mut view = open(&claude);
-    view.until(|now| matches!(now.status.phase, Some(Phase::NotStarted(_))).then_some(()))
+    let example = view
+        .until(|now| match &now.status.phase {
+            Some(Phase::NotStarted(new)) => Some(new.example.clone()),
+            _ => None,
+        })
         .await;
+    assert_eq!(example, EXAMPLE);
     view.send("s1", "Add a retry", false).await.unwrap();
     assert_eq!(claude.state().got, ["Add a retry"]);
     view.working().await;

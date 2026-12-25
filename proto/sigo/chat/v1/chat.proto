@@ -234,7 +234,10 @@ message ChatStatus {
   ChatAnswered answered = 12;
 }
 
-message ChatNotStarted {}
+message ChatNotStarted {
+  // What one could write first, as the agent words it in its own empty field: `Try "fix lint errors"`.
+  string example = 1;
+}
 
 message ChatIdle {
   // What the agent suggests to send next.

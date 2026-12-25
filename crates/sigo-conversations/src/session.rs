@@ -674,10 +674,14 @@ impl Session {
         }
         let folded = &seen.folded;
         match &seen.phase {
-            Phase::Idle { .. } if seen.conversation.is_empty() && folded.rows.is_empty() => {
-                StatusPhase::NotStarted(ChatNotStarted {})
+            Phase::Idle { example, .. }
+                if seen.conversation.is_empty() && folded.rows.is_empty() =>
+            {
+                StatusPhase::NotStarted(ChatNotStarted {
+                    example: example.clone(),
+                })
             }
-            Phase::Idle { suggestion } => StatusPhase::Idle(ChatIdle {
+            Phase::Idle { suggestion, .. } => StatusPhase::Idle(ChatIdle {
                 suggestion: suggestion.clone(),
             }),
             _ => StatusPhase::Working(ChatWorking {

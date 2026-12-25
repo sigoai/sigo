@@ -338,6 +338,11 @@ test("a new chat offers ideas, and one goes into the field", async () => {
   const { app } = await openChat([{ rows: [], view: view(status(PHASE.notStarted)) }]);
   await app.waitFor("What should we work on?");
   expect(app.shows("Claude Code is ready in sigo.")).toBe(true);
+  // The agent's own example stands in the empty field; it is no suggestion to take.
+  expect(app.shows('text:Try "fix lint errors"')).toBe(true);
+  expect(app.accessibility(FIELD)?.label).toBe("Message Claude Code");
+  await app.keyboard.press("Tab");
+  expect(app.value(FIELD)).toBe("");
   await app.press("Fix the failing check");
   expect(app.value(FIELD)).toBe("Fix the failing check");
 });
