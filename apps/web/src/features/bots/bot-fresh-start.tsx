@@ -14,7 +14,7 @@ import {
 } from "../../ui/index.ts";
 
 /**
- * "Start fresh with <Bot>?" (DeskBotChat `fresh`, decision 0200). What the Bot has to finish first is
+ * "Start fresh with <Bot>?" (DeskBotChat `fresh`, decision 0201). What the Bot has to finish first is
  * said here and goes away by itself, so the dialog can stay open until the button works.
  */
 export function BotFreshStartDialog({

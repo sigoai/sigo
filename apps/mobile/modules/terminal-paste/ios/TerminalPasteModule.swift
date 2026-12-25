@@ -7,6 +7,17 @@ public final class TerminalPasteModule: Module {
     Name("SigoTerminalPaste")
     View(TerminalPasteView.self) {
       Events("onPaste")
+      // The surface the control sits on and the color of its glyph: a bare glyph instead of the system's filled button.
+      // The system paints a control without a background black, so it takes the color of what is behind it.
+      Prop("surfaceColor") { (view: TerminalPasteView, color: UIColor?) in
+        view.surfaceColor = color
+      }
+      Prop("glyphColor") { (view: TerminalPasteView, color: UIColor?) in
+        view.glyphColor = color
+      }
+      OnViewDidUpdateProps { (view: TerminalPasteView) in
+        view.mountControl()
+      }
       AsyncFunction("cancel") { (view: TerminalPasteView, id: String) in
         view.cancel(id: id)
       }.runOnQueue(.main)
@@ -16,6 +27,10 @@ public final class TerminalPasteModule: Module {
 
 final class TerminalPasteView: ExpoView {
   private var active: (id: String, reader: TerminalPasteReader, deadline: DispatchWorkItem)?
+  private var control: UIPasteControl?
+  var surfaceColor: UIColor?
+  var glyphColor: UIColor?
+  private var mounted: (surface: UIColor?, glyph: UIColor?)?
   let onPaste = EventDispatcher()
 
   required init(appContext: AppContext? = nil) {
@@ -30,9 +45,18 @@ final class TerminalPasteView: ExpoView {
     mountControl()
   }
 
-  private func mountControl() {
+  /// A control's configuration is frozen once it is created, so a new look means a new control.
+  func mountControl() {
+    if let mounted, mounted.surface == surfaceColor, mounted.glyph == glyphColor { return }
+    mounted = (surfaceColor, glyphColor)
+    control?.removeFromSuperview()
     let configuration = UIPasteControl.Configuration()
     configuration.displayMode = .iconOnly
+    if let surfaceColor, let glyphColor {
+      configuration.cornerStyle = .capsule
+      configuration.baseBackgroundColor = surfaceColor
+      configuration.baseForegroundColor = glyphColor
+    }
     let control = UIPasteControl(configuration: configuration)
     control.translatesAutoresizingMaskIntoConstraints = false
     control.target = self

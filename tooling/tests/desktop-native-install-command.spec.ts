@@ -1,12 +1,23 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 
-// "Install sigo command" in the Sigo menu (SIGO-1201). The runtime is a script and HOME is a temporary
+// "Install sigo command" in the Sigo menu (SIGO-1201). The runtimes are scripts and HOME is a temporary
 // directory, so nothing is installed on the machine that runs the test.
 
 const ITEM = ["Sigo", "Install sigo command"] as const;
@@ -30,13 +41,29 @@ test.describe("native install of the sigo command @desktop-native", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  async function chooseInstall(exitCode: number): Promise<string> {
-    const runs = join(root, "runs.log");
-    const runtime = join(root, "sigo");
-    writeFileSync(runtime, `#!/bin/sh\necho "$HOME $*" >> "${runs}"\nexit ${exitCode}\n`);
-    chmodSync(runtime, 0o755);
+  /** A script in place of a runtime. It reports its name and arguments. */
+  function writeRuntime(path: string, name: string) {
+    writeFileSync(path, `#!/bin/sh\necho "${name} $*" | tee -a "${root}/runs.log"\n`, {
+      mode: 0o755,
+    });
+  }
+
+  /** The runtime that this HOME already has. Its service may be serving with it. */
+  function installRuntime() {
+    const store = join(root, ".sigo-host", "runtime");
+    mkdirSync(join(store, "versions", "0.1.30"), { recursive: true });
+    writeRuntime(join(store, "versions", "0.1.30", "sigo"), "installed");
+    symlinkSync("versions/0.1.30", join(store, "current"));
+    return store;
+  }
+
+  async function chooseInstall() {
+    const bundled = join(root, "bundled-sigo");
+    writeRuntime(bundled, "bundled");
+    // Without a daemon, this build looks for one first, and the command waits for that.
     session = await launchNativeDesktop(root, {
-      env: { SIGO_HOST_DAEMON_BIN: runtime, SIGO_MANAGE_HOST_DAEMON: "0" },
+      daemon: true,
+      env: { SIGO_HOST_DAEMON_BIN: bundled },
     });
     const { client } = session;
     await expect.poll(() => client.applicationMenuItem(ITEM)).toBe(true);
@@ -47,28 +74,39 @@ test.describe("native install of the sigo command @desktop-native", () => {
         return (await client.alerts()).length;
       })
       .toBe(1);
-    return existsSync(runs) ? readFileSync(runs, "utf8") : "";
+    return client.alerts();
   }
 
-  test("the Sigo menu installs the bundled command and says how to use it", async () => {
-    const runs = await chooseInstall(0);
-    expect(runs).toBe(`${root} update --bootstrap --install-command\n`);
-    expect(await session!.client.alerts()).toEqual([
+  test("the Sigo menu installs the command and says how to use it", async () => {
+    const store = installRuntime();
+    expect(await chooseInstall()).toEqual([
       {
         title: "Installed the sigo command",
         description: "Run sigo from a shell with ~/.local/bin on PATH.",
       },
     ]);
+    // A cutover would run the bundled runtime, and add it to the store.
+    expect(existsSync(join(root, "runs.log"))).toBe(false);
+    expect(readdirSync(join(store, "versions"))).toEqual(["0.1.30"]);
+    expect(readlinkSync(join(store, "current"))).toBe("versions/0.1.30");
+    const output = execFileSync(join(root, ".local", "bin", "sigo"), ["status"], {
+      env: { HOME: root, PATH: process.env.PATH },
+      encoding: "utf8",
+    });
+    expect(output).toBe("installed status\n");
   });
 
-  test("a failed install says what to check", async () => {
-    const runs = await chooseInstall(1);
-    expect(runs).toBe(`${root} update --bootstrap --install-command\n`);
-    expect(await session!.client.alerts()).toEqual([
+  test("another command named sigo stays, and the alert says what to check", async () => {
+    installRuntime();
+    const command = join(root, ".local", "bin", "sigo");
+    mkdirSync(dirname(command), { recursive: true });
+    writeFileSync(command, "another program");
+    expect(await chooseInstall()).toEqual([
       {
         title: "Could not install the sigo command",
         description: "Check that ~/.local/bin is writable and has no other command named sigo.",
       },
     ]);
+    expect(readFileSync(command, "utf8")).toBe("another program");
   });
 });

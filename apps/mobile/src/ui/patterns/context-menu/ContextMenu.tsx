@@ -22,6 +22,8 @@ export interface ContextMenuProps<K extends string> {
   readonly preview?: ReactElement;
   readonly onPress?: () => void;
   readonly onPressIn?: () => void;
+  /** Name of the pressable content for screen readers, when it has no text of its own. */
+  readonly accessibilityLabel?: string;
   readonly testID: string;
   readonly children: ReactElement;
 }
@@ -32,6 +34,7 @@ export function ContextMenu<K extends string>({
   onAction,
   onPress,
   onPressIn,
+  accessibilityLabel,
   testID,
   children,
 }: ContextMenuProps<K>) {
@@ -45,6 +48,7 @@ export function ContextMenu<K extends string>({
       <Pressable
         testID={testID}
         accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
         onPress={onPress}
         onPressIn={onPressIn}
         onLongPress={() => void open()}

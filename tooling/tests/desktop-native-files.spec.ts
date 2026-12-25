@@ -9,7 +9,6 @@ import { z } from "zod";
 import { cleanUp, coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { NativeTerminalInteractions } from "./desktop-native-terminal-client.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Files entry points against a real isolated core and Host daemon (`DU-013`, SIGO-1220), and their
 // live updates from disk (SIGO-1207). The Files rail stays closed until the test opens it, so every
@@ -110,7 +109,7 @@ test("Files entry points read the pane's own core and follow the disk @desktop-n
 
     app = await launchNativeDesktop(join(temp, "desktop"), {
       coreSocket: socket,
-      env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = app;
     /** What the element shows; empty while no window shows it. */
@@ -224,6 +223,7 @@ test("Files entry points read the pane's own core and follow the disk @desktop-n
       const before = (await files()).rail.rootHandle;
       process.kill(pid, "SIGKILL");
       writeFileSync(file, "fn written_while_away() {}\n");
+      await app!.startDaemon();
       // The new daemon names the same folder with a new handle.
       await expect
         .poll(async () => (await files()).rail.rootHandle, { timeout: 40_000 })

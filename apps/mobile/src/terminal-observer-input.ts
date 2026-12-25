@@ -25,6 +25,8 @@ import {
   type Operation,
   type Viewer,
 } from "./terminal-observer-surface.ts";
+import { terminalPictures } from "./terminal-pictures.ts";
+import { PictureNotSent, sendTerminalPictures } from "./terminal-send-pictures.ts";
 import type { TerminalModes } from "./ui/index.ts";
 
 /** Asks for `grid` as this holder's PTY size. */
@@ -49,10 +51,8 @@ export function useTerminalInput(ctx: {
   >;
   readonly link: TerminalLink;
   readonly draft: string;
-  readonly tablet: boolean;
   readonly inputBlocked: boolean;
-  readonly keyboardInput: boolean;
-  readonly directTyping: boolean;
+  readonly terminalTakesKeys: boolean;
   readonly active: boolean;
   readonly visible: boolean;
   readonly identityMismatch: boolean;
@@ -71,12 +71,11 @@ export function useTerminalInput(ctx: {
   ) => void;
   readonly setOperation: (operation: Operation | undefined) => void;
   readonly setOperationError: (message: string) => void;
-  readonly setDraftRetry: (
-    value: { submission: DraftSubmission; outcome: "rejected" | "unknown" } | undefined,
-  ) => void;
+  readonly setRejectedDraft: (submission: DraftSubmission | undefined) => void;
+  /** The draft reached the terminal: the message box has done its work. */
+  readonly onDraftSent: () => void;
   readonly setDraft: (update: string | ((current: string) => string)) => void;
   readonly setReplyUnconfirmed: (unconfirmed: boolean) => void;
-  readonly enterDirectTyping: () => void;
 }) {
   const {
     viewer,
@@ -86,10 +85,8 @@ export function useTerminalInput(ctx: {
     draftTarget,
     link,
     draft,
-    tablet,
     inputBlocked,
-    keyboardInput,
-    directTyping,
+    terminalTakesKeys,
     active,
     visible,
     identityMismatch,
@@ -100,10 +97,10 @@ export function useTerminalInput(ctx: {
     setLost,
     setOperation,
     setOperationError,
-    setDraftRetry,
+    setRejectedDraft,
+    onDraftSent,
     setDraft,
     setReplyUnconfirmed,
-    enterDirectTyping,
   } = ctx;
 
   function syncControl(connection: Viewer) {
@@ -143,7 +140,6 @@ export function useTerminalInput(ctx: {
         previous.epoch !== event.epoch ||
         !sameHolder(previous.holder, event.holder));
     connection.control = event;
-    clipboard.current?.controlChanged(event);
     if (__DEV__ && event.owner === "self" && previous?.owner !== "self")
       markPhase(link.reference.environmentId, "terminal-control");
     if (event.owner === "self") connection.inputHeld = true;
@@ -212,17 +208,11 @@ export function useTerminalInput(ctx: {
   /** Send draft: only triggered manually while observing with a fresh first frame; never sends or auto-replays during disconnect, reconnect, or upstream faults. */
   function sendDraft(enter = true) {
     const connection = viewer.current;
-    if (
-      inputBlocked ||
-      !connection ||
-      !connection.firstFrameReceived ||
-      (!draft && (tablet || !enter)) ||
-      connection.signal.aborted
-    )
+    if (inputBlocked || !connection || !connection.firstFrameReceived || connection.signal.aborted)
       return;
     setLost(undefined);
     setOtherInput(undefined);
-    setDraftRetry(undefined);
+    setRejectedDraft(undefined);
     clipboard.current?.cancel();
     connection.resend = { text: draft, enter };
     connection.draftAt = meterClock();
@@ -310,7 +300,15 @@ export function useTerminalInput(ctx: {
       if (command.kind === "data") {
         // Input is attention: after another viewer moved the PTY, put it back at this device's size first (ADR-0016).
         if (connection.movedPty && ptyGrid) await resizePty(channel, connection, epoch, ptyGrid);
-        await channel.input(epoch, command.bytes);
+        if (submitted)
+          await sendTerminalPictures({
+            channel,
+            epoch,
+            target: draftTarget,
+            bracketed: latestModes.current.bracketedPaste,
+            signal: connection.signal,
+          });
+        if (command.bytes.length > 0) await channel.input(epoch, command.bytes);
       } else await resizePty(channel, connection, epoch, command);
       if (viewer.current !== connection || connection.signal.aborted) return;
       if (command.kind === "data")
@@ -321,11 +319,16 @@ export function useTerminalInput(ctx: {
         setReplyUnconfirmed(false);
         setDraft((current) => (current === submittedDraft ? "" : current));
         if (submittedDraft !== "") terminalHistory.record(draftTarget, submittedDraft);
-        // Insert without Enter (decision 0129 section 3): finish the line in the terminal's own line editor.
-        if (!submitted?.enter) enterDirectTyping();
+        onDraftSent();
       }
     } catch (error) {
       if (viewer.current !== connection || connection.signal.aborted) return;
+      if (error instanceof PictureNotSent) {
+        // The picture did not get in, so neither did the text after it: both stay in the message box.
+        setReplyUnconfirmed(false);
+        setOperationError(error.message);
+        return;
+      }
       delete connection.heldEpoch;
       syncControl(connection);
       // outcome_unknown (SIGO-260): bytes may already have reached the terminal; fall through to the unknown-outcome path instead of treating as unsent.
@@ -334,7 +337,7 @@ export function useTerminalInput(ctx: {
         if (submitted !== undefined) {
           setReplyUnconfirmed(false);
           setDraft((current) => current || submitted.text);
-          setDraftRetry({ submission: submitted, outcome: "rejected" });
+          setRejectedDraft(submitted);
         } else if (fromKeys) {
           delete connection.keys;
           delete connection.resend;
@@ -345,9 +348,6 @@ export function useTerminalInput(ctx: {
         return;
       }
       // Channel disconnected: bytes may or may not have arrived; keep draft unconfirmed and never auto-replay.
-      // An unconfirmed insert keeps its own Retry, so retrying it still sends no Enter.
-      if (submitted && !submitted.enter)
-        setDraftRetry({ submission: submitted, outcome: "unknown" });
       if (fromKeys) {
         const retained = resumeState.current;
         if (retained?.href === link.href) {
@@ -381,8 +381,7 @@ export function useTerminalInput(ctx: {
     resumeState,
     clipboard,
     link,
-    keyboardInput,
-    directTyping,
+    terminalTakesKeys,
     active,
     visible,
     identityMismatch,
@@ -396,20 +395,23 @@ export function useTerminalInput(ctx: {
   });
 
   /**
-   * Send a message box draft as one unit: one bracketed paste when the program enabled it, then Enter unless the
-   * user chose `Insert without Enter` (decision 0129 section 3).
+   * Send a message box draft as one unit: one bracketed paste when the program enabled it, then Enter unless
+   * the person chose `Type without Enter` (decision 0200).
    */
   function sendText({ text, enter }: DraftSubmission) {
     const chunks = encodeTerminalMessage(text, {
       bracketedPaste: latestModes.current.bracketedPaste,
       enter,
     });
-    // An empty message box sends Enter alone, so a choice can be confirmed without the keyboard (SIGO-717).
-    if (!chunks.length && (text !== "" || !enter)) return;
-    void runCommand(
-      { kind: "data", bytes: chunks.length ? chunks : [Uint8Array.of(0x0d)] },
-      { text, enter },
-    );
+    const pictures = terminalPictures.get(draftTarget).length > 0;
+    if (!chunks.length && !pictures && (text !== "" || !enter)) {
+      // Nothing to type and no Enter either: the choice still closes the message box.
+      if (text === "") onDraftSent();
+      return;
+    }
+    // Without text Enter goes alone: it confirms a choice without the keyboard (SIGO-717), or sends the pictures.
+    const bytes = chunks.length ? chunks : enter ? [Uint8Array.of(0x0d)] : [];
+    void runCommand({ kind: "data", bytes }, { text, enter });
   }
 
   return {

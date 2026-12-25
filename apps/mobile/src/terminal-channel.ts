@@ -60,6 +60,9 @@ export class TakeRefused extends Error {
   }
 }
 
+/** The stream takes one message for each round trip, so image records travel together; Web keeps as many in flight (ADR-0027). */
+const IMAGE_RECORDS_PER_MESSAGE = 4;
+
 /** Input or image chunk rejected by Host daemon; bytes were not written to the terminal (SIGO-300). */
 export class InputRejected extends Error {
   readonly reason: InputRejection;
@@ -351,9 +354,9 @@ export async function openTerminalChannel(
       try {
         const records = uplink.image({ ...image, pasteId }, chunks, epoch);
         chunks.remaining = records.length;
-        for (const record of records) {
+        for (let sent = 0; sent < records.length; sent += IMAGE_RECORDS_PER_MESSAGE) {
           pasteSignal.throwIfAborted();
-          await send(record);
+          await send(...records.slice(sent, sent + IMAGE_RECORDS_PER_MESSAGE));
         }
         return await pending.promise;
       } finally {

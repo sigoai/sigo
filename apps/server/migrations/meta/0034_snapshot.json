@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "16582895-acbe-4b70-8744-aa669074e319",
+  "id": "7137cb26-e677-4417-8b77-66dfa3bbcbd6",
   "prevId": "7b53f859-34d2-419a-90fd-599db09236d8",
   "tables": {
     "explainer_report_limits": {
@@ -1896,13 +1896,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "read_token_hash": {
-          "name": "read_token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {},
@@ -2211,7 +2204,12 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {}
+      "checkConstraints": {
+        "cloud_account_plans_plan_check": {
+          "name": "cloud_account_plans_plan_check",
+          "value": "plan in ('free', 'pro', 'max')"
+        }
+      }
     },
     "cloud_environments": {
       "name": "cloud_environments",
@@ -2360,7 +2358,12 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {}
+      "checkConstraints": {
+        "cloud_runtime_buckets_plan_check": {
+          "name": "cloud_runtime_buckets_plan_check",
+          "value": "plan in ('free', 'pro', 'max')"
+        }
+      }
     },
     "cloud_runtime_ledger": {
       "name": "cloud_runtime_ledger",

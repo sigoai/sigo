@@ -505,23 +505,38 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     assert.ok(packageJob.indexOf("id: record") < packageJob.indexOf("id: upload"));
 
     // merge-multiple keeps the files directly in nsh-artifacts/ for a download by id.
-    for (const consumer of [job("idle-recovery-gate"), publishJob]) {
+    const upgradeGate = job("upgrade-gate");
+    for (const consumer of [job("idle-recovery-gate"), upgradeGate, publishJob]) {
       assert.match(
         consumer,
         /artifact-ids: \$\{\{ needs\.package-macos-arm64\.outputs\.artifact-id \}\}\n\s+merge-multiple: true\n\s+path: nsh-artifacts/,
       );
-      assert.equal(consumer.includes("name: desktop-nsh-release-macos-aarch64"), false);
+      assert.doesNotMatch(consumer, /^ +name: desktop-nsh-.*-macos-aarch64$/m);
     }
+    // Only the evidence is downloaded by name: no job takes the package set from a shared name.
+    const downloads = [
+      ...workflow.matchAll(/uses: actions\/download-artifact@.*\n +with:\n +(.*)/g),
+    ];
+    assert.deepEqual(
+      downloads.map(([, input]) => input).filter((input) => !input.startsWith("artifact-ids:")),
+      ["name: desktop-nsh-idle-recovery-evidence"],
+    );
 
     for (const [variable, output] of [
       ["ARCHIVE_SHA256", "archive-sha256"],
       ["MANIFEST_SHA256", "manifest-sha256"],
     ]) {
-      assert.ok(
-        publishJob.includes(`${variable}: \${{ needs.package-macos-arm64.outputs.${output} }}`),
-        variable,
-      );
+      // The upgrade gate proves the archive that is published, not another one under its name.
+      for (const consumer of [upgradeGate, publishJob]) {
+        assert.ok(
+          consumer.includes(`${variable}: \${{ needs.package-macos-arm64.outputs.${output} }}`),
+          variable,
+        );
+      }
     }
+    const gateDigestCheck = upgradeGate.indexOf("shasum -a 256 --check --strict");
+    assert.ok(gateDigestCheck > -1);
+    assert.ok(gateDigestCheck < upgradeGate.indexOf("tar -xzf"));
     const digestCheck = publishJob.indexOf("shasum -a 256 --check --strict");
     assert.ok(digestCheck > -1);
     assert.ok(digestCheck < publishJob.indexOf("release-evidence.mjs verify"));
@@ -599,7 +614,23 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       });
     assert.doesNotThrow(() => publishWithoutEvidence("0.1.30"));
     assert.throws(() => publishWithoutEvidence("0.1.31"), /missing-evidence/);
-    assert.match(publishJob, /needs: \[release-tag, package-macos-arm64, idle-recovery-gate\]/);
+    assert.match(
+      publishJob,
+      /needs: \[release-tag, package-macos-arm64, idle-recovery-gate, upgrade-gate\]/,
+    );
+    // ADR-0101: the signed app takes over published versions before anything is published, and a
+    // signed rehearsal runs the same job without the publication.
+    assert.match(publishJob, /needs\.upgrade-gate\.result == 'success' &&/);
+    assert.match(publishJob, /github\.event_name == 'push' &&/);
+    const upgradeGate = workflow.slice(
+      workflow.indexOf("  upgrade-gate:"),
+      workflow.indexOf("  publish-nsh:"),
+    );
+    assert.match(upgradeGate, /github\.event_name == 'push' \|\| inputs\.signed-rehearsal/);
+    assert.match(upgradeGate, /SIGO_GATE_DRIVER: desktop/);
+    assert.match(upgradeGate, /--project=desktop-upgrade --forbid-only/);
+    assert.match(upgradeGate, /\.skipped == 0 and \.flaky == 0 and \.unexpected == 0/);
+    assert.equal(upgradeGate.includes("secrets."), false);
     assert.match(publishJob, /name: desktop-nsh-idle-recovery-evidence/);
     assert.match(
       publishJob,
@@ -748,7 +779,6 @@ test("nsh test runs on throwaway state without the developer's core, account or 
     PATH: "/bin",
     SIGO_STATE_DIR: "/tmp/run/state",
     SIGO_TEST_DATA_DIR: "/tmp/run/data",
-    SIGO_MANAGE_HOST_DAEMON: "0",
   });
 });
 

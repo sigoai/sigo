@@ -51,7 +51,7 @@ export interface BotDecisionCardProps {
   readonly botName?: string | undefined;
   /** Open Bot settings at the Bot model section (`Open model settings` on a model `Error` card). */
   readonly onOpenModelSettings?: (() => void) | undefined;
-  /** Open Bot settings, where a fresh start ends approvals caused by text from outside (decision 0200). */
+  /** Open Bot settings, where a fresh start ends approvals caused by text from outside (decision 0201). */
   readonly onOpenBotSettings?: (() => void) | undefined;
   readonly testID?: string | undefined;
 }

@@ -213,7 +213,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
   });
 
   /** Launches Desktop on an isolated core and signs in, with no Web surface opened yet. */
-  async function launchSignedIn(name: string, sigoBin: string | undefined) {
+  async function launchSignedIn(name: string) {
     root = mkdtempSync(`/tmp/sigo-n1060-${name}-`);
     chmodSync(root, 0o700);
     core = await startCore(join(root, "core"), `carrier-${name}`);
@@ -222,8 +222,8 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     session = await launchNativeDesktop(root, {
       coreSocket: core.socketPath,
       serviceOrigin: site.service.origin.origin,
+      daemon: true,
       env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
         ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_TEST_MODE: "1",
       },
@@ -270,10 +270,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       "Requires compiled sigo daemon and SIGO_TEST_HC.",
     );
 
-    const { session, client, account, stateDirectory, site } = await launchSignedIn(
-      "dp137",
-      sigoBin,
-    );
+    const { session, client, account, stateDirectory, site } = await launchSignedIn("dp137");
     mcp = await startMcpServer();
     expect((await client.webviewState()).host.kind).toBe("dormant");
 
@@ -432,7 +429,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       !sigoBin || !process.env.SIGO_TEST_HC,
       "Requires compiled sigo daemon and SIGO_TEST_HC.",
     );
-    const { session, client, stateDirectory } = await launchSignedIn("new-bot", sigoBin);
+    const { session, client, stateDirectory } = await launchSignedIn("new-bot");
 
     await clickNative("sidebar-group-add-bots");
     await expect
@@ -507,8 +504,8 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     session = await launchNativeDesktop(root, {
       coreSocket: core.socketPath,
       serviceOrigin: site.service.origin.origin,
+      daemon: true,
       env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
         ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
       },
     });

@@ -5,7 +5,6 @@ import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import type { AccessRefusal } from "./environment/join.ts";
 import type { PageHeader } from "./page-header/page-header.ts";
-import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
 import type { TerminalDestinations, TerminalViewSwitch } from "./terminal-tools-menu.tsx";
 import type { TerminalModes } from "./ui/index.ts";
@@ -27,8 +26,6 @@ export interface TerminalObserverProps {
   replyUnconfirmed: boolean;
   setReplyUnconfirmed: (unconfirmed: boolean) => void;
   clipboardFeedback: {
-    isCurrentPaste: (paste: TerminalClipboardOperation) => boolean;
-    rememberPaste: (paste: TerminalClipboardOperation) => void;
     pasteNotice: string;
     setPasteNotice: (message: string) => void;
   };
@@ -48,16 +45,10 @@ export interface TerminalObserverProps {
   destinations?: TerminalDestinations | undefined;
   /** Phone recovery action "Back to Spaces" on the unavailable / identity-mismatch banner; omitted on iPad where the sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
-  /** iPad right pane: no phone key bar or Spaces recovery jump (the sidebar stays visible). */
+  /** iPad right pane: no Spaces recovery jump (the sidebar stays visible). */
   tablet?: boolean;
   /** Phone landscape with the keyboard open: the bar is hidden (see `pageHeader.hidden`) and More moves to a compact row. */
   headerHidden?: boolean;
-  /**
-   * Direct key input in the terminal view after taking control (iPad split view): native expo-libghostty encodes
-   * hardware keyboard events (including ctrl/alt) and tap-triggered software keyboard input into terminal bytes over
-   * the same control channel. Phones open the native text input only in Direct typing (SIGO-717).
-   */
-  keyboardInput?: boolean;
   visible?: boolean;
   /**
    * Screen and input modes reported by the native terminal view, including whether a full-screen program holds the

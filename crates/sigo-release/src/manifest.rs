@@ -1,6 +1,5 @@
 //! Signed release manifest schema and Ed25519 signing/verification (ADR-0062, ADR-0068, ADR-0072).
 
-use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt;
 
@@ -8,6 +7,7 @@ use aws_lc_rs::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
+use sigo_types::version::SemVer;
 
 use crate::ReleaseError;
 use crate::time::{now_unix_secs, parse_rfc3339_utc};
@@ -116,67 +116,6 @@ impl fmt::Display for TargetArch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
-}
-
-/// Strictly validated `major.minor.patch` semantic version (non-zero, no leading zeros).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SemVer {
-    pub major: u32,
-    pub minor: u32,
-    pub patch: u32,
-}
-
-impl SemVer {
-    pub fn parse(raw: &str) -> Result<Self, ReleaseError> {
-        let mut parts = raw.split('.');
-        let major = parse_semver_component(parts.next(), raw)?;
-        let minor = parse_semver_component(parts.next(), raw)?;
-        let patch = parse_semver_component(parts.next(), raw)?;
-        if parts.next().is_some() || (major == 0 && minor == 0 && patch == 0) {
-            return Err(ReleaseError::InvalidVersion(raw.to_owned()));
-        }
-        Ok(Self {
-            major,
-            minor,
-            patch,
-        })
-    }
-
-    /// Returns `true` if `candidate` is strictly older than `installed`.
-    pub fn is_downgrade(candidate: Self, installed: Self) -> bool {
-        candidate < installed
-    }
-}
-
-impl Ord for SemVer {
-    fn cmp(&self, other: &Self) -> Ordering {
-        (self.major, self.minor, self.patch).cmp(&(other.major, other.minor, other.patch))
-    }
-}
-
-impl PartialOrd for SemVer {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl fmt::Display for SemVer {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
-    }
-}
-
-fn parse_semver_component(raw: Option<&str>, full: &str) -> Result<u32, ReleaseError> {
-    let part = raw.ok_or_else(|| ReleaseError::InvalidVersion(full.to_owned()))?;
-    if part.is_empty()
-        || part.len() > 9
-        || (part.len() > 1 && part.starts_with('0'))
-        || !part.bytes().all(|b| b.is_ascii_digit())
-    {
-        return Err(ReleaseError::InvalidVersion(full.to_owned()));
-    }
-    part.parse::<u32>()
-        .map_err(|_| ReleaseError::InvalidVersion(full.to_owned()))
 }
 
 /// Single platform release archive entry inside a signed manifest.

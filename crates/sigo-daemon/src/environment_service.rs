@@ -10,16 +10,17 @@ use sigo_protocol::environment::v1::DaemonDescriptor;
 use sigo_protocol::environment::v1::{
     DiagnosticsRequest, DiagnosticsResponse, EnvironmentHeartbeat, EnvironmentMutationAction,
     EnvironmentMutationOutcome, EnvironmentService, EnvironmentSnapshotReason,
-    EnvironmentStreamService, HelloRequest, HelloResponse, MutateEnvironmentRequest,
+    EnvironmentStreamService, HelloRequest, HelloResponse, HostActivity, MutateEnvironmentRequest,
     MutateEnvironmentResponse, PingRequest, PingResponse, PrepareRestartRequest,
     PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse, StatusRequest, StatusResponse,
-    StreamEnvironmentRequest, StreamEnvironmentResponse, stream_environment_response,
+    StreamEnvironmentRequest, StreamEnvironmentResponse, WatchActivityRequest,
+    WatchActivityResponse, stream_environment_response,
 };
 use sigo_protocol::negotiate_hello;
 use sigo_rpc::{ResponseSink, StatusCode, Trailer};
 use sigo_types::error::{DomainError, codes};
 use sigo_types::time::{Clock, SystemClock};
-use tokio::sync::{broadcast, oneshot};
+use tokio::sync::{broadcast, oneshot, watch};
 
 use crate::computer::{handle_mutate_environment, handle_refresh_link};
 use crate::explainer_outbox::sees_publications;
@@ -52,6 +53,7 @@ pub(crate) struct EnvironmentDeps {
     pub restart_tx: Option<tokio::sync::mpsc::UnboundedSender<RestartRequest>>,
     pub allow_remote_writes: bool,
     pub agents: AgentProjectionManager,
+    pub activity: watch::Receiver<HostActivity>,
 }
 
 impl EnvironmentDeps {
@@ -160,8 +162,34 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                 trusted_devices,
                 workbench_origin: state.workbench_origin.clone(),
                 degraded: state.supervision.snapshot(),
+                activity: Some(*state.activity.borrow() as i32),
             })
         })
+    }
+
+    async fn watch_activity(
+        &self,
+        caller: LocalOwnerCtx,
+        _request: WatchActivityRequest,
+        responses: ResponseSink<WatchActivityResponse>,
+    ) -> Result<(), Trailer> {
+        let ctx = caller.call();
+        let mut activity = self.state.activity.clone();
+        loop {
+            let response = WatchActivityResponse {
+                activity: *activity.borrow_and_update() as i32,
+            };
+            if responses.send(&response).await.is_err() {
+                return Ok(());
+            }
+            tokio::select! {
+                () = ctx.cancelled() => return Ok(()),
+                // The supervisor goes away only when the daemon stops.
+                changed = activity.changed() => if changed.is_err() {
+                    return Ok(());
+                },
+            }
+        }
     }
 
     /// Probes `herdr-core` on demand.

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::MuxStream;
+use sigo_environment_machine::HostActivity;
 use sigo_host_core::{
     LocalDaemonClient, SocketEndpoint, default_state_dir, resolve_socket_endpoint,
 };
@@ -20,7 +21,7 @@ use sigo_protocol::environment::v1::{
     GetAccountLinkStatusRequest, GetCoreLogRequest, GetCoreStateRequest,
     GetHostDaemonStatusRequest, GetLocalEnvironmentRequest, LinkAccountRequest, PingRequest,
     PrepareRestartRequest, ReportCorePowerRequest, SelectCoreRequest, StreamEnvironmentRequest,
-    StreamEnvironmentResponse,
+    StreamEnvironmentResponse, WatchActivityRequest, WatchActivityResponse,
 };
 use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
 use sigo_protocol::notifications::v1::NotificationsServiceClient;
@@ -48,15 +49,15 @@ use crate::inbox_handoff::{
 };
 use crate::proto_edge::{
     build_create_terminal_request, build_end_terminal_request, build_rename_space_request,
-    build_rerun_terminal_request, map_account_link_status, map_catalog, map_core_log,
+    build_rerun_terminal_request, map_account_link_status, map_activity, map_catalog, map_core_log,
     map_core_state, map_diagnostics, map_edit_layout, map_hello, map_hello_error,
     map_host_daemon_status, map_inbox, map_link_account, map_local_environment, map_local_error,
     map_owner_devices, map_power_report, map_prepare_restart, map_read_layout, map_rpc_error,
     map_select_core, map_status, map_stream_event, to_proto_power_event, to_proto_stream_cursor,
 };
 use crate::transport::{
-    BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
-    RecordsStreamPort, RpcResponseStreamPort,
+    ActivityStreamPort, BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort,
+    EnvironmentConnector, RecordsStreamPort, RpcResponseStreamPort,
 };
 use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
@@ -679,6 +680,20 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         })
     }
 
+    fn watch_activity(
+        &self,
+    ) -> BoxFuture<'_, Result<Box<dyn ActivityStreamPort>, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            // The watch has no deadline, and closes with its connection.
+            let stream = EnvironmentServiceClient::new(rpc?)
+                .watch_activity(&WatchActivityRequest {}, RpcCallOptions::default())
+                .await
+                .map_err(map_rpc_error)?;
+            Ok::<Box<dyn ActivityStreamPort>, _>(Box::new(LocalActivityStream(stream)))
+        })
+    }
+
     fn stream_environment(
         &self,
         resume_cursor: Option<EnvironmentStreamCursor>,
@@ -1092,6 +1107,21 @@ impl EnvResponseSource for ServerResponseStream<StreamEnvironmentResponse> {
         &mut self,
     ) -> BoxFuture<'_, Result<Option<StreamEnvironmentResponse>, EnvironmentClientError>> {
         Box::pin(async move { self.recv().await.map_err(map_rpc_error) })
+    }
+}
+
+struct LocalActivityStream(ServerResponseStream<WatchActivityResponse>);
+
+impl ActivityStreamPort for LocalActivityStream {
+    fn next(&mut self) -> BoxFuture<'_, Result<Option<HostActivity>, EnvironmentClientError>> {
+        Box::pin(async move {
+            while let Some(response) = self.0.recv().await.map_err(map_rpc_error)? {
+                if let Some(activity) = map_activity(response.activity) {
+                    return Ok(Some(activity));
+                }
+            }
+            Ok(None)
+        })
     }
 }
 

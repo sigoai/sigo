@@ -77,6 +77,7 @@ impl RuntimeStatePublisher {
         mut bot_events: broadcast::Receiver<StreamEventEnvelope>,
     ) {
         let publisher = self.clone();
+        let mut bot_turn_running = publisher.inner.bots.turns.watch_running();
         tracker.spawn(async move {
             publisher.publish_now();
             loop {
@@ -84,6 +85,7 @@ impl RuntimeStatePublisher {
                     biased;
                     () = token.cancelled() => break,
                     () = publisher.inner.notify.notified() => {}
+                    Ok(()) = bot_turn_running.changed() => {}
                     evt = bot_events.recv() => {
                         if matches!(evt, Err(broadcast::error::RecvError::Closed)) {
                             bot_events = publisher.inner.bots.subscribe_events();
@@ -219,6 +221,7 @@ impl RuntimeStatePublisher {
             push_alerts,
             live_activity: Some(live_activity),
             degraded_connectors,
+            bot_turn_running: *self.inner.bots.turns.watch_running().borrow(),
         }
     }
 }

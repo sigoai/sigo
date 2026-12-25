@@ -45,7 +45,7 @@ use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 use thiserror::Error;
-use tokio::sync::{Mutex as AsyncMutex, broadcast, mpsc};
+use tokio::sync::{Mutex as AsyncMutex, broadcast, mpsc, watch};
 use tokio::task::JoinError;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -224,6 +224,11 @@ impl TurnEngine {
 
     pub async fn wait_for_active_turns(&self) {
         self.supervisor.wait_empty().await;
+    }
+
+    /// Whether any Bot has an active turn; a turn that waits for a person is not active.
+    pub fn watch_running(&self) -> watch::Receiver<bool> {
+        self.supervisor.watch_running()
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<StreamEventEnvelope> {

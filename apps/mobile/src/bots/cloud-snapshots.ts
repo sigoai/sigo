@@ -66,7 +66,7 @@ function leaseLive(lease: MobileAccessLease): () => boolean {
 
 /**
  * Fetch and decrypt `BotPresenceSnapshot` from Relay with ZERO container wakes.
- * A missing key or decrypt failure keeps the envelope counts with `plaintext: null`.
+ * A missing key or decrypt failure keeps the envelope counts with `plaintext: null`; a failed request rejects.
  */
 export async function fetchMobileDecryptedPresence(
   service: URL,
@@ -76,24 +76,19 @@ export async function fetchMobileDecryptedPresence(
   if (lease.signal.aborted) return null;
   const options = await mobileCloudOptions(service);
   if (!options) return null;
-  try {
-    const opened = await openSealedSnapshot({
-      live: leaseLive(lease),
-      loadKey: () => loadMobileSnapshotKey(lease),
-      fetchEnvelope: (key) => fetchBotPresenceSnapshot(options, environmentId, key),
-      aad: (envelope) => botPresenceSnapshotAad(environmentId, envelope.snapshotSeq),
-      schema: botPresenceSnapshotPlaintextSchema,
-    });
-    if (!opened) return null;
-    return {
-      queuedCount: opened.envelope.queuedCount,
-      quotaExhausted: opened.envelope.quotaExhausted,
-      plaintext: opened.plaintext,
-    };
-  } catch {
-    // Relay is unreachable or returned an unexpected response.
-    return null;
-  }
+  const opened = await openSealedSnapshot({
+    live: leaseLive(lease),
+    loadKey: () => loadMobileSnapshotKey(lease),
+    fetchEnvelope: (key) => fetchBotPresenceSnapshot(options, environmentId, key),
+    aad: (envelope) => botPresenceSnapshotAad(environmentId, envelope.snapshotSeq),
+    schema: botPresenceSnapshotPlaintextSchema,
+  });
+  if (!opened) return null;
+  return {
+    queuedCount: opened.envelope.queuedCount,
+    quotaExhausted: opened.envelope.quotaExhausted,
+    plaintext: opened.plaintext,
+  };
 }
 
 /** Fetch and decrypt `EncryptedBotReadSnapshot` from Relay/R2 with ZERO container wakes. */

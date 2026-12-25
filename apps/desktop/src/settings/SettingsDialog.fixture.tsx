@@ -16,6 +16,7 @@ import {
   makeFixtureComputerSnapshot,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
+  makeFixtureUpdaterSnapshot,
   makeFixtureWebSurface,
 } from "../shell/fixture-snapshots.ts";
 import {
@@ -165,27 +166,7 @@ const computersSnap = signal<ComputersSnapshot>({
   inbox: [],
   revision: 1,
 });
-const updaterSnap = signal<UpdaterSnapshot>({
-  state: "upToDate",
-  currentVersion: "0.2.0",
-  availableVersion: "",
-  minimumVersion: "",
-  releaseNotes: "",
-  releaseNotesUrl: "",
-  downloadUrl: "",
-  progressPercent: 0,
-  errorMessage: "",
-  autoCheck: true,
-  dismissedVersion: "",
-  toastVisible: false,
-  bannerRequired: false,
-  restarting: false,
-  suppressConnectionNotices: false,
-  menuLabel: "Check for Updates...",
-  menuEnabled: true,
-  disabled: false,
-  revision: 1,
-});
+const updaterSnap = signal<UpdaterSnapshot>(makeFixtureUpdaterSnapshot("0.2.0"));
 const shortcutsSnap = signal<ShortcutsSnapshot>({
   preferencesJson: "",
   paletteMemoryJson: "",

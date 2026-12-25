@@ -28,7 +28,9 @@
                 "document_conflict",
                 "wait_timeout",
                 "cloud_wake_failed",
-                "sync_contract_mismatch"
+                "sync_contract_mismatch",
+                "service_blocked",
+                "update_rolled_back"
               ]
             },
             "message": {
@@ -3709,7 +3711,9 @@
                       "document_conflict",
                       "wait_timeout",
                       "cloud_wake_failed",
-                      "sync_contract_mismatch"
+                      "sync_contract_mismatch",
+                      "service_blocked",
+                      "update_rolled_back"
                     ]
                   },
                   "message": {
@@ -4026,7 +4030,9 @@
                       "document_conflict",
                       "wait_timeout",
                       "cloud_wake_failed",
-                      "sync_contract_mismatch"
+                      "sync_contract_mismatch",
+                      "service_blocked",
+                      "update_rolled_back"
                     ]
                   },
                   "message": {
@@ -4412,7 +4418,16 @@
         },
         "state": {
           "type": "string",
-          "enum": ["not_installed", "stopped", "starting", "running", "stopping", "failed"]
+          "enum": [
+            "not_installed",
+            "turned_off",
+            "blocked",
+            "stopped",
+            "starting",
+            "running",
+            "stopping",
+            "failed"
+          ]
         },
         "pid": {
           "anyOf": [
@@ -4485,6 +4500,28 @@
         },
         "type": {
           "type": "string",
+          "const": "update_progress"
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["installing", "checking_data", "starting", "rolling_back"]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": ["schemaVersion", "type", "stage", "message"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
           "const": "runtime_update"
         },
         "version": {
@@ -4495,6 +4532,14 @@
         },
         "active": {
           "type": "boolean"
+        },
+        "service": {
+          "type": "string",
+          "enum": ["running", "turned_off", "newer_daemon", "unavailable"]
+        },
+        "migrationDurationMs": {
+          "type": "integer",
+          "minimum": 0
         },
         "commandPath": {
           "type": "string"
@@ -4690,7 +4735,9 @@
                       "document_conflict",
                       "wait_timeout",
                       "cloud_wake_failed",
-                      "sync_contract_mismatch"
+                      "sync_contract_mismatch",
+                      "service_blocked",
+                      "update_rolled_back"
                     ]
                   },
                   "message": {
@@ -4868,7 +4915,9 @@
                       "document_conflict",
                       "wait_timeout",
                       "cloud_wake_failed",
-                      "sync_contract_mismatch"
+                      "sync_contract_mismatch",
+                      "service_blocked",
+                      "update_rolled_back"
                     ]
                   },
                   "message": {

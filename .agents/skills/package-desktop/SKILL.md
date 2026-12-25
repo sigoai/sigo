@@ -57,11 +57,12 @@ Only when explicitly asked for a signed build, pass `--signed true` (or `SIGO_DE
 
 ## Inspecting CI Packaging
 
-[desktop-nsh-package.yml](../../../.github/workflows/desktop-nsh-package.yml) runs when a `desktop-vX.Y.Z` tag covered by the tag ruleset is pushed on a commit reachable from `main`; `workflow_dispatch` builds an unsigned preview. Jobs:
+[desktop-nsh-package.yml](../../../.github/workflows/desktop-nsh-package.yml) runs when a `desktop-vX.Y.Z` tag covered by the tag ruleset is pushed on a commit reachable from `main`; `workflow_dispatch` builds an unsigned preview, or with `signed-rehearsal` a signed candidate that is not published. Jobs:
 
 1. `release-tag` validates the tag, source commit, CI gate, and packaging preview.
 2. `package-macos-arm64` (`macos-15`, environment `desktop-signing`) builds `sigo`, runs `package-nsh-mac.sh --mode release --dmg`, runs `verify-nsh-bundle.sh`, and uploads the `.tar.gz`, `.sha256`, `.dmg`, and `release-manifest.json` as `desktop-nsh-release-macos-aarch64`. Its job outputs carry the artifact id and the SHA-256 of the archive and manifest.
-3. `publish-nsh` (environment `desktop-release`) downloads that artifact by id, checks it against the package job digests, prepares the versioned R2 archive, publishes the verified DMG through GitHub Releases, and verifies the updated stable feed. See [release-desktop](../release-desktop/SKILL.md).
+3. `upgrade-gate` (`macos-15`) lets the signed app take over computers that run the published 0.1.25 and 0.1.30 ([ADR-0101](../../../docs/adr/0101-one-os-managed-daemon-that-follows-desktop.md)). A signed rehearsal ends here.
+4. `publish-nsh` (environment `desktop-release`) downloads that artifact by id, checks it against the package job digests, prepares the versioned R2 archive, publishes the verified DMG through GitHub Releases, and verifies the updated stable feed. See [release-desktop](../release-desktop/SKILL.md).
 
 ```sh
 gh run list --workflow desktop-nsh-package.yml --event push --commit <commit-sha>

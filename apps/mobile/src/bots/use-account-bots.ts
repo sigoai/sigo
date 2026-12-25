@@ -7,7 +7,12 @@ import type {
   CreateBotRequest,
   ReplyDecisionCardRequest,
 } from "@sigo/bots/contract";
-import { botActions, createBotOnEnvironment, useAccountBotQueries } from "@sigo/bots/headless";
+import {
+  botActions,
+  createBotOnEnvironment,
+  useAccountBotQueries,
+  type BotListStatus,
+} from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import {
   cloudUsageQueryOptions,
@@ -25,7 +30,8 @@ export interface AccountBotsSnapshot {
   readonly entries: readonly AccountBotEntry[];
   readonly inboxTasks: readonly BotTaskInboxEntry[];
   readonly cloudUsage: CloudUsageSummary | undefined;
-  readonly loading: boolean;
+  readonly status: BotListStatus;
+  readonly retry: () => void;
   readonly refresh: () => void;
   readonly provisionCloudEnvironment: () => Promise<string>;
   readonly createBotOnEnvironment: (
@@ -44,10 +50,16 @@ export interface AccountBotsSnapshot {
 
 export function useAccountBots(
   service: URL,
-  computers: readonly AccountComputer[] | undefined,
+  /** The account's list, and what became of it. */
+  directory: {
+    readonly computers: readonly AccountComputer[] | undefined;
+    readonly failed: boolean;
+    readonly retry: () => void;
+  },
   active: boolean,
   currentEnvironmentId?: string,
 ): AccountBotsSnapshot {
+  const { computers } = directory;
   const queryClient = useQueryClient();
   const origin = service.origin;
   const cloudClient = () => mobileCloudOptions(service);
@@ -65,18 +77,8 @@ export function useAccountBots(
   );
   const cloudUsage = usage.data ?? undefined;
   const cloudById = new Map(cloudUsage?.environments.map((env) => [env.environmentId, env]));
-  const allComputers = [
-    ...(computers ?? []),
-    ...(cloudUsage?.environments ?? [])
-      .filter((env) => !computers?.some((computer) => computer.id === env.environmentId))
-      .map((env) => ({
-        id: env.environmentId,
-        name: env.name,
-        online: env.state === "running" && !cloudUsage?.exhausted,
-      })),
-  ];
-
-  const targets = allComputers.map((computer) => {
+  // The usage only adds quota and cloud state. Bots never wait for it.
+  const targets = (computers ?? []).map((computer) => {
     const cloud = cloudById.get(computer.id);
     const quotaExhausted = Boolean(cloud && cloudUsage?.exhausted);
     return Object.assign(mobileBotTarget(service, computer.id), {
@@ -89,10 +91,12 @@ export function useAccountBots(
         (cloud !== undefined && cloud.state !== "running"),
     });
   });
-  const { catalogs, entries: inboxTasks } = useAccountBotQueries(
-    targets,
-    active && computers !== undefined && !usage.isPending,
-  );
+  const {
+    catalogs,
+    entries: inboxTasks,
+    status,
+    retry,
+  } = useAccountBotQueries(targets, active && computers !== undefined);
 
   const entries = targets.flatMap((target, index) => {
     const catalog = catalogs[index]?.data;
@@ -124,9 +128,9 @@ export function useAccountBots(
     entries,
     inboxTasks,
     cloudUsage,
-    loading:
-      active &&
-      (usage.isPending || (catalogs.length > 0 && catalogs.every((query) => query.isPending))),
+    ...(computers
+      ? { status, retry }
+      : { status: directory.failed ? "failed" : "loading", retry: directory.retry }),
     refresh,
     async provisionCloudEnvironment() {
       const created = await provision.mutateAsync({ name: "Cloud computer" });

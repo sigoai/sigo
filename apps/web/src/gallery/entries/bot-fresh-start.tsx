@@ -6,7 +6,7 @@ import { GalleryState } from "../gallery-frame.tsx";
 
 const noop = () => undefined;
 
-// DeskBotChat `fresh` (decision 0200). A modal covers the page, so each entry holds one state.
+// DeskBotChat `fresh` (decision 0201). A modal covers the page, so each entry holds one state.
 
 function freshStartState(title: string, code: string, state: Partial<FreshStart>) {
   return function BotFreshStartGallery() {
