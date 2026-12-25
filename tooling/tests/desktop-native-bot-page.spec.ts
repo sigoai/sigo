@@ -115,7 +115,11 @@ test.describe("native Desktop Bot page @desktop-native", () => {
     );
 
     const page = async () => pageSchema.parse(await client.webviewEval(READ_PAGE));
+    const picture = (name: string) =>
+      client.windowScreenshot({ path: test.info().outputPath(`${name}.png`) });
     const panel = async () => (await client.webviewState()).rightPanel.kind;
+    // The window builds its menu again after the page reported.
+    const menuItem = (path: string[]) => expect.poll(() => client.applicationMenuItem(path));
     const press = () =>
       expect
         .poll(() =>
@@ -150,23 +154,32 @@ test.describe("native Desktop Bot page @desktop-native", () => {
     const closed = await page();
     expect(closed.home).toBeNull();
     expect(closed.conversation).toMatchObject({ left: 8, top: 8, right: closed.window.width - 8 });
-    expect(await client.applicationMenuItem(SHOW)).toBe(true);
+    await menuItem(SHOW).toBe(true);
     // Only the conversation and Bot home scroll, never the page with both cards.
     expect(closed.documentOverflow).toBeLessThanOrEqual(0);
+
+    await picture("closed");
 
     // One press toggles once, although the page has the keyboard and hears the key too.
     await press();
     await expect.poll(panel).toBe("botHomeOpen");
-    await expect.poll(async () => (await page()).home).not.toBeNull();
+    // It slides in from the right edge, and stops 8px from it.
+    await expect
+      .poll(async () => {
+        const { home, window } = await page();
+        return home && window.width - home.right;
+      })
+      .toBe(8);
     const beside = await page();
     expect(beside.placement).toBe("beside");
     expect(beside.documentOverflow).toBeLessThanOrEqual(0);
-    expect(beside.home?.right).toBe(beside.window.width - 8);
     expect(beside.home?.left).toBe(beside.conversation.right + 8);
     expect(beside.conversation.right - beside.conversation.left).toBeGreaterThanOrEqual(
       MIN_CONVERSATION,
     );
-    expect(await client.applicationMenuItem(SHOW)).toBeNull();
+    await menuItem(SHOW).toBeNull();
+
+    await picture("beside");
 
     // A small window: over the conversation, which keeps the whole page.
     await width(900);
@@ -175,6 +188,8 @@ test.describe("native Desktop Bot page @desktop-native", () => {
     expect(over.documentOverflow).toBeLessThanOrEqual(0);
     expect(over.conversation).toMatchObject({ left: 8, right: over.window.width - 8 });
     expect(over.home?.left).toBeLessThan(over.conversation.right);
+
+    await picture("over");
 
     // The menu closes it, and the keyboard goes back to the button of the page.
     expect(await client.applicationMenuItem(HIDE, true)).toBe(true);
@@ -188,11 +203,11 @@ test.describe("native Desktop Bot page @desktop-native", () => {
     await client.windowClose();
     await client.windowActivate();
     await expect.poll(panel, { timeout: 25_000 }).toBe("botHomeOpen");
-    expect(await client.applicationMenuItem(HIDE)).toBe(true);
+    await menuItem(HIDE).toBe(true);
 
     // Behind the workbench there is no Bot home to show or hide.
     await client.webviewHide();
     await expect.poll(panel).toBe("none");
-    expect(await client.applicationMenuItem(HIDE)).toBeNull();
+    await menuItem(HIDE).toBeNull();
   });
 });
