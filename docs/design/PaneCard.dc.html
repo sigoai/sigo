@@ -70,7 +70,7 @@ body{margin:0}
   </div>
 
   <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
-    <!-- Opens from the name. The agents and terminals of the Space come first, so it does what tabs did (decision 0168). Native NSMenu on macOS (decision 0156) -->
+    <!-- Opens from the name. The agents and terminals of the Space come first, so it does what tabs did (decision 0168). Native NSMenu on macOS (decision 0156): every row has an icon, and the tick stands before it (decision 0195) -->
     <sc-for list="{{menus}}" as="mn" hint-placeholder-count="1">
     <div role="menu" aria-label="{{mn.label}}" style="{{mn.style}}">
       <sc-for list="{{mn.items}}" as="mi" hint-placeholder-count="6">
@@ -82,6 +82,8 @@ body{margin:0}
         </sc-if>
         <sc-if value="{{mi.isItem}}" hint-placeholder-val="{{ true }}">
           <button type="button" role="{{mi.role}}" aria-disabled="{{mi.off}}" aria-checked="{{mi.checked}}" aria-haspopup="{{mi.sub}}" style="{{mi.style}}">
+            <sc-if value="{{mi.choice}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{mi.tick}}"></path></svg></sc-if>
+            <sc-if value="{{mi.icon}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: {{mi.iconColor}}"><path d="{{mi.icon}}"></path></svg></sc-if>
             <sc-if value="{{mi.img}}" hint-placeholder-val="{{ false }}"><img src="{{mi.img}}" alt="" aria-hidden="true" width="14" height="14" style="width: 14px; height: 14px; display: block; flex: none"></sc-if>
             <sc-if value="{{mi.shell}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M12 19h8M4 17l6-6-6-6"></path></svg></sc-if>
             <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{mi.label}}</span>
@@ -90,7 +92,7 @@ body{margin:0}
               <!-- Terminal ID (decision 0144): readable without copying. A long machine name truncates; the ID after the slash never does -->
               <span style="min-width: 0; display: flex; font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); white-space: nowrap"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{mi.idMachine}}</span><span style="flex: none">{{mi.idTail}}</span></span>
             </sc-if>
-            <sc-if value="{{mi.diff}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">+{{mi.diff.added}}</span> <span style="color: var(--fg-diff-removed)">&#8722;{{mi.diff.removed}}</span></span></sc-if>
+            <sc-if value="{{mi.diff}}" hint-placeholder-val="{{ false }}"><span style="flex: none"><dc-import name="ChangeCounts" theme="{{theme}}" added="{{mi.diff.added}}" removed="{{mi.diff.removed}}" hint-size="64px,16px"></dc-import></span></sc-if>
             <sc-if value="{{mi.kbd}}" hint-placeholder-val="{{ false }}"><kbd style="font-family: var(--font-sans); font-size: 11px; color: {{mi.kbdColor}}">{{mi.kbd}}</kbd></sc-if>
             <sc-if value="{{mi.end}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="{{mi.end}}"></path></svg></sc-if>
           </button>
@@ -381,9 +383,19 @@ class Component extends DCLogic {
     const title = this.props.title ?? 'SIGO-13 wrap-up';
 
     // Pane menu: Insert file comes after split and before close; close splits into "Keep running" and "End" (ADR-0021)
+    const MENU_ICONS = {
+      rename: 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4',
+      splitRight: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM12 3v18', splitDown: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM3 12h18',
+      branch: 'M15 6a9 9 0 0 0-9 9V3M18 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6', changes: 'M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.400 2.400 0 0 1 1.704.706l3.588 3.588A2.400 2.400 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5M10 12.500 8 15l2 2.500M14 12.500l2 2.500-2 2.500',
+      insertFile: 'm16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551', copyId: 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
+      more: 'M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2M19 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2M5 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2', close: 'M18 6 6 18M6 6l12 12', normal: 'M21 11.500a8.500 8.500 0 0 1-12.400 7.600L3 21l1.900-5.600A8.500 8.500 0 1 1 21 11.500z', detailed: 'm7 15 5 5 5-5M7 9l5-5 5 5',
+      resize: 'M4 8h13M13.500 4.500 17 8l-3.500 3.500M20 16H7M10.500 12.500 7 16l3.500 3.500', fontUp: 'M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16M21 21l-4.350-4.350M11 8v6M8 11h6', fontDown: 'M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16M21 21l-4.350-4.350M8 11h6', fontReset: 'M3 12a9 9 0 1 0 9-9 9.750 9.750 0 0 0-6.740 2.740L3 8M3 3v5h5'
+    };
+    // In a menu with a choice every row starts after the place of the tick, as macOS draws it
+    const ticked = (items) => items.some((m) => m.tick) ? items.map((m) => ({ ...m, choice: !!m.isItem })) : items;
     const menuKey = menu === true ? '' : (menu ?? '');
-    const menuItem = (key, label, o = {}) => ({ isItem: true, divider: false, head: '', off: o.off ? 'true' : null, label, kbd: o.kbd ?? '', kbdColor: (o.group ? o.group.on : menuKey) === key ? 'var(--fg-muted)' : 'var(--fg-subtle)', img: o.img ?? '', shell: !!o.shell, diff: o.diff ?? null, needs: !!o.needs,
-      role: o.on === undefined ? 'menuitem' : 'menuitemradio', checked: o.on === undefined ? null : String(o.on), sub: o.sub ? 'menu' : null, end: o.on ? 'M20 6 9 17l-5-5' : o.sub ? 'm9 6 6 6-6 6' : '',
+    const menuItem = (key, label, o = {}) => ({ isItem: true, divider: false, head: '', off: o.off ? 'true' : null, label, icon: MENU_ICONS[key] ?? '', iconColor: o.off ? 'var(--fg-disabled)' : 'var(--fg-muted)', choice: false, tick: o.on ? 'M20 6 9 17l-5-5' : '', kbd: o.kbd ?? '', kbdColor: (o.group ? o.group.on : menuKey) === key ? 'var(--fg-muted)' : 'var(--fg-subtle)', img: o.img ?? '', shell: !!o.shell, diff: o.diff ?? null, needs: !!o.needs,
+      role: o.on === undefined ? 'menuitem' : 'menuitemradio', checked: o.on === undefined ? null : String(o.on), sub: o.sub ? 'menu' : null, end: o.sub ? 'm9 6 6 6-6 6' : '',
       hasId: !!o.id, idMachine: o.id && o.id.includes('/') ? o.id.slice(0, o.id.lastIndexOf('/')) : '', idTail: o.id ? o.id.slice(Math.max(o.id.lastIndexOf('/'), 0)) : '',
       style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: ' + (o.off ? 'var(--fg-disabled)' : 'inherit') + '; background: ' + ((o.group ? o.group.on : menuKey) === key ? 'var(--fill-strong)' : 'transparent') + ';' });
     const rule = { isItem: false, divider: true, head: '', label: '', kbd: '', style: '' };
@@ -409,7 +421,7 @@ class Component extends DCLogic {
     // More (decision 0183): Chat view (decision 0150), Resize pane, Font size. Everything is one level deep; a pane without Chat has no Chat view
     const moreItems = !more ? [] : [
       ...(more.chat ? [head('Chat view'), menuItem('normal', 'Normal', { group: more, on: more.chat === 'normal' }), menuItem('detailed', 'Detailed', { group: more, on: more.chat === 'detailed' }), rule] : []),
-      menuItem('resize', 'Resize pane', { group: more, off: !!more.noResize, kbd: more.noResize ?? '' }),
+      menuItem('resize', 'Resize pane' + (more.noResize ? ' (' + more.noResize + ')' : ''), { group: more, off: !!more.noResize }),
       rule,
       head('Font size', (more.font ?? 13) + ' px'),
       menuItem('fontUp', 'Increase font size', { group: more, kbd: '⌘+' }),
@@ -420,7 +432,7 @@ class Component extends DCLogic {
     const menuBox = (left, top, width) => 'position: absolute; z-index: 3; top: ' + top + 'px; left: ' + left + 'px; box-sizing: border-box; width: ' + width + 'px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px;';
     // The first row of the submenu is level with the More row: rows are 28px, rules 9px
     const moreAt = menuItems.slice(0, menuItems.findIndex((m) => m.label === 'More')).reduce((y, m) => y + (m.divider ? 9 : 28), 40);
-    const menus = [{ label: title, style: menuBox(menuLeft, 40, 264), items: menuItems }, ...(more ? [{ label: 'More', style: menuBox(menuLeft + 262, moreAt, 232), items: moreItems }] : [])];
+    const menus = [{ label: title, style: menuBox(menuLeft, 40, 264), items: ticked(menuItems) }, ...(more ? [{ label: 'More', style: menuBox(menuLeft + 262, moreAt, 264), items: ticked(moreItems) }] : [])];
     const resizeKeysOnly = resize === 'tight';
     const resizeActions = !resizing ? [] : [['Cancel', 'esc'], ['Save', '↵']].map(([label, kbd], i) => ({ label, kbd, text: resizeKeysOnly ? '' : label,
       style: 'height: 26px; min-width: 28px; flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 ' + (resizeKeysOnly ? 6 : 10) + 'px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (i ? 'font-weight: 500; background: var(--fill-strong); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);') }));

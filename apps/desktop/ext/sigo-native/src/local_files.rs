@@ -1,5 +1,5 @@
-//! One gate for every action that hands a local path to macOS (SIGO-1211): `Open in Finder`,
-//! `Reveal in Finder`, and `Open in editor`.
+//! One gate for every action that hands a local path to macOS (SIGO-1211): `Reveal in Finder`
+//! of a folder and of a file, and `Open in editor`.
 //!
 //! [`LocalFileCommand::resolve`] checks the path for the requested action, and only a resolved
 //! command can run. Opening never starts an app: packages are refused, and executable files open as

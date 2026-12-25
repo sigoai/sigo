@@ -36,7 +36,9 @@ export function WebSurfaceView(props: WebSurfaceViewProps) {
     return kind === "page" || kind === "peek";
   });
   const phase = computed(() => props.webSurface().host);
-  const showStatus = computed(() => isShown() && phase().kind !== "ready");
+  // A dialog has the page meanwhile and says itself how it is doing.
+  const inDialog = computed(() => props.webSurface().dialog);
+  const showStatus = computed(() => isShown() && !inDialog() && phase().kind !== "ready");
   const title = computed(() => {
     const surface = props.webSurface();
     return (
@@ -57,7 +59,11 @@ export function WebSurfaceView(props: WebSurfaceViewProps) {
         ) : null
       }
 
-      <NativeWebView visible={isShown()} headerInset={props.headerInset?.() ?? 0} class="flex-1" />
+      <NativeWebView
+        visible={isShown() || inDialog()}
+        headerInset={props.headerInset?.() ?? 0}
+        class="flex-1"
+      />
     </View>
   );
 }

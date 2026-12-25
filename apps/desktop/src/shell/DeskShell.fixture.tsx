@@ -12,6 +12,7 @@ import type {
 } from "sigo-native";
 
 import { DesktopShell } from "../DesktopShell.tsx";
+import { makeFixtureFilesRailSlice } from "../files/files-fixture-data.ts";
 import { runComponentCommand } from "../shortcuts/index.ts";
 import { Button } from "../ui/index.ts";
 import {
@@ -87,9 +88,10 @@ const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const layoutSnap = signal<LayoutShellSnapshot>(
   makeFixtureLayoutSnapshot(boot.theme, boot.fullScreen, true),
 );
-const { sidebarChrome, chromeActions } = makeFixtureSidebarChrome({
-  sidebarCollapsed: boot.sidebarCollapsed,
-});
+const { sidebarChrome, chromeActions, filesRail } = makeFixtureSidebarChrome(
+  { sidebarCollapsed: boot.sidebarCollapsed },
+  makeFixtureFilesRailSlice("ready"),
+);
 const computerSnap = signal<ComputerSnapshot>(makeFixtureComputerSnapshot("connected"));
 const webSurfaceSnap = signal<WebSurfaceSnapshot>(makeFixtureWebSurface(boot.theme));
 
@@ -269,6 +271,7 @@ mount(() => (
           windowChrome={windowChrome}
           sidebarChrome={sidebarChrome}
           chromeActions={chromeActions}
+          filesRail={filesRail}
           sidebarSpaces={sidebarSpaces}
           sidebarInbox={sidebarInbox}
           layout={layoutSnap}

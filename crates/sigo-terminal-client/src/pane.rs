@@ -1039,6 +1039,8 @@ impl TerminalPane {
     ///
     /// A press is user attention and takes control when Observing, whether the program or this
     /// client handles it (GLOSSARY "Take control"); hover, drag, and release never do.
+    ///
+    /// A left press that the program takes ends the local selection, so a later copy cannot repeat it.
     pub fn handle_mouse_event(&self, input: &MouseInput) -> MouseRouteOutcome {
         let outcome = {
             let mut core = self.lock_core();
@@ -1054,10 +1056,17 @@ impl TerminalPane {
             _ if pressed => self.request_take(),
             _ => {}
         }
+        if pressed
+            && input.button == Some(sigo_vt::MouseButton::Left)
+            && outcome != MouseRouteOutcome::HandleLocally
+        {
+            self.clear_selection();
+        }
         outcome
     }
 
-    /// Starts a selection at viewport cell `(col, row)` with granularity `mode` (`NT-02`).
+    /// Handles a press at viewport cell `(col, row)` with granularity `mode` (`NT-02`). A word or line is
+    /// selected at once; characters only once the pointer drags to another cell.
     pub fn begin_selection(&self, col: u16, row: u16, mode: SelectionMode) {
         {
             let mut core = self.lock_core();
