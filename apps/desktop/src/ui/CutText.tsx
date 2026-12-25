@@ -1,4 +1,4 @@
-import { effect, type JSX, signal, Text, type TextProps, View } from "nsh";
+import { type JSX, signal, Text, type TextProps, View } from "nsh";
 import type { Placement } from "nsh/base";
 
 import { Tooltip } from "./Overlays.tsx";
@@ -25,14 +25,17 @@ export function CutText(props: CutTextProps): JSX.Element {
   const room = signal(0);
   const wants = signal(0);
   // Half a point is rounding, not a letter.
-  effect(() => props.onCut(wants() > room() + 0.5));
+  const tell = () => props.onCut(wants() > room() + 0.5);
   return (
     <>
       <Text
         class={props.class}
         {...(props.style !== undefined && { style: props.style })}
         {...(props.testID !== undefined && { testID: props.testID })}
-        onLayout={({ bounds }) => room.set(bounds.size.width)}
+        onLayout={({ bounds }) => {
+          room.set(bounds.size.width);
+          tell();
+        }}
       >
         {props.text}
       </Text>
@@ -47,7 +50,10 @@ export function CutText(props: CutTextProps): JSX.Element {
               <Text
                 class={props.class}
                 style={{ flexGrow: 0, flexShrink: 0, flexBasis: "auto", maxWidth: ALL_THE_ROOM }}
-                onLayout={({ bounds }) => wants.set(bounds.size.width)}
+                onLayout={({ bounds }) => {
+                  wants.set(bounds.size.width);
+                  tell();
+                }}
               >
                 {props.text}
               </Text>

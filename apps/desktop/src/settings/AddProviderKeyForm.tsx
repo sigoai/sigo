@@ -1,6 +1,6 @@
-import { type Accessor, Clipboard, openUrl, Text, untracked, View } from "nsh";
+import { type Accessor, Clipboard, Text, untracked, View } from "nsh";
 
-import { IconButton, SettingsButton, SettingsField, SettingsInput } from "../ui/index.ts";
+import { IconButton, openLink, SettingsButton, SettingsField, SettingsInput } from "../ui/index.ts";
 import {
   type AddProviderErrorCode,
   type AddProviderStep,
@@ -129,7 +129,7 @@ export function AddProviderKeyForm(props: AddProviderKeyFormProps) {
                 inset
                 variant="fix"
                 label={action}
-                onPress={() => void openUrl(props.meta.consoleUrl)}
+                onPress={() => void openLink(props.meta.consoleUrl)}
               />
             );
           }
@@ -138,7 +138,7 @@ export function AddProviderKeyForm(props: AddProviderKeyFormProps) {
               inset
               external
               label="Get a key"
-              onPress={() => void openUrl(props.meta.consoleUrl)}
+              onPress={() => void openLink(props.meta.consoleUrl)}
             />
           ) : null;
         }}

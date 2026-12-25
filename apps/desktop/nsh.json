@@ -16,7 +16,8 @@
     "windows": true,
     "clipboard": true,
     "notifications": true,
-    "picker": true
+    "picker": true,
+    "openUrl": { "schemes": ["https", "http", "x-apple.systempreferences"] }
   },
   "window": {
     "title": "Sigo",
