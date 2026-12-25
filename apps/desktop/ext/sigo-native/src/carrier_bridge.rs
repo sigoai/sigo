@@ -699,7 +699,7 @@ fn build_owner_confirmation_prompt(
                 action_kind: "owner_revoke_device".to_owned(),
                 title: format!("Revoke {label}?"),
                 message: format!(
-                    "{label} will be disconnected immediately and can no longer access this computer."
+                    "{label} disconnects now and can't open this computer until you restore it from Revoked. From then on, a new device waits for your approval. {label} stays signed in to your account."
                 ),
                 target: label.to_owned(),
                 confirm_label: "Revoke device".to_owned(),

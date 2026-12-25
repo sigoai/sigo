@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { createTestSession } from "../../apps/server/test/accounts.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { ownerDevicesSchema } from "../../contexts/access/src/contract.ts";
 import { createBot, listBots } from "../../contexts/bots/src/client.ts";
@@ -675,13 +676,27 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     expect(runDevices(env).output).toContain("iPad Air");
     await session.client.setConfirmDialogAnswer("confirm");
     expect(await revokeIpad()).toEqual({ done: true });
-    expect((await session.client.confirmDialogs()).at(-1)).toMatchObject({
-      title: "Revoke iPad Air?",
-      confirmLabel: "Revoke",
-      decision: "confirm",
+    expect((await session.client.confirmDialogs()).slice(-2)).toMatchObject([
+      { title: "Revoke iPad Air?", confirmLabel: "Revoke", decision: "confirm" },
+      {
+        title: "Sign out your other apps and browsers?",
+        confirmLabel: "Sign out others",
+        decision: "confirm",
+      },
+    ]);
+    // The browser of the same account is signed out, and this app is not.
+    const browser = await site.service.fetch("/v1/account/environments", {
+      headers: { Authorization: `Bearer ${bearer}` },
     });
+    expect(browser.status).toBe(401);
+    expect(await session.client.call("account.snapshot")).toMatchObject({ phase: "signedIn" });
     await asked.reply.session?.closed;
-    const revokedChannel = await openTestChannel(target, ipad);
+    // Signing in again does not bring the revoked device back.
+    const again = await createTestSession(await site.service.d1(), signedIn.accountId);
+    const revokedChannel = await openTestChannel(
+      { ...target, account: { service: site.service.origin, session: again } },
+      ipad,
+    );
     expect(revokedChannel.status.status).toBe("revoked");
     await revokedChannel.session.closed;
     expect(runDevices(env).output).not.toContain("iPad Air");

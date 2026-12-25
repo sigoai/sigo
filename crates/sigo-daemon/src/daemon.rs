@@ -746,6 +746,12 @@ pub async fn start_daemon_speaking(
     let _notifications_loop = notifications.spawn_loop(shutdown_rx.clone());
     workspace_replica.resume_pending_outboxes_at_boot();
     runtime.reconcile_startup_demand();
+    tracker.spawn(crate::snapshot_key_rotation::run(
+        rpc_state.access.clone(),
+        runtime.clone(),
+        options.state_dir.clone(),
+        shutdown_rx.clone(),
+    ));
     cloud_host.spawn(shutdown_rx.clone());
     crate::explainer_follow_ups::spawn(&tracker, rpc_state.explainer_deps(), shutdown_rx);
     spawn_relay_supervisor_tracked(

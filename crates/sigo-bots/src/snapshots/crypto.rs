@@ -9,6 +9,7 @@ use std::path::Path;
 use std::{fs, io};
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use aws_lc_rs::hmac;
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -66,20 +67,46 @@ const IV_BYTES: usize = 12;
 const KEY_BYTES: usize = 32;
 const TAG_BYTES: usize = 16;
 
-/// Persisted 256-bit AES-GCM snapshot key (`$SIGO_STATE_DIR/snapshot-key.json`, `0600`).
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// A 256-bit AES-GCM key and its opaque identifier.
+#[derive(Debug, Clone)]
 pub struct SnapshotKeyMaterial {
     pub key_id: String,
     pub key_base64_url: SecretString,
 }
 
+/// The snapshot key of this Environment (`$SIGO_STATE_DIR/snapshot-key.json`, `0600`).
+///
+/// Every Trusted device holds the key, so it belongs to one revocation epoch of Access and is
+/// replaced when that epoch changes.
+#[derive(Debug, Clone)]
+pub struct StoredSnapshotKey {
+    pub material: SnapshotKeyMaterial,
+    pub revocation_epoch: i64,
+    /// Whether the Service holds every snapshot under this key.
+    pub published: bool,
+}
+
+/// `snapshot-key.json`. A file of an earlier version has no epoch and was never marked published;
+/// an earlier version ignores both fields.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SnapshotKeyFile {
+    key_id: String,
+    key_base64_url: SecretString,
+    #[serde(default)]
+    revocation_epoch: i64,
+    #[serde(default)]
+    published: bool,
+}
+
 /// Borrowed `snapshot-key.json` contents, built only when the key file is written.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SnapshotKeyFile<'a> {
+struct SnapshotKeyFileRef<'a> {
     key_id: &'a str,
     key_base64_url: &'a str,
+    revocation_epoch: i64,
+    published: bool,
 }
 
 /// Returns `true` when `raw` is a valid 43-character base64url encoding of 32 bytes.
@@ -112,42 +139,74 @@ pub fn generate_snapshot_key() -> Result<SnapshotKeyMaterial, SnapshotCryptoErro
     })
 }
 
-/// Loads or atomically creates `<state_dir>/snapshot-key.json` with owner-only `0600` permissions.
+/// Returns the snapshot key of `revocation_epoch`. Creates `<state_dir>/snapshot-key.json` when it is
+/// missing and replaces a key of another epoch, which a revoked device may hold.
 pub fn load_or_create_snapshot_key(
     state_dir: &Path,
-) -> Result<SnapshotKeyMaterial, SnapshotCryptoError> {
+    revocation_epoch: i64,
+) -> Result<StoredSnapshotKey, SnapshotCryptoError> {
     ensure_private_dir(state_dir).map_err(|source| SnapshotCryptoError::Permissions {
         action: "ensure state dir",
         source,
     })?;
-    let file_path = state_dir.join(SNAPSHOT_KEY_FILE);
-    if file_path.exists() {
-        let raw = fs::read_to_string(&file_path)
-            .map(Zeroizing::new)
-            .map_err(|source| SnapshotCryptoError::KeyFile {
+    if let Some(stored) = read_snapshot_key(state_dir)?
+        && stored.revocation_epoch == revocation_epoch
+    {
+        return Ok(stored);
+    }
+    let created = StoredSnapshotKey {
+        material: generate_snapshot_key()?,
+        revocation_epoch,
+        published: false,
+    };
+    write_snapshot_key(state_dir, &created)?;
+    Ok(created)
+}
+
+fn read_snapshot_key(state_dir: &Path) -> Result<Option<StoredSnapshotKey>, SnapshotCryptoError> {
+    let raw = match fs::read_to_string(state_dir.join(SNAPSHOT_KEY_FILE)) {
+        Ok(raw) => Zeroizing::new(raw),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(source) => {
+            return Err(SnapshotCryptoError::KeyFile {
                 action: "read",
                 source,
-            })?;
-        let parsed: SnapshotKeyMaterial =
-            serde_json::from_str(&raw).map_err(|source| SnapshotCryptoError::Json {
-                action: "parse snapshot key",
-                source,
-            })?;
-        if parsed.key_id.is_empty()
-            || parsed.key_id.len() > 128
-            || !is_valid_snapshot_key(parsed.key_base64_url.expose_secret())
-        {
-            return Err(SnapshotCryptoError::Invalid(
-                "Corrupted snapshot-key.json material.",
-            ));
+            });
         }
-        return Ok(parsed);
+    };
+    let parsed: SnapshotKeyFile =
+        serde_json::from_str(&raw).map_err(|source| SnapshotCryptoError::Json {
+            action: "parse snapshot key",
+            source,
+        })?;
+    if parsed.key_id.is_empty()
+        || parsed.key_id.len() > 128
+        || !is_valid_snapshot_key(parsed.key_base64_url.expose_secret())
+    {
+        return Err(SnapshotCryptoError::Invalid(
+            "Corrupted snapshot-key.json material.",
+        ));
     }
+    Ok(Some(StoredSnapshotKey {
+        material: SnapshotKeyMaterial {
+            key_id: parsed.key_id,
+            key_base64_url: parsed.key_base64_url,
+        },
+        revocation_epoch: parsed.revocation_epoch,
+        published: parsed.published,
+    }))
+}
 
-    let generated = generate_snapshot_key()?;
-    let mut encoded = serde_json::to_string_pretty(&SnapshotKeyFile {
-        key_id: &generated.key_id,
-        key_base64_url: generated.key_base64_url.expose_secret(),
+/// Atomically replaces `<state_dir>/snapshot-key.json` with owner-only `0600` permissions.
+pub(crate) fn write_snapshot_key(
+    state_dir: &Path,
+    key: &StoredSnapshotKey,
+) -> Result<(), SnapshotCryptoError> {
+    let mut encoded = serde_json::to_string_pretty(&SnapshotKeyFileRef {
+        key_id: &key.material.key_id,
+        key_base64_url: key.material.key_base64_url.expose_secret(),
+        revocation_epoch: key.revocation_epoch,
+        published: key.published,
     })
     .map(Zeroizing::new)
     .map_err(|source| SnapshotCryptoError::Json {
@@ -168,11 +227,31 @@ pub fn load_or_create_snapshot_key(
         action: "chmod temp snapshot key",
         source,
     })?;
-    fs::rename(&tmp_path, &file_path).map_err(|source| SnapshotCryptoError::KeyFile {
-        action: "rename",
-        source,
-    })?;
-    Ok(generated)
+    fs::rename(&tmp_path, state_dir.join(SNAPSHOT_KEY_FILE)).map_err(|source| {
+        SnapshotCryptoError::KeyFile {
+            action: "rename",
+            source,
+        }
+    })
+}
+
+/// What a device presents to the Service to read snapshots of `environment_id`. Only a holder of the
+/// current key can derive it, and Trusted devices alone receive that key over the Secure channel, so
+/// it proves device trust without telling the Service the key. Matches TS `snapshotReadToken`.
+pub(crate) fn snapshot_read_token(
+    key_base64_url: &str,
+    environment_id: &str,
+) -> Result<SecretString, SnapshotCryptoError> {
+    let key_bytes = URL_SAFE_NO_PAD
+        .decode(key_base64_url)
+        .map(SecretBytes::new)
+        .map_err(|_| SnapshotCryptoError::Invalid("Invalid base64url key."))?;
+    let key = hmac::Key::new(hmac::HMAC_SHA256, key_bytes.expose_secret());
+    let tag = hmac::sign(
+        &key,
+        format!("Sigo snapshot read v1\0{environment_id}").as_bytes(),
+    );
+    Ok(SecretString::new(URL_SAFE_NO_PAD.encode(tag.as_ref())))
 }
 
 pub(crate) fn bot_presence_snapshot_aad(environment_id: &str, snapshot_seq: i64) -> String {
@@ -313,12 +392,16 @@ pub(crate) fn decrypt_e2e_json(
 mod tests {
     use super::*;
 
+    const READ_TOKEN_VECTOR: &str = "OSt16I6jOEuv9NheisnD_uCLpqOP9tMcniNM2L8zDlo";
+
     #[test]
     fn load_or_create_snapshot_key_persists_with_0600_and_reloads() {
         let dir = std::env::temp_dir().join(format!("sigo-snap-key-{}", uuid::Uuid::new_v4()));
-        let first = load_or_create_snapshot_key(&dir).unwrap();
-        assert!(first.key_id.starts_with("skey_"));
-        assert!(is_valid_snapshot_key(first.key_base64_url.expose_secret()));
+        let first = load_or_create_snapshot_key(&dir, 0).unwrap();
+        assert!(first.material.key_id.starts_with("skey_"));
+        assert!(is_valid_snapshot_key(
+            first.material.key_base64_url.expose_secret()
+        ));
 
         #[cfg(unix)]
         {
@@ -331,13 +414,56 @@ mod tests {
             assert_eq!(mode, 0o600);
         }
 
-        let second = load_or_create_snapshot_key(&dir).unwrap();
-        assert_eq!(first.key_id, second.key_id);
+        let second = load_or_create_snapshot_key(&dir, 0).unwrap();
+        assert_eq!(first.material.key_id, second.material.key_id);
         assert_eq!(
-            first.key_base64_url.expose_secret(),
-            second.key_base64_url.expose_secret()
+            first.material.key_base64_url.expose_secret(),
+            second.material.key_base64_url.expose_secret()
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_revocation_replaces_the_key_including_one_of_an_earlier_version() {
+        let dir = std::env::temp_dir().join(format!("sigo-snap-key-{}", uuid::Uuid::new_v4()));
+        ensure_private_dir(&dir).unwrap();
+        let earlier = generate_snapshot_key().unwrap();
+        fs::write(
+            dir.join(SNAPSHOT_KEY_FILE),
+            serde_json::json!({
+                "keyId": earlier.key_id,
+                "keyBase64Url": earlier.key_base64_url.expose_secret(),
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let kept = load_or_create_snapshot_key(&dir, 0).unwrap();
+        assert_eq!(kept.material.key_id, earlier.key_id);
+        assert!(!kept.published);
+
+        let rotated = load_or_create_snapshot_key(&dir, 1).unwrap();
+        assert_ne!(rotated.material.key_id, earlier.key_id);
+        assert_ne!(
+            rotated.material.key_base64_url.expose_secret(),
+            earlier.key_base64_url.expose_secret()
+        );
+        let reloaded = load_or_create_snapshot_key(&dir, 1).unwrap();
+        assert_eq!(reloaded.material.key_id, rotated.material.key_id);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_read_token_matches_the_typescript_clients() {
+        // The same vector is in contexts/cloud-environments/src/contract.test.ts.
+        let token = snapshot_read_token(&"A".repeat(43), "env-1").unwrap();
+        assert_eq!(token.expose_secret(), READ_TOKEN_VECTOR);
+        assert_ne!(
+            snapshot_read_token(&"A".repeat(43), "env-2")
+                .unwrap()
+                .expose_secret(),
+            READ_TOKEN_VECTOR
+        );
     }
 
     #[test]

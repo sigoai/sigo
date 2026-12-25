@@ -285,6 +285,7 @@ fn model_deny(conn: &Connection, device: &str, now: i64) -> bool {
             params![device, now],
         )
         .unwrap();
+        model_set_policy(conn, "approve");
         true
     } else {
         false
@@ -304,6 +305,7 @@ fn model_revoke(conn: &Connection, device: &str, now: i64) {
         params![device, now],
     )
     .unwrap();
+    model_set_policy(conn, "approve");
 }
 
 fn model_restore(conn: &Connection, device: &str) {

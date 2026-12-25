@@ -1,0 +1,497 @@
+//! Snapshot key rotation and migration bundles, observed at the Service and at the destination.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
+use sigo_host_core::EnvironmentStore;
+use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, ImportMigrationRequest};
+use sigo_protocol::routines::v1::{
+    RoutineSummary, RoutineTrigger, WebhookTrigger, routine_trigger::Trigger,
+};
+use sigo_routines::{
+    AutomationError, BotRoutinesMigrationBundle, PreparedWebhookKeys, RepointedWebhookRoute,
+    WebhookEndpointRecord,
+};
+use sigo_service_client::signing::EnvironmentSigner;
+use sigo_store::StoreError;
+use sigo_types::error::DomainError;
+use sigo_types::sync::MutexExt;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+
+use super::crypto::{
+    bot_archive_page_aad, bot_migration_bundle_aad, bot_migration_snapshot_aad,
+    bot_presence_snapshot_aad, bot_read_snapshot_aad, decrypt_e2e_json, encrypt_e2e_json,
+    generate_snapshot_key, sha256_hex_str, snapshot_read_token,
+};
+use super::migration::{build_migration_bundle, import_bot_migration};
+use super::publisher::{BotSnapshotPublisher, RevocationEpochPort, SnapshotPublisherConfig};
+use crate::config::{ActivityLease, ActivityPort, Config, ProposalCardOpener, RoutinesPort};
+use crate::{BotsServiceState, BotsStore};
+
+const HMAC_SECRET: &str = "sentinel-webhook-signing-secret";
+
+struct NoActivity;
+
+impl ActivityPort for NoActivity {
+    fn acquire_lease(&self) -> ActivityLease {
+        Box::new(())
+    }
+}
+
+/// One webhook routine whose deliveries are signed.
+struct SignedWebhookRoutine;
+
+impl RoutinesPort for SignedWebhookRoutine {
+    fn list_routines_for_bot(&self, bot_id: &str) -> Result<Vec<RoutineSummary>, DomainError> {
+        Ok(vec![RoutineSummary {
+            id: "rtn_deploy".to_owned(),
+            bot_id: bot_id.to_owned(),
+            name: "Deploy Hook".to_owned(),
+            instructions: "Check the deploy.".to_owned(),
+            trigger: Some(RoutineTrigger {
+                trigger: Some(Trigger::Webhook(WebhookTrigger {
+                    route_id: "route-1".to_owned(),
+                    masked_url: "https://hooks.example.test/wh/masked".to_owned(),
+                    hmac_header: String::new(),
+                    hmac_algorithm: "sha256".to_owned(),
+                    has_hmac_secret: true,
+                    relay_registered: true,
+                })),
+            }),
+            model_slot: "routineCheap".to_owned(),
+            enabled: true,
+            ..Default::default()
+        }])
+    }
+
+    fn is_bot_routine_muted(&self, _bot_id: &str) -> Result<bool, DomainError> {
+        Ok(false)
+    }
+
+    fn webhook_endpoint_for_routine(
+        &self,
+        routine_id: &str,
+    ) -> Result<Option<WebhookEndpointRecord>, DomainError> {
+        Ok(Some(WebhookEndpointRecord {
+            route_id: "route-1".to_owned(),
+            routine_id: routine_id.to_owned(),
+            bot_id: "bot".to_owned(),
+            environment_id: "env".to_owned(),
+            token_hash: "hash".to_owned(),
+            url_origin: "https://hooks.example.test".to_owned(),
+            ingress_public_key: "public".to_owned(),
+            ingress_private_key_pkcs8_b64: "private".to_owned().into(),
+            hmac_secret: Some(HMAC_SECRET.to_owned().into()),
+            hmac_header: None,
+            hmac_algorithm: "sha256".to_owned(),
+            relay_registered: true,
+        }))
+    }
+
+    fn apply_proposal_by_card_id<'a>(
+        &'a self,
+        _card_id: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<(), AutomationError>> + Send + 'a>> {
+        unreachable!("no proposal is made")
+    }
+
+    fn reject_proposal_by_card_id(&self, _card_id: &str) {}
+
+    fn propose_create_from_tool(
+        &self,
+        _bot_id: &str,
+        _args: &Value,
+        _open_card: &ProposalCardOpener<'_>,
+    ) -> Result<(String, Option<String>), AutomationError> {
+        unreachable!("no proposal is made")
+    }
+
+    fn propose_update_from_tool(
+        &self,
+        _args: &Value,
+        _open_card: &ProposalCardOpener<'_>,
+    ) -> Result<(String, Option<String>), AutomationError> {
+        unreachable!("no proposal is made")
+    }
+
+    fn propose_delete_from_tool(
+        &self,
+        _args: &Value,
+        _open_card: &ProposalCardOpener<'_>,
+    ) -> Result<(String, Option<String>), AutomationError> {
+        unreachable!("no proposal is made")
+    }
+
+    fn import_migration_routines_tx(
+        &self,
+        _tx: &Connection,
+        _env_id: &str,
+        _bot_id: &str,
+        _bundle: &BotRoutinesMigrationBundle,
+        _prepared_keys: &HashMap<String, PreparedWebhookKeys>,
+        _timestamp: i64,
+    ) -> Result<Vec<RepointedWebhookRoute>, StoreError> {
+        Ok(Vec::new())
+    }
+
+    fn refresh_next_wake(&self) {}
+}
+
+struct Computer {
+    dir: PathBuf,
+    bots: Arc<BotsServiceState>,
+}
+
+impl Computer {
+    fn new(environment_id: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("sigo-snapshots-{}", uuid::Uuid::new_v4()));
+        let store = BotsStore::open_in_state_dir(&dir).unwrap();
+        let config = Config::new(
+            &dir,
+            environment_id,
+            Some("Studio Mac".to_owned()),
+            store,
+            Arc::new(NoActivity),
+            CancellationToken::new(),
+            CancellationToken::new(),
+            TaskTracker::new(),
+        )
+        .with_routines(Arc::new(SignedWebhookRoutine));
+        let bots = Arc::new(BotsServiceState::open(config).unwrap());
+        Self { dir, bots }
+    }
+
+    fn create_bot(&self) -> String {
+        self.bots
+            .create_bot(CreateBotRequest {
+                name: "Iris".to_owned(),
+                preset: "blank".to_owned(),
+                avatar: Some(BotAvatar { seed: 1, tone: 1 }),
+                responsibility: "Watch deploys".to_owned(),
+                runtime: "local".to_owned(),
+                agent_driver: "claude-code".to_owned(),
+                imports: None,
+            })
+            .unwrap()
+            .bot
+            .unwrap()
+            .id
+    }
+
+    fn taint_context(&self, bot_id: &str) {
+        let bot_id = bot_id.to_owned();
+        self.bots
+            .core
+            .store
+            .sqlite()
+            .write(move |conn| {
+                conn.execute(
+                    "INSERT INTO bot_compaction_mirror (bot_id, compaction_epoch, summary,
+                        constraints_json, compacted_through_seq, tainted, updated_at)
+                     VALUES (?1, 1, 'Read a web page', '[]', 1, 1, 1)",
+                    params![bot_id],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    fn bundle(&self, bot_id: &str) -> Value {
+        let bundle = build_migration_bundle(&self.bots, bot_id, 1)
+            .unwrap()
+            .unwrap();
+        serde_json::to_value(bundle).unwrap()
+    }
+
+    /// Imports `bundle` as it arrives from `source`.
+    async fn import(&self, bundle: &Value, bot_id: &str) -> Result<(), String> {
+        let key = generate_snapshot_key().unwrap();
+        let aad = bot_migration_bundle_aad("mig", "env-source", &self.bots.environment_id, bot_id);
+        let secret = key.key_base64_url.expose_secret();
+        let ciphertext = encrypt_e2e_json(secret, &aad, bundle).unwrap();
+        import_bot_migration(
+            &self.bots,
+            ImportMigrationRequest {
+                migration_id: "mig".to_owned(),
+                bot_id: bot_id.to_owned(),
+                source_environment_id: "env-source".to_owned(),
+                target_runtime: "local".to_owned(),
+                content_hash: sha256_hex_str(&ciphertext),
+                ciphertext,
+                key_base64_url: secret.to_owned(),
+            },
+        )
+        .await
+        .map(|_| ())
+        .map_err(|trailer| trailer.domain_code)
+    }
+}
+
+impl Drop for Computer {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[derive(Clone, Default)]
+struct Revocations(Arc<AtomicI64>);
+
+impl RevocationEpochPort for Revocations {
+    fn revocation_epoch(&self) -> Result<i64, DomainError> {
+        Ok(self.0.load(Ordering::SeqCst))
+    }
+}
+
+/// Uploads that the Service accepted, by path. `Service::reject` makes it refuse one kind of path.
+#[derive(Clone, Default)]
+struct Service {
+    uploads: Arc<Mutex<HashMap<String, Value>>>,
+    reject: Arc<Mutex<Option<&'static str>>>,
+}
+
+impl Service {
+    async fn start(&self) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let service = self.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let mut stream = BufReader::new(stream);
+                let mut request_line = String::new();
+                stream.read_line(&mut request_line).await.unwrap();
+                let mut length = 0;
+                loop {
+                    let mut header = String::new();
+                    stream.read_line(&mut header).await.unwrap();
+                    if header.trim().is_empty() {
+                        break;
+                    }
+                    let header = header.to_ascii_lowercase();
+                    if let Some(value) = header.strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; length];
+                stream.read_exact(&mut body).await.unwrap();
+                let path = request_line.split(' ').nth(1).unwrap().to_owned();
+                let reject = *service.reject.lock_unpoisoned();
+                let status = if reject.is_some_and(|part| path.contains(part)) {
+                    "503 Service Unavailable"
+                } else {
+                    let body = serde_json::from_slice(&body).unwrap();
+                    service.uploads.lock_unpoisoned().insert(path, body);
+                    "200 OK"
+                };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{{}}"
+                );
+                stream.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        origin
+    }
+
+    fn upload(&self, path: &str) -> Value {
+        self.uploads
+            .lock_unpoisoned()
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| panic!("no upload at {path}"))
+    }
+}
+
+fn link(state_dir: &Path, origin: &str) -> String {
+    let store = EnvironmentStore::new(state_dir);
+    let environment_id = store.load_or_create_environment_id().unwrap();
+    store
+        .save_relay_identity(&EnvironmentSigner::generate().unwrap())
+        .unwrap();
+    store.save_account_link(origin, "account", None).unwrap();
+    environment_id
+}
+
+fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSnapshotPublisher {
+    BotSnapshotPublisher::open(
+        computer.dir.clone(),
+        Arc::clone(&computer.bots),
+        SnapshotPublisherConfig {
+            hot_window_size: 1,
+            archive_page_size: 1,
+            debounce_ms: 10,
+        },
+        Arc::new(revocations.clone()),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_revocation_uploads_every_snapshot_again_under_a_new_key() {
+    let computer = Computer::new("env-source");
+    let service = Service::default();
+    let env = link(&computer.dir, &service.start().await);
+    let bot = computer.create_bot();
+    let revocations = Revocations::default();
+    let publisher = open_publisher(&computer, &revocations);
+
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+    let revoked = publisher.key();
+    let revoked_token = snapshot_read_token(revoked.key_base64_url.expose_secret(), &env).unwrap();
+    let presence_path = format!("/v1/environments/{env}/bot-presence");
+    assert_eq!(
+        service.upload(&presence_path)["readTokenHash"],
+        sha256_hex_str(revoked_token.expose_secret())
+    );
+
+    revocations.0.fetch_add(1, Ordering::SeqCst);
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+
+    let key = publisher.key();
+    assert_ne!(key.key_id, revoked.key_id);
+    let presence = service.upload(&presence_path);
+    assert_eq!(presence["keyId"], key.key_id);
+    assert_ne!(
+        presence["readTokenHash"],
+        sha256_hex_str(revoked_token.expose_secret())
+    );
+    let read_path = format!("/v1/environments/{env}/bots/{bot}/read-snapshot");
+    let read = service.upload(&read_path);
+    let migration = service.upload(&format!(
+        "/v1/environments/{env}/bots/{bot}/migration-snapshot"
+    ));
+    let seq = |upload: &Value| upload["snapshotSeq"].as_i64().unwrap();
+    let mut sealed = vec![
+        (bot_presence_snapshot_aad(&env, seq(&presence)), presence),
+        (bot_read_snapshot_aad(&env, &bot, seq(&read)), read),
+        (
+            bot_migration_snapshot_aad(&env, &bot, seq(&migration)),
+            migration,
+        ),
+    ];
+    let uploads = service.uploads.lock_unpoisoned().clone();
+    assert!(uploads.keys().any(|path| path.contains("/pages/")));
+    for (path, upload) in uploads {
+        if let Some(page) = path.strip_prefix(&format!("{read_path}/pages/")) {
+            sealed.push((bot_archive_page_aad(&env, &bot, page), upload));
+        }
+    }
+    for (aad, upload) in sealed {
+        let ciphertext = upload["ciphertext"].as_str().unwrap();
+        decrypt_e2e_json(key.key_base64_url.expose_secret(), &aad, ciphertext).unwrap();
+        assert!(
+            decrypt_e2e_json(revoked.key_base64_url.expose_secret(), &aad, ciphertext).is_err()
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_revocation_while_the_runtime_was_stopped_replaces_the_key_at_the_next_start() {
+    let computer = Computer::new("env-source");
+    let revocations = Revocations::default();
+    let first = open_publisher(&computer, &revocations).key();
+    assert_eq!(
+        open_publisher(&computer, &revocations).key().key_id,
+        first.key_id
+    );
+    revocations.0.fetch_add(1, Ordering::SeqCst);
+    assert_ne!(
+        open_publisher(&computer, &revocations).key().key_id,
+        first.key_id
+    );
+}
+
+#[tokio::test]
+async fn a_new_key_counts_as_published_only_after_every_upload() {
+    let published = |dir: &Path| {
+        let raw = std::fs::read_to_string(dir.join("snapshot-key.json")).unwrap();
+        serde_json::from_str::<Value>(&raw).unwrap()["published"].clone()
+    };
+    let computer = Computer::new("env-source");
+    let service = Service::default();
+    link(&computer.dir, &service.start().await);
+    computer.create_bot();
+    let publisher = open_publisher(&computer, &Revocations::default());
+
+    *service.reject.lock_unpoisoned() = Some("migration-snapshot");
+    publisher.publish_all_now().await;
+    assert_eq!(published(&computer.dir), json!(false));
+
+    *service.reject.lock_unpoisoned() = None;
+    publisher.publish_all_now().await;
+    assert_eq!(published(&computer.dir), json!(true));
+}
+
+#[tokio::test]
+async fn a_migration_bundle_leaves_the_webhook_secret_behind() {
+    let source = Computer::new("env-source");
+    let bot = source.create_bot();
+    let bundle = source.bundle(&bot);
+    assert!(!bundle.to_string().contains(HMAC_SECRET));
+    let route = &bundle["routines"]["routines"][0];
+    assert_eq!(route["webhookRoute"]["routeId"], "route-1");
+    assert_eq!(route["trigger"]["hasHmacSecret"], json!(true));
+
+    // The destination says what the user has to do before deliveries are accepted again.
+    let target = Computer::new("env-target");
+    target.import(&bundle, &bot).await.unwrap();
+    let items = target.bundle(&bot)["core"]["items"].to_string();
+    assert!(
+        items.contains("Enter the webhook secret of Deploy Hook again"),
+        "{items}"
+    );
+
+    // An earlier version sends the secret, so nothing has to be entered.
+    let mut earlier = bundle;
+    earlier["version"] = json!(1);
+    earlier["routines"]["routines"][0]["webhookRoute"]["hmacSecret"] = json!(HMAC_SECRET);
+    target.import(&earlier, &bot).await.unwrap();
+    let items = target.bundle(&bot)["core"]["items"].to_string();
+    assert!(!items.contains("Enter the webhook secret"), "{items}");
+}
+
+#[tokio::test]
+async fn a_moved_bot_keeps_its_context_taint() {
+    let source = Computer::new("env-source");
+    let target = Computer::new("env-target");
+    let clean = source.create_bot();
+    let tainted = source.create_bot();
+    source.taint_context(&tainted);
+    let bundle = source.bundle(&clean);
+    target.import(&bundle, &clean).await.unwrap();
+    target
+        .import(&source.bundle(&tainted), &tainted)
+        .await
+        .unwrap();
+    assert_eq!(
+        target.bundle(&clean)["core"]["contextTainted"],
+        json!(false)
+    );
+    assert_eq!(
+        target.bundle(&tainted)["core"]["contextTainted"],
+        json!(true)
+    );
+
+    // An earlier version does not say, so the context counts as tainted.
+    let mut earlier = bundle;
+    earlier["version"] = json!(1);
+    earlier["core"]
+        .as_object_mut()
+        .unwrap()
+        .remove("contextTainted");
+    target.import(&earlier, &clean).await.unwrap();
+    assert_eq!(target.bundle(&clean)["core"]["contextTainted"], json!(true));
+
+    let mut later = source.bundle(&clean);
+    later["version"] = json!(3);
+    assert_eq!(
+        target.import(&later, &clean).await,
+        Err("invalid_bundle".to_owned())
+    );
+}

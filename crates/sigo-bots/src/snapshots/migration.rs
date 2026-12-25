@@ -22,20 +22,24 @@ use uuid::Uuid;
 use crate::bots_service::BotsServiceState;
 
 use super::migration_helpers::{
-    export_skills_bundle, import_bot_core_tx, import_skills_tx, internal_err, invalid_request,
-    is_valid_sha256_hex, is_valid_uuid, list_proofs_json_for_bot, routine_trigger_to_json,
+    ImportDestination, export_skills_bundle, import_bot_core_tx, import_skills_tx, internal_err,
+    invalid_request, is_valid_sha256_hex, is_valid_uuid, list_proofs_json_for_bot,
+    routine_trigger_to_json,
 };
 use crate::presets::{is_valid_bot_id, is_valid_runtime_target};
 use crate::snapshots::crypto::{
     bot_migration_bundle_aad, decrypt_e2e_json, encrypt_e2e_json, generate_snapshot_key,
     is_valid_snapshot_key, sha256_hex_str,
 };
+use crate::turns::store::context_tainted_conn;
 use crate::turns::{bot_item_to_json, bot_summary_to_json};
 use sigo_routines::{
     BotRoutinesMigrationBundle, PreparedWebhookKeys, RoutineMigrationEntry,
     WebhookRouteMigrationRecord, generate_webhook_crypto_material,
 };
 
+/// Version 2 leaves the webhook secrets behind and carries the context taint (SIGO-1265).
+const BUNDLE_VERSION: u32 = 2;
 const MAX_MIGRATION_CIPHERTEXT_BYTES: usize = 16 * 1024 * 1024;
 
 pub use sigo_connectors::ConnectorMigrationGrant as BotMigrationGrantRecord;
@@ -74,6 +78,14 @@ pub struct BotCoreMigrationData {
     pub delegated_answers: Vec<Value>,
     #[serde(default)]
     pub proofs: Vec<Value>,
+    /// Whether the conversation holds untrusted content. A bundle of version 1 does not say, and
+    /// counts as tainted.
+    #[serde(default = "unknown_taint")]
+    pub context_tainted: bool,
+}
+
+const fn unknown_taint() -> bool {
+    true
 }
 
 /// Complete E2E-encrypted Bot migration bundle matching `botMigrationBundleSchema` in TS.
@@ -135,7 +147,7 @@ pub(crate) fn build_migration_bundle(
         .map_err(internal_err)?;
 
     let bid = bot_id.to_owned();
-    let (next_task_number, proofs, skills, connector_grants) = bots
+    let (next_task_number, proofs, skills, connector_grants, context_tainted) = bots
         .core
         .store
         .sqlite()
@@ -151,7 +163,8 @@ pub(crate) fn build_migration_bundle(
             let proofs = list_proofs_json_for_bot(conn, &bid)?;
             let skills = export_skills_bundle(conn, &bid)?;
             let grants = sigo_connectors::ConnectorsServiceState::export_bot_grants(conn, &bid)?;
-            Ok((next_num, proofs, skills, grants))
+            let context_tainted = context_tainted_conn(conn, &bid)?;
+            Ok((next_num, proofs, skills, grants, context_tainted))
         })
         .map_err(internal_err)?;
 
@@ -184,7 +197,7 @@ pub(crate) fn build_migration_bundle(
                         } else {
                             ep.hmac_algorithm
                         },
-                        hmac_secret: ep.hmac_secret,
+                        hmac_secret: None,
                     })
             } else {
                 None
@@ -213,7 +226,7 @@ pub(crate) fn build_migration_bundle(
         .to_owned();
 
     Ok(Some(BotMigrationBundle {
-        version: 1,
+        version: BUNDLE_VERSION,
         source_environment_id: bots.environment_id.clone(),
         source_environment_name,
         exported_at,
@@ -236,6 +249,7 @@ pub(crate) fn build_migration_bundle(
                 .filter_map(|d| serde_json::to_value(d).ok())
                 .collect(),
             proofs,
+            context_tainted,
         },
         skills,
         routines: BotRoutinesMigrationBundle {
@@ -471,7 +485,7 @@ pub(crate) async fn import_bot_migration(
         .get("id")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if bundle.version != 1 || bundle_bot_id != bot_id {
+    if !(1..=BUNDLE_VERSION).contains(&bundle.version) || bundle_bot_id != bot_id {
         return Err(Trailer::error(
             StatusCode::InvalidArgument,
             codes::INVALID_BUNDLE,
@@ -513,6 +527,13 @@ pub(crate) async fn import_bot_migration(
     let imported_tasks_count = u32::try_from(bundle.core.tasks.len()).unwrap_or(u32::MAX);
     let imported_routines_count = u32::try_from(bundle.routines.routines.len()).unwrap_or(u32::MAX);
     let target_bot_id = bot_id.clone();
+    let webhook_secrets_needed: Vec<String> = bundle
+        .routines
+        .routines
+        .iter()
+        .filter(|routine| routine.needs_webhook_secret())
+        .map(|routine| routine.name.clone())
+        .collect();
 
     let (imported_bot, webhook_routes_to_repoint, imported_skills_count) =
         tokio::task::spawn_blocking(move || {
@@ -520,11 +541,14 @@ pub(crate) async fn import_bot_migration(
                 let tx = conn.transaction()?;
                 let bot = import_bot_core_tx(
                     &tx,
-                    &env_id,
-                    env_name.as_deref(),
-                    &target_runtime,
+                    &ImportDestination {
+                        environment_id: &env_id,
+                        environment_name: env_name.as_deref(),
+                        runtime: &target_runtime,
+                    },
                     &bundle.source_environment_name,
                     &bundle.core,
+                    &webhook_secrets_needed,
                     timestamp,
                 )?;
                 let skills_count =

@@ -1,0 +1,1 @@
+ALTER TABLE `account_bot_presence_snapshots` ADD `read_token_hash` text;

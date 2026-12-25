@@ -11,6 +11,7 @@ mod turns;
 mod types;
 
 pub(crate) use helpers::*;
+pub(crate) use turns::context_tainted_conn;
 pub use types::*;
 
 use serde_json::Value;

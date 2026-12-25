@@ -1,6 +1,6 @@
 //! Black-box contract tests for `sigo-routines` public facade.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -23,8 +23,9 @@ use sigo_protocol::routines::v1::{
     routine_trigger::Trigger as TriggerOneof, routine_trigger_input::Trigger as InputTrigger,
 };
 use sigo_routines::{
-    ActivityLease, BotDirectoryPort, Config, RoutinesRpc, RoutinesServiceState,
-    WebhookPlaintextEnvelope, seal_webhook_payload,
+    ActivityLease, BotDirectoryPort, BotRoutinesMigrationBundle, Config, PreparedWebhookKeys,
+    RoutinesRpc, RoutinesServiceState, WebhookPlaintextEnvelope, generate_webhook_crypto_material,
+    seal_webhook_payload,
 };
 use sigo_rpc::{
     RpcAuthorizer, RpcCallOptions, RpcCapability, RpcClient, RpcContext, RpcError, RpcRouter,
@@ -676,4 +677,152 @@ async fn generated_routines_service_works_over_the_rpc_router() {
     let _ = revocation.send(true);
     dispatch.abort();
     let _ = fs::remove_dir_all(&root);
+}
+
+/// Delivers `body` with an optional HMAC `secret` and returns the outcome.
+async fn deliver(
+    state: &RoutinesServiceState,
+    routine_id: &str,
+    received_at: i64,
+    secret: Option<&str>,
+) -> String {
+    let endpoint = state
+        .webhook_endpoint_for_routine(routine_id)
+        .unwrap()
+        .unwrap();
+    let body = br#"{"deploy":true}"#;
+    let headers = secret
+        .map(|secret| {
+            let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, secret.as_bytes());
+            let tag = aws_lc_rs::hmac::sign(&key, body);
+            let hex = tag.as_ref().iter().fold(String::new(), |mut hex, b| {
+                let _ = write!(hex, "{b:02x}");
+                hex
+            });
+            BTreeMap::from([("x-sigo-signature-256".to_owned(), format!("sha256={hex}"))])
+        })
+        .unwrap_or_default();
+    let sealed = seal_webhook_payload(
+        &endpoint.ingress_public_key,
+        &endpoint.route_id,
+        &WebhookPlaintextEnvelope {
+            method: "POST".to_owned(),
+            path: "/wh/test".to_owned(),
+            query: String::new(),
+            headers,
+            body_base64: BASE64_STD.encode(body),
+            received_at,
+        },
+    )
+    .unwrap();
+    state
+        .ingest_sealed_webhook(IngestSealedWebhookRequest {
+            delivery: Some(SealedWebhookDelivery {
+                delivery_id: Uuid::new_v4().to_string(),
+                route_id: endpoint.route_id,
+                bot_id: endpoint.bot_id,
+                received_at,
+                r#box: Some(SealedWebhookBox {
+                    version: sealed.version,
+                    epk: sealed.epk,
+                    ciphertext: sealed.ciphertext,
+                }),
+            }),
+        })
+        .await
+        .unwrap()
+        .outcome
+}
+
+#[tokio::test]
+async fn a_moved_webhook_routine_rejects_deliveries_until_its_secret_is_entered_again() {
+    let state_dir = std::env::temp_dir().join(format!("sigo-routines-moved-{}", Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&state_dir).unwrap();
+    let clock = Arc::new(FakeClock::new(base_time()));
+    let state = open_state(&state_dir, &clock, true);
+    let now = clock.now().0;
+    let route_id = Uuid::new_v4().to_string();
+    let bundle: BotRoutinesMigrationBundle = serde_json::from_value(serde_json::json!({
+        "version": 1,
+        "botId": "bot_test1",
+        "notificationsMuted": false,
+        "routines": [{
+            "id": "rtn_moved1",
+            "name": "Deploy Hook",
+            "instructions": "Check deploy payload.",
+            "trigger": {
+                "kind": "webhook",
+                "routeId": route_id,
+                "maskedUrl": "https://hooks.example.test/wh/masked",
+                "hmacHeader": "x-sigo-signature-256",
+                "hmacAlgorithm": "sha256",
+                "hasHmacSecret": true,
+                "relayRegistered": true,
+            },
+            "modelSlot": "routineCheap",
+            "enabled": true,
+            "cooldownMs": 0,
+            "webhookRoute": {
+                "routeId": route_id,
+                "tokenHash": "a".repeat(64),
+                "urlOrigin": "https://hooks.example.test",
+                "hmacHeader": "x-sigo-signature-256",
+                "hmacAlgorithm": "sha256",
+            },
+        }],
+    }))
+    .unwrap();
+    let keys = generate_webhook_crypto_material().unwrap();
+    let prepared = HashMap::from([(
+        "rtn_moved1".to_owned(),
+        PreparedWebhookKeys {
+            ingress_public_key: keys.ingress_public_key,
+            ingress_private_key_pkcs8_b64: keys.ingress_private_key_pkcs8_b64,
+        },
+    )]);
+    let conn = rusqlite::Connection::open(state_dir.join("bots.sqlite")).unwrap();
+    state
+        .import_migration_routines_tx(&conn, "env", "bot_test1", &bundle, &prepared, now)
+        .unwrap();
+    drop(conn);
+
+    assert_eq!(
+        deliver(&state, "rtn_moved1", now, None).await,
+        "rejected_hmac"
+    );
+    assert_eq!(
+        deliver(&state, "rtn_moved1", now, Some("guessed")).await,
+        "rejected_hmac"
+    );
+
+    let update = |hmac_secret: &str| UpdateRoutineRequest {
+        routine_id: "rtn_moved1".to_owned(),
+        trigger: Some(RoutineTriggerInput {
+            trigger: Some(InputTrigger::Webhook(WebhookTriggerInput {
+                hmac_header: String::new(),
+                hmac_secret: hmac_secret.to_owned(),
+                hmac_algorithm: "sha256".to_owned(),
+                url_origin: String::new(),
+            })),
+        }),
+        ..Default::default()
+    };
+    // Saving the routine without the secret does not turn verification off.
+    state.update_routine(update("")).await.unwrap();
+    assert_eq!(
+        deliver(&state, "rtn_moved1", now, None).await,
+        "rejected_hmac"
+    );
+
+    state.update_routine(update("entered-again")).await.unwrap();
+    assert_eq!(
+        deliver(&state, "rtn_moved1", now, None).await,
+        "rejected_hmac"
+    );
+    let accepted = deliver(&state, "rtn_moved1", now, Some("entered-again")).await;
+    assert!(
+        !matches!(accepted.as_str(), "rejected_hmac" | "ignored" | "expired"),
+        "{accepted}"
+    );
+    let _ = fs::remove_dir_all(&state_dir);
 }

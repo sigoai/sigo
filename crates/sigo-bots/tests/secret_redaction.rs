@@ -58,7 +58,7 @@ fn snapshot_key_is_redacted_in_debug_and_keeps_its_file_format() {
     });
 
     let dir = std::env::temp_dir().join(format!("sigo-snapshot-key-{}", uuid::Uuid::new_v4()));
-    let created = load_or_create_snapshot_key(&dir).unwrap();
+    let created = load_or_create_snapshot_key(&dir, 0).unwrap();
     let raw = std::fs::read_to_string(dir.join("snapshot-key.json")).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
     let key = parsed["keyBase64Url"].as_str().unwrap();
@@ -66,8 +66,8 @@ fn snapshot_key_is_redacted_in_debug_and_keeps_its_file_format() {
     assert_eq!(
         raw,
         format!(
-            "{{\n  \"keyId\": \"{}\",\n  \"keyBase64Url\": \"{key}\"\n}}\n",
-            created.key_id
+            "{{\n  \"keyId\": \"{}\",\n  \"keyBase64Url\": \"{key}\",\n  \"revocationEpoch\": 0,\n  \"published\": false\n}}\n",
+            created.material.key_id
         )
     );
     let _ = std::fs::remove_dir_all(&dir);

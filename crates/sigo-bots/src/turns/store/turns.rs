@@ -8,8 +8,8 @@ use super::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
-/// [`crate::turn_machine::BotDurableState::context_tainted`] for a turn about to be inserted.
-fn context_tainted_tx(conn: &Connection, bot_id: &str) -> Result<bool, StoreError> {
+/// [`crate::turn_machine::BotDurableState::context_tainted`] of the stored conversation.
+pub(crate) fn context_tainted_conn(conn: &Connection, bot_id: &str) -> Result<bool, StoreError> {
     Ok(load_bot_state_conn(conn, bot_id, "")?.is_some_and(|state| state.context_tainted()))
 }
 
@@ -141,7 +141,7 @@ impl TurnStore {
                 }
             }
 
-            let effective_tainted = input.tainted || context_tainted_tx(&tx, &input.bot_id)?;
+            let effective_tainted = input.tainted || context_tainted_conn(&tx, &input.bot_id)?;
 
             tx.execute(
                 "INSERT INTO bot_turns (
@@ -248,7 +248,7 @@ impl TurnStore {
             if query_turn_by_op(&tx, &operation_id)?.is_some() {
                 return Ok(None);
             }
-            let effective_tainted = tainted || context_tainted_tx(&tx, &bot_id)?;
+            let effective_tainted = tainted || context_tainted_conn(&tx, &bot_id)?;
             tx.execute(
                 "INSERT INTO bot_turns (
                     id, bot_id, operation_id, kind, status, tainted, taint_source,
