@@ -41,10 +41,11 @@ pub use health::{
 };
 pub use logging::{
     DAEMON_LOG_DIR_NAME, DAEMON_LOG_FILE_NAME, DEFAULT_MAX_LOG_FILE_BYTES, DEFAULT_MAX_LOG_FILES,
-    LogRotationConfig, MAX_LOG_LINE_BYTES, RUNTIME_LOG_FILE_NAME, RedactedTerminalPayload,
-    RedactingEventWriter, RotatingOwnerLogWriter, build_daemon_subscriber, daemon_log_path,
-    init_daemon_logging, init_runtime_logging, parse_log_filter, read_daemon_log_tail,
-    redact_log_message, rotated_log_path, runtime_log_path,
+    DESKTOP_LOG_FILE_NAME, DESKTOP_MAX_LOG_FILES, LogForwarder, LogRotationConfig,
+    MAX_LOG_LINE_BYTES, RUNTIME_LOG_FILE_NAME, RedactedTerminalPayload, RedactingEventWriter,
+    RotatingOwnerLogWriter, build_daemon_subscriber, build_desktop_subscriber, daemon_log_path,
+    desktop_log_path, init_daemon_logging, init_desktop_logging, init_runtime_logging,
+    parse_log_filter, read_daemon_log_tail, redact_log_message, rotated_log_path, runtime_log_path,
 };
 #[cfg(unix)]
 pub use paths::current_euid;

@@ -115,8 +115,10 @@ function runNsh(args, { cwd = APP_DIR, env = process.env } = {}) {
 }
 
 /**
- * Environment for `nsh test`: a throwaway state directory and no inherited core, credentials or
- * daemon management, so tests never reach the developer's Host daemon, account or Keychain.
+ * Environment for NSH commands that load the native module without being the app the developer
+ * uses: a throwaway state directory and no inherited core, credentials or daemon management, so
+ * they never reach the developer's Host daemon, logs, account or Keychain. `nsh test` runs the
+ * module, and a build runs it once to read its exports.
  */
 export function testEnvironment(stateRoot, env = process.env) {
   const { HC_SOCKET: _core, SIGO_TOKEN: _token, SIGO_DEV_KEYCHAIN: _keychain, ...inherited } = env;
@@ -134,9 +136,13 @@ function runTests(args) {
       "nsh test --release would use the login Keychain: only debug builds isolate it. Run without --release.",
     );
   }
-  const stateRoot = mkdtempSync(join(tmpdir(), "sigo-nsh-test-"));
+  return runNshIsolated(["test", ".", ...args]);
+}
+
+function runNshIsolated(args, { cwd } = {}) {
+  const stateRoot = mkdtempSync(join(tmpdir(), "sigo-nsh-"));
   try {
-    return runNsh(["test", ".", ...args], { env: testEnvironment(stateRoot) });
+    return runNsh(args, { cwd, env: testEnvironment(stateRoot) });
   } finally {
     rmSync(stateRoot, { recursive: true, force: true });
   }
@@ -253,15 +259,15 @@ function main(argv) {
       return runNsh(["run", ".", ...rest]);
     case "check": {
       const tsc = repoTscPath();
-      return runNsh(["check", ".", ...(tsc ? ["--tsc", tsc] : []), ...rest]);
+      return runNshIsolated(["check", ".", ...(tsc ? ["--tsc", tsc] : []), ...rest]);
     }
     case "build":
-      return runNsh(["build", ".", ...rest]);
+      return runNshIsolated(["build", ".", ...rest]);
     case "test":
       return runTests(rest);
     case "package": {
       const outDir = resolve(APP_DIR, ".nsh/out/release");
-      const status = runNsh([
+      const status = runNshIsolated([
         "package",
         "--target",
         "macos",
@@ -280,7 +286,7 @@ function main(argv) {
       const stageDir = resolve(APP_DIR, ".nsh/automation-app");
       const outDir = resolve(APP_DIR, ".nsh/out/automation");
       stageAutomationApp(stageDir);
-      const status = runNsh(
+      const status = runNshIsolated(
         ["package", "--target", "macos", "--sign", "-", "--out", outDir, ".", ...rest],
         { cwd: stageDir },
       );
@@ -295,7 +301,7 @@ function main(argv) {
         console.error("Usage: node apps/desktop/scripts/nsh-cli.mjs in <app-dir> <nsh args...>");
         return 2;
       }
-      return runNsh(args, { cwd: resolve(appDir) });
+      return runNshIsolated(args, { cwd: resolve(appDir) });
     }
     default:
       return runNsh([command, ...rest]);
