@@ -549,11 +549,12 @@ async fn doctor_compares_release_versions_of_the_cli_and_the_daemon() {
             .expect("version check")["code"]
             .clone()
     };
-    assert_eq!(version_check("0.1.30"), "compatible");
-    assert_eq!(version_check("0.1.31"), "version_mismatch");
-
+    let same_release = version_check("0.1.30");
+    let other_release = version_check("0.1.31");
     daemon.stop();
     let _ = fs::remove_dir_all(&root);
+    assert_eq!(same_release, "compatible");
+    assert_eq!(other_release, "version_mismatch");
 }
 
 #[cfg(unix)]
