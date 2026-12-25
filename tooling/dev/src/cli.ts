@@ -205,7 +205,6 @@ async function main(): Promise<number> {
         coreSocket: core.socket,
       },
       {
-        computerName: agentEnv ? instance : undefined,
         onReady: (next) => {
           if (!instanceRecord) return;
           instanceRecord = {

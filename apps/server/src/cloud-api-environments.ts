@@ -22,7 +22,7 @@ import {
   provisionCloudEnvironment,
   setAccountPlan,
 } from "@sigo/cloud-environments/server";
-import { findEnvironmentLinkState } from "@sigo/relay/server";
+import { findEnvironmentLinkState, recordEnvironmentOrigin } from "@sigo/relay/server";
 
 import {
   jsonResponse,
@@ -126,21 +126,26 @@ export async function handleCreateCloudEnvironment(
   );
   if (!parsed.success) return jsonResponse({ error: "invalid_request" }, 400, headers);
 
+  const { environmentId } = parsed.data;
+
   const plan = await getOrInitAccountPlan(deps.db, accountId);
   if (plan.plan === "free" || plan.dailyLimitSeconds <= 0) {
     return jsonResponse({ error: "plan_upgrade_required" }, 402, headers);
   }
 
   const provisioned = await provisionCloudEnvironment(deps.db, {
-    environmentId: parsed.data.environmentId,
+    environmentId,
     accountId,
     name: parsed.data.name,
   });
   if (provisioned.status === "taken") {
     return jsonResponse({ error: "environment_taken" }, 409, headers);
   }
-  const stub = deps.cloudEnvironments.getByName(parsed.data.environmentId);
-  const status = await stub.configure(parsed.data.environmentId, accountId);
+  const link = await findEnvironmentLinkState(deps.db, environmentId);
+  if (link?.accountId === accountId)
+    await recordEnvironmentOrigin(deps.db, { ...link, environmentId }, { kind: "cloud" });
+  const stub = deps.cloudEnvironments.getByName(environmentId);
+  const status = await stub.configure(environmentId, accountId);
   return jsonResponse(status, provisioned.status === "created" ? 201 : 200, headers);
 }
 

@@ -36,14 +36,14 @@ impl EnvironmentPort for DaemonEnvironmentPort {
     }
 
     fn environment_name(&self) -> String {
-        crate::account_link::resolve_environment_name()
+        sigo_host_core::EnvironmentStore::new(&self.state_dir).computer_name()
     }
 
     fn active_link(&self) -> Option<EnvironmentLink> {
         let snapshot = crate::relay_link::read_environment_snapshot(&self.state_dir)
             .ok()
             .flatten()?;
-        if snapshot.unlinked_at.is_some() {
+        if snapshot.ended.is_some() {
             return None;
         }
         Some(EnvironmentLink {

@@ -24,15 +24,13 @@ use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::webhooks::{
     RELAY_WEBHOOK_ACK, RELAY_WEBHOOK_DELIVER, RELAY_WEBHOOK_DRAIN,
 };
-use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::sync::MutexExt;
-use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::computer::mark_account_link_unlinked_cas;
 use crate::live_preview::{
     PreviewProxyRequest, PreviewProxyResponse, RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE,
 };
@@ -41,10 +39,15 @@ use crate::relay_responder::{
 };
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::has_webhook_endpoints;
-use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
+use sigo_host_core::{
+    EndedLink, EnvironmentStore, EnvironmentStoreError, LinkEnd, resolve_environment_origin,
+};
 
 const CHANNEL_KEY_PUBLISH_INTERVAL: Duration = Duration::from_hours(1);
 const CHANNEL_KEY_RETRY_INTERVAL: Duration = Duration::from_secs(60);
+const ORIGIN_RETRY_INTERVAL: Duration = Duration::from_secs(60);
+/// Wait after a Service that does not know the route yet, or no longer knows the link.
+const ORIGIN_UNKNOWN_RETRY_INTERVAL: Duration = Duration::from_hours(1);
 const LINK_POLL_INTERVAL: Duration = Duration::from_mins(5);
 const CLOCK_JUMP_THRESHOLD: Duration = Duration::from_secs(2);
 const MAX_ACTIVE_TUNNELS: usize = MAX_RELAY_CHANNELS + RELAY_V2_POOL_SIZE + RELAY_V2_DIAL_LIMIT;
@@ -82,7 +85,7 @@ pub(crate) struct LinkedEnvironmentSnapshot {
     pub service_origin: String,
     pub account_id: String,
     pub linked_at: i64,
-    pub unlinked_at: Option<i64>,
+    pub ended: Option<EndedLink>,
     pub identity_pkcs8: Option<SecretBytes>,
     pub trusted_devices: u32,
 }
@@ -186,7 +189,7 @@ pub(crate) fn read_environment_snapshot(
         service_origin: snapshot.service_origin,
         account_id: snapshot.account_id,
         linked_at: snapshot.linked_at,
-        unlinked_at: snapshot.unlinked_at,
+        ended: snapshot.ended,
         identity_pkcs8: snapshot.identity_pkcs8,
         trusted_devices,
     }))
@@ -212,7 +215,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
             }
 
             let snapshot = match read_environment_snapshot(&rpc_state.state_dir) {
-                Ok(Some(snap)) if snap.unlinked_at.is_none() => snap,
+                Ok(Some(snap)) if snap.ended.is_none() => snap,
                 Ok(_) => {
                     rpc_state.relay_state.set(RelayHealthState::Unconfigured);
                     rpc_state.supervision.recover("relay");
@@ -307,6 +310,8 @@ pub(crate) fn spawn_relay_supervisor_tracked(
 /// - Verifies Account link status (`POST /v1/environment-link`) and automatically marks local
 ///   state unlinked if the Service removed this link.
 /// - Publishes/rotates the signed channel key certificate (`PUT /v1/account/environments/:id/channel-key`).
+/// - Reports the origin of this Environment once (`PUT /v1/account/environments/:id/origin`).
+/// - Follows the name that the Service lists this Computer under (`GET /v1/account/environments/:id/name`).
 /// - Maintains the authenticated `sigo-v2` Relay control socket with fast wake/network-change reconnect
 ///   and Noise NK + mux data tunnel termination.
 async fn run_linked_relay_loop(
@@ -356,6 +361,23 @@ async fn run_linked_relay_loop(
         snapshot.environment_id.clone(),
         Arc::clone(&signer),
         client.clone(),
+        link_token.clone(),
+    ));
+    link_tracker.spawn(report_origin(
+        rpc_state.state_dir.clone(),
+        service_origin,
+        snapshot.clone(),
+        Arc::clone(&signer),
+        client.clone(),
+        link_token.clone(),
+    ));
+
+    link_tracker.spawn(follow_listed_name(
+        rpc_state.state_dir.clone(),
+        snapshot.clone(),
+        Arc::clone(&signer),
+        client.clone(),
+        rpc_state.relay_state.link_generation(),
         link_token.clone(),
     ));
 
@@ -474,7 +496,7 @@ fn link_still_matches(state_dir: &Path, expected: &LinkedEnvironmentSnapshot) ->
     let Ok(Some(current)) = read_environment_snapshot(state_dir) else {
         return false;
     };
-    current.unlinked_at.is_none()
+    current.ended.is_none()
         && current.environment_id == expected.environment_id
         && current.service_origin == expected.service_origin
         && current.account_id == expected.account_id
@@ -495,7 +517,9 @@ async fn link_changed(
 }
 
 /// Checks `POST /v1/environment-link`; returns `true` if the Service authoritatively reports
-/// `linked == false` (and marks the local `account_link` unlinked in `environment.sqlite`).
+/// `linked == false` (and marks the local `account_link` unlinked or superseded in
+/// `environment.sqlite`). Either state is permanent until the user links this computer again, so a
+/// replaced daemon never takes its place back by itself (ADR-0100).
 async fn verify_link_removed(
     state_dir: &Path,
     client: &ServiceClient,
@@ -515,20 +539,120 @@ async fn verify_link_removed(
     };
     match res {
         Ok(status) if !status.linked => {
+            let reason = if status.superseded {
+                LinkEnd::Superseded
+            } else {
+                LinkEnd::Unlinked
+            };
             tracing::info!(
                 environment_id = %snapshot.environment_id,
-                "Service reported Computer unlinked; marking local link unlinked"
+                ?reason,
+                "Service reported that this Computer is no longer linked"
             );
-            let _ = mark_account_link_unlinked_cas(
-                state_dir,
+            let _ = EnvironmentStore::new(state_dir).mark_account_link_ended_cas(
                 &snapshot.service_origin,
                 &snapshot.account_id,
                 snapshot.linked_at,
-                SystemClock.now().0,
+                EndedLink::now(reason),
             );
             true
         }
         _ => false,
+    }
+}
+
+/// Tells the Service what this Environment is on its computer (ADR-0100) and retries until the
+/// Service has it. A computer linked before origins has no other way to state one, because the
+/// daemon holds no Account credential.
+pub(crate) async fn report_origin(
+    state_dir: PathBuf,
+    service_origin: ServiceOrigin,
+    snapshot: LinkedEnvironmentSnapshot,
+    identity: Arc<EnvironmentSigner>,
+    client: ServiceClient,
+    link_token: CancellationToken,
+) {
+    let store = EnvironmentStore::new(state_dir);
+    let LinkedEnvironmentSnapshot {
+        environment_id,
+        account_id,
+        ..
+    } = snapshot;
+    loop {
+        let retry = match resolve_environment_origin(&store, service_origin.as_str(), &account_id) {
+            Ok(origin) => {
+                let report = client.report_environment_origin(
+                    &identity,
+                    &environment_id,
+                    &account_id,
+                    &origin,
+                );
+                let reported = tokio::select! {
+                    biased;
+                    () = link_token.cancelled() => return,
+                    res = report => res,
+                };
+                match reported {
+                    Ok(()) => return,
+                    Err(err) => {
+                        tracing::debug!(error = %err, "environment origin report will retry");
+                        if matches!(err, ServiceError::NotFound) {
+                            ORIGIN_UNKNOWN_RETRY_INTERVAL
+                        } else {
+                            ORIGIN_RETRY_INTERVAL
+                        }
+                    }
+                }
+            }
+            Err(err) => {
+                tracing::debug!(error = %err, "environment origin will be resolved again");
+                ORIGIN_RETRY_INTERVAL
+            }
+        };
+        tokio::select! {
+            biased;
+            () = link_token.cancelled() => return,
+            () = tokio::time::sleep(retry) => {}
+        }
+    }
+}
+
+/// Keeps the name that the Service lists this Computer under, so that approvals and the local
+/// catalog use the one that every client shows. The user can rename it from any device, so it is
+/// read again every few minutes, and at once after a change made through this daemon.
+pub(crate) async fn follow_listed_name(
+    state_dir: PathBuf,
+    snapshot: LinkedEnvironmentSnapshot,
+    identity: Arc<EnvironmentSigner>,
+    client: ServiceClient,
+    mut link_generation: watch::Receiver<u64>,
+    link_token: CancellationToken,
+) {
+    let store = EnvironmentStore::new(state_dir);
+    let mut known: Option<String> = None;
+    loop {
+        let read = tokio::select! {
+            biased;
+            () = link_token.cancelled() => return,
+            res = client.read_environment_name(&identity, &snapshot.environment_id) => res,
+        };
+        match read {
+            Ok(name) if known.as_ref() != Some(&name) => {
+                match store.save_listed_name(&snapshot.service_origin, &snapshot.account_id, &name)
+                {
+                    Ok(()) => known = Some(name),
+                    Err(err) => tracing::debug!(error = %err, "computer name was not saved"),
+                }
+            }
+            Ok(_) => {}
+            Err(err) => tracing::debug!(error = %err, "computer name will be read again"),
+        }
+        tokio::select! {
+            biased;
+            () = link_token.cancelled() => return,
+            Ok(()) = link_generation.changed() => {}
+            () = tokio::time::sleep(LINK_POLL_INTERVAL) => {}
+        }
     }
 }
 
@@ -1045,11 +1169,27 @@ mod tests {
     fn a_late_unlinked_answer_cannot_undo_a_newer_link() {
         let (dir, store, old) = linked("acct-1");
         store.save_account_link(SERVICE, "acct-1", None).unwrap();
-        let _ = mark_account_link_unlinked_cas(&dir, SERVICE, "acct-1", old.linked_at, 1);
+        let _ = store.mark_account_link_ended_cas(
+            SERVICE,
+            "acct-1",
+            old.linked_at,
+            EndedLink {
+                at: 1,
+                reason: LinkEnd::Unlinked,
+            },
+        );
         assert!(link_still_matches(&dir, &old));
 
         let current = read_environment_snapshot(&dir).unwrap().unwrap();
-        let _ = mark_account_link_unlinked_cas(&dir, SERVICE, "acct-1", current.linked_at, 1);
+        let _ = store.mark_account_link_ended_cas(
+            SERVICE,
+            "acct-1",
+            current.linked_at,
+            EndedLink {
+                at: 1,
+                reason: LinkEnd::Unlinked,
+            },
+        );
         assert!(!link_still_matches(&dir, &old));
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -15,10 +15,12 @@ export function createRelayControl(relays: DurableObjectNamespace<EnvironmentRel
       Promise.all(ids.map((id) => relays.getByName(id).status())),
     publishLink: (environmentId: string, link: RelayLink) =>
       relays.getByName(environmentId).publishLink(link),
-    fenceLink: (environmentId: string, generation: string) =>
-      relays.getByName(environmentId).fenceLink(generation),
-    disconnectLink: (environmentId: string, generation: string) =>
-      relays.getByName(environmentId).disconnectLink(environmentId, generation),
+    fenceLink: (environmentId: string, generation: string, onlyOffline?: boolean) =>
+      relays.getByName(environmentId).fenceLink(generation, onlyOffline),
+    disconnectLink: (environmentId: string, generation: string, superseded?: RelayLink) =>
+      relays.getByName(environmentId).disconnectLink(environmentId, generation, superseded),
+    isSuperseded: (environmentId: string, accountId: string) =>
+      relays.getByName(environmentId).isSuperseded(accountId),
     enqueueWebhook: (
       environmentId: string,
       accountId: string,
@@ -58,12 +60,16 @@ export class RelayControl extends WorkerEntrypoint<{
     return this.#control().publishLink(environmentId, link);
   }
 
-  fenceLink(environmentId: string, generation: string) {
-    return this.#control().fenceLink(environmentId, generation);
+  fenceLink(environmentId: string, generation: string, onlyOffline?: boolean) {
+    return this.#control().fenceLink(environmentId, generation, onlyOffline);
   }
 
-  disconnectLink(environmentId: string, generation: string) {
-    return this.#control().disconnectLink(environmentId, generation);
+  disconnectLink(environmentId: string, generation: string, superseded?: RelayLink) {
+    return this.#control().disconnectLink(environmentId, generation, superseded);
+  }
+
+  isSuperseded(environmentId: string, accountId: string) {
+    return this.#control().isSuperseded(environmentId, accountId);
   }
 
   enqueueWebhook(

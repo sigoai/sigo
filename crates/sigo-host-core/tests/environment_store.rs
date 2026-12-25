@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use sigo_host_core::{
-    ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN, EnvironmentStore, EnvironmentStoreError,
+    ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN, EndedLink, EnvironmentStore,
+    EnvironmentStoreError, LinkEnd,
 };
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_store::{SqliteStore, StoreConfig, ensure_private_dir};
@@ -107,7 +108,7 @@ fn account_link_save_cas_unlink_snapshot_and_fast_read_round_trip() {
     assert_eq!(link.service, "https://api.sigo.test");
     assert_eq!(link.account_id, "acct-1");
     assert_eq!(link.account_name.as_deref(), Some("Ada Lovelace"));
-    assert!(link.unlinked_at.is_none());
+    assert!(link.ended.is_none());
 
     let fast = store.read_account_link_snapshot_fast().unwrap().unwrap();
     assert_eq!(fast.service, link.service);
@@ -129,34 +130,33 @@ fn account_link_save_cas_unlink_snapshot_and_fast_read_round_trip() {
     // CAS unlink rejects stale linked_at and succeeds with matching linked_at.
     assert!(
         !store
-            .mark_account_link_unlinked_cas(
+            .mark_account_link_ended_cas(
                 "https://api.sigo.test",
                 "acct-1",
                 link.linked_at - 1,
-                link.linked_at + 100,
+                EndedLink {
+                    at: link.linked_at + 100,
+                    reason: LinkEnd::Unlinked,
+                },
             )
             .unwrap()
     );
     assert!(
         store
-            .mark_account_link_unlinked_cas(
+            .mark_account_link_ended_cas(
                 "https://api.sigo.test",
                 "acct-1",
                 link.linked_at,
-                link.linked_at + 100,
+                EndedLink {
+                    at: link.linked_at + 100,
+                    reason: LinkEnd::Unlinked,
+                },
             )
             .unwrap()
     );
     assert!(store.read_active_account_link().unwrap().is_none());
     assert!(store.read_linked_signer().unwrap().is_none());
-    assert!(
-        store
-            .read_account_link()
-            .unwrap()
-            .unwrap()
-            .unlinked_at
-            .is_some()
-    );
+    assert!(store.read_account_link().unwrap().unwrap().ended.is_some());
 
     // Re-linking advances linked_at monotonically and clears unlinked_at.
     store
@@ -165,7 +165,7 @@ fn account_link_save_cas_unlink_snapshot_and_fast_read_round_trip() {
     let relinked = store.read_active_account_link().unwrap().unwrap();
     assert_eq!(relinked.account_id, "acct-2");
     assert!(relinked.linked_at > link.linked_at);
-    assert!(relinked.unlinked_at.is_none());
+    assert!(relinked.ended.is_none());
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -209,6 +209,37 @@ fn core_selection_and_account_link_lock_and_schema_plan_work() {
 }
 
 #[test]
+fn the_computer_name_is_the_listed_one_only_while_linked_to_that_account() {
+    let dir = temp_state_dir("sigo-hc-env-name");
+    let store = EnvironmentStore::new(&dir);
+    let default = store.computer_name();
+    assert_ne!(default, "");
+    store.load_or_create_environment_id().unwrap();
+
+    store
+        .save_account_link_at("https://sigo.test", "acct-1", 1, None, None)
+        .unwrap();
+    assert_eq!(store.computer_name(), default);
+    store
+        .save_listed_name("https://sigo.test", "acct-1", "Studio 2")
+        .unwrap();
+    assert_eq!(store.computer_name(), "Studio 2");
+    // It is on disk, so a restarted daemon has it before it reaches the Service.
+    assert_eq!(EnvironmentStore::new(&dir).computer_name(), "Studio 2");
+
+    store
+        .save_account_link_at("https://sigo.test", "acct-2", 2, None, None)
+        .unwrap();
+    assert_eq!(store.computer_name(), default);
+    store
+        .save_account_link_at("https://sigo.test", "acct-1", 3, Some(4), None)
+        .unwrap();
+    assert_eq!(store.computer_name(), default);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn corrupt_environment_database_reports_error_on_read() {
     let dir = temp_state_dir("sigo-hc-env-corrupt");
     fs::write(dir.join(ENVIRONMENT_DB_FILE), b"not-a-sqlite-database").unwrap();
@@ -217,4 +248,42 @@ fn corrupt_environment_database_reports_error_on_read() {
     assert!(store.read_link_snapshot().is_err());
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_superseded_link_stays_superseded_until_the_computer_is_linked_again() {
+    let dir = temp_state_dir("superseded");
+    let store = EnvironmentStore::new(&dir);
+    store.load_or_create_environment_id().unwrap();
+    let state = || {
+        let row = store.read_account_link().unwrap().unwrap();
+        let snapshot = store.read_link_snapshot().unwrap().unwrap();
+        let fast = store.read_account_link_snapshot_fast().unwrap().unwrap();
+        assert_eq!(row.ended, snapshot.ended);
+        assert_eq!(row, fast);
+        row.state()
+    };
+    let link = |reason| {
+        store
+            .save_account_link("https://api.sigo.test", "acct-1", None)
+            .unwrap();
+        assert_eq!(state(), "linked");
+        let at = store.read_account_link().unwrap().unwrap().linked_at;
+        assert!(
+            store
+                .mark_account_link_ended_cas(
+                    "https://api.sigo.test",
+                    "acct-1",
+                    at,
+                    EndedLink { at: at + 1, reason }
+                )
+                .unwrap()
+        );
+        assert!(store.read_active_account_link().unwrap().is_none());
+    };
+    link(LinkEnd::Superseded);
+    assert_eq!(state(), "superseded");
+    link(LinkEnd::Unlinked);
+    assert_eq!(state(), "unlinked");
+    let _ = fs::remove_dir_all(dir);
 }

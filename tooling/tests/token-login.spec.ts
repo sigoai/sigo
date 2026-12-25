@@ -1,7 +1,6 @@
 import { once } from "node:events";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
-import { hostname } from "node:os";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -13,7 +12,6 @@ import {
   createdPersonalAccessTokenSchema,
   generatePersonalAccessToken,
 } from "../../contexts/accounts/src/contract.ts";
-import { normalizeComputerName } from "../../contexts/environment/src/contract.ts";
 import { accountEnvironmentsSchema } from "../../contexts/relay/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
@@ -89,7 +87,7 @@ test("--token links this computer without a Device code; the computer is listed 
   const token = await createToken(target, session, 30);
 
   const result = runSigo(
-    loginEnv(target.origin.origin, "state"),
+    loginEnv(target.origin.origin, "state", { SIGO_COMPUTER_NAME: "Studio" }),
     "computer",
     "link",
     "--token",
@@ -102,7 +100,7 @@ test("--token links this computer without a Device code; the computer is listed 
   expect(result.output.includes(token.token)).toBe(false);
   expect(result.output).not.toContain("Warning: this personal access token expires");
   const listed = await computers(target, session);
-  expect(listed.map(({ name }) => name)).toEqual([normalizeComputerName(hostname())]);
+  expect(listed.map(({ name }) => name)).toEqual(["Studio"]);
 
   // Local state holds only the account link: the token appears in no file under HOME.
   const files = filesUnder(root ?? "");

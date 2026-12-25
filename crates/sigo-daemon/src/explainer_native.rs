@@ -86,7 +86,7 @@ impl NativeExplainerClient {
             .ok()
             .flatten()
             .filter(|link| {
-                link.unlinked_at.is_none()
+                link.ended.is_none()
                     && link.account_id == request.account_id
                     && link.service_origin == request.service_origin
             })

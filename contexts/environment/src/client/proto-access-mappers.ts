@@ -113,6 +113,13 @@ export function decodeProtoAccountLinkStatus(
           expiresAt: login.expiresAtMs ?? null,
           ...(login.quota !== undefined ? { quota: login.quota } : {}),
           ...(login.reason !== undefined ? { reason: login.reason } : {}),
+          ...(login.computer && {
+            computer: {
+              id: login.computer.id,
+              name: login.computer.name,
+              generation: login.computer.generation,
+            },
+          }),
         }
       : null,
   });

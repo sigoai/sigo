@@ -59,6 +59,7 @@ export const iosMetrics = {
 
 /** Measured Android (M3) metrics (dp). */
 export const androidMetrics = {
+  "hit-target": 48,
   "navigation-bar-height": 80,
   "navigation-bar-bottom": 12,
   "top-app-bar-height": 64,

@@ -6,7 +6,7 @@ Run `sigo --help` to see the commands, or `sigo COMMAND --help` for arguments an
 
 ## Account sign-in
 
-`sigo login` opens your browser to sign in and saves the credential in the OS keychain for the selected Service and state directory. In a terminal it offers to link this Computer after sign-in. Run `sigo computer link` if you want to link it later. For a one-time link, use `sigo computer link --device-code` or `sigo computer link --token` (reads stdin when passed without a value).
+`sigo login` opens your browser to sign in and saves the credential in the OS keychain for the selected Service and state directory. In a terminal it offers to link this Computer after sign-in. Run `sigo computer link` if you want to link it later. For a one-time link, use `sigo computer link --device-code` or `sigo computer link --token` (reads stdin when passed without a value). If another running Sigo is already linked as this Computer, the command explains it and asks before it replaces that link. Without a terminal, pass `--replace`.
 
 `sigo whoami` reports the active account and Service. In CI, set `SIGO_TOKEN` to a Personal access token. It takes precedence over a stored credential and remains in the process environment. To explicitly save a Personal access token as a CLI credential, unset `SIGO_TOKEN` and pipe the token into `sigo login --token`.
 
@@ -16,7 +16,7 @@ On Linux without Secret Service, Sigo reports when it saves a credential in a mo
 
 ## Computers and devices
 
-`sigo computer list` shows the account's linked Computers and their Relay online status. `sigo computer view [computer]` shows one link. Refer to a Computer by its name, ID, or a unique prefix. Without a reference, `view` and `unlink` select this Computer when linked. `sigo computer rename [computer] <name>` changes the display name in your account. `sigo computer unlink [computer]` removes the selected link from your account and disconnects it from the Relay. For local recovery without CLI sign-in, use the Device code flow at `sigo unlink`.
+`sigo computer list` shows the account's linked Computers and their Relay online status, and marks development instances (`pnpm dev`) with `Development`; `--json` has `development`. `sigo computer view [computer]` shows one link. Refer to a Computer by its name, ID, or a unique prefix. Without a reference, `view` and `unlink` select this Computer when linked. `sigo computer rename [computer] <name>` changes the display name in your account. `sigo computer unlink [computer]` removes the selected link from your account and disconnects it from the Relay. For local recovery without CLI sign-in, use the Device code flow at `sigo unlink`.
 
 Cross-Computer rename and all Computer unlink operations require the local Host daemon to authorize the change. The daemon can reach an offline Computer through its Account link. In daemonless Account mode, you can rename this Computer. Use the Device code flow at `sigo unlink` for local recovery.
 

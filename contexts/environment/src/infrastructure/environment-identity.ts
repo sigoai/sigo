@@ -83,8 +83,7 @@ export function loadEnvironmentId(directory: string): string {
 }
 
 /**
- * Name of this Computer: a valid SIGO_COMPUTER_NAME (`pnpm dev:desktop --agent` names each worktree's computer after the
- * worktree; see computerNameOverrideSchema), otherwise the hostname. The variable is set when the process is spawned, never
+ * Name of this Computer: a valid SIGO_COMPUTER_NAME (see computerNameOverrideSchema), otherwise the hostname. The variable is set when the process is spawned, never
  * by mutating process.env at runtime. Shared source for Account linking, adding a mobile device, and sidebar Computer groups.
  */
 export function environmentName(env: NodeJS.ProcessEnv = process.env): string {

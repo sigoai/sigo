@@ -74,6 +74,12 @@ pub fn default_state_dir() -> PathBuf {
     {
         return PathBuf::from(explicit);
     }
+    installed_state_dir()
+}
+
+/// Returns `<HOME>/.sigo-host`, the state directory of the Installed environment (ADR-0100),
+/// whatever `SIGO_STATE_DIR` says.
+pub fn installed_state_dir() -> PathBuf {
     if let Ok(home) = std::env::var("HOME")
         && !home.is_empty()
     {

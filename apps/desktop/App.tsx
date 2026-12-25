@@ -19,6 +19,7 @@ import {
 } from "sigo-native";
 
 import { SensitiveActionDialog, SensitiveActionPresenter } from "./src/account/index.ts";
+import { ComputerPlaceNotice } from "./src/computer-place/index.ts";
 import { DesktopShell } from "./src/DesktopShell.tsx";
 import { connectReadyExplainers } from "./src/explainer-ready/index.ts";
 import { LivePreviewWindows } from "./src/live-preview/index.ts";
@@ -53,6 +54,7 @@ const livePreviews = await SigoLivePreview.snapshot();
 connectReadyExplainers({ cards: await SigoExplainerReady.snapshot(), shortcuts });
 
 const mainWindowOpen = signal(true);
+const mainWindowFocused = signal(false);
 const windowWidth = signal(1280);
 const isFullScreen = signal(false);
 // Creating the menu bar item takes main-thread time that the first window needs more. NSH shows a
@@ -120,6 +122,11 @@ mount(() => (
     />
     <UpdateHandoff layout={layout} webSurface={webSurface} />
     <AgentNotifications inbox={sidebarInbox} onOpenWindow={openMainWindow} />
+    <ComputerPlaceNotice
+      computers={computers}
+      mainWindowFocused={mainWindowFocused}
+      onOpenDevices={() => openSettings("devices")}
+    />
     <Window
       id="main"
       open={mainWindowOpen() && computerSnapshot().windowOpen}
@@ -137,6 +144,7 @@ mount(() => (
         windowWidth.set(event.bounds.size.width);
       }}
       onFocusChange={({ focused }) => {
+        mainWindowFocused.set(focused);
         if (focused) mainInFrontSince.set(shortcuts().settingsRequest);
       }}
       onModeChange={(event) => {

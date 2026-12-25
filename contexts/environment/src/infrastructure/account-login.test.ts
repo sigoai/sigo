@@ -87,6 +87,7 @@ function register() {
     bearer: "register-session",
     stateDirectory,
     name: "Test computer",
+    origin: { kind: "development", hostKey: "h".repeat(43), label: "test" },
   });
 }
 

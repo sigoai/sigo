@@ -89,6 +89,8 @@ export async function startBlackBoxDaemonLinkedToRelay(options: {
     HOME: home,
     SIGO_STATE_DIR: stateDir,
     SIGO_SERVICE_ORIGIN: options.relayOrigin,
+    // Two computers of one test run on this Mac: the label tells them apart (ADR-0100).
+    SIGO_COMPUTER_NAME: options.name,
     HC_SOCKET: join(home, "missing-core.sock"),
     SIGO_CORE_SOCKETS: "[]",
     SIGO_PORT: "0",

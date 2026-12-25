@@ -9,6 +9,7 @@ import {
   pushAssociatedData,
   pushContentSchema,
   pushEnvelopeSchema,
+  type AccountPushRegistration,
   type WorkspacePushPayload,
 } from "@sigo/notifications/contract";
 import { readRelayOrigin } from "@sigo/relay/contract";
@@ -196,10 +197,16 @@ export async function registerAccountPush(
   if (options?.signal?.aborted) return "denied";
   const device = await getOrCreateAccountPushDevice();
   const platform = Platform.OS === "ios" ? "ios" : "android";
+  // Without this mark the gateway sends nothing from a development Environment to this phone (ADR-0100).
+  const registration: AccountPushRegistration = {
+    token,
+    platform,
+    ...(__DEV__ && { development: true }),
+  };
   const response = await fetch(new URL(accountPushDevicePath(device), service), {
     method: "PUT",
     headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ token, platform }),
+    body: JSON.stringify(registration),
     ...(options?.signal && { signal: options.signal }),
   });
   await response.body?.cancel();

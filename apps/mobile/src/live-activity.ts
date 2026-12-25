@@ -64,11 +64,18 @@ export function useLiveActivitySync(service: URL | undefined): void {
     if (!environment.success) return;
     const apnsEnvironment = environment.data;
     let current = true;
-    const send = (body: Omit<LiveActivityInstallation, "apnsEnvironment">, reconcile = false) =>
+    const send = (
+      body: Omit<LiveActivityInstallation, "apnsEnvironment" | "development">,
+      reconcile = false,
+    ) =>
       void liveActivityKey()
         .then(async (key) => {
           if (!current || !key) return;
-          const response = await register(service, key.installation, { apnsEnvironment, ...body });
+          const response = await register(service, key.installation, {
+            apnsEnvironment,
+            ...(__DEV__ && { development: true }),
+            ...body,
+          });
           if (!response) return;
           if (!reconcile) return response.body?.cancel();
           if ((await endedOnGateway(response)) && current) await module.endActivities();

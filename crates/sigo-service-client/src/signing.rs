@@ -189,14 +189,6 @@ impl ChannelKeyCertificate {
     }
 }
 
-pub fn environment_link_message(
-    service_origin: &str,
-    account_id: &str,
-    environment_id: &str,
-) -> String {
-    format!("Sigo environment link v1\0{service_origin}\0{account_id}\0{environment_id}")
-}
-
 pub fn channel_key_certificate_message(
     environment_id: &str,
     protocol_version: u32,

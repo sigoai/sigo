@@ -1,6 +1,9 @@
 import { z } from "zod";
 
 import { channelKeyCertificateSchema } from "./channel-key-certificate.ts";
+import { environmentLinkGenerationSchema } from "./environment-link-result.ts";
+import { environmentOriginSchema, reportedEnvironmentOriginSchema } from "./environment-origin.ts";
+import { isRelayId, RELAY_ID } from "./relay-id.ts";
 
 export {
   CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
@@ -10,6 +13,32 @@ export {
   verifyChannelKeyCertificate,
   type ChannelKeyCertificate,
 } from "./channel-key-certificate.ts";
+
+export {
+  environmentLinkMessage,
+  environmentOriginReportSchema,
+  environmentOriginSchema,
+  isDevelopmentEnvironment,
+  MAX_ORIGIN_LABEL,
+  reportedEnvironmentOriginSchema,
+  workbenchComputers,
+  type EnvironmentOrigin,
+  type EnvironmentOriginReport,
+  type ReportedEnvironmentOrigin,
+} from "./environment-origin.ts";
+
+export {
+  activeComputerSchema,
+  environmentLinkedSchema,
+  environmentLinkErrorSchema,
+  environmentLinkGenerationSchema,
+  environmentTakenReasonSchema,
+  type ActiveComputer,
+  type EnvironmentLinkError,
+  type EnvironmentTakenReason,
+} from "./environment-link-result.ts";
+
+export { isRelayId } from "./relay-id.ts";
 
 export const RELAY_PROTOCOL_V2 = "sigo-v2";
 export const RELAY_PAIRED = "paired";
@@ -26,18 +55,14 @@ export const RELAY_V2_WINDOW_BYTES: number = 256 * 1024;
 export const RELAY_V2_CLOSE = {
   environment_offline: 4404,
   environment_update_required: 4406,
+  /** Sent to a Host daemon: another Environment took the place of this one on its computer (ADR-0100). */
+  superseded: 4409,
   relay_dial_timeout: 4410,
   relay_overloaded: 4429,
 } as const;
 export const MAX_RELAY_CHANNELS = 64;
 export const MAX_RELAY_REQUEST_BODY = 4096;
 export { DEFAULT_MAX_STREAM_MESSAGE_BYTES, type StreamRoute } from "./stream-route.ts";
-
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-export function isRelayId(value: unknown): value is string {
-  return typeof value === "string" && uuid.test(value);
-}
 
 export function isEnvironmentKey(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{87}$/.test(value);
@@ -137,7 +162,10 @@ export function isAccountToken(value: unknown): value is string {
 // ---- Environments under an account (EnvironmentLink): Host daemon registers using an account session; Web lists them by account. ----
 
 export const ACCOUNT_ENVIRONMENTS_PATH = "/v1/account/environments";
+/** In code points, as the daemon and CLI count: one emoji is not two characters. */
 export const MAX_ENVIRONMENT_NAME = 64;
+const fitsEnvironmentName = (name: string): boolean =>
+  Array.from(name).length <= MAX_ENVIRONMENT_NAME;
 
 /** Status supplied by Relay for each persisted EnvironmentLink. */
 export interface EnvironmentStatus {
@@ -149,6 +177,23 @@ export interface EnvironmentStatus {
 /** DELETE with a Bearer account session and a link ETag in If-Match releases the slot. */
 export function accountEnvironmentPath(environmentId: string): string {
   return `${ACCOUNT_ENVIRONMENTS_PATH}/${environmentId}`;
+}
+
+const REMOVAL_CONDITION = "when";
+
+/**
+ * DELETE of another computer from a list: only while it is offline. The link generation does not change when a computer
+ * reconnects, so the Service checks and answers `link_changed` for one that is online. A computer that unlinks itself
+ * is online and uses `accountEnvironmentPath`.
+ */
+export function offlineAccountEnvironmentPath(environmentId: string): string {
+  return `${accountEnvironmentPath(environmentId)}?${REMOVAL_CONDITION}=offline`;
+}
+
+/** Undefined for a condition that this Service does not know. */
+export function readRemovalCondition(query: URLSearchParams): "always" | "offline" | undefined {
+  const condition = query.get(REMOVAL_CONDITION) ?? "always";
+  return condition === "always" || condition === "offline" ? condition : undefined;
 }
 
 export function readAccountEnvironmentPath(pathname: string): string | undefined {
@@ -170,6 +215,35 @@ export function readAccountEnvironmentChannelKeyPath(pathname: string): string |
     return readAccountEnvironmentPath(pathname.slice(0, -CHANNEL_KEY_PATH_SUFFIX.length));
 }
 
+const ORIGIN_PATH_SUFFIX = "/origin";
+
+/** PUT with an environment-signed `environmentOriginReportSchema` body to record the origin of an active link. */
+export function accountEnvironmentOriginPath(environmentId: string): string {
+  return accountEnvironmentPath(environmentId) + ORIGIN_PATH_SUFFIX;
+}
+
+export function readAccountEnvironmentOriginPath(pathname: string): string | undefined {
+  if (pathname.endsWith(ORIGIN_PATH_SUFFIX))
+    return readAccountEnvironmentPath(pathname.slice(0, -ORIGIN_PATH_SUFFIX.length));
+}
+
+const NAME_PATH_SUFFIX = "/name";
+
+/** Environment-signed GET of the name that every client shows for an active link; 200 `environmentNameSchema`. */
+export function accountEnvironmentNamePath(environmentId: string): string {
+  return accountEnvironmentPath(environmentId) + NAME_PATH_SUFFIX;
+}
+
+export function readAccountEnvironmentNamePath(pathname: string): string | undefined {
+  if (pathname.endsWith(NAME_PATH_SUFFIX))
+    return readAccountEnvironmentPath(pathname.slice(0, -NAME_PATH_SUFFIX.length));
+}
+
+export const environmentNameSchema: z.ZodObject<{ name: z.ZodString }> = z.object({
+  name: z.string().min(1),
+});
+export type EnvironmentName = z.infer<typeof environmentNameSchema>;
+
 /** The strong ETag `If-Match` carries for one persisted EnvironmentLink generation. */
 export function environmentLinkETag(generation: string): string {
   return `"${generation}"`;
@@ -182,10 +256,6 @@ export function readEnvironmentLinkETag(etag: string | null): string | undefined
   if (environmentLinkGenerationSchema.safeParse(generation).success) return generation;
 }
 
-export const environmentLinkGenerationSchema: z.ZodString = z
-  .string()
-  .refine((value) => isRelayId(value) || /^legacy-\d+$/.test(value));
-
 export const relayLinkSchema: z.ZodObject<{
   accountId: z.ZodString;
   publicKey: z.ZodString;
@@ -197,107 +267,45 @@ export const relayLinkSchema: z.ZodObject<{
 });
 export type RelayLink = z.infer<typeof relayLinkSchema>;
 
-/**
- * Proof of key possession payload when registering an EnvironmentLink: signed by the environment private key (ECDSA P-256, SHA-256, P1363).
- * Binds service, account, and environment so the proof cannot be replayed against another account or environment.
- */
-export function environmentLinkMessage(
-  serviceOrigin: string,
-  accountId: string,
-  environmentId: string,
-): string {
-  return `Sigo environment link v1\0${serviceOrigin}\0${accountId}\0${environmentId}`;
-}
-
 /** Request body for `POST ACCOUNT_ENVIRONMENTS_PATH` (Bearer account session). */
 export const environmentLinkRequestSchema: z.ZodObject<{
   environmentId: z.ZodString;
   publicKey: z.ZodString;
   name: z.ZodString;
   proof: z.ZodString;
+  origin: typeof reportedEnvironmentOriginSchema;
   channelKeyCertificate: z.ZodOptional<typeof channelKeyCertificateSchema>;
+  replaces: z.ZodOptional<typeof environmentLinkGenerationSchema>;
 }> = z.object({
-  environmentId: z.string().regex(uuid),
+  environmentId: z.string().regex(RELAY_ID),
   publicKey: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
-  name: z.string().trim().min(1).max(MAX_ENVIRONMENT_NAME),
+  // The default name of the computer; a name that the user chose stays in front of it.
+  name: z.string().trim().min(1).refine(fitsEnvironmentName),
   // base64url of a 64-byte P1363 signature.
   proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
+  origin: reportedEnvironmentOriginSchema,
   channelKeyCertificate: channelKeyCertificateSchema.optional(),
+  /**
+   * Generation of the link of the same computer that the user agreed to replace, although it may be running.
+   * Without it, only a link whose computer is offline is replaced.
+   */
+  replaces: environmentLinkGenerationSchema.optional(),
 });
-/** Request body for renaming an existing EnvironmentLink by its generation. */
+/**
+ * Request body for renaming an existing EnvironmentLink by its generation. When another computer in the account shows
+ * the name already, the Service adds a number to this one; the list has the result.
+ */
 export const environmentRenameSchema: z.ZodObject<{ name: z.ZodString }> = z.strictObject({
   name: z
     .string()
     .trim()
     .min(1)
-    .max(MAX_ENVIRONMENT_NAME)
+    .refine(fitsEnvironmentName)
     // oxlint-disable-next-line no-control-regex -- names are displayed in the terminal
     .regex(/^[^\u0000-\u001f\u007f-\u009f]+$/u),
 });
 
 export type EnvironmentLinkRequest = z.infer<typeof environmentLinkRequestSchema>;
-
-/** Registration succeeded: 200 `{ environmentId }`. */
-export const environmentLinkedSchema: z.ZodObject<{ environmentId: z.ZodString }> = z.object({
-  environmentId: z.string(),
-});
-
-/** Why an Environment ID is unavailable: another Account owns it, or this Account holds it under an older identity key. */
-export const environmentTakenReasonSchema: z.ZodEnum<{
-  other_account: "other_account";
-  key_changed: "key_changed";
-}> = z.enum(["other_account", "key_changed"]);
-export type EnvironmentTakenReason = z.infer<typeof environmentTakenReasonSchema>;
-
-/**
- * Stable error codes for failed registration: `session_required` (401), `invalid_request` / `invalid_proof` (400),
- * `quota_reached` (403, includes the account's environment quota), `environment_taken` (409, with `reason`: the environment
- * belongs to another account, or this account's record holds an older key; older Services omit `reason`),
- * `rate_limited` (429, too many requests from the same IP; also applies to GET list).
- */
-export const environmentLinkErrorSchema: z.ZodDiscriminatedUnion<
-  [
-    z.ZodObject<{ error: z.ZodLiteral<"quota_reached">; quota: z.ZodNumber }>,
-    z.ZodObject<{
-      error: z.ZodLiteral<"environment_taken">;
-      reason: z.ZodOptional<typeof environmentTakenReasonSchema>;
-    }>,
-    z.ZodObject<{
-      error: z.ZodEnum<{
-        session_required: "session_required";
-        credential_forbidden: "credential_forbidden";
-        invalid_request: "invalid_request";
-        invalid_proof: "invalid_proof";
-        rate_limited: "rate_limited";
-        link_changed: "link_changed";
-        link_precondition_required: "link_precondition_required";
-        unlink_pending: "unlink_pending";
-        link_pending: "link_pending";
-      }>;
-    }>,
-  ],
-  "error"
-> = z.discriminatedUnion("error", [
-  z.object({ error: z.literal("quota_reached"), quota: z.number().int().nonnegative() }),
-  z.object({
-    error: z.literal("environment_taken"),
-    reason: environmentTakenReasonSchema.optional(),
-  }),
-  z.object({
-    error: z.enum([
-      "session_required",
-      "credential_forbidden",
-      "invalid_request",
-      "invalid_proof",
-      "rate_limited",
-      "link_changed",
-      "link_precondition_required",
-      "unlink_pending",
-      "link_pending",
-    ]),
-  }),
-]);
-export type EnvironmentLinkError = z.infer<typeof environmentLinkErrorSchema>;
 
 /**
  * `GET ACCOUNT_ENVIRONMENTS_PATH`: the account's environment quota and linked environments (ordered by link time).
@@ -306,6 +314,12 @@ export type EnvironmentLinkError = z.infer<typeof environmentLinkErrorSchema>;
  * `publicKey` is the registered environment public key: devices use it to verify the environment signature in the end-to-end handshake (implicitly trusting the linked Service).
  * `channelKeyCertificate` is the latest published static channel key certificate, when available.
  * `generation` identifies the persisted link instance; `DELETE` sends it as `If-Match` to remove that computer (absent from older Services).
+ * `origin` is what the environment is on its computer (ADR-0100); absent until a link from before origins reports one.
+ * `duplicateOf` marks a second link of the same computer: the id of the environment that has its place.
+ * Linking either one again with `replaces` set to the generation of the other keeps only that one. The mark stays while
+ * that is unfinished, and the same request continues it.
+ * `updateBy` is the day (`2027-01-24`) by which a computer without an `origin` must run a newer Sigo; absent while the
+ * Service has no day set.
  */
 export const accountEnvironmentsSchema: z.ZodObject<{
   quota: z.ZodNumber;
@@ -319,6 +333,9 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       latencyMs: z.ZodNullable<z.ZodNumber>;
       lastSeenAt: z.ZodNullable<z.ZodCoercedDate>;
       generation: z.ZodOptional<typeof environmentLinkGenerationSchema>;
+      origin: z.ZodOptional<typeof environmentOriginSchema>;
+      duplicateOf: z.ZodOptional<z.ZodString>;
+      updateBy: z.ZodOptional<z.ZodISODate>;
       channelKeyCertificate: z.ZodCatch<z.ZodOptional<typeof channelKeyCertificateSchema>>;
     }>
   >;
@@ -334,6 +351,9 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       latencyMs: z.number().int().nonnegative().nullable(),
       lastSeenAt: z.coerce.date().nullable(),
       generation: environmentLinkGenerationSchema.optional(),
+      origin: environmentOriginSchema.optional(),
+      duplicateOf: z.string().optional(),
+      updateBy: z.iso.date().optional(),
       channelKeyCertificate: channelKeyCertificateSchema.optional().catch(undefined),
     }),
   ),
@@ -353,7 +373,7 @@ export const environmentLinkStatusRequestSchema: z.ZodObject<{
   includeActive: z.ZodOptional<z.ZodBoolean>;
   publicKey: z.ZodOptional<z.ZodString>;
 }> = z.object({
-  environmentId: z.string().regex(uuid),
+  environmentId: z.string().regex(RELAY_ID),
   accountId: z.string().min(1).max(128),
   includeActive: z.boolean().optional(),
   publicKey: z
@@ -363,15 +383,20 @@ export const environmentLinkStatusRequestSchema: z.ZodObject<{
 });
 export type EnvironmentLinkStatusRequest = z.infer<typeof environmentLinkStatusRequestSchema>;
 
-/** 200 `{ linked }`; returns 400 `{ error: "invalid_request" }` on invalid request body. */
+/**
+ * 200 `{ linked }`; `superseded` is true when the link is gone because another Environment took the place of this one on
+ * its computer (ADR-0100). Returns 400 `{ error: "invalid_request" }` on invalid request body.
+ */
 export const environmentLinkStatusSchema: z.ZodObject<{
   linked: z.ZodBoolean;
   active: z.ZodOptional<z.ZodBoolean>;
   keyMatches: z.ZodOptional<z.ZodBoolean>;
+  superseded: z.ZodOptional<z.ZodBoolean>;
 }> = z.object({
   linked: z.boolean(),
   active: z.boolean().optional(),
   keyMatches: z.boolean().optional(),
+  superseded: z.boolean().optional(),
 });
 export type EnvironmentLinkStatus = z.infer<typeof environmentLinkStatusSchema>;
 
@@ -449,7 +474,7 @@ export const bootstrapGrantClaimsSchema: z.ZodObject<{
 }> = z.object({
   iss: z.string(),
   sub: z.string().min(1).max(128),
-  aud: z.string().regex(uuid),
+  aud: z.string().regex(RELAY_ID),
   jti: z.string().min(16).max(128),
   iat: z.number().int(),
   exp: z.number().int(),

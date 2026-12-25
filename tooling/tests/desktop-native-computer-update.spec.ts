@@ -12,8 +12,6 @@ import {
   type TwoComputersEnv,
 } from "./two-computers-fixture.ts";
 
-const elementTextSchema = z.object({ text: z.string().nullable() });
-
 test.describe("native NSH desktop and a computer of another version @desktop-native", () => {
   test.skip(
     process.platform !== "darwin" || process.arch !== "arm64",
@@ -44,12 +42,12 @@ test.describe("native NSH desktop and a computer of another version @desktop-nat
     const { client } = desktop;
     const { remoteEnvId } = fixture;
     const row = `sidebar-row-computer:${remoteEnvId}`;
-    const hint = async () =>
-      elementTextSchema.parse(
-        await client.call("test.window.elementText", {
-          testId: `sidebar-extra-computer:${remoteEnvId}`,
-        }),
-      ).text;
+    // Not the hint in the row: the pointer stays on the row after its menu, and a row under the
+    // pointer shows its retry button in that place.
+    const rowLabel = async () =>
+      z
+        .object({ label: z.string().nullable() })
+        .parse(await client.call("test.window.elementLabel", { testId: row })).label;
     const status = async () => {
       const { computers: listed } = await computers.snapshot();
       return listed.find(({ environmentId }) => environmentId === remoteEnvId)?.status;
@@ -57,9 +55,6 @@ test.describe("native NSH desktop and a computer of another version @desktop-nat
 
     await signInNativeDesktop(desktop, fixture.site.service, fixture.github);
     await expect.poll(status, { timeout: 25_000 }).toBe("online");
-    const localEnvId = (await computers.snapshot()).computers.find(
-      ({ isSelf }) => isSelf,
-    )!.environmentId;
 
     for (const { version, label, refusal, menu } of [
       {
@@ -84,15 +79,13 @@ test.describe("native NSH desktop and a computer of another version @desktop-nat
         await fixture!.restartRemoteDaemon(incompatibleDaemon, {
           SIGO_FIXTURE_PROTOCOL_VERSION: version,
         });
-        await expect.poll(hint, { timeout: 45_000 }).toBe(label);
+        await expect.poll(rowLabel, { timeout: 45_000 }).toBe(`vps-tokyo, ${label}`);
 
         // Trying again asks the computer once more, and it still refuses.
         expect(await openMenuFrom(client, row, "right")).toEqual(expect.arrayContaining(menu));
         await chooseMenuItem(client, "Try again");
         await expect.poll(status, { timeout: 20_000 }).toBe(refusal);
-        // The row under the pointer shows its retry button in place of the hint: point at another row.
-        await clickView(client, `sidebar-row-computer:${localEnvId}`);
-        await expect.poll(hint, { timeout: 20_000 }).toBe(label);
+        await expect.poll(rowLabel, { timeout: 20_000 }).toBe(`vps-tokyo, ${label}`);
       });
     }
     await clickView(client, row);
@@ -102,7 +95,7 @@ test.describe("native NSH desktop and a computer of another version @desktop-nat
       await fixture!.stopRemoteDaemon();
       await fixture!.restartRemoteDaemon();
       await expect.poll(status, { timeout: 45_000 }).toBe("online");
-      await expect.poll(hint).toBeNull();
+      await expect.poll(rowLabel).toBe("vps-tokyo");
     });
   });
 });

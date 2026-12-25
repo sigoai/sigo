@@ -120,6 +120,7 @@ async function link({ service, requests, behavior }: Stub, scenario: Partial<Stu
     token: generatePersonalAccessToken(),
     stateDirectory,
     name: "feat-test",
+    origin: { kind: "development", hostKey: "h".repeat(43), label: "feat-test" },
   });
   expect(outcome.kind).toBe("linked");
   requests.length = 0;

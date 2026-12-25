@@ -68,6 +68,8 @@ export interface TwoComputersEnv {
   launchDesktop(
     extraEnv?: Record<string, string>,
   ): Promise<{ desktop: NativeDesktopSession; computers: ComputersAutomationClient }>;
+  /** Nothing answers for the Service any more, as without a network. */
+  stopService(): Promise<void>;
   cleanup(): Promise<void>;
 }
 
@@ -155,6 +157,9 @@ export async function setupTwoComputers(options: {
   await remoteDaemon.origin;
 
   let activeDesktop: NativeDesktopSession | undefined;
+  let serviceStopped: Promise<void> | undefined;
+  const stopService = () => (serviceStopped ??= site.dispose());
+
   return {
     root,
     localRoot,
@@ -194,11 +199,12 @@ export async function setupTwoComputers(options: {
         computers: new ComputersAutomationClient(activeDesktop.client),
       };
     },
+    stopService,
     async cleanup() {
       await cleanUp(
         () => activeDesktop?.close(),
         () => remoteDaemon.stop(),
-        () => site.dispose(),
+        stopService,
         () => local.stop(),
         () => remote.stop(),
       );

@@ -7,7 +7,9 @@ import { resolve } from "node:path";
 import process from "node:process";
 
 import {
+  DESKTOP_IDLE_RELEASE_WAIVER_REASON,
   desktopIdleReleaseLimitsPolicySchema,
+  isDesktopIdleReleaseWaived,
   signOffDesktopIdleReleaseLimits,
   verifyDesktopIdleReleaseEvidence,
 } from "./lib/release-evidence.ts";
@@ -94,6 +96,12 @@ function runVerify(args) {
       return 1;
     }
     packageDigestSha256 = archiveDigest;
+  }
+
+  if (isDesktopIdleReleaseWaived(version.trim())) {
+    const result = { valid: true, state: "waived", reasons: [DESKTOP_IDLE_RELEASE_WAIVER_REASON] };
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
   }
 
   let evidence;

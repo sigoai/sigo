@@ -310,6 +310,8 @@ pub enum EnvironmentStreamEvent {
         revision: u64,
         generation: u64,
         at_ms: i64,
+        /// Another Environment took the place of this one in the Account (ADR-0100).
+        superseded: bool,
     },
     CaughtUp {
         cursor: Option<EnvironmentStreamCursor>,

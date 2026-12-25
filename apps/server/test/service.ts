@@ -36,6 +36,7 @@ const relayControlOutage = {
       listPendingWebhooks(...args) { return this.env.RELAY.listPendingWebhooks(...args); }
       ackWebhook(...args) { return this.env.RELAY.ackWebhook(...args); }
       queuedWebhookCount(...args) { return this.env.RELAY.queuedWebhookCount(...args); }
+      isSuperseded(...args) { return this.env.RELAY.isSuperseded(...args); }
       fenceLink(...args) { return this.env.RELAY.fenceLink(...args); }
       disconnectLink(...args) {
         if (this.env.CLEANUP_UNAVAILABLE) throw new Error("Simulated Relay link cleanup outage");

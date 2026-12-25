@@ -66,6 +66,7 @@ fn a_client_without_the_event_ignores_it_and_reads_the_next_one() {
         revision: 4,
         generation: 1,
         at_ms: 9,
+        superseded: true,
     };
     let next = StreamEnvironmentResponse {
         event: Some(Event::Heartbeat(heartbeat)),

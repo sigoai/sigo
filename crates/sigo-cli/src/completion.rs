@@ -373,7 +373,7 @@ fn active_completion_scope(state: &Path) -> Option<(CompletionScope, CompletionS
     let Some(link) = link else {
         return Some((scope, stamp));
     };
-    if link.unlinked_at.is_some() {
+    if link.ended.is_some() {
         return Some((scope, stamp));
     }
     if link.service == service && link.account_id == scope.account_id {

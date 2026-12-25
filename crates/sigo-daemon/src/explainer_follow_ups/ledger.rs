@@ -193,7 +193,7 @@ pub(crate) fn record_publication(
     let Some(link) = read_environment_snapshot(state_dir).map_err(io::Error::other)? else {
         return Ok(());
     };
-    if link.unlinked_at.is_some()
+    if link.ended.is_some()
         || link.account_id != account_id
         || link.service_origin != service_origin
     {

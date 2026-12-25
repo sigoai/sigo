@@ -85,6 +85,7 @@ export async function handleLiveActivityInstallation(
     waitingSeen: mine?.waitingSeen ?? 0,
     zeroSince: mine?.zeroSince ?? null,
     updatedAt: new Date(now),
+    development: registration.development ?? false,
   };
   if (registration.activity === null) {
     Object.assign(base, { activityToken: null, startedAt: null, sentState: null });
@@ -111,6 +112,7 @@ export async function handleLiveActivityInstallation(
           waitingSeen: sql`${base.waitingSeen}`.as("waiting_seen"),
           zeroSince: sql`${base.zeroSince?.getTime() ?? null}`.as("zero_since"),
           updatedAt: sql`${now}`.as("updated_at"),
+          development: sql`${Number(base.development)}`.as("development"),
         })
         .from(sql`(select 1)`)
         .where(account?.canRegister ?? sql`true`),

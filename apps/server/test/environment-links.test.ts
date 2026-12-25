@@ -42,6 +42,7 @@ describe("environment_links on D1", () => {
       accountId: "a",
       environmentId: randomUUID(),
       publicKey: key("a"),
+      origin: { kind: "cloud" } as const,
     };
     assert.equal(await linkEnvironment(db, input), "linked");
     assert.equal(await linkEnvironment(db, input), "linked");
@@ -54,12 +55,14 @@ describe("environment_links on D1", () => {
       accountId: "a",
       environmentId,
       publicKey: key("a"),
+      origin: { kind: "cloud" },
     });
     assert.equal(
       await linkEnvironment(db, {
         accountId: "a",
         environmentId,
         publicKey: key("b"),
+        origin: { kind: "cloud" },
       }),
       "key_changed",
     );
@@ -68,6 +71,7 @@ describe("environment_links on D1", () => {
         accountId: "b",
         environmentId,
         publicKey: key("a"),
+        origin: { kind: "cloud" },
       }),
       "other_account",
     );
@@ -81,6 +85,7 @@ describe("environment_links on D1", () => {
           accountId: "a",
           environmentId: randomUUID(),
           publicKey: key("a"),
+          origin: { kind: "cloud" },
         }),
       ),
     );
@@ -92,6 +97,7 @@ describe("environment_links on D1", () => {
         accountId: "b",
         environmentId: randomUUID(),
         publicKey: key("b"),
+        origin: { kind: "cloud" },
       }),
       "linked",
     );
@@ -104,19 +110,21 @@ describe("environment_links on D1", () => {
           accountId: "c",
           environmentId: randomUUID(),
           publicKey: key("c"),
+          origin: { kind: "cloud" },
           name: "box",
           quota: 3,
         }),
       ),
     );
     assert.equal(results.filter((r) => r === "linked").length, 3);
-    const [first] = await listAccountEnvironments(db, "c");
+    const first = (await listAccountEnvironments(db, "c")).find(({ name }) => name === "box");
     assert.ok(first);
     assert.equal(
       await linkEnvironment(db, {
         accountId: "c",
         environmentId: first.environmentId,
         publicKey: key("c"),
+        origin: { kind: "cloud" },
         name: "renamed",
         quota: 3,
       }),
@@ -125,7 +133,7 @@ describe("environment_links on D1", () => {
     const names = (await listAccountEnvironments(db, "c")).map(({ name }) => name);
     assert.deepEqual(
       names.toSorted((a, b) => String(a).localeCompare(String(b))),
-      ["box", "box", "renamed"],
+      ["box 2", "box 3", "renamed"],
     );
   });
 });

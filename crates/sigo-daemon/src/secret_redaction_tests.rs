@@ -84,7 +84,7 @@ fn environment_identity_key_debug_is_redacted() {
             service_origin: "http://127.0.0.1".to_owned(),
             account_id: "acc".to_owned(),
             linked_at: 1,
-            unlinked_at: None,
+            ended: None,
             identity_pkcs8: Some(vec![0xA7; 4].into()),
             trusted_devices: 0,
         }

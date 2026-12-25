@@ -84,8 +84,9 @@ pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
 pub use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
 pub use crate::chat::{ChatController, ChatViewModesSnapshot};
 pub use crate::computers::{
-    ComputerEntrySnapshot, ComputerInboxEntrySnapshot, ComputerSpaceSnapshot, ComputersManager,
-    ComputersSnapshot, OpenComputerTerminalRequest, OpenComputerTerminalResult,
+    ComputerConflictSnapshot, ComputerEntrySnapshot, ComputerInboxEntrySnapshot,
+    ComputerSpaceSnapshot, ComputersManager, ComputersSnapshot, OpenComputerTerminalRequest,
+    OpenComputerTerminalResult, TakePlaceResult,
 };
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 pub use crate::core_log::CoreLogEntryVm;
@@ -1655,6 +1656,17 @@ impl SigoComputers {
             }
         });
         Ok(active.computers.snapshot())
+    }
+
+    /// Gives this computer its place in the Account. `replaces` is the `conflict.otherGeneration`
+    /// that the person agreed to replace.
+    pub async fn take_account_place(replaces: String) -> Result<TakePlaceResult, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        active
+            .runtime
+            .run_tracked(async move { computers.take_account_place(&replaces).await })
+            .await
     }
 
     /// Opens the confirmation prompt to remove an offline non-self computer (`DP-045`).

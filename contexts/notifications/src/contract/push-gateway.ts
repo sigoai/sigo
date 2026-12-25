@@ -51,6 +51,14 @@ export const pushGatewayRegistrationSchema: z.ZodObject<{
 }> = pushRegistrationSchema.pick({ token: true, platform: true }).strict();
 export type PushGatewayRegistration = z.infer<typeof pushGatewayRegistrationSchema>;
 
+/** `PUT account-devices/<device>`: a development build of the app adds `development`, and may then receive from development Environments. */
+export const accountPushRegistrationSchema: z.ZodObject<{
+  token: z.ZodString;
+  platform: z.ZodEnum<{ ios: "ios"; android: "android" }>;
+  development: z.ZodDefault<z.ZodBoolean>;
+}> = pushGatewayRegistrationSchema.extend({ development: z.boolean().default(false) });
+export type AccountPushRegistration = z.input<typeof accountPushRegistrationSchema>;
+
 /**
  * Expo Push message sent to the gateway (without `to`): accepts only environment-sealed alerts with placeholder visible copy,
  * preventing the gateway from being abused to forward plaintext.
@@ -120,6 +128,7 @@ export const pushGatewayErrorSchema: z.ZodObject<{
     invalid_signature: "invalid_signature";
     invalid_credential: "invalid_credential";
     device_not_registered: "device_not_registered";
+    development_build_required: "development_build_required";
     duplicate: "duplicate";
     provider_unavailable: "provider_unavailable";
     rate_limited: "rate_limited";
@@ -130,6 +139,7 @@ export const pushGatewayErrorSchema: z.ZodObject<{
     "invalid_signature",
     "invalid_credential",
     "device_not_registered",
+    "development_build_required",
     "duplicate",
     "provider_unavailable",
     "rate_limited",

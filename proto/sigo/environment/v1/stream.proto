@@ -89,6 +89,8 @@ message EnvironmentHeartbeat {
   uint64 revision = 1 [jstype = JS_NUMBER];
   uint64 generation = 2 [jstype = JS_NUMBER];
   int64 at_ms = 3 [jstype = JS_NUMBER];
+  // Another Environment took the place of this one in the Account (ADR-0100).
+  bool superseded = 4;
 }
 
 message EnvironmentCaughtUp {

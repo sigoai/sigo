@@ -141,7 +141,7 @@ pub(crate) fn build_remote_target(
             "sigo computer link",
         )));
     };
-    if link.unlinked_at.is_some() || link.service != catalog.service.as_str() {
+    if link.ended.is_some() || link.service != catalog.service.as_str() {
         return Err(RemoteConnectError::Other(CliError::new(
             ErrorCode::AccountMismatch,
             "Both Computers must be linked to the same Sigo account and Service.",

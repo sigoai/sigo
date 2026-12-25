@@ -283,7 +283,9 @@ impl LinkedEnvironmentPort for DaemonLinkedEnvironmentPort {
         Some(LinkedEnvironment {
             environment_id,
             service_origin: snapshot.service_origin,
-            unlinked_at: snapshot.unlinked_at.map(sigo_types::time::UnixMs),
+            unlinked_at: snapshot
+                .ended
+                .map(|ended| sigo_types::time::UnixMs(ended.at)),
             identity_pkcs8: snapshot.identity_pkcs8,
         })
     }

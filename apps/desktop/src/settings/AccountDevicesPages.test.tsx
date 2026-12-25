@@ -161,6 +161,28 @@ for (const [removal, problem] of [
   });
 }
 
+test("a release build lists development instances under Development, where an offline one can go", async () => {
+  const app = await open("./DeskDevices.fixture.tsx", at({ view: "development" }));
+  await app.waitFor("id:desktop-development-list");
+  expect(app.shows("MacBook Pro (main)")).toBe(true);
+  expect(app.shows("Offline for 2 days")).toBe(true);
+  // They take a place in the account too.
+  expect(app.shows("4 of 10")).toBe(true);
+  expect(app.shows("id:computer-more-env-main")).toBe(false);
+
+  await app.press("id:computer-more-env-worktree");
+  await app.chooseMenuItem("Remove…");
+  await app.press("id:desktop-computer-remove-confirm");
+  await app.waitUntil(() => !app.shows("id:computer-row-env-worktree"));
+  expect(app.shows("id:computer-row-env-main")).toBe(true);
+});
+
+test("without a development instance there is no Development group", async () => {
+  const app = await open("./DeskDevices.fixture.tsx", at({}));
+  await app.waitFor("id:desktop-computers-list");
+  expect(app.shows("id:desktop-development-list")).toBe(false);
+});
+
 test("a computer that waits or refused says so on its own row", async () => {
   const app = await open("./DeskDevices.fixture.tsx", at({ computers: "other" }));
   await app.waitFor("Approve this computer there. The code is K7QM-2XFD");
@@ -182,4 +204,85 @@ test("a computer without a browser is linked with its code", async () => {
   expect(app.enabled("id:desk-settings-device-code-approve")).toBe(true);
   await app.press("Cancel");
   expect(app.shows("id:desk-settings-device-code-dialog")).toBe(false);
+});
+
+test("a computer that is listed twice names the other Sigo and replaces only that one", async () => {
+  const app = await open("./DeskDevices.fixture.tsx", at({ view: "listedTwice" }));
+  await app.waitFor("This computer is listed twice");
+  expect(app.shows("Another Sigo on it is running too, as MacBook Pro 2.")).toBe(true);
+  await app.press("Keep this one…");
+  await app.waitFor("Replace MacBook Pro 2?");
+  await app.press("Cancel");
+  expect(app.shows("id:desktop-computer-replace-dialog")).toBe(false);
+  await app.waitFor("Calls:  Opened: ");
+
+  await app.press("Keep this one…");
+  await app.press("id:desktop-computer-replace-confirm");
+  await app.waitFor("Calls: take:g-other refreshed Opened: ");
+  await app.waitUntil(() => !app.shows("id:desktop-computer-replace-dialog"));
+  expect(app.shows("id:desktop-computer-conflict")).toBe(false);
+});
+
+test("a computer that is not in the account is not in its list either", async () => {
+  const app = await open("./DeskDevices.fixture.tsx", at({ view: "notInAccount" }));
+  await app.waitFor("This computer is not in your account");
+  expect(app.shows("Another Sigo running on it has its place.")).toBe(true);
+  expect(app.shows("id:computer-row-env-local")).toBe(false);
+  expect(app.shows("3 of 3")).toBe(true);
+
+  await app.press("Use this one…");
+  await app.press("id:desktop-computer-replace-confirm");
+  await app.waitFor("id:computer-row-env-local");
+  expect(app.shows("This computer")).toBe(true);
+});
+
+test("a replacement that fails says why, and the next press works", async () => {
+  const app = await open(
+    "./DeskDevices.fixture.tsx",
+    at({ view: "notInAccount", replace: "failed" }),
+  );
+  await app.waitFor("Use this one…");
+  await app.press("Use this one…");
+  await app.press("id:desktop-computer-replace-confirm");
+  await app.waitFor("It was not replaced. Check your network, then try again.");
+  // The list refreshes behind the dialog, which stays as it is.
+  await app.waitFor("Calls: take:g-other refreshed Opened: ");
+  expect(app.shows("It was not replaced. Check your network, then try again.")).toBe(true);
+  await app.press("id:desktop-computer-replace-confirm");
+  await app.waitUntil(() => !app.shows("id:desktop-computer-replace-dialog"));
+});
+
+test("when another Sigo took the place in the meantime, the dialog asks about that one", async () => {
+  const app = await open(
+    "./DeskDevices.fixture.tsx",
+    at({ view: "listedTwice", replace: "changed" }),
+  );
+  await app.waitFor("Keep this one…");
+  await app.press("Keep this one…");
+  await app.press("id:desktop-computer-replace-confirm");
+  await app.waitFor("Replace Studio?");
+  expect(app.shows("Nothing was replaced. Studio has the place now.")).toBe(true);
+  await app.press("id:desktop-computer-replace-confirm");
+  await app.waitFor("Calls: take:g-other refreshed take:g-next refreshed Opened: ");
+});
+
+test("a place that is free again is taken without a question", async () => {
+  const app = await open(
+    "./DeskDevices.fixture.tsx",
+    at({ view: "notInAccount", other: "gone", replace: "full" }),
+  );
+  await app.waitFor("Another Sigo on it had its place and is gone now.");
+  await app.press("Use this one");
+  await app.waitFor(
+    "Your account has no room for this computer. Remove one first, then try again.",
+  );
+  await app.press("Use this one");
+  await app.waitUntil(() => !app.shows("id:desktop-computer-conflict"));
+  await app.waitFor("Calls: take: refreshed take: refreshed Opened: ");
+});
+
+test("a computer that must be updated says by when, in place of its state", async () => {
+  const app = await open("./DeskDevices.fixture.tsx", at({ view: "updateBy" }));
+  await app.waitFor("Update Sigo by Jan 24");
+  expect(app.shows("Offline for 3 days")).toBe(false);
 });

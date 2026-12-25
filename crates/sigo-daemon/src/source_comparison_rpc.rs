@@ -151,7 +151,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                     let linked = read_environment_snapshot(&machine.state_dir)
                         .ok()
                         .flatten()
-                        .filter(|link| link.unlinked_at.is_none());
+                        .filter(|link| link.ended.is_none());
                     if linked.is_none_or(|link| link.account_id != request.account_id) {
                         return Err(FilesError::new(
                             ErrorKind::PermissionDenied,

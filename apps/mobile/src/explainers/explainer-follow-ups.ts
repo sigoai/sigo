@@ -21,6 +21,7 @@ import {
   type FollowUpResponderProbeResponse,
   type SelectionAnchor,
 } from "@sigo/explainers/contract";
+import { workbenchComputers } from "@sigo/relay/contract";
 import { queryKeys } from "@sigo/state/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -341,13 +342,15 @@ export function useMobileFollowUpComputers(access: MobileExplainerAccess, enable
       ).readEnvironments(signal);
       await mobileExplainerBearer(access);
       signal.throwIfAborted();
-      return environments.map(({ name, id, linkedAt, online, generation }) => ({
-        id,
-        label: name,
-        linkedAt,
-        online,
-        generation: generation ?? null,
-      }));
+      return workbenchComputers(environments, __DEV__).map(
+        ({ name, id, linkedAt, online, generation }) => ({
+          id,
+          label: name,
+          linkedAt,
+          online,
+          generation: generation ?? null,
+        }),
+      );
     },
     retry: false,
     gcTime: 0,

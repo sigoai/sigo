@@ -43,13 +43,10 @@ export function withoutToken(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
- * Host daemon child environment: no SIGO_TOKEN, plus SIGO_COMPUTER_NAME when the dev runner names this computer (agent mode
- * names it after the worktree). Built for the fork, so neither this process's nor the child's environment is mutated.
+ * Host daemon child environment: no SIGO_TOKEN, and no SIGO_COMPUTER_NAME that the shell exports, so that the daemon names
+ * this Development environment after its worktree. Built for the fork, so no environment is mutated.
  */
-export function hostDaemonChildEnvironment(
-  env: NodeJS.ProcessEnv,
-  computerName: string | undefined,
-): NodeJS.ProcessEnv {
-  const child = withoutToken(env);
-  return computerName ? { ...child, SIGO_COMPUTER_NAME: computerName } : child;
+export function hostDaemonChildEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { SIGO_COMPUTER_NAME: _name, ...rest } = withoutToken(env);
+  return rest;
 }

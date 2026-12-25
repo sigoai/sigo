@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { assertDesktopIdleReleaseEvidence } from "../../../tooling/bench/desktop-nsh/lib/release-evidence.ts";
+import {
+  assertDesktopIdleReleaseEvidence,
+  DESKTOP_IDLE_RELEASE_WAIVER_REASON,
+  isDesktopIdleReleaseWaived,
+} from "../../../tooling/bench/desktop-nsh/lib/release-evidence.ts";
 
 export const DEFAULT_IDLE_RELEASE_LIMITS_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -43,6 +47,10 @@ export function enforceDesktopIdleReleaseEvidence(
     throw new Error(
       "Desktop idle/recovery release gate rejected publication (missing-evidence): publish requires --evidence, --limits, and --commit (candidate full commit).",
     );
+  }
+  if (isDesktopIdleReleaseWaived(input.version)) {
+    console.warn(DESKTOP_IDLE_RELEASE_WAIVER_REASON);
+    return;
   }
   const evidenceRead = readGateJson(input.evidencePath, "Desktop idle/recovery release evidence");
   const policyRead = readGateJson(

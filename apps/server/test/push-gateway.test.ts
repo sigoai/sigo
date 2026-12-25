@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  accountPushDevicePath,
   pushContentSchema,
   pushGatewayPath,
   PUSH_PLACEHOLDER,
@@ -232,7 +233,7 @@ async function gatewayFixture() {
   const account = await createTestAccount(d1, { name: "ada" });
   const environment = createEnvironment();
   expect((await link(service, account, environment)).status).toBe(200);
-  return { service, d1, environment, viaGateway };
+  return { service, d1, account, environment, viaGateway };
 }
 
 function register(notifications: Notifications, key: Buffer, registration: string) {
@@ -679,4 +680,54 @@ test("push gateway accepts both English and legacy Chinese placeholder bodies an
     "New notification. Open Sigo to view.",
     "有新提醒，打开应用查看。",
   ]);
+});
+
+test("only a development build of the app receives from a development Environment", async () => {
+  const { service, account, viaGateway } = await gatewayFixture();
+  const worktree = {
+    ...createEnvironment(),
+    origin: {
+      kind: "development" as const,
+      hostKey: randomBytes(32).toString("base64url"),
+      label: "MacBook Pro (main)",
+    },
+  };
+  expect((await link(service, account, worktree)).status).toBe(200);
+  // An older app may have registered with this computer before its origin was known.
+  const registered = await signedRequest(
+    service,
+    worktree,
+    "PUT",
+    pushGatewayPath(worktree.id, "registrations", "phone"),
+    { token: TOKEN, platform: "ios" },
+  );
+  expect(registered.status).toBe(200);
+  const send = () =>
+    signedRequest(service, worktree, "POST", pushGatewayPath(worktree.id, "send"), {
+      id: randomUUID(),
+      device: "phone",
+      message: sealedMessage(),
+    });
+  const device = randomUUID();
+  const registerApp = (build: object) =>
+    service.fetch(accountPushDevicePath(device), {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${account.sessionToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ token: TOKEN, platform: "ios", ...build }),
+    });
+
+  // The app has not said which build it is.
+  expect((await send()).status).toBe(403);
+  expect((await registerApp({})).status).toBe(200);
+  const refused = await send();
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toEqual({ error: "development_build_required" });
+  expect(viaGateway.sent).toHaveLength(0);
+
+  expect((await registerApp({ development: true })).status).toBe(200);
+  expect((await send()).status).toBe(200);
+  expect(only(viaGateway.messages()).to).toBe(TOKEN);
 });

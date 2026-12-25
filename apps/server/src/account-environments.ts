@@ -6,6 +6,7 @@ import {
 import { findEnvironmentLinkState } from "@sigo/relay/server";
 
 import type { Database } from "./database.ts";
+import type { RelayControlPort } from "./relay-control.ts";
 
 const MAX_BODY = 1024;
 
@@ -16,6 +17,7 @@ const MAX_BODY = 1024;
 export async function handleEnvironmentLinkStatus(
   request: Request,
   db: Database,
+  relay: Pick<RelayControlPort, "isSuperseded">,
 ): Promise<Response> {
   if (request.method !== "POST") return new Response(null, { status: 405 });
   const parsed = environmentLinkStatusRequestSchema.safeParse(
@@ -32,8 +34,10 @@ export async function handleEnvironmentLinkStatus(
   const link = await findEnvironmentLinkState(db, parsed.data.environmentId);
   const { accountId, publicKey } = parsed.data;
   const owned = link?.accountId === accountId ? link : undefined;
+  const superseded = !owned && (await relay.isSuperseded(parsed.data.environmentId, accountId));
   const body: EnvironmentLinkStatus = {
     linked: owned !== undefined,
+    ...(superseded && { superseded }),
     ...(parsed.data.includeActive && { active: owned?.unlinking === false }),
     ...(publicKey && { keyMatches: publicKey === owned?.publicKey }),
   };

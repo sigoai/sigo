@@ -1,4 +1,4 @@
-import { type Accessor, signal } from "nsh";
+import { type Accessor, computed, signal } from "nsh";
 import {
   type ComputerEntrySnapshot,
   type ComputersSnapshot,
@@ -15,11 +15,16 @@ import {
   SettingsRow,
   SettingsSection,
 } from "../ui/index.ts";
-import { computerState } from "./owner-devices-format.ts";
+import { ComputerConflictNotice } from "./ComputerConflictNotice.tsx";
+import { computerState, linkedComputers } from "./owner-devices-format.ts";
 
 export type ComputerActions = Pick<
   SigoComputersModule,
-  "refresh" | "retryComputer" | "requestRemoveComputer" | "confirmRemoveComputer"
+  | "refresh"
+  | "retryComputer"
+  | "requestRemoveComputer"
+  | "confirmRemoveComputer"
+  | "takeAccountPlace"
 >;
 
 export interface ComputersGroupProps {
@@ -29,68 +34,51 @@ export interface ComputersGroupProps {
   readonly actions?: ComputerActions;
 }
 
-/** Every computer linked to your account. Only one that is offline can be removed. */
+/**
+ * Every computer linked to your account, with development instances in a group of their own (decision 0190). Only one that
+ * is offline can be removed.
+ */
 export function ComputersGroup(props: ComputersGroupProps) {
   const actions = props.actions ?? SigoComputers;
   const removing = signal<ComputerEntrySnapshot | undefined>(undefined);
+  const linked = computed(() => linkedComputers(props.computers()));
+  const development = computed(() => linked().filter((computer) => computer.development));
   const quota = () => {
-    const { computers, quota: most } = props.computers();
-    return most > 0 ? `${computers.length} of ${most}` : String(computers.length);
+    const { quota: most } = props.computers();
+    return most > 0 ? `${linked().length} of ${most}` : String(linked().length);
   };
+  const row = (computer: Accessor<ComputerEntrySnapshot>) => (
+    <ComputerRow
+      computer={computer}
+      nowMs={props.nowMs}
+      actions={actions}
+      onRemove={(entry) => removing.set(entry)}
+    />
+  );
   actions.refresh().catch(() => {
     // The last known list stays.
   });
 
   return (
     <>
+      <ComputerConflictNotice computers={props.computers} actions={actions} />
       <SettingsSection testID="desktop-computers-list" title="Computers" value={quota()}>
-        <Each of={props.computers().computers} key={(computer) => computer.environmentId}>
-          {(computer) => (
-            <SettingsRow
-              testID={`computer-row-${computer().environmentId}`}
-              mark={<Icon name="laptop" size="sm" tone="subtle" />}
-              title={computer().name}
-              value={computerState(computer(), props.nowMs())}
-              description={
-                computer().status === "pending_approval"
-                  ? `Approve this computer there. The code is ${computer().verificationCode}`
-                  : computer().status === "refused"
-                    ? "It doesn't let this computer in"
-                    : undefined
-              }
-              tone={computer().status === "refused" ? "danger" : "attention"}
-            >
-              {() =>
-                computer().status === "refused" ? (
-                  <SettingsButton
-                    testID={`computer-retry-${computer().environmentId}`}
-                    variant="fix"
-                    label="Try again"
-                    accessibilityLabel={`Try ${computer().name} again`}
-                    onPress={() => {
-                      actions.retryComputer(computer().environmentId).catch(() => {
-                        // The row keeps saying that it was refused.
-                      });
-                    }}
-                  />
-                ) : null
-              }
-              {() =>
-                computer().canRemove ? (
-                  <SettingsMenuButton
-                    testID={`computer-more-${computer().environmentId}`}
-                    menuId="desk-settings-computer"
-                    accessibilityLabel={`More for ${computer().name}`}
-                    items={() => [
-                      { id: "remove", label: "Remove…", onSelect: () => removing.set(computer()) },
-                    ]}
-                  />
-                ) : null
-              }
-            </SettingsRow>
-          )}
+        <Each
+          of={linked().filter((computer) => !computer.development)}
+          key={(computer) => computer.environmentId}
+        >
+          {row}
         </Each>
       </SettingsSection>
+      {() =>
+        development().length > 0 ? (
+          <SettingsSection testID="desktop-development-list" title="Development">
+            <Each of={development()} key={(computer) => computer.environmentId}>
+              {row}
+            </Each>
+          </SettingsSection>
+        ) : null
+      }
       {() => {
         const computer = removing();
         return computer ? (
@@ -102,6 +90,58 @@ export function ComputersGroup(props: ComputersGroupProps) {
         ) : null;
       }}
     </>
+  );
+}
+
+function ComputerRow(props: {
+  readonly computer: Accessor<ComputerEntrySnapshot>;
+  readonly nowMs: Accessor<number>;
+  readonly actions: ComputerActions;
+  readonly onRemove: (computer: ComputerEntrySnapshot) => void;
+}) {
+  return (
+    <SettingsRow
+      testID={`computer-row-${props.computer().environmentId}`}
+      mark={<Icon name="laptop" size="sm" tone="subtle" />}
+      title={props.computer().name}
+      value={computerState(props.computer(), props.nowMs())}
+      description={
+        props.computer().status === "pending_approval"
+          ? `Approve this computer there. The code is ${props.computer().verificationCode}`
+          : props.computer().status === "refused"
+            ? "It doesn't let this computer in"
+            : undefined
+      }
+      tone={props.computer().status === "refused" ? "danger" : "attention"}
+    >
+      {() =>
+        props.computer().status === "refused" ? (
+          <SettingsButton
+            testID={`computer-retry-${props.computer().environmentId}`}
+            variant="fix"
+            label="Try again"
+            accessibilityLabel={`Try ${props.computer().name} again`}
+            onPress={() => {
+              props.actions.retryComputer(props.computer().environmentId).catch(() => {
+                // The row keeps saying that it was refused.
+              });
+            }}
+          />
+        ) : null
+      }
+      {() =>
+        props.computer().canRemove ? (
+          <SettingsMenuButton
+            testID={`computer-more-${props.computer().environmentId}`}
+            menuId="desk-settings-computer"
+            accessibilityLabel={`More for ${props.computer().name}`}
+            items={() => [
+              { id: "remove", label: "Remove…", onSelect: () => props.onRemove(props.computer()) },
+            ]}
+          />
+        ) : null
+      }
+    </SettingsRow>
   );
 }
 
@@ -139,7 +179,7 @@ function RemoveComputerDialog(props: {
     }
     const list = await props.actions.refresh().catch(() => undefined);
     if (list) {
-      const now = list.computers.find((entry) => entry.environmentId === environmentId);
+      const now = linkedComputers(list).find((entry) => entry.environmentId === environmentId);
       if (!now) return undefined;
       if (now.generation !== generation || !now.canRemove) {
         return `${name} signed in again just now. Close this and check the list`;

@@ -68,16 +68,9 @@ test("child process environments drop SIGO_TOKEN", () => {
   expect(withoutToken({ SIGO_TOKEN: "secret", PATH: "/bin" })).toEqual({ PATH: "/bin" });
 });
 
-test("the Host daemon child environment drops SIGO_TOKEN and names the computer only when asked", () => {
+test("the Host daemon names a Development environment itself, whatever the shell exports", () => {
   const env = { SIGO_TOKEN: "secret", PATH: "/bin", SIGO_COMPUTER_NAME: "inherited" };
-  expect(hostDaemonChildEnvironment(env, "feat-x")).toEqual({
-    PATH: "/bin",
-    SIGO_COMPUTER_NAME: "feat-x",
-  });
-  expect(hostDaemonChildEnvironment(env, undefined)).toEqual({
-    PATH: "/bin",
-    SIGO_COMPUTER_NAME: "inherited",
-  });
+  expect(hostDaemonChildEnvironment(env)).toEqual({ PATH: "/bin" });
   // The parent's environment is never modified.
-  expect(env.SIGO_TOKEN).toBe("secret");
+  expect(env).toMatchObject({ SIGO_TOKEN: "secret", SIGO_COMPUTER_NAME: "inherited" });
 });

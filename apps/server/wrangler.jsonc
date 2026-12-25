@@ -63,6 +63,8 @@
         "SIGO_SERVICE_ORIGIN": "https://api.sigo.sh",
         "SIGO_RELAY_ORIGIN": "https://relay.sigo.sh",
         "SIGO_EMAIL_FROM": "noreply@sigo.sh",
+        // SIGO_COMPUTER_UPDATE_BY ("2027-01-24") is the day that Settings > Devices names on a computer without an origin
+        // (ADR-0100, Migration): the release date plus 30 days. Unset until SIGO-1299 records the release date.
         // Explainers are enabled by default (set SIGO_EXPLAINERS_ENABLED="false" as an emergency kill switch).
         // Public Explainer links remain independently gated: keep "false" until sigo-explainer-public is deployed
         // and verified on pages.sigo.sh (see tooling/release/README.md), then flip to "true".

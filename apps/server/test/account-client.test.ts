@@ -12,6 +12,7 @@ import { afterEach, describe, test, vi } from "vitest";
 
 import { createTestAccount, seedSigningKey } from "./accounts.ts";
 import { createEnvironment, link } from "./environments.ts";
+import { connect } from "./host-daemon.ts";
 import { startService, type TestService } from "./service.ts";
 import { addWorkspaceMember } from "./workspaces.ts";
 
@@ -84,6 +85,21 @@ describe("AccountApi", () => {
     await link(service, owner, environment);
     assert.equal(await api.removeEnvironment(listed.id, listed.generation), "link_changed");
     assert.equal((await api.readEnvironments()).environments.length, 1);
+  });
+
+  test("removeEnvironment keeps a computer that came back online with the listed generation", async () => {
+    service = await startService();
+    routeFetch(service);
+    const owner = await createTestAccount(await service.d1());
+    const environment = createEnvironment();
+    await link(service, owner, environment);
+    const api = new AccountApi(service.origin, { bearer: () => owner.sessionToken });
+    const [listed] = (await api.readEnvironments()).environments;
+    assert.ok(listed?.generation && !listed.online);
+    const socket = await connect(service, environment);
+    assert.equal(await api.removeEnvironment(listed.id, listed.generation), "link_changed");
+    assert.equal((await api.readEnvironments()).environments[0]?.online, true);
+    socket.close();
   });
 
   test("没有会话或会话失效：要会话的请求都抛 AccountSessionExpired，读账号得到 null", async () => {

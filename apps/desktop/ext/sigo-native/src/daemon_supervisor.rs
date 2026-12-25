@@ -1935,7 +1935,9 @@ impl ComputerController {
                                 }
                             }
                             Wait::Event(Ok(Some(event))) => {
-                                if matches!(event, EnvironmentStreamEvent::Heartbeat { .. }) {
+                                if let EnvironmentStreamEvent::Heartbeat { superseded, .. } = event
+                                {
+                                    controller.workbench.observe_superseded(superseded);
                                     let _ =
                                         controller.workbench.recover_terminal_session(&env).await;
                                     continue;

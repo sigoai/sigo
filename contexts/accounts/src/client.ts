@@ -3,6 +3,7 @@ import {
   accountEnvironmentPath,
   accountEnvironmentsSchema,
   environmentLinkETag,
+  offlineAccountEnvironmentPath,
   bootstrapGrantPath,
   bootstrapGrantResponseSchema,
   verifyChannelKeyCertificate,
@@ -226,8 +227,8 @@ export class AccountApi {
   }
 
   /**
-   * "My computers": remove a computer from the Account, guarded by the link generation read from the list. `link_changed` means
-   * the computer re-linked since the list was read (refresh and retry); `unlink_pending` means the Relay has not confirmed the
+   * "My computers": remove an offline computer from the Account, guarded by the link generation read from the list. `link_changed`
+   * means the computer is back online or re-linked since the list was read (refresh and retry); `unlink_pending` means the Relay has not confirmed the
    * disconnect yet (retry later). Removing an already-removed computer succeeds.
    */
   async removeEnvironment(
@@ -236,7 +237,7 @@ export class AccountApi {
     signal?: AbortSignal,
   ): Promise<EnvironmentRemovalResult> {
     const response = await this.#authorized(
-      new URL(accountEnvironmentPath(environmentId), this.service),
+      new URL(offlineAccountEnvironmentPath(environmentId), this.service),
       { method: "DELETE", ifMatch: environmentLinkETag(generation), signal },
     );
     if (response.status === 204) return "removed";

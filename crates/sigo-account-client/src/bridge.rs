@@ -242,6 +242,7 @@ async fn handle_sensitive_request(
                 })
             }
             EnvironmentLinkOutcome::EnvironmentTaken { .. }
+            | EnvironmentLinkOutcome::ComputerActive { .. }
             | EnvironmentLinkOutcome::UnlinkPending
             | EnvironmentLinkOutcome::LinkPending => {
                 sensitive_account_action_response::Outcome::Error(SensitiveAccountActionError {

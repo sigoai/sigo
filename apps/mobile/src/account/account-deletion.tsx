@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert } from "react-native";
 
 import { Callout, SettingsGroup, SettingsRow } from "../ui/index.ts";
 import { AppleRevokeError, StaleSessionError } from "./account-client.ts";
+import { useAccountComputerCount } from "./use-computers.ts";
 
 // In-app Account deletion (App Store Review Guideline 5.1.1(v)). No dedicated design board: placed at the
 // bottom of "My computers" using IOSSettings inset-grouped style, confirmed via a destructive system Alert;
@@ -31,15 +32,15 @@ function consequence(computers: number | undefined) {
 }
 
 export function DeleteAccountGroup({
+  service,
   name,
-  computers,
   onDelete,
 }: {
+  service: URL;
   name: string;
-  /** Number of computers in the Account; undefined while still loading. */
-  computers: number | undefined;
   onDelete: () => Promise<void>;
 }) {
+  const computers = useAccountComputerCount(service);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<Failure>();
 

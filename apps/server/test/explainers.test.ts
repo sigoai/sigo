@@ -90,6 +90,7 @@ it("reuses a file within the same conversation and scopes the mapping to the Acc
       environmentId: origin.environmentId,
       accountId: owner.accountId,
       publicKey: "explainer-publication-test",
+      origin: { kind: "cloud" },
     }),
   ).toBe("linked");
   const fileKey = "b".repeat(64);

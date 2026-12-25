@@ -9,7 +9,10 @@
     reason = "unsafe quarantine for production OS/FFI calls (ADR-0079 sections 1 and 2)"
 )]
 
-#[cfg(all(target_os = "macos", any(feature = "fs-watch", feature = "keychain")))]
+#[cfg(all(
+    target_os = "macos",
+    any(feature = "fs-watch", feature = "host", feature = "keychain")
+))]
 mod apple;
 #[cfg(all(unix, feature = "fd"))]
 pub mod fd;

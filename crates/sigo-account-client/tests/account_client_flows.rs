@@ -29,6 +29,7 @@ use sigo_service_client::account::{
 use sigo_service_client::cloud::{
     CloudEnvironmentState, CloudEnvironmentSummary, CloudUsageSummary,
 };
+use sigo_service_client::environment_origin::ReportedEnvironmentOrigin;
 use sigo_service_client::environments::{
     AccountEnvironments, EnvironmentLinkOutcome, EnvironmentLinkRequest,
 };
@@ -875,13 +876,17 @@ async fn sensitive_actions_require_confirmation_and_cancel_makes_zero_service_ca
         .execute_sensitive_action(SensitiveAction::LinkEnvironment {
             environment_id: "env-1".into(),
             name: "Studio MacBook".into(),
-            proof_request: Some(EnvironmentLinkRequest {
+            proof_request: Some(Box::new(EnvironmentLinkRequest {
                 environment_id: "env-1".into(),
                 public_key: "pk".into(),
                 name: "Studio MacBook".into(),
                 proof: "sig".into(),
+                origin: ReportedEnvironmentOrigin::Installed {
+                    host_key: "key".into(),
+                },
                 channel_key_certificate: None,
-            }),
+                replaces: None,
+            })),
         })
         .await
         .unwrap();

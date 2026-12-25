@@ -8,7 +8,7 @@ import {
   useRouteContext,
   useSearch,
 } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
 
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
@@ -16,6 +16,7 @@ import { botLink } from "../bots/bot-links.ts";
 import { useBotsSidebarHidden } from "../bots/bots-api.ts";
 import { buildBotsSidebarSection } from "../bots/bots-sidebar.tsx";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
+import { shownComputers } from "../computers/workbench-computers.ts";
 import {
   EnvironmentContext,
   environmentSessionForRoute,
@@ -181,9 +182,18 @@ function ShellFrame({
   const opened =
     session && environmentId && visited.includes(environmentId) ? environmentId : undefined;
   const list = useQuery(accountEnvironmentsQuery(service));
-  const computers = list.data?.environments;
+  const listed = list.data?.environments;
+  // One opened by its address stays listed: its page reads the Spaces that the sidebar keeps current.
+  const computers = useMemo(() => {
+    if (!listed) return undefined;
+    const offered = new Set(shownComputers(listed));
+    return listed.filter((item) => offered.has(item) || visited.includes(item.id));
+  }, [listed, visited]);
   const closed = webWorkbenchClosed();
-  const trustedComputers = useTrustedComputers(service, accountId, environmentId);
+  // One that this build does not offer may trust this browser from another build.
+  const trustedComputers = useTrustedComputers(service, accountId, environmentId).filter(
+    (id) => !listed?.some((item) => item.id === id) || computers?.some((item) => item.id === id),
+  );
   // Only the workbench reads computers that are not open.
   const trusted = closed ? NO_COMPUTERS : trustedComputers;
   const known =

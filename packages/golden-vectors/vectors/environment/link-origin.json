@@ -1,0 +1,81 @@
+{
+  "hostKeys": [
+    {
+      "name": "a computer",
+      "platformId": "00000000-1111-2222-3333-444444444444",
+      "serviceOrigin": "https://api.sigo.test",
+      "accountId": "acct-1",
+      "osUserId": "501",
+      "hostKey": "wl9d1V_8LKvhMI7aeEM3gqSUk3SIvrzL5SLIvhaRJfo"
+    },
+    {
+      "name": "another account",
+      "platformId": "00000000-1111-2222-3333-444444444444",
+      "serviceOrigin": "https://api.sigo.test",
+      "accountId": "acct-2",
+      "osUserId": "501",
+      "hostKey": "soT8YK9ABwaihQAfLIPy31SOuGnV21k8cJcW5zd4wL4"
+    },
+    {
+      "name": "another Service",
+      "platformId": "00000000-1111-2222-3333-444444444444",
+      "serviceOrigin": "https://sigo.example:8443",
+      "accountId": "acct-1",
+      "osUserId": "501",
+      "hostKey": "RMXv4JRkWYYTkjvTSMeln3LoVnliYjZxr2p8QxoOtSE"
+    },
+    {
+      "name": "another OS user",
+      "platformId": "00000000-1111-2222-3333-444444444444",
+      "serviceOrigin": "https://api.sigo.test",
+      "accountId": "acct-1",
+      "osUserId": "502",
+      "hostKey": "stJSR6kLOt5AL9zdVNSoHJWPFl-mKzsoIozQPcC35ps"
+    },
+    {
+      "name": "a field boundary moved by one character",
+      "platformId": "00000000-1111-2222-3333-444444444444",
+      "serviceOrigin": "https://api.sigo.test",
+      "accountId": "acct-15",
+      "osUserId": "01",
+      "hostKey": "AwOrziibyphwe6nuWwye-NspMZqCqahB7mbipSGg-SU"
+    }
+  ],
+  "linkMessages": [
+    {
+      "name": "installed",
+      "serviceOrigin": "https://api.sigo.test",
+      "accountId": "acct-1",
+      "environmentId": "0b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10",
+      "origin": {
+        "kind": "installed",
+        "hostKey": "wl9d1V_8LKvhMI7aeEM3gqSUk3SIvrzL5SLIvhaRJfo"
+      },
+      "message": "Sigo environment link v2\u0000https://api.sigo.test\u0000acct-1\u00000b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10\u0000installed\u0000wl9d1V_8LKvhMI7aeEM3gqSUk3SIvrzL5SLIvhaRJfo"
+    },
+    {
+      "name": "development",
+      "serviceOrigin": "https://api.sigo.test",
+      "accountId": "acct-1",
+      "environmentId": "0b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10",
+      "origin": {
+        "kind": "development",
+        "hostKey": "wl9d1V_8LKvhMI7aeEM3gqSUk3SIvrzL5SLIvhaRJfo",
+        "label": "feat-sigo-1293"
+      },
+      "message": "Sigo environment link v2\u0000https://api.sigo.test\u0000acct-1\u00000b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10\u0000development\u0000wl9d1V_8LKvhMI7aeEM3gqSUk3SIvrzL5SLIvhaRJfo\u0000feat-sigo-1293"
+    },
+    {
+      "name": "development with a wide-character label",
+      "serviceOrigin": "https://api.sigo.test",
+      "accountId": "acct-1",
+      "environmentId": "0b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10",
+      "origin": {
+        "kind": "development",
+        "hostKey": "wl9d1V_8LKvhMI7aeEM3gqSUk3SIvrzL5SLIvhaRJfo",
+        "label": "终端 工作台"
+      },
+      "message": "Sigo environment link v2\u0000https://api.sigo.test\u0000acct-1\u00000b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10\u0000development\u0000wl9d1V_8LKvhMI7aeEM3gqSUk3SIvrzL5SLIvhaRJfo\u0000终端 工作台"
+    }
+  ]
+}

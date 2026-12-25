@@ -1,5 +1,11 @@
 import { environmentLinks } from "@sigo/relay/schema";
-import type { BuildColumns, ColumnBuilderBase, IsPrimaryKey, NotNull } from "drizzle-orm";
+import type {
+  BuildColumns,
+  ColumnBuilderBase,
+  HasDefault,
+  IsPrimaryKey,
+  NotNull,
+} from "drizzle-orm";
 import {
   index,
   integer,
@@ -7,6 +13,7 @@ import {
   sqliteTable,
   text,
   uniqueIndex,
+  type SQLiteBooleanBuilderInitial,
   type SQLiteIntegerBuilderInitial,
   type SQLiteTableWithColumns,
   type SQLiteTextBuilderInitial,
@@ -30,8 +37,13 @@ type Table<N extends string, C extends Record<string, ColumnBuilderBase>> = SQLi
   dialect: "sqlite";
 }>;
 
+type Flag<N extends string> = HasDefault<NotNull<SQLiteBooleanBuilderInitial<N>>>;
+
 const timestamp = <N extends string>(name: N): Timestamp<N> =>
   integer(name, { mode: "timestamp_ms" });
+/** Set by a development build of the app: only it receives anything from a development Environment (ADR-0100). */
+const developmentBuild = (): Flag<"development"> =>
+  integer("development", { mode: "boolean" }).notNull().default(false);
 
 /** Device push tokens registered by environments to the gateway: one row per (environment, device); deleted by Host daemon when revoked. */
 export const pushRegistrations: Table<
@@ -70,6 +82,7 @@ export const accountPushTokens: Table<
     token: NotNull<Text<"token">>;
     platform: NotNull<Text<"platform">>;
     registeredAt: NotNull<Timestamp<"registered_at">>;
+    development: Flag<"development">;
   }
 > = sqliteTable(
   "account_push_tokens",
@@ -79,6 +92,7 @@ export const accountPushTokens: Table<
     token: text("token").notNull(),
     platform: text("platform").notNull(),
     registeredAt: timestamp("registered_at").notNull(),
+    development: developmentBuild(),
   },
   (table) => [
     primaryKey({ columns: [table.accountId, table.device] }),
@@ -170,6 +184,7 @@ export const liveActivityInstallations: Table<
     waitingSeen: NotNull<Integer<"waiting_seen">>;
     zeroSince: Timestamp<"zero_since">;
     updatedAt: NotNull<Timestamp<"updated_at">>;
+    development: Flag<"development">;
   }
 > = sqliteTable(
   "live_activity_installations",
@@ -185,6 +200,7 @@ export const liveActivityInstallations: Table<
     waitingSeen: integer("waiting_seen").notNull(),
     zeroSince: timestamp("zero_since"),
     updatedAt: timestamp("updated_at").notNull(),
+    development: developmentBuild(),
   },
   (table) => [index("live_activity_installations_account_id_idx").on(table.accountId)],
 );
