@@ -3,6 +3,7 @@
 //! channel is healthy. Asserts what reaches a fake connector and a fake Host daemon.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -92,6 +93,8 @@ struct HostState {
     refuse_streams: bool,
     /// Whether a new records stream stays silent.
     hold_hello: bool,
+    /// How long a new connection takes to open.
+    connect_takes: Duration,
     dials: Vec<Instant>,
     lanes: Vec<Lane>,
     calls: usize,
@@ -160,6 +163,7 @@ struct FakeConnection {
     host: Host,
     index: usize,
     closed: watch::Receiver<bool>,
+    watched: AtomicBool,
 }
 
 impl EnvironmentConnectionPort for FakeConnection {
@@ -234,6 +238,9 @@ impl EnvironmentConnectionPort for FakeConnection {
         &self,
         priority: TerminalStreamPriority,
     ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
+        if *self.closed.borrow() {
+            return Err(ChannelError::Lost(String::from("broken pipe")).into());
+        }
         let (up_tx, up) = mpsc::unbounded_channel();
         let (down, down_rx) = mpsc::unbounded_channel();
         let mut lane = Lane {
@@ -265,8 +272,13 @@ impl EnvironmentConnectionPort for FakeConnection {
 
     fn wait_closed(&self) -> BoxFuture<'_, Option<ChannelClose>> {
         let mut closed = self.closed.clone();
+        // The client's own watcher waits first. Here it is also the last to hear of the close.
+        let watcher = !self.watched.swap(true, Ordering::Relaxed);
         Box::pin(async move {
             let _ = closed.wait_for(|closed| *closed).await;
+            if watcher {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
             Some(ChannelClose::Lost(String::from("the computer went away")))
         })
     }
@@ -289,10 +301,15 @@ impl EnvironmentConnector for Host {
                 host: self.clone(),
                 index: state.dials.len(),
                 closed,
+                watched: AtomicBool::new(false),
             });
             Ok(connection)
         });
-        Box::pin(async move { connected })
+        let takes = self.with(|state| state.connect_takes);
+        Box::pin(async move {
+            tokio::time::sleep(takes).await;
+            connected
+        })
     }
 }
 
@@ -647,6 +664,25 @@ async fn a_generation_that_ends_during_its_recovery_changes_nothing() {
     );
     assert_eq!(live.len(), 1, "{live:?}");
     assert!(pane.view_model().unmounted_reason.is_none());
+    session.shutdown().await;
+    client.shutdown().await;
+}
+
+/// Opening a stream can be the first to notice that the channel is gone. Recovery must leave the
+/// dialing to the client: an attempt it dropped halfway would leave nobody to finish it.
+#[tokio::test(start_paused = true)]
+async fn a_channel_that_recovery_finds_dead_still_comes_back() {
+    let host = Host::default();
+    let client = host.client().await;
+    let session = TerminalSession::connect(&client).await.unwrap();
+    let _pane = mount(&session, "t1", TerminalStreamPriority::Interactive, true);
+
+    host.with(|state| state.connect_takes = Duration::from_millis(200));
+    host.lose_channel();
+    tokio::time::sleep(Duration::from_secs(60)).await;
+
+    let expected = [both_lanes_of(1), both_lanes_of(2)].concat();
+    assert_eq!(host.opened(), expected, "{:?}", client.snapshot());
     session.shutdown().await;
     client.shutdown().await;
 }

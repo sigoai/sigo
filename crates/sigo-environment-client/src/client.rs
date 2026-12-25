@@ -621,15 +621,18 @@ impl EnvironmentClient {
         .await
     }
 
-    /// Opens a rev-7 binary `TerminalService/Records` stream on the active Environment session.
+    /// Opens a rev-7 binary `TerminalService/Records` stream on the open Secure channel. Unlike other
+    /// calls it never dials: terminal sessions follow [`Self::subscribe_generation`] instead, so only
+    /// this client's own backoff decides when a lost computer is tried again.
     pub async fn open_terminal_records_stream(
         &self,
         priority: TerminalStreamPriority,
     ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-        self.call_replayable(move |conn, _options| {
-            Box::pin(async move { conn.open_terminal_records_stream(priority) })
-        })
-        .await
+        let conn = self
+            .current_connection()
+            .await
+            .ok_or(ChannelError::NotConnected)?;
+        conn.open_terminal_records_stream(priority)
     }
 
     /// Executes a unary protobuf RPC on the active Environment channel (`idempotent` retries once
@@ -1571,7 +1574,8 @@ mod tests {
             let stream = client
                 .open_terminal_records_stream(TerminalStreamPriority::Background)
                 .await;
-            assert_eq!(stream.is_ok(), answered, "stream open: {label}");
+            // The terminal session opens it again, at its own pace.
+            assert!(stream.is_err(), "stream open: {label}");
 
             assert_eq!(
                 client.snapshot(),

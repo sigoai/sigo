@@ -23,6 +23,8 @@ use crate::recovery::{self, Request, Signals};
 use crate::types::{TerminalClientError, TerminalPaneConfig};
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a new session waits for a connection that is just coming back.
+const CONNECTION_WAIT: Duration = Duration::from_secs(5);
 
 struct StreamLane {
     tx: mpsc::UnboundedSender<UpstreamRecord>,
@@ -69,6 +71,7 @@ impl TerminalSession {
     /// `DownstreamRecord::Hello` on both lanes. From then on the session follows the connection
     /// generations of `env`: it brings its streams back by itself (see [`crate::recovery`]).
     pub async fn connect(env: &EnvironmentClient) -> Result<Self, TerminalClientError> {
+        env.wait_connected(CONNECTION_WAIT).await?;
         let interactive = env
             .open_terminal_records_stream(TerminalStreamPriority::Interactive)
             .await?;
