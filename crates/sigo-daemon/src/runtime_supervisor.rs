@@ -273,6 +273,14 @@ impl RuntimeChild {
         }
     }
 
+    fn has_exited(&mut self) -> bool {
+        match self {
+            Self::Real(child) => matches!(child.try_wait(), Ok(Some(_))),
+            #[cfg(test)]
+            Self::Fake(child) => *child.killed.lock_unpoisoned(),
+        }
+    }
+
     fn signal(&mut self, pid: u32, signal: Signal) {
         match self {
             Self::Real(_) => {
@@ -1139,8 +1147,14 @@ impl RuntimeSupervisorActor {
                 retry_after_ms: None,
             });
         }
-        if let Some(runtime) = &self.state.active {
-            return Ok(runtime.handle());
+        if let Some(runtime) = &mut self.state.active {
+            if !runtime.child.has_exited() {
+                return Ok(runtime.handle());
+            }
+            // A request can arrive before the event loop hears of the exit. It goes to the next Runtime.
+            let (generation, pid) = (runtime.generation, runtime.pid);
+            let exit_code = runtime.child.wait_code().await;
+            self.handle_child_exit(generation, pid, exit_code);
         }
         let now = SystemClock.now().0;
         if let Some(not_before) = self.state.retry_not_before_ms
@@ -1991,6 +2005,25 @@ mod tests {
         assert_eq!(elapsed, Duration::from_millis(240));
         let recorded = signals_ref.lock_unpoisoned().clone();
         assert_eq!(recorded, vec![Signal::Terminate, Signal::Kill]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_request_that_arrives_before_the_exit_is_handled_starts_another_runtime() {
+        let dir = temp_state_dir("sigo-rt-exit-race");
+        let mut actor = test_actor(&dir);
+        actor.config.executable = Some(dir.join("next-runtime"));
+        let mut fake = FakeChild::new(None, true);
+        fake.signal(Signal::Kill);
+        actor.state.active = Some(fake_active_runtime(RuntimeChild::Fake(fake), 4245));
+
+        let started = actor.ensure_active(RuntimeWakeSource::Request).await;
+
+        let message = started
+            .err()
+            .expect("the exited Runtime is not used")
+            .message;
+        assert!(message.contains("next-runtime"), "{message}");
         let _ = fs::remove_dir_all(&dir);
     }
 
