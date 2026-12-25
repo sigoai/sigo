@@ -48,11 +48,14 @@ export function useBotConversationSubscription(
     active = true,
     avoidWake = false,
     includeLiveReplyParts = true,
+    snapshotWhileConnecting = false,
   }: {
     readonly active?: boolean;
     readonly avoidWake?: boolean;
     /** Disable when the renderer subscribes to the active turn's parts separately. */
     readonly includeLiveReplyParts?: boolean;
+    /** Show the saved conversation until the computer answers. */
+    readonly snapshotWhileConnecting?: boolean;
   },
 ): BotConversationSubscription {
   const queryClient = useQueryClient();
@@ -93,7 +96,13 @@ export function useBotConversationSubscription(
     })),
   );
   const query = useQuery({
-    ...botDetailQueryOptions(client, botId, avoidWake, () => conversation.store.getState().online),
+    ...botDetailQueryOptions(
+      client,
+      botId,
+      avoidWake,
+      () => conversation.store.getState().online,
+      snapshotWhileConnecting,
+    ),
     enabled: active,
     // Losing or regaining the computer changes the source. Keep this Bot on screen meanwhile: going
     // back to loading would unmount an open document and drop its unsaved text.
@@ -215,7 +224,16 @@ export function useBotConversationSubscription(
     retry() {
       setStreamFailure(undefined);
       setRetryCount((count) => count + 1);
-      void query.refetch();
+      // A read that hangs would otherwise be joined, not started again.
+      void queryClient
+        .cancelQueries({
+          queryKey: [
+            ...botQueryKeys.detail(client.environmentKey, botId),
+            avoidWake ? "snapshot" : "live",
+          ],
+          exact: true,
+        })
+        .then(() => query.refetch());
     },
     loadEarlierMessages: () => conversation.loadEarlier(client.snapshots, client.environmentId),
   };

@@ -15,6 +15,7 @@ export {
 export {
   useAccountBotQueries,
   useEnvironmentBot,
+  useListedBot,
   type AccountBotQueries,
   type BotListStatus,
 } from "./use-account-bots.ts";

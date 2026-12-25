@@ -5098,7 +5098,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "offline|failed|update|gone"
+        "state": "loading|loadingSlow|connecting|offline|failed|update|gone"
       },
       "platform": "ios",
       "target": {
@@ -5157,7 +5157,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "question|note|notSent|working|typing|modelError|interrupted|first|loading|menu"
+        "state": "question|note|notSent|working|typing|modelError|interrupted|first|menu"
       },
       "platform": "ios",
       "target": {},

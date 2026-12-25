@@ -13,6 +13,8 @@ export interface MobileBotDetail {
   readonly kind: "bot";
   readonly key: string;
   readonly ref: SelectedBotRef;
+  /** What a notification calls the Bot, for the page before the Bot is read. */
+  readonly name?: string | undefined;
 }
 
 export interface MobileSpaceDetail {
@@ -64,6 +66,7 @@ export interface OpenTerminalFromHomeInput {
 
 export interface OpenBotInput {
   readonly ref: SelectedBotRef;
+  readonly name?: string | undefined;
 }
 
 export interface OpenTerminalFromBotInput {
@@ -112,7 +115,10 @@ function spaceEntry(
   };
 }
 
-function botEntry(existing: MobileBotDetail | undefined, { ref }: OpenBotInput): MobileBotDetail {
+function botEntry(
+  existing: MobileBotDetail | undefined,
+  { ref, name }: OpenBotInput,
+): MobileBotDetail {
   const key =
     existing && sameBotRef(existing.ref, ref)
       ? existing.key
@@ -121,6 +127,7 @@ function botEntry(existing: MobileBotDetail | undefined, { ref }: OpenBotInput):
     kind: "bot",
     key,
     ref,
+    ...(name !== undefined && { name }),
   };
 }
 

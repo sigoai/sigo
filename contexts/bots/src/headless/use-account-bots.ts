@@ -8,7 +8,7 @@ import {
 import { useEffect, useRef } from "react";
 
 import { runBotStream, type EnvironmentBotsStore } from "../client.ts";
-import type { BotStreamEvent, BotTaskInboxEntry } from "../contract.ts";
+import type { BotStreamEvent, BotSummary, BotTaskInboxEntry } from "../contract.ts";
 import { environmentBotsFor, registerBotClientResource, setBotCatalog } from "./bot-cache.ts";
 import {
   botCatalogQueryOptions,
@@ -234,4 +234,16 @@ export function useEnvironmentBot<T>(
   return useKeyedStore(environments.store, environmentKey, (state) =>
     selector(state.catalog?.bots.find((bot) => bot.id === botId)),
   );
+}
+
+/** What the last read list of Bots says about one Bot: enough for its name and picture before its conversation is there. */
+export function useListedBot(environmentKey: string, botId: string): BotSummary | undefined {
+  const lists = useQueryClient().getQueriesData<BotCatalogRead>({
+    queryKey: botQueryKeys.list(environmentKey),
+  });
+  for (const [, list] of lists) {
+    const bot = list?.bots.find(({ id }) => id === botId);
+    if (bot) return bot;
+  }
+  return undefined;
 }

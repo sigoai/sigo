@@ -47,6 +47,7 @@ export function openMobilePush(
     deps.setNav((current) =>
       openBotFromPush(current, {
         ref: { environmentId: bot.environmentId, botId: bot.botId },
+        name: bot.botName,
       }),
     );
     deps.dismissDetailOverlays();

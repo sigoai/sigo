@@ -110,6 +110,7 @@ export function DetailContent(props: DetailContentProps) {
         service={service}
         environmentId={entry.ref.environmentId}
         botId={entry.ref.botId}
+        botName={entry.name}
         active={foregroundActive && entryVisible}
         tablet={split}
         now={now}

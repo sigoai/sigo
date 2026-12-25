@@ -41,7 +41,7 @@ export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
       title: entry.target?.review ? "What readers will see" : "Explainers",
       contentBehindBar: false,
     };
-  if (entry.kind === "bot") return { title: "Bot" };
+  if (entry.kind === "bot") return { title: entry.name ?? "Bot" };
   if (entry.kind === "changes")
     return terminalPageHeader({
       title: entry.path?.split("/").at(-1) ?? "Changes",
