@@ -36,7 +36,7 @@ function SavedWidth() {
   return <output>{useBotHomeWidth()}</output>;
 }
 
-const toggle = () => screen.getByRole("button", { name: /Bot home$/, hidden: true });
+const toggle = () => screen.getByRole("button", { name: /^(Show|Hide) Bot home$/, hidden: true });
 const home = () => document.querySelector('[data-slot="bot-home"]');
 const body = () => document.querySelector('[data-slot="bot-page-body"]');
 const page = () => document.querySelector('[data-slot="bot-page"]');
@@ -147,4 +147,16 @@ test("a closed Bot home that comes back after a failure stays out of sight", () 
   expect(home()).toHaveStyle({ visibility: "hidden" });
   fireEvent.click(toggle());
   expect(home()).not.toHaveStyle({ visibility: "hidden" });
+});
+
+test("over the conversation, Bot home takes the keyboard that nothing had, and hands it to the button", () => {
+  pageWidth = 700;
+  render(<Page />);
+  expect(document.body).toHaveFocus();
+  fireEvent.click(toggle());
+  expect(home()).toHaveFocus();
+  // What is clicked away or hidden loses the keyboard before the panel closes.
+  act(() => document.querySelector<HTMLElement>('[data-slot="bot-home"]')?.blur());
+  fireEvent.click(toggle());
+  expect(toggle()).toHaveFocus();
 });

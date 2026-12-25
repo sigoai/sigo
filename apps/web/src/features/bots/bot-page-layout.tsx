@@ -212,10 +212,15 @@ function usePanelFocus(
   shown: boolean,
   covered: boolean,
 ) {
+  const wasShown = useRef(shown);
   useLayoutEffect(() => {
     const { activeElement } = document;
-    if (covered && body.current?.contains(activeElement)) home.current?.focus();
-    if (!shown && home.current?.contains(activeElement)) toggle.current?.focus();
+    // Nothing had it, or what had it is already inert.
+    const nowhere = !activeElement || activeElement === document.body;
+    const closes = wasShown.current && !shown;
+    wasShown.current = shown;
+    if (covered && (nowhere || body.current?.contains(activeElement))) home.current?.focus();
+    if (closes && (nowhere || home.current?.contains(activeElement))) toggle.current?.focus();
   }, [body, home, toggle, shown, covered]);
 }
 
