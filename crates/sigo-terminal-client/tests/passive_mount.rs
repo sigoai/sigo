@@ -279,6 +279,8 @@ async fn an_observing_pane_draws_at_the_size_of_the_pty() {
     session.shutdown().await;
 }
 
+type Attend<'a> = &'a dyn Fn(&TerminalPane);
+
 #[tokio::test]
 async fn typing_pasting_and_pressing_take_control_at_the_measured_viewport() {
     let press = |pane: &TerminalPane| {
@@ -293,7 +295,7 @@ async fn typing_pasting_and_pressing_take_control_at_the_measured_viewport() {
             track_last_cell: true,
         });
     };
-    let ways: [(&str, &dyn Fn(&TerminalPane)); 5] = [
+    let ways: [(&str, Attend<'_>); 5] = [
         // An IME commit and a dropped path arrive as text too.
         ("text", &|pane| {
             pane.send_text("\u{4f60}\u{597d}");

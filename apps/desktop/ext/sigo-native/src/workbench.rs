@@ -70,6 +70,7 @@ pub struct PaneRenderMetrics {
     /// `None` until the first frame.
     cursor_line: watch::Sender<Option<CursorLine>>,
     /// `None` until the render thread measured the surface.
+    #[cfg(target_os = "macos")]
     viewport: Mutex<Option<PaneViewport>>,
 }
 
