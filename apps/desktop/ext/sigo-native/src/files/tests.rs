@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use sigo_account_client::HttpServiceAccountPort;
 use sigo_environment_client::{
-    BoxFuture, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus,
-    EnvironmentCatalog, EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions,
-    EnvironmentConnectionPort, EnvironmentConnector, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
-    LocalEnvironmentInfo, RecordsStreamPort, TerminalStreamPriority, TransportTarget,
+    BoxFuture, CallError, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo,
+    DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
+    EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, ErrorKind,
+    HelloInfo, LayoutEditOutcome, LayoutSnapshot, LocalEnvironmentInfo, RecordsStreamPort,
+    TerminalStreamPriority, TransportTarget,
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::time::SystemClock;
@@ -117,21 +118,21 @@ impl EnvironmentConnectionPort for FakeHost {
         &self,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::NotConnected) })
+        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
     }
 
     fn diagnostics(
         &self,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::NotConnected) })
+        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
     }
 
     fn get_catalog(
         &self,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::NotConnected) })
+        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
     }
 
     fn read_layout<'a>(
@@ -139,7 +140,7 @@ impl EnvironmentConnectionPort for FakeHost {
         _core_id: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::NotConnected) })
+        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
     }
 
     fn create_terminal<'a>(
@@ -149,14 +150,14 @@ impl EnvironmentConnectionPort for FakeHost {
         _spec: CreateTerminalSpec,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::NotConnected) })
+        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
     }
 
     fn open_terminal_records_stream(
         &self,
         _priority: TerminalStreamPriority,
     ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-        Err(EnvironmentClientError::NotConnected)
+        Err(EnvironmentClientError::Channel(ChannelError::NotConnected))
     }
 
     fn unary_rpc_bytes<'a>(
@@ -170,10 +171,11 @@ impl EnvironmentConnectionPort for FakeHost {
             fields: decode(&request),
         });
         Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("outside_root"),
-                message: String::from("refused"),
-            })
+            Err(EnvironmentClientError::Call(CallError::domain(
+                ErrorKind::PermissionDenied,
+                "outside_root",
+                "refused",
+            )))
         })
     }
 
@@ -205,7 +207,7 @@ impl EnvironmentConnector for FakeConnector {
         &'a self,
         _target: &'a TransportTarget,
         _timeout: Duration,
-    ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>> {
+    ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, ChannelError>> {
         let calls = self.calls.clone();
         Box::pin(async move {
             let host: Box<dyn EnvironmentConnectionPort> = Box::new(FakeHost { calls });

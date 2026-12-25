@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use sigo_environment_client::{
-    BotAvatarInfo, BotInboxEntryInfo, DirectoryFreshnessKind, EnvironmentClientError,
+    BotAvatarInfo, BotInboxEntryInfo, ChannelError, DirectoryFreshnessKind, EnvironmentClientError,
     EnvironmentDirectoryInfo, EnvironmentStreamEvent, ExplainerOperationApprovalInfo,
     InboxAgentRequestInfo, InboxEntryDetail, InboxFallbackTerminalInfo, InboxMarkActionKind,
     InboxMarkInfo, InboxPermissionOptionInfo, InboxPermissionPromptInfo, InboxSnapshotInfo,
@@ -855,7 +855,8 @@ async fn a_computer_is_online_again_once_its_inbox_stream_is_back() {
     };
     let before = projection.sidebar_spaces().computers[0].clone();
 
-    let lost = EnvironmentClientError::Transport(String::from("daemon restarted"));
+    let lost =
+        EnvironmentClientError::Channel(ChannelError::Lost(String::from("daemon restarted")));
     assert!(ingest(Err(lost)).await.is_err());
     assert!(!online());
 
@@ -1599,8 +1600,8 @@ async fn async_stream_ingestion_with_in_memory_fakes_and_offline_fallback() {
                     500,
                 )),
             })),
-            Err(EnvironmentClientError::Transport(String::from(
-                "relay disconnected",
+            Err(EnvironmentClientError::Channel(ChannelError::Lost(
+                String::from("relay disconnected"),
             ))),
         ]),
     };
@@ -2106,7 +2107,9 @@ async fn an_inbox_stream_that_opens_again_ends_the_offline_state_of_its_loss() {
     // The channel drops twice before the Host daemon answers again.
     for _ in 0..2 {
         let mut lost = FakeInboxStream {
-            events: VecDeque::from([Err(EnvironmentClientError::Transport(String::from("gone")))]),
+            events: VecDeque::from([Err(EnvironmentClientError::Channel(ChannelError::Lost(
+                String::from("gone"),
+            )))]),
         };
         let ended = projection
             .ingest_inbox_stream("env-self", &mut lost, CancellationToken::new())

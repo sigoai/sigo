@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use prost::Message;
-use sigo_environment_client::{EnvironmentClient, EnvironmentClientError, RpcResponseStreamPort};
+use sigo_environment_client::{
+    ChannelError, EnvironmentClient, EnvironmentClientError, RpcResponseStreamPort,
+};
 use sigo_layout_machine::{
     AgentPreset, CloseDisposition, CreateTerminalPlacement, LayoutIntent, MovePaneZone,
     SplitDirection, TerminalLaunch, VersionedLayoutDocument, layout_ids,
@@ -192,8 +194,13 @@ fn decode_edit_reply(
     create_pane_id: Option<&str>,
 ) -> Result<LayoutEditResult, LayoutClientError> {
     let bytes = bytes.map_err(|err| {
-        // The Environment transport does not distinguish an unsent request from a lost reply.
-        if create_pane_id.is_some() && matches!(err, EnvironmentClientError::Transport(_)) {
+        // Neither error tells an unsent request from a lost reply.
+        let unanswered = match &err {
+            EnvironmentClientError::Channel(err) => matches!(err, ChannelError::Lost(_)),
+            EnvironmentClientError::Call(call) => call.is_unanswered(),
+            EnvironmentClientError::Closed => false,
+        };
+        if create_pane_id.is_some() && unanswered {
             return create_reply_unknown();
         }
         err.into()
@@ -588,6 +595,7 @@ fn build_edit_request(core_id: &str, version: u64, intent: LayoutIntent) -> Edit
 mod tests {
     use std::collections::HashMap;
 
+    use sigo_environment_client::{CallError, ErrorKind};
     use sigo_layout_machine::NewWorktreeSpec;
 
     use super::*;
@@ -595,7 +603,11 @@ mod tests {
     #[test]
     fn lost_or_invalid_create_reply_has_unknown_outcome() {
         for reply in [
-            Err(EnvironmentClientError::Transport("channel closed".into())),
+            Err(EnvironmentClientError::Channel(ChannelError::Lost(
+                "channel closed".into(),
+            ))),
+            Err(CallError::unanswered("stream reset").into()),
+            Err(CallError::deadline().into()),
             Ok(vec![0xff]),
             Ok(EditLayoutResponse { result: None }.encode_to_vec()),
             Ok(EditLayoutResponse {
@@ -615,17 +627,16 @@ mod tests {
         }
         assert!(matches!(
             decode_edit_reply(
-                Err(EnvironmentClientError::Domain {
-                    code: codes::CORE_UNAVAILABLE.to_owned(),
-                    message: "Computer unavailable".into(),
-                }),
+                Err(EnvironmentClientError::Call(CallError::domain(ErrorKind::Unavailable, codes::CORE_UNAVAILABLE.to_owned(), "Computer unavailable"))),
                 Some("p-original"),
             ),
             Err(LayoutClientError::Domain { code, .. }) if code == codes::CORE_UNAVAILABLE
         ));
         assert!(matches!(
             decode_edit_reply(
-                Err(EnvironmentClientError::Transport("channel closed".into())),
+                Err(EnvironmentClientError::Channel(ChannelError::Lost(
+                    "channel closed".into()
+                ))),
                 None,
             ),
             Err(LayoutClientError::Transport(_))

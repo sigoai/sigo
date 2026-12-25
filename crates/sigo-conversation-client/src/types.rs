@@ -28,7 +28,8 @@ impl From<EnvironmentClientError> for ConversationClientError {
     fn from(value: EnvironmentClientError) -> Self {
         match value {
             EnvironmentClientError::Closed => Self::Closed,
-            other => Self::Transport(other.to_string()),
+            EnvironmentClientError::Channel(channel) => Self::Transport(channel.to_string()),
+            EnvironmentClientError::Call(call) => Self::Transport(call.to_string()),
         }
     }
 }

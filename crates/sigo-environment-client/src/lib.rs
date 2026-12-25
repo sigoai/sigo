@@ -12,6 +12,7 @@ mod client;
 pub mod conversations_port;
 pub mod core_mgmt;
 pub mod daemon_host;
+mod error;
 pub mod files;
 pub mod inbox_handoff;
 mod live_preview;
@@ -48,6 +49,7 @@ pub use core_mgmt::{
 pub use daemon_host::{
     DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot, StartupHealthSummary,
 };
+pub use error::{CallError, ChannelError, EnvironmentClientError};
 pub use files::{
     FilesAgentWriteInfo, FilesChangeEntryInfo, FilesChangeStatusInfo, FilesChangesSnapshotInfo,
     FilesDiffBodyInfo, FilesDiffHunkInfo, FilesDiffHunkLineInfo, FilesDiffLineKindInfo,
@@ -89,6 +91,7 @@ pub use sigo_environment_machine::{
     project_tray_status,
 };
 pub use sigo_host_core::SocketEndpoint;
+pub use sigo_types::error::ErrorKind;
 pub use transport::local::{
     LocalUnixConnector, default_local_state_dir, resolve_local_socket_endpoint,
 };
@@ -101,10 +104,10 @@ pub use types::{
     CarrierStreamPriority, CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo,
     CatalogTerminalInfo, CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics,
     DaemonStatus, DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog,
-    EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
-    EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome,
-    LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo, RelayAccessInfo, RelayTarget,
-    RevokedDeviceInfo, TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
+    EnvironmentClientOptions, EnvironmentConnectionSnapshot, EnvironmentDevicesInfo,
+    EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome, LayoutSnapshot,
+    LinkAccountResult, PendingDeviceApprovalInfo, RelayAccessInfo, RelayTarget, RevokedDeviceInfo,
+    TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
 };
 pub use worktree::{
     AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo,

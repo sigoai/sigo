@@ -6,7 +6,7 @@ use std::sync::{Arc, RwLock};
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
-use sigo_environment_client::EnvironmentClientError;
+use sigo_environment_client::{CallError, ChannelError, EnvironmentClientError, ErrorKind};
 use sigo_types::error::codes;
 use thiserror::Error;
 use tokio::sync::watch;
@@ -87,18 +87,23 @@ impl ShellError {
     pub(crate) fn from_environment(computer: &str, error: EnvironmentClientError) -> Self {
         Self::Notice(match error {
             old if old.is_unknown_call() => String::from("Update Sigo on that computer first."),
-            EnvironmentClientError::Domain { code, message } => match code.as_str() {
-                codes::CONTROL_DENIED | codes::CORE_UNAVAILABLE => {
-                    refusal(computer, &code, &message)
-                }
-                _ => message,
-            },
-            EnvironmentClientError::DeadlineExceeded => {
+            late if late.is_deadline() => {
                 String::from("The computer did not answer in time. Look before you try again.")
             }
-            EnvironmentClientError::DeviceRevoked | EnvironmentClientError::PermissionDenied(_) => {
-                String::from("The computer does not let this device do that.")
-            }
+            EnvironmentClientError::Channel(
+                ChannelError::DeviceRevoked | ChannelError::PermissionDenied(_),
+            )
+            | EnvironmentClientError::Call(CallError {
+                kind: ErrorKind::PermissionDenied,
+                domain_code: None,
+                ..
+            }) => String::from("The computer does not let this device do that."),
+            EnvironmentClientError::Call(call) if !call.is_unanswered() => match call.code() {
+                code @ (codes::CONTROL_DENIED | codes::CORE_UNAVAILABLE) => {
+                    refusal(computer, code, &call.message)
+                }
+                _ => call.message,
+            },
             _ => String::from("The computer did not answer. Try again."),
         })
     }

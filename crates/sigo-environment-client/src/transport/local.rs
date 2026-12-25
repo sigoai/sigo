@@ -38,6 +38,7 @@ use crate::core_mgmt::{
     CoreSelectOutcomeInfo, CoreStateSnapshot, EnvironmentStreamCursor, EnvironmentStreamEvent,
     EnvironmentStreamPort, HostDaemonStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo,
 };
+use crate::error::{ChannelError, EnvironmentClientError};
 use crate::inbox_handoff::{
     HandoffFocusTarget, InboxCursorInfo, InboxDisplayStreamEvent, InboxDisplayStreamPort,
     InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo, InboxStreamEvent, InboxStreamPort,
@@ -52,8 +53,9 @@ use crate::proto_edge::{
     build_rerun_terminal_request, map_account_link_status, map_catalog, map_core_log,
     map_core_state, map_diagnostics, map_edit_layout, map_hello, map_hello_error,
     map_host_daemon_status, map_inbox, map_link_account, map_local_environment, map_local_error,
-    map_owner_devices, map_power_report, map_prepare_restart, map_read_layout, map_rpc_error,
-    map_select_core, map_status, map_stream_event, to_proto_power_event, to_proto_stream_cursor,
+    map_mux_error, map_owner_devices, map_power_report, map_prepare_restart, map_read_layout,
+    map_rpc_error, map_select_core, map_status, map_stream_event, to_proto_power_event,
+    to_proto_stream_cursor,
 };
 use crate::transport::{
     BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
@@ -61,8 +63,8 @@ use crate::transport::{
 };
 use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
-    EnvironmentClientError, EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome,
-    LayoutSnapshot, LinkAccountResult, TerminalStreamPriority, TransportTarget,
+    EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
+    LinkAccountResult, TerminalStreamPriority, TransportTarget,
 };
 use crate::worktree::{
     AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, ScratchSummonTarget,
@@ -86,7 +88,7 @@ pub fn resolve_local_socket_endpoint(
     state_dir: &Path,
 ) -> Result<SocketEndpoint, EnvironmentClientError> {
     resolve_socket_endpoint(state_dir)
-        .map_err(|err| EnvironmentClientError::Transport(err.to_string()))
+        .map_err(|err| EnvironmentClientError::Channel(ChannelError::Unreachable(err.to_string())))
 }
 
 /// Production connector opening local Host daemon sessions over `LocalDaemonClient`.
@@ -98,10 +100,10 @@ impl EnvironmentConnector for LocalUnixConnector {
         &'a self,
         target: &'a TransportTarget,
         timeout: Duration,
-    ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>> {
+    ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, ChannelError>> {
         Box::pin(async move {
             let TransportTarget::Local { state_dir } = target else {
-                return Err(EnvironmentClientError::Transport(String::from(
+                return Err(ChannelError::Unreachable(String::from(
                     "LocalUnixConnector only supports local Unix targets",
                 )));
             };
@@ -472,8 +474,11 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         let options = StreamOptions::new(mux_priority)
             .with_compressible(allow_compress)
             .with_metadata(open_header);
-        let stream =
-            self.with_rpc(|client| client.open_raw_stream(&options).map_err(map_local_error))?;
+        let stream = self.with_rpc(|client| {
+            client
+                .open_raw_stream(&options)
+                .map_err(|err| map_mux_error(&err))
+        })?;
         Ok(Box::new(LocalCarrierStream { stream }))
     }
 
@@ -488,7 +493,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         let stream = self.with_rpc(|client| {
             client
                 .open_terminal_records_stream_with_priority(mux_priority)
-                .map_err(map_local_error)
+                .map_err(|err| map_mux_error(&err))
         })?;
         Ok(Box::new(MuxRecordsStream { stream }))
     }
@@ -1054,17 +1059,12 @@ impl RecordsStreamPort for MuxRecordsStream {
             self.stream
                 .send(bytes)
                 .await
-                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))
+                .map_err(|err| map_mux_error(&err))
         })
     }
 
     fn recv(&self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
-        Box::pin(async move {
-            self.stream
-                .recv()
-                .await
-                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))
-        })
+        Box::pin(async move { self.stream.recv().await.map_err(|err| map_mux_error(&err)) })
     }
 
     fn close(&self) {
@@ -1282,17 +1282,12 @@ impl CarrierStreamPort for LocalCarrierStream {
             self.stream
                 .send(bytes)
                 .await
-                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))
+                .map_err(|err| map_mux_error(&err))
         })
     }
 
     fn recv(&self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
-        Box::pin(async move {
-            self.stream
-                .recv()
-                .await
-                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))
-        })
+        Box::pin(async move { self.stream.recv().await.map_err(|err| map_mux_error(&err)) })
     }
 
     fn close(&self) {

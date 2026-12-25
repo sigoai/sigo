@@ -14,8 +14,8 @@ use sigo_protocol::bots::v1::{
 use sigo_types::error::codes;
 
 use crate::EnvironmentClient;
+use crate::error::{CallError, EnvironmentClientError};
 use crate::transport::{BoxFuture, RpcResponseStreamPort};
-use crate::types::EnvironmentClientError;
 
 pub(crate) const BOTS_LIST_PATH: &str = "/sigo.bots.v1.BotsService/ListBots";
 pub(crate) const BOTS_STREAM_PATH: &str = "/sigo.bots.v1.BotsService/StreamBots";
@@ -138,9 +138,9 @@ impl BotsStreamPort for RpcBotsStream {
             match self.inner.recv().await? {
                 Some(bytes) => {
                     let frame = StreamBotsResponse::decode(bytes.as_slice()).map_err(|err| {
-                        EnvironmentClientError::Transport(format!(
+                        EnvironmentClientError::Call(CallError::invalid_response(format!(
                             "invalid StreamBotsResponse frame: {err}"
-                        ))
+                        )))
                     })?;
                     Ok(Some(BotsStreamEvent {
                         kind: frame.kind,
@@ -167,7 +167,9 @@ pub(crate) fn decode_list_bots_response(
     bytes: &[u8],
 ) -> Result<BotsListInfo, EnvironmentClientError> {
     let resp = ListBotsResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid ListBotsResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid ListBotsResponse: {err}"
+        )))
     })?;
     Ok(BotsListInfo {
         environment_id: resp.environment_id,
@@ -210,7 +212,7 @@ pub(crate) fn deleted_bot(
     result: Result<Vec<u8>, EnvironmentClientError>,
 ) -> Result<(), EnvironmentClientError> {
     match result {
-        Err(EnvironmentClientError::Domain { code, .. }) if code == codes::BOT_NOT_FOUND => Ok(()),
+        Err(error) if error.domain_code() == Some(codes::BOT_NOT_FOUND) => Ok(()),
         other => other.map(|_| ()),
     }
 }
@@ -219,12 +221,16 @@ pub(crate) fn decode_get_bot_inbox_response(
     bytes: &[u8],
 ) -> Result<BotInboxInfo, EnvironmentClientError> {
     let resp = GetBotInboxResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid GetBotInboxResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid GetBotInboxResponse: {err}"
+        )))
     })?;
     let mut entries = Vec::with_capacity(resp.entries_json.len());
     for raw in resp.entries_json {
         let entry = serde_json::from_str::<BotInboxEntryInfo>(&raw).map_err(|err| {
-            EnvironmentClientError::Transport(format!("invalid BotInboxEntryInfo JSON: {err}"))
+            EnvironmentClientError::Call(CallError::invalid_response(format!(
+                "invalid BotInboxEntryInfo JSON: {err}"
+            )))
         })?;
         entries.push(entry);
     }
@@ -308,6 +314,7 @@ impl EnvironmentClient {
 mod tests {
     use super::*;
     use sigo_protocol::bots::v1::BotAvatar;
+    use sigo_types::error::ErrorKind;
 
     #[test]
     fn decodes_list_bots_response_preserving_fields_and_paused_at() {
@@ -420,15 +427,17 @@ mod tests {
     #[test]
     fn a_bot_that_is_gone_already_counts_as_deleted() {
         let refused = |code: &str| {
-            deleted_bot(Err(EnvironmentClientError::Domain {
-                code: code.to_owned(),
-                message: String::new(),
-            }))
+            deleted_bot(Err(CallError::domain(
+                ErrorKind::NotFound,
+                code.to_owned(),
+                String::new(),
+            )
+            .into()))
         };
         assert!(deleted_bot(Ok(Vec::new())).is_ok());
         assert!(refused("bot_not_found").is_ok());
         assert!(refused("invalid_request").is_err());
-        assert!(deleted_bot(Err(EnvironmentClientError::DeadlineExceeded)).is_err());
+        assert!(deleted_bot(Err(CallError::deadline().into())).is_err());
     }
 
     #[test]

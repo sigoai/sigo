@@ -13,6 +13,7 @@ use crate::core_mgmt::{
     CoreSelectOutcomeInfo, CoreStateSnapshot, EnvironmentStreamCursor, EnvironmentStreamPort,
     HostDaemonStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo,
 };
+use crate::error::{CallError, ChannelError, EnvironmentClientError};
 use crate::inbox_handoff::{
     HandoffFocusTarget, InboxCursorInfo, InboxDisplayStreamPort, InboxMarkActionKind,
     InboxMarkTarget, InboxSnapshotInfo, InboxStreamPort, OperationApprovalDecisionKind,
@@ -20,14 +21,15 @@ use crate::inbox_handoff::{
 };
 use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
-    EnvironmentClientError, EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome,
-    LayoutSnapshot, LinkAccountResult, TerminalStreamPriority, TransportTarget,
+    EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
+    LinkAccountResult, TerminalStreamPriority, TransportTarget,
 };
 use crate::worktree::{
     AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, ScratchSummonTarget,
     ScratchTerminalInfo, WorktreeCatalogInfo, WorktreeRemovalInfo, WorktreeRemovalStep,
     WorktreeSourceInfo,
 };
+use sigo_types::error::{ErrorKind, codes};
 
 /// Heap-allocated `Send` future alias used by object-safe async ports.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -129,12 +131,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _name: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: "unsupported".to_owned(),
-                message: "rename_space is not supported by this connection".to_owned(),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("rename_space").into()) })
     }
 
     /// Executes `CoreManagementService/LinkAccount` (Local owner Unix socket only).
@@ -144,12 +141,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _bearer: Option<&'a str>,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LinkAccountResult, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: "owner_only".to_owned(),
-                message: "link_account requires a local Host daemon connection".to_owned(),
-            })
-        })
+        Box::pin(async { Err(owner_only("link_account")) })
     }
 
     /// Lists devices and pending approvals (`OwnerAccessService` locally, `DeviceAccessService` remotely).
@@ -168,12 +160,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _expected_expires_at_ms: Option<i64>,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: "unsupported".to_owned(),
-                message: "approve_device is not supported by this connection".to_owned(),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("approve_device").into()) })
     }
 
     /// Denies a pending device request on this Environment.
@@ -182,12 +169,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _device_id: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: "unsupported".to_owned(),
-                message: "deny_device is not supported by this connection".to_owned(),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("deny_device").into()) })
     }
 
     /// Revokes a trusted device on a remote Environment (`DeviceAccessService/RevokeDevice`).
@@ -196,12 +178,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _device_id: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: "unsupported".to_owned(),
-                message: "revoke_device is not supported by this connection".to_owned(),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("revoke_device").into()) })
     }
 
     /// Confirms an auto-trusted new device on the local Environment (`OwnerAccessService/ConfirmOwnerDevice`).
@@ -210,12 +187,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _device_id: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: "owner_only".to_owned(),
-                message: "confirm_owner_device requires a local Host daemon connection".to_owned(),
-            })
-        })
+        Box::pin(async { Err(owner_only("confirm_owner_device")) })
     }
 
     /// Revokes a trusted device on the local Environment (`OwnerAccessService/RevokeOwnerDevice`).
@@ -224,12 +196,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _device_id: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: "owner_only".to_owned(),
-                message: "revoke_owner_device requires a local Host daemon connection".to_owned(),
-            })
-        })
+        Box::pin(async { Err(owner_only("revoke_owner_device")) })
     }
 
     /// Restores a revoked device on the local Environment (`OwnerAccessService/RestoreOwnerDevice`).
@@ -238,12 +205,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _device_id: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: "owner_only".to_owned(),
-                message: "restore_owner_device requires a local Host daemon connection".to_owned(),
-            })
-        })
+        Box::pin(async { Err(owner_only("restore_owner_device")) })
     }
 
     /// Updates the new-device approval policy on the local Environment (`OwnerAccessService/SetOwnerPolicy`).
@@ -252,12 +214,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _policy: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<String, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: "owner_only".to_owned(),
-                message: "set_owner_policy requires a local Host daemon connection".to_owned(),
-            })
-        })
+        Box::pin(async { Err(owner_only("set_owner_policy")) })
     }
 
     /// Opens a policy-approved raw mux stream on this Environment channel for the Web surface carrier.
@@ -267,9 +224,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _compressible: bool,
         _open_header: Vec<u8>,
     ) -> Result<Box<dyn CarrierStreamPort>, EnvironmentClientError> {
-        Err(EnvironmentClientError::Transport(String::from(
-            "raw mux carrier stream unsupported on this transport",
-        )))
+        Err(CallError::unsupported("raw mux carrier stream").into())
     }
 
     /// Opens a rev-7 binary `TerminalService/Records` stream on this Environment channel.
@@ -285,11 +240,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _request: Vec<u8>,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Transport(String::from(
-                "raw unary RPC unsupported on this transport",
-            )))
-        })
+        Box::pin(async { Err(CallError::unsupported("raw unary RPC").into()) })
     }
 
     /// Opens a server-streaming protobuf RPC on the active Environment channel (`sigo-rpc`).
@@ -298,20 +249,14 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _method: &'a str,
         _request: Vec<u8>,
     ) -> BoxFuture<'a, Result<Box<dyn RpcResponseStreamPort>, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Transport(String::from(
-                "server-streaming RPC unsupported on this transport",
-            )))
-        })
+        Box::pin(async { Err(CallError::unsupported("server-streaming RPC").into()) })
     }
 
     /// Opens a split bidirectional `ConversationsService/Channel` stream carrying raw protobuf frames.
     fn open_conversations_channel(
         &self,
     ) -> Result<ConversationsChannelStream, EnvironmentClientError> {
-        Err(EnvironmentClientError::Transport(String::from(
-            "ConversationsService/Channel unsupported on this transport",
-        )))
+        Err(CallError::unsupported("ConversationsService/Channel").into())
     }
 
     /// Executes `EnvironmentService/Ping`.
@@ -325,12 +270,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _next_executable: Option<String>,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<PrepareRestartInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from("PrepareRestart is only supported on local connections"),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("PrepareRestart").into()) })
     }
 
     /// Executes `CoreManagementService/GetLocalEnvironment`.
@@ -338,14 +278,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         &self,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<LocalEnvironmentInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from(
-                    "CoreManagementService is only supported on local connections",
-                ),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("CoreManagementService").into()) })
     }
 
     /// Executes `CoreManagementService/GetAccountLinkStatus`.
@@ -353,14 +286,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         &self,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<AccountLinkStatusInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from(
-                    "CoreManagementService is only supported on local connections",
-                ),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("CoreManagementService").into()) })
     }
 
     /// Executes `CoreManagementService/GetCoreState`.
@@ -368,14 +294,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         &self,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<CoreStateSnapshot, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from(
-                    "CoreManagementService is only supported on local connections",
-                ),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("CoreManagementService").into()) })
     }
 
     /// Executes `CoreManagementService/SelectCore`.
@@ -384,14 +303,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _socket: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<CoreSelectOutcomeInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from(
-                    "CoreManagementService is only supported on local connections",
-                ),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("CoreManagementService").into()) })
     }
 
     /// Executes `CoreManagementService/GetCoreLog`.
@@ -399,14 +311,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         &self,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<Vec<CoreLogEntryInfo>, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from(
-                    "CoreManagementService is only supported on local connections",
-                ),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("CoreManagementService").into()) })
     }
 
     /// Executes `CoreManagementService/ReportCorePower`.
@@ -416,14 +321,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _at_ms: i64,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<CorePowerReport, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from(
-                    "CoreManagementService is only supported on local connections",
-                ),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("CoreManagementService").into()) })
     }
 
     /// Executes `CoreManagementService/GetHostDaemonStatus`.
@@ -431,14 +329,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         &self,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<HostDaemonStatusInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from(
-                    "CoreManagementService is only supported on local connections",
-                ),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("CoreManagementService").into()) })
     }
 
     /// Opens an `EnvironmentStreamService/StreamEnvironment` server stream.
@@ -447,12 +338,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _resume_cursor: Option<EnvironmentStreamCursor>,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<Box<dyn EnvironmentStreamPort>, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from("StreamEnvironment is not implemented on this transport"),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("StreamEnvironment").into()) })
     }
 
     /// Executes `InboxService/GetInbox` returning the full snapshot (marks, parents, fallback, handoff).
@@ -469,12 +355,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _resume_cursor: Option<InboxCursorInfo>,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<Box<dyn InboxStreamPort>, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from("StreamInbox is not implemented on this transport"),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("StreamInbox").into()) })
     }
 
     /// Executes `InboxService/MarkInbox`.
@@ -494,14 +375,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _decision: OperationApprovalDecisionKind,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<OperationApprovalInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from(
-                    "DecideOperationApproval is not implemented on this transport",
-                ),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("DecideOperationApproval").into()) })
     }
 
     /// Opens an `InboxService/StreamInboxDisplay` server stream.
@@ -510,12 +384,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _resume_cursor: Option<InboxCursorInfo>,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<Box<dyn InboxDisplayStreamPort>, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from("StreamInboxDisplay is not implemented on this transport"),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("StreamInboxDisplay").into()) })
     }
 
     /// Executes `NotificationsService/ReportHandoffFocus` (Local owner only, `DP-051`).
@@ -547,12 +416,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _branch: Option<&'a str>,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<WorktreeCatalogInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from("GetWorktreeCatalog is not implemented on this transport"),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("GetWorktreeCatalog").into()) })
     }
 
     /// Executes `WorktreeService/EnterWorktree` with either an existing checkout or a branch plan.
@@ -564,12 +428,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _choice: &'a EnterWorktreeChoice,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<EnterWorktreeInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from("EnterWorktree is not implemented on this transport"),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("EnterWorktree").into()) })
     }
 
     /// Executes `WorktreeService/EnterWorktree` with `WorktreeOpenChoice` (`DP-078`).
@@ -596,12 +455,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _core_id: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<AgentAvailabilityInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from("GetAgentAvailability is not implemented on this transport"),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("GetAgentAvailability").into()) })
     }
 
     /// Executes `WorktreeService/SummonScratch` (`DP-091`, `DP-112`).
@@ -610,12 +464,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _target: ScratchSummonTarget,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<ScratchTerminalInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from("SummonScratch is not implemented on this transport"),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("SummonScratch").into()) })
     }
 
     /// Executes `WorktreeService/RemoveScratch`.
@@ -638,12 +487,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _terminal_id: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<String, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from("RerunTerminal is not implemented on this transport"),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("RerunTerminal").into()) })
     }
 
     /// Executes `TerminalDirectoryService/EndTerminal`.
@@ -654,12 +498,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _terminal_id: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from("EndTerminal is not implemented on this transport"),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("EndTerminal").into()) })
     }
 
     /// Executes `TerminalDirectoryService/ReconnectMachine`.
@@ -669,12 +508,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _machine_id: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from("ReconnectMachine is not implemented on this transport"),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("ReconnectMachine").into()) })
     }
 
     /// Executes `TerminalDirectoryService/RemoveMachine`.
@@ -684,12 +518,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _machine_id: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from("RemoveMachine is not implemented on this transport"),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("RemoveMachine").into()) })
     }
 
     /// Executes `WorktreeService/RemoveWorktree`.
@@ -700,12 +529,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _step: &'a WorktreeRemovalStep,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<WorktreeRemovalInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Err(EnvironmentClientError::Domain {
-                code: String::from("unsupported"),
-                message: String::from("RemoveWorktree is not implemented on this transport"),
-            })
-        })
+        Box::pin(async { Err(CallError::unsupported("RemoveWorktree").into()) })
     }
 
     /// Closes the underlying transport session.
@@ -735,5 +559,14 @@ pub trait EnvironmentConnector: Send + Sync {
         &'a self,
         target: &'a TransportTarget,
         timeout: Duration,
-    ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>>;
+    ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, ChannelError>>;
+}
+
+fn owner_only(call: &str) -> EnvironmentClientError {
+    CallError::domain(
+        ErrorKind::PermissionDenied,
+        codes::OWNER_ONLY,
+        format!("{call} requires a local Host daemon connection"),
+    )
+    .into()
 }

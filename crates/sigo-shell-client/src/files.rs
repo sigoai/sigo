@@ -18,9 +18,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
-    EnvironmentClientError, FilesChangeEntryInfo, FilesChangeStatusInfo, FilesChangesSnapshotInfo,
-    FilesDirEntryInfo, FilesEntryKindInfo, FilesReadDiffResult, FilesReadFileResult,
-    FilesReadPurpose, FilesRootInfo, FilesRootKindInfo, FilesSearchEntryInfo,
+    CallError, ChannelError, EnvironmentClientError, FilesChangeEntryInfo, FilesChangeStatusInfo,
+    FilesChangesSnapshotInfo, FilesDirEntryInfo, FilesEntryKindInfo, FilesReadDiffResult,
+    FilesReadFileResult, FilesReadPurpose, FilesRootInfo, FilesRootKindInfo, FilesSearchEntryInfo,
     FilesSearchStreamPort, FilesTarget, FilesTerminalResolveModeInfo, FilesTerminalSource,
     FilesTerminalTarget, FilesWatchChangesStreamPort, FilesWatchStreamPort, ListDirInfo,
     OpenRootForFileInfo, ResolveTerminalPathInfo,
@@ -312,34 +312,28 @@ impl FilePeekSlice {
     }
 }
 
+const NOT_CONNECTED_MESSAGE: &str = "This computer is not connected. Reconnect it and try again.";
 const FILE_MISSING_MESSAGE: &str =
     "It may have been moved or deleted. Check the path and try again.";
 
 /// Says why a Files request failed and what to do next, without internal ids or paths.
 fn files_error_message(err: &EnvironmentClientError) -> String {
     let message = match err {
-        EnvironmentClientError::SocketMissing
-        | EnvironmentClientError::SocketRefused
-        | EnvironmentClientError::ComputerOffline(_)
-        | EnvironmentClientError::Transport(_)
-        | EnvironmentClientError::NotConnected
-        | EnvironmentClientError::Closed => {
-            "This computer is not connected. Reconnect it and try again."
-        }
-        EnvironmentClientError::DeadlineExceeded => {
+        EnvironmentClientError::Channel(err) => match err {
+            ChannelError::ProtocolMismatch(_) | ChannelError::VersionMismatch { .. } => {
+                "Sigo and this computer run different versions. Update both and try again."
+            }
+            refused if refused.is_access_refusal() => {
+                "This device has no access to the computer. Restore access and try again."
+            }
+            _ => NOT_CONNECTED_MESSAGE,
+        },
+        EnvironmentClientError::Closed => NOT_CONNECTED_MESSAGE,
+        EnvironmentClientError::Call(_) if err.is_deadline() => {
             "The computer took too long to answer. Try again."
         }
-        EnvironmentClientError::ProtocolMismatch(_)
-        | EnvironmentClientError::VersionMismatch { .. } => {
-            "Sigo and this computer run different versions. Update both and try again."
-        }
-        EnvironmentClientError::PermissionDenied(_)
-        | EnvironmentClientError::DeviceRevoked
-        | EnvironmentClientError::ApprovalPending { .. }
-        | EnvironmentClientError::SignInRequired => {
-            "This device has no access to the computer. Restore access and try again."
-        }
-        EnvironmentClientError::Domain { code, message } => match code.as_str() {
+        EnvironmentClientError::Call(call) => match call.domain_code.as_deref().unwrap_or_default()
+        {
             codes::NOT_FOUND | codes::NOT_FILE | codes::NOT_DIRECTORY => FILE_MISSING_MESSAGE,
             codes::ROOT_NOT_FOUND => {
                 "The folder is not available. Open a terminal in it and try again."
@@ -354,7 +348,7 @@ fn files_error_message(err: &EnvironmentClientError) -> String {
             codes::TIMEOUT => "The computer took too long to answer. Try again.",
             // Host writes these for the user, for example "Remote machine is disconnected."
             codes::UNAVAILABLE | codes::REMOTE_MACHINE_UNSUPPORTED => {
-                return format!("{message} Check the computer and try again.");
+                return format!("{} Check the computer and try again.", call.message);
             }
             _ => "The computer could not read it. Try again.",
         },
@@ -364,31 +358,36 @@ fn files_error_message(err: &EnvironmentClientError) -> String {
 
 /// The connection to the computer broke or was never made.
 fn is_offline(err: &EnvironmentClientError) -> bool {
-    matches!(
-        err,
-        EnvironmentClientError::SocketMissing
-            | EnvironmentClientError::SocketRefused
-            | EnvironmentClientError::ComputerOffline(_)
-            | EnvironmentClientError::Transport(_)
-            | EnvironmentClientError::NotConnected
-            | EnvironmentClientError::Closed
-    )
+    match err {
+        EnvironmentClientError::Channel(err) => {
+            !err.is_access_refusal()
+                && !matches!(
+                    err,
+                    ChannelError::ProtocolMismatch(_) | ChannelError::VersionMismatch { .. }
+                )
+        }
+        EnvironmentClientError::Closed => true,
+        EnvironmentClientError::Call(_) => false,
+    }
 }
 
 fn has_code(err: &EnvironmentClientError, expected: &[&str]) -> bool {
-    matches!(err, EnvironmentClientError::Domain { code, .. } if expected.contains(&code.as_str()))
+    err.domain_code()
+        .is_some_and(|code| expected.contains(&code))
 }
 
 /// The same request can succeed later without the user: the computer or the remote machine behind
 /// it is away.
 fn is_retryable(err: &EnvironmentClientError) -> bool {
-    is_offline(err) || has_code(err, &[codes::UNAVAILABLE])
+    is_offline(err)
+        || has_code(err, &[codes::UNAVAILABLE])
+        || (err.as_call().is_some_and(CallError::is_unanswered) && !err.is_deadline())
 }
 
 /// The request went unanswered, so it says nothing about the file or folder.
 fn is_transient(err: &EnvironmentClientError) -> bool {
     is_retryable(err)
-        || matches!(err, EnvironmentClientError::DeadlineExceeded)
+        || err.is_deadline()
         || has_code(err, &[codes::TIMEOUT, codes::ROOT_NOT_FOUND])
 }
 
@@ -432,7 +431,7 @@ pub trait FilesConnector: Send + Sync {
     fn connect<'a>(
         &'a self,
         target: &'a FilesTarget,
-    ) -> BoxFuture<'a, Result<FilesConnection, EnvironmentClientError>>;
+    ) -> BoxFuture<'a, Result<FilesConnection, ChannelError>>;
 
     fn spawn(&self, task: BoxFuture<'static, ()>);
 }
@@ -730,7 +729,10 @@ impl FilesProjection {
             let mut backoff = Backoff::new();
             let mut restored = false;
             while let Err(err) = self.try_load_rail(&cancel, &target, &space_id).await {
-                if matches!(err, EnvironmentClientError::DeviceRevoked) {
+                if matches!(
+                    err,
+                    EnvironmentClientError::Channel(ChannelError::DeviceRevoked)
+                ) {
                     let mut guard = self.lock_state();
                     if !cancel.is_cancelled() {
                         self.delete_environment(&mut guard, target.environment_id());
@@ -930,7 +932,7 @@ impl FilesProjection {
                 .zip(guard.root.as_ref().map(|root| root.handle.clone()))
                 // A restored root has no handle until the computer opens it again.
                 .filter(|(_, handle)| !handle.is_empty())
-                .ok_or(EnvironmentClientError::NotConnected)?
+                .ok_or(EnvironmentClientError::Channel(ChannelError::NotConnected))?
         };
         Ok((self.connector.connect(&target).await?, handle))
     }

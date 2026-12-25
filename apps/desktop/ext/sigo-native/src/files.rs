@@ -12,8 +12,8 @@ use std::time::Duration;
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
-    EnvironmentClient, EnvironmentClientError, FilesReadDiffResult, FilesReadFileResult,
-    FilesReadPurpose, FilesRootInfo, FilesSearchStreamPort, FilesTarget,
+    ChannelError, EnvironmentClient, EnvironmentClientError, FilesReadDiffResult,
+    FilesReadFileResult, FilesReadPurpose, FilesRootInfo, FilesSearchStreamPort, FilesTarget,
     FilesTerminalResolveModeInfo, FilesTerminalSource, FilesTerminalTarget,
     FilesTerminalTargetKind, FilesWatchChangesStreamPort, FilesWatchStreamPort, ListDirInfo,
     OpenRootForFileInfo, ResolveTerminalPathInfo,
@@ -463,13 +463,13 @@ impl FilesConnector for DesktopFilesConnector {
     fn connect<'a>(
         &'a self,
         target: &'a FilesTarget,
-    ) -> BoxFuture<'a, Result<FilesConnection, EnvironmentClientError>> {
+    ) -> BoxFuture<'a, Result<FilesConnection, ChannelError>> {
         Box::pin(async move {
             let (client, is_self) = self
                 .computers
                 .resolve_environment_client(target.environment_id())
                 .await
-                .map_err(|_| EnvironmentClientError::NotConnected)?;
+                .map_err(|_| ChannelError::NotConnected)?;
             Ok(FilesConnection {
                 port: Arc::new(EnvironmentFilesPort { client }),
                 computer_name: self.computer_name(target),

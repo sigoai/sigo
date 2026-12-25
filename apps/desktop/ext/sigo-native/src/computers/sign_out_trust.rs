@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use sigo_account_client::{BoxFuture, DeviceTrustPort};
 use sigo_environment_client::{
-    BoxFuture as EnvBoxFuture, EnvironmentClient, EnvironmentClientError, RelayCredentialPort,
+    BoxFuture as EnvBoxFuture, ChannelError, EnvironmentClient, RelayCredentialPort,
 };
 use sigo_service_client::environments::AccountEnvironment;
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
@@ -68,7 +68,7 @@ impl RelayCredentialPort for EndTrustCredentials {
     fn account_jwt(
         &self,
         force_refresh: bool,
-    ) -> EnvBoxFuture<'_, Result<SecretString, EnvironmentClientError>> {
+    ) -> EnvBoxFuture<'_, Result<SecretString, ChannelError>> {
         self.account.account_jwt(force_refresh)
     }
 
@@ -76,12 +76,12 @@ impl RelayCredentialPort for EndTrustCredentials {
         &'a self,
         _environment_id: &'a str,
         _device_key: &'a DeviceKeyJwk,
-    ) -> EnvBoxFuture<'a, Result<SecretString, EnvironmentClientError>> {
+    ) -> EnvBoxFuture<'a, Result<SecretString, ChannelError>> {
         self.untrusted.store(true, Ordering::Release);
-        Box::pin(async { Err(EnvironmentClientError::DeviceRevoked) })
+        Box::pin(async { Err(ChannelError::DeviceRevoked) })
     }
 
-    fn device_signer(&self) -> Result<Arc<EnvironmentSigner>, EnvironmentClientError> {
+    fn device_signer(&self) -> Result<Arc<EnvironmentSigner>, ChannelError> {
         self.account.device_signer()
     }
 

@@ -1,6 +1,7 @@
 //! Private anti-corruption layer translating generated `sigo_protocol` messages into pure
 //! `sigo-environment-client` domain types (ADR-0087 section 9).
 
+use sigo_channel::MuxError;
 use sigo_host_core::{LocalClientError, SocketPermissionError};
 use sigo_protocol::access::v1::{
     ListDevicesResponse, ListOwnerDevicesResponse, PendingApproval, TrustedDevice,
@@ -28,7 +29,7 @@ use sigo_protocol::terminals::v1::{
     RerunTerminalRequest, TerminalRef,
 };
 use sigo_rpc::{RpcError, StatusCode};
-use sigo_types::error::codes;
+use sigo_types::error::{ErrorKind, codes};
 
 use crate::core_mgmt::{
     AccountLinkStatusInfo, CoreCandidateInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
@@ -39,46 +40,42 @@ use crate::core_mgmt::{
     ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
     ProjectedTerminalScratchInfo, ReadyExplainer,
 };
+use crate::error::{CallError, ChannelError, EnvironmentClientError};
 use crate::types::{
     CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo, CatalogTerminalInfo,
     CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus,
-    DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog, EnvironmentClientError,
-    EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome,
-    LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo, RevokedDeviceInfo,
+    DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog, EnvironmentDevicesInfo,
+    EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome, LayoutSnapshot,
+    LinkAccountResult, PendingDeviceApprovalInfo, RevokedDeviceInfo,
 };
 
-pub(crate) fn map_local_error(err: LocalClientError) -> EnvironmentClientError {
+/// Why the local Secure channel could not be opened.
+pub(crate) fn map_local_error(err: LocalClientError) -> ChannelError {
     match err {
         LocalClientError::Permissions(SocketPermissionError::Missing) => {
-            EnvironmentClientError::SocketMissing
+            ChannelError::SocketMissing
         }
-        LocalClientError::Permissions(other) => {
-            EnvironmentClientError::PermissionDenied(other.to_string())
-        }
+        LocalClientError::Permissions(other) => ChannelError::PermissionDenied(other.to_string()),
         LocalClientError::PermissionDenied => {
-            EnvironmentClientError::PermissionDenied(String::from("permission denied by daemon"))
+            ChannelError::PermissionDenied(String::from("permission denied by daemon"))
         }
-        LocalClientError::UpdateClient { daemon_version } => {
-            EnvironmentClientError::VersionMismatch {
-                update_desktop: true,
-                daemon_version,
-            }
-        }
-        LocalClientError::UpdateDaemon { daemon_version } => {
-            EnvironmentClientError::VersionMismatch {
-                update_desktop: false,
-                daemon_version,
-            }
-        }
-        LocalClientError::Domain { code, message, .. } => {
-            EnvironmentClientError::Domain { code, message }
-        }
-        LocalClientError::Connect(io) => match io.kind() {
-            std::io::ErrorKind::NotFound => EnvironmentClientError::SocketMissing,
-            std::io::ErrorKind::ConnectionRefused => EnvironmentClientError::SocketRefused,
-            _ => EnvironmentClientError::Transport(io.to_string()),
+        LocalClientError::UpdateClient { daemon_version } => ChannelError::VersionMismatch {
+            update_desktop: true,
+            daemon_version,
         },
-        LocalClientError::Rpc(msg) => EnvironmentClientError::Transport(msg),
+        LocalClientError::UpdateDaemon { daemon_version } => ChannelError::VersionMismatch {
+            update_desktop: false,
+            daemon_version,
+        },
+        LocalClientError::Domain { code, message, .. } => ChannelError::HandshakeFailed(
+            CallError::domain(ErrorKind::FailedPrecondition, code, message),
+        ),
+        LocalClientError::Connect(io) => match io.kind() {
+            std::io::ErrorKind::NotFound => ChannelError::SocketMissing,
+            std::io::ErrorKind::ConnectionRefused => ChannelError::SocketRefused,
+            _ => ChannelError::Unreachable(io.to_string()),
+        },
+        LocalClientError::Rpc(msg) => ChannelError::Unreachable(msg),
     }
 }
 
@@ -112,60 +109,97 @@ pub(crate) fn build_end_terminal_request(
     }
 }
 
+/// The only projection of an RPC failure onto the client errors. No arm falls through to a channel
+/// error: a new RPC status, RPC failure or mux failure has to be placed here explicitly.
 pub(crate) fn map_rpc_error(err: RpcError) -> EnvironmentClientError {
     match err {
-        RpcError::DeadlineExceeded => EnvironmentClientError::DeadlineExceeded,
-        RpcError::Status { status, .. } if status == StatusCode::DeadlineExceeded as i32 => {
-            EnvironmentClientError::DeadlineExceeded
-        }
-        RpcError::Status {
-            status,
-            domain_code,
-            ..
-        } if domain_code == codes::DEVICE_REVOKED
-            || domain_code == codes::SESSION_REQUIRED
-            || status == StatusCode::Unauthenticated as i32
-            || status == StatusCode::PermissionDenied as i32 =>
-        {
-            EnvironmentClientError::DeviceRevoked
-        }
         RpcError::Status {
             status,
             domain_code,
             message,
             ..
-        } if !domain_code.is_empty() => EnvironmentClientError::Domain {
-            code: domain_code,
-            message: if message.is_empty() {
-                format!("status {status}")
-            } else {
-                message
-            },
+        } => map_answer(status, domain_code, message),
+        RpcError::DeadlineExceeded => CallError::deadline().into(),
+        RpcError::Cancelled => CallError::new(ErrorKind::Cancelled, "RPC call cancelled.").into(),
+        RpcError::Protocol(message) => CallError::unanswered(message).into(),
+        RpcError::Mux(err) => map_mux_error(&err),
+    }
+}
+
+/// An answer of the Host. It is a call error, except for the access verdict on this device.
+fn map_answer(status: i32, domain_code: String, message: String) -> EnvironmentClientError {
+    let kind = status_kind(status);
+    let access_verdict = match domain_code.as_str() {
+        codes::DEVICE_REVOKED | codes::SESSION_REQUIRED => true,
+        "" => kind == ErrorKind::Unauthenticated,
+        // For example a connector whose own account needs a new sign-in.
+        _ => false,
+    };
+    if access_verdict {
+        return ChannelError::DeviceRevoked.into();
+    }
+    if kind == ErrorKind::DeadlineExceeded && domain_code.is_empty() {
+        return CallError::deadline().into();
+    }
+    CallError {
+        kind,
+        domain_code: (!domain_code.is_empty()).then_some(domain_code),
+        message: if message.is_empty() {
+            format!("status {kind}")
+        } else {
+            message
         },
-        RpcError::Status {
-            status, message, ..
-        } if status == StatusCode::InvalidArgument as i32 => EnvironmentClientError::Domain {
-            code: String::from("invalid_argument"),
-            message,
-        },
-        RpcError::Status {
-            status, message, ..
-        } if status == StatusCode::PermissionDenied as i32 => {
-            EnvironmentClientError::PermissionDenied(message)
+    }
+    .into()
+}
+
+fn status_kind(status: i32) -> ErrorKind {
+    match StatusCode::try_from(status).unwrap_or(StatusCode::Unspecified) {
+        StatusCode::Cancelled => ErrorKind::Cancelled,
+        StatusCode::InvalidArgument => ErrorKind::InvalidArgument,
+        StatusCode::DeadlineExceeded => ErrorKind::DeadlineExceeded,
+        StatusCode::NotFound => ErrorKind::NotFound,
+        StatusCode::AlreadyExists => ErrorKind::AlreadyExists,
+        StatusCode::PermissionDenied => ErrorKind::PermissionDenied,
+        StatusCode::Unauthenticated => ErrorKind::Unauthenticated,
+        StatusCode::FailedPrecondition => ErrorKind::FailedPrecondition,
+        StatusCode::Conflict => ErrorKind::Conflict,
+        StatusCode::Unimplemented => ErrorKind::Unimplemented,
+        StatusCode::Unavailable => ErrorKind::Unavailable,
+        // An error trailer never carries `Ok`, and a number this client does not know reads as
+        // `Unspecified`. Both are a fault of the Host, not a status of their own.
+        StatusCode::Internal | StatusCode::Unspecified | StatusCode::Ok => ErrorKind::Internal,
+    }
+}
+
+/// Tells one broken stream from the end of the whole Secure channel.
+pub(crate) fn map_mux_error(err: &MuxError) -> EnvironmentClientError {
+    let message = err.to_string();
+    match err {
+        MuxError::StreamReset | MuxError::StreamCannotSend | MuxError::StreamLimitExceeded => {
+            CallError::unanswered(message).into()
         }
-        // The server answered on a healthy connection: a handler failure stays a call error.
-        // Only `Unavailable` (for example a daemon draining for restart) asks for a reconnect.
-        RpcError::Status {
-            status, message, ..
-        } if status != StatusCode::Unavailable as i32 => EnvironmentClientError::Domain {
-            code: format!("rpc_status_{status}"),
-            message: if message.is_empty() {
-                format!("status {status}")
-            } else {
-                message
-            },
-        },
-        other => EnvironmentClientError::Transport(other.to_string()),
+        MuxError::InvalidFrame
+        | MuxError::InvalidStreamId
+        | MuxError::InvalidPeerStreamId
+        | MuxError::InvalidOpen
+        | MuxError::UnopenedStream
+        | MuxError::InvalidCredit
+        | MuxError::CreditOutOfOrder
+        | MuxError::InvalidData
+        | MuxError::InvalidMessageLengths
+        | MuxError::MessageLengthMismatch
+        | MuxError::InvalidClose
+        | MuxError::InvalidReset
+        | MuxError::InvalidDecompressedSize
+        | MuxError::BufferLimitExceeded
+        | MuxError::ControlQueueOverflow
+        | MuxError::AuthenticationTimeout
+        | MuxError::ExpectedAuthAck
+        | MuxError::HeartbeatTimeout
+        | MuxError::InvalidCarrierFrame
+        | MuxError::SessionClosed(_)
+        | MuxError::Transport(_) => ChannelError::Lost(message).into(),
     }
 }
 
@@ -181,13 +215,13 @@ pub(crate) fn map_hello_error(err: RpcError) -> EnvironmentClientError {
             || domain_code == codes::UPDATE_DAEMON
             || *status == StatusCode::Unimplemented as i32)
     {
-        return EnvironmentClientError::VersionMismatch {
+        return EnvironmentClientError::Channel(ChannelError::VersionMismatch {
             update_desktop: domain_code == codes::UPDATE_CLIENT,
             daemon_version: details
                 .get("daemon_version")
                 .filter(|version| !version.is_empty())
                 .cloned(),
-        };
+        });
     }
     map_rpc_error(err)
 }
@@ -300,7 +334,9 @@ pub(crate) fn map_catalog(
         name,
         targets,
     } = resp.catalog.ok_or_else(|| {
-        EnvironmentClientError::Transport(String::from("GetCatalog returned empty catalog"))
+        EnvironmentClientError::Call(CallError::invalid_response(String::from(
+            "GetCatalog returned empty catalog",
+        )))
     })?;
     Ok(EnvironmentCatalog {
         environment_id,
@@ -521,16 +557,16 @@ pub(crate) fn map_edit_layout(
         }),
         Some(edit_layout_response::Result::TerminalCreated(created)) => {
             let Some(snapshot) = created.snapshot else {
-                return Err(EnvironmentClientError::Transport(String::from(
-                    "EditLayout returned a created terminal without a snapshot",
+                return Err(EnvironmentClientError::Call(CallError::invalid_response(
+                    String::from("EditLayout returned a created terminal without a snapshot"),
                 )));
             };
             if created.space_id.is_empty()
                 || created.tab_id.is_empty()
                 || created.pane_id.is_empty()
             {
-                return Err(EnvironmentClientError::Transport(String::from(
-                    "EditLayout returned an incomplete terminal position",
+                return Err(EnvironmentClientError::Call(CallError::invalid_response(
+                    String::from("EditLayout returned an incomplete terminal position"),
                 )));
             }
             Ok(LayoutEditOutcome::Settled {
@@ -546,8 +582,8 @@ pub(crate) fn map_edit_layout(
         Some(edit_layout_response::Result::Rejected(rejected)) => Ok(LayoutEditOutcome::Rejected {
             code: rejected.code,
         }),
-        None => Err(EnvironmentClientError::Transport(String::from(
-            "EditLayout returned empty result",
+        None => Err(EnvironmentClientError::Call(CallError::invalid_response(
+            String::from("EditLayout returned empty result"),
         ))),
     }
 }
@@ -902,44 +938,95 @@ mod tests {
 
     use super::*;
 
+    fn answered(status: i32, domain_code: &str) -> EnvironmentClientError {
+        map_rpc_error(RpcError::Status {
+            status,
+            domain_code: domain_code.to_owned(),
+            message: "SQLite error: no such column: stale_reason".to_owned(),
+            details: std::collections::HashMap::default(),
+        })
+    }
+
     #[test]
-    fn rpc_deadlines_do_not_signal_a_lost_connection() {
-        for error in [
-            RpcError::DeadlineExceeded,
-            RpcError::Status {
-                status: StatusCode::DeadlineExceeded as i32,
-                domain_code: String::new(),
-                message: "Timed out".to_owned(),
-                details: std::collections::HashMap::default(),
-            },
+    fn every_failed_answer_is_a_call_error_of_its_own_kind() {
+        // Numbers and kinds from sigo/rpc/v1; a failing handler (for example a Bots store error)
+        // must not look like a lost connection.
+        for (status, kind) in [
+            (StatusCode::Cancelled, ErrorKind::Cancelled),
+            (StatusCode::InvalidArgument, ErrorKind::InvalidArgument),
+            (StatusCode::DeadlineExceeded, ErrorKind::DeadlineExceeded),
+            (StatusCode::NotFound, ErrorKind::NotFound),
+            (StatusCode::AlreadyExists, ErrorKind::AlreadyExists),
+            (StatusCode::PermissionDenied, ErrorKind::PermissionDenied),
+            (
+                StatusCode::FailedPrecondition,
+                ErrorKind::FailedPrecondition,
+            ),
+            (StatusCode::Conflict, ErrorKind::Conflict),
+            (StatusCode::Unimplemented, ErrorKind::Unimplemented),
+            (StatusCode::Internal, ErrorKind::Internal),
+            (StatusCode::Unavailable, ErrorKind::Unavailable),
         ] {
-            let error = map_rpc_error(error);
-            assert!(matches!(error, EnvironmentClientError::DeadlineExceeded));
-            assert!(!error.may_signal_channel_close());
+            let error = answered(status as i32, "");
+            let call = error.as_call().expect("a call error");
+            assert_eq!(call.kind, kind);
+            assert_eq!(call.domain_code, None);
+            assert_eq!(error.is_unknown_call(), status == StatusCode::Unimplemented);
+        }
+        let unknown = answered(9_999, "");
+        assert_eq!(unknown.as_call().unwrap().kind, ErrorKind::Internal);
+        assert!(map_rpc_error(RpcError::DeadlineExceeded).is_deadline());
+    }
+
+    #[test]
+    fn only_the_computer_can_refuse_this_device() {
+        for refusal in [
+            answered(StatusCode::Unauthenticated as i32, ""),
+            answered(StatusCode::Unauthenticated as i32, codes::SESSION_REQUIRED),
+            answered(StatusCode::PermissionDenied as i32, codes::DEVICE_REVOKED),
+        ] {
+            assert!(matches!(
+                refusal,
+                EnvironmentClientError::Channel(ChannelError::DeviceRevoked)
+            ));
+        }
+        // A connector that needs its own sign-in says nothing about this device.
+        let connector = answered(StatusCode::Unauthenticated as i32, codes::AUTH_FAILED);
+        assert_eq!(connector.domain_code(), Some(codes::AUTH_FAILED));
+    }
+
+    #[test]
+    fn a_reset_stream_is_not_a_lost_channel() {
+        let reset = map_rpc_error(RpcError::Mux(MuxError::StreamReset));
+        assert!(reset.as_call().is_some_and(CallError::is_unanswered));
+        for ended in [
+            MuxError::HeartbeatTimeout,
+            MuxError::SessionClosed("closed".to_owned()),
+        ] {
+            assert!(matches!(
+                map_mux_error(&ended),
+                EnvironmentClientError::Channel(ChannelError::Lost(_))
+            ));
         }
     }
 
     #[test]
-    fn server_status_failures_do_not_signal_a_lost_connection() {
-        // A failing handler (for example a Bots store error) must not tear down the healthy
-        // Environment connection; reconnecting only repeats the call and loops.
-        for status in [
-            StatusCode::Internal,
-            StatusCode::Unimplemented,
-            StatusCode::NotFound,
-        ] {
+    fn a_refused_action_is_not_a_revoked_device() {
+        // One call the Host does not allow says nothing about the trust of this device.
+        for code in [codes::OWNER_ONLY, codes::REMOTE_WRITE_DISABLED] {
             let error = map_rpc_error(RpcError::Status {
-                status: status as i32,
-                domain_code: String::new(),
-                message: "SQLite error: no such column: stale_reason".to_owned(),
+                status: StatusCode::PermissionDenied as i32,
+                domain_code: code.to_owned(),
+                message: "Not allowed.".to_owned(),
                 details: std::collections::HashMap::default(),
             });
             assert!(
-                matches!(&error, EnvironmentClientError::Domain { .. }),
-                "{status:?} mapped to {error:?}"
+                !matches!(
+                    error,
+                    EnvironmentClientError::Channel(ChannelError::DeviceRevoked)
+                ),
+                "{code} mapped to {error:?}"
             );
-            assert!(!error.may_signal_channel_close(), "{status:?}");
-            assert_eq!(error.is_unknown_call(), status == StatusCode::Unimplemented);
         }
     }
 
@@ -954,9 +1041,9 @@ mod tests {
         ] {
             let result = map_local_error(LocalClientError::Connect(Error::from(kind)));
             let actual = match result {
-                EnvironmentClientError::SocketRefused => "refused",
-                EnvironmentClientError::SocketMissing => "missing",
-                EnvironmentClientError::Transport(_) => "transport",
+                ChannelError::SocketRefused => "refused",
+                ChannelError::SocketMissing => "missing",
+                ChannelError::Unreachable(_) => "transport",
                 other => panic!("unexpected error: {other}"),
             };
             assert_eq!(actual, expected);

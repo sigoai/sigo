@@ -2,9 +2,12 @@
 //!
 //! A connection generation ends only when its Secure channel closes: the peer or Host daemon goes
 //! away (the channel's own keepalive or EOF reports it through `wait_closed`), or the client
-//! closes it for a planned restart, a retry or shutdown. A call error never ends it. Feature calls run through [`EnvironmentClient::call`], which hands every error back to
-//! its caller unchanged; a replay-safe call that failed because its channel really closed is
-//! repeated once on the next generation.
+//! closes it for a planned restart, a retry, shutdown or an access verdict: the computer no longer
+//! accepts this device, so automatic reconnects stop until the user asks again. A call error never
+//! ends it. Feature calls run through [`EnvironmentClient::call_once`] and
+//! [`EnvironmentClient::call_replayable`], which hand every error back to their caller unchanged; a
+//! replayable call that broke off because its channel really closed is repeated once on the next
+//! generation.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -16,36 +19,36 @@ use sigo_environment_machine::{
 use tokio_util::sync::CancellationToken;
 
 use super::{EnvironmentClient, RelayStateDetail};
+use crate::error::{ChannelError, EnvironmentClientError};
 use crate::transport::{BoxFuture, ChannelClose, EnvironmentConnectionPort};
 use crate::types::{
-    EnvironmentClientError, EnvironmentClientOptions, RelayAccessInfo, TransportTarget,
-    VersionMismatchInfo,
+    EnvironmentClientOptions, RelayAccessInfo, TransportTarget, VersionMismatchInfo,
 };
 
 /// How long a replay-safe call that failed with a channel-class error waits for its own channel
 /// to report the close before handing the error back with the generation untouched.
 const CHANNEL_CLOSE_SETTLE: Duration = Duration::from_millis(500);
 
-/// Whether a call may run again after its Secure channel closed under it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Replay {
-    /// Reads and stream opens: repeated once on a deadline or on the next generation.
-    Safe,
-    /// Writes: run exactly once; an ambiguous failure goes back to the caller (ADR-0016).
-    Never,
-}
-
 impl EnvironmentClient {
-    /// Runs one feature call on the current Secure channel and returns its result unchanged.
-    ///
-    /// No outcome of `op` ends the connection generation. With [`Replay::Safe`], a deadline is
-    /// retried once on the same channel, and a channel-class error is retried once on the next
-    /// generation only when the channel the call used has itself closed.
-    pub(crate) async fn call<T, F>(
+    /// Runs a write or another call that must not repeat: exactly once on the current Secure
+    /// channel. An ambiguous failure goes back to the caller (ADR-0016).
+    pub(crate) async fn call_once<T, Fut>(
         &self,
-        replay: Replay,
-        op: F,
+        op: impl FnOnce(Arc<dyn EnvironmentConnectionPort>) -> Fut,
     ) -> Result<T, EnvironmentClientError>
+    where
+        Fut: Future<Output = Result<T, EnvironmentClientError>>,
+    {
+        let conn = self.ensure_channel().await?;
+        let result = op(Arc::clone(&conn)).await;
+        self.heed_access_verdict(&conn, result).await
+    }
+
+    /// Runs a read or a stream open on the current Secure channel.
+    ///
+    /// A deadline is retried once on the same channel. A call that broke off is repeated once on
+    /// the next generation, only when the channel it used has itself closed.
+    pub(crate) async fn call_replayable<T, F>(&self, op: F) -> Result<T, EnvironmentClientError>
     where
         F: Fn(
             Arc<dyn EnvironmentConnectionPort>,
@@ -53,17 +56,16 @@ impl EnvironmentClient {
         ) -> BoxFuture<'static, Result<T, EnvironmentClientError>>,
     {
         let conn = self.ensure_channel().await?;
-        let err = match op(Arc::clone(&conn), self.inner.options.clone()).await {
+        let result = op(Arc::clone(&conn), self.inner.options.clone()).await;
+        let err = match self.heed_access_verdict(&conn, result).await {
             Ok(value) => return Ok(value),
             Err(err) => err,
         };
-        if replay == Replay::Never {
-            return Err(err);
+        if err.is_deadline() {
+            let result = op(Arc::clone(&conn), self.inner.options.clone()).await;
+            return self.heed_access_verdict(&conn, result).await;
         }
-        if matches!(err, EnvironmentClientError::DeadlineExceeded) {
-            return op(conn, self.inner.options.clone()).await;
-        }
-        if !err.may_signal_channel_close() || !self.channel_closed_within_settle(&conn).await {
+        if !may_follow_channel_close(&err) || !self.channel_closed_within_settle(&conn).await {
             return Err(err);
         }
         // The channel closed under the call: a new generation is the normal recovery path.
@@ -71,12 +73,45 @@ impl EnvironmentClient {
         let fresh = self
             .current_connection()
             .await
-            .ok_or(EnvironmentClientError::NotConnected)?;
-        op(fresh, self.inner.options.clone()).await
+            .ok_or(ChannelError::NotConnected)?;
+        let result = op(Arc::clone(&fresh), self.inner.options.clone()).await;
+        self.heed_access_verdict(&fresh, result).await
+    }
+
+    /// Stops the channel when the computer answered that it no longer accepts this device. Every
+    /// call passes here, and no other answer touches the channel.
+    async fn heed_access_verdict<T>(
+        &self,
+        conn: &Arc<dyn EnvironmentConnectionPort>,
+        result: Result<T, EnvironmentClientError>,
+    ) -> Result<T, EnvironmentClientError> {
+        if let Err(EnvironmentClientError::Channel(ChannelError::DeviceRevoked)) = &result {
+            self.end_generation(conn, &ChannelError::DeviceRevoked)
+                .await;
+        }
+        result
+    }
+
+    /// Whether the computer refused this device and the user has not asked to try again.
+    async fn is_access_refused(&self) -> bool {
+        let stopped = matches!(
+            self.inner.machine.lock().await.state(),
+            ConnectionState::Failed {
+                reason: DisconnectReason::PermissionDenied
+            }
+        );
+        stopped
+            && self
+                .inner
+                .relay_detail
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .access
+                == RelayAccessInfo::Revoked
     }
 
     /// Returns the current Secure channel, connecting first when there is none.
-    pub(crate) async fn ensure_channel(
+    async fn ensure_channel(
         &self,
     ) -> Result<Arc<dyn EnvironmentConnectionPort>, EnvironmentClientError> {
         if self.inner.shutdown.is_cancelled() {
@@ -85,10 +120,14 @@ impl EnvironmentClient {
         if let Some(conn) = self.current_connection().await {
             return Ok(conn);
         }
+        // Only `retry_connect` leaves a refusal: a background call must not dial again and again.
+        if self.is_access_refused().await {
+            return Err(ChannelError::DeviceRevoked.into());
+        }
         self.attempt_connect_once().await?;
         self.current_connection()
             .await
-            .ok_or(EnvironmentClientError::NotConnected)
+            .ok_or_else(|| ChannelError::NotConnected.into())
     }
 
     /// Exercises the channel after a system wake so a channel that died in sleep closes now.
@@ -100,7 +139,7 @@ impl EnvironmentClient {
         // The ping only makes a dead channel notice its close sooner; the close itself, not
         // the ping error, ends the generation.
         if let Err(err) = conn.ping(self.inner.options.rpc_timeout).await
-            && err.may_signal_channel_close()
+            && may_follow_channel_close(&err)
         {
             self.channel_closed_within_settle(&conn).await;
         }
@@ -155,21 +194,26 @@ impl EnvironmentClient {
         }
     }
 
-    /// Ends the generation `conn` belongs to because its Secure channel closed.
-    ///
-    /// The single caller of [`sigo_environment_machine::EnvironmentMachine::channel_closed_for_generation`];
-    /// a channel that is no longer current leaves the active generation untouched.
     async fn channel_closed(
         &self,
         conn: &Arc<dyn EnvironmentConnectionPort>,
         closed: ChannelClose,
     ) {
+        self.end_generation(conn, &self.close_error(closed)).await;
+    }
+
+    /// Ends the generation `conn` belongs to: its Secure channel closed, or the computer refused
+    /// this device and the client closes it.
+    ///
+    /// The single caller of [`sigo_environment_machine::EnvironmentMachine::channel_closed_for_generation`];
+    /// a channel that is no longer current leaves the active generation untouched. It takes a
+    /// [`ChannelError`], so a failed call cannot get here.
+    async fn end_generation(&self, conn: &Arc<dyn EnvironmentConnectionPort>, err: &ChannelError) {
         if !self.close_connection_if_current(conn).await {
             return;
         }
-        let err = self.close_error(closed);
-        self.update_relay_detail_for_error(&err);
-        let reason = err.connect_failure_reason();
+        self.update_relay_detail_for_error(err);
+        let reason = err.disconnect_reason();
         let now = self.inner.clock.now();
         let seed = self.next_jitter_seed();
         let changed = {
@@ -185,15 +229,15 @@ impl EnvironmentClient {
         }
     }
 
-    fn close_error(&self, closed: ChannelClose) -> EnvironmentClientError {
+    fn close_error(&self, closed: ChannelClose) -> ChannelError {
         match closed {
-            ChannelClose::DeviceRevoked => EnvironmentClientError::DeviceRevoked,
+            ChannelClose::DeviceRevoked => ChannelError::DeviceRevoked,
             ChannelClose::Lost(reason)
                 if matches!(self.inner.target, TransportTarget::Relay(_)) =>
             {
-                EnvironmentClientError::ComputerOffline(reason)
+                ChannelError::ComputerOffline(reason)
             }
-            ChannelClose::Lost(reason) => EnvironmentClientError::Transport(reason),
+            ChannelClose::Lost(reason) => ChannelError::Lost(reason),
         }
     }
 
@@ -231,7 +275,7 @@ impl EnvironmentClient {
                     return;
                 }
                 client.update_relay_detail_for_error(&err);
-                let reason = err.connect_failure_reason();
+                let reason = err.disconnect_reason();
                 let _ = machine.transition(ConnectionEvent::ChannelClosed { reason }, now, seed);
                 client.publish_snapshot(&machine);
             }
@@ -239,7 +283,7 @@ impl EnvironmentClient {
         }));
     }
 
-    fn update_relay_detail_for_error(&self, err: &EnvironmentClientError) {
+    fn update_relay_detail_for_error(&self, err: &ChannelError) {
         let mut detail = self
             .inner
             .relay_detail
@@ -247,7 +291,7 @@ impl EnvironmentClient {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         detail.version_mismatch = None;
         match err {
-            EnvironmentClientError::ApprovalPending {
+            ChannelError::ApprovalPending {
                 verification_code,
                 expires_at_ms,
             } => {
@@ -256,10 +300,10 @@ impl EnvironmentClient {
                     expires_at_ms: *expires_at_ms,
                 };
             }
-            EnvironmentClientError::DeviceRevoked => {
+            ChannelError::DeviceRevoked => {
                 detail.access = RelayAccessInfo::Revoked;
             }
-            EnvironmentClientError::VersionMismatch {
+            ChannelError::VersionMismatch {
                 update_desktop,
                 daemon_version,
             } => {
@@ -270,14 +314,24 @@ impl EnvironmentClient {
                     daemon_version: daemon_version.clone(),
                 });
             }
-            EnvironmentClientError::ComputerOffline(_) | EnvironmentClientError::Transport(_) => {
+            ChannelError::ComputerOffline(_)
+            | ChannelError::Unreachable(_)
+            | ChannelError::Lost(_)
+            | ChannelError::Superseded => {
                 detail.access = if matches!(self.inner.target, TransportTarget::Relay(_)) {
                     RelayAccessInfo::Offline
                 } else {
                     RelayAccessInfo::Clear
                 };
             }
-            _ => {}
+            ChannelError::SocketMissing
+            | ChannelError::SocketRefused
+            | ChannelError::PermissionDenied(_)
+            | ChannelError::ProtocolMismatch(_)
+            | ChannelError::SignInRequired
+            | ChannelError::LinkChanged(_)
+            | ChannelError::HandshakeFailed(_)
+            | ChannelError::NotConnected => {}
         }
     }
 
@@ -331,7 +385,7 @@ impl EnvironmentClient {
         if self.inner.shutdown.is_cancelled() {
             EnvironmentClientError::Closed
         } else {
-            EnvironmentClientError::Transport(String::from("connection attempt superseded"))
+            ChannelError::Superseded.into()
         }
     }
 
@@ -371,7 +425,7 @@ impl EnvironmentClient {
                 return if self.current_connection().await.is_some() {
                     Ok(())
                 } else {
-                    Err(EnvironmentClientError::NotConnected)
+                    Err(ChannelError::NotConnected.into())
                 };
             }
             self.publish_snapshot(&machine);
@@ -385,7 +439,7 @@ impl EnvironmentClient {
             () = self.inner.shutdown.cancelled() => return Err(EnvironmentClientError::Closed),
             () = cancel.cancelled() => return Err(self.stale_attempt_error()),
             () = tokio::time::sleep(self.inner.options.rpc_timeout) => {
-                Err(EnvironmentClientError::Transport(String::from(
+                Err(ChannelError::Unreachable(String::from(
                     "timed out connecting to environment",
                 )))
             }
@@ -405,7 +459,7 @@ impl EnvironmentClient {
             Ok(conn) => Arc::from(conn),
             Err(err) => {
                 self.update_relay_detail_for_error(&err);
-                let reason = err.connect_failure_reason();
+                let reason = err.disconnect_reason();
                 let now = self.inner.clock.now();
                 let seed = self.next_jitter_seed();
                 let mut machine = self.inner.machine.lock().await;
@@ -416,7 +470,7 @@ impl EnvironmentClient {
                         machine.transition(ConnectionEvent::ConnectFailed { reason }, now, seed);
                     self.publish_snapshot(&machine);
                 }
-                return Err(err);
+                return Err(err.into());
             }
         };
 
@@ -445,9 +499,10 @@ impl EnvironmentClient {
             () = self.inner.shutdown.cancelled() => Err(EnvironmentClientError::Closed),
             () = cancel.cancelled() => Err(self.stale_attempt_error()),
             () = tokio::time::sleep(self.inner.options.rpc_timeout) => {
-                Err(EnvironmentClientError::Transport(String::from(
+                Err(ChannelError::Unreachable(String::from(
                     "timed out during environment handshake",
-                )))
+                ))
+                .into())
             }
             result = conn.hello(
                 &self.inner.options.app_version,
@@ -502,14 +557,15 @@ impl EnvironmentClient {
                 Ok(())
             }
             Err(err) => {
+                let err = handshake_error(err);
                 // The daemon supervisor follows the local daemon through its own update.
-                let watch = matches!(err, EnvironmentClientError::VersionMismatch { .. })
+                let watch = matches!(err, ChannelError::VersionMismatch { .. })
                     && matches!(self.inner.target, TransportTarget::Relay(_));
                 if !watch {
                     conn.close();
                 }
                 self.update_relay_detail_for_error(&err);
-                let reason = err.connect_failure_reason();
+                let reason = err.disconnect_reason();
                 let now = self.inner.clock.now();
                 let seed = self.next_jitter_seed();
                 let mut machine = self.inner.machine.lock().await;
@@ -524,7 +580,7 @@ impl EnvironmentClient {
                 if watch {
                     self.watch_refused_channel(conn);
                 }
-                Err(err)
+                Err(err.into())
             }
         }
     }
@@ -542,5 +598,26 @@ impl EnvironmentClient {
                 client.channel_closed(&conn, closed).await;
             }
         }));
+    }
+}
+
+/// Whether a failed call is worth a look at its channel. It never ends the generation by itself: a
+/// draining Host daemon, for example, answers `Unavailable` just before it closes the channel.
+const fn may_follow_channel_close(err: &EnvironmentClientError) -> bool {
+    match err {
+        EnvironmentClientError::Channel(ChannelError::Lost(_)) => true,
+        EnvironmentClientError::Call(call) => call.is_unanswered(),
+        EnvironmentClientError::Channel(_) | EnvironmentClientError::Closed => false,
+    }
+}
+
+/// A handshake that fails for any reason leaves no usable Secure channel.
+fn handshake_error(err: EnvironmentClientError) -> ChannelError {
+    match err {
+        EnvironmentClientError::Channel(err) => err,
+        EnvironmentClientError::Call(call) => ChannelError::HandshakeFailed(call),
+        EnvironmentClientError::Closed => {
+            ChannelError::Lost(String::from("closed during the handshake"))
+        }
     }
 }

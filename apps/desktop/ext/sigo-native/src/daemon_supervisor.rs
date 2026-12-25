@@ -19,10 +19,10 @@ use std::time::{Duration, Instant};
 use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
-    BackoffConfig, CoreDisconnectCause, CoreHealthEvent, CoreHealthKind, CoreHealthSnapshot,
-    CoreLogEntryInfo, CorePowerEvent, CorePowerReport, CoreSelectOutcomeInfo, CoreStateSnapshot,
-    DaemonEvent, DaemonHolder, DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot,
-    DegradedCapabilityInfo, EnvironmentClient, EnvironmentClientError,
+    BackoffConfig, ChannelError, CoreDisconnectCause, CoreHealthEvent, CoreHealthKind,
+    CoreHealthSnapshot, CoreLogEntryInfo, CorePowerEvent, CorePowerReport, CoreSelectOutcomeInfo,
+    CoreStateSnapshot, DaemonEvent, DaemonHolder, DaemonHostCoordinator, DaemonHostPort,
+    DaemonHostSnapshot, DegradedCapabilityInfo, EnvironmentClient, EnvironmentClientError,
     EnvironmentConnectionSnapshot, EnvironmentStreamEvent, HostDaemonStatusInfo,
     LocalEnvironmentInfo, PrepareRestartInfo, StartupHealthSummary, resolve_local_socket_endpoint,
 };
@@ -244,7 +244,9 @@ impl DaemonHostPort for LocalDaemonHostPort {
             .workbench
             .bundled_runtime()
             .verify_blocking(RuntimeSource::BundleOrStore)
-            .map_err(|err| EnvironmentClientError::Transport(err.to_string()))?;
+            .map_err(|err| {
+                EnvironmentClientError::Channel(ChannelError::Unreachable(err.to_string()))
+            })?;
         let _ = std::fs::create_dir_all(state_dir);
         #[cfg(unix)]
         {
@@ -257,9 +259,9 @@ impl DaemonHostPort for LocalDaemonHostPort {
             .args(["daemon", "run"])
             .spawn()
             .map_err(|err| {
-                EnvironmentClientError::Transport(format!(
+                EnvironmentClientError::Channel(ChannelError::Unreachable(format!(
                     "failed to spawn managed Host daemon: {err}"
-                ))
+                )))
             })?;
         let pid = u64::from(child.id());
         *self
@@ -1873,9 +1875,7 @@ impl ComputerController {
                     let generation = snap.generation;
                     let stream = match env.stream_environment(cursor.clone()).await {
                         Ok(stream) => stream,
-                        Err(EnvironmentClientError::Domain { code, .. })
-                            if code == "core_unavailable" =>
-                        {
+                        Err(err) if err.domain_code() == Some("core_unavailable") => {
                             // The local Host connection is healthy; only the core is unavailable.
                             // Retry after a cancellable delay until a core appears.
                             tokio::select! {
@@ -2003,8 +2003,8 @@ impl ComputerController {
                                 }
                                 let _ = controller.refresh_projection();
                             }
-                            Wait::Event(Err(EnvironmentClientError::Domain { code, .. }))
-                                if code == "core_unavailable" =>
+                            Wait::Event(Err(err))
+                                if err.domain_code() == Some("core_unavailable") =>
                             {
                                 // No local core exists yet. Keep the environment connection healthy;
                                 // retry stream readiness after a cancellable delay or snapshot change.

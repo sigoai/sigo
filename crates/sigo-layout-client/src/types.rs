@@ -51,9 +51,16 @@ pub enum LayoutClientError {
 impl From<EnvironmentClientError> for LayoutClientError {
     fn from(err: EnvironmentClientError) -> Self {
         match err {
-            EnvironmentClientError::Domain { code, message } => Self::Domain { code, message },
+            // Without an answer the edit may still have happened, as after a lost channel.
+            EnvironmentClientError::Call(call) if call.is_unanswered() => {
+                Self::Transport(call.to_string())
+            }
+            EnvironmentClientError::Call(call) => Self::Domain {
+                code: call.code().to_owned(),
+                message: call.message,
+            },
+            EnvironmentClientError::Channel(channel) => Self::Transport(channel.to_string()),
             EnvironmentClientError::Closed => Self::Closed,
-            other => Self::Transport(other.to_string()),
         }
     }
 }

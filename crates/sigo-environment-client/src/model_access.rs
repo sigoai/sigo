@@ -41,7 +41,7 @@ use sigo_protocol::model_access::v1::{
 use sigo_types::secret::SecretString;
 
 use crate::EnvironmentClient;
-use crate::types::EnvironmentClientError;
+use crate::error::{CallError, EnvironmentClientError};
 
 pub(crate) const MODEL_ACCESS_GET_OVERVIEW_PATH: &str =
     "/sigo.model_access.v1.ModelAccessService/GetOverview";
@@ -545,7 +545,9 @@ pub(crate) fn decode_get_overview_response(
     bytes: &[u8],
 ) -> Result<ModelAccessOverviewInfo, EnvironmentClientError> {
     let resp = ProtoGetOverviewResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid GetOverviewResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid GetOverviewResponse: {err}"
+        )))
     })?;
     Ok(ModelAccessOverviewInfo {
         environment_id: resp.environment_id,
@@ -588,7 +590,9 @@ pub(crate) fn decode_detect_cli_agents_response(
     bytes: &[u8],
 ) -> Result<DetectCliAgentsInfo, EnvironmentClientError> {
     let resp = ProtoDetectCliAgentsResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid DetectCliAgentsResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid DetectCliAgentsResponse: {err}"
+        )))
     })?;
     Ok(DetectCliAgentsInfo {
         detected_clis: resp.detected_clis.into_iter().map(from_proto_cli).collect(),
@@ -609,7 +613,9 @@ pub(crate) fn decode_update_slots_response(
     bytes: &[u8],
 ) -> Result<UpdateModelSlotsInfo, EnvironmentClientError> {
     let resp = ProtoUpdateSlotsResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid UpdateSlotsResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid UpdateSlotsResponse: {err}"
+        )))
     })?;
     Ok(UpdateModelSlotsInfo {
         slots: resp.slots.map(from_proto_slot_config),
@@ -631,7 +637,9 @@ pub(crate) fn decode_connect_credential_response(
     bytes: &[u8],
 ) -> Result<ConnectModelCredentialInfo, EnvironmentClientError> {
     let resp = ProtoConnectCredentialResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid ConnectCredentialResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid ConnectCredentialResponse: {err}"
+        )))
     })?;
     Ok(ConnectModelCredentialInfo {
         credential: resp.credential.map(from_proto_credential),
@@ -659,7 +667,9 @@ pub(crate) fn decode_connect_custom_endpoint_response(
     bytes: &[u8],
 ) -> Result<ConnectModelCredentialInfo, EnvironmentClientError> {
     let resp = ProtoConnectCustomEndpointResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid ConnectCustomEndpointResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid ConnectCustomEndpointResponse: {err}"
+        )))
     })?;
     Ok(ConnectModelCredentialInfo {
         credential: resp.credential.map(from_proto_credential),
@@ -681,7 +691,9 @@ pub(crate) fn decode_replace_credential_response(
     bytes: &[u8],
 ) -> Result<ReplaceModelCredentialInfo, EnvironmentClientError> {
     let resp = ProtoReplaceCredentialResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid ReplaceCredentialResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid ReplaceCredentialResponse: {err}"
+        )))
     })?;
     Ok(ReplaceModelCredentialInfo {
         credential: resp.credential.map(from_proto_credential),
@@ -699,7 +711,9 @@ pub(crate) fn decode_recheck_credential_response(
     bytes: &[u8],
 ) -> Result<RecheckModelCredentialInfo, EnvironmentClientError> {
     let resp = ProtoRecheckCredentialResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid RecheckCredentialResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid RecheckCredentialResponse: {err}"
+        )))
     })?;
     Ok(RecheckModelCredentialInfo {
         credential: resp.credential.map(from_proto_credential),
@@ -723,7 +737,9 @@ pub(crate) fn decode_disconnect_credential_response(
     bytes: &[u8],
 ) -> Result<DisconnectModelCredentialInfo, EnvironmentClientError> {
     let resp = ProtoDisconnectCredentialResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid DisconnectCredentialResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid DisconnectCredentialResponse: {err}"
+        )))
     })?;
     Ok(DisconnectModelCredentialInfo {
         deleted: resp.deleted,
@@ -743,7 +759,9 @@ pub(crate) fn decode_get_credential_balance_response(
     bytes: &[u8],
 ) -> Result<ModelCredentialBalanceInfo, EnvironmentClientError> {
     let resp = ProtoGetCredentialBalanceResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid GetCredentialBalanceResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid GetCredentialBalanceResponse: {err}"
+        )))
     })?;
     Ok(ModelCredentialBalanceInfo {
         credential_id: resp.credential_id,
@@ -772,7 +790,9 @@ pub(crate) fn decode_discover_custom_models_response(
     bytes: &[u8],
 ) -> Result<DiscoverCustomModelsInfo, EnvironmentClientError> {
     let resp = ProtoDiscoverCustomModelsResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid DiscoverCustomModelsResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid DiscoverCustomModelsResponse: {err}"
+        )))
     })?;
     Ok(DiscoverCustomModelsInfo {
         normalized_base_url: resp.normalized_base_url,
@@ -788,7 +808,9 @@ pub(crate) fn decode_get_quota_response(
     bytes: &[u8],
 ) -> Result<ModelQuotaInfo, EnvironmentClientError> {
     let resp = ProtoGetQuotaResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid GetQuotaResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid GetQuotaResponse: {err}"
+        )))
     })?;
     Ok(ModelQuotaInfo {
         windows: resp
@@ -816,7 +838,9 @@ pub(crate) fn decode_start_coding_plan_sign_in_response(
     bytes: &[u8],
 ) -> Result<StartCodingPlanSignInInfo, EnvironmentClientError> {
     let resp = ProtoStartCodingPlanSignInResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid StartCodingPlanSignInResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid StartCodingPlanSignInResponse: {err}"
+        )))
     })?;
     Ok(StartCodingPlanSignInInfo {
         terminal: resp.terminal.map(|t| CodingPlanSignInTerminalRefInfo {
@@ -977,6 +1001,7 @@ mod tests {
     use sigo_types::time::{Clock, FakeClock, UnixMs};
 
     use super::*;
+    use crate::error::ChannelError;
     use crate::transport::{
         BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
     };
@@ -1134,7 +1159,7 @@ mod tests {
                 &self,
                 _priority: TerminalStreamPriority,
             ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-                Err(EnvironmentClientError::Transport(String::from("unused")))
+                Err(CallError::unsupported("terminal records").into())
             }
 
             fn close(&self) {}
@@ -1346,8 +1371,8 @@ mod tests {
                             }
                             .encode_to_vec())
                         }
-                        other => Err(EnvironmentClientError::Transport(format!(
-                            "unimplemented RPC {other}"
+                        other => Err(EnvironmentClientError::Channel(ChannelError::Lost(
+                            format!("unimplemented RPC {other}"),
                         ))),
                     }
                 })
@@ -1362,7 +1387,7 @@ mod tests {
                 &'a self,
                 _target: &'a TransportTarget,
                 _timeout: Duration,
-            ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>>
+            ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, ChannelError>>
             {
                 let seen_paths = Arc::clone(&self.seen_paths);
                 Box::pin(async move {

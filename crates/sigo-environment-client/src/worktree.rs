@@ -15,8 +15,7 @@ use sigo_protocol::terminals::v1::{
 };
 
 use crate::EnvironmentClient;
-use crate::client::Replay;
-use crate::types::EnvironmentClientError;
+use crate::error::EnvironmentClientError;
 
 /// Git writes a whole checkout and a shell starts, which takes long in a large repository.
 const ENTER_WORKTREE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -459,7 +458,7 @@ impl EnvironmentClient {
     ) -> Result<WorktreeCatalogInfo, EnvironmentClientError> {
         let core_id = core_id.to_owned();
         let space_id = space_id.to_owned();
-        self.call(Replay::Safe, move |conn, opts| {
+        self.call_replayable(move |conn, opts| {
             let core_id = core_id.clone();
             let space_id = space_id.clone();
             let source = source.clone();
@@ -487,10 +486,12 @@ impl EnvironmentClient {
         source: &WorktreeSourceInfo,
         choice: &EnterWorktreeChoice,
     ) -> Result<EnterWorktreeInfo, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
         let timeout = self.rpc_timeout().max(ENTER_WORKTREE_TIMEOUT);
-        conn.enter_worktree(core_id, space_id, source, choice, timeout)
-            .await
+        self.call_once(|conn| async move {
+            conn.enter_worktree(core_id, space_id, source, choice, timeout)
+                .await
+        })
+        .await
     }
 
     /// Executes `WorktreeService/EnterWorktree` with `WorktreeOpenChoice` (`DP-078`).
@@ -514,7 +515,7 @@ impl EnvironmentClient {
         core_id: &str,
     ) -> Result<AgentAvailabilityInfo, EnvironmentClientError> {
         let core_id = core_id.to_owned();
-        self.call(Replay::Safe, move |conn, opts| {
+        self.call_replayable(move |conn, opts| {
             let core_id = core_id.clone();
             Box::pin(async move {
                 conn.get_agent_availability(&core_id, opts.rpc_timeout)
@@ -529,8 +530,8 @@ impl EnvironmentClient {
         &self,
         target: ScratchSummonTarget,
     ) -> Result<ScratchTerminalInfo, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
-        conn.summon_scratch(target, self.rpc_timeout()).await
+        self.call_once(|conn| async move { conn.summon_scratch(target, self.rpc_timeout()).await })
+            .await
     }
 
     /// Executes `WorktreeService/RemoveScratch`.
@@ -540,9 +541,11 @@ impl EnvironmentClient {
         core_id: &str,
         terminal_id: &str,
     ) -> Result<bool, EnvironmentClientError> {
-        let conn = self.ensure_channel().await?;
-        conn.remove_scratch(environment_id, core_id, terminal_id, self.rpc_timeout())
-            .await
+        self.call_once(|conn| async move {
+            conn.remove_scratch(environment_id, core_id, terminal_id, self.rpc_timeout())
+                .await
+        })
+        .await
     }
 
     /// Asks `WorktreeService/RemoveWorktree` what removing the worktree of a Space would lose.
@@ -553,7 +556,7 @@ impl EnvironmentClient {
         space_id: &str,
     ) -> Result<WorktreeRemovalInfo, EnvironmentClientError> {
         let ids = (core_id.to_owned(), space_id.to_owned());
-        self.call(Replay::Safe, move |conn, _| {
+        self.call_replayable(move |conn, _| {
             let (core_id, space_id) = ids.clone();
             Box::pin(async move {
                 conn.remove_worktree(
@@ -581,9 +584,11 @@ impl EnvironmentClient {
             expected_path: expected_path.to_owned(),
             discard_changes,
         };
-        let conn = self.ensure_channel().await?;
-        conn.remove_worktree(core_id, space_id, &step, REMOVE_WORKTREE_TIMEOUT)
-            .await
+        self.call_once(|conn| async move {
+            conn.remove_worktree(core_id, space_id, &step, REMOVE_WORKTREE_TIMEOUT)
+                .await
+        })
+        .await
     }
 }
 

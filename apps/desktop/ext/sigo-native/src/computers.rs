@@ -17,8 +17,8 @@ use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD};
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
-    BoxFuture as EnvBoxFuture, CreateTerminalSpec, EnvironmentCatalog, EnvironmentClient,
-    EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
+    BoxFuture as EnvBoxFuture, ChannelError, CreateTerminalSpec, EnvironmentCatalog,
+    EnvironmentClient, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
     EnvironmentDevicesInfo, EnvironmentInbox, LayoutEditOutcome, RelayAccessInfo,
     RelayCredentialPort, RelayTarget, TerminalStreamPriority,
 };
@@ -223,14 +223,14 @@ impl RelayCredentialPort for AccountRelayCredentials {
     fn account_jwt(
         &self,
         force_refresh: bool,
-    ) -> EnvBoxFuture<'_, Result<SecretString, EnvironmentClientError>> {
+    ) -> EnvBoxFuture<'_, Result<SecretString, ChannelError>> {
         Box::pin(async move {
             self.account
                 .account_jwt_secret(force_refresh)
                 .await
                 .map_err(|err| match err {
-                    ShellError::Unauthenticated(_) => EnvironmentClientError::SignInRequired,
-                    other => EnvironmentClientError::Transport(other.to_string()),
+                    ShellError::Unauthenticated(_) => ChannelError::SignInRequired,
+                    other => ChannelError::Unreachable(other.to_string()),
                 })
         })
     }
@@ -239,7 +239,7 @@ impl RelayCredentialPort for AccountRelayCredentials {
         &'a self,
         environment_id: &'a str,
         device_key: &'a DeviceKeyJwk,
-    ) -> EnvBoxFuture<'a, Result<SecretString, EnvironmentClientError>> {
+    ) -> EnvBoxFuture<'a, Result<SecretString, ChannelError>> {
         let env_id = environment_id.to_owned();
         let key = device_key.clone();
         Box::pin(async move {
@@ -247,27 +247,24 @@ impl RelayCredentialPort for AccountRelayCredentials {
                 .account
                 .session_bearer()
                 .await
-                .map_err(|_| EnvironmentClientError::SignInRequired)?;
+                .map_err(|_| ChannelError::SignInRequired)?;
             let service_origin = self.account.service_origin();
             let client = ServiceClient::new(service_origin)
-                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))?;
+                .map_err(|err| ChannelError::Unreachable(err.to_string()))?;
             client
                 .request_bootstrap_grant(bearer.expose_secret(), &env_id, &key)
                 .await
                 .map_err(|err| match err {
-                    ServiceError::Unauthorized => EnvironmentClientError::SignInRequired,
+                    ServiceError::Unauthorized => ChannelError::SignInRequired,
                     ServiceError::NotFound | ServiceError::PreconditionFailed => {
-                        EnvironmentClientError::Domain {
-                            code: "link_changed".to_owned(),
-                            message: err.to_string(),
-                        }
+                        ChannelError::LinkChanged(err.to_string())
                     }
-                    other => EnvironmentClientError::Transport(other.to_string()),
+                    other => ChannelError::Unreachable(other.to_string()),
                 })
         })
     }
 
-    fn device_signer(&self) -> Result<Arc<EnvironmentSigner>, EnvironmentClientError> {
+    fn device_signer(&self) -> Result<Arc<EnvironmentSigner>, ChannelError> {
         let key_name = self.identity_key_name();
         let mut guard = self
             .signer_cache
@@ -289,7 +286,7 @@ impl RelayCredentialPort for AccountRelayCredentials {
         }
 
         let created = EnvironmentSigner::generate()
-            .map_err(|err| EnvironmentClientError::Transport(err.to_string()))?;
+            .map_err(|err| ChannelError::Unreachable(err.to_string()))?;
         let encoded = URL_SAFE_NO_PAD.encode(created.pkcs8_der().expose_secret());
         let _ = self.account.keychain().set_secret(&key_name, &encoded);
         let arc = Arc::new(created);

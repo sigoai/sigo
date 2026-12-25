@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use sigo_environment_client::{
-    EnvironmentClient, EnvironmentClientError, LivePreviewOffer, LivePreviewRenewal,
+    EnvironmentClient, EnvironmentClientError, ErrorKind, LivePreviewOffer, LivePreviewRenewal,
     TransportTarget,
 };
 use tokio::sync::watch;
@@ -152,14 +152,12 @@ fn checked_entry(client: &EnvironmentClient, origin: &str, path: &str) -> Option
 
 fn why_no_link(error: &EnvironmentClientError) -> NoLink {
     match error {
-        EnvironmentClientError::PermissionDenied(_)
-        | EnvironmentClientError::DeviceRevoked
-        | EnvironmentClientError::ApprovalPending { .. }
-        | EnvironmentClientError::SignInRequired => NoLink::Refused,
-        EnvironmentClientError::DeadlineExceeded | EnvironmentClientError::Domain { .. } => {
-            NoLink::Failed
+        EnvironmentClientError::Channel(err) if err.is_access_refusal() => NoLink::Refused,
+        EnvironmentClientError::Call(call) if call.kind == ErrorKind::PermissionDenied => {
+            NoLink::Refused
         }
-        _ => NoLink::Offline,
+        EnvironmentClientError::Call(_) => NoLink::Failed,
+        EnvironmentClientError::Channel(_) | EnvironmentClientError::Closed => NoLink::Offline,
     }
 }
 
