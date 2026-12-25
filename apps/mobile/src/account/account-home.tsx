@@ -14,10 +14,10 @@ import type {
   MobileJoinViewerSummary,
   MobileWorkspaceJoinTarget,
 } from "../workspaces/workspace-join-state.ts";
+import type { OpenedSpaceTarget } from "./computer-tree-section.tsx";
+import { ComputersHome, type IndexedSpace } from "./computers-home.tsx";
 import { DeviceConfirmScreen } from "./device-confirm.tsx";
 import { serviceProblemText, ServiceSwitch } from "./service-switch.tsx";
-import type { OpenedSpaceTarget } from "./space-list.tsx";
-import { SpacesHome, type IndexedSpace } from "./spaces-home.tsx";
 import { useAccount } from "./use-account.ts";
 import type { Computer } from "./use-computers.ts";
 import { WelcomeScreen } from "./welcome-screen.tsx";
@@ -26,7 +26,7 @@ import { WelcomeScreen } from "./welcome-screen.tsx";
 export type OpenedComputer = Pick<Computer, "id" | "name">;
 
 /**
- * Home screen: shows Welcome and sign-in when signed out; when signed in shows Inbox / Bots / Spaces tabs.
+ * Home screen: shows Welcome and sign-in when signed out; when signed in shows Inbox / Bots / Computers tabs.
  * Spaces shows all computers' real Spaces directly on one page (IOSSpaces); Account actions live in Settings -> Account.
  */
 export function AccountHome({
@@ -38,11 +38,11 @@ export function AccountHome({
   viewed,
   onInlineReply,
   active,
-  spacesActive,
+  computersActive,
   inboxActive,
   networkEpoch = 0,
-  spacesOpen,
-  onSpacesOpen,
+  computersOpen,
+  onComputersOpen,
   tab,
   onTab,
   verification,
@@ -73,13 +73,13 @@ export function AccountHome({
   /** App is in the foreground. */
   active: boolean;
   /** Spaces is currently visible and app is foregrounded; when false, Environment directory projection stream and layouts pause. */
-  spacesActive: boolean;
+  computersActive: boolean;
   inboxActive: boolean;
   /** Network recovery counter: triggers immediate reconnection of the Environment projection stream upon recovery. */
   networkEpoch?: number | undefined;
   /** Expansion state of the Spaces section in wide windows (iPad); held by the shell so polling stops when collapsed (SIGO-195 review A9). */
-  spacesOpen: boolean;
-  onSpacesOpen: (open: boolean) => void;
+  computersOpen: boolean;
+  onComputersOpen: (open: boolean) => void;
   tab: HomeTab;
   onTab: (tab: HomeTab) => void;
   /** Request carried from tapping a push notification that should be verified first. */
@@ -216,32 +216,32 @@ export function AccountHome({
       selected={selected}
       selectedBot={selectedBot}
       currentEnvironmentId={
-        currentEnvironmentId ?? (spacesActive ? focusedComputer?.id : undefined)
+        currentEnvironmentId ?? (computersActive ? focusedComputer?.id : undefined)
       }
       viewed={viewed}
       onInlineReply={onInlineReply}
       active={active}
       inboxActive={inboxActive}
-      spacesOpen={spacesOpen}
-      onSpacesOpen={onSpacesOpen}
+      computersOpen={computersOpen}
+      onComputersOpen={onComputersOpen}
       tab={tab}
       onTab={onTab}
       verification={verification}
       openSpace={onOpenSpace}
       openTerminal={(reference, title, place) => onOpenTerminal(reference, true, title, place)}
       openBot={onOpenBot}
-      showInSpaces={(opened) => {
+      showInComputers={(opened) => {
         setConfirmingDevice(false);
         setFocusedComputer(opened);
         // The iPad sidebar has no tabs: a collapsed Spaces section has to open to show the computer.
-        if (split) onSpacesOpen(true);
-        onTab("spaces");
+        if (split) onComputersOpen(true);
+        onTab("computers");
       }}
       account={{ name: state.name, email: state.email }}
       onConfirmDevice={() => {
         setConfirmingDevice(true);
-        if (split) onSpacesOpen(true);
-        else onTab("spaces");
+        if (split) onComputersOpen(true);
+        else onTab("computers");
       }}
       onSignOut={() => void signOut()}
       onDeleteAccount={account.deleteAccount}
@@ -251,12 +251,12 @@ export function AccountHome({
       onOpenWorkspaceJoin={onOpenWorkspaceJoin}
       onActiveWorkspaceRemoved={onActiveWorkspaceRemoved}
       indexedSpaces={indexedSpaces}
-      spacesBack={
+      computersBack={
         confirmingDevice
-          ? { title: "Spaces", onPress: () => setConfirmingDevice(false) }
+          ? { title: "Computers", onPress: () => setConfirmingDevice(false) }
           : undefined
       }
-      spaces={
+      computersNode={
         confirmingDevice ? (
           <View style={split ? styles.sidebarScreen : styles.screen}>
             <DeviceConfirmScreen
@@ -267,11 +267,11 @@ export function AccountHome({
           </View>
         ) : (
           <View style={split ? styles.sidebarScreen : styles.screen}>
-            <SpacesHome
+            <ComputersHome
               service={service}
               accountName={state.name}
               inboxes={inboxes}
-              active={spacesActive}
+              active={computersActive}
               terminalEnvironmentId={selected?.environmentId}
               networkEpoch={networkEpoch}
               focusedComputerId={focusedComputer?.id}

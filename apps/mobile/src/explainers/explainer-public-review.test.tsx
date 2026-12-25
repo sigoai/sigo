@@ -18,7 +18,7 @@ import {
 
 const bearer = vi.hoisted(() => "fixture-mobile-session");
 vi.mock("../account/account-client.ts", () => ({ readBearer: async () => bearer }));
-vi.mock("../inbox/inbox-screen.tsx", () => ({ useNow: () => 1 }));
+vi.mock("../inbox/use-now.ts", () => ({ useNow: () => 1 }));
 vi.mock("../storage/offline-snapshot-db.ts", () => ({}));
 vi.mock("../security/access-scopes.ts", async () => {
   const { createAccessScopeCoordinator } = await import("@sigo/state/react");

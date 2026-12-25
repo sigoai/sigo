@@ -4,8 +4,8 @@ import { StyleSheet } from "react-native";
 import { ScreenStackItem } from "react-native-screens";
 
 import { DeleteAccountGroup } from "../account/account-deletion.tsx";
+import { ComputersScrollContext } from "../account/computers-scroll.tsx";
 import { DeviceConfirmScreen } from "../account/device-confirm.tsx";
-import { SpacesScrollContext } from "../account/spaces-scroll.tsx";
 import type { Computer } from "../account/use-computers.ts";
 import { useNativeHeaderConfig } from "../page-header/native-header-config.tsx";
 import type { PageHeader } from "../page-header/page-header.ts";
@@ -157,9 +157,9 @@ export function SettingsSubpageItem({
           )}
         </FormScrollView>
       ) : subpage === "device-confirm" ? (
-        <SpacesScrollContext value={scrollProps}>
+        <ComputersScrollContext value={scrollProps}>
           <DeviceConfirmScreen service={service} accountName={account.name} onDone={onBack} />
-        </SpacesScrollContext>
+        </ComputersScrollContext>
       ) : subpage === "plan" ? (
         <PaywallScreen currentPlan={currentPlan} onDone={onBack} scrollProps={scrollProps} />
       ) : subpage === "models" ? (

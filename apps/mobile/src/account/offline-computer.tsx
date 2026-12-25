@@ -1,8 +1,8 @@
 import { StyleSheet, View } from "react-native";
 
 import { Callout } from "../ui/index.ts";
+import { ComputerSectionHeader } from "./computer-section-header.tsx";
 import { computerStatus } from "./computer-status.ts";
-import { ComputerSectionHeader } from "./spaces-computer-section-header.tsx";
 import type { ComputerRemoval } from "./use-computer-removal.ts";
 import type { Computer } from "./use-computers.ts";
 
@@ -20,13 +20,12 @@ export function OfflineComputerSection({
   readonly requestInterrupted: boolean;
 }) {
   return (
-    <View style={styles.section} testID={`spaces-computer-${computer.id}`}>
+    <View style={styles.section} testID={`computer-section-${computer.id}`}>
       <ComputerSectionHeader
         name={computer.name}
-        via={computerStatus(computer, now)}
-        tone="offline"
+        note={computerStatus(computer, now)}
         removal={removal}
-        testID={`spaces-computer-header-${computer.id}`}
+        testID={`computer-header-${computer.id}`}
       />
       {requestInterrupted && (
         <Callout tone="neutral" alert testID={`computer-approval-interrupted-${computer.id}`}>

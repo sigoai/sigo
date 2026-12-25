@@ -166,7 +166,7 @@ describe("Quick reply", () => {
       onClose: vi.fn(),
       onOpenTerminal: vi.fn(),
       onMark: vi.fn(),
-      onShowInSpaces: vi.fn(),
+      onShowInComputers: vi.fn(),
     };
     const renderer = await open(
       <QueryClientProvider client={createTestQueryClient()}>

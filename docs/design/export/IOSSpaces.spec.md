@@ -3,7 +3,7 @@
 # iOS · Computers (IOSSpaces)
 
 - Source: [IOSSpaces.dc.html](../IOSSpaces.dc.html)
-- Source hash: `sha256:8a1cee5d02079d7e`
+- Source hash: `sha256:3833289a6c01bfbf`
 - Page title: Phone · Computers
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,15 +17,15 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long / offlineMenu / remove / removeFailed | "open" |
+| `state` | enum | open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long / worktrees / offlineMenu / remove / removeFailed | "open" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long | ios | not-started | 0 |
+| platform=ios, state=open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long / worktrees | ios | partial | 2 |
 | platform=ios, state=offlineMenu / remove / removeFailed | ios | partial | 2 |
-| platform=android, state=open | android | not-started | 0 |
+| platform=android, state=open / worktrees | android | partial | 2 |
 | platform=android, state=offlineMenu / remove / removeFailed | android | partial | 2 |
 
 State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/IOSSpaces/`, 2×, not committed):
@@ -48,6 +48,8 @@ State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/I
 | platform=ios, state=waitingLong | light | `IOSSpaces/platform-ios__state-waitingLong.light.png` |
 | platform=ios, state=long | dark | `IOSSpaces/platform-ios__state-long.dark.png` |
 | platform=ios, state=long | light | `IOSSpaces/platform-ios__state-long.light.png` |
+| platform=ios, state=worktrees | dark | `IOSSpaces/platform-ios__state-worktrees.dark.png` |
+| platform=ios, state=worktrees | light | `IOSSpaces/platform-ios__state-worktrees.light.png` |
 | platform=ios, state=offlineMenu | dark | `IOSSpaces/platform-ios__state-offlineMenu.dark.png` |
 | platform=ios, state=offlineMenu | light | `IOSSpaces/platform-ios__state-offlineMenu.light.png` |
 | platform=ios, state=remove | dark | `IOSSpaces/platform-ios__state-remove.dark.png` |
@@ -56,6 +58,8 @@ State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/I
 | platform=ios, state=removeFailed | light | `IOSSpaces/platform-ios__state-removeFailed.light.png` |
 | platform=android, state=open | dark | `IOSSpaces/platform-android__state-open.dark.png` |
 | platform=android, state=open | light | `IOSSpaces/platform-android__state-open.light.png` |
+| platform=android, state=worktrees | dark | `IOSSpaces/platform-android__state-worktrees.dark.png` |
+| platform=android, state=worktrees | light | `IOSSpaces/platform-android__state-worktrees.light.png` |
 | platform=android, state=offlineMenu | dark | `IOSSpaces/platform-android__state-offlineMenu.dark.png` |
 | platform=android, state=offlineMenu | light | `IOSSpaces/platform-android__state-offlineMenu.light.png` |
 | platform=android, state=remove | dark | `IOSSpaces/platform-android__state-remove.dark.png` |
@@ -113,6 +117,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - svg
         - button aria-label=“{{p.label}}” type=“button”
           - “{{p.name}}”
+          - if `{{p.behind}}` “{{p.behind}}”
           - if `{{p.needs}}`
             - span role=“img” aria-label=“Needs you”
           - if `{{p.runs}}`
@@ -129,7 +134,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{r.runs}}`
               - component **StateMark**
             - if `{{r.time}}` “{{r.time}}”
-            - “{{r.line}}”
+            - if `{{r.line}}` “{{r.line}}”
 - header aria-label=“Computers bar”
   - “{{inline}}”
   - if `{{android}}`
@@ -194,11 +199,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Update the English text at the same time?”
 - “Move the pairing page to the new design system without changing the protocol”
 - “Writing the second half of the tests”
+- “Not in a Space”
+- “pnpm test --watch”
 - “MacBook Pro”
 - “Mac mini”
 - “Offline 12 min”
 - “Its agents keep running. What they do shows up here when it is back.”
 - “Was running cargo test 12 minutes ago”
+- “M7 5v14M7 5.500a2 2 0 1 0 0-.010M7 18.500a2 2 0 1 0 0-.010M17 8a2 2 0 1 0 0-.010M17 10c0 4-10 2-10 6”
+- “M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z”
 - “Fold”
 - “Show agents in”
 - “Computers”
