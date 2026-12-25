@@ -57,7 +57,7 @@ Each agent's adapter reads the list its own way, behind one interface (P3):
 - **The contract grows by adding fields.** The list is the answer of `ChatService.ReadCommands` (`sigo.chat.v1`), held by `buf breaking` with `FILE` rules (`pnpm proto:breaking`). This feature adds fields to `ChatServiceReadCommandsResponse` and `ChatCommand`. Since ADR-0102, a newer app with an older Host daemon, and the reverse, are normal cases (P1) and are tested: an entry without kind or source still lists and still inserts.
 - **A Remote machine answers unsupported.** Its files are not on this computer, as in ADR-0102.
 
-Measured on macOS on 2026-12-24: Claude Code 2.1.358 returned 184 entries (built-in commands, project skills with `source: project`, plugin skills) in about 1.4 s; with hooks on, the same query took about 5 s and ran the user's `SessionStart` hooks, which is why hooks are off. Codex 0.179.0 returned 138 skills for this repository. Antigravity's directory rules were measured with marker skills on 1.6.1; the names Sigo lists equal those of `agy -p /skills` for this repository (111) and for a project with every rule above (146).
+Measured on macOS on 2026-12-24: Claude Code 2.1.358 returned 184 entries (built-in commands, project skills with `source: project`, plugin skills) in about 1.4 s; with hooks on, the same query took about 5 s and ran the user's `SessionStart` hooks, which is why hooks are off. Codex 0.179.0 returned 138 skills for this repository. Antigravity's directory rules were measured with marker skills on 1.6.1; the names Sigo lists equal those of `agy -p /skills` for this repository (111) and for a project with every rule above (146), on 1.6.1 and on 1.6.4.
 
 ## Considered Options
 
