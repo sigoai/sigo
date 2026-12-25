@@ -48,6 +48,17 @@ test("`/` shows the groups, the project first, and each row says where it comes 
   expect(app.shows("label:/clear, Built-in")).toBe(true);
 });
 
+test("a long hint is cut and leaves the name whole", async () => {
+  const hint = "[low|medium|high|xhigh|max] [--fix] [--comment] [--max-findings <n>] [<target>]";
+  const { app } = await openWith(
+    listed(["/code-review", "builtin", "Review the diff", hint], ["/code-reviex", "builtin", "-"]),
+  );
+  await app.type(FIELD, "/");
+  await app.waitFor("/code-review");
+  expect(app.layout("text:/code-review")?.width).toBe(app.layout("text:/code-reviex")?.width);
+  expect((app.layout(`text:${hint}`)?.width ?? 0) > 0).toBe(true);
+});
+
 test("typed text gives one ranked list: names first, then what they do", async () => {
   const { app } = await openWith(claude);
   await app.type(FIELD, "/de");

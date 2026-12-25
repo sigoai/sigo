@@ -236,8 +236,9 @@ function CommandRow(props: {
       onMouseLeave={() => props.onHover(false)}
       onPress={props.onPress}
     >
-      <View class="min-w-[196px] max-w-[60%] shrink-0 flex-row gap-1.5">
-        <Text class="min-w-0 shrink truncate font-mono text-(--text-body-sm) text-fg-on-popover select-none">
+      <View class="min-w-[196px] max-w-[60%] shrink-0 flex-row gap-1.5 overflow-hidden">
+        {/* A long hint is cut before the name is. */}
+        <Text class="max-w-full shrink-0 truncate font-mono text-(--text-body-sm) text-fg-on-popover select-none">
           {props.command.name}
         </Text>
         <If when={props.command.hint !== ""}>
