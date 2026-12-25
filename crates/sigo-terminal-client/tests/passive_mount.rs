@@ -12,8 +12,8 @@ use sigo_records::records::{
     TakeResult, TerminalGrid, UpstreamRecord, encode_downstream,
 };
 use sigo_terminal_client::{
-    GridSize, KeyMods, MouseAction, MouseButton, MouseInput, TerminalAddress, TerminalPane,
-    TerminalPaneConfig, TerminalSession,
+    GridSize, KeyMods, MouseAction, MouseButton, MouseInput, PendingTextSubmission,
+    TerminalAddress, TerminalPane, TerminalPaneConfig, TerminalSession,
 };
 use tokio::sync::{Mutex, mpsc};
 
@@ -421,4 +421,36 @@ async fn mounts_with_the_same_ids_differ_over_sessions() {
     let (_second_session, second, _second_host) = open(None, true).await;
     assert_eq!(first.mount_id(), second.mount_id());
     assert_ne!(first.mount_key(), second.mount_key());
+}
+
+/// Text typed into a split that still opens waits outside the pane until the pane holds control.
+#[tokio::test]
+async fn text_queued_for_a_new_split_is_sent_once_its_pane_took_control() {
+    let (session, pane, mut host) = open(Some(GRID), true).await;
+    host.send(&DownstreamRecord::Mounted { mount_id: 1 });
+    host.control(0, TakeResult::None, ControlOwner::None);
+    let _ = host.sent().await;
+    assert_eq!(
+        pane.submit_pending_text("z", false),
+        PendingTextSubmission::NotReady
+    );
+    assert_eq!(host.sent().await, Vec::new(), "waiting text takes nothing");
+
+    pane.request_take();
+    let sent = host.sent().await;
+    let [UpstreamRecord::Take { take_id, .. }] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    host.control(*take_id, TakeResult::Taken, ControlOwner::SelfOwned);
+    let _ = host.sent().await;
+    assert_eq!(
+        pane.submit_pending_text("z", false),
+        PendingTextSubmission::Submitted
+    );
+    let sent = host.sent().await;
+    assert!(
+        matches!(sent.as_slice(), [UpstreamRecord::Input { data, .. }] if data == b"z"),
+        "{sent:?}"
+    );
+    session.shutdown().await;
 }
