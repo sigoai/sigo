@@ -120,7 +120,7 @@ export function BotSettingsView({
   updatingPolicy: boolean;
   onUpdateAutonomy: (level: BotAutonomyLevel) => void;
   onOpenMigration?: ((direction: "to_cloud" | "to_local") => void) | undefined;
-  /** Asks before the Bot forgets this conversation (decision 0198). */
+  /** Asks before the Bot forgets this conversation (decision 0200). */
   onStartFresh?: (() => void) | undefined;
   triggersAndAutomationsSlot?: ReactNode | undefined;
   connectedServicesSlot?: ReactNode | undefined;

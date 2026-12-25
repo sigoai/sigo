@@ -9,6 +9,7 @@ import {
 } from "streamdown";
 
 import { thinScrollPointer } from "../lib/thin-scroll.ts";
+import { cn } from "../lib/utils.ts";
 import { ReplyCodeBlock } from "./markdown-pre.tsx";
 import { rehypeHonestLinks, safeUrl } from "./reply-links.ts";
 
@@ -104,10 +105,19 @@ function splitLiveMarkdown(source: string): string[] {
   return blocks;
 }
 
-export function ReplyMarkdown({ text, live = false }: { text: string; live?: boolean }) {
+export function ReplyMarkdown({
+  text,
+  live = false,
+  className,
+}: {
+  text: string;
+  live?: boolean;
+  /** Another size and color for the same text. */
+  className?: string;
+}) {
   return (
     <Streamdown
-      className={REPLY_CLASS}
+      className={cn(REPLY_CLASS, className)}
       mode={live ? "streaming" : "static"}
       parseIncompleteMarkdown={false}
       parseMarkdownIntoBlocksFn={splitLiveMarkdown}

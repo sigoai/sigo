@@ -6,34 +6,19 @@ import {
   BotDecisionCard,
   Bubble,
   CardSlot,
-  ChatThread,
   OperationApprovalCard,
-  RequestCard,
   RichText,
 } from "../../../ui/index.ts";
-import {
-  CHAT_REQUEST,
-  CHAT_THREAD_BLOCKS,
-  CHAT_THREAD_ENTRIES,
-  CHAT_THREAD_SUBAGENTS,
-  CHAT_THREAD_TOOLS,
-  FIXED_NOW,
-  MESSAGES,
-  noop,
-  RICH_TEXT,
-  sent,
-} from "../fixtures.ts";
+import { FIXED_NOW, MESSAGES, noop, RICH_TEXT } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 import {
   GALLERY_BOT_DELIVERY,
   GALLERY_BOT_GUARDRAIL,
   GALLERY_BOT_GUARDRAIL_LONG,
   GALLERY_BOT_GUARDRAIL_OUTSIDE,
-  REQUEST_MODES,
   Row,
   WithRegistry,
 } from "./chat-fixtures.tsx";
-import { ChatGalleryFrame, chatComposerAndBackgroundStates } from "./chat-thread-states.tsx";
 
 const delivered = () => Promise.resolve(true);
 
@@ -150,122 +135,6 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
         return <OperationApprovalCard approval={approval} onDecision={async () => approval} />;
       },
     })),
-  },
-  {
-    component: "RequestCard",
-    states: [
-      ...REQUEST_MODES.map(({ mode, options }) => ({
-        label: `platform=ios, requestMode=${mode}`,
-        render: () => (
-          <RequestCard
-            {...CHAT_REQUEST}
-            options={options}
-            onKey={noop}
-            onTerminal={noop}
-            onInbox={noop}
-          />
-        ),
-      })),
-      {
-        label: "Only request, just started waiting (others=0)",
-        render: () => (
-          <RequestCard
-            {...CHAT_REQUEST}
-            waitedSince={CHAT_REQUEST.now}
-            others={0}
-            onKey={noop}
-            onTerminal={noop}
-            onInbox={noop}
-          />
-        ),
-      },
-    ],
-  },
-  {
-    component: "ChatThread",
-    states: [
-      ...REQUEST_MODES.map(({ mode, options }) => ({
-        label: `IOSChat requestMode=${mode}`,
-        render: () => (
-          <ChatGalleryFrame>
-            <ChatThread
-              entries={CHAT_THREAD_ENTRIES}
-              request={{ ...CHAT_REQUEST, options }}
-              onSend={sent}
-              onKey={noop}
-              onTerminal={noop}
-              onInbox={noop}
-              onAttach={noop}
-            />
-          </ChatGalleryFrame>
-        ),
-      })),
-      ...(
-        [
-          ["scene=tools", CHAT_THREAD_TOOLS],
-          ["scene=subagents", CHAT_THREAD_SUBAGENTS],
-          ["scene=blocks", CHAT_THREAD_BLOCKS],
-        ] as const
-      ).map(([scene, entries]) => ({
-        label: `IOSChat ${scene}`,
-        render: () => (
-          <ChatGalleryFrame>
-            <ChatThread
-              entries={entries}
-              onOpenDiff={noop}
-              onAttach={noop}
-              onSend={sent}
-              onKey={noop}
-              onTerminal={noop}
-              onInbox={noop}
-            />
-          </ChatGalleryFrame>
-        ),
-      })),
-      ...(
-        [
-          ["loading", undefined],
-          ["notStarted", undefined],
-          [
-            "unavailable",
-            "This version of the agent is not supported by this version of Sigo. The terminal view still works.",
-          ],
-          ["error", undefined],
-        ] as const
-      ).map(([status, detail]) => ({
-        label: `IOSChat status=${status}`,
-        render: () => (
-          <ChatGalleryFrame>
-            <ChatThread
-              entries={[]}
-              status={status}
-              statusDetail={detail}
-              onRetry={noop}
-              onSend={sent}
-              onKey={noop}
-              onTerminal={noop}
-              onInbox={noop}
-            />
-          </ChatGalleryFrame>
-        ),
-      })),
-      ...chatComposerAndBackgroundStates,
-      {
-        label: "IOSChat loadingOlder",
-        render: () => (
-          <ChatGalleryFrame>
-            <ChatThread
-              entries={CHAT_THREAD_ENTRIES}
-              loadingOlder
-              onSend={sent}
-              onKey={noop}
-              onTerminal={noop}
-              onInbox={noop}
-            />
-          </ChatGalleryFrame>
-        ),
-      },
-    ],
   },
   {
     component: "Bubble",

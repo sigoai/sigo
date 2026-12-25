@@ -1019,15 +1019,9 @@ importers:
       '@sigo/daemon-protocol':
         specifier: workspace:*
         version: link:../../packages/daemon-protocol
-      '@sigo/relay':
-        specifier: workspace:*
-        version: link:../relay
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
-      '@sigo/terminals':
-        specifier: workspace:*
-        version: link:../terminals
       react:
         specifier: '>=19'
         version: 19.3.0

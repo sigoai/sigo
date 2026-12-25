@@ -1,9 +1,9 @@
 import type { ApprovalStatus } from "@sigo/access/contract";
 import {
+  ChatService,
   decodeOpenHeader,
   encodeMessageFrame,
   encodeTrailerFrame,
-  ConversationsService,
   EnvironmentService,
   FilesService,
   InboxService,
@@ -292,7 +292,7 @@ test("requests and terminal, Chat, and Files share one channel on the Relay disc
     listCatalog(first, signal),
     first.openRecords(signal),
     // The fixture answers no Chat or Files request, so each call ends once its stream is open.
-    Array.fromAsync(first.rpc.bidiStream(ConversationsService.method.channel, [])).catch(
+    Array.fromAsync(first.rpc.serverStream(ChatService.method.watch, {}, { signal })).catch(
       () => undefined,
     ),
     first.rpc.unary(FilesService.method.filesHello, {}, { signal }).catch(() => undefined),
@@ -305,7 +305,7 @@ test("requests and terminal, Chat, and Files share one channel on the Relay disc
     expect.arrayContaining([
       { method: "/sigo.terminals.v1.WorkbenchService/GetCatalog" },
       { method: "/sigo.terminals.v1.TerminalService/Records" },
-      { method: "/sigo.conversations.v1.ConversationsService/Channel" },
+      { method: "/sigo.chat.v1.ChatService/Watch" },
       { method: "/sigo.files.v1.FilesService/FilesHello" },
     ]),
   );

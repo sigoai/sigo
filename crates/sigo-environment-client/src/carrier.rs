@@ -38,7 +38,7 @@ pub enum CarrierServicePolicy {
     Deny,
 }
 
-/// Exhaustive classification of all 29 daemon RPC services registered in `DescriptorRegistry`
+/// Exhaustive classification of all 30 daemon RPC services registered in `DescriptorRegistry`
 /// (ADR-0087 §5). Any unlisted service defaults to [`CarrierServicePolicy::Deny`].
 pub const CARRIER_SERVICE_TABLE: &[(&str, CarrierServicePolicy)] = &[
     // 10 Allowed services (Web surface non-terminal features).
@@ -82,7 +82,7 @@ pub const CARRIER_SERVICE_TABLE: &[(&str, CarrierServicePolicy)] = &[
         "sigo.access.v1.OwnerAccessService",
         CarrierServicePolicy::NativeConfirm,
     ),
-    // 18 Denied services (owned by the native workbench or Host daemon internals).
+    // 19 Denied services (owned by the native workbench or Host daemon internals).
     (
         "sigo.terminals.v1.TerminalService",
         CarrierServicePolicy::Deny,
@@ -101,6 +101,7 @@ pub const CARRIER_SERVICE_TABLE: &[(&str, CarrierServicePolicy)] = &[
         "sigo.terminals.v1.WorktreeService",
         CarrierServicePolicy::Deny,
     ),
+    ("sigo.chat.v1.ChatService", CarrierServicePolicy::Deny),
     (
         "sigo.conversations.v1.ConversationsService",
         CarrierServicePolicy::Deny,
@@ -738,10 +739,10 @@ mod tests {
             stale.is_empty(),
             "Stale RPC services in CARRIER_SERVICE_TABLE not found in DescriptorRegistry: {stale:?}"
         );
-        assert_eq!(registered_services.len(), 29);
+        assert_eq!(registered_services.len(), 30);
         assert_eq!(allow_count, 10);
         assert_eq!(confirm_count, 1);
-        assert_eq!(deny_count, 18);
+        assert_eq!(deny_count, 19);
     }
 
     #[test]
@@ -1042,7 +1043,7 @@ mod tests {
             "/sigo.access.v1.OwnerAccessService/ApproveOwnerDevice",
             "/sigo.layout.v1.LayoutService/ReadLayout",
             "/sigo.environment.v1.CoreManagementService/SelectCore",
-            "/sigo.conversations.v1.ConversationsService/Channel",
+            "/sigo.chat.v1.ChatService/Send",
             "/sigo.unknown.v1.UnknownService/Ping",
         ];
 

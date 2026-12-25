@@ -3,7 +3,9 @@ import { act } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
-import type { CardReplyOutcome } from "./card-reply.ts";
+import { asking, chatStatus, QUESTIONS, STATUSES } from "../dev/gallery/chat-states.ts";
+import { chatComputer, chatFull, type ChatComputer } from "../test/chat-computer.ts";
+import { byTestID, press, refusal, shows, textOf } from "../test/chat-harness.ts";
 
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
@@ -29,6 +31,8 @@ vi.mock("../ui/index.ts", async () => {
   const { BotDecisionCard } = await import("../ui/patterns/bot-decision-card/BotDecisionCard.tsx");
   const { Button } = await import("../ui/primitives/button/Button.tsx");
   const { RequestCard } = await import("../ui/patterns/request-card/RequestCard.tsx");
+  const { useChatAnswer } = await import("../ui/patterns/request-card/useChatAnswer.ts");
+  const { waitingRequest } = await import("../ui/patterns/chat-thread/ChatThread.tsx");
   const { initialTileTone } = await import("@sigo/design-tokens");
   const host = (name: string) => (props: Record<string, unknown>) =>
     createElement(name, props, props.children as never);
@@ -37,6 +41,8 @@ vi.mock("../ui/index.ts", async () => {
     BotDecisionCard,
     Button,
     RequestCard,
+    useChatAnswer,
+    waitingRequest,
     initialTileTone,
     Icon: host("Icon"),
     GlassIconButton: host("GlassIconButton"),
@@ -49,9 +55,13 @@ vi.mock("../ui/index.ts", async () => {
     Tag: host("Tag"),
   };
 });
-// RequestCard draws a permission request's tool row, whose status colour comes from the animated StatusBadge module.
-vi.mock("../ui/primitives/status-badge/StatusBadge.tsx", () => ({
-  statusColor: () => "fgMuted",
+vi.mock("react-native-reanimated", async () =>
+  (await import("../test/reanimated.ts")).createReanimatedMock(),
+);
+/** The computer the terminals of a test run on. */
+const reached: { computer: ChatComputer | undefined } = vi.hoisted(() => ({ computer: undefined }));
+vi.mock("../environment/relay.ts", () => ({
+  relayConnectionFor: () => reached.computer?.environment,
 }));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("react-native-safe-area-context", async () => {
@@ -396,90 +406,7 @@ describe("MobileQueueScreen (IOSQueue)", () => {
     act(() => root.unmount());
   });
 
-  it("renders agy permission command and all numbered options in Mobile Queue and sends chosen key (SIGO-1036)", async () => {
-    const onTerminalKey = vi.fn(async (): Promise<CardReplyOutcome> => ({ kind: "sent" }));
-    const agyEntry = {
-      reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t-agy" },
-      createdAt: 1000,
-      group: "attention" as const,
-      state: "needs_you" as const,
-      title: "Antigravity",
-      agent: "antigravity",
-      kind: "permission",
-      message: "Run this command?",
-      progress: null,
-      since: 1500,
-      turn: 2,
-      parent: null,
-      cwd: "/work/sigo",
-      request: {
-        reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t-agy" },
-        createdAt: 1000,
-        turn: 2,
-        blockedAt: 1500,
-      },
-      mark: { read: false, snoozedUntil: null, remindedAt: null, muted: false },
-      permission: {
-        question: "Run this command?",
-        command: "touch probe.txt",
-        options: [
-          { key: "1", text: "Yes, run command" },
-          {
-            key: "2",
-            text: "Yes, and always allow in this conversation for commands that start with 'touch'",
-          },
-          {
-            key: "3",
-            text: "Yes, and always allow for commands that start with 'touch' (Persist to settings.json)",
-          },
-          { key: "4", text: "No, cancel" },
-        ],
-        escape: "Cancel",
-      },
-    };
-    const root = createRoot({ textComponentTypes: ["Text"] });
-    act(() =>
-      root.render(
-        <MobileQueueScreen
-          visible
-          service={new URL("https://relay.example")}
-          botTasks={[]}
-          terminalEntries={[agyEntry]}
-          now={2000}
-          onClose={vi.fn()}
-          onAnswerBotCard={vi.fn(async () => ({ ok: true }))}
-          onOpenTerminal={vi.fn()}
-          onTerminalKey={onTerminalKey}
-        />,
-      ),
-    );
-
-    const renderedText = root.container
-      .queryAll((node) => node.type === "Text")
-      .map((node) => {
-        const value = node.props.children;
-        return Array.isArray(value) ? value.join("") : String(value ?? "");
-      })
-      .join(" ");
-    expect(renderedText).toContain("Run this command?");
-    expect(renderedText).toContain("touch probe.txt");
-    expect(renderedText).toContain("Yes, run command");
-    expect(renderedText).toContain("No, cancel");
-    expect(byTestId(root, "request-card-option-1")).toBeDefined();
-    expect(byTestId(root, "request-card-option-2")).toBeDefined();
-    expect(byTestId(root, "request-card-option-3")).toBeDefined();
-    expect(byTestId(root, "request-card-option-4")).toBeDefined();
-    expect(byTestId(root, "request-card-option-esc")).toBeDefined();
-
-    await act(async () => {
-      await byTestId(root, "request-card-option-2").props.onPress();
-    });
-    expect(onTerminalKey).toHaveBeenCalledWith(agyEntry, "2");
-    expect(byTestId(root, "queue-done-panel")).toBeDefined();
-    act(() => root.unmount());
-  });
-
-  const waiting = (terminalId: string, answerable = true) => {
+  const waiting = (terminalId: string) => {
     const reference = { environmentId: "env-1", coreId: "core-1", terminalId };
     return {
       reference,
@@ -495,15 +422,8 @@ describe("MobileQueueScreen (IOSQueue)", () => {
       turn: 2,
       parent: null,
       cwd: "/work/sigo",
-      request: answerable ? { reference, createdAt: 1000, turn: 2, blockedAt: 1500 } : null,
+      request: { reference, createdAt: 1000, turn: 2, blockedAt: 1500 },
       mark: { read: false, snoozedUntil: null, remindedAt: null, muted: false },
-      ...(answerable && {
-        permission: {
-          question: "Run this command?",
-          options: [{ key: "1", text: "Yes" }],
-          escape: "Cancel",
-        },
-      }),
     };
   };
   const renderQueue = (overrides: Partial<Parameters<typeof MobileQueueScreen>[0]>) => {
@@ -526,40 +446,72 @@ describe("MobileQueueScreen (IOSQueue)", () => {
     return root;
   };
 
-  it("keeps a terminal request in the queue and says why when its key was not delivered", async () => {
-    const outcomes: CardReplyOutcome[] = [
-      { kind: "failed" },
-      { kind: "unconfirmed" },
-      { kind: "refused" },
-      { kind: "forbidden" },
-      { kind: "stale", stale: { status: "handled" } as never },
-    ];
-    const copies = [
-      "Could not reach this computer. Nothing was sent.",
-      "Could not confirm delivery. Open the terminal to check before retrying.",
-      "Not sent: access revoked. Return to Spaces and reopen this computer.",
-      "This device can view this terminal but not type into it.",
-      "Reply was not sent.",
-    ];
-    const onTerminalKey = vi.fn(async () => outcomes.shift() ?? { kind: "failed" as const });
-    const root = renderQueue({ terminalEntries: [waiting("t-1")], onTerminalKey });
-    for (const copy of copies) {
-      await act(async () => byTestId(root, "request-card-option-esc").props.onPress());
-      expect(String(byTestId(root, "queue-notice").props.children)).toContain(copy);
-      expect(byTestId(root, "queue-terminal-item-t-1")).toBeDefined();
-    }
-    // Esc goes out as the key, never as the text "esc".
-    expect(onTerminalKey).toHaveBeenCalledWith(expect.anything(), "esc");
+  /** The queue with one terminal, whose computer says this; its card is there long enough to be tapped. */
+  const openQueue = async (first: ReturnType<typeof chatFull>) => {
+    reached.computer = chatComputer(first);
+    const onOpenTerminal = vi.fn();
+    const root = renderQueue({ terminalEntries: [waiting("t-1")], onOpenTerminal });
+    await act(async () => void (await vi.advanceTimersByTimeAsync(700)));
+    return {
+      root,
+      onOpenTerminal,
+      calls: reached.computer.calls,
+      replies: reached.computer.replies,
+    };
+  };
+
+  it("answers a terminal's request in the agent's own words, stays with the reason, then moves on", async () => {
+    vi.useFakeTimers();
+    const { root, calls, replies } = await openQueue(chatFull(asking(QUESTIONS.permission), []));
+    const card = textOf(byTestID(root, "queue-terminal-item-t-1"));
+    expect(card).toContain("Run this command?");
+    expect(card).toContain("pnpm --filter @sigo/mobile test");
+    expect(card).toContain("No, and tell Claude what to do differently");
+    replies["Answer"] = { refusal: refusal("Not sent. This device may only look.") };
+    await press(root, "Yes");
+    expect(textOf(byTestID(root, "request-card-problem"))).toBe(
+      "Not sent. This device may only look.",
+    );
+    delete replies["Answer"];
+    await act(async () => void (await vi.advanceTimersByTimeAsync(700)));
+    await press(root, "Yes, and don't ask again for pnpm");
+    expect(calls("Answer")).toMatchObject([
+      { requestId: "r5", answers: [{ questionId: "q1", optionIds: ["1"] }] },
+      { requestId: "r5", answers: [{ questionId: "q1", optionIds: ["2"] }] },
+    ]);
+    expect(byTestId(root, "queue-done-panel")).toBeDefined();
     act(() => root.unmount());
+    vi.useRealTimers();
   });
 
-  it("offers only the terminal for an entry that has no request to answer", () => {
-    const root = renderQueue({
-      terminalEntries: [waiting("t-error", false)],
-      onTerminalKey: vi.fn(),
-    });
-    expect(root.container.queryAll((n) => n.props.testID === "request-card-key-1")).toHaveLength(0);
+  it("sends ticked answers together, and says how many", async () => {
+    vi.useFakeTimers();
+    const { root, calls } = await openQueue(chatFull(asking(QUESTIONS.several), []));
+    await press(root, "Types");
+    await press(root, "Lint");
+    expect(calls("Answer")).toEqual([]);
+    await press(root, "Send 2");
+    expect(calls("Answer")).toMatchObject([
+      { answers: [{ questionId: "q1", optionIds: ["1", "2"] }] },
+    ]);
     act(() => root.unmount());
+    vi.useRealTimers();
+  });
+
+  it("offers the chat where the agent shows its own screen or a question without options", async () => {
+    vi.useFakeTimers();
+    const noOptions = chatStatus({
+      phase: { case: "asking", value: { request: { id: "r9", questions: [{ id: "q" }] } } },
+    });
+    for (const status of [STATUSES.panel, noOptions]) {
+      const { root, onOpenTerminal } = await openQueue(chatFull(status, []));
+      expect(shows(root, "request-card")).toBe(false);
+      expect(textOf(byTestID(root, "queue-terminal-item-t-1"))).toContain("Run this command?");
+      await press(root, "Open");
+      expect(onOpenTerminal).toHaveBeenCalledOnce();
+      act(() => root.unmount());
+    }
+    vi.useRealTimers();
   });
 
   it("moves on after a Bot reply, and stays with the reason when it was not sent", async () => {

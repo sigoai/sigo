@@ -77,6 +77,26 @@ pub enum SharedCoreFeedEvent {
     },
 }
 
+/// Somebody who follows one terminal.
+struct TerminalListener {
+    core_id: String,
+    terminal: String,
+    tx: mpsc::UnboundedSender<()>,
+}
+
+impl TerminalListener {
+    /// A new snapshot or a lost core may change anything.
+    fn hears(&self, event: &SharedCoreFeedEvent) -> bool {
+        match event {
+            SharedCoreFeedEvent::Event {
+                core_id, terminal, ..
+            } => *core_id == self.core_id && *terminal == self.terminal,
+            SharedCoreFeedEvent::Snapshot { core_id, .. }
+            | SharedCoreFeedEvent::Removed { core_id } => *core_id == self.core_id,
+        }
+    }
+}
+
 const BROADCAST_CAPACITY: usize = 256;
 const HISTORY_CAPACITY: usize = 64;
 const RETRY_DELAY: Duration = Duration::from_millis(250);
@@ -291,6 +311,7 @@ struct EnvironmentProjectionHubInner {
     shutdown_tx: watch::Sender<bool>,
     watcher_exited: Notify,
     feed_listeners: StdMutex<Vec<mpsc::UnboundedSender<SharedCoreFeedEvent>>>,
+    terminal_listeners: StdMutex<Vec<TerminalListener>>,
     ready_tx: watch::Sender<bool>,
     ready_rx: watch::Receiver<bool>,
 }

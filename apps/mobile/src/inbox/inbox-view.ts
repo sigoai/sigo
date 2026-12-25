@@ -93,10 +93,7 @@ export function accountInboxView(
   const computers = new Map<string, { name: string; offline: boolean }>();
   for (const inbox of inboxes)
     computers.set(inbox.computer.id, { name: inbox.computer.name, offline: isOffline(inbox) });
-  const connected = inboxes.filter((inbox) => !isOffline(inbox));
-  const attention = attentionOrder(
-    arrangeInbox(partitionSnoozed(connected.flatMap(({ inbox }) => inbox?.entries ?? [])).entries),
-  ).filter(({ mark }) => !mark.muted).length;
+  const attention = waitingEntries(inboxes).length;
   const shown = inboxes.filter(
     ({ computer }) => filter.kind === "all" || computer.id === filter.id,
   );
@@ -126,6 +123,26 @@ export function accountInboxView(
     attention,
     handoff: latestHandoff(shown),
   };
+}
+
+/** What waits for the person on the computers that can be reached, the most urgent first. */
+function waitingEntries(inboxes: readonly ComputerInbox[]): InboxEntry[] {
+  const entries = inboxes.flatMap((inbox) =>
+    isOffline(inbox) ? [] : (inbox.inbox?.entries ?? []),
+  );
+  return attentionOrder(arrangeInbox(partitionSnoozed(entries).entries)).filter(
+    ({ mark }) => !mark.muted,
+  );
+}
+
+/** What waits for the person after they answered in `current`. */
+export function nextWaiting(
+  inboxes: readonly ComputerInbox[],
+  current: TerminalReference,
+): InboxEntry | undefined {
+  return waitingEntries(inboxes).find(
+    ({ reference }) => !sameTerminalReference(reference, current),
+  );
 }
 
 function latestHandoff(

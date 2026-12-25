@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:c8e6e5a0fd4fb86c`
+- Source hash: `sha256:2305a4cdbf785381`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -136,9 +136,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{m.card}}`
         - component **BotDecisionCard**
       - if `{{m.working}}`
-        - p role=“status”
-          - svg
-          - “{{m.working}}”
+        - p role=“status” “{{m.working}}”
     - if `{{said}}`
       - p role=“status” “{{said}}”
   - if `{{loading}}`

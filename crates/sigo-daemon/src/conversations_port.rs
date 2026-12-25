@@ -1,4 +1,4 @@
-//! Host-daemon port adapters for the extracted `sigo-conversations` Layer 3 domain crate.
+//! What the Conversations domain needs from this computer: terminals, the Inbox, and who calls (ADR-0102).
 
 use std::any::Any;
 use std::path::PathBuf;
@@ -9,39 +9,37 @@ use herdr_client::error::CoreError;
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
 use herdr_client::types::{
     CoreErrorKind, InterruptOutcome, InterruptResult, KeysResult, METHOD_TERMINAL_INTERRUPT,
-    METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, SendResult,
+    METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, SendResult, TerminalInterruptParams,
+    TerminalKeysParams, TerminalSendParams, TerminalState,
 };
-use sigo_protocol::conversations::v1::{
-    CallerConversation, GetCallerContextResponse, ImageFailureReason, SendFailureReason,
-    StopFailureReason,
-};
+use herdr_client::viewer::{TerminalViewer, ViewerEvent, ViewerOptions};
+use sigo_protocol::conversations::v1::{CallerConversation, GetCallerContextResponse};
 use sigo_protocol::terminals::v1::TerminalRef;
-use sigo_types::error::codes;
-use sigo_types::error::{DomainError, ErrorKind};
 use sigo_types::id::EnvironmentId;
-use sigo_types::time::UnixMs;
+use tokio::sync::mpsc;
 
 use sigo_access::AccessManager;
 use sigo_conversations::{
-    AnswerClaim, AnswerKeyFailure, CallerContextPort, ChatHandlerHolder, ConversationAccessPort,
-    ConversationCatalog, ConversationsConfig, InboxSeenPort, NativeCallerInput, NativeCallerPane,
-    PortFuture, TerminalFacts, TerminalInputPort, TerminalStatusSnapshot,
+    AccessPort, AdapterPaths, CallerContextPort, InboxPort, InputFailure, NativeCallerInput,
+    NativeCallerPane, PortFuture, TerminalFacts, TerminalPort,
 };
+use sigo_host_core::EnvironmentStore;
+use sigo_inbox::{AgentContext, CallerPane, HandlerHolder, InboxService};
 
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
-use sigo_inbox::{AgentContext, CallerPane};
-use sigo_inbox::{AnsweredRequest, InboxHandlerRecord, InboxService};
 
 const CORE_INPUT_TIMEOUT: Duration = Duration::from_secs(15);
 const INTERRUPT_WATCH_SECONDS: f64 = 5.0;
 const CORE_FILE_CHUNK_BYTES: usize = 64 * 1024;
 const CORE_PUT_TIMEOUT: Duration = Duration::from_secs(10);
+const PAINT_TIMEOUT: Duration = Duration::from_secs(2);
+/// Where the hooks of launched agents write, in the state folder.
+pub(crate) const REPORTS: &str = "codex-chat";
 
-/// Constructor-injected host dependencies of the Conversations ports.
 #[derive(Clone)]
-pub(crate) struct ConversationsDeps {
+pub(crate) struct ConversationsPort {
     pub state_dir: PathBuf,
     pub claude_home: PathBuf,
     pub streams: TerminalStreamManager,
@@ -50,41 +48,62 @@ pub(crate) struct ConversationsDeps {
     pub allow_remote_writes: bool,
 }
 
-/// Cloneable bundle of the daemon fields needed by the Conversations ports.
-#[derive(Clone)]
-pub(crate) struct ConversationsPort {
-    state_dir: PathBuf,
-    claude_home: PathBuf,
-    streams: TerminalStreamManager,
-    inbox: InboxService,
-    access: AccessManager,
-    allow_remote_writes: bool,
+fn write_options() -> CoreRpcCallOptions {
+    CoreRpcCallOptions {
+        timeout: Some(CORE_INPUT_TIMEOUT),
+        write: true,
+    }
+}
+
+fn input_failure(error: &CoreError) -> InputFailure {
+    if error.is_write_outcome_unknown() {
+        return InputFailure::Unknown;
+    }
+    match error {
+        CoreError::Rpc(rpc) if rpc.kind == CoreErrorKind::Blocked => InputFailure::Blocked,
+        _ => InputFailure::Unavailable,
+    }
+}
+
+fn device_of(session_id: &str) -> Option<&str> {
+    session_id.strip_prefix("relay:")
 }
 
 impl ConversationsPort {
-    pub(crate) fn new(state: &ConversationsDeps) -> Self {
-        Self {
-            state_dir: state.state_dir.clone(),
-            claude_home: state.claude_home.clone(),
-            streams: state.streams.clone(),
-            inbox: state.inbox.clone(),
-            access: state.access.clone(),
-            allow_remote_writes: state.allow_remote_writes,
-        }
+    pub(crate) fn paths(&self) -> AdapterPaths {
+        AdapterPaths::new(self.claude_home.clone(), self.state_dir.join(REPORTS))
     }
 
-    pub(crate) fn config(&self) -> ConversationsConfig {
-        let mut config = ConversationsConfig::new(
-            self.claude_home.clone(),
-            self.state_dir.join("codex-chat"),
-            self.state_dir.join("chat-bridges"),
-        );
-        config.state_dir.clone_from(&self.state_dir);
-        config
+    /// Who is behind a session: a device, or this computer itself.
+    fn holder(&self, session_id: &str) -> HandlerHolder {
+        let Some(id) = device_of(session_id) else {
+            return HandlerHolder::Computer;
+        };
+        let name = self
+            .access
+            .list_trusted_devices()
+            .into_iter()
+            .find(|device| device.id.as_str() == id)
+            .and_then(|device| device.name);
+        HandlerHolder::Device { name }
     }
 
-    pub(crate) fn catalog_from_port(&self) -> ConversationCatalog {
-        ConversationCatalog::new(self.config(), Arc::new(self.clone()))
+    /// Who called, and when the caller's pane was made.
+    pub(crate) async fn caller_context(
+        &self,
+        peer: &PeerCredentials,
+    ) -> (GetCallerContextResponse, Option<u64>) {
+        let input = self.native_caller_input_for_peer(peer).await;
+        sigo_conversations::caller_context(self, &self.paths(), input).await
+    }
+
+    pub(crate) async fn caller_conversation(
+        &self,
+        pane: &CallerPane,
+        terminal: &TerminalRef,
+    ) -> Option<CallerConversation> {
+        let pane = pane_snapshot(pane.terminal.environment_id.as_str(), pane)?;
+        sigo_conversations::caller_conversation(self, &self.paths(), &pane, terminal).await
     }
 
     async fn native_caller_input_for_peer(&self, peer: &PeerCredentials) -> NativeCallerInput {
@@ -114,45 +133,24 @@ impl ConversationsPort {
         input
     }
 
-    pub(crate) async fn resolve_caller_context(
-        &self,
-        peer: &PeerCredentials,
-    ) -> (GetCallerContextResponse, Option<u64>) {
-        let input = self.native_caller_input_for_peer(peer).await;
-        self.catalog_from_port().resolve_caller_context(input).await
-    }
-
-    pub(crate) async fn caller_conversation(
-        &self,
-        pane: &CallerPane,
-        terminal: &TerminalRef,
-    ) -> Option<CallerConversation> {
-        let snapshot = pane_snapshot(pane.terminal.environment_id.as_str(), pane)?;
-        self.catalog_from_port()
-            .caller_conversation(&snapshot, terminal)
-            .await
-    }
-
-    async fn find_live_local_core_for_terminal(
-        &self,
-        reference: &TerminalRef,
-    ) -> Option<CoreSession> {
-        if reference.environment_id != self.environment_id()
-            || reference.core_id.is_empty()
-            || reference.terminal_id.is_empty()
-            || reference.terminal_id.contains('/')
+    /// The core of a live terminal on this computer.
+    async fn live(&self, reference: &TerminalRef) -> Result<CoreSession, InputFailure> {
+        if reference.environment_id != self.environment_id() || reference.terminal_id.contains('/')
         {
-            return None;
+            return Err(InputFailure::Unavailable);
         }
-        let (_, session) = self.streams.find_core_session(&reference.core_id).await?;
-        let term = session.terminal_get(&reference.terminal_id).await.ok()?;
-        if term.state != herdr_client::types::TerminalState::Live {
-            return None;
+        let (_, session) = self
+            .streams
+            .find_core_session(&reference.core_id)
+            .await
+            .ok_or(InputFailure::Unavailable)?;
+        match session.terminal_get(&reference.terminal_id).await {
+            Ok(terminal) if terminal.state == TerminalState::Live => Ok(session),
+            _ => Err(InputFailure::Unavailable),
         }
-        Some(session)
     }
 
-    async fn resolve_terminal_facts(&self, reference: &TerminalRef) -> Option<TerminalFacts> {
+    async fn facts_of(&self, reference: &TerminalRef) -> Option<TerminalFacts> {
         if reference.environment_id != self.environment_id()
             || reference.core_id.is_empty()
             || reference.terminal_id.is_empty()
@@ -160,36 +158,48 @@ impl ConversationsPort {
             return None;
         }
         if reference.terminal_id.contains('/') {
-            return Some(TerminalFacts::remote(None, None));
+            return Some(TerminalFacts::remote(None));
         }
         if let Some((_, session)) = self.streams.find_core_session(&reference.core_id).await {
             let term = session.terminal_get(&reference.terminal_id).await.ok()?;
             return Some(TerminalFacts::from_local_terminal(&term, false));
         }
-
-        let cores = self.streams.list_core_sessions().await;
-        for (_, _, session) in cores {
+        for (_, _, session) in self.streams.list_core_sessions().await {
             let Ok(machines) = session.machine_list().await else {
                 continue;
             };
-            if let Some(machine) = machines
+            let machine = machines
                 .machines
                 .into_iter()
-                .find(|m| m.id == reference.core_id && !m.name.is_empty())
-            {
+                .find(|machine| machine.id == reference.core_id && !machine.name.is_empty());
+            if let Some(machine) = machine {
                 let routed = format!("{}/{}", machine.name, reference.terminal_id);
                 let term = session.terminal_get(&routed).await.ok()?;
-                let app = term
-                    .status
-                    .as_ref()
-                    .and_then(|s| s.app.as_deref())
-                    .filter(|s| !s.is_empty())
-                    .map(ToOwned::to_owned);
-                let term_state = term.status.as_ref().map(|s| s.state.clone());
-                return Some(TerminalFacts::remote(app, term_state));
+                let app = term.status.and_then(|status| status.app);
+                return Some(TerminalFacts::remote(app.filter(|app| !app.is_empty())));
             }
         }
         None
+    }
+
+    /// What a new viewer gets first: everything that is on the screen.
+    async fn first_paint(&self, reference: &TerminalRef) -> Option<String> {
+        let session = self.live(reference).await.ok()?;
+        let mut viewer = TerminalViewer::observe(
+            &session,
+            reference.terminal_id.as_str(),
+            ViewerOptions::default(),
+        )
+        .await
+        .ok()?;
+        let screen = loop {
+            match viewer.next_event().await?.ok()? {
+                ViewerEvent::Data(bytes) => break String::from_utf8_lossy(&bytes).into_owned(),
+                ViewerEvent::Resize(_) => {}
+            }
+        };
+        viewer.close();
+        Some(screen)
     }
 }
 
@@ -204,382 +214,179 @@ fn pane_snapshot(environment_id: &str, pane: &CallerPane) -> Option<NativeCaller
     })
 }
 
-impl TerminalInputPort for ConversationsPort {
-    fn live_core_session<'a>(
-        &'a self,
-        reference: &'a TerminalRef,
-    ) -> PortFuture<'a, Option<CoreSession>> {
-        Box::pin(async move { self.find_live_local_core_for_terminal(reference).await })
-    }
-
+impl TerminalPort for ConversationsPort {
     fn environment_id(&self) -> String {
         read_environment_snapshot(&self.state_dir)
             .ok()
             .flatten()
-            .map(|s| s.environment_id)
-            .filter(|s| !s.is_empty())
+            .map(|snapshot| snapshot.environment_id)
+            .filter(|id| !id.is_empty())
             .unwrap_or_else(|| self.streams.local_environment_id())
     }
 
-    fn resolve_terminal_facts<'a>(
-        &'a self,
-        reference: &'a TerminalRef,
-    ) -> PortFuture<'a, Option<TerminalFacts>> {
-        Box::pin(async move { ConversationsPort::resolve_terminal_facts(self, reference).await })
+    fn facts<'a>(&'a self, terminal: &'a TerminalRef) -> PortFuture<'a, Option<TerminalFacts>> {
+        Box::pin(self.facts_of(terminal))
     }
 
-    fn read_terminal_text<'a>(
-        &'a self,
-        reference: &'a TerminalRef,
-    ) -> PortFuture<'a, Option<String>> {
+    fn paint<'a>(&'a self, terminal: &'a TerminalRef) -> PortFuture<'a, Option<String>> {
         Box::pin(async move {
-            let (_, session) = self.streams.find_core_session(&reference.core_id).await?;
-            let read = session
-                .terminal_read(herdr_client::types::TerminalReadParams {
-                    caller: None,
-                    lines: Some(0),
-                    terminal: reference.terminal_id.clone(),
-                })
+            tokio::time::timeout(PAINT_TIMEOUT, self.first_paint(terminal))
                 .await
-                .ok()?;
-            Some(read.text)
+                .ok()?
         })
     }
 
-    fn send_chat_message<'a>(
+    fn keys<'a>(
         &'a self,
-        reference: &'a TerminalRef,
-        text: String,
-        clear_lines: Option<usize>,
-    ) -> PortFuture<'a, Result<Option<bool>, SendFailureReason>> {
+        terminal: &'a TerminalRef,
+        keys: Vec<String>,
+    ) -> PortFuture<'a, Result<(), InputFailure>> {
         Box::pin(async move {
-            let Some(session) = self.find_live_local_core_for_terminal(reference).await else {
-                return Err(SendFailureReason::Unavailable);
-            };
-            let opts = CoreRpcCallOptions {
-                timeout: Some(CORE_INPUT_TIMEOUT),
-                write: true,
-            };
-            // Only clear the agent's input line when replacing a confirmed user draft or a
-            // Stop-returned message (ADR-0086, SIGO-1037, revised decision 0119 §8).
-            if let Some(lines) = clear_lines.filter(|&lines| lines > 0) {
-                let clear_keys = vec!["ctrl+u".to_owned(); lines];
-                if let Err(err) = session
-                    .call_typed::<_, KeysResult>(
-                        METHOD_TERMINAL_KEYS,
-                        &herdr_client::types::TerminalKeysParams {
-                            caller: None,
-                            keys: clear_keys,
-                            terminal: reference.terminal_id.clone(),
-                        },
-                        opts.clone(),
-                    )
-                    .await
-                {
-                    return Err(map_send_core_error(&err));
-                }
-            }
-            match session
+            self.live(terminal)
+                .await?
+                .call_typed::<_, KeysResult>(
+                    METHOD_TERMINAL_KEYS,
+                    &TerminalKeysParams {
+                        caller: None,
+                        keys,
+                        terminal: terminal.terminal_id.clone(),
+                    },
+                    write_options(),
+                )
+                .await
+                .map(drop)
+                .map_err(|error| input_failure(&error))
+        })
+    }
+
+    fn send<'a>(
+        &'a self,
+        terminal: &'a TerminalRef,
+        text: String,
+        force: bool,
+    ) -> PortFuture<'a, Result<Option<bool>, InputFailure>> {
+        Box::pin(async move {
+            self.live(terminal)
+                .await?
                 .call_typed::<_, SendResult>(
                     METHOD_TERMINAL_SEND,
-                    &herdr_client::types::TerminalSendParams {
+                    &TerminalSendParams {
                         caller: None,
                         condition: None,
-                        force: Some(false),
-                        terminal: reference.terminal_id.clone(),
+                        force: Some(force),
+                        terminal: terminal.terminal_id.clone(),
                         text,
                         timeout: None,
                         wait: Some(false),
                     },
-                    opts,
+                    write_options(),
                 )
                 .await
-            {
-                Ok(sent) => Ok(sent.started),
-                Err(err) => Err(map_send_core_error(&err)),
-            }
+                .map(|sent| sent.started)
+                .map_err(|error| input_failure(&error))
         })
     }
 
-    fn stop_turn<'a>(
-        &'a self,
-        reference: &'a TerminalRef,
-    ) -> PortFuture<'a, Result<(), StopFailureReason>> {
+    fn stop<'a>(&'a self, terminal: &'a TerminalRef) -> PortFuture<'a, Result<bool, InputFailure>> {
         Box::pin(async move {
-            let Some(session) = self.find_live_local_core_for_terminal(reference).await else {
-                return Err(StopFailureReason::Unavailable);
-            };
-            let opts = CoreRpcCallOptions {
-                timeout: Some(CORE_INPUT_TIMEOUT),
-                write: true,
-            };
-            match session
+            self.live(terminal)
+                .await?
                 .call_typed::<_, InterruptResult>(
                     METHOD_TERMINAL_INTERRUPT,
-                    &herdr_client::types::TerminalInterruptParams {
-                        terminal: reference.terminal_id.clone(),
+                    &TerminalInterruptParams {
+                        terminal: terminal.terminal_id.clone(),
                         timeout: Some(INTERRUPT_WATCH_SECONDS),
                     },
-                    opts,
+                    write_options(),
                 )
                 .await
-            {
-                Ok(res) => {
-                    if res.outcome == InterruptOutcome::Stopped {
-                        Ok(())
-                    } else {
-                        Err(StopFailureReason::NotStopped)
-                    }
-                }
-                Err(err) if err.is_write_outcome_unknown() => Err(StopFailureReason::Unknown),
-                Err(_) => Err(StopFailureReason::Unavailable),
-            }
+                .map(|stopped| stopped.outcome == InterruptOutcome::Stopped)
+                .map_err(|error| input_failure(&error))
         })
     }
 
-    fn send_stop_keys<'a>(
+    fn changes<'a>(
         &'a self,
-        reference: &'a TerminalRef,
-        keys: Vec<String>,
-    ) -> PortFuture<'a, Result<(), StopFailureReason>> {
+        terminal: &'a TerminalRef,
+    ) -> PortFuture<'a, mpsc::UnboundedReceiver<()>> {
         Box::pin(async move {
-            let Some(session) = self.find_live_local_core_for_terminal(reference).await else {
-                return Err(StopFailureReason::Unavailable);
-            };
-            let opts = CoreRpcCallOptions {
-                timeout: Some(CORE_INPUT_TIMEOUT),
-                write: true,
-            };
-            match session
-                .call_typed::<_, KeysResult>(
-                    METHOD_TERMINAL_KEYS,
-                    &herdr_client::types::TerminalKeysParams {
-                        caller: None,
-                        keys,
-                        terminal: reference.terminal_id.clone(),
-                    },
-                    opts,
-                )
-                .await
-            {
-                Ok(_) => Ok(()),
-                Err(err) if err.is_write_outcome_unknown() => Err(StopFailureReason::Unknown),
-                Err(_) => Err(StopFailureReason::Unavailable),
-            }
+            self.streams
+                .environment_projection()
+                .terminal_changes(&terminal.core_id, &terminal.terminal_id)
         })
     }
 
-    fn terminal_status<'a>(
+    fn save_image<'a>(
         &'a self,
-        reference: &'a TerminalRef,
-    ) -> PortFuture<'a, Option<TerminalStatusSnapshot>> {
-        Box::pin(async move {
-            let session = self.find_live_local_core_for_terminal(reference).await?;
-            let term = session.terminal_get(&reference.terminal_id).await.ok()?;
-            Some(TerminalStatusSnapshot {
-                state: term.status.as_ref().map(|status| status.state.clone()),
-                status_ms: term.status_ms,
-                turn: term.turn,
-            })
-        })
-    }
-
-    fn press_answer_key<'a>(
-        &'a self,
-        reference: &'a TerminalRef,
-        key: &'a str,
-    ) -> PortFuture<'a, Result<(), AnswerKeyFailure>> {
-        Box::pin(async move {
-            let Some(session) = self.find_live_local_core_for_terminal(reference).await else {
-                return Err(AnswerKeyFailure::Unavailable);
-            };
-            let opts = CoreRpcCallOptions {
-                timeout: Some(CORE_INPUT_TIMEOUT),
-                write: true,
-            };
-            match session
-                .call_typed::<_, KeysResult>(
-                    METHOD_TERMINAL_KEYS,
-                    &herdr_client::types::TerminalKeysParams {
-                        caller: None,
-                        keys: vec![key.to_owned()],
-                        terminal: reference.terminal_id.clone(),
-                    },
-                    opts,
-                )
-                .await
-            {
-                Ok(_) => Ok(()),
-                Err(err) if err.is_write_outcome_unknown() => Err(AnswerKeyFailure::Unknown),
-                Err(_) => Err(AnswerKeyFailure::Unavailable),
-            }
-        })
-    }
-
-    fn save_terminal_image<'a>(
-        &'a self,
-        reference: &'a TerminalRef,
+        terminal: &'a TerminalRef,
         media_type: &'a str,
-        bytes: &'a [u8],
-        cancel_rx: tokio::sync::watch::Receiver<bool>,
-    ) -> PortFuture<'a, Result<String, ImageFailureReason>> {
+        data: &'a [u8],
+    ) -> PortFuture<'a, Result<String, InputFailure>> {
         Box::pin(async move {
-            let Some(session) = self.find_live_local_core_for_terminal(reference).await else {
-                return Err(ImageFailureReason::Unavailable);
-            };
-            let Some(ext) = sigo_conversations::terminal_image_extension(media_type) else {
-                return Err(ImageFailureReason::Invalid);
-            };
-            let name = format!("sigo-chat.{ext}");
-            let mut cancel_rx = cancel_rx;
-            let (path, foreground) = put_terminal_file(
-                &session,
-                &reference.terminal_id,
-                &name,
-                bytes,
-                &mut cancel_rx,
-            )
-            .await?;
+            let session = self.live(terminal).await?;
+            let extension = sigo_conversations::terminal_image_extension(media_type)
+                .ok_or(InputFailure::Unavailable)?;
+            let name = format!("sigo-chat.{extension}");
+            let (path, foreground) =
+                put_terminal_file(&session, &terminal.terminal_id, &name, data)
+                    .await
+                    .ok_or(InputFailure::Unavailable)?;
             sigo_conversations::terminal_image_path_argument(&path, foreground.as_deref())
-                .ok_or(ImageFailureReason::Failed)
+                .ok_or(InputFailure::Unavailable)
         })
     }
 }
 
-fn map_send_core_error(err: &CoreError) -> SendFailureReason {
-    if err.is_write_outcome_unknown() {
-        return SendFailureReason::Unknown;
+impl InboxPort for ConversationsPort {
+    fn answering<'a>(
+        &'a self,
+        terminal: &'a TerminalRef,
+        session_id: &'a str,
+    ) -> PortFuture<'a, Box<dyn Send + 'a>> {
+        Box::pin(async move {
+            let guard: Box<dyn Send + 'a> = Box::new(
+                self.inbox
+                    .hold_replies(&terminal.core_id, &terminal.terminal_id, session_id)
+                    .await,
+            );
+            guard
+        })
     }
-    if let CoreError::Rpc(rpc) = err
-        && rpc.kind == CoreErrorKind::Blocked
-    {
-        return SendFailureReason::Blocked;
-    }
-    SendFailureReason::Unavailable
-}
 
-impl InboxSeenPort for ConversationsPort {
-    fn credit_chat_handler(&self, reference: &TerminalRef, holder: ChatHandlerHolder) {
+    fn typed(&self, terminal: &TerminalRef, session_id: &str) {
         self.inbox.credit_chat_handler(
-            reference.core_id.as_str(),
-            reference.terminal_id.as_str(),
-            to_handler_holder(holder),
+            &terminal.core_id,
+            &terminal.terminal_id,
+            self.holder(session_id),
         );
     }
 
-    fn claim_answer_handler(
-        &self,
-        reference: &TerminalRef,
-        holder: ChatHandlerHolder,
-        since_ms: Option<UnixMs>,
-    ) -> Result<AnswerClaim, DomainError> {
-        let since = since_ms.and_then(|ms| u64::try_from(ms.0).ok());
-        self.inbox
-            .try_claim_answer_handler(
-                reference.core_id.as_str(),
-                reference.terminal_id.as_str(),
-                to_handler_holder(holder),
-                since,
-            )
-            .map(AnswerClaim::new)
-            .map_err(|_| {
-                DomainError::new(
-                    ErrorKind::Conflict,
-                    codes::INVALID_REQUEST,
-                    "Inbox answer claim is stale.",
-                )
-            })
-    }
-
-    fn restore_answer_handler(&self, reference: &TerminalRef, claim: AnswerClaim) {
-        let previous: Option<InboxHandlerRecord> = claim
-            .into_inner::<Option<InboxHandlerRecord>>()
-            .unwrap_or(None);
-        self.inbox.restore_handler(
-            reference.core_id.as_str(),
-            reference.terminal_id.as_str(),
-            previous,
-        );
-    }
-
-    fn record_answered_request(
-        &self,
-        reference: &TerminalRef,
-        turn: u64,
-        blocked_at: u64,
-        question: String,
-        holder: ChatHandlerHolder,
-        input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
-    ) {
+    fn answered(&self, terminal: &TerminalRef, turn: u64, blocked_at: u64, session_id: &str) {
+        self.typed(terminal, session_id);
         self.inbox.record_answered_request(
-            reference.core_id.as_str(),
-            reference.terminal_id.as_str(),
-            AnsweredRequest {
-                turn,
-                blocked_at,
-                question,
-            },
-            to_handler_holder(holder),
-            input,
+            &terminal.core_id,
+            &terminal.terminal_id,
+            (turn, blocked_at),
+            self.holder(session_id),
+            None,
         );
     }
 }
 
-fn to_handler_holder(holder: ChatHandlerHolder) -> sigo_inbox::HandlerHolder {
-    match holder {
-        ChatHandlerHolder::Computer => sigo_inbox::HandlerHolder::Computer,
-        ChatHandlerHolder::Device { name } => sigo_inbox::HandlerHolder::Device { name },
-    }
-}
-
-pub(crate) fn catalog(state: &ConversationsDeps) -> ConversationCatalog {
-    ConversationsPort::new(state).catalog_from_port()
-}
-
-pub(crate) async fn resolve_caller_context_with_pane_created(
-    state: &ConversationsDeps,
-    peer: &PeerCredentials,
-) -> (GetCallerContextResponse, Option<u64>) {
-    ConversationsPort::new(state)
-        .resolve_caller_context(peer)
-        .await
-}
-
-pub(crate) async fn caller_conversation(
-    state: &ConversationsDeps,
-    pane: &CallerPane,
-    terminal: &TerminalRef,
-) -> Option<CallerConversation> {
-    ConversationsPort::new(state)
-        .caller_conversation(pane, terminal)
-        .await
-}
-
-impl ConversationAccessPort for ConversationsPort {
-    fn may_control(&self, session_id: &str) -> bool {
+impl AccessPort for ConversationsPort {
+    fn may_type(&self, session_id: &str) -> bool {
         if session_id == "local" {
             return true;
         }
-        let Some(raw) = session_id.strip_prefix("relay:") else {
-            return false;
-        };
-        let Ok(device_id) = sigo_types::id::DeviceId::try_from(raw.to_owned()) else {
-            return false;
-        };
-        self.allow_remote_writes && self.access.is_trusted(&device_id)
+        device_of(session_id)
+            .and_then(|id| sigo_types::id::DeviceId::try_from(id.to_owned()).ok())
+            .is_some_and(|id| self.allow_remote_writes && self.access.is_trusted(&id))
     }
 
-    fn holder(&self, session_id: &str) -> ChatHandlerHolder {
-        if let Some(raw) = session_id.strip_prefix("relay:") {
-            let name = self
-                .access
-                .list_trusted_devices()
-                .into_iter()
-                .find(|device| device.id.as_str() == raw)
-                .and_then(|device| device.name);
-            ChatHandlerHolder::Device { name }
-        } else {
-            ChatHandlerHolder::Computer
+    fn device_name(&self, session_id: &str) -> String {
+        match self.holder(session_id) {
+            HandlerHolder::Computer => EnvironmentStore::new(&self.state_dir).computer_name(),
+            HandlerHolder::Device { name } => name.unwrap_or_default(),
         }
     }
 }
@@ -614,140 +421,99 @@ struct PutFinishReply {
     path: String,
 }
 
-/// Saves `bytes` next to a live terminal using `herdr-core`'s `terminal.put_*` RPCs.
-/// Automatically calls `terminal.put_abort` if `cancel_rx` triggers mid-transfer or an error occurs.
+/// Saves `bytes` where the programs of a live terminal can read them, and names the program in front.
+// shortcut: an upload whose client gives up halfway leaves its part to core, abort it from a drop guard if core keeps it.
 async fn put_terminal_file(
     session: &CoreSession,
     address: &str,
     name: &str,
     bytes: &[u8],
-    cancel_rx: &mut tokio::sync::watch::Receiver<bool>,
-) -> Result<(String, Option<String>), ImageFailureReason> {
-    if *cancel_rx.borrow() {
-        return Err(ImageFailureReason::Failed);
-    }
-    let term = session
+) -> Option<(String, Option<String>)> {
+    let before = session.terminal_get(address).await.ok()?;
+    let transfer = uuid::Uuid::new_v4().simple().to_string();
+    let saved = put_chunks(session, address, name, bytes, &transfer).await;
+    // The terminal may have ended meanwhile, and another one may have its address now.
+    let after = session
         .terminal_get(address)
         .await
-        .map_err(|_| ImageFailureReason::Unavailable)?;
-    if term.state != herdr_client::types::TerminalState::Live {
-        return Err(ImageFailureReason::Unavailable);
-    }
-    let expected_pid = term.pid;
-    let expected_created_ms = term.created_ms;
+        .ok()
+        .filter(|after| (after.pid, after.created_ms) == (before.pid, before.created_ms));
+    let finished = if let (Some(()), Some(_)) = (saved, &after) {
+        session
+            .call_typed::<_, PutFinishReply>(
+                "terminal.put_finish",
+                &serde_json::json!({ "transfer": transfer }),
+                put_options(),
+            )
+            .await
+            .ok()
+            .filter(|reply| reply.bytes == bytes.len() && !reply.path.is_empty())
+    } else {
+        None
+    };
+    let Some(finished) = finished else {
+        abort_core_transfer(session, &transfer).await;
+        return None;
+    };
+    let foreground = after
+        .and_then(|terminal| terminal.foreground)
+        .map(|process| process.name)
+        .filter(|name| !name.is_empty());
+    Some((finished.path, foreground))
+}
 
-    let transfer = uuid::Uuid::new_v4().simple().to_string();
-    let opts = CoreRpcCallOptions {
+fn put_options() -> CoreRpcCallOptions {
+    CoreRpcCallOptions {
         timeout: Some(CORE_PUT_TIMEOUT),
         write: true,
-    };
+    }
+}
+
+async fn put_chunks(
+    session: &CoreSession,
+    address: &str,
+    name: &str,
+    bytes: &[u8],
+    transfer: &str,
+) -> Option<()> {
+    use base64::Engine as _;
+
     let begin: PutBeginReply = session
         .call_typed(
             "terminal.put_begin",
             &serde_json::json!({
                 "terminal": address,
                 "name": name,
-                "name": name,
                 "bytes": bytes.len(),
                 "transfer": transfer,
             }),
-            opts.clone(),
+            put_options(),
         )
         .await
-        .map_err(|_| ImageFailureReason::Failed)?;
+        .ok()?;
     if begin.transfer != transfer {
-        return Err(ImageFailureReason::Failed);
+        return None;
     }
-
-    let mut offset = 0usize;
-    while offset < bytes.len() {
-        if *cancel_rx.borrow() {
-            abort_core_transfer(session, &transfer).await;
-            return Err(ImageFailureReason::Failed);
-        }
-        let end = (offset + CORE_FILE_CHUNK_BYTES).min(bytes.len());
-        let encoded = {
-            use base64::Engine as _;
-            base64::engine::general_purpose::STANDARD
-                .encode(bytes.get(offset..end).unwrap_or_default())
-        };
-        let chunk_params = serde_json::json!({
-            "transfer": transfer,
-            "offset": offset,
-            "data": encoded,
-        });
-        let chunk_res: Result<PutChunkReply, _> = tokio::select! {
-            biased;
-            () = async { let _ = cancel_rx.wait_for(|&v| v).await; } => {
-                abort_core_transfer(session, &transfer).await;
-                return Err(ImageFailureReason::Failed);
-            }
-            res = session.call_typed(
+    let mut offset = 0;
+    for chunk in bytes.chunks(CORE_FILE_CHUNK_BYTES) {
+        let reply: PutChunkReply = session
+            .call_typed(
                 "terminal.put_chunk",
-                &chunk_params,
-                opts.clone(),
-            ) => res,
-        };
-        let Ok(reply) = chunk_res else {
-            abort_core_transfer(session, &transfer).await;
-            return Err(ImageFailureReason::Failed);
-        };
-        if reply.bytes != end {
-            abort_core_transfer(session, &transfer).await;
-            return Err(ImageFailureReason::Failed);
+                &serde_json::json!({
+                    "transfer": transfer,
+                    "offset": offset,
+                    "data": base64::engine::general_purpose::STANDARD.encode(chunk),
+                }),
+                put_options(),
+            )
+            .await
+            .ok()?;
+        offset += chunk.len();
+        if reply.bytes != offset {
+            return None;
         }
-        offset = end;
     }
-
-    if *cancel_rx.borrow() {
-        abort_core_transfer(session, &transfer).await;
-        return Err(ImageFailureReason::Failed);
-    }
-
-    // Re-check terminal identity before committing the file.
-    let after = match session.terminal_get(address).await {
-        Ok(t)
-            if t.state == herdr_client::types::TerminalState::Live
-                && t.pid == expected_pid
-                && t.created_ms == expected_created_ms =>
-        {
-            t
-        }
-        _ => {
-            abort_core_transfer(session, &transfer).await;
-            return Err(ImageFailureReason::Unavailable);
-        }
-    };
-
-    let finish: PutFinishReply = match session
-        .call_typed::<_, PutFinishReply>(
-            "terminal.put_finish",
-            &serde_json::json!({ "transfer": transfer }),
-            opts,
-        )
-        .await
-    {
-        Ok(r) if r.bytes == bytes.len() && !r.path.is_empty() => r,
-        _ => {
-            abort_core_transfer(session, &transfer).await;
-            return Err(ImageFailureReason::Failed);
-        }
-    };
-
-    if *cancel_rx.borrow() {
-        // Cancelled right as finish completed: remove staged file so nothing leaks on disk.
-        let _ = std::fs::remove_file(&finish.path);
-        return Err(ImageFailureReason::Failed);
-    }
-
-    let foreground = after.foreground.and_then(|fg| {
-        if fg.name.is_empty() {
-            None
-        } else {
-            Some(fg.name)
-        }
-    });
-    Ok((finish.path, foreground))
+    Some(())
 }
 
 async fn abort_core_transfer(session: &CoreSession, transfer: &str) {

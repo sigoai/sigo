@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:38ff8ee3b696ee6b`
+- Source hash: `sha256:37d1f90296b61401`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -130,7 +130,7 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 
 ## Token
 
-`--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`
+`--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 
@@ -158,7 +158,6 @@ Only semantic elements, control flow (if / each) and component references are ke
       - component **BotDecisionCard**
     - if `{{talk.now}}`
       - div role=“status”
-        - “⠹”
         - “{{talk.now}}”
         - “2m”
   - if `{{loading}}`
@@ -197,7 +196,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “{{panelLabel}} ⌥⌘B”
-- “⠹”
 - “2m”
 - “Loading the conversation”
 - “Cancel”

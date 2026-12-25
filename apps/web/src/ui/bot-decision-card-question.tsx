@@ -1,8 +1,8 @@
 // The question body of a Bot Decision card (decision 0141): the agent's own options, or several questions in turn.
 import type { QuestionDecisionOption, QuestionDecisionQuestion } from "@sigo/bots/contract";
-import { useQuestionSteps } from "@sigo/conversations/headless";
 
 import { cn } from "./lib/utils.ts";
+import { useQuestionSteps } from "./use-question-steps.ts";
 
 /** The agent's own options; a multiple choice's (`checked` given) are checkboxes that toggle. */
 export function QuestionOptions({

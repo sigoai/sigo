@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { requestKey } from "../conversations/chat-request.ts";
-import { answerId, createHeldAnswers, LEAVING_MS, type Answer } from "./held-answers.ts";
+import {
+  answerId,
+  createHeldAnswers,
+  LEAVING_MS,
+  requestKey,
+  type Answer,
+} from "./held-answers.ts";
 
 const answer: Answer = {
   request: {
@@ -12,7 +17,7 @@ const answer: Answer = {
   },
   question: "question A",
   said: "Claude needs your permission",
-  input: { kind: "key", key: "2" },
+  answers: [{ questionId: "q1", optionIds: ["2"] }],
   text: "No, keep it",
   whose: "fix login",
 };

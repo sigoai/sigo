@@ -43,7 +43,7 @@ body{margin:0}
       <p role="status" style="{{s.settled}}"><span style="color: var(--fg-muted)">{{card.settled}}</span><span>{{card.choice}}</span></p>
     </sc-if>
     <sc-if value="{{card.options}}" hint-placeholder-val="{{ false }}">
-      <div role="group" aria-label="Options" style="display: flex; flex-direction: column; gap: 8px; margin-top: 16px">
+      <div role="group" aria-label="Options" style="display: flex; flex-direction: column; margin: 14px -18px 0">
         <sc-for list="{{card.options}}" as="o" hint-placeholder-count="2"><button type="button" style="{{s.option}}">{{o}}</button></sc-for>
       </div>
     </sc-if>
@@ -53,7 +53,7 @@ body{margin:0}
       </div>
     </sc-if>
     <sc-if value="{{card.quiet}}" hint-placeholder-val="{{ true }}">
-      <footer style="display: flex; justify-content: space-between; margin: 4px -10px -8px">
+      <footer style="{{s.foot}}">
         <sc-for list="{{card.quiet}}" as="q" hint-placeholder-count="2"><button type="button" style="{{s.quiet}}">{{q}}</button></sc-for>
       </footer>
     </sc-if>
@@ -105,7 +105,7 @@ class Component extends DCLogic {
 
     const sigo = { who: 'claude', name: 'SIGO-13 wrap-up', place: 'sigo · MacBook Pro', time: '12m', ask: 'Mark the Android items as unverified and move on to done?', about: 'All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.', options: ['Mark as unverified', 'Wait for Android'] };
     const iris = { who: 'iris', name: 'Iris', guardrail: true, place: 'Cloud computer', time: '9m', ask: 'Add an index to the orders table?', about: 'Production writes need your approval.', actions: ['Review'], quiet: ['Later'] };
-    const slowdown = { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro', time: '4m', ask: 'Waiting for an answer in the terminal', about: 'Reading powermetrics needs sudo.', actions: ['Open'], quiet: ['Later'] };
+    const slowdown = { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro', time: '4m', ask: 'Reading powermetrics needs sudo.', about: '', actions: ['Open'], quiet: ['Later'] };
     const audit = { who: 'claude', name: 'Audit terminal shortcuts', place: 'sigo · MacBook Pro', time: '1h', ask: 'Two wrong shortcuts are fixed', about: 'Split left, and reopen closed tab. The other 44 already matched the keymap.', diff: { files: '2 files', added: 38, removed: 12 }, actions: ['Open a pull request', 'Explain it to me'], stack: true };
     const cards = {
       needsYou: sigo, answered: iris, long: sigo,
@@ -139,9 +139,10 @@ class Component extends DCLogic {
       diff: 'margin: 8px 0 0; font-size: 15px; line-height: 20px; color: var(--fg-muted); font-variant-numeric: tabular-nums;',
       problem: 'margin: 10px 0 0; font-size: 15px; line-height: 20px; color: var(--danger);',
       settled: 'margin: 16px 0 0; display: flex; flex-direction: column; gap: 2px; font-size: 16px; line-height: 22px;',
-      // Options are the agent's own words: whole, and all alike
-      option: 'width: 100%; min-height: ' + target + 'px; box-sizing: border-box; padding: 13px 16px; border: 0; border-radius: 16px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: 500; text-align: left; overflow-wrap: anywhere;',
+      // Options are the agent's own words: whole, and all alike, as rows with a hairline between them (board RequestCard)
+      option: 'width: 100%; min-height: ' + target + 'px; box-sizing: border-box; padding: 13px 18px; border: 0; background: linear-gradient(var(--line-hair), var(--line-hair)) center top / calc(100% - 36px) .5px no-repeat; color: var(--fg); font: inherit; font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: 500; text-align: left; overflow-wrap: anywhere;',
       actions: 'display: flex; flex-direction: ' + (ios && front && front.stack ? 'column' : 'row') + '; gap: 8px; margin-top: 16px;',
+      foot: 'display: flex; justify-content: space-between; ' + (front && front.options ? 'margin: 0 -18px -10px; padding: 2px 8px 0; background: linear-gradient(var(--line-hair), var(--line-hair)) center top / calc(100% - 36px) .5px no-repeat;' : 'margin: 4px -10px -8px;'),
       quiet: 'height: 48px; padding: 0 10px; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: ' + (ios ? 16 : 14) + 'px; font-weight: 500;',
       group: 'display: flex; flex-direction: column;',
       label: 'margin: 0; padding: 24px 4px 8px; font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px; font-weight: ' + med + '; color: var(--fg-muted);',

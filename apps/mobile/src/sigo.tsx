@@ -223,6 +223,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         (top?.kind === "space" ? top.target.environmentId : undefined)
       }
       spacesActive={spacesActive}
+      inboxActive={foreground.active && (layout.split || (nav.tab === "inbox" && !hasDetail))}
       spacesOpen={spacesOpen}
       networkEpoch={network.reconnectEpoch}
       tab={nav.tab}

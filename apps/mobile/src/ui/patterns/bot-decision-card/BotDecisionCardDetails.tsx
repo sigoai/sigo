@@ -9,7 +9,6 @@ import {
   type QuestionDecisionOption,
   type QuestionDecisionQuestion,
 } from "@sigo/bots/contract";
-import { useQuestionSteps } from "@sigo/conversations/headless";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
@@ -19,6 +18,7 @@ import { Icon } from "../../primitives/icon/Icon.tsx";
 import { ApprovalText } from "./ApprovalText.tsx";
 import { botDecisionCardStyles as styles } from "./BotDecisionCard.styles.ts";
 import { DeliveryEvidence } from "./BotDecisionCardDelivery.tsx";
+import { useQuestionSteps } from "./useQuestionSteps.ts";
 
 function TurnErrorBody({
   payload,

@@ -730,67 +730,41 @@ async fn migrated_notifications_and_inbox_services_reject_before_request() {
 }
 
 #[tokio::test]
-async fn conversations_enforces_policies_before_request_and_supports_split_bidi_client() {
-    use sigo_protocol::conversations::v1::{
-        ChannelEndReason, ChannelRequest, ConversationsServiceClient, channel_response,
-        conversations_service,
-    };
+async fn chat_and_caller_context_enforce_their_policies_before_the_request() {
+    use sigo_protocol::chat::v1::chat_service::methods as chat_m;
+    use sigo_protocol::conversations::v1::conversations_service::methods as conversations_m;
 
     let daemon = Daemon::start(true);
-    let checks = [
-        (
-            Caller::UnixForeignUser,
-            conversations_service::methods::CHANNEL,
-            (StatusCode::PermissionDenied, "owner_only"),
-        ),
-        (
-            Caller::UntrustedDevice,
-            conversations_service::methods::CHANNEL,
-            (StatusCode::Unauthenticated, "session_required"),
-        ),
-        (
-            Caller::UnixForeignUser,
-            conversations_service::methods::GET_CALLER_CONTEXT,
-            (StatusCode::PermissionDenied, "owner_only"),
-        ),
-        (
-            Caller::TrustedDevice,
-            conversations_service::methods::GET_CALLER_CONTEXT,
-            (StatusCode::PermissionDenied, "owner_only"),
-        ),
-        (
-            Caller::UntrustedDevice,
-            conversations_service::methods::GET_CALLER_CONTEXT,
-            (StatusCode::PermissionDenied, "owner_only"),
-        ),
+    let cases = [
+        (chat_m::WATCH, "Workbench"),
+        (chat_m::READ_OLDER, "Workbench"),
+        (chat_m::READ_DETAIL, "Workbench"),
+        (chat_m::READ_COMMANDS, "Workbench"),
+        (chat_m::READ_CHOICES, "Workbench"),
+        (chat_m::SEND, "Workbench"),
+        (chat_m::PUT_IMAGE, "Workbench"),
+        (chat_m::ANSWER, "Workbench"),
+        (chat_m::PRESS, "Workbench"),
+        (chat_m::STOP, "Workbench"),
+        (chat_m::SET, "Workbench"),
+        (conversations_m::GET_CALLER_CONTEXT, "LocalOwner"),
     ];
-    for (caller, path, (status, code)) in checks {
+    for caller in CALLERS {
         let (client, _session) = daemon.connect(caller).await;
-        let outcome = tokio::time::timeout(Duration::from_secs(2), call(&client, path))
-            .await
-            .unwrap_or_else(|_| panic!("{path} for {caller:?} waited for request body"));
-        assert_eq!(outcome, (status, code.to_owned()), "{path} for {caller:?}");
+        for (path, policy) in cases {
+            let Some(code) = expected(policy, caller, true) else {
+                continue;
+            };
+            let outcome = tokio::time::timeout(Duration::from_secs(2), call(&client, path))
+                .await
+                .unwrap_or_else(|_| panic!("{path} for {caller:?} waited for request body"));
+            assert_eq!(
+                outcome,
+                (status_of(code), code.to_owned()),
+                "{path} for {caller:?}"
+            );
+        }
     }
-
-    // Exercise typed `BidiStream::split()` on an allowed caller.
-    let (rpc_client, _session) = daemon.connect(Caller::UnixOwner).await;
-    let client = ConversationsServiceClient::new(rpc_client);
-    let (sender, mut receiver) = client.channel(RpcCallOptions::default()).unwrap().split();
-    sender
-        .send(&ChannelRequest {
-            id: 0,
-            payload: None,
-        })
-        .await
-        .unwrap();
-    sender.close();
-    let reply = receiver.recv().await.unwrap().expect("end event");
-    assert!(matches!(
-        reply.payload,
-        Some(channel_response::Payload::End(end))
-            if end.reason == ChannelEndReason::ProtocolError as i32
-    ));
-    assert!(receiver.recv().await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -1305,7 +1279,6 @@ async fn migrated_directory_layout_and_worktree_services_reject_before_request()
         (wt_m::GET_WORKTREE_CATALOG, "Workbench"),
         (wt_m::ENTER_WORKTREE, "Workbench"),
         (wt_m::GET_AGENT_AVAILABILITY, "Workbench"),
-        (wt_m::GET_AGENT_LIMITS, "Workbench"),
         (wt_m::SUMMON_SCRATCH, "Workbench"),
         (wt_m::REMOVE_SCRATCH, "Workbench"),
     ];

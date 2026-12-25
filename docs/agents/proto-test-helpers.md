@@ -1,6 +1,6 @@
 # Protobuf Daemon Test Helpers (`ADR-0072`)
 
-Playwright specs in `tooling/tests/` drive the Rust Host daemon (`target/release/sigo`) strictly as a black box through shared Node protocol helpers (`environment-client.ts`, `records-channel.ts`, `files-channel.ts`, `conversations-channel.ts`, and `local-environment.ts`) backed by `@sigo/daemon-protocol` over `@sigo/secure-channel`.
+Playwright specs in `tooling/tests/` drive the Rust Host daemon (`target/release/sigo`) strictly as a black box through shared Node protocol helpers (`environment-client.ts`, `records-channel.ts`, `files-channel.ts`, and `local-environment.ts`) backed by `@sigo/daemon-protocol` over `@sigo/secure-channel`.
 
 ## Environment Variables
 

@@ -3,7 +3,7 @@
 # iOS · Quick reply (IOSQuickReply)
 
 - Source: [IOSQuickReply.dc.html](../IOSQuickReply.dc.html)
-- Source hash: `sha256:8290b3f08b2d7faf`
+- Source hash: `sha256:92dc8d5d11fb1648`
 - Page title: Sigo iOS Quick reply
 - Group: iOS
 - Preview size: 390 × 844
@@ -108,7 +108,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The new order list asks the server once per row. I look for the place that should ask once for all.”
 - “● Read src/routes/orders.ts”
 - “● Read src/api/orders.ts”
-- “M3 5h18v14H3zM7 10l3 2-3 2M12.500 14.500h4”
+- “M21 11.500a8.500 8.500 0 0 1-12.400 7.600L3 21l1.900-5.600A8.500 8.500 0 1 1 21 11.500z”
 - “M7 7h10v10H7z”
 - “M12 17v5M9 10.760a2 2 0 0 1-1.110 1.790l-1.780.900A2 2 0 0 0 5 15.240V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.760a2 2 0 0 0-1.110-1.790l-1.780-.900A2 2 0 0 1 15 10.760V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z”
 - “M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2”
@@ -116,5 +116,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pin”
 - “Remind in 1 hour”
 - “Mute”
-- “Open terminal”
+- “Open chat”
 - “Stop”

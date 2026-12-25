@@ -1075,11 +1075,11 @@ impl LayoutManager {
                 _ => None,
             };
             if let Some(agent_name) = hook_agent {
-                let reports = dir.join("codex-chat");
+                let folder = Path::new(cwd.as_deref().unwrap_or("/"));
                 if let Some(hook) = self
                     .config
                     .agent_launch_hooks
-                    .prepare_agent_chat_hook(agent_name, &reports)
+                    .prepare_agent_chat_hook(agent_name, dir, folder)
                 {
                     agent_extra_args = hook.args;
                     labels.insert(hook.label_key, hook.label_value);

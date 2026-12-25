@@ -182,60 +182,6 @@ fn parses_agent_availability_probe_output() {
     assert_eq!(parsed.opencode, AgentPresetAvailability::Missing as i32);
 }
 
-#[test]
-fn parses_local_agent_limits_claude_codex_agy_and_resets() {
-    let files_stdout = concat!(
-        "\nsigo-agent-limits:claude\n",
-        "1700000100\n",
-        "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":42.5,\"resets_at\":1700003600},\"seven_day\":{\"used_percentage\":10,\"resets_at\":1700500000}}}\n",
-        "\nsigo-agent-limits:claude-unreported\n",
-        "1700000050\n",
-        "{\"cost\":{\"total_api_duration_ms\":500}}\n",
-        "\nsigo-agent-limits:codex\n",
-        "{\"timestamp\":\"2026-04-19T12:00:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"rate_limits\":{\"primary\":{\"used_percent\":80,\"window_minutes\":300,\"resets_at\":1776610000},\"secondary\":{\"used_percent\":15,\"window_minutes\":10080,\"resets_at\":1777200000}}}}\n",
-    );
-    let (claude, codex) = read_agent_limit_files(files_stdout);
-    match claude {
-        ParsedLimitReading::Reported {
-            reported_at_ms,
-            windows,
-        } => {
-            assert_eq!(reported_at_ms, 1_700_000_100_000);
-            assert_eq!(windows.len(), 2);
-            assert_eq!(windows[0].kind, AgentLimitWindowKind::Session);
-            assert_eq!(windows[0].used_percent, 42.5);
-            assert_eq!(windows[0].resets_at_ms, Some(1_700_003_600_000));
-            assert_eq!(windows[1].kind, AgentLimitWindowKind::Weekly);
-        }
-        other => panic!("expected claude reported, got {other:?}"),
-    }
-
-    // Window past reset time resets used_percent to 0.
-    let reset_codex = with_resets(codex, 1_776_610_000_000);
-    match reset_codex {
-        ParsedLimitReading::Reported { windows, .. } => {
-            assert_eq!(windows[0].used_percent, 0.0);
-            assert_eq!(windows[1].used_percent, 15.0);
-        }
-        other => panic!("expected codex reported, got {other:?}"),
-    }
-
-    // Antigravity usage parsing + disabled bucket skipping + model-turn guard.
-    let agy_ok = "{\"status\":\"SUCCESS\",\"command\":{\"name\":\"usage\",\"data\":{\"groups\":[{\"name\":\"Gemini\",\"buckets\":[{\"window\":\"5h\",\"remaining_fraction\":0.25,\"reset_time\":\"2026-04-20T00:00:00Z\"},{\"window\":\"weekly\",\"remaining_fraction\":1.0,\"disabled\":true}]}]}}}\n";
-    match read_agy_usage(agy_ok, 1_700_000_000_000) {
-        AgyUsageParse::Reading(ParsedLimitReading::Reported { windows, .. }) => {
-            assert_eq!(windows.len(), 1);
-            assert_eq!(windows[0].label.as_deref(), Some("Gemini"));
-            assert_eq!(windows[0].used_percent, 75.0);
-            assert_eq!(windows[0].kind, AgentLimitWindowKind::Session);
-        }
-        other => panic!("expected agy reported, got {other:?}"),
-    }
-
-    let agy_turn = "{\"status\":\"SUCCESS\",\"num_turns\":1,\"command\":{\"name\":\"usage\",\"data\":{\"groups\":[]}}}\n";
-    assert_eq!(read_agy_usage(agy_turn, 1000), AgyUsageParse::ModelTurn);
-}
-
 #[tokio::test]
 async fn scratch_root_resolves_git_toplevel_and_plain_dir() {
     let root = temp_dir("sigo-scratch-root");
