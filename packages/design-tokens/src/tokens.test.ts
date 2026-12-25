@@ -243,44 +243,52 @@ test("旧语义名不回到词表", () => {
   );
 });
 
+/** Reading every source file mostly waits for the disk, which other work on the machine slows down. */
+const REPOSITORY_SCAN_TIMEOUT_MS = 60_000;
+
 /** Binary assets that cannot contain style references (screenshot baselines, images, fonts). */
 const BINARY_FILE = /\.(?:png|jpe?g|gif|webp|ico|icns|woff2?|ttf|otf)$/i;
 
-test("旧语义名在 web、mobile、画板与测试里零残留", () => {
-  const files = execFileSync(
-    "git",
-    [
-      "ls-files",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "--deduplicate",
-      "--",
-      "apps/web/src",
-      "apps/web/index.html",
-      "apps/mobile/src",
-      "apps/mobile/tailwind.config.js",
-      "apps/desktop/src",
-      "packages/design-tokens/src",
-      "tooling/tests",
-      "docs/design/*.dc.html",
-      "docs/design/*.css",
-    ],
-    { cwd: repo, encoding: "utf8" },
-  )
-    .split("\n")
-    .filter((path) => path && path !== "packages/design-tokens/src/tokens.test.ts")
-    // Binary files such as screenshot baselines hold no style references; reading them as text accounted for most of this test's runtime (exceeding the timeout under load).
-    .filter((path) => !BINARY_FILE.test(path))
-    .filter((path) => existsSync(join(repo, path)));
-  assert.ok(files.length > 100, `只扫了 ${files.length} 个文件`);
-  const hits = files.flatMap((path) =>
-    retiredReferences(readFileSync(join(repo, path), "utf8"), path.startsWith("apps/mobile/")).map(
-      (match) => `${path}: ${match}`,
-    ),
-  );
-  assert.deepEqual(hits, []);
-});
+test(
+  "旧语义名在 web、mobile、画板与测试里零残留",
+  () => {
+    const files = execFileSync(
+      "git",
+      [
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--deduplicate",
+        "--",
+        "apps/web/src",
+        "apps/web/index.html",
+        "apps/mobile/src",
+        "apps/mobile/tailwind.config.js",
+        "apps/desktop/src",
+        "packages/design-tokens/src",
+        "tooling/tests",
+        "docs/design/*.dc.html",
+        "docs/design/*.css",
+      ],
+      { cwd: repo, encoding: "utf8" },
+    )
+      .split("\n")
+      .filter((path) => path && path !== "packages/design-tokens/src/tokens.test.ts")
+      // Binary files such as screenshot baselines hold no style references; reading them as text accounted for most of this test's runtime (exceeding the timeout under load).
+      .filter((path) => !BINARY_FILE.test(path))
+      .filter((path) => existsSync(join(repo, path)));
+    assert.ok(files.length > 100, `只扫了 ${files.length} 个文件`);
+    const hits = files.flatMap((path) =>
+      retiredReferences(
+        readFileSync(join(repo, path), "utf8"),
+        path.startsWith("apps/mobile/"),
+      ).map((match) => `${path}: ${match}`),
+    );
+    assert.deepEqual(hits, []);
+  },
+  REPOSITORY_SCAN_TIMEOUT_MS,
+);
 
 test("平台专用槽只在本平台产出", () => {
   for (const name of ["surface-glass", "line-glass", "line-glass-highlight", "fill-badge"]) {
