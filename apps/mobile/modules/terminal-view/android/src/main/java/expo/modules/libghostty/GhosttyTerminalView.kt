@@ -80,8 +80,9 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
   var onInputModes: ((Int) -> Unit)? = null
   private var reportedInputModes: Int? = null
 
-  /** Sticky-modifier source for accessory-bar keys and IME text (optional). */
-  var accessoryBar: TerminalAccessoryBar? = null
+  /** Meta state locked on the key bar for the next key, IME text included; 0 when none is. */
+  var lockedMeta = 0
+  var onModifiersUsed: (() -> Unit)? = null
 
   private var handle: Long = GhosttyVt.nativeCreate(INITIAL_COLS, INITIAL_ROWS, MAX_SCROLLBACK)
   private var finished = false
@@ -392,6 +393,12 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     return true
   }
 
+  fun blurObservedInput() {
+    if (!isFocused) return
+    context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
+    clearFocus()
+  }
+
   /** Mark the underlying PTY as exited: stop forwarding input. */
   fun finish(@Suppress("UNUSED_PARAMETER") exitCode: Int) {
     discardComposition()
@@ -434,38 +441,26 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
 
   private fun sendText(text: CharSequence) {
     if (text.isEmpty()) return
-    // A lit sticky modifier turns the next single-char IME commit into a key
+    // A locked modifier turns the next single-char IME commit into a key
     // chord (Ctrl+C etc.) through ghostty's encoder.
-    val bar = accessoryBar
-    val meta = bar?.stickyMetaState() ?: 0
-    if (meta != 0 && text.length == 1) {
+    if (lockedMeta != 0 && text.length == 1) {
       val keyCode = charToKeyCode(text[0])
       if (keyCode != KeyEvent.KEYCODE_UNKNOWN) {
-        bar?.consumeSticky()
         val bytes = GhosttyVt.nativeEncodeKey(
-          handle, keyCode, 1, meta, text[0].lowercaseChar().code, null
+          handle, keyCode, 1, lockedMeta, text[0].lowercaseChar().code, null
         )
         if (bytes != null && bytes.isNotEmpty()) sendBytes(bytes)
+        spendModifiers()
         return
       }
     }
     sendBytes(text.toString().toByteArray(Charsets.UTF_8))
   }
 
-  /** Send an accessory-bar key press with the current sticky modifiers. */
-  fun sendAccessoryKey(keyCode: Int) {
-    if (handle == 0L || finished) return
-    val meta = accessoryBar?.stickyMetaState() ?: 0
-    accessoryBar?.consumeSticky()
-    val bytes = GhosttyVt.nativeEncodeKey(handle, keyCode, 1, meta, 0, null) ?: return
-    if (bytes.isNotEmpty()) sendBytes(bytes)
+  private fun spendModifiers() {
+    lockedMeta = 0
+    onModifiersUsed?.invoke()
   }
-
-  /** Send accessory-bar symbol text (sticky modifiers compose as for IME text). */
-  fun sendAccessoryText(text: CharSequence) = sendText(text)
-
-  /** Paste the clipboard, same confirmation flow as the selection menu. */
-  fun requestPaste() = pasteFromClipboard()
 
   private fun charToKeyCode(char: Char): Int {
     val lower = char.lowercaseChar()
@@ -1295,11 +1290,10 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
       else -> return false
     }
     if (preedit.isNotEmpty() && routeKeyDuringComposition(event)) return true
-    // Sticky accessory-bar modifiers apply to hardware keys too.
-    val bar = accessoryBar
-    val stickyMeta = if (action == 1) bar?.stickyMetaState() ?: 0 else 0
-    if (stickyMeta != 0) bar?.consumeSticky()
-    val metaState = event.metaState or stickyMeta
+    // Locked key bar modifiers apply to hardware keys too, but not to Shift and its like alone.
+    val locked = if (action == 1 && !KeyEvent.isModifierKey(event.keyCode)) lockedMeta else 0
+    if (locked != 0) spendModifiers()
+    val metaState = event.metaState or locked
     val unicode = event.getUnicodeChar(
       metaState and (KeyEvent.META_CTRL_MASK or KeyEvent.META_META_MASK).inv()
     )
@@ -1380,8 +1374,8 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
 
     override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
       if (readOnly || finished) return false
-      if (text.isNotEmpty() && (accessoryBar?.stickyMetaState() ?: 0) != 0) {
-        // A lit sticky modifier turns the first composed key into a chord, as on iOS.
+      if (text.isNotEmpty() && lockedMeta != 0) {
+        // A locked modifier turns the first composed key into a chord, as on iOS.
         clearComposition()
         setPreedit("", 0)
         sendText(text)

@@ -28,27 +28,43 @@ function key(id: string): TerminalKeyDefinition {
 }
 
 describe("terminalKeys", () => {
-  it("3 页共 18 个键面，每页 6 个", () => {
-    expect(TERMINAL_KEY_PAGES).toHaveLength(3);
-    expect(TERMINAL_KEY_PAGES.map((page) => page.keys.length)).toEqual([6, 6, 6]);
+  it("shows the board's three pages of six keys", () => {
     expect(
-      new Set(TERMINAL_KEY_PAGES.flatMap((page) => page.keys.map((item) => item.id))).size,
-    ).toBe(18);
+      TERMINAL_KEY_PAGES.map((page) => page.keys.map((item) => item.glyph || item.id)),
+    ).toEqual([
+      ["esc", "ctrl", "alt", "tab", "\u21e7tab", "arrows"],
+      ["^C", "^D", "^Z", "^L", "|", "~"],
+      ["/", "-", "home", "end", "pgup", "pgdn"],
+    ]);
   });
 
-  it("文本、回车、esc、Tab、Shift Tab、退格与符号的字节", () => {
+  it("sends each key's bytes", () => {
     expect(encodeTerminalKey(TERMINAL_ENTER_KEY, NONE)).toEqual([0x0d]);
     expect(encodeTerminalKey(key("escape"), NONE)).toEqual([0x1b]);
     expect(encodeTerminalKey(key("tab"), NONE)).toEqual([0x09]);
     expect(encodeTerminalKey(key("shift-tab"), NONE)).toEqual([0x1b, 0x5b, 0x5a]);
-    expect(encodeTerminalKey(key("backspace"), NONE)).toEqual([0x7f]);
     expect(encodeTerminalKey(key("pipe"), NONE)).toEqual([0x7c]);
-    expect(encodeTerminalKey(key("underscore"), NONE)).toEqual([0x5f]);
     expect(encodeTerminalKey(key("ctrl-c"), NONE)).toEqual([0x03]);
+    expect(encodeTerminalKey(key("ctrl-d"), NONE)).toEqual([0x04]);
+    expect(encodeTerminalKey(key("ctrl-z"), NONE)).toEqual([0x1a]);
+    expect(encodeTerminalKey(key("ctrl-l"), NONE)).toEqual([0x0c]);
+    expect(encodeTerminalKey(key("control"), NONE)).toEqual([]);
+    expect(encodeTerminalKey(key("arrows"), NONE)).toEqual([]);
   });
 
-  it("Ctrl 锁：退格送 BS，组合键不重复处理，Tab / Esc 保持原字节", () => {
-    expect(encodeTerminalKey(key("backspace"), CTRL)).toEqual([0x08]);
+  it("encodes Home, End and the page keys as xterm does, with modifiers inside the sequence", () => {
+    const application: TerminalModes = { ...DEFAULT_TERMINAL_MODES, applicationCursorKeys: true };
+    expect(encodeTerminalKey(key("home"), NONE)).toEqual(ascii("\x1b[H"));
+    expect(encodeTerminalKey(key("end"), NONE)).toEqual(ascii("\x1b[F"));
+    expect(encodeTerminalKey(key("home"), NONE, application)).toEqual(ascii("\x1bOH"));
+    expect(encodeTerminalKey(key("end"), CTRL, application)).toEqual(ascii("\x1b[1;5F"));
+    expect(encodeTerminalKey(key("page-up"), NONE)).toEqual(ascii("\x1b[5~"));
+    expect(encodeTerminalKey(key("page-down"), ALT)).toEqual(ascii("\x1b[6;3~"));
+  });
+
+  it("Ctrl turns a printable key into its control character and leaves the others alone", () => {
+    expect(encodeTerminalKey(key("slash"), CTRL)).toEqual([0x1f]);
+    expect(encodeTerminalKey(key("pipe"), CTRL)).toEqual([0x1c]);
     expect(encodeTerminalKey(key("ctrl-c"), CTRL)).toEqual([0x03]);
     expect(encodeTerminalKey(key("tab"), CTRL)).toEqual([0x09]);
     expect(encodeTerminalKey(key("escape"), CTRL)).toEqual([0x1b]);
@@ -80,12 +96,11 @@ describe("terminalKeys", () => {
     ]);
   });
 
-  it("kitty 键盘协议下带修饰的 Tab / Enter / Esc / 退格走 CSI-u", () => {
+  it("kitty 键盘协议下带修饰的 Tab / Enter / Esc 走 CSI-u", () => {
     const kitty: TerminalModes = { ...DEFAULT_TERMINAL_MODES, kittyKeyboardFlags: 1 };
     expect(encodeTerminalKey(key("tab"), CTRL, kitty)).toEqual(ascii(`\x1b[9;5u`));
     expect(encodeTerminalKey(TERMINAL_ENTER_KEY, CTRL, kitty)).toEqual(ascii(`\x1b[13;5u`));
     expect(encodeTerminalKey(key("shift-tab"), NONE, kitty)).toEqual(ascii(`\x1b[9;2u`));
-    expect(encodeTerminalKey(key("backspace"), CTRL, kitty)).toEqual(ascii(`\x1b[127;5u`));
     expect(encodeTerminalKey(key("escape"), ALT, kitty)).toEqual(ascii(`\x1b[27;3u`));
   });
 

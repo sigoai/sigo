@@ -82,7 +82,7 @@ On physical iOS, `logs start` and `logs clear --restart` relaunch the app, and `
 
 ## 3. Targeted Verification Scenarios
 
-Always verify input and PTY dimensions against `$ROOT/probe.sock` (`{pid, grid, keys}`), never screenshots alone. Per `apps/mobile/src/terminal-observer.tsx`, editing a reply draft does **not** take control; sending a reply implicitly takes control, and iPad direct-input views take control on keypress.
+Always verify input and PTY dimensions against `$ROOT/probe.sock` (`{pid, grid, keys}`), never screenshots alone. The terminal takes the system keyboard itself; the message box is a card opened and closed with the last button of the key bar ([decision 0195](../../../docs/design/decisions/0195-terminal-input-like-herdr.md)). Editing a draft does **not** take control; sending it, a key bar key, and typing into the terminal do.
 
 ### Viewing & Text Panel
 
@@ -93,8 +93,8 @@ Always verify input and PTY dimensions against `$ROOT/probe.sock` (`{pid, grid, 
 
 ### Draft, Implicit Takeover & CJK Input
 
-1. Enter multi-line text (`中文`, newline, `第二行`) in the reply draft; confirm Enter inserts a newline only and probe `keys` remains unchanged before sending.
-2. Tap `Send reply` (implicit takeover + PTY resize + submit); verify `pid` is unchanged, `grid` matches visible dimensions, and `keys` appends `e4b8ade696870de7acace4ba8ce8a18c0d` (`中文\r第二行\r`).
+1. Tap `Open message box`, then enter multi-line text (`中文`, newline, `第二行`) in the draft; confirm Return inserts a newline only and probe `keys` remains unchanged before sending.
+2. Tap `Send` (implicit takeover + PTY resize + submit); verify `pid` is unchanged, `grid` matches visible dimensions, and `keys` appends `e4b8ade696870de7acace4ba8ce8a18c0d` (`中文\r第二行\r`).
 3. Real OS IME candidate confirmation must not submit early (note: automated `fill` verifies UTF-8 transport, not IME candidate UX).
 4. On failed or ambiguous send, confirm draft text is preserved and inspect probe before retrying.
 

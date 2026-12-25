@@ -4,43 +4,38 @@ component: apps/mobile/src/ui/primitives/key-cap/KeyCap.tsx#KeyCap
 
 # KeyCap
 
-Individual key button inside the mobile terminal key bar: `fill-key` background, monospace glyph, and `fill-key-active` fill when pressed or modifier-latched. Consumed by [TerminalKeyBar](../../patterns/terminal-key-bar/TerminalKeyBar.spec.md).
+One key of the mobile terminal key bar: a bare monospace glyph (or an icon) on the glass of the bar. Used by [TerminalKeyBar](../../patterns/terminal-key-bar/TerminalKeyBar.spec.md).
 
 ## Structure
 
-- 36pt tall, minimum 36pt wide rounded keycap with 6pt horizontal padding and monospace keyboard typography.
-- Hit target expanded to the minimum touch target via `hitSlopFor(36)`.
+- A 44pt tall slot that shares its row equally, with a 34pt tall face, at most 40pt wide, in the middle.
+- The glyph does not scale with the system text size: six keys must fit a phone.
 
 ## Variants
 
-- `active=false / true`: resting vs. pressed or modifier-latched.
+- `icon` takes the place of the glyph.
 
 ## States
 
-- `disabled`: dimmed and non-interactive.
-- `active`: applies `fill-key-active` and reports `selected`.
+- At rest: no fill.
+- Pressed: `fill-key-active`.
+- `active` (locked modifier, open arrow pad): `accent` on `accent-dim`.
+- `disabled`: 40% and not pressable.
 
 ## Props mapping
 
-No board attributes; interface serves `TerminalKeyBar` and the mobile Gallery.
+No board attributes; the interface serves `TerminalKeyBar` and the Gallery.
 
 ## Tokens
 
-- `fill-key`: resting key fill
-- `fill-key-active`: pressed or latched key fill
-- `fg`: glyph color
-- `font-mono`: monospace glyph font
+- `fg`, `accent`: glyph
+- `accent-dim`, `fill-key-active`: face
+- `font-mono`: glyph font
 
 ## Accessibility
 
-- Uses `button` role, defaulting accessibility label to the glyph or an explicit `accessibilityLabel` when ambiguous (e.g., `Ctrl modifier`).
-- Reports `selected` when `active` and `disabled` when `disabled`.
+- `button`, named by `accessibilityLabel` when the glyph alone is unclear. Reports `selected` when `active` and `disabled`.
 
 ## Do not
 
-- Do not embed terminal send logic; invoke callbacks only.
-- Do not write literal color values.
-
-## Deviations
-
-None.
+- Do not give a resting key a fill of its own.

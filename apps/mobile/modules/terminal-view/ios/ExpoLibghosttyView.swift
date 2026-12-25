@@ -23,10 +23,7 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
   private let terminalView = ObserveTerminalView(frame: .zero)
   var readOnly: Bool {
     get { terminalView.readOnly }
-    set {
-      terminalView.readOnly = newValue
-      terminalView.delegate = newValue ? self : nil
-    }
+    set { terminalView.readOnly = newValue }
   }
   private var session: InMemoryTerminalSession?
   var allowTerminalReplies = false {
@@ -69,6 +66,20 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
     _ = TerminalController.shared.setTheme(TerminalTheme(light: config, dark: config))
   }
 
+  private var applyingModifiers = false
+
+  /// Ctrl and Alt locked on Sigo's key bar. The next key typed here carries
+  /// them, also when an IME would only have composed it, and
+  /// `onModifiersUsed` tells the host that the lock is spent.
+  func setModifiers(_ modifiers: TerminalModifiersRecord?) {
+    applyingModifiers = true
+    terminalView.resetStickyModifiers()
+    if modifiers?.ctrl == true { terminalView.toggleStickyModifier(.ctrl) }
+    if modifiers?.alt == true { terminalView.toggleStickyModifier(.alt) }
+    applyingModifiers = false
+  }
+
+  let onModifiersUsed = EventDispatcher()
   let onInput = EventDispatcher()
   let onResize = EventDispatcher()
   let onTextSelection = EventDispatcher()
@@ -108,6 +119,10 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
     terminalView.becomeFirstResponder()
   }
 
+  func blurObservedInput() {
+    _ = terminalView.resignFirstResponder()
+  }
+
   // Launch with `-SigoTerminalDebugLog YES` to enable IME and input diagnostics.
   // View NSLog output with `log stream --predicate 'eventMessage CONTAINS "[GhosttyTerminal]"'`.
   private static let debugLogSetup: Void = {
@@ -121,6 +136,14 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
     _ = Self.debugLogSetup
     super.init(appContext: appContext)
     clipsToBounds = true
+    // Sigo draws its own key bar; the bundled one would sit under it.
+    terminalView.inputAccessoryItems = []
+    terminalView.setStickyModifierChangeHandler { [weak self] in
+      guard let self, !self.applyingModifiers, !self.terminalView.hasActiveStickyModifiers else { return }
+      self.onModifiersUsed()
+    }
+    // Long press selects text whether or not the terminal takes keys.
+    terminalView.delegate = self
 
     let session = InMemoryTerminalSession(
       write: { [weak self] data in

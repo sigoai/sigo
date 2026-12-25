@@ -2,6 +2,7 @@ import { RNHostView, Button as SwiftButton, Menu as SwiftMenu } from "@expo/ui/s
 import {
   accessibilityIdentifier,
   accessibilityLabel as swiftAccessibilityLabel,
+  menuOrder,
 } from "@expo/ui/swift-ui/modifiers";
 // Action pull-down menu (iOS): native SwiftUI `Menu` + `Button(systemImage:)`.
 // Android and tests fall back to the ChoiceSheet implementation in `ActionMenu.tsx`.
@@ -32,6 +33,8 @@ export function ActionMenu<K extends string>({
         label={<RNHostView matchContents>{children}</RNHostView>}
         modifiers={[
           accessibilityIdentifier(testID),
+          // Listed order from top to bottom, also when the menu opens upwards.
+          menuOrder("fixed"),
           ...(accessibilityLabel === undefined
             ? []
             : [swiftAccessibilityLabel(accessibilityLabel)]),

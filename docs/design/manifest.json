@@ -3021,7 +3021,7 @@
       "board": "IOSTerminal",
       "state": {
         "platform": "ios",
-        "state": "question|working|typing|draft|recent|sendMenu|keys|pinch|scrolledUp|otherDevice"
+        "state": "question|working|typing|ctrl|arrows|page2|page3|message|writing|draft|attach|picture|sendMenu|dictating|pinch|scrolledUp|otherDevice"
       },
       "platform": "ios",
       "target": {
@@ -3070,7 +3070,7 @@
       "board": "IOSTerminal",
       "state": {
         "platform": "android",
-        "state": "question|typing|menu|reconnecting|otherDevice"
+        "state": "question|typing|writing|menu|reconnecting|otherDevice"
       },
       "platform": "android",
       "target": {

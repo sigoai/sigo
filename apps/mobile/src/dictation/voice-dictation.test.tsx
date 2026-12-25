@@ -7,8 +7,13 @@ import type { VoiceDictationBackend, VoiceDictationState } from "./voice-dictati
 
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 
-const { formatRecordingElapsed, isVoiceCancelDrag, mergeDictatedDraft, useVoiceDictation } =
-  await import("./voice-dictation.ts");
+const {
+  createSystemVoiceDictationBackend,
+  formatRecordingElapsed,
+  isVoiceCancelDrag,
+  mergeDictatedDraft,
+  useVoiceDictation,
+} = await import("./voice-dictation.ts");
 
 function Harness({
   backend,
@@ -134,5 +139,87 @@ describe("voice dictation (Decision 0053, IOSBotChat)", () => {
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(transcripts).toHaveLength(1);
     act(() => root.unmount());
+  });
+});
+
+describe("stopping before the microphone is open", () => {
+  it("closes it again once permission is given, and says nothing", async () => {
+    let allow: () => void = () => undefined;
+    const backend = {
+      isAvailable: () => true,
+      start: vi.fn(() => new Promise<void>((resolve) => (allow = resolve))),
+      stop: vi.fn(async () => "never"),
+      cancel: vi.fn(async () => undefined),
+    } satisfies VoiceDictationBackend;
+    const states: VoiceDictationState[] = [];
+    const onTranscript = vi.fn();
+    act(() => dictationModeStore.setState("on_device"));
+    act(() =>
+      createRoot().render(
+        <Harness
+          backend={backend}
+          onTranscript={onTranscript}
+          onState={(state) => states.push(state)}
+        />,
+      ),
+    );
+    act(() => void states.at(-1)?.pressIn());
+    expect(states.at(-1)).toMatchObject({ phase: "recording", listening: false });
+    await act(async () => states.at(-1)?.release());
+    expect(states.at(-1)).toMatchObject({ phase: "idle", notice: null });
+
+    backend.cancel.mockClear();
+    await act(async () => allow());
+    expect(backend.cancel).toHaveBeenCalledTimes(1);
+    expect(backend.stop).not.toHaveBeenCalled();
+    expect(states.at(-1)?.listening).toBe(false);
+    expect(onTranscript).not.toHaveBeenCalled();
+  });
+});
+
+describe("native dictation backend", () => {
+  function nativeModule() {
+    const listeners = new Set<{ name: string; listener: (event: unknown) => void }>();
+    return {
+      emit: (event: unknown, name = "onPartial") => {
+        for (const entry of listeners) if (entry.name === name) entry.listener(event);
+      },
+      listeners,
+      module: {
+        isAvailable: () => true,
+        startDictation: vi.fn(async () => undefined),
+        stopDictation: vi.fn(async () => "run the tests"),
+        cancelDictation: vi.fn(async () => undefined),
+        addListener: (name: "onPartial" | "onDownload", listener: (event: unknown) => void) => {
+          const entry = { name, listener };
+          listeners.add(entry);
+          return { remove: () => void listeners.delete(entry) };
+        },
+      },
+    };
+  }
+
+  it("streams partial text while recording and drops malformed events", async () => {
+    const { emit, listeners, module } = nativeModule();
+    const backend = createSystemVoiceDictationBackend(module);
+    const onPartial = vi.fn();
+    const onDownload = vi.fn();
+    await backend.start(onPartial, onDownload);
+    emit({ language: "French", fraction: 0.138 }, "onDownload");
+    emit({ language: "French", fraction: 2 }, "onDownload");
+    expect(onDownload.mock.calls).toEqual([[{ language: "French", percent: 13 }]]);
+    emit({ text: "run" });
+    emit({ words: 1 });
+    expect(onPartial.mock.calls).toEqual([["run"]]);
+    await expect(backend.stop()).resolves.toBe("run the tests");
+    expect(listeners.size).toBe(0);
+  });
+
+  it("stops listening when recording is refused, and is unavailable without the module", async () => {
+    const { listeners, module } = nativeModule();
+    module.startDictation.mockRejectedValueOnce(new Error("refused"));
+    await expect(createSystemVoiceDictationBackend(module).start()).rejects.toThrow("refused");
+    expect(listeners.size).toBe(0);
+    expect(createSystemVoiceDictationBackend(null).isAvailable()).toBe(false);
   });
 });

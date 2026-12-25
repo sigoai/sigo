@@ -19,7 +19,7 @@ import {
 const PAGE_LABELS: Record<TerminalKeyBarPageId, string> = {
   common: "Common",
   control: "Control",
-  symbols: "Symbols",
+  symbols: "Moving around",
 };
 
 /** Summary displayed on Settings > Input > Key bar (e.g. `3 pages · 18 keys`). */
@@ -64,11 +64,13 @@ export function KeyBarSettingsScreen({
     >
       <SettingsGroup
         caption="Key pages"
-        footer="Turn off pages you don't use to keep the terminal key bar quick to cycle. At least one page stays on."
+        footer="Turn off pages you don't use to reach the others with one swipe. At least one page stays on."
       >
         {TERMINAL_KEY_BAR_PAGE_IDS.map((id) => {
           const page = TERMINAL_KEY_PAGES.find((candidate) => candidate.id === id);
-          const keysPreview = page ? page.keys.map((key) => key.glyph).join(" · ") : "";
+          const keysPreview = page
+            ? page.keys.map((key) => (key.arrows ? "arrows" : key.glyph)).join(" · ")
+            : "";
           const on = enabledSet.has(id);
           const locked = on && enabledIds.length <= 1;
           return (

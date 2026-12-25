@@ -48,21 +48,20 @@ export function TerminalObserverTerminalView({
     status,
     controlling,
     reconnectingWithFrame,
-    directTyping,
-    handoff,
+    terminalTakesKeys,
+    modifierKeys,
+    sendKeys,
     keysDuringReconnect,
     lastFrameAt,
     active,
     visible,
-    sendKeys,
-    observeScreen,
     latestModes: latestModesRef,
     setTerminalModes,
     setFrameHeight,
     setScreenText,
   } = session;
   const { sendDisabled, bannerVisible, showCenteredLoading, loadingLabel } = controls;
-  const { keyboardInput = false, onTerminalModes } = props;
+  const { onTerminalModes } = props;
 
   return (
     /* Fixed key: conditional sibling banners/alerts must not cause React to remount the native terminal and lose the last frame. */
@@ -94,7 +93,7 @@ export function TerminalObserverTerminalView({
                 style={{
                   width: viewport.width * fontScale,
                   height: viewport.height * fontScale,
-                  // Keyboard up (decision 0128 section 7): bottom-align so the cursor row and the last lines stay
+                  // Keyboard up: bottom-align so the cursor row and the last lines stay
                   // visible above the input rows.
                   ...(bottomAligned && {
                     marginTop: Math.min(0, frameHeight - viewport.height * fontScale),
@@ -103,13 +102,12 @@ export function TerminalObserverTerminalView({
               >
                 <NativeTerminal
                   // Hardware keys may queue while the current terminal stream reconnects.
-                  readOnly={
-                    !(keyboardInput || directTyping || handoff) ||
-                    (sendDisabled && !keysDuringReconnect)
-                  }
+                  readOnly={!terminalTakesKeys || (sendDisabled && !keysDuringReconnect)}
                   // Core answers terminal queries on behalf of mobile clients.
                   allowTerminalReplies={false}
                   onInput={({ nativeEvent }) => sendKeys(nativeEvent.data)}
+                  modifiers={modifierKeys.modifiers}
+                  onModifiersUsed={modifierKeys.release}
                   // Terminal palette follows the device-local terminal scheme (or active appearance when set to "theme").
                   theme={{
                     background: terminalColors.background,
@@ -146,8 +144,6 @@ export function TerminalObserverTerminalView({
                     if (!modes) return;
                     latestModesRef.current = modes;
                     setTerminalModes(modes);
-                    // Full-screen programs switch the pane to Direct typing (SIGO-719).
-                    observeScreen(modes.alternateScreen);
                     onTerminalModes?.(modes);
                   }}
                 />
@@ -171,10 +167,10 @@ export function TerminalObserverTerminalView({
                 clipboardRef.current?.cancel();
                 setScreenText(text);
               }}
-              {...((keyboardInput || directTyping) &&
+              {...(terminalTakesKeys &&
                 !sendDisabled && {
                   onFocusInput: () => {
-                    void terminal.current?.focusObservedInput?.().catch(() => undefined);
+                    void terminal.current?.focusObservedInput().catch(() => undefined);
                   },
                 })}
             />

@@ -1,30 +1,37 @@
 import { useStore } from "@sigo/state/react";
-import { requireOptionalNativeModule } from "expo";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { z } from "zod";
 
+import { VoiceDictationNative } from "../../modules/voice-dictation/index.ts";
 import { dictationModeStore } from "../storage/preferences-storage.ts";
 
-// Hold-to-dictate voice input for mobile BotConversation (Decision 0053, board IOSBotChat voice=idle|recording|transcribed).
-// Uses system dictation when available via an optional native module and strictly transcribes into the draft box without auto-sending.
+// Dictation into a draft: held in a Bot chat (Decision 0053, board IOSBotChat voice=idle|recording|transcribed), tapped
+// on and off in the terminal message box (Decision 0200). Recognition is on the device (`modules/voice-dictation`) and
+// only ever writes into the draft; it never sends.
+
+const partialEvent = z.object({ text: z.string() });
+const downloadEvent = z.object({ language: z.string(), fraction: z.number().min(0).max(1) });
+
+/** The speech model of a language on its way to this device. */
+export interface SpeechDownload {
+  readonly language: string;
+  readonly percent: number;
+}
 
 export type VoiceDictationPhase = "idle" | "recording" | "transcribed";
 
 export interface VoiceDictationBackend {
   /** Whether system dictation is available on this device/build. */
   isAvailable(): boolean;
-  /** Begin capturing speech; partial updates may be streamed to `onPartial`. */
-  start(onPartial?: (text: string) => void): Promise<void>;
+  /** Begin capturing speech; `onDownload` reports a speech model that has to arrive first. */
+  start(
+    onPartial?: (text: string) => void,
+    onDownload?: (download: SpeechDownload) => void,
+  ): Promise<void>;
   /** Stop capturing and return the finalized transcription (empty string if nothing recognized). */
   stop(): Promise<string>;
   /** Cancel an in-progress dictation without producing a transcript. */
   cancel(): Promise<void>;
-}
-
-interface NativeDictationModule {
-  isAvailable?: () => boolean;
-  startDictation?: () => Promise<void>;
-  stopDictation?: () => Promise<string>;
-  cancelDictation?: () => Promise<void>;
 }
 
 const CANCEL_DRAG_UP_PX = 56;
@@ -54,23 +61,49 @@ export function isVoiceCancelDrag(deltaY: number): boolean {
   return deltaY <= -CANCEL_DRAG_UP_PX;
 }
 
-/** Default native dictation backend backed by optional `SigoVoiceDictation` system speech module. */
-export function createSystemVoiceDictationBackend(): VoiceDictationBackend {
-  const native = requireOptionalNativeModule<NativeDictationModule>("SigoVoiceDictation");
+/** Native backend (`modules/voice-dictation`); unavailable where the module is not built. */
+export function createSystemVoiceDictationBackend(
+  native: typeof VoiceDictationNative = VoiceDictationNative,
+): VoiceDictationBackend {
+  let listeners: readonly { remove(): void }[] = [];
+  function stopListening() {
+    for (const listener of listeners) listener.remove();
+    listeners = [];
+  }
   return {
-    isAvailable: () => native?.isAvailable?.() === true,
-    async start() {
-      if (!native?.startDictation) {
-        throw new Error("System dictation is unavailable on this device.");
+    isAvailable: () => native?.isAvailable() === true,
+    async start(onPartial, onDownload) {
+      if (!native) throw new Error("System dictation is unavailable on this device.");
+      stopListening();
+      listeners = [
+        native.addListener("onPartial", (event) => {
+          const parsed = partialEvent.safeParse(event);
+          if (parsed.success) onPartial?.(parsed.data.text);
+        }),
+        native.addListener("onDownload", (event) => {
+          const parsed = downloadEvent.safeParse(event);
+          if (!parsed.success) return;
+          const { language, fraction } = parsed.data;
+          onDownload?.({ language, percent: Math.floor(fraction * 100) });
+        }),
+      ];
+      try {
+        await native.startDictation();
+      } catch (error) {
+        stopListening();
+        throw error;
       }
-      await native.startDictation();
     },
     async stop() {
-      if (!native?.stopDictation) return "";
-      return (await native.stopDictation()) ?? "";
+      try {
+        return (await native?.stopDictation()) ?? "";
+      } finally {
+        stopListening();
+      }
     },
     async cancel() {
-      await native?.cancelDictation?.();
+      stopListening();
+      await native?.cancelDictation();
     },
   };
 }
@@ -85,6 +118,12 @@ export interface VoiceDictationState {
   readonly elapsedSeconds: number;
   readonly canceling: boolean;
   readonly notice: string | null;
+  /** The microphone is open: permission is settled and the recognizer has started. */
+  readonly listening: boolean;
+  /** A speech model is downloading before the microphone opens. */
+  readonly download: SpeechDownload | undefined;
+  /** What has been recognized so far in this recording; empty when not recording. */
+  readonly partial: string;
   /** Whether hold-to-talk can record now; the mic button is drawn only when it can. */
   readonly available: boolean;
   readonly pressIn: () => Promise<void>;
@@ -95,7 +134,7 @@ export interface VoiceDictationState {
 }
 
 /**
- * React hook driving press-and-hold dictation for `BotChatScreen`.
+ * React hook driving dictation: `pressIn` starts and `release` ends a recording, held or tapped.
  * Guarantees transcribed text is written ONLY via `onTranscript` (into the draft input) and NEVER auto-sent.
  */
 export function useVoiceDictation({
@@ -118,6 +157,12 @@ export function useVoiceDictation({
   const recordingRef = useRef(false);
   const cancelingRef = useRef(false);
   const partialRef = useRef("");
+  const [partial, setPartial] = useState("");
+  const [listening, setListening] = useState(false);
+  const [download, setDownload] = useState<SpeechDownload>();
+  /** The recording a late `start` belongs to: stopping while permission is asked must not leave the microphone open. */
+  const recording = useRef(0);
+  const listeningRef = useRef(false);
 
   useEffect(() => {
     if (phase !== "recording") return;
@@ -127,20 +172,48 @@ export function useVoiceDictation({
     return () => clearInterval(timer);
   }, [phase]);
 
+  const abandon = useEffectEvent(() => {
+    if (!recordingRef.current) return;
+    recordingRef.current = false;
+    void activeBackend.cancel().catch(() => undefined);
+  });
+  // Leaving the screen never leaves the microphone open.
+  useEffect(() => () => abandon(), []);
+
   async function pressIn() {
     if (recordingRef.current || !available) return;
     setNotice(null);
     partialRef.current = "";
+    setPartial("");
     cancelingRef.current = false;
     setCanceling(false);
     setElapsedSeconds(0);
     recordingRef.current = true;
+    recording.current += 1;
+    const mine = recording.current;
+    listeningRef.current = false;
+    setListening(false);
+    setDownload(undefined);
     setPhase("recording");
     try {
-      await activeBackend.start((partial) => {
-        partialRef.current = partial;
-      });
+      await activeBackend.start(
+        (text) => {
+          if (!recordingRef.current) return;
+          partialRef.current = text;
+          setPartial(text);
+        },
+        (next) => {
+          if (recordingRef.current && recording.current === mine) setDownload(next);
+        },
+      );
+      if (!recordingRef.current || recording.current !== mine) {
+        if (!recordingRef.current) await activeBackend.cancel().catch(() => undefined);
+        return;
+      }
+      listeningRef.current = true;
+      setListening(true);
     } catch {
+      if (recording.current !== mine) return;
       recordingRef.current = false;
       setPhase("idle");
       setNotice("Could not start system dictation. Check microphone permissions.");
@@ -159,6 +232,7 @@ export function useVoiceDictation({
     recordingRef.current = false;
     cancelingRef.current = false;
     setCanceling(false);
+    setPartial("");
     setPhase("idle");
     setElapsedSeconds(0);
     await activeBackend.cancel().catch(() => undefined);
@@ -166,7 +240,8 @@ export function useVoiceDictation({
 
   async function release() {
     if (!recordingRef.current) return;
-    const shouldCancel = cancelingRef.current;
+    // Released before the microphone opened: there is nothing to transcribe.
+    const shouldCancel = cancelingRef.current || !listeningRef.current;
     recordingRef.current = false;
     cancelingRef.current = false;
     setCanceling(false);
@@ -179,6 +254,7 @@ export function useVoiceDictation({
     try {
       const finalized = (await activeBackend.stop()) || partialRef.current;
       const clean = finalized.trim();
+      setPartial("");
       if (clean.length > 0) {
         onTranscript(clean);
         setPhase("transcribed");
@@ -187,6 +263,7 @@ export function useVoiceDictation({
         setNotice("No speech detected.");
       }
     } catch {
+      setPartial("");
       setPhase("idle");
       setNotice("Dictation failed. Try again.");
     }
@@ -197,6 +274,9 @@ export function useVoiceDictation({
     elapsedSeconds,
     canceling,
     notice,
+    listening: phase === "recording" && listening,
+    download: phase === "recording" && !listening ? download : undefined,
+    partial,
     available,
     pressIn,
     moveDragY,
