@@ -211,3 +211,15 @@ test(
     }
   },
 );
+
+test("an unknown --reset-state namespace lists the choices and exits non-zero before anything starts", () => {
+  const result = spawnSync(
+    process.execPath,
+    ["--import", hooks, cli, "--reset-state", "bot", "--no-open"],
+    { cwd: repositoryRoot, encoding: "utf8", timeout: 45_000 },
+  );
+  expect(result.status).toBe(2);
+  expect(result.stderr).toContain("Unknown state namespace: bot.");
+  expect(result.stderr).toContain("Choose one of: access, bots, connectors, environment,");
+  expect(result.stdout).toBe("");
+});
