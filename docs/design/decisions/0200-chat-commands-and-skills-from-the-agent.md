@@ -108,6 +108,7 @@ One line of words in the menu's own surface, in `fg-muted`, without an icon tile
 
 - **Whether Web gets this whole menu** (groups, source, the four states). Until that is decided, Web keeps its flat menu, and what it puts into the draft and sends stays right.
 - **A command together with pictures.** The Host daemon writes the pictures before the text, so an agent no longer sees `/` at the start, and the phone offers no commands while there are pictures. Either the order changes or the menu stays closed; until then each platform stays as it is.
+- **The words for a Remote machine.** Since ADR-0102 a terminal there shows its screen in place of the messages, and the message field types into that screen, so no menu opens. The two board states stay until it is decided whether they are needed.
 
 ## Superseded old decisions
 
