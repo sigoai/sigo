@@ -1,5 +1,6 @@
 //! Codex: where its conversations, settings and limits are (ADR-0102).
 
+mod commands;
 pub(crate) mod transcript;
 
 use std::fs;
@@ -19,7 +20,6 @@ use crate::adapter::{
     PermissionReport, Setting, Settings, TerminalFacts, VersionRange,
 };
 use crate::claude::transcript::read_permission_report;
-use crate::commands::list_commands;
 use crate::hooks::codex_permission_path;
 use crate::keys::{KeyFacts, OwnWords, Refusal};
 use crate::limits::{Reading, Window, seconds};
@@ -52,17 +52,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         completes: true,
     },
     find,
-    commands: |terminal, paths| {
-        list_commands(
-            BUILT_IN,
-            '$',
-            &[
-                terminal.cwd.join(".codex"),
-                terminal.cwd.join(".agents"),
-                paths.codex_home.clone(),
-            ],
-        )
-    },
+    commands: commands::list,
     settings: |_, paths| {
         Box::new(CodexSettings {
             catalog: paths.codex_home.join("models_cache.json"),
@@ -73,65 +63,6 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     limits_every: None,
     asks_silently: false,
 };
-
-const BUILT_IN: &[(&str, &str)] = &[
-    ("model", "Choose the model and how long it thinks"),
-    ("status", "Show the session's settings and token usage"),
-    ("permissions", "Choose what Codex may do"),
-    ("diff", "Show the git diff, with untracked files"),
-    ("skills", "Choose a skill"),
-    ("resume", "Resume a saved chat"),
-    ("mcp", "List MCP tools"),
-    ("fast", "Twice the speed, for more usage"),
-    ("presets", "Run or save prompts and commands"),
-    ("ide", "Include the open files and selection of your editor"),
-    ("keymap", "Change the shortcuts"),
-    ("vim", "Vim mode in the message field"),
-    ("experimental", "Experimental features"),
-    ("approve", "Try a denied action once more"),
-    ("memories", "Set up memories"),
-    ("import", "Import settings and chats from Claude Code"),
-    ("hooks", "Manage hooks"),
-    ("review", "Review the current changes"),
-    ("rename", "Rename this chat"),
-    ("new", "Start a new chat"),
-    ("archive", "Archive this chat"),
-    ("delete", "Delete this chat for good"),
-    ("fork", "Fork this chat"),
-    ("worktree", "Go on in a new worktree"),
-    ("app", "Go on in the Codex app"),
-    ("init", "Write an AGENTS.md for Codex"),
-    ("compact", "Summarize the conversation to free up context"),
-    ("config", "Open settings"),
-    ("recap", "Summarize the conversation now"),
-    ("plan", "Switch to Plan mode"),
-    ("voice", "Start or stop voice"),
-    ("goal", "Work towards a goal for a long time"),
-    ("persistent", "Turn on persistent mode"),
-    ("agents", "Open the agents"),
-    ("side", "Start a side conversation"),
-    ("copy", "Copy the last response"),
-    ("export", "Export the conversation as Markdown"),
-    ("raw", "Raw scrollback"),
-    ("tui", "Choose the interface for the next start"),
-    ("mention", "Mention a file"),
-    ("daemon", "Manage the background server"),
-    ("rc", "Manage remote control"),
-    ("warnings", "Show warnings"),
-    ("cd", "Change the working directory"),
-    ("pwd", "Show the working directory"),
-    ("usage", "Show the account's usage"),
-    ("title", "Set up the terminal title"),
-    ("statusline", "Set up the status line"),
-    ("theme", "Choose a color theme"),
-    ("pets", "Choose or hide the pet"),
-    ("plugins", "Browse plugins"),
-    ("logout", "Log out of Codex"),
-    ("exit", "Exit Codex"),
-    ("feedback", "Send logs to the maintainers"),
-    ("ps", "List background terminals"),
-    ("stop", "Stop all background terminals"),
-];
 
 /// The rollout its process holds open; what the hook wrote is second best.
 fn find(terminal: &TerminalFacts, paths: &AdapterPaths) -> Found {

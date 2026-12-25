@@ -20,7 +20,7 @@ use sigo_rpc::{
 };
 use sigo_types::error::codes;
 
-use crate::adapter::{AdapterPaths, TerminalFacts, adapter};
+use crate::adapter::{AdapterPaths, TerminalFacts};
 use crate::chats::Chats;
 use crate::images::valid_terminal_image;
 use crate::ports::{NativeCallerInput, NativeCallerPane, TerminalPort};
@@ -250,16 +250,8 @@ where
         _caller: A::WorkbenchCtx,
         request: ChatServiceReadCommandsRequest,
     ) -> Result<ChatServiceReadCommandsResponse, Trailer> {
-        let facts = self.host.port.facts(&terminal(request.terminal)?).await;
-        let paths = self.host.paths.clone();
-        let commands = tokio::task::spawn_blocking(move || {
-            let facts = facts.filter(|facts| !facts.remote_machine)?;
-            let adapter = adapter(facts.app.as_deref()?)?;
-            Some((adapter.commands)(&facts, &paths))
-        });
-        Ok(ChatServiceReadCommandsResponse {
-            commands: commands.await.ok().flatten().unwrap_or_default(),
-        })
+        let terminal = terminal(request.terminal)?;
+        Ok(self.host.read_commands(&terminal).await)
     }
 
     async fn read_choices(

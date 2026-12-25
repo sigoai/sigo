@@ -17,6 +17,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::adapter::AdapterPaths;
 use crate::ports::{AccessPort, CallerContextPort, InboxPort, TerminalPort};
+use crate::query::Queries;
 use crate::session::{Host, Late, Sends, Session};
 use crate::updates::Snapshot;
 
@@ -101,7 +102,11 @@ impl Chats {
         stops: CancellationToken,
     ) -> Self {
         Self {
-            host: Arc::new(Host { port, paths }),
+            host: Arc::new(Host {
+                port,
+                paths,
+                queries: Queries::new(tasks.clone(), stops.clone()),
+            }),
             inbox,
             access,
             context,

@@ -751,6 +751,45 @@ async fn a_message_for_codex_that_ends_in_a_skill_or_a_file_goes_in_as_written()
     }
 }
 
+/// An agent reads a command only at the start of a message (SIGO-1304).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_or_skill_goes_before_the_pictures_and_words_after_them() {
+    let pictures = ["'/tmp/a b.png'".to_owned(), "'/tmp/c.png'".to_owned()];
+    for (text, typed) in [
+        (
+            "/design a logo",
+            "/design a logo '/tmp/a b.png' '/tmp/c.png'",
+        ),
+        (
+            "$design a logo",
+            "$design a logo '/tmp/a b.png' '/tmp/c.png'",
+        ),
+        ("Like these", "'/tmp/a b.png' '/tmp/c.png' Like these"),
+        ("", "'/tmp/a b.png' '/tmp/c.png'"),
+    ] {
+        let claude = Claude::new();
+        let mut view = open(&claude);
+        view.lease
+            .with(async |session| session.send("s1", text, &pictures, false).await)
+            .await
+            .unwrap();
+        assert_eq!(claude.state().got, [typed]);
+        // Its row has the words and the pictures apart, and is the one that was sent.
+        let content = if let Some(args) = typed.strip_prefix("/design ") {
+            format!("<command-name>/design</command-name><command-args>{args}</command-args>")
+        } else {
+            typed.to_owned()
+        };
+        claude.writes("u1", "user", &serde_json::Value::from(content).to_string());
+        let row = view.until(|now| now.rows.first().cloned()).await;
+        let Some(Kind::You(you)) = row.kind else {
+            panic!("the message has a row");
+        };
+        assert_eq!((you.text.as_str(), you.send_id.as_str()), (text, "s1"));
+        assert_eq!(you.images, ["/tmp/a b.png", "/tmp/c.png"]);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_draft_in_the_terminal_is_not_lost_by_accident() {
     let claude = Claude::new();

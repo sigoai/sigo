@@ -3312,6 +3312,7 @@ dependencies = [
  "prost",
  "serde_json",
  "sha2",
+ "sigo-channel",
  "sigo-platform",
  "sigo-protocol",
  "sigo-rpc",

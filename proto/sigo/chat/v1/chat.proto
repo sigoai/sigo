@@ -517,14 +517,52 @@ message ChatServiceReadCommandsRequest {
 
 message ChatServiceReadCommandsResponse {
   repeated ChatCommand commands = 1;
+  // Why there is no list. Without it `commands` is the list, also when it is empty. A Host daemon from before this field
+  // never sets it.
+  ChatCommandsProblem problem = 2;
+}
+
+message ChatCommandsProblem {
+  ChatCommandsProblemReason reason = 1;
+  // One sentence.
+  string text = 2;
+}
+
+enum ChatCommandsProblemReason {
+  CHAT_COMMANDS_PROBLEM_REASON_UNSPECIFIED = 0;
+  // It may work when it is read again.
+  CHAT_COMMANDS_PROBLEM_REASON_FAILED = 1;
+  // Sigo cannot read a list for this terminal: a remote machine, or no agent it knows.
+  CHAT_COMMANDS_PROBLEM_REASON_UNSUPPORTED = 2;
 }
 
 message ChatCommand {
-  // With its mark: "/model", "$playwright".
+  // With its mark: "/model", "$playwright". This and one space is what goes into a message.
   string name = 1;
   string description = 2;
   // What it takes after its name: "[file]".
   string hint = 3;
+  // Unspecified from a Host daemon from before these fields: such an entry goes into the draft and does not run at once.
+  ChatCommandKind kind = 4;
+  ChatCommandSource source = 5;
+}
+
+enum ChatCommandKind {
+  CHAT_COMMAND_KIND_UNSPECIFIED = 0;
+  CHAT_COMMAND_KIND_COMMAND = 1;
+  CHAT_COMMAND_KIND_SKILL = 2;
+}
+
+// Where a command or skill comes from.
+enum ChatCommandSource {
+  CHAT_COMMAND_SOURCE_UNSPECIFIED = 0;
+  CHAT_COMMAND_SOURCE_PROJECT = 1;
+  // One of the agent's own commands.
+  CHAT_COMMAND_SOURCE_BUILTIN = 2;
+  CHAT_COMMAND_SOURCE_PERSONAL = 3;
+  CHAT_COMMAND_SOURCE_PLUGIN = 4;
+  // A skill the agent ships with.
+  CHAT_COMMAND_SOURCE_SYSTEM = 5;
 }
 
 message ChatServiceReadChoicesRequest {
