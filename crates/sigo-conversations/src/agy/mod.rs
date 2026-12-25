@@ -2,6 +2,7 @@
 
 mod commands;
 pub(crate) mod resolve;
+mod skills;
 pub(crate) mod transcript;
 
 use std::fs;

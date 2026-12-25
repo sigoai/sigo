@@ -313,7 +313,7 @@ impl Service {
         let paths = AdapterPaths {
             claude_home: home.join("claude"),
             codex_home: home.join("codex"),
-            agy_home: home.join("agy"),
+            agy_home: home.join(".gemini/antigravity-cli"),
             reports: home.join("reports"),
         };
         let terminal = Arc::new(OneTerminal {
