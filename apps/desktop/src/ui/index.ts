@@ -127,3 +127,4 @@ export type {
 export { TabLight } from "./TabLight.tsx";
 export { themeColor } from "./theme-color.ts";
 export { copyText } from "./copy-text.ts";
+export { openLink } from "./open-link.ts";
