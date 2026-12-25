@@ -179,13 +179,16 @@ vi.mock("./ui/index.ts", () => ({
   Button: "Button",
   Callout: "Callout",
   Card: "Card",
+  ChatSettingsSheet: "ChatSettingsSheet",
   EmptyState: "EmptyState",
   FormScrollView: "FormScrollView",
   GlassIconButton: "GlassIconButton",
   Icon: "Icon",
   IconButton: "IconButton",
   Menu: "Menu",
+  Sheet: "Sheet",
   supportsLiquidGlass: () => false,
+  useSheet: () => ({ present: vi.fn(), dismiss: vi.fn() }),
 }));
 
 vi.mock("./account/pair-screen.tsx", () => ({
@@ -502,7 +505,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() => renderer.unmount());
   });
 
-  it("supports explicit Inbox jump from Chat RequestCard and Spaces jump from connection banner", () => {
+  it("goes Home from Chat after an answer, and to Spaces from the connection banner", () => {
     mocks.projectionChatAvailable = true;
     const { renderer } = renderShell();
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
@@ -521,8 +524,8 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     );
     expect(terminalChat(renderer)).toBeDefined();
 
-    // RequestCard "N more" calls onInbox -> clears entire stack and switches to Inbox.
-    act(() => (terminalChat(renderer)?.props.onInbox as () => void)());
+    // `Back to Home` clears the entire stack and shows the Inbox tab.
+    act(() => (terminalChat(renderer)?.props.onHome as () => void)());
     expect(terminalChat(renderer)).toBeUndefined();
     expect(botChat(renderer)).toBeUndefined();
     expect(accountHome(renderer).props.tab).toBe("inbox");

@@ -171,20 +171,20 @@ test("agents of every trusted computer appear live, and one is answered on the f
   // The answer is not lost when another page comes in front while it can still be taken back.
   await sidebarOf(page).getByRole("link", { name: "Workspaces", exact: true }).click();
   await expect(page.getByText('Answered "Yes, run command"')).toBeVisible();
-  await expect.poll(() => typed("delta"), { timeout: 20_000 }).toBe("1");
+  await expect.poll(() => typed("delta"), { timeout: 20_000 }).toBe("\r");
   await expect(group(page, "Working").locator('[data-slot="inbox-row"]')).toHaveCount(3);
   await expect(page.getByText('Answered "Yes, run command"')).toHaveCount(0);
-  expect(typed("delta")).toBe("1");
+  expect(typed("delta")).toBe("\r");
   expect(await page.evaluate(() => Reflect.get(window, "__samePage"))).toBe(true);
   // Following Inboxes asked the third computer for nothing.
   expect(access(guarded).pending).toEqual([]);
 
-  // Options that the computer cannot read are answered in the terminal.
+  // What the computer cannot read as a question is answered in the chat, on the agent's own screen.
   await openHome(page);
   tell("delta", "unclear");
   await expect(card(page, "delta")).toContainText("Pick one of these", { timeout: 20_000 });
   await expect(card(page, "delta").getByRole("group", { name: "Options" })).toHaveCount(0);
-  await card(page, "delta").getByRole("button", { name: "Open in terminal" }).click();
+  await card(page, "delta").getByRole("button", { name: "Open" }).click();
   await expect(page).toHaveURL(/layoutTab=delta-tab/);
   tell("delta", "working");
   await page.context().close();
@@ -210,7 +210,7 @@ test("a question answered at the keyboard gives way to the next one, which the l
   expect(typed("delta")).toBe(before);
 
   await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
-  await expect.poll(() => typed("delta"), { timeout: 20_000 }).toBe(`${before}1`);
+  await expect.poll(() => typed("delta"), { timeout: 20_000 }).toBe(`${before}\r`);
   await page.context().close();
 });
 

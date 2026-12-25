@@ -7,7 +7,6 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
-use crate::conversations_port::ConversationsChannelStream;
 use crate::core_mgmt::{
     AccountLinkStatusInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
     CoreSelectOutcomeInfo, CoreStateSnapshot, EnvironmentStreamCursor, EnvironmentStreamPort,
@@ -251,13 +250,6 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _request: Vec<u8>,
     ) -> BoxFuture<'a, Result<Box<dyn RpcResponseStreamPort>, EnvironmentClientError>> {
         Box::pin(async { Err(CallError::unsupported("server-streaming RPC").into()) })
-    }
-
-    /// Opens a split bidirectional `ConversationsService/Channel` stream carrying raw protobuf frames.
-    fn open_conversations_channel(
-        &self,
-    ) -> Result<ConversationsChannelStream, EnvironmentClientError> {
-        Err(CallError::unsupported("ConversationsService/Channel").into())
     }
 
     /// Executes `EnvironmentService/Ping`.

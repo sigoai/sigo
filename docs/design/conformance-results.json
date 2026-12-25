@@ -88,18 +88,6 @@
     },
     {
       "board": "ChatToolRow",
-      "file": "kind-command__status-failed__expanded-true.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ChatToolRow",
-      "file": "kind-command__status-failed__expanded-true.light.png",
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ChatToolRow",
       "file": "kind-command__status-interrupted__expanded-false.dark.png",
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
       "status": "over-threshold"
@@ -1360,18 +1348,6 @@
     },
     {
       "board": "RequestCard",
-      "file": "platform-desk__requestMode-options__settled-true.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "RequestCard",
-      "file": "platform-desk__requestMode-options__settled-true.light.png",
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "RequestCard",
       "file": "platform-desk__requestMode-question__settled-false.dark.png",
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
       "status": "over-threshold"
@@ -1379,18 +1355,6 @@
     {
       "board": "RequestCard",
       "file": "platform-desk__requestMode-question__settled-false.light.png",
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "RequestCard",
-      "file": "platform-desk__requestMode-terminal__settled-false.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "RequestCard",
-      "file": "platform-desk__requestMode-terminal__settled-false.light.png",
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
       "status": "over-threshold"
     },

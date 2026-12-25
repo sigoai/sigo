@@ -3,7 +3,7 @@
 # Component · PhoneHome phone Home (PhoneHome)
 
 - Source: [PhoneHome.dc.html](../PhoneHome.dc.html)
-- Source hash: `sha256:6c39cfd21069b9c0`
+- Source hash: `sha256:cb7bcc76c01f23e0`
 - Page title: Component · Phone Home
 - Group: Shared components
 - Preview size: 390 × 1000
@@ -201,7 +201,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Review”
 - “Later”
 - “Computer slowdown check”
-- “Waiting for an answer in the terminal”
 - “Reading powermetrics needs sudo.”
 - “Open”
 - “Audit terminal shortcuts”

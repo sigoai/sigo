@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (amended by ADR-0102)
 ---
 
 # Chat Layers: One Agent Registry, Adapters That Only Translate, One Display Layer
+
+> Amended by [ADR-0102](./0102-one-chat-state-computed-by-the-host.md): the display layer runs once, in the Host daemon. `contexts/conversations/src/display` and the Detailed view are gone, and an adapter is a table of facts and four functions.
 
 Date: 2026-12-16. Decided by the owner with [Decision 0150](../design/decisions/0150-chat-display-follows-the-claude-app.md); refines the `conversations` context of [ADR-0012](./0012-chat-view-from-agent-transcripts.md).
 

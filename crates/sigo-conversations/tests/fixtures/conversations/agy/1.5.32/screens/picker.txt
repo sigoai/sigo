@@ -1,6 +1,0 @@
-Select a conversation
-
-> 1. Investigate presence lock (2m ago)
-  2. Wire transcript tailer (1h ago)
-
-  ↑/↓ Navigate · Enter Select · esc to cancel

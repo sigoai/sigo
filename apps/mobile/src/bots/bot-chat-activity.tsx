@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, Callout, Icon, SkeletonBlocks } from "../ui/index.ts";
+import { Button, Callout, Icon, WorkingText } from "../ui/index.ts";
 
 function formatActivityEntryLabel(entry: BotActivityEntry): string {
   if (entry.kind === "delegated_answer") {
@@ -100,13 +100,13 @@ export function ActivitySummaryBlock({
         className="min-h-[32px] flex-row items-center gap-1.5 self-start"
       >
         {live ? (
-          <SkeletonBlocks>
-            <View className="size-1.5 rounded-full bg-fg-muted" />
-          </SkeletonBlocks>
+          <WorkingText>{label}</WorkingText>
         ) : (
-          <Icon accessible={false} name="time-outline" size={14} color={colors.fgSubtle} />
+          <>
+            <Icon accessible={false} name="time-outline" size={14} color={colors.fgSubtle} />
+            <Text className="text-body text-fg-subtle">{label}</Text>
+          </>
         )}
-        <Text className="text-body text-fg-subtle">{label}</Text>
         {expandable && (
           <Icon
             accessible={false}
