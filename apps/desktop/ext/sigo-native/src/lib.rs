@@ -2453,11 +2453,9 @@ impl SigoChat {
             .map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
-    /// JSON of the `ChatCommand`s for the `/` and `$` lists.
+    /// JSON of the `ChatServiceReadCommandsResponse`: the `/` and `$` list, or why there is none.
     pub async fn read_commands(view_id: String) -> Result<String, ShellError> {
-        chat_call(&view_id, |chat| async move { chat.read_commands().await })
-            .await?
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+        chat_call(&view_id, |chat| async move { chat.read_commands().await }).await
     }
 
     /// JSON of the `ChatServiceReadChoicesResponse` for one setting.

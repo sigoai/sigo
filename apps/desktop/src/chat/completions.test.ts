@@ -1,9 +1,9 @@
 import { expect, test } from "nsh/test";
 
-import type { ChatCommand } from "./chat-state.ts";
 import { completionTrigger, matchingCommands } from "./completions.ts";
+import { command as sample } from "./fixtures/chat-samples.ts";
 
-const command = (name: string): ChatCommand => ({ name, description: "", hint: "" });
+const command = (name: string) => sample(name, "");
 
 test("a list opens for a command at the start and for a skill at the start of a word", () => {
   expect(completionTrigger("/Mod")).toEqual({ mark: "/", query: "mod", start: 0 });

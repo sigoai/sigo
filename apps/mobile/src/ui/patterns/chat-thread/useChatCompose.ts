@@ -73,19 +73,19 @@ export function useChatCompose({
     setTyped({ panelId: panel.id, text: typeof next === "function" ? next(value) : next });
   }
 
-  async function sendMessage(message: string, replaceDraft = false) {
+  async function sendMessage(message: string, replaceDraft = false, withPictures = items) {
     if (!chat || !live) return;
     setProblem("");
     setUnsent(undefined);
     setEdits(false);
     onSent();
-    const paths = items.flatMap(({ path }) => path ?? []);
-    pictures?.set([]);
+    const paths = withPictures.flatMap(({ path }) => path ?? []);
+    if (withPictures.length > 0) pictures?.set([]);
     const refusal = await chat.send({ text: message, images: paths, replaceDraft });
     if (!refusal) return;
     // A message that did not go in comes back for the person to send again or edit.
     onDraftChange((current) => current || message);
-    if (items.length > 0) pictures?.set((now) => (now.length > 0 ? now : items));
+    if (withPictures.length > 0) pictures?.set((now) => (now.length > 0 ? now : withPictures));
     if (refusal.code === ChatRefusalCode.DRAFT) setUnsent(refusal.draft);
     else setProblem(refusal.text);
   }
@@ -121,6 +121,8 @@ export function useChatCompose({
     submit: () => void submit(),
     /** Sends these words as they are. */
     say: (words: string) => void sendMessage(words),
+    /** Sends one of the agent's own commands; pictures wait for the message they belong to. */
+    run: live ? (command: string) => void sendMessage(command, false, []) : undefined,
     ticked: panel ? 0 : answering.ticked.length,
     waiting: pending ? "The picture is being sent" : undefined,
     /** Only a message takes pictures. */

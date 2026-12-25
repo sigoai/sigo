@@ -1,6 +1,6 @@
 import { type App, expect, type PickFile, test } from "nsh/test";
 
-import { PHASE, status, view } from "./fixtures/chat-samples.ts";
+import { command, PHASE, status, view } from "./fixtures/chat-samples.ts";
 import { limitsOf } from "./fixtures/chat-scenes.ts";
 import { FIELD, NOW, openChat, SEND } from "./fixtures/open-chat.ts";
 
@@ -45,10 +45,13 @@ test("a setting is chosen from the agent's own list, and a refusal is said in it
 
 test("commands complete with Tab and run with Return, and Escape closes the list", async () => {
   const { app, done } = await openChat([{}], {
-    readCommands: () => [
-      { name: "/compact", description: "Make it shorter", hint: "[instructions]" },
-      { name: "/status", description: "Show the version", hint: "" },
-    ],
+    readCommands: () => ({
+      commands: [
+        command("/compact", "Make it shorter", "[instructions]"),
+        command("/status", "Show the version"),
+      ],
+      problem: null,
+    }),
   });
   await app.type(FIELD, "/");
   await app.waitFor("Show the version");
@@ -67,6 +70,29 @@ test("commands complete with Tab and run with Return, and Escape closes the list
   await app.waitUntil(() => done().length === 1);
   expect(done()).toEqual([["send", "/status", [], false]]);
   expect(app.value(FIELD)).toBe("");
+});
+
+test("a skill never runs by itself, and a list that did not load does not hold up a message", async () => {
+  const { app, done } = await openChat([{}], {
+    readCommands: () => ({
+      commands: [command("/design", "Draw", "", { kind: 2, source: 1 })],
+      problem: null,
+    }),
+  });
+  await write(app, "/de");
+  await app.waitFor("Draw");
+  await app.submit(FIELD);
+  expect(app.value(FIELD)).toBe("/design ");
+  expect(done()).toEqual([]);
+
+  const failed = await openChat([{}], {
+    readCommands: () => ({ commands: [], problem: { reason: 1, text: "It took too long." } }),
+  });
+  await write(failed.app, "/status");
+  expect(failed.app.shows("id:chat-commands")).toBe(false);
+  await failed.app.submit(FIELD);
+  await failed.app.waitUntil(() => failed.done().length === 1);
+  expect(failed.done()).toEqual([["send", "/status", [], false]]);
 });
 
 const FIRST = "id:chat-attachment-1";

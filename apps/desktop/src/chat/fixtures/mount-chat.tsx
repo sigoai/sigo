@@ -4,7 +4,7 @@ import type { SidebarInboxSliceVm } from "sigo-native";
 
 import type { ChatSession } from "../chat-session.ts";
 import { ChatPane } from "../ChatPane.tsx";
-import { detail } from "./chat-samples.ts";
+import { command, detail } from "./chat-samples.ts";
 import type { ChatScene } from "./chat-scenes.ts";
 
 /** What the capture asks a board fixture to show, one value for each axis of the board. */
@@ -29,11 +29,14 @@ function stillSession(scene: ChatScene): ChatSession {
     loadOlder: () => Promise.resolve(),
     readDetail: (id) => Promise.resolve(scene.details?.[id] ?? detail({ foot: "No output" })),
     readCommands: () =>
-      Promise.resolve([
-        { name: "/compact", description: "Make the conversation shorter", hint: "[instructions]" },
-        { name: "/model", description: "Choose the model", hint: "" },
-        { name: "/status", description: "Show version, model and account", hint: "" },
-      ]),
+      Promise.resolve({
+        commands: [
+          command("/compact", "Make the conversation shorter", "[instructions]"),
+          command("/model", "Choose the model"),
+          command("/status", "Show version, model and account"),
+        ],
+        problem: null,
+      }),
     readChoices: () =>
       Promise.resolve({
         choices: [

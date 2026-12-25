@@ -1,7 +1,8 @@
+import { takeAgentCommand } from "@sigo/commands/agent";
 import { type Accessor, computed, effect, keymap, type ListRef, signal, Text, View } from "nsh";
 
 import { Icon, type IconName, List, Popover } from "../ui/index.ts";
-import type { ChatCommand } from "./chat-state.ts";
+import type { ChatCommand, ChatCommands } from "./chat-state.ts";
 import { completionTrigger, matchingCommands } from "./completions.ts";
 
 const MENU_ROW =
@@ -24,7 +25,7 @@ export interface CommandMenuOptions {
   /** The field takes a message and has the keyboard. */
   readonly enabled: Accessor<boolean>;
   readonly draft: Accessor<string>;
-  readonly read: () => Promise<readonly ChatCommand[]>;
+  readonly read: () => Promise<ChatCommands>;
   readonly onWrite: (draft: string) => void;
   readonly onRun: (command: string) => void;
 }
@@ -42,8 +43,8 @@ export function createCommandMenu(options: CommandMenuOptions): CommandMenu {
     if (mark() === "") return;
     let over = false;
     void options.read().then(
-      (all) => {
-        if (!over) commands.set(all);
+      (list) => {
+        if (!over && list.problem === null) commands.set(list.commands);
       },
       // Without a list there is no menu, and typing goes on.
       () => undefined,
@@ -65,15 +66,12 @@ export function createCommandMenu(options: CommandMenuOptions): CommandMenu {
     const count = items().length;
     choice.set({ query: query(), row: (selected() + step + count) % count });
   };
-  const pick: CommandMenu["pick"] = ({ name, hint }, how) => {
-    // One that takes more words is completed, so they can follow. So is a skill, which is part of
-    // a message.
-    if (how === "run" && hint === "" && name.startsWith("/")) {
-      options.onWrite("");
-      options.onRun(name);
-      return;
-    }
-    options.onWrite(`${options.draft().slice(0, trigger()?.start ?? 0)}${name} `);
+  const pick: CommandMenu["pick"] = (command, how) => {
+    const draft = options.draft();
+    const start = trigger()?.start ?? 0;
+    const taken = takeAgentCommand(command, how, draft, draft.length, { start });
+    options.onWrite(taken.draft);
+    if (taken.run !== undefined) options.onRun(taken.run);
   };
   const pickSelected: CommandMenu["pickSelected"] = (how) => {
     const command = items()[selected()];

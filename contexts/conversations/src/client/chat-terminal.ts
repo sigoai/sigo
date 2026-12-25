@@ -1,4 +1,5 @@
 import {
+  ChatCommandsProblemReason,
   ChatRefusalCode,
   ChatRefusalSchema,
   ChatService,
@@ -57,6 +58,18 @@ export interface ChatAnswer {
   /** The person's own words. */
   readonly text?: string | undefined;
 }
+
+/**
+ * The `/` list of a terminal's agent.
+ *
+ * - `listed`: also when it is empty, and from a Host daemon that cannot say that it failed.
+ * - `failed`: reading it again may work; `reason` is one sentence.
+ * - `unsupported`: there is no list for this terminal, such as one on a remote machine.
+ */
+export type ChatCommandList =
+  | { readonly status: "listed"; readonly commands: readonly ChatCommand[] }
+  | { readonly status: "failed"; readonly reason: string }
+  | { readonly status: "unsupported" };
 
 export interface ChatTerminalOptions {
   readonly rpc: DaemonRpcClient;
@@ -133,13 +146,21 @@ export class ChatTerminal {
     return detail;
   }
 
-  async readCommands(): Promise<readonly ChatCommand[]> {
-    const { commands } = await this.#options.rpc.unary(
-      ChatService.method.readCommands,
-      { terminal: this.#ref },
-      { deadlineMs: CALL_DEADLINE_MS },
-    );
-    return commands;
+  /** Never rejects: typing goes on without a list. */
+  async readCommands(): Promise<ChatCommandList> {
+    try {
+      const { commands, problem } = await this.#options.rpc.unary(
+        ChatService.method.readCommands,
+        { terminal: this.#ref },
+        { deadlineMs: CALL_DEADLINE_MS },
+      );
+      if (!problem) return { status: "listed", commands };
+      return problem.reason === ChatCommandsProblemReason.UNSUPPORTED
+        ? { status: "unsupported" }
+        : { status: "failed", reason: problem.text };
+    } catch {
+      return { status: "failed", reason: this.#noReply("").text };
+    }
   }
 
   async readChoices(setting: string): Promise<{

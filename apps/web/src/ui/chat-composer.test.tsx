@@ -1,5 +1,5 @@
 import { useChat } from "@sigo/conversations/headless";
-import { ChatRefusalCode } from "@sigo/daemon-protocol";
+import { ChatCommandKind, ChatCommandSource, ChatRefusalCode } from "@sigo/daemon-protocol";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -7,6 +7,8 @@ import { ChatComposer } from "./chat-composer.tsx";
 import { createChatDrafts, type ChatDraftSlot } from "./chat-drafts.ts";
 import { fakeChat, type FakeChatScript, type FakeStatus } from "./testing/fake-chat.ts";
 
+const { COMMAND, SKILL } = ChatCommandKind;
+const { BUILTIN, PROJECT } = ChatCommandSource;
 const SETTING = { id: "model", name: "Model", value: "Opus 5.6" };
 const idle: FakeStatus = { phase: { case: "idle", value: {} }, settings: [SETTING] };
 const working: FakeStatus = {
@@ -64,8 +66,14 @@ test("the agent's commands open on `/`: one without words runs, one that takes w
     replies: {
       ReadCommands: () => ({
         commands: [
-          { name: "/model", description: "Choose a model" },
-          { name: "/compact", description: "Compact", hint: "[instructions]" },
+          { name: "/model", description: "Choose a model", kind: COMMAND, source: BUILTIN },
+          {
+            name: "/compact",
+            description: "Compact",
+            hint: "[instructions]",
+            kind: COMMAND,
+            source: BUILTIN,
+          },
         ],
       }),
     },
@@ -81,6 +89,44 @@ test("the agent's commands open on `/`: one without words runs, one that takes w
   press("Enter");
   await waitFor(() => expect(sent("Send")).toMatchObject([{ text: "/model" }]));
   expect(box()).toHaveValue("");
+});
+
+test("a skill never runs by itself, nor an entry of a computer that does not say what it is", async () => {
+  const { sent } = show({
+    status: idle,
+    replies: {
+      ReadCommands: () => ({
+        commands: [
+          { name: "/design", description: "Draw", kind: SKILL, source: PROJECT },
+          { name: "/model", description: "Choose a model" },
+          { name: "$review", description: "Review", kind: SKILL, source: PROJECT },
+        ],
+      }),
+    },
+  });
+  for (const [typed, taken] of [
+    ["/de", "/design "],
+    ["/mo", "/model "],
+    ["then $re", "then $review "],
+  ] as const) {
+    write(typed);
+    await screen.findByRole("listbox");
+    press("Enter");
+    expect(box()).toHaveValue(taken);
+  }
+  expect(sent("Send")).toEqual([]);
+});
+
+test("without a list of commands there is no menu, and the message goes out as it is written", async () => {
+  const { sent } = show({
+    status: idle,
+    replies: { ReadCommands: () => ({ problem: { reason: 1, text: "It took too long." } }) },
+  });
+  write("/model");
+  await waitFor(() => expect(sent("ReadCommands")).toHaveLength(1));
+  expect(screen.queryByRole("listbox")).toBeNull();
+  press("Enter");
+  await waitFor(() => expect(sent("Send")).toMatchObject([{ text: "/model" }]));
 });
 
 test("`@` finds files, and Esc closes the list without stopping the agent", async () => {

@@ -15,6 +15,7 @@ import { motionDurations } from "../../foundation/motionTokens.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { AnsweredRequest, RequestCard } from "../request-card/RequestCard.tsx";
 import type { ChatAnswering } from "../request-card/useChatAnswer.ts";
+import { ChatCommandPicker } from "./ChatCommandPicker.tsx";
 import { ChatField, ChatFieldAttach } from "./ChatField.tsx";
 import { ChatNote } from "./ChatNote.tsx";
 import { ChatPanelView } from "./ChatPanelView.tsx";
@@ -85,7 +86,8 @@ export function ChatBottom(props: ChatBottomProps) {
         style={{ paddingBottom: padding }}
       >
         {!typing && nextStep}
-        {picks.picks.length > 0 && <ChatPicker label={picks.label} picks={picks.picks} />}
+        {picks.files.length > 0 && <ChatPicker picks={picks.files} />}
+        {picks.commands && <ChatCommandPicker menu={picks.commands} />}
         <View
           testID="chat-card"
           className={`bg-surface-card ${bottomCard} ${ios ? "border-[0.5px] border-line-glass" : ""}`}

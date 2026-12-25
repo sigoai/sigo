@@ -274,7 +274,20 @@ export interface ChatCommand {
   readonly name: string;
   readonly description: string;
   readonly hint: string;
+  /** `ChatCommandKind`; 0 from an older Host daemon. */
+  readonly kind: number;
+  /** `ChatCommandSource`; 0 from an older Host daemon. */
+  readonly source: number;
 }
+
+/** `ChatServiceReadCommandsResponse`. */
+export interface ChatCommands {
+  readonly commands: readonly ChatCommand[];
+  /** Why there is no list; null with a list, also an empty one. */
+  readonly problem: { readonly reason: number; readonly text: string } | null;
+}
+/** `ChatCommandsProblemReason`: there is no list for this terminal, and reading it again does not help. */
+export const COMMANDS_UNSUPPORTED = 2;
 
 export interface ChatChoice {
   readonly id: string;

@@ -61,7 +61,10 @@ export function fakeChat() {
     retry: vi.fn<ChatTerminal["retry"]>(),
     loadOlder: vi.fn<ChatTerminal["loadOlder"]>(async () => undefined),
     readDetail: vi.fn<ChatTerminal["readDetail"]>(async () => undefined),
-    readCommands: vi.fn<ChatTerminal["readCommands"]>(async () => []),
+    readCommands: vi.fn<ChatTerminal["readCommands"]>(async () => ({
+      status: "listed",
+      commands: [],
+    })),
     readChoices: vi.fn<ChatTerminal["readChoices"]>(async () => ({
       choices: [],
       moreCommand: "",

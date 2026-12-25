@@ -1,4 +1,9 @@
-import { ChatRefusalCode, DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import {
+  ChatCommandsProblemReason,
+  ChatRefusalCode,
+  DaemonRpcError,
+  StatusCode,
+} from "@sigo/daemon-protocol";
 import { createFakeRpcClient, type FakeRpcCall } from "@sigo/daemon-protocol/testing";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -313,4 +318,36 @@ test("older rows go before the ones shown, and are read once at a time", async (
   // Nothing is older now.
   await chat.loadOlder();
   expect(calls).toHaveLength(1);
+});
+
+test("a list, no list, and why there is none are told apart", async () => {
+  const design = { name: "/design", description: "Draw", kind: 2, source: 1 };
+  const { FAILED, UNSUPPORTED } = ChatCommandsProblemReason;
+  const read = async (reply: unknown) =>
+    await connect(() => {
+      if (reply instanceof Error) throw reply;
+      return reply;
+    }).chat.readCommands();
+
+  expect(await read({ commands: [design] })).toMatchObject({
+    status: "listed",
+    commands: [design],
+  });
+  expect(await read({})).toEqual({ status: "listed", commands: [] });
+  // An older Host daemon does not say what an entry is.
+  expect(await read({ commands: [{ name: "/model" }] })).toMatchObject({
+    status: "listed",
+    commands: [{ name: "/model", hint: "", kind: 0, source: 0 }],
+  });
+  expect(await read({ problem: { reason: FAILED, text: "It took too long." } })).toEqual({
+    status: "failed",
+    reason: "It took too long.",
+  });
+  expect(await read({ problem: { reason: UNSUPPORTED, text: "Not here." } })).toEqual({
+    status: "unsupported",
+  });
+  expect(await read(new DaemonRpcError(StatusCode.UNAVAILABLE, "gone"))).toEqual({
+    status: "failed",
+    reason: "MacBook Pro did not reply.",
+  });
 });

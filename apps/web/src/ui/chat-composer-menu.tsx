@@ -1,3 +1,4 @@
+import type { ChatCommandList } from "@sigo/conversations/client";
 import type { ChatCommand } from "@sigo/daemon-protocol";
 import { File, Folder } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
@@ -58,7 +59,7 @@ export function useComposerMenu({
   readonly draft: string;
   readonly caret: number;
   readonly searchFiles: SearchChatFiles | undefined;
-  readonly readCommands: () => Promise<readonly ChatCommand[]>;
+  readonly readCommands: () => Promise<ChatCommandList>;
 }): ComposerMenu | undefined {
   const word = enabled ? MARKED.exec(draft.slice(0, caret))?.[1] : undefined;
   const start = word === undefined ? -1 : caret - word.length;
@@ -123,18 +124,17 @@ function useFiles(
 /** Read each time the list opens, so a new command or skill shows up. */
 function useCommands(
   open: boolean,
-  readCommands: () => Promise<readonly ChatCommand[]>,
+  readCommands: () => Promise<ChatCommandList>,
 ): readonly ChatCommand[] {
   const [commands, setCommands] = useState<readonly ChatCommand[]>([]);
   const read = useEffectEvent(readCommands);
   useEffect(() => {
     if (!open) return;
     let live = true;
-    read().then(
-      (listed) => live && setCommands(listed),
-      // Without a list there is no menu; typing goes on.
-      () => undefined,
-    );
+    // Without a list there is no menu; typing goes on.
+    void read().then((list) => {
+      if (live && list.status === "listed") setCommands(list.commands);
+    });
     return () => {
       live = false;
     };

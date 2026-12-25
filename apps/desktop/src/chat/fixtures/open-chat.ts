@@ -44,7 +44,7 @@ export async function openChat(
         "SigoChat.retry": () => calls.push(["retry"]),
         "SigoChat.loadOlder": () => calls.push(["loadOlder"]),
         "SigoChat.readDetail": answers("readDetail", detail({ foot: "No output" })),
-        "SigoChat.readCommands": answers("readCommands", []),
+        "SigoChat.readCommands": answers("readCommands", { commands: [], problem: null }),
         "SigoChat.readChoices": answers("readChoices"),
         "SigoChat.send": answers("send"),
         "SigoChat.answer": answers("answer"),

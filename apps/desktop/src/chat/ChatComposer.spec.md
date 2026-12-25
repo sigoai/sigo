@@ -23,9 +23,9 @@ None.
 ## States
 
 - `agent`: claude / codex / agy
-- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / commandRemote / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear
+- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear
 
-`command` to `commandRemote`, `skill` and `skillFilter` are the `/` and `$` menu of [decision 0200](../../../../docs/design/decisions/0200-chat-commands-and-skills-from-the-agent.md): groups, where a row comes from, and one line of words when there is no list. `ChatCommandList` still draws one flat list, and nothing at all while there is none, until SIGO-1305.
+`command` to `commandFailed`, `skill` and `skillFilter` are the `/` and `$` menu of [decision 0200](../../../../docs/design/decisions/0200-chat-commands-and-skills-from-the-agent.md): groups, where a row comes from, and one line of words when there is no list. `ChatCommandList` still draws one flat list, and nothing at all while there is none, until SIGO-1305. What a choice does is `takeAgentCommand` of `@sigo/commands/agent`: only a built-in command that takes nothing is sent at once.
 
 ## Props mapping
 
