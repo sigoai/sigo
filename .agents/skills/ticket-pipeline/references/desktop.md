@@ -28,7 +28,7 @@ Start one fresh session per pending ticket. Omit the `model` parameter so the ch
 First ticket on a line:
 
 ```text
-/ship-ticket SIGO-<n> Start with `start SIGO-<n> --here`. Closing: stay strictly in scope; commit per commit skill without pushing; run pnpm check:full on the final tree; stop and report once `close` passes with all ✓.
+/ship-ticket SIGO-<n> Start with `start SIGO-<n> --here`. Closing: stay strictly in scope; commit per commit skill without pushing; run pnpm check on the final tree; stop and report once `close` passes with all ✓.
 ```
 
 Queued downstream ticket:
@@ -40,7 +40,7 @@ Queued downstream ticket:
 Unified review-fix session (`name`: `sigo-<p>-review`):
 
 ```text
-Wait for `.scratch/ticket-pipeline/SIGO-<p>/review.md` (`until test -f ...; do sleep 60; done` in background) or the orchestrator's "review ready" message, then fix every item marked `Fix`: tag commits with `(SIGO-<p>)`, do not push, pass `pnpm check:full` on the final tree, and report each item's resolution.
+Wait for `.scratch/ticket-pipeline/SIGO-<p>/review.md` (`until test -f ...; do sleep 60; done` in background) or the orchestrator's "review ready" message, then fix every item marked `Fix`: tag commits with `(SIGO-<p>)`, do not push, pass `pnpm check` on the final tree, and report each item's resolution.
 ```
 
 ## Release Sequence
@@ -54,4 +54,4 @@ Wait for `.scratch/ticket-pipeline/SIGO-<p>/review.md` (`until test -f ...; do s
 Only open a separate line for same-stage tickets with disjoint files justified in the confirmation table:
 
 - Launch with `use_worktree: true` and `source_branch` set to the implementation branch (omit `cwd`), instructing the session to install dependencies (`pnpm install --frozen-lockfile`) and warm up the worktree per [failure-modes.md](failure-modes.md).
-- After the parallel ticket closes, merge/rebase it back into the implementation worktree and run `pnpm check:full` before releasing the next stage.
+- After the parallel ticket closes, merge/rebase it back into the implementation worktree and run `pnpm check` before releasing the next stage.

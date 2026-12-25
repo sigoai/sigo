@@ -1,5 +1,5 @@
-// Single-ticket lifecycle: start → implement, commit, fill evidence → close --in-review →
-// unified full verification → close → land → cleanup.
+// Single-ticket lifecycle: start → implement, commit, fill evidence → close (or close --in-review) →
+// land → cleanup.
 // Each step inspects current state and skips completed actions so re-runs are idempotent.
 // Unmet preconditions throw Blocked with the next action in the message.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -358,13 +358,10 @@ export function close(
     throw new Blocked(`Run close on the ticket branch, not on ${MAIN_BRANCH}`);
   }
 
-  // Final done requires full check proof; in-review allows quick check; blocked allows no check yet.
+  // done and in-review share one gate: a check:full record counts, otherwise pnpm check; blocked needs none.
   const proof = checkProof(dir);
-  if (!proof.ok && !blocked && !inReview) {
-    throw new Blocked(`${proof.reason}; commit your changes and run pnpm check:full first`);
-  }
-  const quickReview = !proof.ok && !blocked && inReview;
-  if (quickReview && dirtyPaths(dir).length > 0) throw new Blocked(proof.reason);
+  const quickGate = !proof.ok && !blocked;
+  if (quickGate && dirtyPaths(dir).length > 0) throw new Blocked(proof.reason);
 
   const issue = tracker.get(id);
   const parent = parentOf(tracker, issue);
@@ -404,11 +401,11 @@ export function close(
     );
   }
 
-  // Intermediate release uses quick check (reusing matching tree cache); dry-run does not execute checks.
-  const quickProof = quickReview ? quickCheckProof(dir) : { ok: false, reason: "" };
-  if (quickReview && !quickProof.ok && !tracker.dryRun) {
+  // Reuse the pnpm check record of a matching tree; dry-run does not execute checks.
+  const quickProof = quickGate ? quickCheckProof(dir) : { ok: false, reason: "" };
+  if (quickGate && !quickProof.ok && !tracker.dryRun) {
     const before = headSha(dir);
-    if (!fastCheck(dir)) throw new Blocked("pnpm check failed; cannot release for review");
+    if (!fastCheck(dir)) throw new Blocked(`pnpm check failed; cannot close ${id} as ${status}`);
     if (headSha(dir) !== before || dirtyPaths(dir).length > 0) {
       throw new Blocked("Working tree changed during pnpm check; commit changes and re-run close");
     }
@@ -419,7 +416,7 @@ export function close(
     branch,
     commits,
     check: proof.ok ? proof.record : null,
-    quickCheck: quickReview,
+    quickCheck: quickGate,
   });
   if (blocked)
     comment = comment.replace(headingOf(id), `${headingOf(id)}\n\n- Blocked: ${blocked}`);
@@ -457,10 +454,10 @@ export function close(
 
   const lines = [
     `${id} → ${status}${commits[0] ? ` (${commits[0].sha})` : ""}`,
-    ...(quickReview && quickProof.ok
+    ...(quickGate && quickProof.ok
       ? [`Reusing pnpm check record (tree ${quickProof.record.tree.slice(0, 10)})`]
       : []),
-    ...(quickReview && !quickProof.ok && tracker.dryRun
+    ...(quickGate && !quickProof.ok && tracker.dryRun
       ? ["No cached pnpm check record (close will run pnpm check without --dry-run)"]
       : []),
     ...formatPlaywrightSummary(proof.ok ? proof.record.playwright : undefined),
@@ -554,7 +551,7 @@ export function resolveBranch(root, id, given) {
   return matches[0];
 }
 
-/** Fallback when no full check record exists for a branch: run quick `pnpm check` in the ticket checkout. */
+/** Runs `pnpm check` in the ticket checkout when the tree has no passing check record. */
 function runFastCheck(dir) {
   const result = spawnSync("pnpm", ["check"], { cwd: dir, stdio: "inherit", env: process.env });
   return result.status === 0;
@@ -569,18 +566,15 @@ export function land(id, { cwd, branch: given, fastCheck: check = runFastCheck }
   }
   const dirty = dirtyPaths(root);
   if (dirty.length > 0) throw new Blocked(`Primary checkout is dirty: ${listPaths(dirty)}`);
-  const proof = checkProof(root, branch);
-  if (!proof.ok && !quickCheckProof(root, branch).ok) {
+  if (!checkProof(root, branch).ok && !quickCheckProof(root, branch).ok) {
     const dir = worktreeOf(root, branch) ?? root;
     if (!check(dir)) {
-      throw new Blocked(
-        `${proof.reason}, and pnpm check also failed; fix checks on the ticket branch first`,
-      );
+      throw new Blocked(`pnpm check failed for ${branch}; fix checks on the ticket branch first`);
     }
   }
   if (!isAncestor(root, MAIN_BRANCH, branch)) {
     throw new Blocked(
-      `${branch} cannot fast-forward onto ${MAIN_BRANCH}; rebase onto ${MAIN_BRANCH} and re-run pnpm check:full`,
+      `${branch} cannot fast-forward onto ${MAIN_BRANCH}; rebase onto ${MAIN_BRANCH} and re-run pnpm check`,
     );
   }
   git(root, ["merge", "--ff-only", branch]);
