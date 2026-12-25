@@ -3,12 +3,13 @@ import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react
 import { useEffect, useRef } from "react";
 
 import type { BotsProblem } from "../client.ts";
-import type { BotTaskInboxEntry } from "../contract.ts";
+import type { BotSummary, BotTaskInboxEntry } from "../contract.ts";
 import { environmentBotsFor } from "./bot-cache.ts";
 import { acquireBotCatalog, retryBotCatalog } from "./bot-catalog-stream.ts";
 import {
   botCatalogQueryOptions,
   botInboxQueryOptions,
+  botQueryKeys,
   BotCatalogLockedError,
   type BotCatalogRead,
   type BotEnvironmentTarget,
@@ -119,10 +120,22 @@ export function useAccountBotQueries(
 export function useEnvironmentBot<T>(
   environmentKey: string,
   botId: string,
-  selector: (bot: import("../contract.ts").BotSummary | undefined) => T,
+  selector: (bot: BotSummary | undefined) => T,
 ): T | undefined {
   const environments = environmentBotsFor(useQueryClient());
   return useKeyedStore(environments.store, environmentKey, (state) =>
     selector(state.catalog?.bots.find((bot) => bot.id === botId)),
   );
+}
+
+/** What the last read list of Bots says about one Bot: enough for its name and picture before its conversation is there. */
+export function useListedBot(environmentKey: string, botId: string): BotSummary | undefined {
+  const lists = useQueryClient().getQueriesData<BotCatalogRead>({
+    queryKey: botQueryKeys.list(environmentKey),
+  });
+  for (const [, list] of lists) {
+    const bot = list?.bots.find(({ id }) => id === botId);
+    if (bot) return bot;
+  }
+  return undefined;
 }

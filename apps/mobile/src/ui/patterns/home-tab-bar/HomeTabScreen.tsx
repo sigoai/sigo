@@ -12,7 +12,7 @@ export function HomeTabScreen({ tab }: { readonly tab: HomeTabKey }) {
       <View
         style={styles.fill}
         className={
-          tab === "computers" || (tab === "bots" && Platform.OS === "ios")
+          tab === "spaces" || (tab === "bots" && Platform.OS === "ios")
             ? "bg-surface-grouped"
             : "bg-surface-canvas"
         }

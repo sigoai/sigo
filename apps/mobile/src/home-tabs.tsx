@@ -6,8 +6,9 @@ import type { Workspace } from "@sigo/workspaces/contract";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
-import type { OpenedSpaceTarget } from "./account/computer-tree-section.tsx";
-import type { IndexedSpace } from "./account/computers-home.tsx";
+import { HomeSpacesTab } from "./account/home-spaces-tab.tsx";
+import type { OpenedSpaceTarget } from "./account/space-target.ts";
+import type { IndexedSpace } from "./account/spaces-home.tsx";
 import { useComputers } from "./account/use-computers.ts";
 import { useBotPreferences } from "./bots/bot-preferences.ts";
 import {
@@ -26,7 +27,7 @@ import {
 import { useApprovedReads } from "./environment/use-approved-reads.ts";
 import { useMobilePrewarm } from "./environment/use-mobile-prewarm.ts";
 import { HomeOverlays } from "./home-tabs-overlays.tsx";
-import { HomeComputersTab, HomeTabsShell } from "./home-tabs-shell.tsx";
+import { HomeTabsShell } from "./home-tabs-shell.tsx";
 import {
   InboxScreen,
   type InboxVerification,
@@ -43,10 +44,10 @@ import type { TerminalPlace } from "./terminal-link.ts";
 import { useContainerInbox } from "./workspaces/use-container-inbox.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspaces/workspace-join-state.ts";
 
-// Signed-in home screen: phone screens use native bottom tabs `Inbox / Bots / Computers` (launching on Inbox, Decision 0053).
+// Signed-in home screen: phone screens use native bottom tabs `Inbox / Bots / Spaces` (launching on Inbox, Decision 0053).
 // Wide windows (iPad split view, IPadSplit) mirror desktop in `SplitSidebar`: jump search in the column bar, Bots section, Inbox, and docked Spaces at bottom.
 
-export type HomeTab = "inbox" | "bots" | "computers";
+export type HomeTab = "inbox" | "bots" | "spaces";
 
 export function HomeTabs({
   service,
@@ -58,18 +59,18 @@ export function HomeTabs({
   onInlineReply,
   active,
   inboxActive,
-  computersOpen,
-  onComputersOpen,
+  spacesOpen,
+  onSpacesOpen,
   tab,
   onTab,
   verification,
-  computersNode,
+  spacesNode,
   indexedSpaces,
-  computersBack,
+  spacesBack,
   openSpace,
   openTerminal,
   openBot,
-  showInComputers,
+  showInSpaces,
   account,
   onOpenAccount,
   onConfirmDevice,
@@ -97,25 +98,25 @@ export function HomeTabs({
   /** Whether the Inbox is on the screen: the terminals that wait are followed only then. */
   inboxActive: boolean;
   /** Whether the Spaces section is expanded in wide windows; the shell uses this to decide whether to keep polling (SIGO-195 review A9). */
-  computersOpen: boolean;
-  onComputersOpen: (open: boolean) => void;
+  spacesOpen: boolean;
+  onSpacesOpen: (open: boolean) => void;
   tab: HomeTab;
   onTab: (tab: HomeTab) => void;
   /** Request carried by tapping a push notification; verified upon entering Inbox. */
   verification: InboxVerification | undefined;
-  computersNode: ReactNode;
+  spacesNode: ReactNode;
   /** Indexed Spaces across connected computers for navigation-bar search. */
   indexedSpaces?: readonly IndexedSpace[] | undefined;
   /** Optional in-tab back action (e.g. leaving device confirmation). */
-  computersBack?: BackAction | undefined;
+  spacesBack?: BackAction | undefined;
   /** Push IOSSpaceDetail for the selected Space. */
-  openSpace?: ((target: OpenedSpaceTarget) => void) | undefined;
+  openSpace: (target: OpenedSpaceTarget) => void;
   /** `title`: known terminal title when opened from sidebar; `place`: working directory and computer name for the right-pane subtitle. */
   openTerminal: (reference: TerminalReference, title?: string, place?: TerminalPlace) => void;
   /** Open a Bot conversation (full-screen on phone, right pane on iPad). */
-  openBot: (ref: SelectedBotRef, environmentName: string, online: boolean) => void;
+  openBot: (ref: SelectedBotRef) => void;
   /** Switch to Computers and focus this computer. */
-  showInComputers: (computer: { id: string; name: string }) => void;
+  showInSpaces: (computer: { id: string; name: string }) => void;
   /** Account shown in the Settings account section. */
   account: { name: string; email: string };
   /** Legacy account row fallback when Settings does not host Sign out / Delete account. */
@@ -241,14 +242,6 @@ export function HomeTabs({
     item.connected && item.inbox ? item.inbox.entries : [],
   );
 
-  function openBotWithContext(ref: SelectedBotRef) {
-    const matched = accountBots.entries.find(
-      (item) => item.environmentId === ref.environmentId && item.bot.id === ref.botId,
-    );
-    const computer = computers?.environments.find((item) => item.id === ref.environmentId);
-    openBot(ref, matched?.environmentName ?? computer?.name ?? "Computer", matched?.online ?? true);
-  }
-
   async function answerBotTaskCard(entry: BotTaskInboxEntry, answer: BotDecisionAnswer) {
     const card = entry.pendingCard;
     if (!card) return { ok: false, reason: "not_found" };
@@ -301,18 +294,18 @@ export function HomeTabs({
             status={accountBots.status}
             onRetry={accountBots.retry}
             selected={selectedBot}
-            onSelectBot={openBotWithContext}
+            onSelectBot={openBot}
             onNewBot={() => setNewBotOpen(true)}
           />
         )
       }
       onInlineReply={onInlineReply}
       openTerminal={openTerminal}
-      showInComputers={showInComputers}
+      showInSpaces={showInSpaces}
       onSettings={() => setSettings(true)}
       botTasks={accountBots.inboxTasks}
       mutedBotKeys={mutedBotKeys}
-      onOpenBot={openBotWithContext}
+      onOpenBot={openBot}
       onViewBotCard={setInspectingCard}
       onAnswerBotQuestion={answerBotTaskCard}
       onToggleMuteBot={toggleBotMute}
@@ -330,7 +323,7 @@ export function HomeTabs({
       now={now}
       status={accountBots.status}
       onRetry={accountBots.retry}
-      onOpenBot={openBotWithContext}
+      onOpenBot={openBot}
       onNewBot={() => setNewBotOpen(true)}
       onToggleMute={toggleBotMute}
       onTogglePin={toggleBotPin}
@@ -356,7 +349,7 @@ export function HomeTabs({
         }
         onOpenComputer={(computer) => {
           setSettings(false);
-          showInComputers(computer);
+          showInSpaces(computer);
         }}
         onSignOut={onSignOut}
         onDeleteAccount={onDeleteAccount}
@@ -366,24 +359,26 @@ export function HomeTabs({
         onTab={onTab}
         inbox={inbox}
         botsTab={botsTab}
-        computersNode={computersNode}
-        computersTabNode={
-          <HomeComputersTab
+        spacesNode={spacesNode}
+        spacesTabNode={
+          <HomeSpacesTab
+            service={service}
+            computers={computers?.environments}
             inboxes={inboxes}
             indexedSpaces={indexedSpaces}
             accountName={account.name}
             onConfirmDevice={onConfirmDevice}
             openSpace={openSpace}
             openTerminal={openTerminal}
-            onOpenComputer={showInComputers}
-            computersBack={computersBack}
-            computersNode={computersNode}
+            onOpenComputer={showInSpaces}
+            spacesBack={spacesBack}
+            spacesNode={spacesNode}
           />
         }
         indexedSpaces={indexedSpaces}
-        computersOpen={computersOpen}
-        onComputersOpen={onComputersOpen}
-        computersBack={computersBack}
+        spacesOpen={spacesOpen}
+        onSpacesOpen={onSpacesOpen}
+        spacesBack={spacesBack}
         openSpace={openSpace}
         openTerminal={openTerminal}
       />
@@ -403,7 +398,7 @@ export function HomeTabs({
             onOpen: () => setNewBotOpen(true),
             onClose: () => setNewBotOpen(false),
             onOpenSettings: () => setSettings(true),
-            openBot: (ref, name, online) => openBot(ref, name, online),
+            openBot,
           },
           decision: { entry: inspectingCard, onClose: () => setInspectingCard(undefined) },
           queue: { open: queueOpen, onClose: () => setQueueOpen(false) },

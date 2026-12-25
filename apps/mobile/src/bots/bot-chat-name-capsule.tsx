@@ -1,4 +1,5 @@
 // Bot chat name capsule: pinned-bar Bot home toggle with the model readiness dot.
+import type { BotSummary } from "@sigo/bots/contract";
 import type { BotConversationViewState } from "@sigo/bots/headless";
 import { Pressable, Text } from "react-native";
 
@@ -11,11 +12,13 @@ export function BotChatNameCapsule({
   bot,
   readiness,
   expanded,
+  disabled,
   onPress,
 }: {
-  readonly bot: NonNullable<BotConversationViewState["bot"]>;
+  readonly bot: Pick<BotSummary, "name" | "avatar">;
   readonly readiness: BotConversationViewState["modelReadiness"];
   readonly expanded: boolean;
+  readonly disabled: boolean;
   readonly onPress: () => void;
 }) {
   const colors = useThemeColors();
@@ -24,7 +27,8 @@ export function BotChatNameCapsule({
       testID="bot-chat-name-capsule"
       accessibilityRole="button"
       accessibilityLabel={`${bot.name} home`}
-      accessibilityState={{ expanded }}
+      accessibilityState={{ expanded, disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={[
         styles.nameCapsule,

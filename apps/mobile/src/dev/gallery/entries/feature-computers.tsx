@@ -1,16 +1,20 @@
-// Gallery: what the Computers page shows for each state of board IOSSpaces.
+// Gallery: what the Spaces page shows for each state of board IOSSpaces.
 import type { EnvironmentProjectionState } from "@sigo/environment/contract";
+import { computerSpaces } from "@sigo/layout/client";
 import { ScrollView, StyleSheet, View } from "react-native";
 
 import { DirectoryNote, DirectoryShape } from "../../../account/computer-directory-note.tsx";
 import { ComputerSectionHeader } from "../../../account/computer-section-header.tsx";
 import { ComputerTreeSection } from "../../../account/computer-tree-section.tsx";
+import { SpaceDetail } from "../../../account/space-detail.tsx";
 import { resolveComputerBanner } from "../../../environment/connection-scope.ts";
 import { noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 import {
   MAC_MINI,
   MACBOOK,
+  NEW_COMPUTER,
+  SPLIT,
   VPS,
   WORKTREES,
   type ComputerFixture,
@@ -30,11 +34,14 @@ function Computers({
   off,
   note,
   lost,
+  tree = false,
 }: {
   readonly list: readonly ComputerFixture[];
   readonly off?: string;
   readonly note?: "noConnection" | "loading";
   readonly lost?: string;
+  /** The iPad sidebar. */
+  readonly tree?: boolean;
 }) {
   return (
     <ScrollView className="bg-surface-grouped" contentContainerStyle={styles.page}>
@@ -67,7 +74,9 @@ function Computers({
               entries={computer.entries}
               off={away}
               {...(computer.name === lost && { banner: LOST, retryConnection: noop })}
-              startOpen={index === 0}
+              tree={tree ? { startOpen: index === 0 } : undefined}
+              onNewSpace={noop}
+              onOpenOutside={noop}
               onRetry={noop}
               onOpenSpace={noop}
               onOpenTerminal={noop}
@@ -79,18 +88,56 @@ function Computers({
   );
 }
 
+/** The first Space of a computer, as its page shows it. */
+function SpacePage({ of }: { readonly of: ComputerFixture }) {
+  const [space] = computerSpaces(of.directory.cores, of.layouts);
+  return (
+    space && (
+      <SpaceDetail
+        space={space}
+        directory={of.directory}
+        layout={of.layouts[0]}
+        inboxes={[
+          {
+            computer: { id: of.name, name: of.name, online: true },
+            connected: true,
+            refused: undefined,
+            inbox: { entries: [...of.entries], fallback: null },
+          },
+        ]}
+        loading={false}
+        failed={false}
+        active={false}
+        onAddTerminal={noop}
+        onRetry={noop}
+        onOpenTerminal={noop}
+      />
+    )
+  );
+}
+
 const ALL = [MACBOOK, MAC_MINI, VPS];
 
 export const computersFeatureEntries: readonly GalleryEntry[] = [
   {
-    component: "ComputersHome",
+    component: "SpacesHome",
     states: [
       { label: "state=open", render: () => <Computers list={ALL} /> },
+      { label: "state=nothingRuns", render: () => <Computers list={[NEW_COMPUTER]} /> },
+      { label: "iPad sidebar", render: () => <Computers list={[WORKTREES]} tree /> },
       { label: "state=worktrees", render: () => <Computers list={[WORKTREES]} /> },
       { label: "state=offline", render: () => <Computers list={[VPS, MACBOOK]} off="vps-tokyo" /> },
       { label: "state=reconnecting", render: () => <Computers list={ALL} lost="MacBook Pro" /> },
       { label: "state=noConnection", render: () => <Computers list={ALL} note="noConnection" /> },
       { label: "state=loading", render: () => <Computers list={[]} note="loading" /> },
+    ],
+  },
+  {
+    component: "SpaceDetail",
+    states: [
+      { label: "state=open", render: () => <SpacePage of={MACBOOK} /> },
+      { label: "state=split", render: () => <SpacePage of={SPLIT} /> },
+      { label: "state=nothingRuns", render: () => <SpacePage of={MAC_MINI} /> },
     ],
   },
 ];

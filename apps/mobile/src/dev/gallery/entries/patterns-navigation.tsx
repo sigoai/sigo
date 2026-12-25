@@ -98,7 +98,7 @@ function FilterChipsDemo() {
   );
 }
 
-type TabKey = "inbox" | "bots" | "computers";
+type TabKey = "inbox" | "bots" | "spaces";
 
 function HomeTabBarDemo() {
   const [selected, setSelected] = useState<TabKey>("inbox");
@@ -119,8 +119,8 @@ function HomeTabBarDemo() {
             icon: { sf: "circle.hexagongrid.fill", md: "hub" },
           },
           {
-            key: "computers",
-            label: "Computers",
+            key: "spaces",
+            label: "Spaces",
             icon: { sf: "square.stack.fill", md: "view_agenda" },
           },
         ]}
@@ -130,7 +130,7 @@ function HomeTabBarDemo() {
           <Text className="p-4 text-body text-fg">Inbox · Native glass tab bar · 3 need you</Text>
         }
         bots={<Text className="p-4 text-body text-fg">Bots · Chat list</Text>}
-        computers={<Text className="p-4 text-body text-fg">Computers · Native tab</Text>}
+        spaces={<Text className="p-4 text-body text-fg">Spaces · Native tab</Text>}
       />
     </View>
   );

@@ -423,7 +423,7 @@ describe("TerminalObserver 断线保帧", () => {
     await flush();
   });
 
-  it("declares the phone native bar with More, keeps Back to Computers out of More, and declares the same bar in the iPad detail column", async () => {
+  it("declares the phone native bar with More, keeps Back to Spaces out of More, and declares the same bar in the iPad detail column", async () => {
     vi.mocked(openTerminalChannel).mockImplementation(
       openWith(async function* () {
         yield* [];
@@ -441,7 +441,7 @@ describe("TerminalObserver 断线保帧", () => {
             onAccessRequired={vi.fn()}
             pageHeader={{ title: "demo", contentBehindBar: false, hidden: headerHidden }}
             headerHidden={headerHidden}
-            onComputers={vi.fn()}
+            onSpaces={vi.fn()}
           />
         </PageHeaderSlotProvider>,
       );
@@ -454,7 +454,7 @@ describe("TerminalObserver 断线保帧", () => {
     expect(tools.open).toHaveBeenCalledTimes(1);
     // Phone draws no in-content glass trigger; the native bar owns back, title, and More.
     expect(phone.container.queryAll((element) => element.type === "ToolsTrigger")).toHaveLength(0);
-    expect("onComputers" in toolsMenu(phone).props).toBe(false);
+    expect("onSpaces" in toolsMenu(phone).props).toBe(false);
 
     // Landscape with the keyboard up: the bar hides and More stays reachable in the compact row.
     act(() => render(true));
@@ -473,7 +473,7 @@ describe("TerminalObserver 断线保帧", () => {
             onAccessRequired={vi.fn()}
             pageHeader={{ title: "demo", contentBehindBar: false, hideBackButton: true }}
             tablet
-            onComputers={vi.fn()}
+            onSpaces={vi.fn()}
           />
         </PageHeaderSlotProvider>,
       ),

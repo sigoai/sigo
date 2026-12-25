@@ -3,7 +3,7 @@
 # iOS · Scan to connect (IOSPair)
 
 - Source: [IOSPair.dc.html](../IOSPair.dc.html)
-- Source hash: `sha256:006afa0db2a87a3a`
+- Source hash: `sha256:60c1173ae546933b`
 - Page title: iOS · Scan the code
 - Group: iOS
 - Preview size: 390 × 844

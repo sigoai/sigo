@@ -28,7 +28,7 @@ vi.mock("./use-account.ts", () => ({
   }),
 }));
 vi.mock("./device-confirm.tsx", () => ({ DeviceConfirmScreen: "DeviceConfirmScreen" }));
-vi.mock("./computers-home.tsx", () => ({ ComputersHome: "ComputersHome" }));
+vi.mock("./spaces-home.tsx", () => ({ SpacesHome: "SpacesHome" }));
 vi.mock("./welcome-screen.tsx", () => ({ WelcomeScreen: "WelcomeScreen" }));
 vi.mock("./service-switch.tsx", () => ({
   ServiceSwitch: "ServiceSwitch",
@@ -37,15 +37,16 @@ vi.mock("./service-switch.tsx", () => ({
 vi.mock("./account-client.ts", () => ({}));
 
 import { AccountHome } from "./account-home.tsx";
+import { selectSpacesFilter, spacesFilterStore } from "./spaces-filter.ts";
 
 function render(split: boolean) {
   const props = {
     service: new URL("https://api.sigo.sh"),
     split,
     active: true,
-    computersActive: true,
-    computersOpen: false,
-    onComputersOpen: vi.fn(),
+    spacesActive: true,
+    spacesOpen: false,
+    onSpacesOpen: vi.fn(),
     tab: "inbox",
     onTab: vi.fn(),
     onSignedIn: vi.fn(),
@@ -62,14 +63,20 @@ beforeEach(() => alert.mockClear());
 
 it("expands the collapsed Spaces section on iPad when a computer is opened there", () => {
   const ipad = render(true);
-  act(() => ipad.tabs()?.showInComputers({ id: "mac", name: "MacBook" }));
-  expect(ipad.props.onComputersOpen).toHaveBeenCalledWith(true);
+  act(() => ipad.tabs()?.showInSpaces({ id: "mac", name: "MacBook" }));
+  expect(ipad.props.onSpacesOpen).toHaveBeenCalledWith(true);
+  expect(spacesFilterStore.getState()).toEqual({ kind: "all" });
   act(() => ipad.root.unmount());
 
   const phone = render(false);
-  act(() => phone.tabs()?.showInComputers({ id: "mac", name: "MacBook" }));
-  expect(phone.props.onTab).toHaveBeenCalledWith("computers");
-  expect(phone.props.onComputersOpen).not.toHaveBeenCalled();
+  act(() => phone.tabs()?.showInSpaces({ id: "mac", name: "MacBook" }));
+  expect(phone.props.onTab).toHaveBeenCalledWith("spaces");
+  expect(phone.tabs()?.currentEnvironmentId).toBe("mac");
+  act(() => selectSpacesFilter({ kind: "computer", id: "vps" }));
+  expect(phone.tabs()?.currentEnvironmentId).toBe("vps");
+  act(() => selectSpacesFilter({ kind: "computer", id: "mac" }));
+  expect(phone.props.onSpacesOpen).not.toHaveBeenCalled();
+  expect(spacesFilterStore.getState()).toEqual({ kind: "computer", id: "mac" });
   act(() => phone.root.unmount());
 });
 

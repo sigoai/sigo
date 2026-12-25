@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:62b6ea526cfc75c0`
+- Source hash: `sha256:f2d4acd636d24973`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,18 +17,18 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | guardrail / note / notSent / question / delivery / deliveryEnd / answered / answeredElsewhere / working / typing / modelError / interrupted / noModel / signIn / limitReached / keyRejected / first / loading / offline / failed / update / gone / menu / tasks / model / modelProblem | "guardrail" |
+| `state` | enum | guardrail / note / notSent / question / delivery / deliveryEnd / answered / answeredElsewhere / working / typing / modelError / interrupted / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / menu / tasks / model / modelProblem | "guardrail" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=ios, state=guardrail / answered / answeredElsewhere / tasks | ios | partial | 0 |
-| platform=ios, state=offline / failed / update / gone | ios | partial | 0 |
+| platform=ios, state=loading / loadingSlow / connecting / offline / failed / update / gone | ios | partial | 0 |
 | platform=ios, state=delivery / deliveryEnd | ios | partial | 0 |
 | platform=ios, state=noModel / signIn / limitReached / keyRejected | ios | partial | 0 |
 | platform=ios, state=model / modelProblem | ios | partial | 0 |
-| platform=ios, state=question / note / notSent / working / typing / modelError / interrupted / first / loading / menu | ios | not-started | 0 |
+| platform=ios, state=question / note / notSent / working / typing / modelError / interrupted / first / menu | ios | not-started | 0 |
 | platform=android, state=guardrail / delivery / question | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
@@ -43,6 +43,12 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=answeredElsewhere | light | `IOSBotChat/platform-ios__state-answeredElsewhere.light.png` |
 | platform=ios, state=tasks | dark | `IOSBotChat/platform-ios__state-tasks.dark.png` |
 | platform=ios, state=tasks | light | `IOSBotChat/platform-ios__state-tasks.light.png` |
+| platform=ios, state=loading | dark | `IOSBotChat/platform-ios__state-loading.dark.png` |
+| platform=ios, state=loading | light | `IOSBotChat/platform-ios__state-loading.light.png` |
+| platform=ios, state=loadingSlow | dark | `IOSBotChat/platform-ios__state-loadingSlow.dark.png` |
+| platform=ios, state=loadingSlow | light | `IOSBotChat/platform-ios__state-loadingSlow.light.png` |
+| platform=ios, state=connecting | dark | `IOSBotChat/platform-ios__state-connecting.dark.png` |
+| platform=ios, state=connecting | light | `IOSBotChat/platform-ios__state-connecting.light.png` |
 | platform=ios, state=offline | dark | `IOSBotChat/platform-ios__state-offline.dark.png` |
 | platform=ios, state=offline | light | `IOSBotChat/platform-ios__state-offline.light.png` |
 | platform=ios, state=failed | dark | `IOSBotChat/platform-ios__state-failed.dark.png` |
@@ -83,8 +89,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=interrupted | light | `IOSBotChat/platform-ios__state-interrupted.light.png` |
 | platform=ios, state=first | dark | `IOSBotChat/platform-ios__state-first.dark.png` |
 | platform=ios, state=first | light | `IOSBotChat/platform-ios__state-first.light.png` |
-| platform=ios, state=loading | dark | `IOSBotChat/platform-ios__state-loading.dark.png` |
-| platform=ios, state=loading | light | `IOSBotChat/platform-ios__state-loading.light.png` |
 | platform=ios, state=menu | dark | `IOSBotChat/platform-ios__state-menu.dark.png` |
 | platform=ios, state=menu | light | `IOSBotChat/platform-ios__state-menu.light.png` |
 | platform=android, state=guardrail | dark | `IOSBotChat/platform-android__state-guardrail.dark.png` |
@@ -123,6 +127,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - div role=“status” aria-label=“Loading”
       - each `{{bars}}` as `b`
   - if `{{composer}}`
+    - if `{{connecting}}`
+      - p role=“status” “{{connecting}}”
     - if `{{fix}}`
       - section role=“status” aria-label=“{{fix.title}}”
         - h2 “{{fix.title}}”
@@ -251,9 +257,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sign in to use your Claude plan”
 - “What should Iris do?”
 - “It works on its own, on the Cloud computer, and asks you here when it needs a decision.”
+- “This is taking longer than usual”
+- “Waiting for Cloud computer to answer.”
+- “Try again”
 - “The chat could not be loaded”
 - “The Cloud computer did not answer. Iris is not affected.”
-- “Try again”
 - “Update Sigo to read this chat”
 - “Iris already uses a newer version than this phone.”
 - “Open App Store”
@@ -263,6 +271,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “See your Bots”
 - “No connection”
 - “Cloud computer”
+- “Connecting to Cloud computer…”
 - “Leave out the test changes”
 - “Kept until you are back”
 - “Message Iris”
