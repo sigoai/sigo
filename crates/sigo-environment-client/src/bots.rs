@@ -287,7 +287,7 @@ mod tests {
     use super::*;
     use sigo_types::error::ErrorKind;
 
-    fn frame(event: serde_json::Value, inbox: Option<BotInboxChange>) -> StreamBotsResponse {
+    fn frame(event: &serde_json::Value, inbox: Option<BotInboxChange>) -> StreamBotsResponse {
         StreamBotsResponse {
             kind: event["kind"].as_str().unwrap().to_owned(),
             event_json: event.to_string(),
@@ -302,7 +302,7 @@ mod tests {
             "botId": "bot-1", "botName": "Iris", "taskId": "task-43", "title": "Approve",
         });
         let event = decode_bots_stream_event(frame(
-            serde_json::json!({
+            &serde_json::json!({
                 "kind": "snapshot",
                 "bots": [
                     {
@@ -333,7 +333,7 @@ mod tests {
     #[test]
     fn an_event_of_an_older_or_newer_host_daemon_is_read_as_far_as_it_is_known() {
         let older = decode_bots_stream_event(frame(
-            serde_json::json!({ "kind": "bots_updated", "bots": [] }),
+            &serde_json::json!({ "kind": "bots_updated", "bots": [] }),
             None,
         ))
         .unwrap();
@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(older.inbox, None);
 
         let newer =
-            decode_bots_stream_event(frame(serde_json::json!({ "kind": "something_new" }), None))
+            decode_bots_stream_event(frame(&serde_json::json!({ "kind": "something_new" }), None))
                 .unwrap();
         assert_eq!(newer.bots, None);
     }

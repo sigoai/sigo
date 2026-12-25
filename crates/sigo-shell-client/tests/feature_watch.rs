@@ -87,13 +87,11 @@ impl ShellFeaturesPort for FakeComputer {
         let failure = *self.bots_fail.lock().unwrap();
         let events = self.bots_events.lock().unwrap().clone();
         Box::pin(async move {
-            match failure {
-                Some(failure) => Err(failure()),
-                None => {
-                    let stream: Box<dyn BotsStreamPort> = Box::new(FakeBotsStream(events));
-                    Ok(stream)
-                }
+            if let Some(failure) = failure {
+                return Err(failure());
             }
+            let stream: Box<dyn BotsStreamPort> = Box::new(FakeBotsStream(events));
+            Ok(stream)
         })
     }
 
