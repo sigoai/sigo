@@ -33,7 +33,7 @@ pub use carrier::{
     CarrierOpenOutcome, CarrierOpenRequest, CarrierProxy, CarrierServicePolicy,
     MAX_CARRIER_STREAMS, classify_open_header, classify_service, parse_rpc_service_name,
 };
-pub use client::EnvironmentClient;
+pub use client::{EnvironmentClient, jitter_seed};
 pub use conversations_port::{
     ConversationsChannelReceiverPort, ConversationsChannelSenderPort, ConversationsChannelStream,
 };

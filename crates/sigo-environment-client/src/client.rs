@@ -4,8 +4,9 @@
 mod channel;
 mod channel_log;
 
+use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
@@ -84,8 +85,8 @@ struct ClientInner {
     attempt: StdMutex<AttemptState>,
     force_reconnect: AtomicBool,
     snapshot_tx: watch::Sender<EnvironmentConnectionSnapshot>,
+    generation_tx: watch::Sender<Option<u64>>,
     wakeup: Notify,
-    jitter_counter: AtomicU32,
     tracker: TaskTracker,
     shutdown: CancellationToken,
 }
@@ -177,8 +178,8 @@ impl EnvironmentClient {
             attempt: StdMutex::new(AttemptState::default()),
             force_reconnect: AtomicBool::new(false),
             snapshot_tx,
+            generation_tx: watch::Sender::new(None),
             wakeup: Notify::new(),
-            jitter_counter: AtomicU32::new(1),
             tracker: TaskTracker::new(),
             shutdown: CancellationToken::new(),
         });
@@ -222,8 +223,8 @@ impl EnvironmentClient {
             attempt: StdMutex::new(AttemptState::default()),
             force_reconnect: AtomicBool::new(false),
             snapshot_tx,
+            generation_tx: watch::Sender::new(None),
             wakeup: Notify::new(),
-            jitter_counter: AtomicU32::new(1),
             tracker: TaskTracker::new(),
             shutdown: CancellationToken::new(),
         });
@@ -302,6 +303,14 @@ impl EnvironmentClient {
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<EnvironmentConnectionSnapshot> {
         self.inner.snapshot_tx.subscribe()
+    }
+
+    /// Subscribes to the generation of the open Secure channel: `None` while there is none. It
+    /// changes only when a channel opens or ends, so state that lives on a channel, such as terminal
+    /// streams, is rebuilt from here and never on a timer (ADR-0093).
+    #[must_use]
+    pub fn subscribe_generation(&self) -> watch::Receiver<Option<u64>> {
+        self.inner.generation_tx.subscribe()
     }
 
     /// Returns the transport target this client connects to.
@@ -722,7 +731,7 @@ impl EnvironmentClient {
     /// Applies an explicit [`CoreHealthEvent`] (for example `RetryRequested` or `Tick`).
     pub async fn apply_core_health_event(&self, event: CoreHealthEvent) {
         let now = self.inner.clock.now();
-        let seed = self.next_jitter_seed();
+        let seed = jitter_seed();
         let generation = self.snapshot().generation;
         let _ = self
             .inner
@@ -738,7 +747,7 @@ impl EnvironmentClient {
         self.close_active_connection(DisconnectReason::Restarting)
             .await;
         let now = self.inner.clock.now();
-        let seed = self.next_jitter_seed();
+        let seed = jitter_seed();
         let generation = {
             let mut machine = self.inner.machine.lock().await;
             let _ = machine.transition(
@@ -768,7 +777,7 @@ impl EnvironmentClient {
     /// Notifies `EnvironmentMachine` and `CoreHealthMachine` of an OS sleep or wake event (DP-001).
     pub async fn apply_power_event(&self, event: CorePowerEvent) {
         let now = self.inner.clock.now();
-        let seed = self.next_jitter_seed();
+        let seed = jitter_seed();
         let conn_event = match event {
             CorePowerEvent::Suspend => ConnectionEvent::SystemSuspended,
             CorePowerEvent::Resume => ConnectionEvent::SystemResumed,
@@ -983,10 +992,6 @@ impl EnvironmentClient {
         }));
     }
 
-    fn next_jitter_seed(&self) -> u32 {
-        self.inner.jitter_counter.fetch_add(1, Ordering::Relaxed)
-    }
-
     fn publish_snapshot(&self, machine: &EnvironmentMachine) {
         let planned_restart = machine.is_planned_restart();
         let power_suspended = machine.is_power_suspended();
@@ -997,6 +1002,15 @@ impl EnvironmentClient {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
+        let generation = match machine.state() {
+            ConnectionState::Connected { generation, .. } => Some(*generation),
+            _ => None,
+        };
+        self.inner.generation_tx.send_if_modified(|current| {
+            let changed = *current != generation;
+            *current = generation;
+            changed
+        });
         let snapshot = match machine.state() {
             ConnectionState::Connected {
                 generation,
@@ -1055,6 +1069,14 @@ impl EnvironmentClient {
     }
 }
 
+/// Entropy for [`sigo_environment_machine::BackoffConfig::delay_ms`], so that clients which lost the
+/// same computer at the same moment do not come back at the same moment.
+#[must_use]
+pub fn jitter_seed() -> u32 {
+    let random = RandomState::new().hash_one(0_u8);
+    u32::try_from(random >> 32).unwrap_or_default()
+}
+
 fn snapshot_terminal_error(snap: &EnvironmentConnectionSnapshot) -> Option<EnvironmentClientError> {
     if snap.state_label != "failed" {
         return None;
@@ -1086,7 +1108,7 @@ fn duration_until(target: UnixMs, now: UnixMs) -> Duration {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, AtomicU64};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 
     use sigo_environment_machine::{BackoffConfig, CoreDisconnectCause, CoreHealthConfig};
     use sigo_types::time::FakeClock;

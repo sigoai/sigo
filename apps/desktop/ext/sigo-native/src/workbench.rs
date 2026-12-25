@@ -501,12 +501,12 @@ impl WorkbenchManager {
                 self.inner.streams_suspended.store(false, Ordering::Release);
                 return Ok(());
             }
-            let Some(env) = self.active_environment() else {
+            if self.active_environment().is_none() {
                 return Ok(());
-            };
+            }
             if let Some(session) = self.terminal_session() {
                 session
-                    .reconnect_on(&env)
+                    .recover()
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 self.acquire_terminal_stream_lease();
@@ -1067,44 +1067,50 @@ impl WorkbenchManager {
         pane_id.to_owned()
     }
 
-    /// Seamlessly reconnects the active [`TerminalSession`] onto the reconnected
-    /// [`EnvironmentClient`] without dropping any mounted [`TerminalPane`] or its VT history.
-    pub async fn reconnect_terminal_session(&self) -> Result<(), ShellError> {
-        if !self.inner.window_demand.is_open() || self.front_is_elsewhere() {
+    /// Returns when the terminal streams of this Computer work, with every mounted pane and its
+    /// history. The session follows its connection by itself (ADR-0093); this only waits for it,
+    /// and resumes streams that a closed window had suspended.
+    pub async fn recover_terminal_session(&self) -> Result<(), ShellError> {
+        let Some(session) = self.own_open_session().await? else {
             return Ok(());
+        };
+        session
+            .recover()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let _ = self.sync_store_snapshot();
+        Ok(())
+    }
+
+    /// Mounts every pane of this Computer again on new streams: its core came back on the same
+    /// connection, or the user asked for a retry.
+    pub async fn remount_terminal_session(&self) -> Result<(), ShellError> {
+        let Some(session) = self.own_open_session().await? else {
+            return Ok(());
+        };
+        session
+            .remount()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let _ = self.sync_store_snapshot();
+        Ok(())
+    }
+
+    /// The session on this Computer while a window shows it. `None` also after its suspended streams
+    /// resumed: that mounted every pane on new streams.
+    async fn own_open_session(&self) -> Result<Option<TerminalSession>, ShellError> {
+        if !self.inner.window_demand.is_open() || self.front_is_elsewhere() {
+            return Ok(None);
         }
         if self.inner.streams_suspended.load(Ordering::Acquire) {
-            return self.resume_window_work().await;
+            self.resume_window_work().await?;
+            return Ok(None);
         }
         let env = self.require_env()?;
-        self.reconnect_terminal_session_on(&env, true).await
-    }
-
-    pub(crate) async fn recover_terminal_session(
-        &self,
-        env: &EnvironmentClient,
-    ) -> Result<(), ShellError> {
-        self.reconnect_terminal_session_on(env, false).await
-    }
-
-    async fn reconnect_terminal_session_on(
-        &self,
-        env: &EnvironmentClient,
-        force: bool,
-    ) -> Result<(), ShellError> {
-        let session = self.front_session();
-        if let Some(session) = session
-            .filter(|session| session.env.same_client(env))
-            .map(|session| session.terminals)
-            .filter(|session| force || session.needs_reconnect())
-        {
-            session
-                .reconnect_on(env)
-                .await
-                .map_err(|err| ShellError::Workbench(err.to_string()))?;
-            let _ = self.sync_store_snapshot();
-        }
-        Ok(())
+        Ok(self
+            .front_session()
+            .filter(|session| session.env.same_client(&env))
+            .map(|session| session.terminals))
     }
 
     /// Releases window-only terminal stream state before closing or detaching client connections.

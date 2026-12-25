@@ -32,6 +32,11 @@ function resolveSigoBin(): string | undefined {
   }
 }
 
+async function terminalPid(coreSocket: string, terminal: string): Promise<number> {
+  const reply = await coreRpc(coreSocket, "terminal.get", { terminal });
+  return z.object({ result: z.object({ pid: z.number().positive() }) }).parse(reply).result.pid;
+}
+
 function isPidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -170,6 +175,11 @@ time.sleep(600)
     expect(beforePid).toBeGreaterThan(0);
     const comp = computerClient(session.client);
     await comp.clearInterruptionNotices();
+    const programs = async () => ({
+      emitter: await terminalPid(coreSocket, emitterAddr),
+      probe: (await core!.probe()).pid,
+    });
+    const programsBefore = await programs();
 
     // Start emitting output and invoke PrepareRestart mid-stream.
     writeFileSync(trigger, "");
@@ -192,6 +202,8 @@ time.sleep(600)
     const rendered = (await session.client.paneGridText("pane-0")).text.replaceAll(/\s/g, "");
     expect(rendered).toContain(expected);
     expect(await comp.computerInterruptionNotices()).toEqual([]);
+    // The restart replaces the Host daemon and leaves the programs in the core alone.
+    expect(await programs()).toEqual(programsBefore);
 
     // Wait for pane-1's post-restart remount ack before delivering input.
     await expect

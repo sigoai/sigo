@@ -3,21 +3,23 @@
 //! structured concurrency (`TaskTracker` + `CancellationToken`, zero detached `tokio::spawn`).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_environment_client::{EnvironmentClient, RecordsStreamPort, TerminalStreamPriority};
 use sigo_records::records::{
-    DownstreamRecord, RecordDecoder, TERMINAL_RECORDS_VERSION, UpstreamRecord, encode_upstream,
+    DownstreamRecord, RecordDecoder, TERMINAL_RECORDS_VERSION, UnmountReason, UpstreamRecord,
+    encode_upstream,
 };
-use tokio::sync::{mpsc, oneshot};
-use tokio_util::sync::CancellationToken;
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio_util::sync::{CancellationToken, DropGuard};
 use tokio_util::task::TaskTracker;
 use tracing::Instrument;
 
 use crate::pane::TerminalPane;
 use crate::presence::{SessionPresenceTracker, map_control_holders};
+use crate::recovery::{self, Request, Signals};
 use crate::types::{TerminalClientError, TerminalPaneConfig};
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -40,14 +42,18 @@ struct ActiveLanes {
     background: Option<StreamLane>,
 }
 
-struct SessionInner {
+pub(crate) struct SessionInner {
     lanes: Mutex<ActiveLanes>,
     mounts_by_id: Arc<Mutex<HashMap<u32, Arc<TerminalPane>>>>,
     panes_by_name: Mutex<HashMap<String, Arc<TerminalPane>>>,
     pane_priorities: Mutex<HashMap<String, TerminalStreamPriority>>,
     presence: Arc<SessionPresenceTracker>,
     next_mount_id: AtomicU32,
-    streams_open: AtomicBool,
+    /// Whether anybody wants the streams. A closed window does not.
+    streams_wanted: watch::Sender<bool>,
+    recovery: mpsc::UnboundedSender<Request>,
+    /// Ends the recovery task with the session.
+    _recovery_stop: DropGuard,
     tracker: TaskTracker,
     shutdown: CancellationToken,
 }
@@ -60,7 +66,8 @@ pub struct TerminalSession {
 
 impl TerminalSession {
     /// Opens interactive and background `TerminalRecords` streams on `env` and waits for
-    /// `DownstreamRecord::Hello` on both lanes.
+    /// `DownstreamRecord::Hello` on both lanes. From then on the session follows the connection
+    /// generations of `env`: it brings its streams back by itself (see [`crate::recovery`]).
     pub async fn connect(env: &EnvironmentClient) -> Result<Self, TerminalClientError> {
         let interactive = env
             .open_terminal_records_stream(TerminalStreamPriority::Interactive)
@@ -68,16 +75,31 @@ impl TerminalSession {
         let background = env
             .open_terminal_records_stream(TerminalStreamPriority::Background)
             .await?;
-        Self::from_streams(interactive, Some(background))
+        let (session, signals) = Self::open(interactive, Some(background))
             .instrument(streams_span(env))
-            .await
+            .await?;
+        drop(session.inner.tracker.spawn(recovery::follow(
+            Arc::downgrade(&session.inner),
+            env.clone(),
+            signals,
+        )));
+        Ok(session)
     }
 
     /// Creates a `TerminalSession` over injected [`RecordsStreamPort`] stream(s) (S2 fake-port seam).
+    /// It has no connection to follow, so only [`Self::reattach_streams`] replaces its streams.
     pub async fn from_streams(
         interactive: Box<dyn RecordsStreamPort>,
         background: Option<Box<dyn RecordsStreamPort>>,
     ) -> Result<Self, TerminalClientError> {
+        let (session, _) = Self::open(interactive, background).await?;
+        Ok(session)
+    }
+
+    async fn open(
+        interactive: Box<dyn RecordsStreamPort>,
+        background: Option<Box<dyn RecordsStreamPort>>,
+    ) -> Result<(Self, Signals), TerminalClientError> {
         let mounts_by_id: Arc<Mutex<HashMap<u32, Arc<TerminalPane>>>> =
             Arc::new(Mutex::new(HashMap::new()));
         let presence = Arc::new(SessionPresenceTracker::new());
@@ -109,7 +131,10 @@ impl TerminalSession {
             None => None,
         };
 
-        Ok(Self {
+        let (recovery, requests) = mpsc::unbounded_channel();
+        let (streams_wanted, wanted) = watch::channel(true);
+        let stop = shutdown.child_token();
+        let session = Self {
             inner: Arc::new(SessionInner {
                 lanes: Mutex::new(ActiveLanes {
                     interactive: interactive_lane,
@@ -120,43 +145,50 @@ impl TerminalSession {
                 pane_priorities: Mutex::new(HashMap::new()),
                 presence,
                 next_mount_id: AtomicU32::new(1),
-                streams_open: AtomicBool::new(true),
+                streams_wanted,
+                recovery,
+                _recovery_stop: stop.clone().drop_guard(),
                 tracker,
                 shutdown,
             }),
-        })
+        };
+        let signals = Signals {
+            requests,
+            wanted,
+            stop,
+        };
+        Ok((session, signals))
     }
 
-    /// Reopens interactive and background `TerminalRecords` streams on `env` after a daemon
-    /// restart or reconnect and seamlessly resumes every mounted [`TerminalPane`] via
-    /// `MountMode::Resume(TerminalResumeCursor)` without losing terminal history (DP-023..025).
-    pub async fn reconnect_on(&self, env: &EnvironmentClient) -> Result<(), TerminalClientError> {
-        let interactive = env
-            .open_terminal_records_stream(TerminalStreamPriority::Interactive)
-            .await?;
-        let background = env
-            .open_terminal_records_stream(TerminalStreamPriority::Background)
-            .await
-            .ok();
-        self.reattach_streams(interactive, background)
-            .instrument(streams_span(env))
-            .await
+    /// Wants working streams, also after [`Self::close_streams`], and returns when every pane has
+    /// them. Opens nothing when nothing is missing. Requests share a recovery that already runs.
+    ///
+    /// An error is only about this moment: the session goes on trying, with growing pauses and on
+    /// the next connection generation.
+    pub async fn recover(&self) -> Result<(), Arc<TerminalClientError>> {
+        self.request_streams(false).await
     }
 
-    /// Reports whether a records lane ended while the session still owns its panes.
-    #[must_use]
-    pub fn needs_reconnect(&self) -> bool {
-        let lanes = self
-            .inner
-            .lanes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        !self.inner.shutdown.is_cancelled()
-            && (lanes.interactive.cancel.is_cancelled()
-                || lanes
-                    .background
-                    .as_ref()
-                    .is_some_and(|lane| lane.cancel.is_cancelled()))
+    /// As [`Self::recover`], but also mounts again on new streams when none has ended: the core
+    /// came back, or the user asked for a retry.
+    pub async fn remount(&self) -> Result<(), Arc<TerminalClientError>> {
+        self.request_streams(true).await
+    }
+
+    async fn request_streams(&self, even_if_open: bool) -> Result<(), Arc<TerminalClientError>> {
+        self.inner
+            .streams_wanted
+            .send_if_modified(|wanted| !std::mem::replace(wanted, true));
+        let (answer, answered) = oneshot::channel();
+        let request = Request {
+            even_if_open,
+            answer,
+        };
+        // The recovery task drops the request when the session or its connection client ends.
+        let _ = self.inner.recovery.send(request);
+        answered
+            .await
+            .unwrap_or_else(|_| Err(Arc::new(TerminalClientError::StreamClosed)))
     }
 
     /// Replaces the underlying stream lanes in place and re-mounts every surviving pane with
@@ -166,82 +198,8 @@ impl TerminalSession {
         interactive: Box<dyn RecordsStreamPort>,
         background: Option<Box<dyn RecordsStreamPort>>,
     ) -> Result<(), TerminalClientError> {
-        if self.inner.shutdown.is_cancelled() {
-            return Err(TerminalClientError::StreamClosed);
-        }
-        let new_interactive = spawn_lane(
-            Arc::from(interactive),
-            "interactive",
-            Arc::clone(&self.inner.mounts_by_id),
-            Arc::clone(&self.inner.presence),
-            &self.inner.tracker,
-            self.inner.shutdown.child_token(),
-        )
-        .await?;
-        let new_background = match background {
-            Some(stream) => Some(
-                spawn_lane(
-                    Arc::from(stream),
-                    "background",
-                    Arc::clone(&self.inner.mounts_by_id),
-                    Arc::clone(&self.inner.presence),
-                    &self.inner.tracker,
-                    self.inner.shutdown.child_token(),
-                )
-                .await?,
-            ),
-            None => None,
-        };
-
-        let interactive_tx = new_interactive.tx.clone();
-        let background_tx = new_background
-            .as_ref()
-            .map_or_else(|| interactive_tx.clone(), |b| b.tx.clone());
-
-        // Keep mounts and unmounts ordered with the lane swap and remounts.
-        let by_name = self
-            .inner
-            .panes_by_name
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if self.inner.shutdown.is_cancelled() {
-            return Err(TerminalClientError::StreamClosed);
-        }
-        let old_lanes = {
-            let mut lanes = self
-                .inner
-                .lanes
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            std::mem::replace(
-                &mut *lanes,
-                ActiveLanes {
-                    interactive: new_interactive,
-                    background: new_background,
-                },
-            )
-        };
-        old_lanes.interactive.cancel.cancel();
-        old_lanes.interactive.stream.close();
-        if let Some(bg) = old_lanes.background {
-            bg.cancel.cancel();
-            bg.stream.close();
-        }
-
-        self.inner.streams_open.store(true, Ordering::Release);
-        let priorities = self
-            .inner
-            .pane_priorities
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for (id, pane) in by_name.iter() {
-            let tx = match priorities.get(id) {
-                Some(TerminalStreamPriority::Background) => background_tx.clone(),
-                _ => interactive_tx.clone(),
-            };
-            pane.reattach_and_remount(tx);
-        }
-        Ok(())
+        self.inner.streams_wanted.send_replace(true);
+        self.inner.replace_streams(interactive, background).await
     }
 
     /// Gates or ungates input across all mounted panes (DP-001, DP-024).
@@ -257,7 +215,7 @@ impl TerminalSession {
         config: TerminalPaneConfig,
         priority: TerminalStreamPriority,
     ) -> Result<Arc<TerminalPane>, TerminalClientError> {
-        if self.inner.shutdown.is_cancelled() || !self.inner.streams_open.load(Ordering::Acquire) {
+        if self.inner.shutdown.is_cancelled() || !*self.inner.streams_wanted.borrow() {
             return Err(TerminalClientError::StreamClosed);
         }
         let mut by_name = self
@@ -409,9 +367,9 @@ impl TerminalSession {
     }
 
     /// Releases the active streams for window close while keeping mounted [`TerminalPane`]
-    /// state, VT buffers, and resume cursors intact for a later [`Self::reconnect_on`] resume.
+    /// state, VT buffers, and resume cursors intact for a later [`Self::recover`].
     pub fn close_streams(&self) {
-        self.inner.streams_open.store(false, Ordering::Release);
+        self.inner.streams_wanted.send_replace(false);
         let lanes = self
             .inner
             .lanes
@@ -427,7 +385,7 @@ impl TerminalSession {
 
     /// Gracefully closes all streams and joins tracked reader/writer tasks.
     pub async fn shutdown(&self) {
-        self.inner.streams_open.store(false, Ordering::Release);
+        self.inner.streams_wanted.send_replace(false);
         self.inner.shutdown.cancel();
         let panes: Vec<Arc<TerminalPane>> = {
             let mut by_name = self
@@ -470,8 +428,143 @@ impl TerminalSession {
     }
 }
 
+impl SessionInner {
+    /// Swaps in new lanes and mounts every pane on the lane it was on, from its saved cursor.
+    pub(crate) async fn replace_streams(
+        &self,
+        interactive: Box<dyn RecordsStreamPort>,
+        background: Option<Box<dyn RecordsStreamPort>>,
+    ) -> Result<(), TerminalClientError> {
+        if self.shutdown.is_cancelled() {
+            return Err(TerminalClientError::StreamClosed);
+        }
+        let new_interactive = spawn_lane(
+            Arc::from(interactive),
+            "interactive",
+            Arc::clone(&self.mounts_by_id),
+            Arc::clone(&self.presence),
+            &self.tracker,
+            self.shutdown.child_token(),
+        )
+        .await?;
+        let new_background = match background {
+            Some(stream) => Some(
+                spawn_lane(
+                    Arc::from(stream),
+                    "background",
+                    Arc::clone(&self.mounts_by_id),
+                    Arc::clone(&self.presence),
+                    &self.tracker,
+                    self.shutdown.child_token(),
+                )
+                .await?,
+            ),
+            None => None,
+        };
+
+        let interactive_tx = new_interactive.tx.clone();
+        let background_tx = new_background
+            .as_ref()
+            .map_or_else(|| interactive_tx.clone(), |b| b.tx.clone());
+
+        // Keep mounts and unmounts ordered with the lane swap and remounts.
+        let by_name = self
+            .panes_by_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.shutdown.is_cancelled() {
+            return Err(TerminalClientError::StreamClosed);
+        }
+        let old_lanes = {
+            let mut lanes = self
+                .lanes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // `close_streams` came first, so these streams are not wanted any more.
+            if !*self.streams_wanted.borrow() {
+                return Err(TerminalClientError::StreamClosed);
+            }
+            std::mem::replace(
+                &mut *lanes,
+                ActiveLanes {
+                    interactive: new_interactive,
+                    background: new_background,
+                },
+            )
+        };
+        old_lanes.interactive.cancel.cancel();
+        old_lanes.interactive.stream.close();
+        if let Some(bg) = old_lanes.background {
+            bg.cancel.cancel();
+            bg.stream.close();
+        }
+
+        let priorities = self
+            .pane_priorities
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (id, pane) in by_name.iter() {
+            let tx = match priorities.get(id) {
+                Some(TerminalStreamPriority::Background) => background_tx.clone(),
+                _ => interactive_tx.clone(),
+            };
+            pane.reattach_and_remount(tx);
+        }
+        Ok(())
+    }
+
+    /// Resolves when a lane has ended.
+    pub(crate) fn lane_end(&self) -> impl Future<Output = ()> + Send + 'static {
+        let (interactive, background) = {
+            let lanes = self
+                .lanes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let background = lanes.background.as_ref().map(|lane| lane.cancel.clone());
+            (lanes.interactive.cancel.clone(), background)
+        };
+        async move {
+            match background {
+                Some(background) => tokio::select! {
+                    () = interactive.cancelled() => {}
+                    () = background.cancelled() => {}
+                },
+                None => interactive.cancelled().await,
+            }
+        }
+    }
+
+    /// Reports whether a records lane ended while the session still owns its panes.
+    pub(crate) fn lane_ended(&self) -> bool {
+        let lanes = self
+            .lanes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        lanes.interactive.cancel.is_cancelled()
+            || lanes
+                .background
+                .as_ref()
+                .is_some_and(|lane| lane.cancel.is_cancelled())
+    }
+
+    /// Reports whether the Host gave up a pane for a reason that can pass, such as a core that was
+    /// not there yet.
+    pub(crate) fn pane_waits_for_host(&self) -> bool {
+        self.panes_by_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .any(|pane| {
+                matches!(
+                    pane.view_model().unmounted_reason,
+                    Some(UnmountReason::CoreUnavailable | UnmountReason::TerminalUnavailable)
+                )
+            })
+    }
+}
+
 /// Ties the lanes opened within it to the connection generation that carries them.
-fn streams_span(env: &EnvironmentClient) -> tracing::Span {
+pub(crate) fn streams_span(env: &EnvironmentClient) -> tracing::Span {
     let snapshot = env.snapshot();
     tracing::info_span!(
         "terminal_streams",
@@ -515,6 +608,9 @@ async fn spawn_lane(
                     }
                     Err(err) => {
                         tracing::debug!(reason = %err, "terminal lane ended");
+                        if let Some(hello_tx) = hello_tx.take() {
+                            let _ = hello_tx.send(Err(err.into()));
+                        }
                         break;
                     }
                 }
@@ -831,7 +927,7 @@ mod tests {
             &[],
         );
         // A graceful stop unmounts every pane before the stream ends.
-        pane.on_unmounted(sigo_records::records::UnmountReason::CoreUnavailable);
+        pane.on_unmounted(UnmountReason::CoreUnavailable);
         drop(first_downstream);
 
         let (second, mut second_upstream, second_downstream) = stream();
@@ -1034,10 +1130,10 @@ mod tests {
             read_upstream_record(&mut initial_upstream, &mut decoder).await,
             UpstreamRecord::Mount { mount_id: 1, .. }
         ));
-        assert!(!session.needs_reconnect());
+        assert!(!session.inner.lane_ended());
         drop(initial_downstream);
         tokio::time::timeout(Duration::from_secs(2), async {
-            while !session.needs_reconnect() {
+            while !session.inner.lane_ended() {
                 tokio::task::yield_now().await;
             }
         })
@@ -1050,7 +1146,7 @@ mod tests {
             read_upstream_record(&mut replacement_upstream, &mut decoder).await,
             UpstreamRecord::Mount { mount_id: 1, .. }
         ));
-        assert!(!session.needs_reconnect());
+        assert!(!session.inner.lane_ended());
         assert!(Arc::ptr_eq(&pane, &session.pane("pane-0").unwrap()));
         replacement_downstream
             .send(encode_downstream(&DownstreamRecord::Mounted { mount_id: 1 }).unwrap())
