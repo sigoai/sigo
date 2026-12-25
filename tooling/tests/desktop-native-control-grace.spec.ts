@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import type { AccountSite } from "./account-fixture.ts";
+import { followCoreEvents, isSizeEvent } from "./core-events.ts";
 import { seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { gateDaemonSocket, type DaemonSocketGate } from "./daemon-socket-gate.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
@@ -75,6 +76,7 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
   let gate: DaemonSocketGate | undefined;
   let app: NativeDesktopSession | undefined;
   let site: AccountSite | undefined;
+  let events: ReturnType<typeof followCoreEvents> | undefined;
 
   test.beforeEach(async () => {
     test.skip(!hc || !resolveSigoBin(), "Requires SIGO_TEST_HC and compiled Rust sigo binary.");
@@ -91,11 +93,12 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     if (info.status !== info.expectedStatus && daemon)
       await info.attach("host-daemon.log", { body: daemon.output(), contentType: "text/plain" });
     await app?.close();
+    await events?.stop();
     await gate?.close();
     await daemon?.stop();
     await site?.dispose();
     await core?.stop();
-    app = gate = daemon = site = core = undefined;
+    app = events = gate = daemon = site = core = undefined;
     if (root) rmSync(root, { recursive: true, force: true });
   });
 
@@ -130,6 +133,23 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     expect(gate!.connections()).toBe(0);
     gate!.reconnect();
     await expect.poll(() => gate!.connections(), { timeout: 20_000 }).toBeGreaterThan(0);
+  }
+
+  /** Follows the core's events; the result counts the size events since this call. */
+  async function followSizes() {
+    events = followCoreEvents(hc!, {
+      PATH: process.env.PATH ?? "",
+      HOME: root,
+      XDG_RUNTIME_DIR: root,
+      HC_SOCKET: coreSocket,
+    });
+    await expect.poll(() => events!.lines().length, { timeout: 10_000 }).toBeGreaterThan(0);
+    const count = () => events!.lines().filter(isSizeEvent).length;
+    const before = count();
+    return () => {
+      expect(events!.running(), "hc events must still follow the core").toBe(true);
+      return count() - before;
+    };
   }
 
   const visibleIds = async (prefix: string) => {
@@ -187,6 +207,7 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
 
   test("a reconnect inside the grace keeps control with zero size changes and zero input bytes", async () => {
     const before = await openControllingPane();
+    const sizeEvents = await followSizes();
     await dropDesktopChannel(INSIDE_GRACE_MS);
     await expect
       .poll(async () => (await paneControl())?.controlState, { timeout: 20_000 })
@@ -197,6 +218,7 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     const after = await core!.probe();
     expect(after).toMatchObject({ pid: before.pid, grid: before.grid, keys: before.keys });
     expect(after.winches).toBe(before.winches);
+    expect(sizeEvents()).toBe(0);
 
     await app!.client.dispatchIntent({ type: "sendPaneInput", paneId: PANE, text: "B" });
     await expect.poll(async () => (await core!.probe()).keys, { timeout: 10_000 }).toBe(hex("AB"));
@@ -298,6 +320,62 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     ]);
     expectOnlyOwnKeys(after!, before!.keys);
     expect(after).toMatchObject({ pid: before!.pid, grid: before!.grid });
+  });
+
+  test("a phone that already holds control keeps it and its size when Desktop reconnects", async () => {
+    const linked = await setupLinkedDesktopWithPhone(root, coreSocket, startGatedDesktop);
+    site = linked.site;
+    const { target, phone, session } = linked;
+    const coreId = await probeCore(target, phone, session);
+    const phoneMount = await openPhoneMount(target, phone, session, coreId);
+    try {
+      phoneMount.records.send({ kind: "take", mountId: 1, takeId: 1, cols: 72, rows: 22 });
+      await expect
+        .poll(() => phoneMount.state.control, { timeout: 10_000 })
+        .toMatchObject({ takeId: 1, take: "taken", owner: "self" });
+      await expect
+        .poll(paneControl, { timeout: 20_000 })
+        .toMatchObject({ controlState: "Observing", otherHolder: "Ada's iPhone" });
+      await expect
+        .poll(async () => (await core!.probe()).grid, { timeout: 10_000 })
+        .toEqual([72, 22]);
+      const { epoch } = phoneMount.state.control!;
+      const before = await core!.probe();
+      const sizeEvents = await followSizes();
+
+      for (const durationMs of [INSIDE_GRACE_MS, PAST_GRACE_MS]) {
+        await dropDesktopChannel(durationMs, async () => {
+          // The phone sees Desktop leave, so what follows is about a real reconnect.
+          await expect
+            .poll(() => phoneMount.state.control?.viewers, { timeout: 2_500 })
+            .toEqual([]);
+        });
+        await expect
+          .poll(() => phoneMount.state.control?.viewers.length, { timeout: 20_000 })
+          .toBe(1);
+        await expect
+          .poll(paneControl, { timeout: 20_000 })
+          .toMatchObject({ controlState: "Observing", otherHolder: "Ada's iPhone" });
+        await delay(1_000);
+        expect(phoneMount.state.control).toMatchObject({ owner: "self", epoch });
+        expect(await core!.probe()).toMatchObject({
+          pid: before.pid,
+          grid: [72, 22],
+          winches: before.winches,
+          keys: "",
+        });
+        expect(sizeEvents()).toBe(0);
+      }
+
+      // The phone still types without another take.
+      phoneMount.records.send({ kind: "input", mountId: 1, epoch, seq: 1, data: Buffer.from("P") });
+      await expect.poll(async () => (await core!.probe()).keys, { timeout: 10_000 }).toBe(hex("P"));
+      // A real resize is counted, so the zero above is not an event stream that says nothing.
+      phoneMount.records.send({ kind: "resize", mountId: 1, epoch, seq: 1, cols: 70, rows: 20 });
+      await expect.poll(sizeEvents, { timeout: 10_000 }).toBeGreaterThan(0);
+    } finally {
+      phoneMount.close();
+    }
   });
 
   test("a phone that takes control while Desktop is away keeps it and its size", async () => {
