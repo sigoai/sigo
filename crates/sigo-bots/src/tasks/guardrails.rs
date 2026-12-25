@@ -134,7 +134,7 @@ pub(crate) enum RunRequest {
     /// Nothing: its agent is at work.
     Nothing,
     /// The agent's own request, read from its conversation or its hook.
-    Asked(RunAsked),
+    Asked(Box<RunAsked>),
     /// The whole question in the words of a program that takes a typed answer.
     Said,
     /// Sigo cannot read what is asked.
@@ -392,11 +392,11 @@ fn released_by_approval(
         RunRequest::Nothing if time_limit.is_some() => None,
         RunRequest::Nothing | RunRequest::Said => Some(ApprovalText::for_agent_request(prompt)),
         RunRequest::Unreadable { .. } => return None,
-        RunRequest::Asked(RunAsked {
-            permission: Some(permission),
-            ..
-        }) => Some(ApprovalText::for_permission(permission)),
         RunRequest::Asked(asked) => {
+            if let Some(permission) = &asked.permission {
+                let text = ApprovalText::for_permission(permission);
+                return with_time_limit(time_limit, Some(text));
+            }
             // Approving picks one option, so it cannot answer several questions.
             let picked = asked.approve_option()?;
             let cut = prompt.chars().count() >= MAX_ASKED_CHARS
@@ -407,7 +407,14 @@ fn released_by_approval(
             Some(ApprovalText::for_question(prompt, &picked.label))
         }
     };
-    let text: Result<ApprovalText, ApprovalTextTooLong> = match (time_limit, released) {
+    with_time_limit(time_limit, released)
+}
+
+fn with_time_limit(
+    time_limit: Option<&str>,
+    released: Option<Result<ApprovalText, ApprovalTextTooLong>>,
+) -> Option<ApprovalText> {
+    let text = match (time_limit, released) {
         (Some(limit), Some(released)) => {
             released.and_then(|text| ApprovalText::for_time_limit(limit).followed_by(text))
         }
@@ -492,7 +499,7 @@ pub(crate) fn evaluate_run_interruption(
 ) -> RunInterruptionDecision {
     let prompt = prompt_text.trim();
     let asked = match request {
-        RunRequest::Asked(asked) => Some(asked),
+        RunRequest::Asked(asked) => Some(asked.as_ref()),
         _ => None,
     };
     let one_line = prompt.split_whitespace().collect::<Vec<_>>().join(" ");

@@ -145,26 +145,23 @@ impl TaskCoordinator {
                         i64::try_from(status_ms).ok().filter(|ms| *ms > 0),
                     )
                     .await;
-                let (full_prompt, request) = match asked {
-                    Some((asked_q, a)) => {
-                        let combined = if prompt_text.contains(&asked_q) {
-                            prompt_text
-                        } else {
-                            format!("{asked_q}\n{prompt_text}")
-                        };
-                        (combined, RunRequest::Asked(a))
-                    }
-                    None => {
-                        let app = terminal.status.as_ref().and_then(|s| s.app.as_deref());
-                        let request = if app.is_some_and(is_valid_agent_driver) {
-                            RunRequest::Unreadable { agent: true }
-                        } else if msg_opt.is_some_and(|msg| !msg.trim().is_empty()) {
-                            RunRequest::Said
-                        } else {
-                            RunRequest::Unreadable { agent: false }
-                        };
-                        (prompt_text, request)
-                    }
+                let (full_prompt, request) = if let Some((asked_q, a)) = asked {
+                    let combined = if prompt_text.contains(&asked_q) {
+                        prompt_text
+                    } else {
+                        format!("{asked_q}\n{prompt_text}")
+                    };
+                    (combined, RunRequest::Asked(Box::new(a)))
+                } else {
+                    let app = terminal.status.as_ref().and_then(|s| s.app.as_deref());
+                    let request = if app.is_some_and(is_valid_agent_driver) {
+                        RunRequest::Unreadable { agent: true }
+                    } else if msg_opt.is_some_and(|msg| !msg.trim().is_empty()) {
+                        RunRequest::Said
+                    } else {
+                        RunRequest::Unreadable { agent: false }
+                    };
+                    (prompt_text, request)
                 };
                 self.handle_run_interruption(&run.id, &full_prompt, &prompt_key, request)
                     .await;

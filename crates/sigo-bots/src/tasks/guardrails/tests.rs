@@ -245,7 +245,7 @@ fn duration_minutes_round_half_up_with_a_one_minute_floor() {
 }
 
 fn permission(tool: &str, input: Value) -> RunRequest {
-    RunRequest::Asked(RunAsked {
+    RunRequest::Asked(Box::new(RunAsked {
         permission: Some(RunPermission {
             tool: tool.to_owned(),
             cwd: Some("/repo".to_owned()),
@@ -261,7 +261,7 @@ fn permission(tool: &str, input: Value) -> RunRequest {
             })
             .to_vec(),
         ..Default::default()
-    })
+    }))
 }
 
 /// The guardrail card of an interruption, as its payload.
