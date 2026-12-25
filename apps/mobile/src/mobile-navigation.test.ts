@@ -98,8 +98,6 @@ describe("mobile-navigation", () => {
     const onBots = selectMobileTab(initialMobileNavigation(undefined), "bots");
     const inBot = openBotFromHome(onBots, {
       ref: { environmentId: "env-1", botId: "bot-1" },
-      environmentName: "MacBook",
-      online: true,
     });
 
     expect(inBot.tab).toBe("bots");
@@ -159,8 +157,6 @@ describe("mobile-navigation", () => {
     const onBotTerminal = openTerminalFromBot(
       openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
         ref: { environmentId: "env-1", botId: "bot-1" },
-        environmentName: "MacBook",
-        online: true,
       }),
       { link: first, title: "First" },
     );
@@ -185,8 +181,6 @@ describe("mobile-navigation", () => {
 
     const next = openBotFromPush(onSpaceTerminal, {
       ref: { environmentId: "env-2", botId: "bot-9" },
-      environmentName: "Studio",
-      online: true,
     });
 
     expect(next.tab).toBe("bots");
@@ -203,8 +197,6 @@ describe("mobile-navigation", () => {
     const deep = openTerminalFromBot(
       openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
         ref: { environmentId: "env-1", botId: "bot-1" },
-        environmentName: "MacBook",
-        online: true,
       }),
       { link },
     );
@@ -217,8 +209,6 @@ describe("mobile-navigation", () => {
     const link = makeLink("env-1", "t1");
     const onBot = openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
       ref: { environmentId: "env-1", botId: "bot-1" },
-      environmentName: "MacBook",
-      online: true,
     });
     const onTerminal = openTerminalFromBot(onBot, { link });
     const terminalKey = onTerminal.stack[1]!.key;
@@ -234,8 +224,6 @@ describe("mobile-navigation", () => {
     const onBotAndTerminal = openTerminalFromBot(
       openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
         ref: { environmentId: "env-1", botId: "bot-1" },
-        environmentName: "MacBook",
-        online: true,
       }),
       { link: linkEnv1 },
     );
@@ -297,8 +285,6 @@ describe("mobile-navigation", () => {
     // Same guarantee for Bot conversations popped and re-pushed before native onDismissed arrives.
     const botInput = {
       ref: { environmentId: "env-1", botId: "bot-repush" },
-      environmentName: "MacBook",
-      online: true,
     };
     const firstBot = openBotFromHome(
       selectMobileTab(initialMobileNavigation(undefined), "bots"),
@@ -331,13 +317,9 @@ describe("mobile-navigation", () => {
 
     const botOpened = openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
       ref: { environmentId: "env-1", botId: "bot-1" },
-      environmentName: "MacBook",
-      online: true,
     });
     const botRefreshed = openBotFromHome(botOpened, {
       ref: { environmentId: "env-1", botId: "bot-1" },
-      environmentName: "MacBook",
-      online: false,
     });
     expect(topMobileDetail(botRefreshed)?.key).toBe(topMobileDetail(botOpened)?.key);
   });

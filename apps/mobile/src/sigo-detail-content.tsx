@@ -2,11 +2,14 @@
 import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 import { lazy, Suspense, use } from "react";
 
-import { BotChatScreen } from "./bots/bot-chat-screen.tsx";
 import { MobileExplainerContext } from "./explainers/explainer-context.ts";
 import type { MobileDetailEntry } from "./mobile-navigation.ts";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
-import { detailPageHeader, SpaceDetailScreenHost } from "./sigo-detail-pages.tsx";
+import {
+  BotDetailScreenHost,
+  detailPageHeader,
+  SpaceDetailScreenHost,
+} from "./sigo-detail-pages.tsx";
 import { TerminalScreen } from "./sigo-terminal-screen.tsx";
 import { TerminalChangesScreen } from "./terminal-changes.tsx";
 import type { TerminalPlace } from "./terminal-link.ts";
@@ -103,11 +106,9 @@ export function DetailContent(props: DetailContentProps) {
   if (entry.kind === "bot") {
     if (!service) return null;
     return (
-      <BotChatScreen
+      <BotDetailScreenHost
         service={service}
         environmentId={entry.ref.environmentId}
-        environmentName={entry.environmentName}
-        online={entry.online}
         botId={entry.ref.botId}
         active={foregroundActive && entryVisible}
         tablet={split}

@@ -45,7 +45,7 @@ export interface MobileHomeProps {
   readonly onContainerJoined: (container: { readonly id: string; readonly name: string }) => void;
   readonly onOpenContainerJoin: ComponentProps<typeof AccountHome>["onOpenWorkspaceJoin"];
   readonly onContainerRemoved: ComponentProps<typeof AccountHome>["onActiveWorkspaceRemoved"];
-  readonly onOpenBot: (ref: SelectedBotRef, environmentName: string, online: boolean) => void;
+  readonly onOpenBot: (ref: SelectedBotRef) => void;
   readonly onOpenSpace: ComponentProps<typeof AccountHome>["onOpenSpace"];
   readonly onOpenTerminal: (
     reference: TerminalReference,

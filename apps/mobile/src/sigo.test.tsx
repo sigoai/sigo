@@ -470,11 +470,10 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     const { renderer } = renderShell();
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
     act(() =>
-      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
-        { environmentId: "env-1", botId: "bot-1" },
-        "MacBook",
-        true,
-      ),
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)({
+        environmentId: "env-1",
+        botId: "bot-1",
+      }),
     );
     expect(botChat(renderer)?.props.active).toBe(true);
     expect(mocks.botMounts).toBe(1);
@@ -509,11 +508,10 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     const { renderer } = renderShell();
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
     act(() =>
-      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
-        { environmentId: "env-1", botId: "bot-1" },
-        "MacBook",
-        true,
-      ),
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)({
+        environmentId: "env-1",
+        botId: "bot-1",
+      }),
     );
     act(() =>
       (botChat(renderer)?.props.onOpenTerminal as (...args: unknown[]) => void)(
@@ -529,7 +527,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(botChat(renderer)).toBeUndefined();
     expect(accountHome(renderer).props.tab).toBe("inbox");
 
-    // In terminal view, TerminalConnectionBanner "Back to Spaces" calls onSpaces -> clears stack and switches to Spaces.
+    // In terminal view, TerminalConnectionBanner "Back to Spaces" calls onSpaces -> clears stack and switches to Computers.
     mocks.projectionChatAvailable = false;
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(

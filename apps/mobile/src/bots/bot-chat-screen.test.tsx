@@ -656,4 +656,66 @@ describe("BotChatScreen (IOSBotChat)", () => {
     expect(byTestId(root, "ipad-bot-home-column")).toBeDefined();
     act(() => root.unmount());
   });
+
+  it("says that a computer is offline only when it is, and sends once it is connected", async () => {
+    const sendMessage = vi.fn(async () => undefined);
+    const render = (online: boolean, readOnlySource: "live" | "snapshot") => {
+      mockConvState.current = {
+        ...mockConvState.current,
+        state: {
+          bot: sampleBot("iris"),
+          items: [],
+          documents: [],
+          tasks: [],
+          decisionCards: [],
+          delegatedAnswers: [],
+          proofs: [],
+          activeTurn: null,
+          deleted: false,
+        },
+        loading: false,
+        failure: null,
+        sending: false,
+        stopping: false,
+        quotaExhausted: false,
+        readOnlySource,
+        sendMessage,
+      };
+      act(() =>
+        root.render(
+          <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
+            <BotChatScreen
+              service={new URL("https://relay.example")}
+              environmentId="env-mac"
+              environmentName="MacBook"
+              online={online}
+              botId="iris"
+              active
+              now={3000}
+              onOpenTerminal={vi.fn()}
+            />
+          </PageStack>,
+        ),
+      );
+    };
+    const shown = (id: string) =>
+      root.container.queryAll((node) => node.props.testID === id).length > 0;
+    const root = createRoot();
+
+    render(false, "snapshot");
+    expect(shown("bot-chat-offline-strip")).toBe(true);
+    expect(shown("bot-chat-connecting")).toBe(false);
+
+    render(true, "snapshot");
+    expect(shown("bot-chat-offline-strip")).toBe(false);
+    expect(byTestId(root, "bot-chat-connecting").props.children).toBe("Connecting to MacBook…");
+
+    render(true, "live");
+    expect(shown("bot-chat-offline-strip")).toBe(false);
+    expect(shown("bot-chat-connecting")).toBe(false);
+    act(() => byTestId(root, "bot-chat-input").props.onChangeText("Hello"));
+    await act(async () => byTestId(root, "bot-chat-send").props.onPress());
+    expect(sendMessage).toHaveBeenCalledWith("Hello");
+    act(() => root.unmount());
+  });
 });

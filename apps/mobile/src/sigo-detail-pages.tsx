@@ -7,6 +7,8 @@ import { OutsideScreen } from "./account/outside-screen.tsx";
 import { SpaceDetailScreen } from "./account/space-detail-screen.tsx";
 import { spaceDetailPageHeader } from "./account/space-detail.tsx";
 import { isOutsideTarget, OUTSIDE_NAME, type SpacePageTarget } from "./account/space-target.ts";
+import { BotChatScreen, type BotChatScreenProps } from "./bots/bot-chat-screen.tsx";
+import { useBotComputer } from "./bots/bot-computer.ts";
 import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
 import type { InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { terminalPlace } from "./inbox/inbox-view.ts";
@@ -59,6 +61,11 @@ export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
       entry.link.reference.coreId,
     ),
   });
+}
+
+export function BotDetailScreenHost(props: Omit<BotChatScreenProps, "environmentName" | "online">) {
+  const computer = useBotComputer(props.service, props.environmentId);
+  return <BotChatScreen {...props} environmentName={computer.name} online={computer.online} />;
 }
 
 export function SpaceDetailScreenHost({

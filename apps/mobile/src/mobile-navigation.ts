@@ -13,8 +13,6 @@ export interface MobileBotDetail {
   readonly kind: "bot";
   readonly key: string;
   readonly ref: SelectedBotRef;
-  readonly environmentName: string;
-  readonly online: boolean;
 }
 
 export interface MobileSpaceDetail {
@@ -66,8 +64,6 @@ export interface OpenTerminalFromHomeInput {
 
 export interface OpenBotInput {
   readonly ref: SelectedBotRef;
-  readonly environmentName: string;
-  readonly online: boolean;
 }
 
 export interface OpenTerminalFromBotInput {
@@ -116,10 +112,7 @@ function spaceEntry(
   };
 }
 
-function botEntry(
-  existing: MobileBotDetail | undefined,
-  { ref, environmentName, online }: OpenBotInput,
-): MobileBotDetail {
+function botEntry(existing: MobileBotDetail | undefined, { ref }: OpenBotInput): MobileBotDetail {
   const key =
     existing && sameBotRef(existing.ref, ref)
       ? existing.key
@@ -128,8 +121,6 @@ function botEntry(
     kind: "bot",
     key,
     ref,
-    environmentName,
-    online,
   };
 }
 

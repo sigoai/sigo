@@ -114,7 +114,7 @@ export function HomeTabs({
   /** `title`: known terminal title when opened from sidebar; `place`: working directory and computer name for the right-pane subtitle. */
   openTerminal: (reference: TerminalReference, title?: string, place?: TerminalPlace) => void;
   /** Open a Bot conversation (full-screen on phone, right pane on iPad). */
-  openBot: (ref: SelectedBotRef, environmentName: string, online: boolean) => void;
+  openBot: (ref: SelectedBotRef) => void;
   /** Switch to Computers and focus this computer. */
   showInSpaces: (computer: { id: string; name: string }) => void;
   /** Account shown in the Settings account section. */
@@ -242,14 +242,6 @@ export function HomeTabs({
     item.connected && item.inbox ? item.inbox.entries : [],
   );
 
-  function openBotWithContext(ref: SelectedBotRef) {
-    const matched = accountBots.entries.find(
-      (item) => item.environmentId === ref.environmentId && item.bot.id === ref.botId,
-    );
-    const computer = computers?.environments.find((item) => item.id === ref.environmentId);
-    openBot(ref, matched?.environmentName ?? computer?.name ?? "Computer", matched?.online ?? true);
-  }
-
   async function answerBotTaskCard(entry: BotTaskInboxEntry, answer: BotDecisionAnswer) {
     const card = entry.pendingCard;
     if (!card) return { ok: false, reason: "not_found" };
@@ -302,7 +294,7 @@ export function HomeTabs({
             status={accountBots.status}
             onRetry={accountBots.retry}
             selected={selectedBot}
-            onSelectBot={openBotWithContext}
+            onSelectBot={openBot}
             onNewBot={() => setNewBotOpen(true)}
           />
         )
@@ -313,7 +305,7 @@ export function HomeTabs({
       onSettings={() => setSettings(true)}
       botTasks={accountBots.inboxTasks}
       mutedBotKeys={mutedBotKeys}
-      onOpenBot={openBotWithContext}
+      onOpenBot={openBot}
       onViewBotCard={setInspectingCard}
       onAnswerBotQuestion={answerBotTaskCard}
       onToggleMuteBot={toggleBotMute}
@@ -331,7 +323,7 @@ export function HomeTabs({
       now={now}
       status={accountBots.status}
       onRetry={accountBots.retry}
-      onOpenBot={openBotWithContext}
+      onOpenBot={openBot}
       onNewBot={() => setNewBotOpen(true)}
       onToggleMute={toggleBotMute}
       onTogglePin={toggleBotPin}
@@ -406,7 +398,7 @@ export function HomeTabs({
             onOpen: () => setNewBotOpen(true),
             onClose: () => setNewBotOpen(false),
             onOpenSettings: () => setSettings(true),
-            openBot: (ref, name, online) => openBot(ref, name, online),
+            openBot,
           },
           decision: { entry: inspectingCard, onClose: () => setInspectingCard(undefined) },
           queue: { open: queueOpen, onClose: () => setQueueOpen(false) },

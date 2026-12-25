@@ -34,7 +34,7 @@ import { useBotConversation } from "./use-bot-conversation.ts";
 import { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
 
-interface BotChatScreenProps {
+export interface BotChatScreenProps {
   readonly service: URL;
   readonly environmentId: string;
   readonly environmentName: string;
@@ -302,7 +302,8 @@ export function BotChatScreen({
   }
 
   const readOnly = !online || conv.readOnlySource === "snapshot";
-  const localOffline = !isQuotaExhausted && bot?.runtime === "local" && readOnly;
+  const localOffline = !isQuotaExhausted && bot?.runtime === "local" && !online;
+  const connecting = !isQuotaExhausted && online && readOnly;
   const queuedEvents = conv.queuedEvents ?? 0;
   const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
   const canSend =
@@ -377,6 +378,7 @@ export function BotChatScreen({
             onViewPlans,
             onMoveBackToLocal,
             localOffline,
+            connecting,
             queuedEvents,
             environmentName,
             onMoveToCloud,

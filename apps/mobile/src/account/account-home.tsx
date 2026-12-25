@@ -100,7 +100,7 @@ export function AccountHome({
     place?: TerminalPlace,
   ) => void;
   /** Open a Bot conversation (full-screen on phone, right pane on iPad). */
-  onOpenBot: (ref: SelectedBotRef, environmentName: string, online: boolean) => void;
+  onOpenBot: (ref: SelectedBotRef) => void;
   /** Returns false when the choice could not be saved on the phone. */
   onChangeService: (service: URL) => boolean;
   /** "Scan QR code on computer" action on the welcome screen. */

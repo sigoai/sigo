@@ -53,8 +53,8 @@ export function useMobileNavigationActions({
     dismissOverlays();
   }
 
-  function selectBotFromHome(ref: SelectedBotRef, environmentName: string, online: boolean) {
-    setNav((current) => openBotFromHome(current, { ref, environmentName, online }));
+  function selectBotFromHome(ref: SelectedBotRef) {
+    setNav((current) => openBotFromHome(current, { ref }));
     dismissOverlays();
   }
 
