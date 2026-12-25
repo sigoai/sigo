@@ -35,13 +35,14 @@ Manifest records (`docs/design/manifest.json`):
 | agent=claude, state=image / imageWaiting | web | partial | 0 |
 | agent=claude, state=idle / working / limitNear | desktop | partial | 0 |
 | agent=claude, state=typing / image / imageWaiting / notSent / queue | desktop | partial | 0 |
-| agent=claude, state=command / mention / plus | desktop | partial | 0 |
+| agent=claude, state=command / commandFilter / commandLoading / commandNone / commandFailed | desktop | partial | 0 |
+| agent=claude, state=commandMore | desktop | partial | 0 |
+| agent=claude, state=mention / plus | desktop | partial | 0 |
 | agent=claude, state=model / effort / settingFailed | desktop | partial | 0 |
 | agent=claude, state=limits | desktop | partial | 0 |
 | agent=codex, state=idle / model / effort | desktop | partial | 0 |
-| agent=codex, state=command / skill | desktop | partial | 0 |
-| agent=claude, state=commandMore / commandFilter / commandLoading / commandNone / commandFailed | desktop | not-started | 0 |
-| agent=codex, state=commandMore / commandFilter / skillFilter | desktop | not-started | 0 |
+| agent=codex, state=command / commandFilter / skill / skillFilter | desktop | partial | 0 |
+| agent=codex, state=commandMore | desktop | partial | 0 |
 | agent=codex, state=permissions | desktop | not-started | 0 |
 | agent=agy, state=idle / model / effort / limits | desktop | partial | 0 |
 
@@ -67,6 +68,16 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | agent=claude, state=queue | light | `ChatComposer/agent-claude__state-queue.light.png` |
 | agent=claude, state=command | dark | `ChatComposer/agent-claude__state-command.dark.png` |
 | agent=claude, state=command | light | `ChatComposer/agent-claude__state-command.light.png` |
+| agent=claude, state=commandFilter | dark | `ChatComposer/agent-claude__state-commandFilter.dark.png` |
+| agent=claude, state=commandFilter | light | `ChatComposer/agent-claude__state-commandFilter.light.png` |
+| agent=claude, state=commandLoading | dark | `ChatComposer/agent-claude__state-commandLoading.dark.png` |
+| agent=claude, state=commandLoading | light | `ChatComposer/agent-claude__state-commandLoading.light.png` |
+| agent=claude, state=commandNone | dark | `ChatComposer/agent-claude__state-commandNone.dark.png` |
+| agent=claude, state=commandNone | light | `ChatComposer/agent-claude__state-commandNone.light.png` |
+| agent=claude, state=commandFailed | dark | `ChatComposer/agent-claude__state-commandFailed.dark.png` |
+| agent=claude, state=commandFailed | light | `ChatComposer/agent-claude__state-commandFailed.light.png` |
+| agent=claude, state=commandMore | dark | `ChatComposer/agent-claude__state-commandMore.dark.png` |
+| agent=claude, state=commandMore | light | `ChatComposer/agent-claude__state-commandMore.light.png` |
 | agent=claude, state=mention | dark | `ChatComposer/agent-claude__state-mention.dark.png` |
 | agent=claude, state=mention | light | `ChatComposer/agent-claude__state-mention.light.png` |
 | agent=claude, state=plus | dark | `ChatComposer/agent-claude__state-plus.dark.png` |
@@ -87,24 +98,14 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | agent=codex, state=effort | light | `ChatComposer/agent-codex__state-effort.light.png` |
 | agent=codex, state=command | dark | `ChatComposer/agent-codex__state-command.dark.png` |
 | agent=codex, state=command | light | `ChatComposer/agent-codex__state-command.light.png` |
-| agent=codex, state=skill | dark | `ChatComposer/agent-codex__state-skill.dark.png` |
-| agent=codex, state=skill | light | `ChatComposer/agent-codex__state-skill.light.png` |
-| agent=claude, state=commandMore | dark | `ChatComposer/agent-claude__state-commandMore.dark.png` |
-| agent=claude, state=commandMore | light | `ChatComposer/agent-claude__state-commandMore.light.png` |
-| agent=claude, state=commandFilter | dark | `ChatComposer/agent-claude__state-commandFilter.dark.png` |
-| agent=claude, state=commandFilter | light | `ChatComposer/agent-claude__state-commandFilter.light.png` |
-| agent=claude, state=commandLoading | dark | `ChatComposer/agent-claude__state-commandLoading.dark.png` |
-| agent=claude, state=commandLoading | light | `ChatComposer/agent-claude__state-commandLoading.light.png` |
-| agent=claude, state=commandNone | dark | `ChatComposer/agent-claude__state-commandNone.dark.png` |
-| agent=claude, state=commandNone | light | `ChatComposer/agent-claude__state-commandNone.light.png` |
-| agent=claude, state=commandFailed | dark | `ChatComposer/agent-claude__state-commandFailed.dark.png` |
-| agent=claude, state=commandFailed | light | `ChatComposer/agent-claude__state-commandFailed.light.png` |
-| agent=codex, state=commandMore | dark | `ChatComposer/agent-codex__state-commandMore.dark.png` |
-| agent=codex, state=commandMore | light | `ChatComposer/agent-codex__state-commandMore.light.png` |
 | agent=codex, state=commandFilter | dark | `ChatComposer/agent-codex__state-commandFilter.dark.png` |
 | agent=codex, state=commandFilter | light | `ChatComposer/agent-codex__state-commandFilter.light.png` |
+| agent=codex, state=skill | dark | `ChatComposer/agent-codex__state-skill.dark.png` |
+| agent=codex, state=skill | light | `ChatComposer/agent-codex__state-skill.light.png` |
 | agent=codex, state=skillFilter | dark | `ChatComposer/agent-codex__state-skillFilter.dark.png` |
 | agent=codex, state=skillFilter | light | `ChatComposer/agent-codex__state-skillFilter.light.png` |
+| agent=codex, state=commandMore | dark | `ChatComposer/agent-codex__state-commandMore.dark.png` |
+| agent=codex, state=commandMore | light | `ChatComposer/agent-codex__state-commandMore.light.png` |
 | agent=codex, state=permissions | dark | `ChatComposer/agent-codex__state-permissions.dark.png` |
 | agent=codex, state=permissions | light | `ChatComposer/agent-codex__state-permissions.light.png` |
 | agent=agy, state=idle | dark | `ChatComposer/agent-agy__state-idle.dark.png` |
