@@ -4,14 +4,14 @@ status: accepted
 
 # A Short-Lived Agent Process May Read an Agent's Commands and Skills
 
-Date: 2026-12-24. Decided by the owner in the SIGO-1301 spec. Amends [ADR-0086](./0086-chat-view-over-the-agents-own-program.md); the design of the menu is [decision 0200](../design/decisions/0200-chat-commands-and-skills-from-the-agent.md).
+Date: 2026-12-24. Decided by the owner in the SIGO-1301 spec. Brought in line on 2026-12-25 with [ADR-0102](./0102-one-chat-state-computed-by-the-host.md), which rebuilt Chat. Amends [ADR-0086](./0086-chat-view-over-the-agents-own-program.md); the design of the menu is [decision 0200](../design/decisions/0200-chat-commands-and-skills-from-the-agent.md).
 
 ## Context
 
-In a **Chat view**, `/` should list what the agent in this terminal can run in this folder: its built-in commands, the user's own commands, and every **Agent skill** from the project, the user's home and the agent's plugins. Before this decision the Host daemon built that list itself:
+In a **Chat view**, `/` should list what the agent in this terminal can run in this folder: its built-in commands, the user's own commands, and every **Agent skill** from the project, the user's home and the agent's plugins. The Host daemon builds that list itself, also after ADR-0102 (`crates/sigo-conversations/src/commands.rs`):
 
-- **Claude Code**: it scanned the command and skill directories. Plugin skills were outside the scan, and a skill the agent would not load was still listed.
-- **Codex and Antigravity**: it returned an empty list, so `/` did nothing in their Chat.
+- **Claude Code and Codex**: a table of built-in commands that Sigo keeps, and a scan of command and skill directories. Plugin skills are outside the scan, and a skill the agent would not load is still listed.
+- **Antigravity**: a table of six commands, and no skill.
 
 Only the agent knows what it accepts: which plugins are installed, which skills are enabled, and which of two skills with one name wins. A list Sigo builds on its own drifts from the agent with every agent release.
 
@@ -33,20 +33,27 @@ A list query, for every agent, keeps these rules:
 
 Each agent's adapter reads the list its own way, behind one interface (P3):
 
-| Agent       | How the list is read                                                                                                                                                             | Built-in commands                                     |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Claude Code | A short-lived process answers the `initialize` control request with its commands. Hooks and MCP are off and the session is not saved.                                            | In the same answer                                    |
-| Codex       | `skills/list` of `codex app-server`, asked for the terminal's working directory. Entries carry `scope` (`repo`, `user`, `system`) and `enabled`.                                 | A small table Sigo keeps (decision 0119), not in list |
-| Antigravity | No process. The adapter reads the skill directories its documentation names: `.agents/skills` in the workspace, `~/.agents/skills`, and the skill directories under `~/.gemini`. | A small table Sigo keeps                              |
+| Agent       | How the list is read                                                                                                                                                         | Built-in commands                                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Claude Code | A short-lived process answers the `initialize` control request with its commands. Hooks and MCP are off and the session is not saved.                                        | In the same answer, and a small table Sigo keeps      |
+| Codex       | `skills/list` of `codex app-server`, asked for the terminal's working directory. Entries carry `scope` (`repo`, `user`, `system`), `enabled`, and `pluginId` for a plugin's. | A small table Sigo keeps (decision 0119), not in list |
+| Antigravity | No process. The adapter reads the skill directories that agy 1.6.1 was seen to read (below).                                                                                 | A small table Sigo keeps                              |
 
 - **Antigravity reads directories because asking it writes history.** Its ACP `session/new` returns the commands (123 in the measurement), but every call leaves an empty conversation in the user's history. That breaks "No Conversation", so the adapter reads the directories instead.
-- **Which commands open a dialog in the terminal is Sigo's own table.** No agent reports it.
+- **Antigravity's directories**, the winner of two skills with one name first (measured with agy 1.6.1, SIGO-1302):
+  1. In the workspace, at every level from the working directory up to the repository root: `.agent/skills`, `.agents/skills`, `_agent/skills`, `_agents/skills`. The level nearest the root wins.
+  2. The directories that `.agents/skills.json` declares.
+  3. `~/.gemini/antigravity-cli/skills`, then `~/.gemini/config/skills`, `~/.gemini/skills` and `~/.agents/skills`.
+  4. The skills agy ships with. Only some of them are mounted, so they come from Sigo's table and not from their directory.
+- **Claude Code leaves commands out of its answer that exist only in its interface**, such as `/resume`, `/status` and `/permissions`. Sigo's table adds these and hides entries that make no sense in Chat. What Claude Code reports wins over the table.
+- **Only the list is read from an answer.** Claude Code's answer also carries account data; it is neither logged nor passed on.
+- **No entry says that it opens a dialog.** Every command works in Chat ([ADR-0102](./0102-one-chat-state-computed-by-the-host.md)).
 - **The Host daemon caches the list** per agent, working directory and configuration directory. It reads the list ahead when a Chat view opens, answers from the cache and refreshes behind it, drops an entry when a skill directory it came from changes, and runs one query per key at a time (P1: the menu has content at once).
-- **The answer is a contract (P4).** It tells success, failure with a reason, and unsupported apart; an empty list no longer stands for all three. Each entry carries its name, description, argument hint, kind (command or skill), source (`project`, `builtin`, `personal`, `plugin`, `system`), whether it opens a dialog in the terminal, and the text to put into the draft.
-- **The contract grows by adding fields.** The list travels on `sigo.conversations.v1`, which has no version number and is held by `buf breaking` with `FILE` rules (`pnpm proto:breaking`). This feature adds fields to the existing `ListCommands`, `ConversationCommand` and `CommandsEvent` and adds no request kind: a Host daemon that meets a request it does not know ends the whole channel, so a new request would cost an older computer its Chat, not only its menu. A newer app with an older Host daemon, and the reverse, are normal cases (P1) and are tested: entries without kind, source or draft text still list and still insert.
-- **A Remote machine answers unsupported.** Its terminals wait for herdr-core, as in ADR-0086.
+- **The answer is a contract (P4).** It tells success, failure with a reason, and unsupported apart; an empty list no longer stands for all three. Each entry carries its name with its mark (`/model`, `$design`), description, hint, kind (command or skill) and source (`project`, `builtin`, `personal`, `plugin`, `system`). What goes into the draft is the name and one space, so there is no separate text for it.
+- **The contract grows by adding fields.** The list is the answer of `ChatService.ReadCommands` (`sigo.chat.v1`), held by `buf breaking` with `FILE` rules (`pnpm proto:breaking`). This feature adds fields to `ChatServiceReadCommandsResponse` and `ChatCommand`. Since ADR-0102, a newer app with an older Host daemon, and the reverse, are normal cases (P1) and are tested: an entry without kind or source still lists and still inserts.
+- **A Remote machine answers unsupported.** Its files are not on this computer, as in ADR-0102.
 
-Measured on macOS on 2026-12-24: Claude Code 2.1.358 returned 184 entries (built-in commands, project skills with `source: project`, plugin skills) in about 1.4 s; with hooks on, the same query took about 5 s and ran the user's `SessionStart` hooks, which is why hooks are off. Codex 0.179.0 returned 138 skills for this repository. Antigravity's directory rules come from the documentation inside its 1.6.1 package.
+Measured on macOS on 2026-12-24: Claude Code 2.1.358 returned 184 entries (built-in commands, project skills with `source: project`, plugin skills) in about 1.4 s; with hooks on, the same query took about 5 s and ran the user's `SessionStart` hooks, which is why hooks are off. Codex 0.179.0 returned 138 skills for this repository. Antigravity's directory rules were measured with marker skills on 1.6.1.
 
 ## Considered Options
 
@@ -58,10 +65,10 @@ Measured on macOS on 2026-12-24: Claude Code 2.1.358 returned 184 entries (built
 ## Consequences
 
 - **The queries rest on surfaces the agents may change**: Claude Code's `initialize` answer, Codex's `skills/list`, Antigravity's directory layout. Recorded, scrubbed samples of all three guard the formats in CI. A query that fails shows the reason and a way to try again; typing and sending never depend on it.
-- **Antigravity's list can differ from what agy accepts**, because Sigo reads directories instead of asking. Its directory rules and the precedence between two skills with one name are verified in SIGO-1302 before the adapter ships.
-- **The built-in tables for Codex and Antigravity, and the terminal marks, need a look at each agent release**, like the version ranges of ADR-0086.
+- **Antigravity's list can differ from what agy accepts**, because Sigo reads directories instead of asking. Antigravity also does not watch its files, so the menu can list a new skill before the running agent has loaded it.
+- **The tables that Sigo keeps need a look at each agent release**, like the version ranges of ADR-0086.
 - **Release evidence adds**: a list query leaves no new conversation, runs no hook and leaves no process, compared before and after.
 - **The configuration directory is the Host daemon's, not the terminal's.** herdr-core reports a terminal's program, arguments and working directory but not its environment, so an agent started with its own configuration directory in one terminal is listed from the default one. The SIGO-1301 spec asked for the terminal's own; this is the known gap, and reading another process's environment to close it is ruled out.
-- **Not governed by [ADR-0090](./0090-versioned-workspace-sync-contract.md).** The SIGO-1301 spec named it, but it is the Workspace sync contract; the rule for this channel is the additive one above.
+- **Not governed by [ADR-0090](./0090-versioned-workspace-sync-contract.md).** The SIGO-1301 spec named it, but it is the Workspace sync contract; the rule for `ChatService` is the additive one above.
 - **Terminology**: `GLOSSARY.md` gains **Agent skill** and **Agent command**: what the agent owns and Sigo only lists. They are not a Bot's **Skill** and not Sigo's own **Command**. UI copy says `Skill` and `Command`.
 - **Amends** [ADR-0086](./0086-chat-view-over-the-agents-own-program.md): "never starts a second agent process for a Conversation" keeps its meaning, and its rejection of protocol processes gains one exception, the list query. Nothing else in ADR-0086 changes.

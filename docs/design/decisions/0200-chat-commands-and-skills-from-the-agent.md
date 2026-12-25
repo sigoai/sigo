@@ -8,13 +8,15 @@ date: 2026-12-24
 # 0200 Chat composer: `/` and `$` list what the agent itself reports, the project first, each row with its source
 
 > 2026-12-24, decided by the owner in the SIGO-1301 spec after comparing Chat with T3 Code, where `/` finds the skills of the project at once. This page records those decisions and the drawing that follows from them. How the list is read is [ADR-0099](../../adr/0099-agent-command-lists-from-short-lived-processes.md).
+>
+> 2026-12-25, brought in line with [ADR-0102](../../adr/0102-one-chat-state-computed-by-the-host.md) and the look of [0198](./0198-everything-an-agent-asks-is-answered-in-chat.md) and [0199](./0199-one-card-at-the-bottom-of-a-chat.md): every command works in Chat, so no row has a terminal mark and nothing switches to Terminal; a row says where it comes from right beside its name; loading is words with a light, without a spinner.
 
 ## Background
 
 - **The project's skills were there and could not be found.** On the phone, Claude Code's `/` listed its built-in commands first and showed six rows ([0099](./0099-chat-composer-commands-and-long-pastes.md), [0109](./0109-chat-agent-settings-and-commands.md)), so `/` alone showed `/clear` and `/compact` and never a skill.
-- **Codex's `/` had only built-in commands** ([0119](./0119-chat-composer-row-menus-live-row-and-edit-diffs.md) §2), and Antigravity's `/` had nothing.
+- **Codex's `/` had only built-in commands** ([0119](./0119-chat-composer-row-menus-live-row-and-edit-diffs.md) §2), and Antigravity's `/` had nothing. The Chat of ADR-0102 adds the person's own Codex skills and six Antigravity commands, but no Antigravity skill.
 - **Plugin skills were in no list**, and nothing said where a row came from: two skills with similar names could not be told apart.
-- **The menu had one look for everything it could not show.** An empty list stood for loading, for no match, for a failed read and for a Remote machine.
+- **The menu had one look for everything it could not show.** An empty list stands for loading, for no match, for a failed read and for a Remote machine.
 - **It did not open** for the full-width `／` of a Chinese keyboard, with a picture in the draft, or before the conversation had started.
 
 Boards: [ChatComposer](../ChatComposer.dc.html) on Desktop, [IOSChat](../IOSChat.dc.html) on the phone.
@@ -31,7 +33,7 @@ Boards: [ChatComposer](../ChatComposer.dc.html) on Desktop, [IOSChat](../IOSChat
 
 - **`/` opens it while it is the first character of the message**, up to the caret. The full-width `／` does the same. A `/` anywhere else is plain text.
 - **Codex also opens it with `$`**, at the start of the message or after a space, as in its terminal. `$` opens the menu for an agent whose skills are written with `$`, which the list itself says; for Claude Code and Antigravity `$` is plain text.
-- It opens with pictures in the draft, and before the conversation has started.
+- It opens with pictures in the draft (see "Open" below), and before the conversation has started.
 - While an input method composes a word, Return belongs to the input method: it takes no row and sends nothing.
 
 ### 3. `/` alone shows groups, typed text shows one ranked list
@@ -51,20 +53,20 @@ Boards: [ChatComposer](../ChatComposer.dc.html) on Desktop, [IOSChat](../IOSChat
 
 ### 4. A row
 
-- **The name is the text that goes into the message**, in mono: `/design-review`, `/caveman:caveman`. Codex writes a skill as `$name`, so a skill reads `$design-review` in Codex's `/` menu too, and its commands read `/model`. Sigo does not put a `/` or a `$` in front by itself.
+- **The name is the text that goes into the message**, in mono: `/design-review`, `/caveman:caveman`. The list carries it with its mark. Codex writes a skill as `$name`, so a skill reads `$design-review` in Codex's `/` menu too, and its commands read `/model`. Sigo does not put a `/` or a `$` in front by itself.
 - **What it takes** follows the name where the agent gives it: `/compact [instructions]`.
-- **What it does** is one line in the agent's or the author's own words, cut at the end of the row. On Desktop it follows the name on the same line; on the phone it is the line under it.
-- **Where it comes from** is a word at the end of the row: `Project`, `Built-in`, `Personal`, `System` or `Plugin`. It is there in both lists, so a row looks the same wherever it stands.
-- **The terminal mark** comes last, on a command that opens a dialog in the terminal ([0099](./0099-chat-composer-commands-and-long-pastes.md)).
-- **Desktop**: the 28px menu row (rule [M11](../rules/main-window.md)). The name is 12px mono in a column of at least 196px, the description and the source are 12px `fg-subtle`, and all are `fg-muted` on the highlighted row (rule M13). The first row is highlighted when the menu opens.
-- **Phone**: a 56pt row of two lines. The name is 15/21 mono with the source (13/18 `fg-muted`) and the mark at its right, the description is 13/18 `fg-muted` (rule [T13](../rules/phone.md)). A group name is 13/18 `fg-muted` in the platform's strong weight.
-- **Read out**: the name, the source, `opens in Terminal` when the mark is there, then the description. The list is a list box, a group is named, and the words of section 6 are a status.
+- **What it does** is one line in the agent's or the author's own words, cut at the end of the row. On Desktop it is on the same line; on the phone it is the line under the name.
+- **Where it comes from** is a word right beside the name, not at the far end of the row ([0199](./0199-one-card-at-the-bottom-of-a-chat.md)): `Project`, `Built-in`, `Personal`, `System` or `Plugin`. It is there in both lists, so a row looks the same wherever it stands.
+- **No row says that a command opens a dialog.** All of them work in Chat ([0198](./0198-everything-an-agent-asks-is-answered-in-chat.md)).
+- **Desktop**: the 28px menu row (rule [M11](../rules/main-window.md)). The name is 12px mono in a column of at least 196px, then the source in a column of 56px, then the description. Both are 12px `fg-subtle`, and all are `fg-muted` on the highlighted row (rule M13). The first row is highlighted when the menu opens.
+- **Phone**: a 56pt row of two lines. The name is 15/21 mono with the source (13/18 `fg-muted`) beside it, the description is 13/18 `fg-muted` (rule [T13](../rules/phone.md)). A group name is 13/18 `fg-muted` in the platform's strong weight.
+- **Read out**: the name, the source, then the description. The list is a list box, a group is named, and the words of section 6 are a status.
 
 ### 5. Taking a row
 
-- **A skill, and a command that takes something, goes into the draft**: its text and a space take the place of what was typed since `/` or `$`, the caret stands after it, and nothing is sent. What it needs can follow.
+- **A skill, and a command that takes something, goes into the draft**: its name and one space take the place of what was typed since `/` or `$`, the caret stands after it, and nothing is sent. What it needs can follow.
 - **A built-in command that takes nothing runs at once**, as before ([0099](./0099-chat-composer-commands-and-long-pastes.md)).
-- **A command with the terminal mark runs and the pane switches to Terminal**, where its dialog is.
+- **A command that opens a dialog runs like any other.** Its dialog is a request or the agent's own screen in Chat ([0198](./0198-everything-an-agent-asks-is-answered-in-chat.md)); the pane does not switch to Terminal.
 - **Desktop**: the arrow keys move, `⏎` takes the highlighted row as above, `⇥` puts any row into the draft without running it, and `esc` closes the menu and keeps the text.
 - **Phone**: a tap takes the row as `⏎` does.
 
@@ -74,7 +76,7 @@ One line of words in the menu's own surface, in `fg-muted`, without an icon tile
 
 | When                                  | Words                                                                                 | Board state                         |
 | ------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------- |
-| The first read is under way           | `Loading commands and skills`, with a spinner                                         | `commandLoading`, `commandsLoading` |
+| The first read is under way           | `Loading commands and skills`, with the light of 0199 going through the words         | `commandLoading`, `commandsLoading` |
 | Nothing fits the typed text           | `No command or skill matches /dpl.` For `$`: `No skill matches $dpl.`                 | `commandNone`, `commandsNone`       |
 | The read failed                       | `Commands and skills did not load.`, then the reason in one sentence, and `Try again` | `commandFailed`, `commandsFailed`   |
 | The terminal runs on a Remote machine | `Commands and skills are not listed on a remote machine yet. You can still type one.` | `commandRemote`, `commandsRemote`   |
@@ -95,18 +97,23 @@ One line of words in the menu's own surface, in `fg-muted`, without an icon tile
 
 ## Not covered
 
-- Web's Chat view. It does not exist yet and will use the same list.
+- Board states for Web. Web has a Chat view and shows the same list in a flat menu; see "Open".
 - A Bot conversation's `/`, and managing a Bot's **Skill**.
 - Creating, editing, installing or turning off an Agent skill from Sigo.
 - Showing a skill's name as a chip in a sent message.
 - The message field of the terminal view.
 - A board state of its own for Antigravity: its menu is the one drawn for Claude Code, with Antigravity's entries.
 
+## Open
+
+- **Whether Web gets this whole menu** (groups, source, the four states). Until that is decided, Web keeps its flat menu, and what it puts into the draft and sends stays right.
+- **A command together with pictures.** The Host daemon writes the pictures before the text, so an agent no longer sees `/` at the start, and the phone offers no commands while there are pictures. Either the order changes or the menu stays closed; until then each platform stays as it is.
+
 ## Superseded old decisions
 
-- [0099](./0099-chat-composer-commands-and-long-pastes.md) "`/` menu": built-in commands no longer come first, and `⏎` no longer runs a skill or a command that takes something. The full-width `／` also opens the menu. Long pastes and `@` stay.
+- [0099](./0099-chat-composer-commands-and-long-pastes.md) "`/` menu": built-in commands no longer come first, and `⏎` no longer runs a skill or a command that takes something. The full-width `／` also opens the menu. The terminal mark went with ADR-0102. Long pastes and `@` stay.
 - [0109](./0109-chat-agent-settings-and-commands.md) "Commands": the phone shows every row and scrolls, not six at a time.
-- [0119](./0119-chat-composer-row-menus-live-row-and-edit-diffs.md) §2: Codex's `/` lists its skills as well as its built-in commands, `$` lists what Codex itself reports, and Claude Code's built-in commands are no longer a list Sigo keeps.
+- [0119](./0119-chat-composer-row-menus-live-row-and-edit-diffs.md) §2: Codex's `/` lists its skills as well as its built-in commands, `$` lists what Codex itself reports, and Claude Code's built-in commands come from Claude Code. Sigo adds only those that Claude Code leaves out of its own list (ADR-0099).
 
 ## Corresponding check rules
 

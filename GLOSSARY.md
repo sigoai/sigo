@@ -237,7 +237,7 @@ A skill that a coding agent owns and loads by itself. Sigo only reads the agent'
 _Avoid_: Skill (in code and docs, where a bot's **Skill** could be meant), plugin (a plugin is where an agent skill can come from, not another word for it)
 
 **Agent command**:
-A slash command of a coding agent, built in or written by the user, that the agent lists next to its **Agent skills** and runs when it is sent as a message. Distinct from a **Command**, which is Sigo's own. UI copy says `Command`.
+A slash command of a coding agent, built in or written by the user, that the agent lists next to its **Agent skills** and runs when it is sent as a message. All of them work in the **Chat view** ([ADR-0102](./docs/adr/0102-one-chat-state-computed-by-the-host.md)). Distinct from a **Command**, which is Sigo's own. UI copy says `Command`.
 _Avoid_: Command (in code and docs, where Sigo's own **Command** could be meant), slash command (in UI copy)
 
 ### Files

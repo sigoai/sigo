@@ -1601,7 +1601,7 @@
       "board": "ChatComposer",
       "state": {
         "agent": "claude",
-        "state": "command|skill|mention|plus"
+        "state": "command|mention|plus"
       },
       "platform": "desktop",
       "target": {
@@ -1661,6 +1661,26 @@
       },
       "fixture": "manual:verify-desktop",
       "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
+        "state": "commandMore|commandFilter|commandLoading|commandNone|commandFailed|commandRemote"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "codex",
+        "state": "commandMore|commandFilter|skillFilter"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "ChatComposer",
@@ -3182,6 +3202,16 @@
     {
       "board": "IOSChat",
       "state": {
+        "platform": "ios",
+        "state": "commandsMore|commandsFilter|commandsLoading|commandsNone|commandsFailed|commandsRemote|codexCommands|codexSkills"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSChat",
+      "state": {
         "platform": "android",
         "state": "question|longOptions|working|menu|offline"
       },
@@ -3206,6 +3236,16 @@
       "state": {
         "platform": "android",
         "state": "many|several|longList|permission|panel|page|signIn|unsent|stopFailed|settings|settingsModel|password"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "platform": "android",
+        "state": "commands|commandsFilter|commandsFailed|codexSkills"
       },
       "platform": "android",
       "target": {},

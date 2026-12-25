@@ -32,10 +32,11 @@ It draws the state the Host daemon computed (ADR-0102): `ChatSnapshot` from `@si
 ## States
 
 - `platform`: ios / android
-- `state`: question / longOptions / many / several / longList / permission / panel / page / password / signIn / unsent / stopFailed / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / image / attach / menu / settings / settingsModel / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText
+- `state`: question / longOptions / many / several / longList / permission / panel / page / password / signIn / unsent / stopFailed / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / commandsMore / commandsFilter / commandsLoading / commandsNone / commandsFailed / commandsRemote / codexCommands / codexSkills / image / attach / menu / settings / settingsModel / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText
 
 The Gallery draws them from [chat-states.ts](../../../dev/gallery/chat-states.ts), which has the messages as the computer sends them.
 
+- The board states from `commands` to `codexSkills` are the `/` and `$` menu of [decision 0200](../../../../../../docs/design/decisions/0200-chat-commands-and-skills-from-the-agent.md). `ChatPicker` still draws one flat list of at most six rows after `/`, and nothing after `$` or while there is no list, until SIGO-1304 and SIGO-1306.
 - A connection that comes back keeps the rows on the screen: no skeleton over rows that are there. The skeleton shows after 300 ms, `Still waiting for <computer>` after 8 seconds.
 - A message, an answer or a key that did not go in says why where it was done. The words return to the field. Nothing is sent again by itself.
 - A card that has just come up takes no tap for 600 ms.
