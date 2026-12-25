@@ -1,13 +1,5 @@
-import {
-  applyLayoutEdit,
-  computerSpaces,
-  LayoutEditConflicted,
-  LayoutEditRefused,
-  LayoutEditUnconfirmed,
-  type LayoutView,
-} from "@sigo/layout/client";
-import { nodeTerminals, type LayoutIntent, type TerminalLaunch } from "@sigo/layout/contract";
-import { queryKeys } from "@sigo/state/react";
+import { computerSpaces } from "@sigo/layout/client";
+import { nodeTerminals, type TerminalLaunch } from "@sigo/layout/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -17,47 +9,20 @@ import { resolveSpaceMachineIssue } from "../environment/connection-scope.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { PageHeaderDeclaration } from "../page-header/page-header-slot.tsx";
-import type { PageHeaderMenuAction } from "../page-header/page-header.ts";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Button, Callout, EmptyState, FormScrollView, SkeletonList } from "../ui/index.ts";
 import { ComputerUpdateCallout, refusalMessages } from "./computer-screen.tsx";
-import type { OpenedSpaceTarget } from "./computer-tree-section.tsx";
-import { ComputersScrollContext } from "./computers-scroll.tsx";
-import { nextSplitTarget } from "./pane-geometry.ts";
+import { editLayout, layoutEditErrorMessage, randomCreationId } from "./layout-edit.ts";
 import { SpaceDetail, spaceDetailPageHeader } from "./space-detail.tsx";
+import type { OpenedSpaceTarget } from "./space-target.ts";
 import { findOpenedSpace } from "./space-views.ts";
+import { SpacesScrollContext } from "./spaces-scroll.tsx";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
 import { useComputerAccess, useComputerConnectionNotice } from "./use-computer.ts";
-import { useTerminalPreviews } from "./use-terminal-previews.ts";
 
-// Pushed Space detail screen (IOSSpaceDetail, decision 0061 & 0126):
-// Subscribes to the target computer's projection + core layout, polls low-rate live thumbnails for the selected tab,
-// declares the native bar (Space title + branch · computer subtitle + More menu), and supports `+ Terminal` / `New tab`.
-
-function randomCreationId(): string {
-  const randomUUID = globalThis.crypto?.randomUUID?.bind(globalThis.crypto);
-  if (randomUUID) return randomUUID();
-  // RFC 4122 v4 fallback for environments lacking crypto.randomUUID.
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
-    const rand = Math.floor(Math.random() * 16);
-    const value = char === "x" ? rand : (rand & 0x3) | 0x8;
-    return value.toString(16);
-  });
-}
-
-function layoutEditErrorMessage(error: unknown): string {
-  if (error instanceof LayoutEditUnconfirmed)
-    return "The layout change was sent, but the response was lost. Check the Space before trying again.";
-  if (error instanceof LayoutEditRefused) {
-    if (error.reason === "denied")
-      return "This device is not allowed to start terminals on this computer.";
-    if (error.reason === "not-found") return "This Space or computer is no longer available.";
-  }
-  if (error instanceof LayoutEditConflicted)
-    return "The layout kept changing on another device. Please try again.";
-  return "Could not add a terminal right now. Please try again.";
-}
+// Pushed page of a Space (IOSSpaceDetail, decisions 0126 and 0202): follows the layout of its core, declares the native
+// bar (name, branch and computer, More), and starts terminals and agents in a tab of their own.
 
 export function SpaceDetailScreen({
   service,
@@ -71,7 +36,7 @@ export function SpaceDetailScreen({
   readonly service: URL;
   readonly target: OpenedSpaceTarget;
   readonly inboxes: readonly ComputerInbox[];
-  /** Screen is top of stack and app is foregrounded; pauses streams and thumbnail polling when covered or backgrounded. */
+  /** Screen is top of stack and app is foregrounded; pauses streams when covered or backgrounded. */
   readonly active: boolean;
   readonly networkEpoch: number;
   readonly onBack: () => void;
@@ -84,7 +49,6 @@ export function SpaceDetailScreen({
   const queryClient = useQueryClient();
   const connection = relayConnectionFor(service, target.environmentId);
   const { scrolled, scrollProps } = usePageScrolled();
-  const [selectedTabId, setSelectedTabId] = useState<string | undefined>(undefined);
   const [creatingTerminal, setCreatingTerminal] = useState(false);
   const [createError, setCreateError] = useState<string | undefined>(undefined);
 
@@ -108,160 +72,76 @@ export function SpaceDetailScreen({
   const layout = layouts.views[0];
   const rows = targetCore ? computerSpaces([targetCore], [layout]) : [];
   const space = findOpenedSpace(rows, { coreId: target.coreId, spaceId: target.spaceId });
-  const rawSpace = layout?.value?.spaces.find(({ id }) => id === target.spaceId);
-  const currentTab = rawSpace?.tabs.find(({ id }) => id === selectedTabId) ?? rawSpace?.tabs[0];
-
-  const liveReferences: TerminalReference[] = [];
-  if (directory && currentTab && !offlineSnapshot) {
-    const liveSet = new Set(
-      (targetCore?.terminals ?? [])
-        .filter(({ state: terminalState }) => terminalState === "live")
-        .map(({ terminalId: address }) => address),
-    );
-    for (const address of nodeTerminals(currentTab.root)) {
-      if (liveSet.has(address)) {
-        liveReferences.push({
-          environmentId: target.environmentId,
-          coreId: target.coreId,
-          terminalId: address,
-        });
-      }
-    }
-  }
-
-  const { previews, refetch: refetchPreviews } = useTerminalPreviews(
-    connection,
-    liveReferences,
-    active && state.kind === "ready",
-  );
-
-  async function dispatchCreateTerminal(
-    placement: Extract<LayoutIntent, { kind: "create-terminal" }>["placement"],
-    run: TerminalLaunch,
-  ) {
+  async function startTerminal(run: TerminalLaunch) {
     if (creatingTerminal || !layout || offlineSnapshot) return;
+    const tabs = layout.value?.spaces.find(({ id }) => id === target.spaceId)?.tabs ?? [];
+    const neighbor = tabs.map(({ root }) => nodeTerminals(root)[0]).find(Boolean) ?? null;
     setCreatingTerminal(true);
     setCreateError(undefined);
     try {
-      const receipt = await applyLayoutEdit(connection.rpc, {
+      await editLayout(connection, queryClient, {
         coreId: target.coreId,
         version: layout.version,
         intent: {
           kind: "create-terminal",
           id: randomCreationId(),
-          placement,
+          placement: {
+            kind: "tab-current-directory",
+            spaceId: target.spaceId,
+            terminal: neighbor,
+          },
           run,
           worktree: layout.repositories?.[target.spaceId]?.checkout.path ?? null,
         },
       });
-      const layoutQueryKey = queryKeys.environment(connection.id, "layout", target.coreId);
-      queryClient.setQueryData<LayoutView>(layoutQueryKey, (existing) =>
-        existing ? { ...existing, ...receipt.snapshot } : receipt.snapshot,
-      );
-      if (receipt.createdTabId) setSelectedTabId(receipt.createdTabId);
       layouts.retry();
-      refetchPreviews();
     } catch (error: unknown) {
-      setCreateError(layoutEditErrorMessage(error));
+      setCreateError(layoutEditErrorMessage(error, "terminal"));
     } finally {
       setCreatingTerminal(false);
     }
-  }
-
-  function handleAddTerminalToTab(tabId: string, run: TerminalLaunch = { kind: "shell" }) {
-    const tab = rawSpace?.tabs.find(({ id }) => id === tabId);
-    if (!tab) return;
-    const anchor = nextSplitTarget(tab.root);
-    if (anchor) {
-      void dispatchCreateTerminal(
-        {
-          kind: "split-current-directory",
-          spaceId: target.spaceId,
-          tabId: tab.id,
-          paneId: anchor.paneId,
-          direction: anchor.direction,
-          terminal: anchor.terminal,
-        },
-        run,
-      );
-    } else {
-      void dispatchCreateTerminal(
-        {
-          kind: "tab-current-directory",
-          spaceId: target.spaceId,
-          terminal: null,
-        },
-        run,
-      );
-    }
-  }
-
-  function handleNewTab(run: TerminalLaunch = { kind: "shell" }) {
-    const firstTerminal = currentTab ? (nodeTerminals(currentTab.root)[0] ?? null) : null;
-    void dispatchCreateTerminal(
-      {
-        kind: "tab-current-directory",
-        spaceId: target.spaceId,
-        terminal: firstTerminal,
-      },
-      run,
-    );
   }
 
   const title = space?.name ?? target.spaceName;
   const branch = space?.repository?.branch ?? target.branch;
   const subtitle = [space?.machine?.name, branch, target.computerName].filter(Boolean).join(" · ");
 
-  const moreActions: PageHeaderMenuAction[] = [
-    ...(layout && currentTab && !offlineSnapshot
-      ? [
-          {
-            title: "New tab",
-            onPress: () => handleNewTab({ kind: "shell" }),
-            disabled: creatingTerminal,
-            testID: "space-more-new-tab",
-          },
-          {
-            title: "Start Claude in tab",
-            onPress: () =>
-              handleAddTerminalToTab(currentTab.id, { kind: "agent-preset", preset: "claude" }),
-            disabled: creatingTerminal,
-            testID: "space-more-claude",
-          },
-          {
-            title: "Start Codex in tab",
-            onPress: () =>
-              handleAddTerminalToTab(currentTab.id, { kind: "agent-preset", preset: "codex" }),
-            disabled: creatingTerminal,
-            testID: "space-more-codex",
-          },
-        ]
-      : []),
+  const starts: readonly { title: string; run: TerminalLaunch; testID: string }[] = [
+    { title: "New terminal", run: { kind: "shell" }, testID: "space-more-terminal" },
     {
-      title: "Refresh",
-      onPress: () => {
-        retry();
-        layouts.retry();
-        refetchPreviews();
-      },
-      testID: "space-more-refresh",
+      title: "Start Claude",
+      run: { kind: "agent-preset", preset: "claude" },
+      testID: "space-more-claude",
+    },
+    {
+      title: "Start Codex",
+      run: { kind: "agent-preset", preset: "codex" },
+      testID: "space-more-codex",
     },
   ];
+  const canStart = layout !== undefined && space !== undefined && !offlineSnapshot;
 
   const header = spaceDetailPageHeader({
     title,
     subtitle,
     scrolled,
-    right: [
-      {
-        kind: "menu",
-        icon: "ellipsis-horizontal",
-        accessibilityLabel: "More",
-        menuTitle: title,
-        actions: moreActions,
-        testID: "space-detail-more",
-      },
-    ],
+    right: canStart
+      ? [
+          {
+            kind: "menu",
+            icon: "ellipsis-horizontal",
+            accessibilityLabel: `More for ${title}`,
+            menuTitle: title,
+            actions: starts.map(({ title: label, run, testID }) => ({
+              title: label,
+              onPress: () => void startTerminal(run),
+              disabled: creatingTerminal,
+              testID,
+            })),
+            testID: "space-detail-more",
+          },
+        ]
+      : [],
   });
 
   const closedRemotely =
@@ -270,7 +150,7 @@ export function SpaceDetailScreen({
   return (
     <View style={styles.screen}>
       <PageHeaderDeclaration header={header} />
-      <ComputersScrollContext value={scrollProps}>
+      <SpacesScrollContext value={scrollProps}>
         {state.kind === "refused" ? (
           <FormScrollView className="bg-surface-grouped" contentContainerClassName="gap-3 p-4">
             <Callout tone="destructive" alert testID="space-detail-refused">
@@ -300,7 +180,7 @@ export function SpaceDetailScreen({
               text="This Space was closed on another device."
             />
             <Button variant="secondary" full onPress={onBack}>
-              Back to Computers
+              Back to Spaces
             </Button>
           </FormScrollView>
         ) : !directory || !space ? (
@@ -319,7 +199,6 @@ export function SpaceDetailScreen({
             directory={directory}
             layout={layout}
             inboxes={inboxes}
-            previews={previews}
             loading={layouts.loading}
             failed={layouts.failed && !interrupted}
             banner={connectionBanner}
@@ -327,16 +206,14 @@ export function SpaceDetailScreen({
             machineIssue={resolveSpaceMachineIssue(projection, space.coreId)}
             active={active}
             offlineSnapshot={offlineSnapshot}
-            selectedTabId={selectedTabId}
-            onSelectTab={setSelectedTabId}
             creatingTerminal={creatingTerminal}
             createError={createError}
-            onAddTerminal={offlineSnapshot ? undefined : (tabId) => handleAddTerminalToTab(tabId)}
+            onAddTerminal={canStart ? () => void startTerminal({ kind: "shell" }) : undefined}
             onRetry={layouts.retry}
             onOpenTerminal={onOpenTerminal}
           />
         )}
-      </ComputersScrollContext>
+      </SpacesScrollContext>
     </View>
   );
 }

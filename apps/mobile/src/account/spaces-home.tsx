@@ -21,10 +21,12 @@ import { ComputerRefused } from "./computer-refused.tsx";
 import { ComputerUpdateCallout } from "./computer-screen.tsx";
 import { ComputerSectionHeader } from "./computer-section-header.tsx";
 import { computerStatus } from "./computer-status.ts";
-import { ComputerTreeSection, type OpenedSpaceTarget } from "./computer-tree-section.tsx";
-import { ComputersScrollView } from "./computers-scroll.tsx";
+import { ComputerTreeSection } from "./computer-tree-section.tsx";
 import { NoComputerGuide } from "./no-computer-guide.tsx";
 import { OfflineComputerSection } from "./offline-computer.tsx";
+import { type SpacePageTarget } from "./space-target.ts";
+import { shownComputer, spacesFilterStore } from "./spaces-filter.ts";
+import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { useApprovalCancel } from "./use-approval-cancel.ts";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
 import { useComputerRemoval } from "./use-computer-removal.ts";
@@ -34,9 +36,10 @@ import {
   useComputerConnectionNotice,
 } from "./use-computer.ts";
 import { useComputers, type Computer } from "./use-computers.ts";
+import { useNewSpace } from "./use-new-space.ts";
 
-// The Computers page (board IOSSpaces, decision 0177): every computer of the account as a heading, its Spaces as rows,
-// and the agents of an open Space with their last line.
+// The Spaces page (board IOSSpaces, decision 0202): every computer of the account as a heading, its Spaces as rows. The
+// phone can show one computer; the iPad sidebar shows the same list as a tree that opens in place.
 
 export interface IndexedSpace {
   readonly environmentId: string;
@@ -48,9 +51,10 @@ export interface IndexedSpace {
   readonly offline: boolean;
 }
 
-export function ComputersHome({
+export function SpacesHome({
   service,
   accountName,
+  tree = false,
   inboxes,
   active,
   terminalEnvironmentId,
@@ -64,15 +68,17 @@ export function ComputersHome({
 }: {
   readonly service: URL;
   readonly accountName: string;
+  /** The iPad sidebar: Spaces open in place, and there is no filter. */
+  readonly tree?: boolean;
   readonly inboxes: readonly ComputerInbox[];
-  /** The Computers tab is visible and app is in foreground; pauses streams and layout polling when inactive. */
+  /** The Spaces tab is visible and app is in foreground; pauses streams and layout polling when inactive. */
   readonly active: boolean;
   readonly terminalEnvironmentId?: string | undefined;
   readonly networkEpoch?: number | undefined;
   /** Optional computer prioritized at the top (e.g. opened from Settings or QR pairing). */
   readonly focusedComputerId?: string | undefined;
   readonly onConfirmDevice: () => void;
-  readonly onOpenSpace: (target: OpenedSpaceTarget) => void;
+  readonly onOpenSpace: (target: SpacePageTarget) => void;
   readonly onOpenTerminal: (
     reference: TerminalReference,
     title: string,
@@ -86,6 +92,9 @@ export function ComputersHome({
   const [refreshEpoch, setRefreshEpoch] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const demanded = useStore(mobileChannelDemand, (keys) => keys);
+  const filter = useStore(spacesFilterStore, (value) => value);
+  const shown = tree ? undefined : shownComputer(filter, computers?.environments ?? []);
+  const newSpace = useNewSpace(service, onOpenSpace);
 
   function handleRefresh() {
     setRefreshing(true);
@@ -106,10 +115,10 @@ export function ComputersHome({
     : [];
 
   return (
-    <ComputersScrollView
+    <SpacesScrollView
       className="bg-surface-grouped"
       contentContainerClassName="gap-2 px-4 pb-6"
-      testID="computers-home"
+      testID="spaces-home"
       refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
     >
       <DirectoryNote
@@ -138,13 +147,16 @@ export function ComputersHome({
           terminalShowsConnection={terminalEnvironmentId === computer.id}
           networkEpoch={networkEpoch + refreshEpoch}
           inbox={inboxes.find((item) => item.computer.id === computer.id)}
-          startOpen={index === 0}
+          // Another computer stays mounted, so search still knows its Spaces.
+          hidden={shown !== undefined && shown.id !== computer.id}
+          tree={tree ? { startOpen: index === 0 } : undefined}
+          onNewSpace={() => newSpace.create(computer)}
           onOpenSpace={onOpenSpace}
           onOpenTerminal={onOpenTerminal}
           onSpacesIndex={onSpacesIndex}
         />
       ))}
-    </ComputersScrollView>
+    </SpacesScrollView>
   );
 }
 
@@ -156,7 +168,9 @@ function ComputerSection({
   terminalShowsConnection,
   networkEpoch,
   inbox,
-  startOpen,
+  hidden,
+  tree,
+  onNewSpace,
   onOpenSpace,
   onOpenTerminal,
   onSpacesIndex,
@@ -168,8 +182,10 @@ function ComputerSection({
   readonly terminalShowsConnection: boolean;
   readonly networkEpoch: number;
   readonly inbox: ComputerInbox | undefined;
-  readonly startOpen: boolean;
-  readonly onOpenSpace: (target: OpenedSpaceTarget) => void;
+  readonly hidden: boolean;
+  readonly tree: { readonly startOpen: boolean } | undefined;
+  readonly onNewSpace: () => void;
+  readonly onOpenSpace: (target: SpacePageTarget) => void;
   readonly onOpenTerminal: (
     reference: TerminalReference,
     title: string,
@@ -246,12 +262,14 @@ function ComputerSection({
 
   if (!computer.online && !directory)
     return (
-      <OfflineComputerSection
-        computer={computer}
-        removal={removal}
-        now={now}
-        requestInterrupted={requested && approval.outcome === undefined}
-      />
+      <View style={hidden && styles.hidden}>
+        <OfflineComputerSection
+          computer={computer}
+          removal={removal}
+          now={now}
+          requestInterrupted={requested && approval.outcome === undefined}
+        />
+      </View>
     );
 
   const off = !computer.online || state.kind === "failed";
@@ -270,7 +288,10 @@ function ComputerSection({
               : "";
 
   return (
-    <View style={styles.section} testID={`computer-section-${computer.id}`}>
+    <View
+      style={[styles.section, hidden && styles.hidden]}
+      testID={`computer-section-${computer.id}`}
+    >
       <ComputerSectionHeader
         name={computer.name}
         note={note}
@@ -348,7 +369,15 @@ function ComputerSection({
           onRetry={layouts.retry}
           entries={inbox?.inbox?.entries}
           off={off}
-          startOpen={startOpen}
+          tree={tree}
+          onNewSpace={onNewSpace}
+          onOpenOutside={() =>
+            onOpenSpace({
+              environmentId: computer.id,
+              computerName: computer.name,
+              outside: true,
+            })
+          }
           approvals={
             <ApprovalRequests
               requests={requests.approvals}
@@ -377,4 +406,5 @@ function ComputerSection({
 
 const styles = StyleSheet.create({
   section: { gap: 8 },
+  hidden: { display: "none" },
 });

@@ -9,25 +9,21 @@ import { useNow } from "../inbox/use-now.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Callout, Card, Icon, SkeletonList } from "../ui/index.ts";
 import {
+  openedSpace,
   OutsideTreeRow,
+  spaceLabel,
   SpaceTreeRow,
   type OpenSpace,
   type OpenTerminal,
 } from "./computer-tree-rows.tsx";
 import { computerTree, type TreeGroup } from "./computer-tree.ts";
-import { ComputersScrollView } from "./computers-scroll.tsx";
+import { SpaceListRow } from "./space-list-row.tsx";
+import { OUTSIDE_NAME } from "./space-target.ts";
+import { SpacesScrollView } from "./spaces-scroll.tsx";
 
-// What one computer holds on the Computers page (board IOSSpaces): one card with its Spaces, one more for each Remote
-// machine it reaches, and what no Space shows at the end.
-
-export interface OpenedSpaceTarget {
-  readonly environmentId: string;
-  readonly computerName: string;
-  readonly coreId: string;
-  readonly spaceId: string;
-  readonly spaceName: string;
-  readonly branch?: string | undefined;
-}
+// What one computer holds on the Spaces page (board IOSSpaces): one card with its Spaces, one more for each Remote
+// machine it reaches, and what no Space shows at the end. On the phone a Space is a row that leads to its page; in the
+// iPad sidebar it opens in place (decision 0202).
 
 export interface ComputerTreeSectionProps {
   readonly directory: TerminalDirectory;
@@ -48,9 +44,12 @@ export interface ComputerTreeSectionProps {
   readonly entries?: readonly InboxEntry[] | undefined;
   /** The computer cannot be reached: its rows are what the phone saw last. */
   readonly off?: boolean;
-  /** The first Space with agents starts open. Only the first computer of the page does that. */
-  readonly startOpen?: boolean;
+  /** In the iPad sidebar a Space opens in place; the first one with agents starts open on the first computer. */
+  readonly tree?: { readonly startOpen: boolean } | undefined;
   readonly onOpenSpace: OpenSpace;
+  /** Goes to what no Space shows. The tree opens that in place. */
+  readonly onOpenOutside?: (() => void) | undefined;
+  readonly onNewSpace?: (() => void) | undefined;
   readonly onOpenTerminal: OpenTerminal;
 }
 
@@ -70,27 +69,44 @@ export function ComputerTreeSection({
   approvals,
   entries = NO_ENTRIES,
   off = false,
-  startOpen = false,
+  tree: inPlace,
   onOpenSpace,
+  onOpenOutside,
+  onNewSpace,
   onOpenTerminal,
 }: ComputerTreeSectionProps) {
   const now = useNow();
   const tree = computerTree({ directory, layouts, failedCoreIds, entries, off, now });
   const spaces = tree.groups.flatMap((group) => group.spaces);
   const anything = spaces.length + tree.outside.length > 0;
-  const firstOpen = startOpen ? spaces.find(({ agents }) => agents.length > 0)?.key : undefined;
+  const firstOpen = inPlace?.startOpen
+    ? spaces.find(({ agents }) => agents.length > 0)?.key
+    : undefined;
   // What no Space shows is the last row of the computer's own card.
   const ownCard = tree.groups.some(({ machine }) => !machine);
-  const outside = tree.outside.length > 0 && (
-    <OutsideTreeRow
-      environmentId={directory.environmentId}
-      agents={tree.outside}
-      // With no Space above it, it is all there is to see.
-      initiallyOpen={spaces.length === 0}
-      off={off}
-      onOpenTerminal={onOpenTerminal}
-    />
-  );
+  const outside =
+    tree.outside.length > 0 && !inPlace ? (
+      <SpaceListRow
+        name={OUTSIDE_NAME}
+        icon="terminal-outline"
+        agents={tree.outside}
+        off={off}
+        last
+        testID={`outside-spaces-${directory.environmentId}`}
+        onPress={() => onOpenOutside?.()}
+      />
+    ) : (
+      tree.outside.length > 0 && (
+        <OutsideTreeRow
+          environmentId={directory.environmentId}
+          agents={tree.outside}
+          // With no Space above it, it is all there is to see.
+          initiallyOpen={spaces.length === 0}
+          off={off}
+          onOpenTerminal={onOpenTerminal}
+        />
+      )
+    );
 
   return (
     <View style={styles.section}>
@@ -130,19 +146,34 @@ export function ComputerTreeSection({
           {group.machine && <MachineHeading machine={group.machine} />}
           {group.spaces.length > 0 && (
             <Card pad="none" radius="list" className="overflow-hidden">
-              {group.spaces.map((item, index) => (
-                <SpaceTreeRow
-                  key={item.key}
-                  item={item}
-                  initiallyOpen={item.key === firstOpen}
-                  off={off}
-                  last={
-                    index === group.spaces.length - 1 && (group.machine !== undefined || !outside)
-                  }
-                  onOpenSpace={onOpenSpace}
-                  onOpenTerminal={onOpenTerminal}
-                />
-              ))}
+              {group.spaces.map((item, index) => {
+                const last =
+                  index === group.spaces.length - 1 && (group.machine !== undefined || !outside);
+                return inPlace ? (
+                  <SpaceTreeRow
+                    key={item.key}
+                    item={item}
+                    initiallyOpen={item.key === firstOpen}
+                    off={off}
+                    last={last}
+                    onOpenSpace={onOpenSpace}
+                    onOpenTerminal={onOpenTerminal}
+                  />
+                ) : (
+                  <SpaceListRow
+                    key={item.key}
+                    name={spaceLabel(item.space)}
+                    icon={item.worktree ? "git-branch-outline" : "folder-open-outline"}
+                    agents={item.agents}
+                    worktree={item.worktree}
+                    behind={item.space.repository?.behind}
+                    off={off}
+                    last={last}
+                    testID={`space-row-${item.space.coreId}-${item.space.spaceId}`}
+                    onPress={() => onOpenSpace(openedSpace(item.space))}
+                  />
+                );
+              })}
               {!group.machine && outside}
             </Card>
           )}
@@ -155,6 +186,13 @@ export function ComputerTreeSection({
             <Text className="text-body text-fg-muted">
               Spaces and agents that you start on this computer show up here.
             </Text>
+            {onNewSpace && !off && (
+              <View className="pt-3">
+                <Button variant="secondary" full onPress={onNewSpace} testID="computer-new-space">
+                  New Space
+                </Button>
+              </View>
+            )}
           </View>
         </Card>
       )}
@@ -204,11 +242,11 @@ function MachineHeading({ machine }: { readonly machine: NonNullable<TreeGroup["
 export function SpaceList({
   inboxes,
   ...props
-}: Omit<ComputerTreeSectionProps, "entries" | "off" | "startOpen"> & {
+}: Omit<ComputerTreeSectionProps, "entries" | "off"> & {
   readonly inboxes?: readonly ComputerInbox[] | undefined;
 }) {
   return (
-    <ComputersScrollView
+    <SpacesScrollView
       className="bg-surface-grouped"
       contentContainerClassName="p-4"
       testID="space-list"
@@ -216,9 +254,9 @@ export function SpaceList({
       <ComputerTreeSection
         {...props}
         entries={inboxes?.flatMap(({ inbox }) => inbox?.entries ?? [])}
-        startOpen
+        tree={{ startOpen: true }}
       />
-    </ComputersScrollView>
+    </SpacesScrollView>
   );
 }
 

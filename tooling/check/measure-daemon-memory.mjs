@@ -22,6 +22,8 @@ import { connectProtoLocalDaemon } from "../tests/proto-backend/index.ts";
 const clientInstance = randomBytes(16).toString("hex");
 
 const KIB = 1024;
+/** Resume ring each attached terminal keeps; a terminal reaches its full cost once this much is sent. */
+const RESUME_RING_BYTES = 256 * KIB;
 
 /** ADR-0072 Rust Host daemon memory budgets. */
 export const RUST_MEMORY_BUDGETS = Object.freeze({
@@ -90,6 +92,25 @@ export function evaluateRustMemoryBudgets(measurement, budgets = RUST_MEMORY_BUD
   };
 }
 
+/**
+ * Combine independent sustained-output rounds. The per-terminal delta is the median, because one
+ * round also counts allocator arenas that happen to be touched between its two samples. The peak is
+ * a ceiling, so it stays the worst round.
+ */
+export function summarizeSustainedRounds(rounds) {
+  const sorted = rounds.toSorted((a, b) => a.perTerminalKiB - b.perTerminalKiB);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  if (!median || rounds.length % 2 === 0) {
+    throw new Error(`Expected an odd number of sustained-output rounds, got ${rounds.length}.`);
+  }
+  return {
+    ...median,
+    peakPrimaryMiB: Math.max(...rounds.map((round) => round.peakPrimaryMiB)),
+    peakRssMiB: Math.max(...rounds.map((round) => round.peakRssMiB)),
+    roundsPerTerminalKiB: rounds.map((round) => round.perTerminalKiB),
+  };
+}
+
 function metricDisplayName(metric) {
   return metric === "macos_physical_footprint" ? "macOS physical footprint" : "Linux PSS";
 }
@@ -137,6 +158,14 @@ export function formatRustMemoryBenchmarkMarkdown(report) {
     );
   }
 
+  if (report.sustainedOutput) {
+    const rounds = report.sustainedOutput.roundsPerTerminalKiB;
+    lines.push(
+      "",
+      `Sustained output is the median of ${rounds.length} rounds (KiB/term): ${rounds.map((value) => value.toFixed(1)).join(", ")}. Peak is the worst round.`,
+    );
+  }
+
   return `${lines.join("\n")}\n`;
 }
 
@@ -180,13 +209,15 @@ async function waitForMounted(channel, mountIds, timeoutMs = 15_000) {
   throw new Error(`Timed out waiting for mounts [${mountIds.join(", ")}] to report mounted.`);
 }
 
-async function waitForAllOutput(channel, mountIds, timeoutMs = 15_000) {
+async function waitForAllOutput(channel, mountIds, minBytes, timeoutMs = 15_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (mountIds.every((id) => channel.output(id).byteLength > 0)) return;
+    if (mountIds.every((id) => channel.output(id).byteLength >= minBytes)) return;
     await sleep(50);
   }
-  throw new Error(`Timed out waiting for output bytes on mounts [${mountIds.join(", ")}].`);
+  throw new Error(
+    `Timed out waiting for ${minBytes} output bytes on mounts [${mountIds.join(", ")}].`,
+  );
 }
 
 function startIsolatedHc(hcBinary, coreRoot, idleCount, floodCount, floodRate) {
@@ -260,6 +291,81 @@ function startIsolatedHc(hcBinary, coreRoot, idleCount, floodCount, floodRate) {
   };
 }
 
+/** Measure one fresh daemon under sustained output: marginal cost per terminal and peak memory. */
+async function measureSustainedRound({
+  pid,
+  stateDir,
+  environmentId,
+  coreId,
+  floodAddresses,
+  sustainedDurationMs,
+  idlePrimaryBytes,
+}) {
+  const peakMonitor = startPeakMemoryMonitor(pid);
+  const sustainedClient = await connectProtoLocalDaemon(stateDir);
+  try {
+    const channel = await sustainedClient.openTerminalRecords();
+    try {
+      const [firstFlood, ...additionalFloods] = floodAddresses;
+      if (!firstFlood) throw new Error("Expected at least one flood terminal.");
+
+      // Mount 1 sustained terminal first to establish the active mux + herdr-core session baseline,
+      // then add the remaining flood terminals so per-terminal delta measures marginal cost
+      // `(M(N) - M(1)) / (N - 1)` without conflating one-time Tokio/mux arena allocation. Sample
+      // only after its resume ring is full, or the rest of that ring counts against the others.
+      channel.send({
+        kind: "mount",
+        mountId: 1,
+        clientInstance,
+        visible: true,
+        reference: { environmentId, coreId, terminalId: firstFlood },
+        resume: {},
+      });
+      await waitForMounted(channel, [1]);
+      await waitForAllOutput(channel, [1], RESUME_RING_BYTES);
+      await sleep(1_500);
+      const oneFloodSample = await sampleMedianTreeMemoryDetailed(pid, 3, 250);
+
+      const additionalMountIds = [];
+      for (const [index, address] of additionalFloods.entries()) {
+        const mountId = index + 2;
+        additionalMountIds.push(mountId);
+        channel.send({
+          kind: "mount",
+          mountId,
+          clientInstance,
+          visible: true,
+          reference: { environmentId, coreId, terminalId: address },
+          resume: {},
+        });
+      }
+      if (additionalMountIds.length > 0) {
+        await waitForMounted(channel, additionalMountIds);
+        await waitForAllOutput(channel, additionalMountIds, RESUME_RING_BYTES);
+      }
+      await sleep(sustainedDurationMs);
+      const loadedSample = await sampleMedianTreeMemoryDetailed(pid, 3, 300);
+      const peakSample = await peakMonitor.stop();
+      const denominator = Math.max(1, additionalFloods.length);
+      const baselineBytes =
+        additionalFloods.length > 0 ? oneFloodSample.primaryBytes : idlePrimaryBytes;
+      const deltaBytes = Math.max(0, loadedSample.primaryBytes - baselineBytes);
+      return {
+        loadedPrimaryMiB: loadedSample.sample.primaryMiB,
+        loadedRssMiB: loadedSample.sample.rssMiB,
+        peakPrimaryMiB: peakSample.primaryMiB,
+        peakRssMiB: peakSample.rssMiB,
+        perTerminalKiB: roundTwo(deltaBytes / denominator / KIB),
+      };
+    } finally {
+      channel.close();
+    }
+  } finally {
+    await peakMonitor.stop().catch(() => undefined);
+    sustainedClient.close();
+  }
+}
+
 /** Run the full Rust Host daemon memory benchmark against `executablePath`. */
 export async function runRustDaemonMemoryBenchmark(options) {
   const platform = supportedPlatform();
@@ -268,6 +374,7 @@ export async function runRustDaemonMemoryBenchmark(options) {
   const floodTerminalCount = options.floodTerminalCount ?? 5;
   const floodRateBytesPerSec = options.floodRateBytesPerSec ?? 128 * KIB;
   const sustainedDurationMs = options.sustainedDurationMs ?? 2_500;
+  const sustainedRounds = options.sustainedRounds ?? 5;
   const hcBinary = options.hcBinary ?? resolveHcBinary();
   const root = mkdtempSync(join("/tmp", "sigo-rust-mem-"));
   const stateDir = join(root, "state");
@@ -364,77 +471,31 @@ export async function runRustDaemonMemoryBenchmark(options) {
       }
 
       // 3. Multi-terminal sustained output (resumable mounts with 256 KiB resume rings) + peak.
-      // Restart daemon cleanly first so phase 2's 30s detach-grace idle streams are not double-counted.
-      await daemon.stop();
-      daemon = runHostDaemon(env, 15_000, false, executablePath);
-      await daemon.origin;
-      const sustainedPid = daemon.pid;
-      if (!sustainedPid) throw new Error("Rust Host daemon did not expose a PID on phase 3.");
-
-      const peakMonitor = startPeakMemoryMonitor(sustainedPid);
-      const sustainedClient = await connectProtoLocalDaemon(stateDir);
-      try {
-        const channel = await sustainedClient.openTerminalRecords();
-        try {
-          const [firstFlood, ...additionalFloods] = core.floodAddresses;
-          if (!firstFlood) throw new Error("Expected at least one flood terminal.");
-
-          // Mount 1 sustained terminal first to establish the active mux + herdr-core session baseline,
-          // then add the remaining flood terminals so per-terminal delta measures marginal cost
-          // `(M(N) - M(1)) / (N - 1)` without conflating one-time Tokio/mux arena allocation.
-          channel.send({
-            kind: "mount",
-            mountId: 1,
-            clientInstance,
-            visible: true,
-            reference: { environmentId, coreId, terminalId: firstFlood },
-            resume: {},
-          });
-          await waitForMounted(channel, [1]);
-          await waitForAllOutput(channel, [1]);
-          await sleep(1_500);
-          const oneFloodSample = await sampleMedianTreeMemoryDetailed(sustainedPid, 3, 250);
-
-          const additionalMountIds = [];
-          for (const [index, address] of additionalFloods.entries()) {
-            const mountId = index + 2;
-            additionalMountIds.push(mountId);
-            channel.send({
-              kind: "mount",
-              mountId,
-              clientInstance,
-              visible: true,
-              reference: { environmentId, coreId, terminalId: address },
-              resume: {},
-            });
-          }
-          if (additionalMountIds.length > 0) {
-            await waitForMounted(channel, additionalMountIds);
-            await waitForAllOutput(channel, additionalMountIds);
-          }
-          await sleep(sustainedDurationMs);
-          const loadedSample = await sampleMedianTreeMemoryDetailed(sustainedPid, 3, 300);
-          const peakSample = await peakMonitor.stop();
-          const denominator = Math.max(1, additionalFloods.length);
-          const baselineBytes =
-            additionalFloods.length > 0 ? oneFloodSample.primaryBytes : idleSample.primaryBytes;
-          const deltaBytes = Math.max(0, loadedSample.primaryBytes - baselineBytes);
-          sustainedOutput = {
-            terminalCount: core.floodAddresses.length,
-            floodRateBytesPerSec,
-            loadedPrimaryMiB: loadedSample.sample.primaryMiB,
-            loadedRssMiB: loadedSample.sample.rssMiB,
-            peakPrimaryMiB: peakSample.primaryMiB,
-            peakRssMiB: peakSample.rssMiB,
-            perTerminalKiB: roundTwo(deltaBytes / denominator / KIB),
-          };
-        } finally {
-          channel.close();
-        }
-      } finally {
-        await peakMonitor.stop().catch(() => undefined);
-        sustainedClient.close();
+      // Every round restarts the daemon, so phase 2's 30s detach-grace idle streams and earlier
+      // rounds are not double-counted.
+      const rounds = [];
+      for (let round = 0; round < sustainedRounds; round++) {
+        await daemon.stop();
+        daemon = runHostDaemon(env, 15_000, false, executablePath);
+        await daemon.origin;
+        if (!daemon.pid) throw new Error("Rust Host daemon did not expose a PID on phase 3.");
+        rounds.push(
+          await measureSustainedRound({
+            pid: daemon.pid,
+            stateDir,
+            environmentId,
+            coreId,
+            floodAddresses: core.floodAddresses,
+            sustainedDurationMs,
+            idlePrimaryBytes: idleSample.primaryBytes,
+          }),
+        );
       }
+      sustainedOutput = {
+        terminalCount: core.floodAddresses.length,
+        floodRateBytesPerSec,
+        ...summarizeSustainedRounds(rounds),
+      };
     }
 
     const evaluation = evaluateRustMemoryBudgets({
@@ -484,6 +545,7 @@ function parseCliArgs(argv) {
   let floodTerminalCount = 5;
   let floodRateBytesPerSec = 128 * KIB;
   let sustainedDurationMs = 2_500;
+  let sustainedRounds = 5;
   let jsonOut;
   let mdOut;
   let failOnBreach = true;
@@ -495,6 +557,7 @@ function parseCliArgs(argv) {
     else if (arg === "--flood-terminals") floodTerminalCount = Number(argv[++i]);
     else if (arg === "--flood-rate") floodRateBytesPerSec = Number(argv[++i]);
     else if (arg === "--sustained-ms") sustainedDurationMs = Number(argv[++i]);
+    else if (arg === "--sustained-rounds") sustainedRounds = Number(argv[++i]);
     else if (arg === "--json") jsonOut = argv[++i];
     else if (arg === "--md") mdOut = argv[++i];
     else if (arg === "--no-fail") failOnBreach = false;
@@ -510,6 +573,7 @@ function parseCliArgs(argv) {
     floodTerminalCount,
     floodRateBytesPerSec,
     sustainedDurationMs,
+    sustainedRounds,
     jsonOut,
     mdOut,
     failOnBreach,

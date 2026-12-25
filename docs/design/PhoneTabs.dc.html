@@ -16,7 +16,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Bottom of every root screen (decision 0177): the same three places as the Desktop sidebar, and handing something off, always in reach of the thumb -->
+<!-- Bottom of every root screen (decisions 0177 and 0202): the three places of the phone, and handing something off, always in reach of the thumb -->
 <div class="{{themeClass}}" style="{{root}}">
   <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}">
     <!-- iOS: the system tab bar with its bottom accessory and its search tab (Liquid Glass) -->
@@ -37,7 +37,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"tab":{"editor":"enum","options":["home","bots","computers"],"default":"home"},"badge":{"editor":null},"handoff":{"editor":"boolean","default":true},"$preview":{"width":390,"height":176}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"tab":{"editor":"enum","options":["home","bots","spaces"],"default":"home"},"badge":{"editor":null},"handoff":{"editor":"boolean","default":true},"$preview":{"width":390,"height":176}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -50,7 +50,7 @@ class Component extends DCLogic {
     const defs = [
       ['home', 'Home', 'm3.500 11 8.500-7 8.500 7M5.500 9.500V20h4.500v-6h4v6h4.500V9.500'],
       ['bots', 'Bots', 'M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 1 0 0-17zM12 8h.01M12 12h.01M12 16h.01M8 10h.01M16 10h.01M8 14h.01M16 14h.01'],
-      ['computers', 'Computers', 'M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20']
+      ['spaces', 'Spaces', 'M5 10h14a1.500 1.500 0 0 1 1.500 1.500v7A1.500 1.500 0 0 1 19 20H5a1.500 1.500 0 0 1-1.500-1.500v-7A1.500 1.500 0 0 1 5 10zM5.500 7h13M7.500 4h9']
     ];
     const tabs = defs.map(([id, text, icon]) => {
       const on = id === tab, count = id === 'home' && badge !== '0' && badge !== '' ? badge : '';

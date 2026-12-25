@@ -9,7 +9,7 @@ const linking = {};
 
 function tabLocation(selected: HomeTabBarProps["selected"]): string {
   if (selected === "bots") return "/bots";
-  if (selected === "computers") return "/computers";
+  if (selected === "spaces") return "/spaces";
   return "/";
 }
 

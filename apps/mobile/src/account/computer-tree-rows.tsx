@@ -1,5 +1,5 @@
-// The rows of the Computers page (board IOSSpaces, rule T5): a Space is one line of 52pt that opens in place, and an
-// agent is two lines of 66pt. Separators start at the text, and the card clips the last one.
+// The rows of the iPad sidebar (rules T5 and T12): a Space is one line of 52pt that opens in place, and an agent is two
+// lines of 66pt. Separators start at the text, and the card clips the last one.
 import type { ComputerSpace } from "@sigo/layout/client";
 import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
@@ -8,14 +8,8 @@ import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
-import {
-  AgentMark,
-  Icon,
-  motionDurations,
-  motionEasings,
-  StateMark,
-  type AgentMarkState,
-} from "../ui/index.ts";
+import { Icon, motionDurations, motionEasings, StateMark } from "../ui/index.ts";
+import { AgentRow, MARK_WORDS } from "./agent-row.tsx";
 import { foldedMark, type TreeAgent, type TreeSpace } from "./computer-tree.ts";
 import { setSpaceOpen, spaceFolds } from "./space-folds.ts";
 
@@ -31,60 +25,8 @@ export type OpenTerminal = (
   place?: TerminalPlace,
 ) => void;
 
-const MARK_WORDS: Record<AgentMarkState, string> = { needs: "Needs you", working: "Working" };
-
 /** A worktree is indented under its Space, as on the desktop (decision 0179). */
 const INDENT = 24;
-
-function AgentRow({
-  agent,
-  indent,
-  off,
-  line,
-  onOpen,
-}: {
-  readonly agent: TreeAgent;
-  readonly indent: number;
-  readonly off: boolean;
-  readonly line: boolean;
-  readonly onOpen: OpenTerminal;
-}) {
-  const colors = useThemeColors();
-  const state = agent.mark ? MARK_WORDS[agent.mark] : agent.time && `${agent.time} ago`;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={[agent.name, state, agent.line].filter(Boolean).join(", ")}
-      testID={`tree-agent-${agent.reference.coreId}-${agent.reference.terminalId}`}
-      onPress={() => onOpen(agent.reference, agent.name, agent.place)}
-      className="active:bg-fill-regular"
-      style={[styles.agent, { paddingLeft: styles.lead.width + indent }]}
-    >
-      <AgentMark agent={agent.agent} quiet={off} />
-      <View style={[styles.agentText, line && separator(colors.lineHair)]}>
-        <View className="flex-row items-center gap-2">
-          <Text
-            className={`flex-1 text-title ${agent.strong ? "font-semibold" : ""} ${off ? "text-fg-muted" : "text-fg"}`}
-            numberOfLines={1}
-          >
-            {agent.name}
-          </Text>
-          {agent.mark && <StateMark state={agent.mark} />}
-          {agent.time !== "" && (
-            <Text className="text-label text-fg-muted" style={styles.time}>
-              {agent.time}
-            </Text>
-          )}
-        </View>
-        {agent.line !== undefined && (
-          <Text className="text-body text-fg-muted" numberOfLines={1}>
-            {agent.line}
-          </Text>
-        )}
-      </View>
-    </Pressable>
-  );
-}
 
 /** The arrow opens the row here; without anything inside, an icon says what the row is. */
 function Lead({
@@ -201,17 +143,27 @@ function FoldRow({
             <AgentRow
               key={agent.key}
               agent={agent}
-              indent={indent}
+              lead={styles.lead.width + indent}
               off={off}
               // The last agent keeps its line when another row follows it.
               line={!last || index < agents.length - 1}
-              onOpen={onOpenTerminal}
+              testID={`tree-agent-${agent.reference.coreId}-${agent.reference.terminalId}`}
+              onPress={() => onOpenTerminal(agent.reference, agent.name, agent.place)}
             />
           ))}
         </Animated.View>
       )}
     </>
   );
+}
+
+export function openedSpace(space: ComputerSpace): Parameters<OpenSpace>[0] {
+  return {
+    coreId: space.coreId,
+    spaceId: space.spaceId,
+    spaceName: space.name,
+    branch: space.repository?.branch,
+  };
 }
 
 export function SpaceTreeRow({
@@ -242,14 +194,7 @@ export function SpaceTreeRow({
       last={last}
       behind={space.repository?.behind}
       testID={`space-row-${space.coreId}-${space.spaceId}`}
-      onOpen={() =>
-        onOpenSpace({
-          coreId: space.coreId,
-          spaceId: space.spaceId,
-          spaceName: space.name,
-          branch: space.repository?.branch,
-        })
-      }
+      onOpen={() => onOpenSpace(openedSpace(space))}
       onOpenTerminal={onOpenTerminal}
     />
   );
@@ -285,7 +230,7 @@ export function OutsideTreeRow({
 }
 
 /** Two cores of a computer can hold Spaces of one name; the core tells them apart. */
-function spaceLabel({ name, core }: ComputerSpace): string {
+export function spaceLabel({ name, core }: ComputerSpace): string {
   return core ? `${name} · ${core}` : name;
 }
 
@@ -303,16 +248,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingRight: 16,
-  },
-  agent: { minHeight: 66, flexDirection: "row", alignItems: "center", gap: 12 },
-  agentText: {
-    flex: 1,
-    minWidth: 0,
-    alignSelf: "stretch",
-    justifyContent: "center",
-    gap: 1,
-    paddingVertical: 11,
     paddingRight: 16,
   },
   time: { fontVariant: ["tabular-nums"] },

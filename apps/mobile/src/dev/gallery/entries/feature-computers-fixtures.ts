@@ -180,3 +180,20 @@ export const WORKTREES = computer(
   ],
   2,
 );
+export const NEW_COMPUTER = computer("MacBook Pro", []);
+
+/** `sigo` with its last three panes in one tab. */
+export const SPLIT: ComputerFixture = { ...MACBOOK, layouts: [splitLayout(SIGO.length)] };
+
+function splitLayout(count: number): LayoutView {
+  const [first, ...others] = Array.from({ length: count }, (_, index) => ({
+    id: `sigo-${index}`,
+    type: "block",
+    content: { terminal: `sigo-${index}` },
+  }));
+  const tabs = [
+    ...(first ? [{ id: "first", name: null, root: first }] : []),
+    { id: "split", name: null, root: { id: "row", type: "row", children: others } },
+  ];
+  return { version: 1, value: { spaces: [{ id: "sigo", name: "sigo", tabs }] } };
+}

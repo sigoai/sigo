@@ -93,12 +93,15 @@ vi.mock("./computer-directory-note.tsx", () => ({
   DirectoryShape: "DirectoryShape",
 }));
 vi.mock("./computer-tree-section.tsx", () => ({ ComputerTreeSection: "ComputerTreeSection" }));
+vi.mock("./use-new-space.ts", () => ({
+  useNewSpace: () => ({ creating: false, create: vi.fn() }),
+}));
 vi.mock("./computer-section-header.tsx", () => ({
   ComputerSectionHeader: "ComputerSectionHeader",
 }));
-vi.mock("./computers-scroll.tsx", () => ({ ComputersScrollView: "ComputersScrollView" }));
+vi.mock("./spaces-scroll.tsx", () => ({ SpacesScrollView: "SpacesScrollView" }));
 
-import { ComputersHome } from "./computers-home.tsx";
+import { SpacesHome } from "./spaces-home.tsx";
 
 const props = {
   service: new URL("https://api.sigo.sh"),
@@ -109,11 +112,11 @@ const props = {
   onOpenSpace: vi.fn(),
   onOpenTerminal: vi.fn(),
   onExpired: vi.fn(),
-} satisfies ComponentProps<typeof ComputersHome>;
+} satisfies ComponentProps<typeof SpacesHome>;
 
 function mount() {
   const root = createRoot({ textComponentTypes: ["Callout"] });
-  const render = () => act(() => root.render(<ComputersHome {...props} />));
+  const render = () => act(() => root.render(<SpacesHome {...props} />));
   render();
   const find = (key: "testID" | "type", value: string) =>
     root.container.queryAll((node) =>

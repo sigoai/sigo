@@ -349,6 +349,7 @@ export function close(
     blocked = /** @type {string | null} */ (null),
     processes = processTable,
     fastCheck = runFastCheck,
+    ciCheck = greenCi,
     attachments = [],
   },
 ) {
@@ -358,7 +359,8 @@ export function close(
     throw new Blocked(`Run close on the ticket branch, not on ${MAIN_BRANCH}`);
   }
 
-  // done and in-review share one gate: a check:full record counts, otherwise pnpm check; blocked needs none.
+  // done and in-review share one gate: a local check record or a green CI run counts, otherwise
+  // close runs pnpm check; blocked needs none.
   const proof = checkProof(dir);
   const quickGate = !proof.ok && !blocked;
   if (quickGate && dirtyPaths(dir).length > 0) throw new Blocked(proof.reason);
@@ -401,9 +403,10 @@ export function close(
     );
   }
 
-  // Reuse the pnpm check record of a matching tree; dry-run does not execute checks.
+  // Reuse the pnpm check record of a matching tree, then CI for this exact commit; dry-run does not execute checks.
   const quickProof = quickGate ? quickCheckProof(dir) : { ok: false, reason: "" };
-  if (quickGate && !quickProof.ok && !tracker.dryRun) {
+  const ci = quickGate && !quickProof.ok ? ciCheck(dir, headSha(dir)) : null;
+  if (quickGate && !quickProof.ok && !ci && !tracker.dryRun) {
     const before = headSha(dir);
     if (!fastCheck(dir)) throw new Blocked(`pnpm check failed; cannot close ${id} as ${status}`);
     if (headSha(dir) !== before || dirtyPaths(dir).length > 0) {
@@ -417,6 +420,7 @@ export function close(
     commits,
     check: proof.ok ? proof.record : null,
     quickCheck: quickGate,
+    ci,
   });
   if (blocked)
     comment = comment.replace(headingOf(id), `${headingOf(id)}\n\n- Blocked: ${blocked}`);
@@ -457,7 +461,8 @@ export function close(
     ...(quickGate && quickProof.ok
       ? [`Reusing pnpm check record (tree ${quickProof.record.tree.slice(0, 10)})`]
       : []),
-    ...(quickGate && !quickProof.ok && tracker.dryRun
+    ...(ci ? [`Using green CI for this commit: ${ci.url}`] : []),
+    ...(quickGate && !quickProof.ok && !ci && tracker.dryRun
       ? ["No cached pnpm check record (close will run pnpm check without --dry-run)"]
       : []),
     ...formatPlaywrightSummary(proof.ok ? proof.record.playwright : undefined),
@@ -555,6 +560,49 @@ export function resolveBranch(root, id, given) {
 function runFastCheck(dir) {
   const result = spawnSync("pnpm", ["check"], { cwd: dir, stdio: "inherit", env: process.env });
   return result.status === 0;
+}
+
+const ciRunsSchema = z.object({
+  check_runs: z.array(
+    z.object({
+      name: z.string(),
+      head_sha: z.string(),
+      status: z.string(),
+      conclusion: z.string().nullable(),
+      html_url: z.string(),
+      app: z.object({ slug: z.string() }),
+    }),
+  ),
+});
+
+/**
+ * Finds a passing `ci-ok` job for exactly `sha` in a GitHub check-runs payload. Every reported
+ * `ci-ok` must have passed, so a failed or running rerun is not proof.
+ * @returns {{url: string} | null}
+ */
+export function parseGreenCi(payload, sha) {
+  const parsed = ciRunsSchema.safeParse(payload);
+  if (!parsed.success) return null;
+  const runs = parsed.data.check_runs.filter(
+    (run) => run.name === "ci-ok" && run.app.slug === "github-actions" && run.head_sha === sha,
+  );
+  const passed = runs.every((run) => run.status === "completed" && run.conclusion === "success");
+  return runs.length > 0 && passed ? { url: runs[0].html_url } : null;
+}
+
+/** Asks GitHub for a green `ci-ok` on this commit; any lookup failure means no proof. */
+function greenCi(dir, sha) {
+  const result = spawnSync(
+    "gh",
+    ["api", `repos/{owner}/{repo}/commits/${sha}/check-runs?check_name=ci-ok`],
+    { cwd: dir, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "ignore"] },
+  );
+  if (result.error || result.status !== 0) return null;
+  try {
+    return parseGreenCi(JSON.parse(result.stdout), sha);
+  } catch {
+    return null;
+  }
 }
 
 /** Fast-forward merges the ticket branch into `main` from the primary checkout. */

@@ -342,9 +342,12 @@ export function formatPlaywrightSummary(summary, { asList = false } = {}) {
 /**
  * Renders the ticket comment: heading + machine facts + implementer body (comments and heading stripped).
  * @param {{id: string, branch: string, commits: {sha: string, subject: string}[],
- *   check: {tree: string, durationMs: number, finishedAt: string, playwright?: import("../check/playwright-summary.mjs").PlaywrightSummary} | null, quickCheck?: boolean}} facts
+ *   check: {tree: string, durationMs: number, finishedAt: string, playwright?: import("../check/playwright-summary.mjs").PlaywrightSummary} | null, quickCheck?: boolean, ci?: {url: string} | null}} facts
  */
-export function renderEvidence(content, { id, branch, commits, check, quickCheck = false }) {
+export function renderEvidence(
+  content,
+  { id, branch, commits, check, quickCheck = false, ci = null },
+) {
   const body = stripComments(content)
     .split("\n")
     .filter((line) => !isEvidenceHeading(line, id) && !PLACEHOLDER.test(line))
@@ -352,9 +355,11 @@ export function renderEvidence(content, { id, branch, commits, check, quickCheck
     .trim();
   const gate = check
     ? `\`pnpm check:full\` passed (tree \`${check.tree.slice(0, 10)}\`, ${Math.round(check.durationMs / 1000)}s, ${check.finishedAt})`
-    : quickCheck
-      ? "`pnpm check` passed; the full suite is left to scheduled CI"
-      : "Not run (ticket blocked externally)";
+    : ci
+      ? `CI passed for this commit (${ci.url}); \`pnpm check\` was not run locally`
+      : quickCheck
+        ? "`pnpm check` passed; the full suite is left to scheduled CI"
+        : "Not run (ticket blocked externally)";
   return [
     headingOf(id),
     "",

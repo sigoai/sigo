@@ -234,7 +234,7 @@ describe("InboxScreen offline state (IOSStateOffline)", () => {
         live
         onRetry={onRetry}
         openTerminal={openTerminal}
-        showInComputers={vi.fn()}
+        showInSpaces={vi.fn()}
         onSettings={vi.fn()}
       />,
     );

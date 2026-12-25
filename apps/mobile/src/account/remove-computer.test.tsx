@@ -71,9 +71,12 @@ vi.mock("./computer-directory-note.tsx", () => ({
   DirectoryShape: "DirectoryShape",
 }));
 vi.mock("./computer-tree-section.tsx", () => ({ ComputerTreeSection: "ComputerTreeSection" }));
-vi.mock("./computers-scroll.tsx", () => ({ ComputersScrollView: "ComputersScrollView" }));
+vi.mock("./use-new-space.ts", () => ({
+  useNewSpace: () => ({ creating: false, create: vi.fn() }),
+}));
+vi.mock("./spaces-scroll.tsx", () => ({ SpacesScrollView: "SpacesScrollView" }));
 
-import { ComputersHome } from "./computers-home.tsx";
+import { SpacesHome } from "./spaces-home.tsx";
 
 const props = {
   service: new URL("https://api.sigo.sh"),
@@ -84,7 +87,7 @@ const props = {
   onOpenSpace: vi.fn(),
   onOpenTerminal: vi.fn(),
   onExpired: vi.fn(),
-} satisfies ComponentProps<typeof ComputersHome>;
+} satisfies ComponentProps<typeof SpacesHome>;
 
 const BODY = "It leaves your account. Everything on it stays, and signing in there adds it again.";
 const FAILED = "It was not removed. Check your network, then try again.";
@@ -149,7 +152,7 @@ async function mount() {
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <ComputersHome {...props} />
+        <SpacesHome {...props} />
       </QueryClientProvider>,
     ),
   );

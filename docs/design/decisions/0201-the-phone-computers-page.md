@@ -7,6 +7,8 @@ date: 2026-12-25
 
 # 0201 The phone's Computers page: worktrees, Remote machines and loose terminals in the tree, and `+` adds a computer
 
+> Amended by [0202](./0202-the-phone-spaces-page.md) (2026-12-25): the page is called Spaces, a row leads to its Space and nothing opens in place, and `+` also makes a Space.
+
 > 2026-12-25. The owner asked for the page to match its board and left the open points to be decided by experience first, without regard for what was built. This confirms the Computers page of [0177](./0177-the-phone-follows-the-same-line.md), board [IOSSpaces](../IOSSpaces.dc.html), and settles what that board did not draw (`state=worktrees`). Home, handing something off and the search tab stay open in 0177.
 
 ## Background
@@ -41,4 +43,4 @@ None. The cards, letter tiles and miniature splits of the page before had no dec
 
 ## Corresponding check rules
 
-Render `IOSSpaces` with `state=worktrees` in light and dark, and compare it with the `ComputersHome` states of the mobile Gallery.
+Render `IOSSpaces` with `state=worktrees` in light and dark, and compare it with the `SpacesHome` states of the mobile Gallery.
