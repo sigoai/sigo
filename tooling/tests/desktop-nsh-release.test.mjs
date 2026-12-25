@@ -487,7 +487,23 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       });
     assert.doesNotThrow(() => publishWithoutEvidence("0.1.30"));
     assert.throws(() => publishWithoutEvidence("0.1.31"), /missing-evidence/);
-    assert.match(publishJob, /needs: \[release-tag, package-macos-arm64, idle-recovery-gate\]/);
+    assert.match(
+      publishJob,
+      /needs: \[release-tag, package-macos-arm64, idle-recovery-gate, upgrade-gate\]/,
+    );
+    // ADR-0101: the signed app takes over published versions before anything is published, and a
+    // signed rehearsal runs the same job without the publication.
+    assert.match(publishJob, /needs\.upgrade-gate\.result == 'success' &&/);
+    assert.match(publishJob, /github\.event_name == 'push' &&/);
+    const upgradeGate = workflow.slice(
+      workflow.indexOf("  upgrade-gate:"),
+      workflow.indexOf("  publish-nsh:"),
+    );
+    assert.match(upgradeGate, /github\.event_name == 'push' \|\| inputs\.signed-rehearsal/);
+    assert.match(upgradeGate, /SIGO_GATE_DRIVER: desktop/);
+    assert.match(upgradeGate, /--project=desktop-upgrade --forbid-only/);
+    assert.match(upgradeGate, /\.skipped == 0 and \.flaky == 0 and \.unexpected == 0/);
+    assert.equal(upgradeGate.includes("secrets."), false);
     assert.match(publishJob, /name: desktop-nsh-idle-recovery-evidence/);
     assert.match(
       publishJob,
@@ -636,7 +652,6 @@ test("nsh test runs on throwaway state without the developer's core, account or 
     PATH: "/bin",
     SIGO_STATE_DIR: "/tmp/run/state",
     SIGO_TEST_DATA_DIR: "/tmp/run/data",
-    SIGO_MANAGE_HOST_DAEMON: "0",
   });
 });
 
