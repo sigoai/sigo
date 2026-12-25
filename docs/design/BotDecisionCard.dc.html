@@ -43,8 +43,10 @@ body{margin:0}
 
     <!-- The action, or the program's last words, exactly as they are -->
     <sc-if value="{{card.code}}" hint-placeholder-val="{{ false }}">
-      <pre aria-label="{{card.codeLabel}}" style="{{s.code}}">{{card.code}}</pre>
+      <pre aria-label="{{card.codeLabel}}" style="{{s.code}}">{{card.code}}<sc-if value="{{cut}}" hint-placeholder-val="{{ false }}"><strong style="{{s.cut}}">{{cut}}</strong></sc-if></pre>
     </sc-if>
+    <!-- Approve waits until the whole text was shown -->
+    <sc-if value="{{cut}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.small}} align-self: flex-start; margin-top: 10px">Show full text</button></sc-if>
     <sc-if value="{{card.facts}}" hint-placeholder-val="{{ false }}"><p style="{{s.facts}}">{{card.facts}}</p></sc-if>
     <sc-if value="{{card.message}}" hint-placeholder-val="{{ false }}"><p aria-label="Your message" style="{{s.message}}">{{card.message}}</p></sc-if>
 
@@ -121,12 +123,13 @@ body{margin:0}
     </sc-if>
 
     <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">{{problem}}</p></sc-if>
+    <sc-if value="{{cut}}" hint-placeholder-val="{{ false }}"><p id="approve-reason" style="{{s.effect}}">Show the full text to approve.</p></sc-if>
     <sc-if value="{{effect}}" hint-placeholder-val="{{ false }}"><p style="{{s.effect}}">{{effect}}</p></sc-if>
 
     <sc-if value="{{hasFoot}}" hint-placeholder-val="{{ true }}">
       <footer style="{{s.foot}}">
         <sc-if value="{{buttons}}" hint-placeholder-val="{{ true }}">
-          <span role="group" aria-label="{{group}}" style="{{s.buttons}}"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" aria-keyshortcuts="{{b.shortcut}}" style="{{b.style}}">{{b.text}}<sc-if value="{{b.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">{{b.key}}</span></sc-if></button></sc-for></span>
+          <span role="group" aria-label="{{group}}" style="{{s.buttons}}"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" disabled="{{b.disabled}}" aria-keyshortcuts="{{b.shortcut}}" style="{{b.style}}">{{b.text}}<sc-if value="{{b.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">{{b.key}}</span></sc-if></button></sc-for></span>
         </sc-if>
         <sc-if value="{{quiet}}" hint-placeholder-val="{{ false }}"><span style="flex: 1"></span><button type="button" class="bdc-quiet" style="{{s.quiet}}">{{quiet}}</button></sc-if>
       </footer>
@@ -134,7 +137,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting"],"default":"delivery"},"state":{"editor":"enum","options":["open","longOptions","note","notSent","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable"],"default":"ready"},"cause":{"editor":"enum","options":["task","model","interrupted"],"default":"task"},"focused":{"editor":"boolean","default":false},"item":{"editor":null},"when":{"editor":null},"$preview":{"width":680,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting"],"default":"delivery"},"state":{"editor":"enum","options":["open","longOptions","longText","note","notSent","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable"],"default":"ready"},"cause":{"editor":"enum","options":["task","model","interrupted"],"default":"task"},"focused":{"editor":"boolean","default":false},"item":{"editor":null},"when":{"editor":null},"$preview":{"width":680,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -143,7 +146,7 @@ class Component extends DCLogic {
     const phone = platform !== 'desk', ios = platform === 'ios';
     const strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
     const kind = this.props.kind ?? 'delivery';
-    // longOptions: a question whose options do not fit on buttons. note: Decline with note or Request changes was pressed. notSent: the answer did not leave (rule A14). resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
+    // longOptions: a question whose options do not fit on buttons. longText: a guardrail whose action does not fit; the cut is marked and Approve waits for the whole text. note: Decline with note or Request changes was pressed. notSent: the answer did not leave (rule A14). resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
     const state = this.props.state ?? 'open';
     const preview = this.props.preview ?? 'ready';
     // when: how long ago it was settled, so the line fits what is around it. Setting card: repo or connect, set by the first messages of a new Bot
@@ -181,6 +184,7 @@ class Component extends DCLogic {
       title: 'margin: ' + (ios ? '12px 0 0; font-size: 20px;' : phone ? '12px 0 0; font-size: 22px;' : '12px 0 4px; font-size: 18px;') + ' line-height: ' + (phone && !ios ? 28 : 26) + 'px; font-weight: ' + strong + '; text-wrap: pretty;',
       about: 'margin: ' + (phone ? 6 : 0) + 'px 0 0; max-width: 62ch; ' + z.body + ' color: var(--fg-muted); text-wrap: pretty;',
       code: 'margin: 12px 0 0; padding: ' + (phone ? '11px 14px' : '9px 12px') + '; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; background: var(--surface-terminal); box-shadow: 0 0 0 .5px var(--line-hair); color: var(--fg-terminal); font-family: ' + mono + '; font-size: ' + (phone ? '13px; line-height: 19px' : '12px; line-height: 18px') + '; white-space: pre-wrap; overflow-wrap: anywhere;',
+      cut: 'display: block; margin-top: 6px; font-family: ' + font + '; font-weight: ' + strong + ';',
       facts: 'margin: 8px 0 0; ' + z.small + ' color: ' + quietText + ';',
       message: 'align-self: flex-start; margin: 12px 0 0; padding: ' + (phone ? '10px 16px' : '8px 14px') + '; border-radius: 18px; background: var(--fill-regular); ' + z.body,
       label: 'margin: 18px 0 ' + (phone ? 4 : 2) + 'px; ' + z.small + ' font-weight: 500; color: var(--fg-muted);',
@@ -237,6 +241,9 @@ class Component extends DCLogic {
     };
     const c = { guardrail: false, error: false, what: '', time: '', code: '', codeLabel: '', facts: '', message: '', options: null, actions: null, quiet: '', effect: '', note: null, ...cards[kind] };
 
+    const longText = state === 'longText' && kind === 'guardrail';
+    if (longText) c.code = 'psql "$PROD_DATABASE_URL" <<\'SQL\'\n' + Array.from({ length: 11 }, (_, i) => 'UPDATE orders SET region = \'eu-' + (i + 1) + '\' WHERE shard = ' + (i + 1) + ';').join('\n');
+
     // One line each: what was chosen, about what, and when or where (rule A13)
     const chosen = { question: 'Only Safari', guardrail: 'Approved', delivery: 'Accepted', failed: cause === 'task' ? 'Stopped' : 'Sent again', setting: item === 'connect' ? 'GitHub Issues connected' : 'zio-314/sigo' }[kind];
     const changed = { question: 'You cancelled PAY-41', guardrail: 'Someone else ran it', delivery: 'A newer version is below', failed: cause === 'task' ? 'Iris went on by itself' : 'A newer message went through', setting: 'Changed in settings' }[kind];
@@ -249,7 +256,7 @@ class Component extends DCLogic {
     const buttons = names && names.map((text, i) => {
       const main = !i && !c.options;
       const command = main && (kind === 'guardrail' || kind === 'delivery');
-      return { text, style: button(main) + (noting && i ? ' background: transparent; color: var(--fg-muted);' : ''), key: noting && !phone ? (main ? '⌘⏎' : '') : !focused ? '' : command ? '⌘⏎' : c.options ? String(i + 1) : '', shortcut: command || (noting && main) ? 'Meta+Enter' : '' };
+      return { text, disabled: longText && main, style: button(main) + (longText && main ? ' opacity: .6;' : '') + (noting && i ? ' background: transparent; color: var(--fg-muted);' : ''), key: noting && !phone ? (main ? '⌘⏎' : '') : !focused ? '' : command ? '⌘⏎' : c.options ? String(i + 1) : '', shortcut: command || (noting && main) ? 'Meta+Enter' : '' };
     });
     const open = { proven: false, open: true, text: 'VoiceOver reads the button label and the price', style: 'font-weight: 500;', note: '', below: '' };
     const ran = (text) => ({ proven: true, open: false, text, style: '', how: '', note: 'Tested', button: '', below: '' });
@@ -259,6 +266,7 @@ class Component extends DCLogic {
       ariaLabel: (c.guardrail ? 'Guardrail: ' : c.error ? 'Error: ' : '') + c.title,
       line, card: settled ? null : c, rows, buttons, group: c.options && !noting ? 'Options' : 'Actions', quiet, hasFoot: !!(buttons || quiet),
       note: noting ? { label: c.note[1], text: c.note[2] } : null,
+      cut: longText ? 'Cut here. 1,083 more characters' : '',
       problem: state === 'notSent' ? 'Not sent. The Cloud computer did not reply.' : '',
       effect: noting ? '' : c.effect,
       services: kind === 'setting' && item === 'connect' ? [{ name: 'GitHub Issues', note: 'Issues assigned to Iris' }, { name: 'Linear', note: 'Issues with the label bot' }] : null,

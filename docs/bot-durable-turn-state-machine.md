@@ -226,15 +226,16 @@ Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machin
 
 Whenever `sigo-runtime` boots and opens `bots.sqlite`, `reconcile_on_startup()` executes synchronously **before** accepting RPC traffic:
 
+1. Give each pending guardrail card without `fields` its whole text from `args_json` of its parked tool call, and increase its `version`, so an approval of the old text conflicts.
 1. Expire any `bot_decision_cards` where `status = 'pending' AND expires_at IS NOT NULL AND expires_at <= now_ms`.
    - For each expired card linked to a `parked_decision` turn, mark the linked `bot_tool_idempotency` row `committed` with an expiry error result and settle the turn `failed` (or resume error notice).
-2. Inspect all `bot_turns` where `status IN ('running', 'compacting')`:
+1. Inspect all `bot_turns` where `status IN ('running', 'compacting')`:
    - In a single SQLite transaction per turn:
      a. Transition every `bot_tool_idempotency` row for that `(bot_id, turn_id)` with `status = 'in_flight'` to `status = 'uncertain'`, collecting their `tool_name`s.
      b. Transition `bot_turns.status` to `'interrupted'` and set `finished_at = now_ms`.
      c. Open an `Error` Decision card (`cause = 'interrupted'`, `failureCode = 'interrupted'`, `retryItemId = user_message.id` for user turns). If `uncertain` tools were found, include the explicit warning naming those tools so the user knows an external action's outcome is unknown and was **not** retried automatically.
      d. Recompute `bot_bots.needs_you_count`.
-3. Inspect all `bot_turns` where `status = 'parked_decision'`:
+1. Inspect all `bot_turns` where `status = 'parked_decision'`:
    - Verify the linked `parked_card_id` is still `pending`.
    - **Do NOT interrupt** the turn; keep `bot_turns.status = 'parked_decision'`, `bot_turns.tainted` intact, `bot_tool_idempotency.status = 'parked'`, and `bot_decision_cards.status = 'pending'`.
    - Recompute `bot_bots.needs_you_count`.

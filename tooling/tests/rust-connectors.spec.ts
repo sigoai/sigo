@@ -253,11 +253,13 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
 
       const refreshRes = await owner("/api/connectors/mcp/refresh", { connectionId: mcpId });
       expect(refreshRes.status).toBe(200);
-      expect(refreshMcpServerResponseSchema.parse(await refreshRes.json()).diff.hasDrift).toBe(
-        true,
-      );
+      const refreshed = refreshMcpServerResponseSchema.parse(await refreshRes.json());
+      expect(refreshed.diff.hasDrift).toBe(true);
 
-      const approveRes = await owner("/api/connectors/mcp/approve-drift", { connectionId: mcpId });
+      const approveRes = await owner("/api/connectors/mcp/approve-drift", {
+        connectionId: mcpId,
+        expectedManifestHash: refreshed.manifest.liveManifestHash,
+      });
       expect(approveRes.status).toBe(200);
       expect(approveMcpDriftResponseSchema.parse(await approveRes.json()).manifest.hasDrift).toBe(
         false,

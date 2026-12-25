@@ -4,6 +4,7 @@
 import {
   formatDecisionResolvedLine,
   isTurnErrorCard,
+  reviewApproval,
   type BotDecisionAnswer,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
@@ -116,6 +117,12 @@ export function BotDecisionCard({
   const colors = useThemeColors();
   const [composeMode, setComposeMode] = useState<ComposeMode>(null);
   const [draft, setDraft] = useState("");
+  const [openedText, setOpenedText] = useState<string | null>(null);
+
+  // A new version of the card can hold other text, so it has to be opened again.
+  const textKey = `${card.id}:${card.version}`;
+  const review =
+    card.kind === "guardrail" ? reviewApproval(card.payload, openedText === textKey) : undefined;
 
   const resolvedInfo = formatDecisionResolvedLine(card, currentDeviceLabel);
   const visualState = visualStateOf(card, resolvedInfo.elsewhere);
@@ -256,6 +263,8 @@ export function BotDecisionCard({
 
       <DecisionCardBody
         card={card}
+        review={review}
+        onShowFullText={() => setOpenedText(textKey)}
         isStale={isStale}
         disabled={disabled}
         previewBusy={previewBusy}
@@ -272,6 +281,7 @@ export function BotDecisionCard({
 
       <BotDecisionCardFooter
         card={card}
+        review={review}
         turnError={turnError}
         disabled={disabled}
         hasTerminal={hasTerminal}

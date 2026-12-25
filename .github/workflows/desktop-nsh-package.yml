@@ -34,7 +34,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - name: Verify NSH Desktop tag version and source commit
@@ -89,9 +89,11 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          playwright-cache: "false"
+          cache: "false"
       - uses: ./.github/actions/setup-herdr-core
       - uses: ./.github/actions/setup-nsh
+        with:
+          cache: "false"
       - name: Build arm64 Rust Host daemon (sigo)
         env:
           SIGO_RUNTIME_RELEASE_VERSION: ${{ env.VERSION }}
@@ -228,9 +230,11 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          playwright-cache: "false"
+          cache: "false"
       - uses: ./.github/actions/setup-herdr-core
       - uses: ./.github/actions/setup-nsh
+        with:
+          cache: "false"
       - name: Build workspace packages for local Relay/account fixture
         run: pnpm exec turbo run build --filter=@sigo/server... --filter=@sigo/relay-worker... --filter=@sigo/web...
       - name: Download verified signed release candidate package
@@ -344,7 +348,7 @@ jobs:
         with:
           rust: "false"
           terminal-vt: "false"
-          playwright-cache: "false"
+          cache: "false"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.package-macos-arm64.outputs.artifact-id }}

@@ -2,6 +2,7 @@
 //! CAS-versioned Decision cards, compaction checkpoints, CLI session cursors, and startup
 //! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
 use super::types::{DecisionCardView, ToolExecutionResult, ToolIdempotencyRecord, TurnRecord};
+use crate::approval_text::{FULL_TEXT_NOT_OPENED, approval_saw_full_text};
 use crate::store::{map_item_row, query_bot_by_id};
 use crate::tasks::store::sync_bot_task_counts_tx;
 use crate::turns::compaction::{CompactionMirrorRecord, ConstraintLedgerEntry};
@@ -288,6 +289,9 @@ pub(crate) fn validate_card_answer(
     };
     match kind {
         "guardrail" => match obj.get("decision").and_then(Value::as_str) {
+            Some("approve") if !approval_saw_full_text(payload, answer) => {
+                Err(CardAnswerError::Invalid(FULL_TEXT_NOT_OPENED))
+            }
             Some("approve" | "reject") => Ok(()),
             _ => Err(CardAnswerError::Invalid(
                 "Guardrail answer decision must be 'approve' or 'reject'.",
@@ -561,7 +565,14 @@ pub(crate) fn map_tool_row(row: &Row<'_>) -> rusqlite::Result<ToolIdempotencyRec
 
 pub(crate) fn map_card_row(row: &Row<'_>) -> rusqlite::Result<DecisionCardView> {
     let payload_raw: String = row.get(5)?;
-    let payload: Value = serde_json::from_str(&payload_raw).unwrap_or(Value::Null);
+    let mut payload: Value = serde_json::from_str(&payload_raw).unwrap_or(Value::Null);
+    let status: String = row.get(3)?;
+    // An answered card is one line, so its approval text stays out of every later snapshot.
+    if status == "answered"
+        && let Some(card) = payload.as_object_mut()
+    {
+        card.remove("fields");
+    }
     let answer_raw: Option<String> = row.get(6)?;
     let answer = answer_raw.and_then(|s| serde_json::from_str::<Value>(&s).ok());
     let task_id = payload
@@ -578,7 +589,7 @@ pub(crate) fn map_card_row(row: &Row<'_>) -> rusqlite::Result<DecisionCardView> 
         task_id,
         task_number,
         kind: row.get(2)?,
-        status: row.get(3)?,
+        status,
         version: row.get(4)?,
         payload,
         answer,

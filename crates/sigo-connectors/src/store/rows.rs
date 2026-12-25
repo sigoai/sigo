@@ -11,6 +11,8 @@ use sigo_types::secret::SecretString;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::mcp_manifest::live_manifest_hash;
+
 use super::{
     ConnectionSecretPayload, ConnectorStoreError, ConnectorVault, EncryptedSecretEnvelope,
     SetGrantInput, StoredConnectionSecret, StoredMcpFrozenTool, UpsertConnectionInput, build_aad,
@@ -398,6 +400,7 @@ pub(super) fn map_manifest_row(row: &Row<'_>) -> rusqlite::Result<McpFrozenManif
         .map(|items| items.into_iter().map(McpFrozenTool::from).collect())
         .unwrap_or_default();
     Ok(McpFrozenManifest {
+        live_manifest_hash: live_manifest_hash(&tools),
         connection_id: row.get(0)?,
         server_url: row.get(1)?,
         server_name: row.get(2)?,

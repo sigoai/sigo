@@ -1,8 +1,11 @@
-// The deep property-test tier in the `rust` job (ADR-0085 section 4).
+// Rules for .github: the deep property-test tier in the `rust` job (ADR-0085 section 4), cache
+// wiring, and the supply chain of actions and release jobs (SIGO-1268, end of this file).
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-import { test } from "vitest";
+import { describe, test } from "vitest";
 
 const workflow = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
 const prepareBinaryAction = readFileSync(
@@ -221,4 +224,265 @@ test("the shared build task leaves out the native Desktop build, which needs the
   );
   assert.equal(scripts.build, undefined);
   assert.match(scripts["build:native"], /nsh-cli\.mjs build$/);
+});
+
+const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
+
+/**
+ * Workflows whose jobs sign, publish or deploy, or build what those jobs ship. Every job in them
+ * follows the cache rule, because a poisoned build input is signed as readily as a poisoned tool.
+ */
+const RELEASE_WORKFLOWS = [
+  "desktop-nsh-package.yml",
+  "mobile-ghostty-native.yml",
+  "promote-official-service.yml",
+  "release.yml",
+  "rust-release-archive.yml",
+  "self-host.yml",
+].map((name) => `.github/workflows/${name}`);
+
+/** External actions a release job may use. None of them restores the Actions cache by itself. */
+const CACHE_FREE_ACTIONS = new Set([
+  "actions/checkout",
+  "actions/download-artifact",
+  "actions/setup-node", // Only with its `cache` input off, checked below.
+  "actions/upload-artifact",
+  "android-actions/setup-android",
+  "pnpm/action-setup", // Only with its `cache` input off, checked below.
+  "taiki-e/install-action",
+]);
+
+const PINNED_ACTION = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d\S*$/;
+const CACHE_INPUT_ON = "inputs.cache == 'true'";
+
+function repositorySources() {
+  const paths = execFileSync(
+    "git",
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ".github"],
+    { cwd: REPO_ROOT, encoding: "utf8" },
+  )
+    .split("\0")
+    .filter((path) => /\.ya?ml$/.test(path));
+  return new Map(paths.map((path) => [path, readFileSync(`${REPO_ROOT}${path}`, "utf8")]));
+}
+
+/** Every `uses:` value in a source, with its trailing comment, however the key is written. */
+function actionReferences(source) {
+  return [...source.matchAll(/^(?!\s*#).*?(?:^|[\s{,-])["']?uses["']?\s*:\s*(.+?)\s*$/gm)].map(
+    ([, value]) => value,
+  );
+}
+
+function unpinnedActions(sources) {
+  return [...sources].flatMap(([path, source]) =>
+    actionReferences(source)
+      .filter((value) => !value.startsWith("./") && !PINNED_ACTION.test(value))
+      .map((value) => `${path}: ${value}`),
+  );
+}
+
+/** The value of a YAML key at one indentation; folded and literal blocks are joined by spaces. */
+function field(block, indent, key) {
+  const pattern = new RegExp(`^ {${indent}}${key}:(.*(?:\\n {${indent + 1},}\\S.*)*)`, "m");
+  const value = block.match(pattern)?.[1];
+  return value
+    ?.replace(/^\s*[>|]-?\s*\n/, "")
+    .replaceAll(/\s+/g, " ")
+    .trim()
+    .replace(/^(["'])(.*)\1$/, "$2");
+}
+
+/** Steps of a workflow job or a composite action; `indent` is the column of the step dash. */
+function parseSteps(block, indent) {
+  return block
+    .split(new RegExp(`^ {${indent}}- `, "m"))
+    .slice(1)
+    .map((body) => {
+      const step = `${" ".repeat(indent + 2)}${body}`;
+      const inputs = step.match(
+        new RegExp(`^ {${indent + 2}}with:\\n((?: {${indent + 4},}\\S.*\\n?)+)`, "m"),
+      )?.[1];
+      return {
+        uses: field(step, indent + 2, "uses")?.replace(/\s+#.*$/, ""),
+        condition: field(step, indent + 2, "if") ?? "",
+        input: (name) => field(inputs ?? "", indent + 4, name),
+      };
+    });
+}
+
+function parseJobs(source) {
+  const [, body = ""] = source.split(/^jobs:\n/m);
+  return body
+    .split(/^(?= {2}[\w-]+:\s*$)/m)
+    .filter((block) => /^ {2}[\w-]+:/.test(block))
+    .map((block) => ({
+      name: block.match(/^ {2}([\w-]+):/)[1],
+      block,
+      call: field(block, 4, "uses"),
+      steps: parseSteps(block, 6),
+    }));
+}
+
+/** Local composite actions list their steps at one level less than jobs do. */
+function localAction(sources, uses) {
+  const directory = uses.replace(/^\.\//, "");
+  const source = sources.get(`${directory}/action.yml`) ?? sources.get(`${directory}/action.yaml`);
+  assert.ok(source, `${uses} has no action file`);
+  return parseSteps(source, 4);
+}
+
+/** Cache restores that a list of steps can reach when the composite `cache` input has this value. */
+function reachableCaches(sources, steps, cache, trail) {
+  return steps.flatMap((step) => {
+    if (!step.uses) return [];
+    const guarded = step.condition.includes(CACHE_INPUT_ON) && !step.condition.includes("||");
+    if (guarded && cache === "false") return [];
+    const next = `${trail} > ${step.uses}`;
+    if (step.uses.startsWith("./")) {
+      const requested = step.input("cache") ?? "true";
+      const passed = requested === "${{ inputs.cache }}" ? cache : requested;
+      return reachableCaches(sources, localAction(sources, step.uses), passed, next);
+    }
+    const [name] = step.uses.split("@");
+    if (!CACHE_FREE_ACTIONS.has(name)) return [next];
+    const requested = step.input("cache");
+    const off =
+      requested === undefined ||
+      requested === "false" ||
+      (requested === `\${{ ${CACHE_INPUT_ON} && 'pnpm' || '' }}` && cache === "false");
+    return off ? [] : [`${next} (cache: ${requested})`];
+  });
+}
+
+function releaseCaches(sources, workflows) {
+  return workflows.flatMap((path) =>
+    parseJobs(sources.get(path)).flatMap((job) => {
+      const trail = `${path} ${job.name}`;
+      if (!job.call) return reachableCaches(sources, job.steps, "true", trail);
+      return workflows.includes(job.call.replace(/^\.\//, "")) ? [] : [`${trail} > ${job.call}`];
+    }),
+  );
+}
+
+const RELEASE_AUTHORITY =
+  /^ {4}environment:|^ {4}permissions: write-all|(?:contents|packages|id-token): write|^ {4}secrets: inherit/m;
+const WORKFLOW_WRITE =
+  /^permissions:(?: write-all|\n(?: {2}.*\n)*? {2}(?:contents|packages|id-token): write)/m;
+
+/** Jobs outside the release workflows that hold release authority of their own. */
+function unlistedReleaseJobs(sources, workflows) {
+  return [...sources]
+    .filter(([path]) => path.startsWith(".github/workflows/") && !workflows.includes(path))
+    .flatMap(([path, source]) => {
+      const jobs = parseJobs(source)
+        .filter(
+          ({ block, call }) =>
+            RELEASE_AUTHORITY.test(block) && !workflows.includes(call?.replace(/^\.\//, "")),
+        )
+        .map(({ name }) => `${path} ${name}`);
+      return WORKFLOW_WRITE.test(source) ? [`${path} (workflow permissions)`].concat(jobs) : jobs;
+    });
+}
+
+const sources = repositorySources();
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+
+describe("external actions are pinned by commit", () => {
+  test("every workflow and composite action names a 40-hex commit and its tag", () => {
+    assert.deepEqual(unpinnedActions(sources), []);
+  });
+
+  test("the step parser sees every action reference, so no rule below skips one", () => {
+    for (const [path, source] of sources) {
+      const parsed = path.startsWith(".github/actions/")
+        ? parseSteps(source, 4).map(({ uses }) => uses)
+        : parseJobs(source).flatMap(({ call, steps }) =>
+            [call].concat(steps.map(({ uses }) => uses)),
+          );
+      const written = actionReferences(source).map((value) => value.replace(/\s+#.*$/, ""));
+      assert.deepEqual(parsed.filter(Boolean), written, path);
+    }
+  });
+
+  test("a mutable tag, branch, short commit, container or missing tag comment is reported", () => {
+    const bad = [
+      "      - uses: a/b@v4",
+      "      - uses: a/b@main # v4",
+      "      - uses: a/b@0123456 # v4",
+      `      - uses: a/b@${SHA}`,
+      "        uses: docker://alpine:3",
+      '      - "uses": a/b@v4',
+      "      - { name: x, uses: a/b@v4 }",
+    ];
+    for (const line of bad) {
+      assert.equal(unpinnedActions(new Map([["w.yml", `${line}\n`]])).length, 1, line);
+    }
+    const good = `      - uses: a/b/c@${SHA} # v4.1.0\n      - uses: ./.github/actions/x\n`;
+    assert.deepEqual(unpinnedActions(new Map([["w.yml", good]])), []);
+  });
+});
+
+describe("release jobs do not restore the Actions cache", () => {
+  test("no signing, publishing or release build job reaches a cache restore", () => {
+    assert.deepEqual(releaseCaches(sources, RELEASE_WORKFLOWS), []);
+  });
+
+  test("every job with release authority belongs to a listed release workflow", () => {
+    assert.deepEqual(unlistedReleaseJobs(sources, RELEASE_WORKFLOWS), []);
+    // Each listed workflow exists, so a rename cannot drop one from the rule.
+    for (const path of RELEASE_WORKFLOWS) assert.ok(sources.has(path), path);
+  });
+
+  const workflow = (step) => `jobs:\n  publish:\n    steps:\n${step}`;
+  const action = (step) => `runs:\n  using: composite\n  steps:\n${step}`;
+  const cachesOf = (step, actions = {}) =>
+    releaseCaches(
+      new Map([
+        ["w.yml", workflow(step)],
+        ...Object.entries(actions).map(([name, body]) => [
+          `.github/actions/${name}/action.yml`,
+          action(body),
+        ]),
+      ]),
+      ["w.yml"],
+    );
+  const outer = "      - uses: ./.github/actions/outer\n";
+  const outerOff = `${outer}        with:\n          cache: "false"\n`;
+  const cacheStep = `    - uses: actions/cache@${SHA}\n`;
+  const guard = "      if: inputs.cache == 'true'\n";
+
+  test("a cache is found directly and through nested composite actions", () => {
+    assert.equal(cachesOf(`      - uses: actions/cache/restore@${SHA}\n`).length, 1);
+    assert.equal(cachesOf(`      - uses: vendor/new-tool@${SHA}\n`).length, 1);
+    assert.equal(
+      cachesOf(`      - uses: actions/setup-node@${SHA}\n        with:\n          cache: pnpm\n`)
+        .length,
+      1,
+    );
+    const nested = { outer: "    - uses: ./.github/actions/inner\n", inner: cacheStep };
+    assert.equal(cachesOf(outerOff, nested).length, 1);
+  });
+
+  test("only the cache input, off at the caller and forwarded all the way, disables a cache", () => {
+    const inner = `${cacheStep}${guard}`;
+    const forwards =
+      "    - uses: ./.github/actions/inner\n      with:\n        cache: ${{ inputs.cache }}\n";
+    assert.deepEqual(cachesOf(outerOff, { outer: forwards, inner }), []);
+    assert.equal(cachesOf(outer, { outer: forwards, inner }).length, 1);
+    const drops = "    - uses: ./.github/actions/inner\n";
+    assert.equal(cachesOf(outerOff, { outer: drops, inner }).length, 1);
+    const weakened = `${cacheStep}      if: inputs.cache == 'true' || runner.os == 'macOS'\n`;
+    assert.equal(cachesOf(outerOff, { outer: weakened }).length, 1);
+  });
+
+  test("a signing job in an unlisted workflow is reported", () => {
+    for (const authority of [
+      "    environment: desktop-signing\n",
+      "    permissions:\n      contents: write\n",
+      "    secrets: inherit\n",
+    ]) {
+      const unlisted = new Map([[".github/workflows/new.yml", `jobs:\n  sign:\n${authority}`]]);
+      assert.deepEqual(unlistedReleaseJobs(unlisted, []), [".github/workflows/new.yml sign"]);
+    }
+  });
 });

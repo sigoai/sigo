@@ -5,6 +5,7 @@
 //! narrow Port traits, public DTOs and errors, [`schema_plan()`], and generated service
 //! trait implementations.
 
+mod approval_text;
 mod bots_rpc;
 mod bots_service;
 mod config;

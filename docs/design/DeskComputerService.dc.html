@@ -115,12 +115,12 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
   </div>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["running","starting","offline","attention","degraded","startFailed","updateDesktop"],"default":"running"},"login":{"editor":"enum","options":["chosen","needsApproval","turnOnFailed","turnOffFailed","legacyItemKept"],"default":"chosen"},"$preview":{"width":540,"height":240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["running","starting","offline","attention","degraded","startFailed","updating","updateFailed","blocked","updateDesktop"],"default":"running"},"login":{"editor":"enum","options":["chosen","needsApproval","turnOnFailed","turnOffFailed","legacyItemKept"],"default":"chosen"},"$preview":{"width":540,"height":240}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // running; starting = after the switch was turned on, or after an update; offline = switched off; attention = your other devices cannot reach it; degraded = parts of it need you, the rest works;
-    // startFailed and updateDesktop have the words of DeskComputerOffline
+    // startFailed, blocked and updateDesktop have the words of DeskComputerOffline; updating = the app updates what runs your terminals; updateFailed = that did not work, and what ran before still does (decision 0196)
     const state = this.props.state ?? 'running';
     // chosen = macOS has it as you set it; the others are why it differs
     const login = this.props.login ?? 'chosen';
@@ -133,6 +133,8 @@ class Component extends DCLogic {
     const [problem, why, action, second] = {
       attention: ['Your other devices cannot reach this computer', 'The connection was lost 12 minutes ago. Your terminals here are not affected.', 'Reconnect', ''],
       startFailed: ['Sigo could not start on this computer', 'It tried four times. Your files are not affected.', 'Try again', 'Copy details'],
+      updateFailed: ['Sigo could not finish its update', 'The previous version still runs your terminals.', 'Try again', 'Copy details'],
+      blocked: ['Allow Sigo to run in the background', 'macOS has turned it off, so your terminals cannot open here.', 'Open Login Items', ''],
       updateDesktop: ['Update Sigo to open your terminals', 'The app is older than what runs your terminals. Your agents keep running.', 'Update Sigo', '']
     }[state] ?? ['', '', '', ''];
     return {
@@ -142,7 +144,7 @@ class Component extends DCLogic {
         { name: 'Linear asks you to sign in again', text: 'Until then Bots cannot read your issues.', action: 'Sign in', cls: 'set-btn soft' }
       ],
       loginNote, loginRow: loginNote ? 'set-row two' : 'set-row', loginOn: String(login === 'chosen' || login === 'turnOffFailed'),
-      reachOn: String(state !== 'offline'), reachSub: state === 'starting' ? 'Starting\u2026' : 'Even after you quit Sigo'
+      reachOn: String(state !== 'offline'), reachSub: state === 'starting' ? 'Starting\u2026' : state === 'updating' ? 'Updating\u2026' : 'Even after you quit Sigo'
     };
   }
 }

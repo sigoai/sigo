@@ -121,6 +121,15 @@
       "status": "partial"
     },
     {
+      "board": "DeskComputerOffline",
+      "state": {
+        "state": "updating|updateFailed|blocked"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskComputerService",
       "state": {
         "state": "running|degraded|offline|starting|attention|startFailed|updateDesktop",
@@ -132,6 +141,15 @@
       },
       "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
       "status": "partial"
+    },
+    {
+      "board": "DeskComputerService",
+      "state": {
+        "state": "updating|updateFailed|blocked"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskComputerTray",
@@ -154,6 +172,15 @@
           "ticket": "SIGO-695"
         }
       ]
+    },
+    {
+      "board": "DeskComputerTray",
+      "state": {
+        "state": "updating"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskComputerTray",
@@ -4383,6 +4410,20 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
+        "kind": "guardrail",
+        "state": "longText"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
+      },
+      "fixture": "gallery:bot-decision-card",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
         "kind": "question",
         "state": "longOptions"
       },
@@ -4411,6 +4452,20 @@
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "guardrail",
+        "state": "longText"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "fixture": "mobile-gallery:BotDecisionCard",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
