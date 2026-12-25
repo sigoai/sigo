@@ -2,9 +2,10 @@ use super::{
     AnswerCardOutcome, AnswerDecisionCardRequest, AnswerDecisionCardResponse, Arc,
     CompactBotContextRequest, CompactBotContextResponse, Duration, InsertUserTurnInput,
     IntoDomainError, MarkBotReadRequest, MarkBotReadResponse, ReplyDecisionCardRequest,
-    ReplyDecisionCardResponse, SendBotMessageRequest, SendBotMessageResponse, StatusCode,
-    StopBotTurnRequest, StopBotTurnResponse, Trailer, TurnEngine, Value, bot_item_to_json,
-    bot_not_found, bot_summary_to_json, codes, internal_err, invalid_request, is_valid_bot_id,
+    ReplyDecisionCardResponse, SendBotMessageRequest, SendBotMessageResponse,
+    StartCleanBotContextRequest, StartCleanBotContextResponse, StatusCode, StopBotTurnRequest,
+    StopBotTurnResponse, Trailer, TurnEngine, Value, bot_item_to_json, bot_not_found,
+    bot_summary_to_json, codes, internal_err, invalid_request, is_valid_bot_id,
     scrub_webhook_tokens, short_hex_12, truncate_preview, wrap_untrusted_content,
 };
 
@@ -764,6 +765,37 @@ impl TurnEngine {
             bot: Some(outcome.bot),
             user_item: Some(outcome.user_item),
             routed_to_terminal: false,
+        })
+    }
+
+    /// Gives `bot_id` an empty model context: the next turn sees neither the earlier conversation
+    /// nor its taint. The conversation the user reads, `SOUL.md` and `MEMORY.md` stay.
+    pub async fn start_clean_context(
+        &self,
+        req: StartCleanBotContextRequest,
+    ) -> Result<StartCleanBotContextResponse, Trailer> {
+        let bot_id = req.bot_id.trim();
+        if !is_valid_bot_id(bot_id) {
+            return Err(invalid_request("Invalid botId."));
+        }
+        let store = self.core.turn_store.clone();
+        let (bid, now_ms) = (bot_id.to_owned(), self.core.now_ms());
+        let checkpoint =
+            tokio::task::spawn_blocking(move || store.start_clean_context(&bid, now_ms))
+                .await
+                .map_err(internal_err)?
+                .map_err(internal_err)?
+                .ok_or_else(bot_not_found)?
+                .map_err(|_| {
+                    Trailer::error(
+                        StatusCode::FailedPrecondition,
+                        codes::BOT_TURN_ACTIVE,
+                        "The Bot is still answering or waiting for a decision. Stop the turn or answer the card first.",
+                    )
+                })?;
+        Ok(StartCleanBotContextResponse {
+            compaction_epoch: checkpoint.compaction_epoch,
+            compacted_through_seq: checkpoint.compacted_through_seq,
         })
     }
 

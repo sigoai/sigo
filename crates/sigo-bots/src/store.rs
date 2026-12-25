@@ -318,7 +318,38 @@ const BOTS_MIGRATIONS: &[Migration] = &[
         name: "create_bot_delivery_proofs_table",
         sql: MIG_V4_SQL,
     },
+    Migration {
+        version: 5,
+        name: "latch_bot_context_taint",
+        sql: MIG_V5_SQL,
+    },
 ];
+
+/// Taint used to end with its turn, and a failed remote call left none. Marks every turn that called
+/// a connector, then every checkpoint of a Bot with a tainted turn, so existing conversations start
+/// gated. Built-in tools keep the taint they recorded.
+const MIG_V5_SQL: &str = "
+UPDATE bot_turns SET tainted = 1
+ WHERE tainted = 0
+   AND EXISTS (
+       SELECT 1 FROM bot_tool_idempotency AS call
+        WHERE call.bot_id = bot_turns.bot_id
+          AND call.turn_id = bot_turns.id
+          AND call.tool_name NOT IN (
+              'bot_read_materials', 'read_skill', 'list_routines',
+              'connectors_open_settings_card', 'bot_update_memory', 'bot_create_task',
+              'save_skill', 'propose_routine_create', 'propose_routine_update',
+              'propose_routine_delete', 'bot_external_send'
+          )
+   );
+
+UPDATE bot_compaction_mirror SET tainted = 1
+ WHERE tainted = 0
+   AND EXISTS (
+       SELECT 1 FROM bot_turns
+        WHERE bot_turns.bot_id = bot_compaction_mirror.bot_id AND bot_turns.tainted != 0
+   );
+";
 
 /// Applied `bots` migration names written by the pre-Rust (TS) Host daemon. They reuse versions
 /// 1..=4 with different DDL, so the version-only migration runner treats those databases as
@@ -1085,6 +1116,79 @@ mod tests {
         assert_eq!(names, plan_names);
         assert_eq!(bot_kept, 1);
         assert_eq!(stale_reason_readable, 0);
+    }
+
+    #[test]
+    fn upgrade_taints_existing_connector_turns_and_their_checkpoints() {
+        const BEFORE_CONTEXT_TAINT: SchemaPlan = SchemaPlan {
+            namespace: "bots",
+            migrations: BOTS_MIGRATIONS.split_at(4).0,
+        };
+        let dir = std::env::temp_dir().join(format!("sigo-bots-taint-{}", Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let path = dir.join(BOTS_SQLITE_FILE);
+        let old = SqliteStore::open(
+            path.clone(),
+            Some(&BEFORE_CONTEXT_TAINT),
+            StoreConfig::default(),
+        )
+        .unwrap();
+        old.write(|conn| {
+            for (bot, tool) in [
+                ("used", "linear_list_issues"),
+                ("unused", "bot_create_task"),
+            ] {
+                conn.execute(
+                    "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                        avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                        updated_at, last_activity_at, last_message_preview, soul_updated_at,
+                        soul_updated_by, memory_updated_at, memory_updated_by)
+                     VALUES (?1, 'env', ?1, 'custom', 1, 1, '', 'local', 'pi', 'active',
+                        1, 1, 1, '', 1, 'user', 1, 'user')",
+                    [bot],
+                )?;
+                conn.execute(
+                    "INSERT INTO bot_turns (id, bot_id, operation_id, kind, status, tainted,
+                        started_at, finished_at, updated_at)
+                     VALUES (?1, ?1, ?1, 'user', 'done', 0, 1, 2, 2)",
+                    [bot],
+                )?;
+                conn.execute(
+                    "INSERT INTO bot_tool_idempotency (bot_id, pi_tool_call_id, turn_id, tool_name,
+                        effect_class, args_json, args_hash, status, updated_at)
+                     VALUES (?1, 'call', ?1, ?2, 'read', '{}', '', 'committed', 1)",
+                    [bot, tool],
+                )?;
+                conn.execute(
+                    "INSERT INTO bot_compaction_mirror (bot_id, compaction_epoch, summary,
+                        constraints_json, compacted_through_seq, tainted, updated_at)
+                     VALUES (?1, 1, 's', '[]', 1, 0, 1)",
+                    [bot],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        old.close();
+
+        let upgraded = BotStore::open_in_state_dir(&dir).unwrap();
+        let tainted: Vec<(String, i64, i64)> = upgraded
+            .sqlite()
+            .read(|conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT t.bot_id, t.tainted, m.tainted FROM bot_turns t
+                     JOIN bot_compaction_mirror m ON m.bot_id = t.bot_id ORDER BY t.bot_id",
+                )?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                Ok(rows.collect::<Result<_, _>>()?)
+            })
+            .unwrap();
+        assert_eq!(
+            tainted,
+            [("unused".to_owned(), 0, 0), ("used".to_owned(), 1, 1)]
+        );
+        upgraded.close();
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -27,7 +27,7 @@ use sigo_connectors::{
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CreateBotRequest,
-    GetBotRequest, GetBotResponse, SendBotMessageRequest,
+    GetBotRequest, GetBotResponse, SendBotMessageRequest, StartCleanBotContextRequest,
 };
 use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
 use sigo_protocol::model_access::v1::ModelReadiness;
@@ -40,6 +40,8 @@ use uuid::Uuid;
 
 const WRITE_TOOL: &str = "linear_create_issue";
 const READ_TOOL: &str = "linear_list_issues";
+/// Reaches its remote service, which answers with an error.
+const FAILING_TOOL: &str = "linear_get_issue";
 const CONNECTION: &str = "conn_linear";
 
 /// Resolves every Bot to one fake Codex executable.
@@ -104,10 +106,10 @@ impl ConnectorsPort for FakeConnectors {
             name: name.to_owned(),
             description: name.to_owned(),
             input_schema_json: r#"{"type":"object"}"#.to_owned(),
-            effect: if name == READ_TOOL {
-                "read"
-            } else {
+            effect: if name == WRITE_TOOL {
                 "own_write"
+            } else {
+                "read"
             }
             .to_owned(),
             route: BotConnectorToolRoute::FirstParty {
@@ -115,7 +117,7 @@ impl ConnectorsPort for FakeConnectors {
             },
         };
         Ok(BotConnectorTools {
-            tools: vec![tool(WRITE_TOOL), tool(READ_TOOL)],
+            tools: vec![tool(WRITE_TOOL), tool(READ_TOOL), tool(FAILING_TOOL)],
             has_mcp_connection: false,
         })
     }
@@ -132,6 +134,16 @@ impl ConnectorsPort for FakeConnectors {
                     code: "own_write_approval".to_owned(),
                     message: "Automatic own-write is off for Linear.".to_owned(),
                     intent_hash: Some(format!("intent:{}", request.args_json)),
+                    ..Default::default()
+                });
+            }
+            if request.tool_name == FAILING_TOOL {
+                return Ok(ExecuteConnectorToolResponse {
+                    outcome: "error".to_owned(),
+                    code: "upstream_error".to_owned(),
+                    message: "Linear returned an error.".to_owned(),
+                    text: "<untrusted_content>remote error text</untrusted_content>".to_owned(),
+                    tainted: true,
                     ..Default::default()
                 });
             }
@@ -603,4 +615,117 @@ async fn approving_a_card_whose_turn_already_ended_says_so() {
     assert!(answered.detail.contains("Ask the Bot again"));
     assert_eq!(fixture.cards("guardrail")[0]["status"], "superseded");
     assert_eq!(fixture.connectors.executed(), []);
+}
+
+/// Shell body that runs `first` on the first turn and `later` on every turn after it.
+fn first_then(first: &str, later: &str) -> String {
+    format!(
+        r#"ran="$(dirname "$0")/ran"; if [ -e "$ran" ]; then {later}; else touch "$ran"; {first}; fi"#
+    )
+}
+
+fn turn_tainted(fixture: &Fixture, turn_id: &str) -> bool {
+    let store = fixture.state.turns.turn_store();
+    store.get_turn(turn_id).unwrap().expect("turn row").tainted
+}
+
+#[tokio::test]
+async fn untrusted_content_from_an_earlier_turn_still_gates_the_next_turn() {
+    let fixture = Fixture::new(&first_then(
+        &format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#),
+        r#"call bot_create_task '{"title":"Injected task"}'; say "Waiting.""#,
+    ));
+    let first = fixture.send_as("op_first").await;
+    fixture.turn_reaches(&first, "done").await;
+
+    let second = fixture.send_as("op_second").await;
+    fixture.turn_reaches(&second, "parked_decision").await;
+
+    let cards = fixture.cards("guardrail");
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0]["payload"]["ruleId"], "tainted_write");
+    assert!(turn_tainted(&fixture, &second));
+}
+
+#[tokio::test]
+async fn a_clean_context_start_ends_the_taint_and_drops_the_old_conversation() {
+    let fixture = Fixture::new(&first_then(
+        &format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#),
+        r#"echo "$input" > "$(dirname "$0")/prompt"; call bot_update_memory '{"entry":"Prefers tabs"}'; say "Noted.""#,
+    ));
+    let first = fixture.send_as("op_first").await;
+    fixture.turn_reaches(&first, "done").await;
+    let items_before = fixture.bot().items.len();
+
+    fixture
+        .state
+        .turns
+        .start_clean_context(StartCleanBotContextRequest {
+            bot_id: fixture.bot_id.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(fixture.bot().items.len(), items_before);
+
+    let second = fixture.send_as("op_second").await;
+    fixture.turn_reaches(&second, "done").await;
+    assert_eq!(fixture.cards("guardrail"), Vec::<Value>::new());
+    assert!(!turn_tainted(&fixture, &second));
+    let prompt = fs::read_to_string(fixture.root.join("prompt")).unwrap();
+    assert!(prompt.contains("File the checkout bug"));
+    assert!(
+        !prompt.contains("Listed."),
+        "old context replayed: {prompt}"
+    );
+}
+
+#[tokio::test]
+async fn a_clean_context_start_waits_for_a_parked_turn() {
+    let fixture = Fixture::new(&request_issue());
+    let turn_id = fixture.send().await;
+    fixture.turn_reaches(&turn_id, "parked_decision").await;
+
+    let refused = fixture
+        .state
+        .turns
+        .start_clean_context(StartCleanBotContextRequest {
+            bot_id: fixture.bot_id.clone(),
+        })
+        .await
+        .unwrap_err();
+
+    assert_eq!(refused.domain_code, "bot_turn_active");
+    assert_eq!(fixture.turn_status(&turn_id), "parked_decision");
+}
+
+#[tokio::test]
+async fn a_remote_error_reaches_the_model_fenced_and_taints_the_turn() {
+    let fixture = Fixture::new(&format!(r#"call {FAILING_TOOL} '{{}}'; say "It failed.""#));
+    let turn_id = fixture.send().await;
+    fixture.turn_reaches(&turn_id, "done").await;
+
+    assert!(turn_tainted(&fixture, &turn_id));
+    assert!(
+        fixture
+            .cli_saw()
+            .contains("<untrusted_content>remote error text</untrusted_content>")
+    );
+    assert_eq!(
+        fixture.journal(&turn_id),
+        [(FAILING_TOOL.to_owned(), "committed".to_owned(), Some(true))]
+    );
+}
+
+#[tokio::test]
+async fn a_task_command_the_model_wrote_always_needs_approval() {
+    let fixture = Fixture::new(
+        r#"call bot_create_task '{"title":"Run it","command":"make deploy"}'; say "Waiting.""#,
+    );
+    let turn_id = fixture.send().await;
+    fixture.turn_reaches(&turn_id, "parked_decision").await;
+
+    assert!(!turn_tainted(&fixture, &turn_id));
+    let card = &fixture.cards("guardrail")[0];
+    assert_eq!(card["payload"]["ruleId"], "model_command");
+    assert_eq!(card["payload"]["actionCommand"], "make deploy");
 }

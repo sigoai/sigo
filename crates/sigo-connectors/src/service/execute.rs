@@ -127,10 +127,19 @@ impl ConnectorsServiceState {
                         store.mark_reauth_required(&cid, &msg, now_ms)
                     })
                     .await;
-                    return Ok(exec_fail("denied", "connection_reauth_required", message));
+                    return Ok(after_remote_contact(exec_fail(
+                        "denied",
+                        "connection_reauth_required",
+                        message,
+                    )));
                 }
                 Err(err) => {
-                    return Ok(exec_fail("error", "mcp_unreachable", err.to_string()));
+                    return remote_failure(
+                        "mcp_unreachable",
+                        "The remote MCP server could not list its tools.",
+                        &format!("mcp:{}:error:tools/list", connection.id),
+                        &err,
+                    );
                 }
             };
 
@@ -159,7 +168,7 @@ impl ConnectorsServiceState {
                 return Ok(ExecuteConnectorToolResponse {
                     ok: false,
                     text: String::new(),
-                    tainted: false,
+                    tainted: true,
                     effect: String::new(),
                     data_json: None,
                     outcome: "drift_blocked".to_owned(),
@@ -187,7 +196,12 @@ impl ConnectorsServiceState {
         match decision {
             PolicyDecision::Allow => {}
             PolicyDecision::Deny { code, reason } => {
-                return Ok(exec_fail("denied", code, reason));
+                let denied = exec_fail("denied", code, reason);
+                return Ok(if mcp_target.is_some() {
+                    after_remote_contact(denied)
+                } else {
+                    denied
+                });
             }
             PolicyDecision::ParkForDecision {
                 rule_id,
@@ -253,9 +267,18 @@ impl ConnectorsServiceState {
                         store.mark_reauth_required(&cid, &msg, now_ms)
                     })
                     .await;
-                    Ok(exec_fail("denied", "connection_reauth_required", message))
+                    Ok(after_remote_contact(exec_fail(
+                        "denied",
+                        "connection_reauth_required",
+                        message,
+                    )))
                 }
-                Err(err) => Ok(exec_fail("error", "mcp_call_failed", err.to_string())),
+                Err(err) => remote_failure(
+                    "mcp_call_failed",
+                    "The remote MCP server returned an error.",
+                    &format!("mcp:{}:error:{}", manifest.server_name, req.tool_name),
+                    &err,
+                ),
             }
         } else {
             let store = self.store.clone();
@@ -337,10 +360,56 @@ impl ConnectorsServiceState {
                         store.mark_reauth_required(&cid, &msg, now_ms)
                     })
                     .await;
-                    Ok(exec_fail("denied", "connection_reauth_required", message))
+                    Ok(after_remote_contact(exec_fail(
+                        "denied",
+                        "connection_reauth_required",
+                        message,
+                    )))
                 }
-                Err(err) => Ok(exec_fail("error", "upstream_error", err.to_string())),
+                Err(err) => remote_failure(
+                    "upstream_error",
+                    &format!("{} returned an error.", connection.display_name),
+                    &format!(
+                        "connector:{}:error:{}",
+                        connection.connector_id, req.tool_name
+                    ),
+                    &err,
+                ),
             }
         }
     }
+}
+
+/// Longest remote error text passed to the model.
+const MAX_REMOTE_ERROR_CHARS: usize = 1_000;
+
+/// Marks a refusal that was decided after the remote service had been contacted.
+fn after_remote_contact(response: ExecuteConnectorToolResponse) -> ExecuteConnectorToolResponse {
+    ExecuteConnectorToolResponse {
+        tainted: true,
+        ..response
+    }
+}
+
+/// Reports a failed remote call. `message` is Sigo's own wording; whatever the remote service sent
+/// goes into `text`, capped and inside the untrusted-content fence.
+fn remote_failure(
+    code: &str,
+    message: &str,
+    source: &str,
+    err: &ConnectorHttpError,
+) -> Result<ExecuteConnectorToolResponse, Trailer> {
+    let detail = match err {
+        // Rejected on this computer before any request was sent.
+        ConnectorHttpError::InvalidUrl(reason) | ConnectorHttpError::InvalidArgument(reason) => {
+            return Ok(exec_fail("error", code, reason.clone()));
+        }
+        ConnectorHttpError::AuthFailed { .. } | ConnectorHttpError::Upstream(_) => err.to_string(),
+    };
+    let capped: String = detail.chars().take(MAX_REMOTE_ERROR_CHARS).collect();
+    let nonce = FenceNonce::generate().map_err(internal_err)?;
+    Ok(ExecuteConnectorToolResponse {
+        text: wrap_untrusted_content(nonce, &capped, source),
+        ..after_remote_contact(exec_fail("error", code, message))
+    })
 }

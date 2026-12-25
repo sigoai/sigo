@@ -127,6 +127,7 @@ pub(super) fn decide(
             &candidates,
             now,
         ),
+        TurnEvent::StartCleanContext => super::lifecycle::decide_start_clean_context(state, now),
         TurnEvent::ModelCompleted {
             turn_id,
             reply_text,
@@ -177,11 +178,7 @@ fn decide_send_message(
     {
         return Ok(Vec::new());
     }
-    let effective_tainted = tainted
-        || state
-            .compaction_mirror
-            .as_ref()
-            .is_some_and(|mirror| mirror.tainted);
+    let effective_tainted = tainted || state.context_tainted();
     let turn = TurnState {
         id: turn_id.to_owned(),
         bot_id: state.bot_id.clone(),
@@ -259,11 +256,7 @@ fn decide_steer_message(
         .ok_or_else(|| TurnError::NoActiveTurn {
             bot_id: state.bot_id.clone(),
         })?;
-    let effective_tainted = tainted
-        || state
-            .compaction_mirror
-            .as_ref()
-            .is_some_and(|mirror| mirror.tainted);
+    let effective_tainted = tainted || state.context_tainted();
     let steered_taint_source = taint_source.clone();
     let turn = TurnState {
         id: turn_id.to_owned(),

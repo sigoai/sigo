@@ -183,11 +183,7 @@ pub(crate) fn require_status(
 }
 
 pub(crate) fn effective_tainted(state: &BotDurableState, turn: &TurnState) -> bool {
-    turn.tainted
-        || state
-            .compaction_mirror
-            .as_ref()
-            .is_some_and(|mirror| mirror.tainted)
+    turn.tainted || state.context_tainted()
 }
 
 #[expect(

@@ -13,10 +13,10 @@ use sigo_protocol::bots::v1::{
     ListBotsResponse, ListDeliveryProofsRequest, ListDeliveryProofsResponse, MarkBotReadRequest,
     MarkBotReadResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
     SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
-    StopBotTurnRequest, StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse,
-    SubmitDeliveryProofRequest, SubmitDeliveryProofResponse, UpdateBotPolicyRequest,
-    UpdateBotPolicyResponse, UpdateBotRequest, UpdateBotResponse, UpdateBotTaskRequest,
-    UpdateBotTaskResponse,
+    StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
+    StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse, SubmitDeliveryProofRequest,
+    SubmitDeliveryProofResponse, UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotRequest,
+    UpdateBotResponse, UpdateBotTaskRequest, UpdateBotTaskResponse,
 };
 use sigo_rpc::{ResponseSink, RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
 use sigo_types::error::codes;
@@ -299,6 +299,15 @@ where
     ) -> Result<CompactBotContextResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
         self.state.turns.compact_context(request).await
+    }
+
+    async fn start_clean_bot_context(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: StartCleanBotContextRequest,
+    ) -> Result<StartCleanBotContextResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.start_clean_context(request).await
     }
 
     async fn list_bot_tasks(

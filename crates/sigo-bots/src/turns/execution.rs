@@ -291,7 +291,7 @@ impl TurnEngine {
         if !memory.trim().is_empty() {
             sys_sections.push(format!("<memory>\n{}\n</memory>", memory.trim()));
         }
-        if let Some(ref m) = mirror {
+        if let Some(m) = mirror.as_ref().filter(|m| !m.summary.is_empty()) {
             sys_sections.push(format!(
                 "<compaction>\n{}\n</compaction>",
                 render_compaction_mirror_section(m)
@@ -541,15 +541,10 @@ impl TurnEngine {
             tool: call.tool_name.clone(),
             reason: reason.into(),
         };
-        let turn_tainted = store
-            .get_turn(turn_id)
+        let tainted = store
+            .load_bot_durable_state(bot_id)
             .map_err(not_run)?
-            .is_some_and(|turn| turn.tainted);
-        let mirror_tainted = store
-            .get_compaction_mirror(bot_id)
-            .map_err(not_run)?
-            .is_some_and(|mirror| mirror.tainted);
-        let tainted = turn_tainted || mirror_tainted;
+            .is_none_or(|state| state.context_tainted());
         let args_json = canonical_json(&call.args);
         let args_hash = compute_tool_args_hash(bot_id, &call.tool_name, &call.args);
 
@@ -700,26 +695,27 @@ impl TurnEngine {
                 );
             }
         };
-        if response.ok {
-            if response.tainted {
-                // Saving the result latches the taint; this only adds where it came from.
-                let source = format!("connector:{connection_id}:{tool_name}");
-                let _ = self.core.turn_store.mark_turn_tainted(
-                    turn_id,
-                    Some(&source),
-                    self.core.now_ms(),
-                );
-            }
-            return finished(response.text, false, response.tainted);
-        }
         if response.outcome == "park_for_decision" && !approved {
             return ConnectorOutcome::NeedsApproval(response);
         }
-        finished(
-            format!("{}: {}", response.code, response.message),
-            true,
-            false,
-        )
+        if response.tainted {
+            // Saving the result latches the taint; this only adds where it came from.
+            let source = format!("connector:{connection_id}:{tool_name}");
+            let _ =
+                self.core
+                    .turn_store
+                    .mark_turn_tainted(turn_id, Some(&source), self.core.now_ms());
+        }
+        if response.ok {
+            return finished(response.text, false, response.tainted);
+        }
+        let mut text = format!("{}: {}", response.code, response.message);
+        if !response.text.is_empty() {
+            // What the remote service sent, already fenced by the connector.
+            text.push('\n');
+            text.push_str(&response.text);
+        }
+        finished(text, true, response.tainted)
     }
 
     /// Announces the Decision card a turn has just parked behind.
@@ -786,7 +782,7 @@ impl TurnEngine {
         if !memory.trim().is_empty() {
             sys_sections.push(format!("<memory>\n{}\n</memory>", memory.trim()));
         }
-        if let Some(ref m) = mirror {
+        if let Some(m) = mirror.as_ref().filter(|m| !m.summary.is_empty()) {
             sys_sections.push(format!(
                 "<compaction>\n{}\n</compaction>",
                 render_compaction_mirror_section(m)
