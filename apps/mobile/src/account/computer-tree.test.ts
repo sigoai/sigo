@@ -2,7 +2,7 @@ import type { LayoutView } from "@sigo/layout/client";
 import { NO_INBOX_MARK, type InboxEntry, type TerminalDirectory } from "@sigo/terminals/contract";
 import { describe, expect, it } from "vitest";
 
-import { computerTree, foldedMark } from "./computer-tree.ts";
+import { computerTree, foldedMark, insideOf, insideWords } from "./computer-tree.ts";
 
 const NOW = 10 * 60 * 60_000;
 const HOUR = 60 * 60_000;
@@ -16,7 +16,7 @@ const machine = (name: string, state: string) => ({
   host: null,
   version: null,
 });
-const live = (terminalId: string, title = terminalId) => ({
+const live = (terminalId: string, title = `${terminalId} shell`) => ({
   terminalId,
   name: null,
   title,
@@ -150,7 +150,7 @@ describe("computerTree", () => {
     ]);
     expect(groups[0]?.spaces[0]?.agents).toMatchObject([{ name: "main title", mark: "needs" }]);
     // Its terminal still runs outside of every tab, so it stays in reach there.
-    expect(outside.map(({ name }) => name)).toEqual(["helper", "loose"]);
+    expect(outside.map(({ name }) => name)).toEqual(["helper shell", "loose shell"]);
   });
 
   it("claims nothing about a computer out of reach", () => {
@@ -158,6 +158,28 @@ describe("computerTree", () => {
     const agents = groups[0]?.spaces[0]?.agents ?? [];
     expect(agents).toHaveLength(2);
     expect(agents.every(({ mark, strong, time }) => !mark && !strong && time === "")).toBe(true);
+  });
+});
+
+describe("insideOf", () => {
+  const said = (...entries: InboxEntry[]) => {
+    const inside = insideOf(build(entries).groups[0]?.spaces[0]?.agents ?? []);
+    return inside && [inside.mark, insideWords(inside)];
+  };
+  it("counts what needs you, and what works only when nothing does", () => {
+    expect(said(entry("main", "active"), entry("tests", "attention"))).toEqual([
+      "needs",
+      "1 needs you",
+    ]);
+    expect(said(entry("main", "attention"), entry("tests", "attention"))).toEqual([
+      "needs",
+      "2 need you",
+    ]);
+    expect(said(entry("main", "active"), entry("tests", "active"))).toEqual([
+      "working",
+      "2 working",
+    ]);
+    expect(said(entry("main", "done"))).toBeUndefined();
   });
 });
 

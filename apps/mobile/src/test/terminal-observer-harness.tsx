@@ -129,7 +129,7 @@ export interface HarnessProps {
   messageBoxOpen?: boolean;
   pageHeader?: PageHeader;
   headerHidden?: boolean;
-  onComputers?: () => void;
+  onSpaces?: () => void;
   onTerminalModes?: (modes: TerminalModes) => void;
 }
 
@@ -156,7 +156,7 @@ export function Harness({
   messageBoxOpen = true,
   pageHeader,
   headerHidden = false,
-  onComputers,
+  onSpaces,
   onTerminalModes,
 }: HarnessProps) {
   // A new link object on every render, as the page passes one.
@@ -186,7 +186,7 @@ export function Harness({
       visible={visible}
       headerHidden={headerHidden}
       {...(pageHeader && { pageHeader })}
-      {...(onComputers && { onComputers })}
+      {...(onSpaces && { onSpaces })}
       {...(onTerminalModes && { onTerminalModes })}
     />
   );

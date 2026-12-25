@@ -72,8 +72,12 @@ export interface UnplacedTerminal {
   terminal: Terminal;
 }
 
-export function terminalLabel(terminal: Pick<Terminal, "name" | "title" | "terminalId">): string {
-  return terminal.name?.trim() || terminal.title || terminal.terminalId;
+/** What a person calls a terminal: its name, its title, or the program in it. Its address says nothing to them. */
+export function terminalLabel(
+  terminal: Pick<Terminal, "name" | "title" | "terminalId" | "program">,
+): string {
+  const title = terminal.title === terminal.terminalId ? "" : terminal.title;
+  return terminal.name?.trim() || title || terminal.program?.name || "Terminal";
 }
 
 function terminalAt(
@@ -200,8 +204,9 @@ export function unplacedTerminals(
 ): UnplacedTerminal[] {
   return directory.cores.flatMap((core, index) => {
     const layout = layouts[index];
-    if (!layout?.value) return [];
-    const placed = new Set(layout.value.spaces.flatMap((space) => paneTerminals(space)));
+    if (!layout) return [];
+    // A core that never had a Space has a layout without a value: all of its terminals are outside.
+    const placed = new Set((layout.value?.spaces ?? []).flatMap((space) => paneTerminals(space)));
     return core.terminals
       .filter(({ terminalId: address, state }) => state === "live" && !placed.has(address))
       .map((terminal) => ({

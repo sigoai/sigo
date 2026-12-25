@@ -2,6 +2,7 @@ import type { answerDecisionCard, BotConversationStore } from "@sigo/bots/client
 import type {
   BotDecisionAnswer,
   BotDocumentKind,
+  BotSummary,
   GetProofDiffResponse,
   OpenLivePreviewResponse,
   UpdateBotPolicyRequest,
@@ -11,6 +12,7 @@ import {
   freshStartOf,
   useBotConversationSubscription,
   useBotMutations,
+  useListedBot,
   type BotConversationFailure,
   type BotConversationViewState,
   type FreshStart,
@@ -23,6 +25,8 @@ import { mobileBotTarget } from "./mobile-bot-target.ts";
 
 export interface BotConversationActions {
   readonly state: BotConversationViewState;
+  /** The Bot as the list shows it, for the page before the conversation is there. */
+  readonly listedBot?: BotSummary | undefined;
   readonly liveConversation: BotConversationStore;
   readonly loading: boolean;
   readonly failure: BotConversationFailure | null;
@@ -73,7 +77,9 @@ export function useBotConversation({
     active,
     avoidWake,
     includeLiveReplyParts: false,
+    snapshotWhileConnecting: true,
   });
+  const listedBot = useListedBot(target.environmentKey, botId);
   const mutations = useBotMutations(target, botId, conversation.conversation, randomUUID);
   const snapshot = conversation.read?.source === "snapshot" ? conversation.read : undefined;
   const readOnlySource = avoidWake || snapshot ? "snapshot" : "live";
@@ -92,6 +98,7 @@ export function useBotConversation({
 
   return {
     state: conversation.view,
+    listedBot,
     liveConversation: conversation.conversation,
     loading: conversation.isLoading,
     failure: conversation.failure,

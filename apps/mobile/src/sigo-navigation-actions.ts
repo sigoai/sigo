@@ -2,7 +2,7 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { Dispatch, SetStateAction } from "react";
 
-import type { OpenedSpaceTarget } from "./account/computer-tree-section.tsx";
+import type { SpacePageTarget } from "./account/space-target.ts";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import {
   dismissMobileDetail,
@@ -40,7 +40,7 @@ export function useMobileNavigationActions({
       openTerminalFromHome(current, {
         link: next,
         fromInbox: viaInbox,
-        originTab: viaInbox ? "inbox" : "computers",
+        originTab: viaInbox ? "inbox" : "spaces",
         title,
         place,
       }),
@@ -53,12 +53,12 @@ export function useMobileNavigationActions({
     dismissOverlays();
   }
 
-  function selectBotFromHome(ref: SelectedBotRef, environmentName: string, online: boolean) {
-    setNav((current) => openBotFromHome(current, { ref, environmentName, online }));
+  function selectBotFromHome(ref: SelectedBotRef) {
+    setNav((current) => openBotFromHome(current, { ref }));
     dismissOverlays();
   }
 
-  function selectSpaceFromHome(target: OpenedSpaceTarget) {
+  function selectSpaceFromHome(target: SpacePageTarget) {
     setNav((current) => openSpaceFromHome(current, target));
     dismissOverlays();
   }
@@ -81,8 +81,8 @@ export function useMobileNavigationActions({
     clearInlineReply();
   }
 
-  function goToComputers() {
-    setNav((current) => resetMobileNavigationToTab(current, "computers"));
+  function goToSpaces() {
+    setNav((current) => resetMobileNavigationToTab(current, "spaces"));
     clearInlineReply();
   }
 
@@ -95,7 +95,7 @@ export function useMobileNavigationActions({
     popDetail,
     dismissDetail,
     goToInbox,
-    goToComputers,
+    goToSpaces,
     terminalDetails: {
       openChanges: (title: string, path?: string) =>
         setNav((current) => {

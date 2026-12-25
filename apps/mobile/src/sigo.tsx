@@ -4,8 +4,8 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { Linking, Modal, useWindowDimensions } from "react-native";
 
 import type { OpenedComputer } from "./account/account-home.tsx";
-import { computersPollingActive } from "./account/computers-activity.ts";
 import { PairScreen } from "./account/pair-screen.tsx";
+import { spacesPollingActive } from "./account/spaces-activity.ts";
 import { usePhonePairing } from "./account/use-phone-pairing.ts";
 import { useServiceChoice } from "./account/use-service-choice.ts";
 import {
@@ -70,7 +70,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   const [inlineReply, setInlineReply] = useState<InlineQuickReply>();
   const [viewed, setViewed] = useState<TerminalReference>();
   /** Expanded state of the Spaces section on wide windows (iPad); collapsing stops layout polling (SIGO-195 review A9). */
-  const [computersOpen, setComputersOpen] = useState(true);
+  const [spacesOpen, setSpacesOpen] = useState(true);
   const [verification, setVerification] = useState<InboxVerification>();
   const [activeWorkspace, setActiveWorkspace] = useState<{
     readonly id: string;
@@ -94,7 +94,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         join.reset();
         setViewerInfo(undefined);
       }
-      setNav((current) => resetMobileNavigationToTab(current, "computers"));
+      setNav((current) => resetMobileNavigationToTab(current, "spaces"));
       setInlineReply(undefined);
       setVerification(undefined);
       setPaired((current) => ({ computer, nonce: (current?.nonce ?? 0) + 1 }));
@@ -139,7 +139,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     popDetail,
     dismissDetail,
     goToInbox,
-    goToComputers,
+    goToSpaces,
     terminalDetails,
   } = useMobileNavigationActions({
     setNav,
@@ -198,17 +198,17 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     onPop: popDetail,
   });
 
-  // Narrow window: Root Tabs (Inbox / Bots / Computers) push detail screens onto the stack and unmount them on pop.
+  // Narrow window: Root Tabs (Inbox / Bots / Spaces) push detail screens onto the stack and unmount them on pop.
   // Wide window (iPad split): sidebar and detail pane stay visible side by side with the same navigation state.
   const top = topMobileDetail(nav);
   const topTerminal = top?.kind === "terminal" ? top : undefined;
   const topBot = top?.kind === "bot" ? top : undefined;
   const terminalVisible = topTerminal !== undefined && !(layout.split && inlineReply !== undefined);
   // In split mode, Spaces polls only when expanded; in narrow windows, only when the Spaces root tab is visible (SIGO-195 review A9).
-  const computersActive = computersPollingActive({
+  const spacesActive = spacesPollingActive({
     foreground: foreground.active,
     split: layout.split,
-    computersOpen,
+    spacesOpen,
     tab: nav.tab,
     showHome: !hasDetail,
   });
@@ -223,9 +223,9 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         topBot?.ref.environmentId ??
         (top?.kind === "space" ? top.target.environmentId : undefined)
       }
-      computersActive={computersActive}
+      spacesActive={spacesActive}
       inboxActive={foreground.active && (layout.split || (nav.tab === "inbox" && !hasDetail))}
-      computersOpen={computersOpen}
+      spacesOpen={spacesOpen}
       networkEpoch={network.reconnectEpoch}
       tab={nav.tab}
       terminalVisible={terminalVisible}
@@ -238,7 +238,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       pairedNonce={paired?.nonce ?? 0}
       activeContainer={activeWorkspace}
       onTab={(nextTab) => setNav((current) => selectMobileTab(current, nextTab))}
-      onComputersOpen={setComputersOpen}
+      onSpacesOpen={setSpacesOpen}
       onInlineReply={setInlineReply}
       onScan={() => pairing.show()}
       onChangeService={serviceChoice.choose}
@@ -289,7 +289,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         headerHidden={!layout.split && width > height && keyboardVisible}
         onPopDetail={popDetail}
         onGoToInbox={goToInbox}
-        onGoToComputers={goToComputers}
+        onGoToSpaces={goToSpaces}
         terminalDetails={terminalDetails}
         onOpenBotTerminal={(reference, title) =>
           selectTerminalFromBot(terminalLink(service!, reference.environmentId, reference), title)

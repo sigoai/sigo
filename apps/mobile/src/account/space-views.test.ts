@@ -302,5 +302,11 @@ describe("unplacedTerminals", () => {
       unplacedTerminals(directory, [onePaneLayout]).map(({ terminal }) => terminal.terminalId),
     ).toEqual(["t2"]);
     expect(unplacedTerminals(directory, [undefined])).toEqual([]);
+    // Before its first Space a core has a layout without a value.
+    expect(
+      unplacedTerminals(directory, [{ version: 0, value: null }]).map(
+        ({ terminal }) => terminal.terminalId,
+      ),
+    ).toEqual(["t1", "t2"]);
   });
 });

@@ -3,7 +3,7 @@
 # iOS · Space (IOSSpaceDetail)
 
 - Source: [IOSSpaceDetail.dc.html](../IOSSpaceDetail.dc.html)
-- Source hash: `sha256:09bc521096cfd8ba`
+- Source hash: `sha256:8da1226f509c9bcb`
 - Page title: Phone · Space
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | open / nothingRuns / offline / menu / long | "open" |
+| `state` | enum | open / split / outside / nothingRuns / offline / menu / long | "open" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=android, state=open / menu / offline | android | not-started | 0 |
-| platform=ios, state=open / nothingRuns / offline / menu / long | ios | not-started | 0 |
+| platform=android, state=open / menu / offline | android | partial | 2 |
+| platform=ios, state=open / split / outside / nothingRuns / offline / menu / long | ios | partial | 2 |
 
 State screenshots (run `pnpm design:render IOSSpaceDetail` into `docs/design/export/IOSSpaceDetail/`, 2×, not committed):
 
@@ -38,6 +38,10 @@ State screenshots (run `pnpm design:render IOSSpaceDetail` into `docs/design/exp
 | platform=android, state=offline | light | `IOSSpaceDetail/platform-android__state-offline.light.png` |
 | platform=ios, state=open | dark | `IOSSpaceDetail/platform-ios__state-open.dark.png` |
 | platform=ios, state=open | light | `IOSSpaceDetail/platform-ios__state-open.light.png` |
+| platform=ios, state=split | dark | `IOSSpaceDetail/platform-ios__state-split.dark.png` |
+| platform=ios, state=split | light | `IOSSpaceDetail/platform-ios__state-split.light.png` |
+| platform=ios, state=outside | dark | `IOSSpaceDetail/platform-ios__state-outside.dark.png` |
+| platform=ios, state=outside | light | `IOSSpaceDetail/platform-ios__state-outside.light.png` |
 | platform=ios, state=nothingRuns | dark | `IOSSpaceDetail/platform-ios__state-nothingRuns.dark.png` |
 | platform=ios, state=nothingRuns | light | `IOSSpaceDetail/platform-ios__state-nothingRuns.light.png` |
 | platform=ios, state=offline | dark | `IOSSpaceDetail/platform-ios__state-offline.dark.png` |
@@ -54,7 +58,7 @@ State screenshots (run `pnpm design:render IOSSpaceDetail` into `docs/design/exp
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent-dim`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
+`--accent`, `--accent-dim`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent-dim`, `--fg-subtle`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 
@@ -67,6 +71,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - div role=“group” aria-label=“Agents and terminals”
       - each `{{rows}}` as `r`
         - button aria-label=“{{r.label}}” type=“button”
+          - if `{{r.joined}}`
           - if `{{r.who}}`
             - component **MarkIcon**
           - if `{{r.icon}}`
@@ -90,15 +95,17 @@ Only semantic elements, control flow (if / each) and component references are ke
   - h2 “Nothing runs here”
   - p “What you hand off here starts in acme-app.”
 - header aria-label=“Space bar”
-  - button aria-label=“Back to Computers” type=“button”
+  - button aria-label=“Back to Spaces” type=“button”
     - if `{{ios}}`
       - svg
     - if `{{android}}`
       - svg
   - h1 “{{name}}”
   - “{{place}}”
-  - button aria-label=“More for {{name}}” aria-expanded=“{{menuOpen}}” type=“button”
-    - svg
+  - if `{{outside}}`
+  - if `{{more}}`
+    - button aria-label=“More for {{name}}” aria-expanded=“{{menuOpen}}” type=“button”
+      - svg
 - if `{{menu}}`
   - div role=“menu” aria-label=“More for sigo”
     - each `{{menu}}` as `m`
@@ -125,7 +132,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Nothing runs here”
 - “What you hand off here starts in acme-app.”
 - “Space bar”
-- “Back to Computers”
+- “Back to Spaces”
 - “More for {{name}}”
 - “More for sigo”
 - “Hand something off in {{name}}”
@@ -135,6 +142,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Needs you”
 - “Working”
 - “Done”
+- “shares a tab”
 - “SIGO-13 wrap-up”
 - “Mark the Android items as unverified and move on to done?”
 - “Computer slowdown check”
@@ -151,6 +159,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “~/repos/sigo”
 - “Metrics API”
 - “Was running cargo test 12 minutes ago”
+- “pnpm test --watch”
+- “~/repos/acme-app”
+- “Not in a Space”
 - “MacBook Pro”
 - “vps-tokyo is offline. Its agents keep running.”
 - “M5 12h.01M12 12h.01M19 12h.01”

@@ -12,7 +12,7 @@ import {
 import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Text, View, type GestureResponderEvent } from "react-native";
+import { AccessibilityInfo, View, type GestureResponderEvent } from "react-native";
 
 import {
   mergeDictatedDraft,
@@ -22,9 +22,10 @@ import {
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useBotDraft } from "../terminal-drafts.ts";
-import { Button, LoadingPanel, useSheet } from "../ui/index.ts";
+import { useSheet } from "../ui/index.ts";
 import type { FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
+import { BotChatFailure, BotChatLoading } from "./bot-chat-loading.tsx";
 import { BotChatNameCapsule } from "./bot-chat-name-capsule.tsx";
 import { BotChatOverlays } from "./bot-chat-overlays.tsx";
 import { useBotChatProofModals } from "./bot-chat-proof-modals.ts";
@@ -36,10 +37,12 @@ import { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
 import { useFreshStartNotice } from "./use-fresh-start-notice.ts";
 
-interface BotChatScreenProps {
+export interface BotChatScreenProps {
   readonly service: URL;
   readonly environmentId: string;
   readonly environmentName: string;
+  /** The name a notification gave, until the Bot itself is read. */
+  readonly botName?: string | undefined;
   readonly online?: boolean | undefined;
   readonly quotaExhausted?: boolean | undefined;
   readonly resetTimeLabel?: string | undefined;
@@ -61,6 +64,7 @@ export function BotChatScreen({
   service,
   environmentId,
   environmentName,
+  botName,
   online = true,
   quotaExhausted: quotaExhaustedProp = false,
   resetTimeLabel,
@@ -109,6 +113,8 @@ export function BotChatScreen({
   const { state } = conv;
   const bot = state.bot;
   const freshNotice = useFreshStartNotice(bot);
+  const listed = bot ?? conv.listedBot;
+  const name = listed?.name ?? botName;
   const liveTurnId = state.activeTurn?.turnId;
   const { liveConversation } = conv;
   useEffect(() => {
@@ -227,9 +233,10 @@ export function BotChatScreen({
     quotaExhaustedProp || Boolean(conv.quotaExhausted) || bot?.status === "quota_exhausted";
   // Model readiness applies once the Bot can run; a used-up cloud keeps the quota lock card.
   const modelReadiness = isQuotaExhausted ? undefined : state.modelReadiness;
-  const nameCapsule = bot && (
+  const nameCapsule = listed && (
     <BotChatNameCapsule
-      bot={bot}
+      bot={listed}
+      disabled={!bot}
       readiness={modelReadiness}
       expanded={tablet ? tabletHomeOpen : false}
       onPress={toggleHome}
@@ -239,30 +246,12 @@ export function BotChatScreen({
   // column declares a visible standard bar from the first frame; this page adds the Bot name (also the next page's
   // back title) and the capsule.
   const { barInset } = usePageHeader({
-    ...(bot && { title: bot.name }),
+    ...(name !== undefined && { title: name }),
     ...(nameCapsule && { titleView: nameCapsule }),
     scrolled,
   });
 
-  if (conv.loading && !bot) {
-    return <LoadingPanel label="Loading Bot conversation" />;
-  }
-
-  if (conv.failure) {
-    return (
-      <View className="flex-1 items-center justify-center gap-3 bg-surface-grouped p-6">
-        <Text accessibilityRole="header" className="text-center text-title font-semibold text-fg">
-          {conv.failure.title}
-        </Text>
-        <Text className="text-center text-body text-fg-muted">{conv.failure.description}</Text>
-        {conv.failure.retryable && (
-          <Button size="small" variant="secondary" onPress={conv.retry}>
-            Try again
-          </Button>
-        )}
-      </View>
-    );
-  }
+  if (conv.failure) return <BotChatFailure failure={conv.failure} onRetry={conv.retry} />;
 
   function handleSelectTaskFromHome(task: { readonly id: string }) {
     if (!tablet) homeSheet.cancel();
@@ -292,11 +281,17 @@ export function BotChatScreen({
   }
 
   const readOnly = !online || conv.readOnlySource === "snapshot";
-  const localOffline = !isQuotaExhausted && bot?.runtime === "local" && readOnly;
+  const localOffline = !isQuotaExhausted && listed?.runtime === "local" && !online;
+  const connecting = !isQuotaExhausted && online && readOnly && Boolean(bot);
   const queuedEvents = conv.queuedEvents ?? 0;
   const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
   const canSend =
-    !readOnly && !isQuotaExhausted && !modelNotReady && !conv.sending && draft.trim().length > 0;
+    Boolean(bot) &&
+    !readOnly &&
+    !isQuotaExhausted &&
+    !modelNotReady &&
+    !conv.sending &&
+    draft.trim().length > 0;
   const showStop = !readOnly && !draft.trim() && (state.activeTurn !== null || conv.stopping);
   const startersDisabled = readOnly || isQuotaExhausted || modelNotReady || conv.sending;
   const isFirstMessage = isBotFirstMessageState({
@@ -325,38 +320,41 @@ export function BotChatScreen({
   return (
     <View className="flex-1 flex-row bg-surface-grouped" testID="bot-chat-screen">
       <View className="flex-1">
-        {/* Conversation timeline */}
-        <BotChatTimeline
-          scroll={{ list, timeline, scrollProps }}
-          conversation={conv}
-          view={{
-            items: timelineItems,
-            notice,
-            freshNotice: freshNotice.notice,
-            bot,
-            now,
-            cardsById,
-            startersDisabled,
-          }}
-          actions={{
-            onSelectStarter: (starter) => void handleSelectStarter(starter),
-            onOpenBotSettings: openBotSettings,
-            onNotice: setNotice,
-            onOpenTerminal,
-            onOpenPreview: (proofId, wake) => void proofs.openPreview(proofId, wake),
-            onOpenFileDiff: (proofId, filePath) => void proofs.openFileDiff(proofId, filePath),
-            onOpenMedia: proofs.openMedia,
-          }}
-          active={active}
-        />
+        {conv.loading && !bot ? (
+          <BotChatLoading waitingFor={environmentName} onRetry={conv.retry} />
+        ) : (
+          <BotChatTimeline
+            scroll={{ list, timeline, scrollProps }}
+            conversation={conv}
+            view={{
+              items: timelineItems,
+              notice,
+              freshNotice: freshNotice.notice,
+              bot,
+              now,
+              cardsById,
+              startersDisabled,
+            }}
+            actions={{
+              onSelectStarter: (starter) => void handleSelectStarter(starter),
+              onOpenBotSettings: openBotSettings,
+              onNotice: setNotice,
+              onOpenTerminal,
+              onOpenPreview: (proofId, wake) => void proofs.openPreview(proofId, wake),
+              onOpenFileDiff: (proofId, filePath) => void proofs.openFileDiff(proofId, filePath),
+              onOpenMedia: proofs.openMedia,
+            }}
+            active={active}
+          />
+        )}
 
         {/* Bottom composer, offline strip, or 100% quota lock card (Decision 0054) */}
         <BotChatComposer
           input={{
             draft,
             onDraftChange: setDraft,
-            botName: bot?.name,
-            readOnly,
+            botName: name,
+            editable: online,
             canSend,
             showStop,
             stopping: conv.stopping,
@@ -375,6 +373,7 @@ export function BotChatScreen({
             onViewPlans,
             onMoveBackToLocal,
             localOffline,
+            connecting,
             queuedEvents,
             environmentName,
             onMoveToCloud,

@@ -1,5 +1,5 @@
-// Pinned native bar of the Computers tab (design decisions 0126 and 0177): a large title, one add button and the
-// system search field; typing filters terminals and computers in place, and cancelling restores the list.
+// Pinned native bar of the Spaces tab (design decisions 0126 and 0202): a large title, the actions of the tab and
+// the system search field; typing filters terminals and computers in place, and cancelling restores the list.
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { act, type ReactElement } from "react";
 import type { ScreenStackHeaderConfigProps } from "react-native-screens";
@@ -41,8 +41,8 @@ vi.mock("../ui/index.ts", () => ({
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { barItem, headerSubviews, stackItemHeader } from "../page-header/testing.ts";
 import { PlatformContext, type MobilePlatform } from "../platform/theme/themeState.ts";
-import { ComputersPage } from "./computers-page.tsx";
-import { ComputersScrollView } from "./computers-scroll.tsx";
+import { SpacesPage } from "./spaces-page.tsx";
+import { SpacesScrollView } from "./spaces-scroll.tsx";
 
 const BUILD: TerminalReference = { environmentId: "mac", coreId: "core-1", terminalId: "%1" };
 
@@ -66,29 +66,28 @@ const INBOXES = [
   computer("vps", "vps-tokyo", false, ["deploy"]),
 ];
 
-/** Stand-in for a Spaces screen: every Spaces screen scrolls in `ComputersScrollView`. */
+/** Stand-in for a Spaces screen: every Spaces screen scrolls in `SpacesScrollView`. */
 function SpacesList() {
-  return <ComputersScrollView testID="spaces-list" />;
+  return <SpacesScrollView testID="spaces-list" />;
 }
 
 function page(
   extra: Partial<{
-    onAddComputer: () => void;
     onOpenTerminal: (reference: TerminalReference, title: string) => void;
     onOpenComputer: (computer: { id: string; name: string }) => void;
     back: { title: string; onPress: () => void };
   }> = {},
 ): ReactElement {
   return (
-    <ComputersPage
+    <SpacesPage
       inboxes={INBOXES}
-      onAddComputer={extra.onAddComputer ?? vi.fn()}
+      actions={[]}
       onOpenTerminal={extra.onOpenTerminal ?? vi.fn()}
       onOpenComputer={extra.onOpenComputer ?? vi.fn()}
       {...(extra.back !== undefined && { back: extra.back })}
     >
       <SpacesList />
-    </ComputersPage>
+    </SpacesPage>
   );
 }
 
@@ -124,25 +123,15 @@ function visible(renderer: ReturnType<typeof render>, testID: string) {
 }
 
 describe("Spaces native pinned navigation bar (iOS)", () => {
-  it("declares a large-title Computers bar with one add button and the system search field", () => {
-    const onAddComputer = vi.fn();
-    const renderer = render(page({ onAddComputer }));
+  it("declares a large-title Spaces bar with the system search field", () => {
+    const renderer = render(page());
     const header = stackItemHeader(renderer.container);
 
     expect(header.hidden).toBe(false);
-    expect(header.title).toBe("Computers");
+    expect(header.title).toBe("Spaces");
     expect(header.largeTitle).toBe(true);
     expect(header.translucent).toBe(true);
     expect(header.backgroundColor).toBe("transparent");
-
-    const add = barItem(header, "Add computer");
-    expect(header.headerRightBarButtonItems).toEqual([add]);
-    expect(add).toMatchObject({
-      type: "button",
-      icon: { type: "sfSymbol", name: "plus" },
-    });
-    act(() => (add?.type === "button" ? add.onPress() : undefined));
-    expect(onAddComputer).toHaveBeenCalledTimes(1);
     expect(header.headerLeftBarButtonItems ?? []).toEqual([]);
 
     // The search field lives in the bar and collapses with the large title; no in-content search field.

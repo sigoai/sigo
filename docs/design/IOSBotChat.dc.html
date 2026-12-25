@@ -36,6 +36,7 @@ body{margin:0}
   </div>
   <sc-if value="{{composer}}" hint-placeholder-val="{{ true }}">
     <div style="position: relative; flex: none; display: flex; flex-direction: column; gap: 10px; margin-top: -14px; padding: 14px 16px {{foot}}px; background: linear-gradient(transparent, var(--surface-grouped) 14px)">
+      <sc-if value="{{connecting}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; padding: 0 4px; font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{connecting}}</p></sc-if>
       <sc-if value="{{fix}}" hint-placeholder-val="{{ false }}">
         <!-- Iris cannot answer until this is settled. The message stays in the chat and is answered by itself afterwards -->
         <section role="status" aria-label="{{fix.title}}" style="padding: 16px 18px 18px; border-radius: {{radius}}px; background: var(--surface-card)">
@@ -104,7 +105,7 @@ body{margin:0}
   </sc-if>
 </main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["guardrail","note","notSent","question","delivery","deliveryEnd","answered","answeredElsewhere","working","typing","modelError","interrupted","noModel","signIn","limitReached","keyRejected","first","loading","offline","failed","update","gone","menu","tasks","model","modelProblem","fresh","freshStarting","freshAnswering","freshDeciding","freshOffline","freshOutdated","freshUnconfirmed","freshDone"],"default":"guardrail"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["guardrail","note","notSent","question","delivery","deliveryEnd","answered","answeredElsewhere","working","typing","modelError","interrupted","noModel","signIn","limitReached","keyRejected","first","loading","loadingSlow","connecting","offline","failed","update","gone","menu","tasks","model","modelProblem","fresh","freshStarting","freshAnswering","freshDeciding","freshOffline","freshOutdated","freshUnconfirmed","freshDone"],"default":"guardrail"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -113,7 +114,8 @@ class Component extends DCLogic {
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 50 : 48;
-    // delivery: its card is longer than the screen and opens at its top, deliveryEnd is the same card scrolled to its buttons. update: Iris runs on a newer Sigo than this phone. offline: the phone has no connection
+    // delivery: its card is longer than the screen and opens at its top, deliveryEnd is the same card scrolled to its buttons. update: Iris runs on a newer Sigo than this phone. offline: the phone has no connection.
+    // loading: the bar and the message box are there at once, the bones only after 300 ms. loadingSlow: after 8 s. connecting: the saved chat, until the computer answers; a draft can be written, not sent
     const state = this.props.state ?? 'guardrail';
     // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
     const big = 'width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: ' + strong + ';';
@@ -142,7 +144,7 @@ class Component extends DCLogic {
       answered: [...slow, card('guardrail', 'resolved'), working('Adding the index')], answeredElsewhere: [...slow, card('guardrail', 'resolvedElsewhere'), working('Adding the index')],
       working: [...notes, working('Reading 14 merged pull requests')], typing: [...notes, working('Reading 14 merged pull requests')],
       modelError: [...notes, card('failed', 'open', 'model')], interrupted: [mine('Checkout totals round wrong for JPY. Take a look.'), card('failed', 'open', 'interrupted')],
-      noModel: notes, signIn: notes, limitReached: notes, keyRejected: notes, offline: [...slow, card('guardrail', 'resolved')],
+      noModel: notes, signIn: notes, limitReached: notes, keyRejected: notes, connecting: slow, offline: [...slow, card('guardrail', 'resolved')],
       ...Object.fromEntries(['fresh', 'freshStarting', 'freshOffline', 'freshOutdated', 'freshUnconfirmed', 'freshDone'].map((name) => [name, [...slow, card('guardrail', 'resolved')]])),
       freshAnswering: [...slow, card('guardrail', 'resolved'), working('Adding the index')], freshDeciding: [...slow, card('guardrail', 'outsideText')]
     };
@@ -166,21 +168,23 @@ class Component extends DCLogic {
     }[state === 'modelProblem' ? 'model' : state] ?? (fresh ? { title: 'Start fresh with Iris?', text: 'Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.', groups: [], action: '', notice: freshNotice, noticeStyle: 'margin: 16px 0 0; font-size: 15px; line-height: 20px; color: ' + (freshWrong ? 'var(--danger)' : 'var(--fg)') + ';', main: state === 'freshStarting' ? 'Starting…' : freshWrong ? 'Try again' : 'Start fresh', off: freshWaits || state === 'freshStarting', mainStyle: (freshWaits ? second + ' color: var(--fg-disabled);' : filled) + ' margin-top: 24px;' } : undefined);
     const message = {
       first: { title: 'What should Iris do?', text: 'It works on its own, on the Cloud computer, and asks you here when it needs a decision.', action: '' },
+      loadingSlow: { title: 'This is taking longer than usual', text: 'Waiting for Cloud computer to answer.', action: 'Try again' },
       failed: { title: 'The chat could not be loaded', text: 'The Cloud computer did not answer. Iris is not affected.', action: 'Try again' },
       update: { title: 'Update Sigo to read this chat', text: 'Iris already uses a newer version than this phone.', action: ios ? 'Open App Store' : 'Open Google Play' },
       gone: { title: 'Iris was deleted', text: 'That happened on another of your devices.', action: 'See your Bots' }
     }[state] ?? null;
     // Text runs under the bar only when a long card is scrolled to its end
     const under = state === 'deliveryEnd';
-    const typing = state === 'typing', composer = !message || state === 'first';
+    const typing = state === 'typing', composer = !message || state === 'first' || state === 'loadingSlow';
     const end = state !== 'delivery';
     const bar = (w, h, own) => 'display: block; width: ' + w + '%; height: ' + h + 'px; border-radius: ' + (own ? 22 : 999) + 'px; background: var(--fill-regular);' + (own ? ' align-self: flex-end;' : '');
     return {
-      theme, platform, ios, android: !ios, font, radius, strong, heavy, body, top: ios ? 118 : under ? 100 : 108, foot: ios ? 30 : 28, sheetTop: ios ? '34px 34px 0 0' : '28px 28px 0 0', ask: ios ? '20px; line-height: 26px' : '22px; line-height: 28px', themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), filled, second, message, composer, messageBottom: state === 'first' ? '120px' : '34px',
+      theme, platform, ios, android: !ios, font, radius, strong, heavy, body, top: ios ? 118 : under ? 100 : 108, foot: ios ? 30 : 28, sheetTop: ios ? '34px 34px 0 0' : '28px 28px 0 0', ask: ios ? '20px; line-height: 26px' : '22px; line-height: 28px', themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), filled, second, message, composer, messageBottom: state === 'first' || state === 'loadingSlow' ? '120px' : '34px',
       said: state === 'freshDone' ? 'Iris starts fresh with your next message.' : '',
       place: state === 'offline' || state === 'freshOffline' ? 'No connection' : 'Cloud computer', more: ['gone', 'update', 'failed'].includes(state) ? 'hidden' : 'visible',
       thread: (threads[state] ?? []).length ? threads[state].map((m) => ({ mine: '', iris: '', card: '', state: '', cause: '', working: '', ...m })) : null,
       stream: 'flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 14px; justify-content: ' + (end ? 'flex-end' : 'flex-start') + ';',
+      connecting: state === 'connecting' ? 'Connecting to Cloud computer…' : '',
       loading: state === 'loading', bars: [bar(62, 64, true), bar(90, 12), bar(78, 12), bar(46, 12), bar(54, 44, true), bar(86, 12), bar(64, 12)],
       fix: fixes ? { title: fixes[0], text: fixes[1], buttons: fixes[2].map((text, i) => ({ text, style: i ? second : filled })) } : null,
       draft: typing ? 'Leave out the test changes' : state === 'offline' ? 'Kept until you are back' : 'Message Iris', draftStyle: 'padding: 0 4px; color: var(' + (typing ? '--fg' : '--fg-muted') + ');', cannotSend: String(!typing),

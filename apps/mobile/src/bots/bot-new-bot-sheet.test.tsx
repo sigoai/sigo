@@ -11,7 +11,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { botDrafts } from "../terminal-drafts.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 
-vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => false }));
+vi.mock("react-native-reanimated", async () => {
+  const { createElement } = await import("react");
+  return {
+    default: { View: (props: Record<string, unknown>) => createElement("Animated.View", props) },
+    css: { keyframes: (frames: unknown) => frames },
+    cubicBezier: () => undefined,
+    Easing: { bezier: () => undefined, linear: undefined },
+    FadeOut: { duration: () => undefined },
+    useAnimatedStyle: () => ({}),
+    useReducedMotion: () => false,
+  };
+});
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
   const host = (name: string) => (props: Record<string, unknown>) => createElement(name, props);

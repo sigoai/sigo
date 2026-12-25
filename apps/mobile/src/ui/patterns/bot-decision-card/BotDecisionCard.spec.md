@@ -11,7 +11,7 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 
 - Root: rounded grouped card (`rounded-card`), `surface-card` fill with `status-attention-dim` + `status-attention-ring` accent when pending on attention-bearing variants (`question`, `guardrail`, `delivery`) and `danger` accent on `error`.
 - Header: `Tag` showing the canonical kind (`Question`, `Guardrail`, `Delivery`, `Error`, `Setting`), optional `#N` task badge, and relative timestamp.
-- `Guardrail` caused by text from outside (`approvalCause`, decision 0202): fixed plain words for the rule and the reason, and `Open Bot settings` when the surface passes `onOpenBotSettings`.
+- `Guardrail` caused by text from outside (`approvalCause`, decision 0203): fixed plain words for the rule and the reason, and `Open Bot settings` when the surface passes `onOpenBotSettings`.
 - Body: variant-specific structured details (`question`, `guardrail`, `delivery`, `error`, `setting`).
 - Settled states (`resolved`, `resolvedElsewhere`, `stale`): collapses into a single summary line without active action controls.
 

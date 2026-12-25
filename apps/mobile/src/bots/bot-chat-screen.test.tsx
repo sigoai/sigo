@@ -18,7 +18,18 @@ import { headerSubviews, stackItemHeader } from "../page-header/testing.ts";
 import { botDrafts } from "../terminal-drafts.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 
-vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => false }));
+vi.mock("react-native-reanimated", async () => {
+  const { createElement } = await import("react");
+  return {
+    default: { View: (props: Record<string, unknown>) => createElement("Animated.View", props) },
+    css: { keyframes: (frames: unknown) => frames },
+    cubicBezier: () => undefined,
+    Easing: { bezier: () => undefined, linear: undefined },
+    FadeOut: { duration: () => undefined },
+    useAnimatedStyle: () => ({}),
+    useReducedMotion: () => false,
+  };
+});
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
   const host = (name: string) => (props: Record<string, unknown>) => createElement(name, props);
@@ -657,5 +668,130 @@ describe("BotChatScreen (IOSBotChat)", () => {
     act(() => capsule.unmount());
     expect(byTestId(root, "ipad-bot-home-column")).toBeDefined();
     act(() => root.unmount());
+  });
+
+  it("says that a computer is offline only when it is, and sends once it is connected", async () => {
+    const sendMessage = vi.fn(async () => undefined);
+    const render = (online: boolean, readOnlySource: "live" | "snapshot") => {
+      mockConvState.current = {
+        ...mockConvState.current,
+        state: {
+          bot: sampleBot("iris"),
+          items: [],
+          documents: [],
+          tasks: [],
+          decisionCards: [],
+          delegatedAnswers: [],
+          proofs: [],
+          activeTurn: null,
+          deleted: false,
+        },
+        loading: false,
+        failure: null,
+        sending: false,
+        stopping: false,
+        quotaExhausted: false,
+        readOnlySource,
+        sendMessage,
+      };
+      act(() =>
+        root.render(
+          <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
+            <BotChatScreen
+              service={new URL("https://relay.example")}
+              environmentId="env-mac"
+              environmentName="MacBook"
+              online={online}
+              botId="iris"
+              active
+              now={3000}
+              onOpenTerminal={vi.fn()}
+            />
+          </PageStack>,
+        ),
+      );
+    };
+    const shown = (id: string) =>
+      root.container.queryAll((node) => node.props.testID === id).length > 0;
+    const root = createRoot();
+
+    render(false, "snapshot");
+    expect(shown("bot-chat-offline-strip")).toBe(true);
+    expect(shown("bot-chat-connecting")).toBe(false);
+
+    render(true, "snapshot");
+    expect(shown("bot-chat-offline-strip")).toBe(false);
+    expect(byTestId(root, "bot-chat-connecting").props.children).toBe("Connecting to MacBook…");
+
+    render(true, "live");
+    expect(shown("bot-chat-offline-strip")).toBe(false);
+    expect(shown("bot-chat-connecting")).toBe(false);
+    act(() => byTestId(root, "bot-chat-input").props.onChangeText("Hello"));
+    await act(async () => byTestId(root, "bot-chat-send").props.onPress());
+    expect(sendMessage).toHaveBeenCalledWith("Hello");
+    act(() => root.unmount());
+  });
+
+  it("is a chat from the first frame, and says so when the wait gets long", () => {
+    vi.useFakeTimers();
+    const retry = vi.fn();
+    const root = createRoot();
+    const shown = (id: string) =>
+      root.container.queryAll((node) => node.props.testID === id).length > 0;
+    const bones = () => byTestId(root, "bot-chat-loading").children.length;
+    const render = (listedBot: BotSummary | undefined) => {
+      mockConvState.current = {
+        ...mockConvState.current,
+        state: { ...mockConvState.current.state, bot: undefined, items: [], activeTurn: null },
+        listedBot,
+        loading: true,
+        failure: null,
+        readOnlySource: "live",
+        retry,
+      };
+      act(() =>
+        root.render(
+          <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
+            <BotChatScreen
+              service={new URL("https://relay.example")}
+              environmentId="env-mac"
+              environmentName="MacBook"
+              botName="Iris"
+              botId="iris"
+              active
+              now={3000}
+              onOpenTerminal={vi.fn()}
+            />
+          </PageStack>,
+        ),
+      );
+    };
+    try {
+      render(undefined);
+      // From a notification only the name is known.
+      expect(byTestId(root, "bot-chat-input").props.placeholder).toBe("Message Iris");
+      render(sampleBot("iris"));
+      expect(shown("bot-chat-timeline")).toBe(false);
+      expect(shown("bot-first-message-starters")).toBe(false);
+      expect(shown("bot-chat-connecting")).toBe(false);
+      expect(bones()).toBe(0);
+      act(() => vi.advanceTimersByTime(300));
+      expect(bones()).toBe(1);
+
+      // A draft can be written and waits for the chat.
+      expect(byTestId(root, "bot-chat-input").props.editable).toBe(true);
+      act(() => byTestId(root, "bot-chat-input").props.onChangeText("Hello"));
+      expect(byTestId(root, "bot-chat-send").props.disabled).toBe(true);
+
+      act(() => vi.advanceTimersByTime(7_700));
+      expect(shown("bot-chat-loading-slow")).toBe(true);
+      act(() => byTestId(root, "bot-chat-loading-retry").props.onPress());
+      expect(retry).toHaveBeenCalledOnce();
+      expect(shown("bot-chat-loading-slow")).toBe(false);
+      expect(byTestId(root, "bot-chat-input").props.value).toBe("Hello");
+    } finally {
+      act(() => root.unmount());
+      vi.useRealTimers();
+    }
   });
 });

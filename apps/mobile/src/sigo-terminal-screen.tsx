@@ -55,7 +55,7 @@ export function TerminalScreen({
   headerHidden,
   visible,
   onInbox,
-  onComputers,
+  onSpaces,
   onViewing,
   onOpenChanges,
   onSelectPane,
@@ -76,7 +76,7 @@ export function TerminalScreen({
   /** Chat after an answer, when nothing else waits: clears the detail stack and switches to Inbox. */
   onInbox: () => void;
   /** Disconnected / identity-mismatch banner recovery action: clears the detail stack and switches to Computers. */
-  onComputers: () => void;
+  onSpaces: () => void;
   onViewing: (viewing: boolean) => void;
   onOpenChanges: (title: string, path?: string) => void;
   onSelectPane: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
@@ -273,7 +273,7 @@ export function TerminalScreen({
         pageHeader={pageHeader}
         viewSwitch={chatAvailable ? { current: "terminal", onSelect: selectView } : undefined}
         destinations={destinations}
-        onComputers={onComputers}
+        onSpaces={onSpaces}
         onViewing={onViewing}
         tablet={tablet}
         headerHidden={headerHidden}

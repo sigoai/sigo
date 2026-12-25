@@ -19,7 +19,16 @@ import { afterEach, beforeEach, test, vi } from "vitest";
 import { checkProof, quickCheckProof, runCheck } from "../check/check.mjs";
 import { runQuickCheck } from "../check/quick-check.mjs";
 import { dirtyPaths } from "./git.mjs";
-import { Blocked, cleanup, close, evidencePath, land, resolveBranch, start } from "./lifecycle.mjs";
+import {
+  Blocked,
+  cleanup,
+  close,
+  evidencePath,
+  land,
+  parseGreenCi,
+  resolveBranch,
+  start,
+} from "./lifecycle.mjs";
 import { hasState, loadState, saveState, stateFile } from "./pipeline/state.mjs";
 
 // Each test runs multiple real git subprocesses (worktree, commit, check recording), which can exceed 5s under concurrency.
@@ -456,6 +465,60 @@ test.each(CLOSE_TARGETS)(
     assert.match(result.text, /dry-run/);
   },
 );
+
+test.each(CLOSE_TARGETS)(
+  "close to $status accepts green CI for the exact commit instead of running pnpm check",
+  ({ status, inReview }) => {
+    const tracker = fakeTracker([issue(1)]);
+    const dir = startTicket(tracker, "SIGO-1");
+    commitFeature(dir, "SIGO-1");
+    fillEvidence(dir, "SIGO-1");
+    const asked = [];
+    const options = {
+      cwd: dir,
+      tracker,
+      processes: noProcesses,
+      inReview,
+      fastCheck: () => assert.fail("pnpm check must not run"),
+      ciCheck: (cwd, sha) => {
+        asked.push([cwd, sha]);
+        return { url: "https://ci.example/1" };
+      },
+    };
+    const result = close("SIGO-1", options);
+    assert.equal(result.exitCode, 0, result.text);
+    assert.deepEqual(asked, [[dir, run(dir, ["rev-parse", "HEAD"])]]);
+    assert.equal(tracker.issues.get("SIGO-1").status, status);
+    assert.match(
+      tracker.comments("SIGO-1")[0].content,
+      /- Quality gate: CI passed for this commit \(https:\/\/ci\.example\/1\); `pnpm check` was not run locally/,
+    );
+
+    writeFileSync(join(dir, "README.md"), "uncommitted\n");
+    assert.throws(() => close("SIGO-1", options), Blocked);
+    assert.equal(asked.length, 1);
+  },
+);
+
+test("only a completed, successful ci-ok from GitHub Actions on the same commit is proof", () => {
+  const green = {
+    name: "ci-ok",
+    head_sha: "abc",
+    status: "completed",
+    conclusion: "success",
+    html_url: "https://ci.example/1",
+    app: { slug: "github-actions" },
+  };
+  const parse = (...runs) => parseGreenCi({ check_runs: runs }, "abc");
+  assert.deepEqual(parse(green), { url: "https://ci.example/1" });
+  assert.equal(parse(), null);
+  assert.equal(parse({ ...green, head_sha: "def" }), null);
+  assert.equal(parse({ ...green, name: "lint" }), null);
+  assert.equal(parse({ ...green, app: { slug: "other" } }), null);
+  assert.equal(parse({ ...green, conclusion: "failure" }), null);
+  assert.equal(parse(green, { ...green, status: "in_progress", conclusion: null }), null);
+  assert.equal(parseGreenCi({ message: "Not Found" }, "abc"), null);
+});
 
 test("parent ticket recognizes commits tagged with child ticket IDs", () => {
   const tracker = fakeTracker([

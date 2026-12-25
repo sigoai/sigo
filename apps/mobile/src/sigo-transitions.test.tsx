@@ -308,11 +308,10 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     const { renderer } = renderShell();
     const openBot = () =>
       act(() =>
-        (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
-          { environmentId: "env-1", botId: "bot-1" },
-          "MacBook",
-          true,
-        ),
+        (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)({
+          environmentId: "env-1",
+          botId: "bot-1",
+        }),
       );
     // Opened from an Inbox Bot row: the hidden root header carries `Inbox` as the system back title.
     openBot();
@@ -350,11 +349,10 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
       title: "Bots",
     });
     act(() =>
-      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
-        { environmentId: "env-1", botId: "bot-1" },
-        "MacBook",
-        true,
-      ),
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)({
+        environmentId: "env-1",
+        botId: "bot-1",
+      }),
     );
     expect(screenStackItems(renderer)).toHaveLength(2);
 
@@ -403,11 +401,10 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     const { renderer } = renderShell();
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
     act(() =>
-      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
-        { environmentId: "env-1", botId: "bot-1" },
-        "MacBook",
-        true,
-      ),
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)({
+        environmentId: "env-1",
+        botId: "bot-1",
+      }),
     );
     const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t-swipe" };
     const link = terminalLink(SERVICE, "env-1", ref);
@@ -494,11 +491,10 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     // in-content back props (SIGO-664).
     expect(accountHome(renderer).props.tab).toBe("inbox");
     act(() =>
-      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
-        { environmentId: "env-1", botId: "bot-from-inbox" },
-        "MacBook",
-        true,
-      ),
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)({
+        environmentId: "env-1",
+        botId: "bot-from-inbox",
+      }),
     );
     expect(botChat(renderer)?.props).not.toHaveProperty("backLabel");
     expect(botChat(renderer)?.props).not.toHaveProperty("onBack");
@@ -530,11 +526,10 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     expect(botChat(renderer)).toBeUndefined();
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
     act(() =>
-      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
-        { environmentId: "env-1", botId: "bot-from-bots" },
-        "MacBook",
-        true,
-      ),
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)({
+        environmentId: "env-1",
+        botId: "bot-from-bots",
+      }),
     );
     expect(botChat(renderer)?.props).not.toHaveProperty("backLabel");
     expect(botChat(renderer)?.props).not.toHaveProperty("onBack");

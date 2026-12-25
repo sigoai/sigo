@@ -43,8 +43,8 @@ export interface TerminalObserverProps {
   pageHeader?: PageHeader | undefined;
   viewSwitch?: TerminalViewSwitch | undefined;
   destinations?: TerminalDestinations | undefined;
-  /** Phone recovery action "Back to Computers" on the unavailable / identity-mismatch banner; omitted on iPad where the sidebar stays visible. */
-  onComputers?: (() => void) | undefined;
+  /** Phone recovery action "Back to Spaces" on the unavailable / identity-mismatch banner; omitted on iPad where the sidebar stays visible. */
+  onSpaces?: (() => void) | undefined;
   /** iPad right pane: no Spaces recovery jump (the sidebar stays visible). */
   tablet?: boolean;
   /** Phone landscape with the keyboard open: the bar is hidden (see `pageHeader.hidden`) and More moves to a compact row. */

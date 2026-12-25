@@ -1,4 +1,4 @@
-// "Start fresh with <Bot>?" (IOSBotChat fresh, decision 0202), over Bot settings.
+// "Start fresh with <Bot>?" (IOSBotChat fresh, decision 0203), over Bot settings.
 import { freshStartCopy, freshStartNotice, type FreshStart } from "@sigo/bots/headless";
 import { Text, View } from "react-native";
 
