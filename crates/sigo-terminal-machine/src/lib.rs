@@ -159,38 +159,19 @@ impl ControlState {
     }
 }
 
-/// Whether a mounted pane takes write control on its own once the mount is acknowledged.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TakePolicy {
-    /// Take write control as soon as the Host daemon acknowledges the mount.
-    #[default]
-    Auto,
-    /// Stay `Observing` until the user takes control (Terminal Peek, deep links).
-    Observe,
-}
-
-impl TakePolicy {
-    /// `Auto` when `auto_take` is set, `Observe` otherwise.
-    #[must_use]
-    pub const fn from_auto_take(auto_take: bool) -> Self {
-        if auto_take { Self::Auto } else { Self::Observe }
-    }
-}
-
 /// Events fed into [`TerminalMachine::transition`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminalEvent {
-    /// The user opened this pane: mount it on a terminal records stream.
+    /// Mount this pane on a terminal records stream. Mounting is passive: control waits for the
+    /// user's attention (ADR-0095).
     MountRequested {
-        /// Grid measured from the pane's viewport, or `None` until the layout measures it. Control
-        /// is never taken before a measured grid exists (ADR-0095).
-        grid: Option<GridSize>,
+        /// Grid measured from the pane's viewport. A pane without one does not mount.
+        grid: GridSize,
         cell: Option<CellSize>,
         visible: bool,
-        /// Whether opening the pane is user attention: `Auto` takes control once mounted and
-        /// measured.
-        take: TakePolicy,
     },
+    /// The Web client mounts before its layout reports a grid. Its first take waits for one.
+    UnmeasuredMountRequested { visible: bool },
     /// The records stream was replaced (a new connection generation). Mounts again with the
     /// pane's own visibility and grid; resumes control only if this pane held it (ADR-0095).
     Remount,
@@ -294,7 +275,7 @@ pub enum TerminalAction {
 /// Why a pane that is Observing takes control as soon as it can.
 #[derive(Debug, Clone, Copy, Default)]
 struct PendingTake {
-    /// User attention (opening the pane, typing, Take control) waits for this mount or for a
+    /// User attention (focusing the pane, typing, Take control) waits for this mount or for a
     /// measured grid. It ends with the stream, like the input typed with it.
     attention: bool,
     /// Survives a replaced records stream, and a take that was not answered before it.
@@ -468,6 +449,12 @@ impl TerminalMachine {
         self.last_take_outcome
     }
 
+    /// Whether the pane is open but was not mounted yet, because nothing measured it.
+    #[must_use]
+    pub fn awaits_first_mount(&self) -> bool {
+        matches!(self.state, ControlState::Unmounted) && self.phase == Phase::Opening
+    }
+
     /// Whether the desktop window currently holds user attention (ADR-0016).
     #[must_use]
     pub const fn attention_active(&self) -> bool {
@@ -500,24 +487,25 @@ impl TerminalMachine {
                 grid,
                 cell,
                 visible,
-                take,
             } => {
-                if let Some(grid) = grid {
-                    self.grid = Some(GridSize::new(grid.cols, grid.rows));
-                }
+                self.grid = Some(GridSize::new(grid.cols, grid.rows));
                 if let Some(cell) = cell.filter(|c| c.width > 0 && c.height > 0) {
                     self.cell = Some(cell);
                 }
-                self.visible = visible;
-                self.pending_take = PendingTake {
-                    attention: take == TakePolicy::Auto || self.pending_take.attention,
-                    resume: None,
-                };
-                self.mount(&mut actions);
+                self.first_mount(visible, &mut actions);
+            }
+            TerminalEvent::UnmeasuredMountRequested { visible } => {
+                self.first_mount(visible, &mut actions);
             }
             TerminalEvent::Remount => {
+                // A pane that was never measured still waits for its first mount.
+                let waiting = self.awaits_first_mount();
                 self.end_stream();
-                self.mount(&mut actions);
+                if waiting {
+                    self.phase = Phase::Opening;
+                } else {
+                    self.mount(&mut actions);
+                }
             }
             TerminalEvent::MountedAck => {
                 if matches!(self.state, ControlState::Mounting) {
@@ -555,7 +543,8 @@ impl TerminalMachine {
                     self.claim(&mut actions);
                 }
                 ControlState::Controlled { epoch } => self.reclaim_size(epoch, &mut actions),
-                ControlState::Taking { .. } => {}
+                // The Host daemon can refuse a resume; the user's own request then takes control.
+                ControlState::Taking { resume, .. } => self.pending_take.attention |= resume,
             },
             TerminalEvent::UserInput { data } => {
                 if data.is_empty() {
@@ -571,7 +560,15 @@ impl TerminalMachine {
                         self.pending_take.attention = true;
                         self.claim(&mut actions);
                     }
-                    ControlState::Taking { .. } => self.enqueue_typed(data, &mut actions),
+                    ControlState::Taking { resume, .. } => {
+                        self.enqueue_typed(data, &mut actions);
+                        self.pending_take.attention |= resume;
+                    }
+                    // Typed into a pane that opens: it waits for the mount like the attention.
+                    ControlState::Unmounted if self.phase == Phase::Opening => {
+                        self.enqueue_typed(data, &mut actions);
+                        self.pending_take.attention = true;
+                    }
                     ControlState::Unmounted => {}
                 }
             }
@@ -688,6 +685,7 @@ impl TerminalMachine {
                 }
                 match owner {
                     LeaseOwner::SelfOwned if epoch > 0 && take != TakeOutcome::Conflict => {
+                        self.pending_take.attention = false;
                         self.state = ControlState::Controlled { epoch };
                         // The PTY follows this pane's viewport while it holds control.
                         if let (Some(stated), Some(grid)) = (stated_grid, self.grid)
@@ -703,16 +701,16 @@ impl TerminalMachine {
                         }
                     }
                     LeaseOwner::Other { holder } => {
-                        // Control lost or conflict: drop unconfirmed queued input to avoid silent replay.
-                        self.pending_inputs = PendingInput::default();
+                        self.drop_unconfirmed_input();
                         // Another viewer's size stays, even after it leaves (ADR-0016).
                         self.pending_take.resume = None;
                         self.state = ControlState::Observing {
                             other_holder: holder,
                         };
+                        self.claim(&mut actions);
                     }
                     LeaseOwner::None | LeaseOwner::SelfOwned => {
-                        self.pending_inputs = PendingInput::default();
+                        self.drop_unconfirmed_input();
                         // Nobody took over: the Host daemon suspended this hidden pane's lease.
                         if self.is_controlled() {
                             self.pending_take.resume = Some(ResumeClaim { cell: self.cell });
@@ -745,6 +743,8 @@ impl TerminalMachine {
             TerminalEvent::StreamReset => self.end_stream(),
             TerminalEvent::UnmountRequested | TerminalEvent::LeaveView => {
                 self.pending_take = PendingTake::default();
+                self.phase = Phase::Opened;
+                self.pending_inputs = PendingInput::default();
                 if !matches!(self.state, ControlState::Unmounted) {
                     self.clear_mount();
                     self.visible = false;
@@ -753,6 +753,27 @@ impl TerminalMachine {
             }
         }
         actions
+    }
+
+    /// Mounts with the attention and the input that waited for it.
+    fn first_mount(&mut self, visible: bool, actions: &mut Vec<TerminalAction>) {
+        self.visible = visible;
+        self.pending_take.resume = None;
+        let waiting = if self.awaits_first_mount() {
+            core::mem::take(&mut self.pending_inputs)
+        } else {
+            PendingInput::default()
+        };
+        self.mount(actions);
+        self.pending_inputs = waiting;
+    }
+
+    /// Control was lost or refused: unconfirmed input is not replayed later, except when the user
+    /// asked for control meanwhile and the next take delivers it.
+    fn drop_unconfirmed_input(&mut self) {
+        if !self.pending_take.attention {
+            self.pending_inputs = PendingInput::default();
+        }
     }
 
     /// Sends `Mount` with this pane's own visibility; control waits for `MountedAck`.
@@ -809,15 +830,15 @@ impl TerminalMachine {
         self.state = ControlState::Unmounted;
     }
 
-    /// Takes control while Observing. Attention needs a measured grid; a resume also needs the pane
-    /// visible, because a hidden mount never takes control (ADR-0095).
+    /// Takes control while Observing, for attention or to resume. Both wait for a measured grid and
+    /// for the pane to be visible, because a hidden mount never takes control (ADR-0095).
     fn claim(&mut self, actions: &mut Vec<TerminalAction>) {
         if !matches!(self.state, ControlState::Observing { .. }) {
             return;
         }
         let Some(grid) = self.grid else { return };
         let resume = !self.pending_take.attention;
-        if resume && !(self.visible && self.pending_take.resume.is_some()) {
+        if !self.visible || (resume && self.pending_take.resume.is_none()) {
             return;
         }
         self.pending_take.attention = false;
@@ -891,13 +912,12 @@ mod tests {
     fn observing_input_triggers_presize_take_and_flushes_in_order() {
         let mut machine = TerminalMachine::new();
         let a1 = machine.transition(TerminalEvent::MountRequested {
-            grid: Some(GridSize::new(100, 32)),
+            grid: GridSize::new(100, 32),
             cell: Some(CellSize {
                 width: 16,
                 height: 34,
             }),
             visible: true,
-            take: TakePolicy::Observe,
         });
         assert_eq!(a1, vec![TerminalAction::SendMount { visible: true }]);
 
@@ -976,11 +996,11 @@ mod tests {
         let grid = GridSize::new(80, 24);
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: Some(grid),
+            grid,
             cell: None,
             visible: true,
-            take: TakePolicy::Auto,
         });
+        let _ = machine.transition(TerminalEvent::TakeRequested);
         let _ = machine.transition(TerminalEvent::MountedAck);
         assert_eq!(
             machine.transition(TerminalEvent::ImageChunkReady),
@@ -1026,10 +1046,9 @@ mod tests {
         let grid = GridSize::new(80, 24);
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: Some(grid),
+            grid,
             cell: None,
             visible: true,
-            take: TakePolicy::Observe,
         });
         // Mounting: a wheel report is dropped, so the mount ack does not take control for it.
         assert_eq!(
@@ -1114,10 +1133,9 @@ mod tests {
             cursor: 0x00d4_d4d9,
         };
         let mount = || TerminalEvent::MountRequested {
-            grid: Some(GridSize::new(80, 24)),
+            grid: GridSize::new(80, 24),
             cell: None,
             visible: true,
-            take: TakePolicy::Auto,
         };
         let take = |take_id| TerminalAction::SendTake {
             take_id,
@@ -1126,6 +1144,7 @@ mod tests {
         };
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(mount());
+        let _ = machine.transition(TerminalEvent::TakeRequested);
         let changed = |colors| TerminalEvent::DefaultColorsChanged { colors };
         assert_eq!(
             machine.transition(changed(light)),
@@ -1151,6 +1170,7 @@ mod tests {
             Vec::<TerminalAction>::new()
         );
         let _ = machine.transition(mount());
+        let _ = machine.transition(TerminalEvent::TakeRequested);
         assert_eq!(
             machine.transition(TerminalEvent::MountedAck),
             vec![TerminalAction::SendColors { colors: light }, take(2)]
@@ -1162,11 +1182,11 @@ mod tests {
         let mut machine = TerminalMachine::new();
         let grid = GridSize::new(80, 24);
         machine.transition(TerminalEvent::MountRequested {
-            grid: Some(grid),
+            grid,
             cell: None,
             visible: true,
-            take: TakePolicy::Auto,
         });
+        let _ = machine.transition(TerminalEvent::TakeRequested);
         assert_eq!(
             machine.transition(TerminalEvent::MountedAck),
             vec![TerminalAction::SendTake {
@@ -1216,10 +1236,9 @@ mod tests {
     fn control_loss_drops_unconfirmed_queue_instead_of_replaying() {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: Some(GridSize::new(80, 24)),
+            grid: GridSize::new(80, 24),
             cell: None,
             visible: true,
-            take: TakePolicy::Observe,
         });
         let _ = machine.transition(TerminalEvent::MountedAck);
         let _ = machine.transition(TerminalEvent::UserInput {
@@ -1262,11 +1281,11 @@ mod tests {
     fn large_input_splits_into_protocol_bounded_chunks() {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: Some(GridSize::new(80, 24)),
+            grid: GridSize::new(80, 24),
             cell: None,
             visible: true,
-            take: TakePolicy::Auto,
         });
+        let _ = machine.transition(TerminalEvent::TakeRequested);
         let _ = machine.transition(TerminalEvent::MountedAck);
         let _ = machine.transition(TerminalEvent::ControlUpdate {
             epoch: 4,
@@ -1292,14 +1311,14 @@ mod tests {
     fn controlling_machine() -> TerminalMachine {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: Some(GridSize::new(100, 30)),
+            grid: GridSize::new(100, 30),
             cell: Some(CellSize {
                 width: 16,
                 height: 32,
             }),
             visible: true,
-            take: TakePolicy::Auto,
         });
+        let _ = machine.transition(TerminalEvent::TakeRequested);
         let _ = machine.transition(TerminalEvent::MountedAck);
         let _ = machine.transition(TerminalEvent::ControlUpdate {
             epoch: 2,
@@ -1395,10 +1414,9 @@ mod tests {
     fn reconnect_keeps_an_observer_observing_with_its_visibility() {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: Some(GridSize::new(100, 30)),
+            grid: GridSize::new(100, 30),
             cell: None,
             visible: true,
-            take: TakePolicy::Observe,
         });
         let _ = machine.transition(TerminalEvent::MountedAck);
         let _ = machine.transition(TerminalEvent::VisibilityChanged { visible: false });
@@ -1441,15 +1459,11 @@ mod tests {
     }
 
     #[test]
-    fn opening_without_a_measured_grid_takes_control_only_once_measured() {
+    fn an_unmeasured_mount_takes_control_only_once_measured() {
         let mut machine = TerminalMachine::new();
+        let _ = machine.transition(TerminalEvent::TakeRequested);
         assert_eq!(
-            machine.transition(TerminalEvent::MountRequested {
-                grid: None,
-                cell: None,
-                visible: true,
-                take: TakePolicy::Auto,
-            }),
+            machine.transition(TerminalEvent::UnmeasuredMountRequested { visible: true }),
             vec![TerminalAction::SendMount { visible: true }]
         );
         assert_eq!(
@@ -1761,10 +1775,9 @@ mod tests {
     fn mounting_machine() -> TerminalMachine {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: Some(GridSize::new(100, 30)),
+            grid: GridSize::new(100, 30),
             cell: None,
             visible: true,
-            take: TakePolicy::Observe,
         });
         machine
     }
@@ -1850,10 +1863,9 @@ mod tests {
     #[test]
     fn take_control_before_the_first_mount_waits_for_it() {
         let mount = || TerminalEvent::MountRequested {
-            grid: Some(GridSize::new(100, 30)),
+            grid: GridSize::new(100, 30),
             cell: None,
             visible: true,
-            take: TakePolicy::Observe,
         };
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::TakeRequested);
@@ -1938,17 +1950,17 @@ mod tests {
 
     fn arb_terminal_event() -> impl Strategy<Value = TerminalEvent> {
         prop_oneof![
-            (0_u16..300, 0_u16..100, any::<bool>(), any::<bool>()).prop_map(
-                |(cols, rows, visible, auto_take)| TerminalEvent::MountRequested {
-                    grid: Some(GridSize { cols, rows }),
+            (0_u16..300, 0_u16..100, any::<bool>()).prop_map(|(cols, rows, visible)| {
+                TerminalEvent::MountRequested {
+                    grid: GridSize { cols, rows },
                     cell: Some(CellSize {
                         width: 16,
                         height: 32,
                     }),
                     visible,
-                    take: TakePolicy::from_auto_take(auto_take),
                 }
-            ),
+            }),
+            any::<bool>().prop_map(|visible| TerminalEvent::UnmeasuredMountRequested { visible }),
             Just(TerminalEvent::Remount),
             Just(TerminalEvent::MountedAck),
             any::<bool>().prop_map(|visible| TerminalEvent::VisibilityChanged { visible }),
@@ -2093,7 +2105,10 @@ mod tests {
                     }
                     ControlState::Unmounted => {
                         prop_assert!(machine.viewers().is_empty());
-                        prop_assert!(machine.pending_inputs.chunks.is_empty());
+                        prop_assert!(
+                            machine.awaits_first_mount()
+                                || machine.pending_inputs.chunks.is_empty()
+                        );
                     }
                     ControlState::Mounting => {}
                 }
@@ -2152,10 +2167,9 @@ mod tests {
 
             for m in [&mut client_a, &mut client_b] {
                 let _ = m.transition(TerminalEvent::MountRequested {
-                    grid: Some(GridSize::new(80, 24)),
+                    grid: GridSize::new(80, 24),
                     cell: None,
                     visible: true,
-                    take: TakePolicy::Observe,
                 });
                 let _ = m.transition(TerminalEvent::MountedAck);
             }
@@ -2239,10 +2253,9 @@ mod tests {
                         }
                         // Remount B for subsequent steps.
                         let _ = client_b.transition(TerminalEvent::MountRequested {
-                            grid: Some(GridSize::new(80, 24)),
+                            grid: GridSize::new(80, 24),
                             cell: None,
                             visible: true,
-                            take: TakePolicy::Observe,
                         });
                         let _ = client_b.transition(TerminalEvent::MountedAck);
                     }

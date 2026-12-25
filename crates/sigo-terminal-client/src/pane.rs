@@ -54,7 +54,8 @@ const KITTY_MAX_BYTES: u32 = 16 << 20;
 const REDRAW_RESTORE_MS: u64 = 100;
 /// A search reads the whole history, so output refreshes it at most this often.
 const SEARCH_REFRESH_MS: u64 = 200;
-/// Local VT size until the layout measures the pane. Never sent to the Host daemon.
+/// Local VT size until the layout measures the pane or the PTY's size arrives. Never sent to the
+/// Host daemon.
 const UNMEASURED_VT_GRID: GridSize = GridSize::new(80, 24);
 
 /// Maximum buffered text that can be submitted as a single terminal input record.
@@ -85,8 +86,12 @@ struct PaneCore {
     is_remote_machine: bool,
     fallback_cwd: Option<String>,
     resume: PaneResumeState,
-    /// Size of the local VT, which follows the PTY only while this pane holds control.
+    /// Size of the local VT: this pane's own grid while it holds control, else the PTY's.
     vt_grid: GridSize,
+    /// Cell size of the local VT in device pixels.
+    vt_cell: Option<CellSize>,
+    /// The PTY's size at this point of the output, or `None` before the Host daemon reports it.
+    pty_grid: Option<GridSize>,
     title: String,
     bell_count: u64,
     synchronized_output: bool,
@@ -184,18 +189,20 @@ impl TerminalPane {
         let _ = machine.transition(TerminalEvent::FocusChanged {
             focused: config.focused,
         });
+        let _ = machine.transition(TerminalEvent::VisibilityChanged {
+            visible: config.visible,
+        });
+        // Until `resize` reports a grid the pane only exists here (ADR-0095).
         let cell = (config.cell_width_px > 0 && config.cell_height_px > 0).then_some(CellSize {
             width: config.cell_width_px,
             height: config.cell_height_px,
         });
-        let actions = machine.transition(TerminalEvent::MountRequested {
-            grid: config.grid,
-            cell,
-            // Keep upstream visibility active on mount so `sigo-vt` stays continuously fed even
-            // when a tab or window starts hidden (ADR-0087 section 4). Local GPU rendering is
-            // gated independently by `self.visible`.
-            visible: true,
-            take: config.take,
+        let actions = config.grid.map_or_else(Vec::new, |grid| {
+            machine.transition(TerminalEvent::MountRequested {
+                grid,
+                cell,
+                visible: config.visible,
+            })
         });
         let font =
             TerminalFontSettings::normalized(config.font.family.clone(), config.font.size_px);
@@ -208,7 +215,7 @@ impl TerminalPane {
             rows,
             visible: config.visible,
             focused: config.focused,
-            control_state: machine.state().label(),
+            control_state: control_label(&machine),
             other_holder: None,
             viewers: Vec::new(),
             viewer_presence_label: None,
@@ -258,6 +265,8 @@ impl TerminalPane {
                 fallback_cwd: config.fallback_cwd.clone(),
                 resume: PaneResumeState::default(),
                 vt_grid,
+                vt_cell: cell,
+                pty_grid: None,
                 title: String::new(),
                 bell_count: 0,
                 synchronized_output: false,
@@ -314,7 +323,7 @@ impl TerminalPane {
         &self.address
     }
 
-    /// Whether this pane is currently visible.
+    /// Whether the screen of this pane is drawn.
     #[must_use]
     pub fn is_visible(&self) -> bool {
         self.visible.load(Ordering::Acquire)
@@ -414,33 +423,35 @@ impl TerminalPane {
         }
     }
 
-    /// Updates local presentation visibility (tab switch, window occlusion/minimize).
+    /// Whether the layout shows this pane (tab or Space switch, zoom, Peek). The Host daemon hears
+    /// it too: a hidden pane keeps receiving output but holds no control (ADR-0095). Showing a pane
+    /// is passive; it only resumes the control this pane had.
     pub fn set_visible(&self, visible: bool) {
-        let prev = self.visible.swap(visible, Ordering::AcqRel);
-        if prev == visible {
-            return;
-        }
-        {
-            let mut core = self.lock_core();
-            if visible && !prev {
-                core.next_capture = CaptureScope::Full;
-            }
-            self.publish_view_model_locked(&core);
-        }
-        if visible && !prev {
-            self.mark_dirty_and_wake();
-        }
-    }
-
-    /// Updates upstream protocol visibility (`UpstreamRecord::Visibility`).
-    pub fn set_upstream_visible(&self, visible: bool) {
         {
             let mut core = self.lock_core();
             let actions = core
                 .machine
                 .transition(TerminalEvent::VisibilityChanged { visible });
-            self.publish_view_model_locked(&core);
             self.dispatch_locked(&core, actions);
+        }
+        self.set_drawn(visible);
+    }
+
+    /// Whether the terminal screen is drawn. Chat or a notice can cover the screen of a pane that
+    /// the layout shows; the pane keeps its control then, so a chat reply still reaches the program.
+    pub fn set_drawn(&self, drawn: bool) {
+        {
+            let mut core = self.lock_core();
+            if self.visible.swap(drawn, Ordering::AcqRel) == drawn {
+                return;
+            }
+            if drawn {
+                core.next_capture = CaptureScope::Full;
+            }
+            self.publish_view_model_locked(&core);
+        }
+        if drawn {
+            self.mark_dirty_and_wake();
         }
     }
 
@@ -1015,20 +1026,22 @@ impl TerminalPane {
 
     /// Routes a pointer event through `MouseController` against live VT modes (`NT-06`).
     ///
-    /// A press is intentional input and takes control when Observing (GLOSSARY "Take control");
-    /// hover, drag, and release reports are pointer input that never does.
+    /// A press is user attention and takes control when Observing, whether the program or this
+    /// client handles it (GLOSSARY "Take control"); hover, drag, and release never do.
     pub fn handle_mouse_event(&self, input: &MouseInput) -> MouseRouteOutcome {
         let outcome = {
             let mut core = self.lock_core();
             let modes = mouse_modes(core.vt_modes, core.vt_grid);
             core.mouse.handle_event(input, &modes)
         };
-        if let MouseRouteOutcome::ReportToPty(ref bytes) = outcome {
-            if input.action == sigo_vt::MouseAction::Press {
+        let pressed = input.action == sigo_vt::MouseAction::Press;
+        match &outcome {
+            MouseRouteOutcome::ReportToPty(bytes) if pressed => {
                 let _ = self.send_input_bytes(bytes);
-            } else {
-                self.send_pointer_bytes(bytes);
             }
+            MouseRouteOutcome::ReportToPty(bytes) => self.send_pointer_bytes(bytes),
+            _ if pressed => self.request_take(),
+            _ => {}
         }
         outcome
     }
@@ -1350,63 +1363,50 @@ impl TerminalPane {
         }
     }
 
-    /// Resizes the local VT grid and sends `Resize` + `Cell` upstream (presize-aware).
+    /// Reports the grid that fits the pane's viewport. The first one mounts the pane (ADR-0095). In
+    /// control it resizes the PTY and the local VT; while Observing it only sizes the next take.
     pub fn resize(&self, cols: u16, rows: u16, cell_width_px: u16, cell_height_px: u16) {
-        let cols = cols.max(1);
-        let rows = rows.max(1);
+        let grid = GridSize::new(cols, rows);
         let cell = (cell_width_px > 0 && cell_height_px > 0).then_some(CellSize {
             width: cell_width_px,
             height: cell_height_px,
         });
         {
             let mut core = self.lock_core();
-            let _ = core.vt.resize(
-                cols,
-                rows,
-                u32::from(cell_width_px),
-                u32::from(cell_height_px),
-            );
-            if core.vt_grid != GridSize::new(cols, rows) {
-                // The new size replaces the one that a redraw still has to restore.
-                self.pending_redraw_token.store(0, Ordering::Release);
+            let recell = cell.is_some() && core.vt_cell != cell;
+            if recell {
+                core.vt_cell = cell;
             }
-            core.vt_grid = GridSize::new(cols, rows);
-            {
-                let PaneCore { vt, scrollback, .. } = &mut *core;
-                let _ = scrollback.sync(vt);
+            let event = if core.machine.awaits_first_mount() {
+                TerminalEvent::MountRequested {
+                    grid,
+                    cell,
+                    visible: core.machine.is_visible(),
+                }
+            } else {
+                TerminalEvent::GridResized { grid, cell }
+            };
+            let actions = core.machine.transition(event);
+            if !self.fit_vt_locked(&mut core) && recell {
+                let same = core.vt_grid;
+                self.resize_vt_locked(&mut core, same);
             }
-            core.next_capture = CaptureScope::Full;
-            let actions = core.machine.transition(TerminalEvent::GridResized {
-                grid: GridSize::new(cols, rows),
-                cell,
-            });
             self.publish_view_model_locked(&core);
             self.dispatch_locked(&core, actions);
         }
         self.mark_dirty_and_wake();
     }
 
-    /// Reports the grid the pane's viewport fits while it observes, without resizing the local VT
-    /// (which keeps showing the PTY at the holder's size). Observing never resizes the PTY; the
-    /// grid only presizes this pane's next take, and an opened pane that waited for a measured grid
-    /// takes control now (ADR-0095).
-    pub fn measure_viewport(&self, cols: u16, rows: u16, cell_width_px: u16, cell_height_px: u16) {
-        let cell = (cell_width_px > 0 && cell_height_px > 0).then_some(CellSize {
-            width: cell_width_px,
-            height: cell_height_px,
-        });
-        {
-            let mut core = self.lock_core();
-            if !core.machine.is_observing() {
-                return;
-            }
-            let actions = core.machine.transition(TerminalEvent::GridResized {
-                grid: GridSize::new(cols, rows),
-                cell,
-            });
-            self.publish_view_model_locked(&core);
-            self.dispatch_locked(&core, actions);
-        }
+    /// The grid that fits the pane's viewport, as last reported to [`Self::resize`].
+    #[must_use]
+    pub fn viewport_grid(&self) -> Option<GridSize> {
+        self.lock_core().machine.grid()
+    }
+
+    /// Whether the pane waits for its first measured grid, which mounts it.
+    #[must_use]
+    pub fn awaits_first_mount(&self) -> bool {
+        self.lock_core().machine.awaits_first_mount()
     }
 
     /// Reports the default colors core answers to programs (OSC 10/11/12), so light and dark
@@ -1806,6 +1806,7 @@ impl TerminalPane {
                 .upstream_tx
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = new_tx;
+            forget_own_pty_size(&mut core);
             let actions = core.machine.transition(TerminalEvent::Remount);
             self.refuse_waiting_uploads_locked(&mut core);
             core.unmounted_reason = None;
@@ -1832,6 +1833,52 @@ impl TerminalPane {
             .machine
             .transition(TerminalEvent::PtyMoved { seq, grid });
         self.dispatch_locked(&core, actions);
+    }
+
+    /// The PTY has this size from here on in the output.
+    pub(crate) fn on_pty_size(&self, grid: GridSize) {
+        {
+            let mut core = self.lock_core();
+            core.pty_grid = Some(grid);
+            if !self.fit_vt_locked(&mut core) {
+                return;
+            }
+            self.publish_view_model_locked(&core);
+        }
+        self.mark_dirty_and_wake();
+    }
+
+    /// Sizes the local VT: to the pane's own grid while it holds control, else to the PTY's, so an
+    /// observed screen is drawn as the program laid it out. Returns whether the size changed.
+    fn fit_vt_locked(&self, core: &mut PaneCore) -> bool {
+        let own = core.machine.grid();
+        let target = if core.machine.is_controlled() {
+            own
+        } else {
+            core.pty_grid.or(own)
+        };
+        match target {
+            Some(grid) if grid != core.vt_grid => {
+                self.resize_vt_locked(core, grid);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn resize_vt_locked(&self, core: &mut PaneCore, grid: GridSize) {
+        let (width, height) = core.vt_cell.map_or((0, 0), |cell| {
+            (u32::from(cell.width), u32::from(cell.height))
+        });
+        let _ = core.vt.resize(grid.cols, grid.rows, width, height);
+        if core.vt_grid != grid {
+            // The new size replaces the one that a redraw still has to restore.
+            self.pending_redraw_token.store(0, Ordering::Release);
+        }
+        core.vt_grid = grid;
+        let PaneCore { vt, scrollback, .. } = core;
+        let _ = scrollback.sync(vt);
+        core.next_capture = CaptureScope::Full;
     }
 
     pub(crate) fn on_control(
@@ -1862,17 +1909,16 @@ impl TerminalPane {
             let _ = core.machine.transition(TerminalEvent::ViewersUpdated {
                 viewers: mapped_viewers,
             });
+            let refitted = self.fit_vt_locked(&mut core);
             self.publish_view_model_locked(&core);
             self.dispatch_locked(&core, actions);
             self.send_waiting_uploads_locked(&mut core);
             if core.machine.is_observing() {
                 self.refuse_waiting_uploads_locked(&mut core);
             }
-            core.machine.state().label() != before
+            refitted || core.machine.state().label() != before
         };
         if changed {
-            // The render loop only measures a viewport it lays out while the pane observes. It must
-            // look again to send that grid now that the pane holds control.
             self.mark_dirty_and_wake();
         }
     }
@@ -1913,6 +1959,7 @@ impl TerminalPane {
         self.pending_redraw_token.store(0, Ordering::Release);
         let mut core = self.lock_core();
         core.unmounted_reason = Some(reason);
+        forget_own_pty_size(&mut core);
         let _ = core.machine.transition(TerminalEvent::Unmounted {
             cause: map_unmount_reason(reason),
         });
@@ -2142,7 +2189,7 @@ impl TerminalPane {
             rows: grid.rows,
             visible: self.visible.load(Ordering::Acquire),
             focused: self.focused.load(Ordering::Acquire),
-            control_state: core.machine.state().label(),
+            control_state: control_label(&core.machine),
             other_holder,
             viewers: core.machine.viewers().to_vec(),
             viewer_presence_label: core.machine.viewer_presence_label(),
@@ -2166,6 +2213,22 @@ impl TerminalPane {
         };
         let _ = self.view_model_tx.send_replace(vm);
         self.sync_wheel_context_locked(core);
+    }
+}
+
+/// A pane that waits for its first measured grid is on its way, not disconnected.
+fn control_label(machine: &TerminalMachine) -> &'static str {
+    if machine.awaits_first_mount() {
+        ControlState::Mounting.label()
+    } else {
+        machine.state().label()
+    }
+}
+
+/// A holder set the PTY's size, so without a mount its VT keeps following its own viewport.
+fn forget_own_pty_size(core: &mut PaneCore) {
+    if core.machine.is_controlled() {
+        core.pty_grid = None;
     }
 }
 

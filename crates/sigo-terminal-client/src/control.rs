@@ -65,7 +65,10 @@ pub fn map_control_owner(owner: ControlOwner) -> LeaseOwner {
         ControlOwner::Other {
             holder: ControlHolder::Device { name },
             ..
-        } => LeaseOwner::Other { holder: name },
+        } => LeaseOwner::Other {
+            // Without a name it still is somebody: a vacant terminal has no holder.
+            holder: Some(name.unwrap_or_else(|| String::from("Another device"))),
+        },
     }
 }
 
@@ -85,7 +88,7 @@ pub fn project_control_snapshot(machine: &TerminalMachine) -> PaneControlSnapsho
 
 #[cfg(test)]
 mod tests {
-    use sigo_terminal_machine::{GridSize, TakePolicy, TerminalEvent};
+    use sigo_terminal_machine::{GridSize, TerminalEvent};
 
     use super::*;
 
@@ -93,10 +96,9 @@ mod tests {
     fn observing_snapshot_projects_canonical_copy_and_take_control_cta() {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: Some(GridSize::new(80, 24)),
+            grid: GridSize::new(80, 24),
             cell: None,
             visible: true,
-            take: TakePolicy::Observe,
         });
         let _ = machine.transition(TerminalEvent::MountedAck);
         let _ = machine.transition(TerminalEvent::ControlUpdate {
@@ -128,11 +130,11 @@ mod tests {
     fn controlled_snapshot_clears_observing_banner_and_exposes_epoch() {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: Some(GridSize::new(100, 30)),
+            grid: GridSize::new(100, 30),
             cell: None,
             visible: true,
-            take: TakePolicy::Auto,
         });
+        let _ = machine.transition(TerminalEvent::TakeRequested);
         let _ = machine.transition(TerminalEvent::MountedAck);
         let _ = machine.transition(TerminalEvent::ControlUpdate {
             epoch: 9,

@@ -180,6 +180,14 @@ mount(() => (
               }}
             />
             <Button
+              testID="btn-p1-vacant"
+              size="sm"
+              label="Nobody Controls"
+              onPress={() =>
+                sliceP1.set({ ...sliceP1(), controlState: "Observing", otherHolder: "" })
+              }
+            />
+            <Button
               testID="btn-p1-keyboard-status"
               size="sm"
               label="Advance Keyboard Status"

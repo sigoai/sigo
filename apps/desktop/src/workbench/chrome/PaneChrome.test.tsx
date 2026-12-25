@@ -59,6 +59,9 @@ test("bars inside a pane say what happens to it", async () => {
   expect(app.shows("iPhone is typing here")).toBe(true);
   expect(app.shows("Continue here")).toBe(true);
   expect(app.shows("id:terminal-pane-take-control-p1")).toBe(true);
+  // Sigo opens a pane without taking control. Nobody types there, so there is nothing to say.
+  await app.press("id:btn-p1-vacant");
+  expect(app.shows("id:terminal-pane-observing-p1")).toBe(false);
   await app.press("id:btn-p1-observing");
 
   await app.press("id:btn-p1-other-typed");

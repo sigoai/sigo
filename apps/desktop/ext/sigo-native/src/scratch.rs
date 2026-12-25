@@ -1936,6 +1936,7 @@ impl ScratchController {
             .workbench
             .set_pane_visibility_quiet(&session.pane_id, true);
         self.workbench.focus_pane_if_present(&session.pane_id);
+        self.workbench.attend_pane(&session.pane_id);
         self.focus_scratch_guarded(generation, &session.pane_id);
         let _ = self.workbench.sync_snapshot();
     }
@@ -2015,21 +2016,9 @@ impl ScratchController {
                     if self.workbench.terminal_pane(&pane_id).is_some() {
                         self.workbench.unmount_pane_if_present(&pane_id);
                     }
-                    let (cols, rows) = {
-                        let guard = self
-                            .inner
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        guard.core.current_grid()
-                    };
                     if let Err(err) = self
                         .workbench
-                        .mount_scratch_pane_hidden(
-                            pane_id.clone(),
-                            info.terminal_id.clone(),
-                            cols,
-                            rows,
-                        )
+                        .mount_overlay_pane(pane_id.clone(), info.terminal_id.clone(), false)
                         .await
                     {
                         self.fail_open(
@@ -2091,6 +2080,7 @@ impl ScratchController {
                         }
                         let _ = self.workbench.set_pane_visibility_quiet(&pane_id, true);
                         self.workbench.focus_pane_if_present(&pane_id);
+                        self.workbench.attend_pane(&pane_id);
                         self.focus_scratch_guarded(generation, &pane_id);
                         self.flush_input(&pane_id, &flush);
                         let _ = self.workbench.sync_snapshot();
@@ -2690,7 +2680,8 @@ impl ScratchController {
             && let Some(pane) = self.workbench.terminal_pane(pane_id)
         {
             let vm = pane.view_model();
-            if vm.cols != grid.0 || vm.rows != grid.1 {
+            // This grid comes from nominal cell sizes; only a measured one mounts a pane.
+            if !pane.awaits_first_mount() && (vm.cols != grid.0 || vm.rows != grid.1) {
                 pane.resize(grid.0, grid.1, 0, 0);
                 let _ = self.workbench.sync_snapshot();
             }
@@ -2893,6 +2884,7 @@ impl ScratchController {
                 .dispatch_intent_async(LayoutShellIntent::SelectTab {
                     space_id: (!space_id.is_empty()).then(|| space_id.to_owned()),
                     tab_id: tab_id.to_owned(),
+                    restored: false,
                 })
                 .await;
         }

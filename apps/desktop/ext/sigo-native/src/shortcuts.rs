@@ -1386,6 +1386,7 @@ impl ShortcutsController {
                     .dispatch_intent_async(LayoutShellIntent::SelectTab {
                         space_id: None,
                         tab_id: selected,
+                        restored: false,
                     })
                     .await
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
@@ -1692,6 +1693,7 @@ impl ShortcutsController {
                     .dispatch_intent_async(LayoutShellIntent::SelectTab {
                         space_id: None,
                         tab_id: tab.id.clone(),
+                        restored: false,
                     })
                     .await
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;

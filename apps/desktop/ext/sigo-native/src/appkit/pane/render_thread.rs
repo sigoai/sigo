@@ -33,7 +33,8 @@ use crate::appkit::pane::pointer::CellMetricsCss;
 use crate::appkit::pane::submitter::{
     FrameAck, GpuContext, PaneRenderError, SURFACE_FORMAT, SubmitJob, set_current_thread_qos,
 };
-use crate::numeric::{f32_from_u32, f32_from_u64, saturating_u16, saturating_u32};
+use crate::appkit::pane::viewport::PaneViewport;
+use crate::numeric::{f32_from_u32, f32_from_u64, saturating_u32};
 use crate::workbench::{CursorLine, PaneRenderMetrics};
 
 const UNFOCUSED_PERIOD_US: u32 = 33_333;
@@ -47,13 +48,6 @@ pub(crate) struct GridPadding {
     pub(crate) x: u16,
     pub(crate) top: u16,
     pub(crate) bottom: u16,
-}
-
-/// Cells that fit in `extent` after `insets`, the device pixels taken at both ends together.
-fn fitting_cells(extent: u32, insets: u32, cell: f32, minimum: u16) -> u16 {
-    // The renderer rounds grid edges after multiplying by the cell index.
-    let available = extent.saturating_sub(insets);
-    saturating_u16((f32_from_u32(available) / cell.max(1.0)).floor()).max(minimum)
 }
 
 static PACE_EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -620,8 +614,7 @@ fn render_loop(
     let mut submitted_frames = 0_u64;
     let mut kitty_frame = 0_u32;
     let mut configured = (0_u32, 0_u32);
-    let mut last_grid_sent = (0_u16, 0_u16, 0_u16, 0_u16);
-    let mut last_grid_measured = (0_u16, 0_u16, 0_u16, 0_u16);
+    let mut last_target = None;
     let mut last_metrics: Option<Metrics> = None;
     let mut last_present: Option<Instant> = None;
     let mut last_rendered_gen = 0_u64;
@@ -766,27 +759,27 @@ fn render_loop(
         let padding = shared.padding();
         let device = |points: u16| saturating_u32(f64::from((f32::from(points) * dpr).round()));
         let (inset_x, inset_top) = (device(padding.x), device(padding.top));
-        let target_cols = fitting_cells(width, inset_x.saturating_mul(2), cell_width, 2);
-        let insets_y = inset_top.saturating_add(device(padding.bottom));
-        let target_rows = fitting_cells(height, insets_y, cell_height, 1);
+        let viewport = PaneViewport {
+            width,
+            height,
+            insets: (
+                inset_x.saturating_mul(2),
+                inset_top.saturating_add(device(padding.bottom)),
+            ),
+            cell: (cell_width, cell_height),
+            cell_px: (cell_w_px, cell_h_px),
+            dpr,
+        };
+        metrics_sink.record_viewport(viewport);
+        let grid_target = viewport.grid();
         let divider_locked =
             crate::workbench_handles().is_ok_and(|(_, wb)| wb.is_viewer_fit_locked());
-        let observing = pane.view_model().control_state == "Observing";
-        let target = (target_cols, target_rows, cell_w_px, cell_h_px);
-        if divider_locked {
-            // A divider preview owns the viewport until it commits.
-        } else if observing {
-            // The local VT keeps the holder's size; the measured grid only presizes a take.
-            if target != last_grid_measured {
-                pane.measure_viewport(target_cols, target_rows, cell_w_px, cell_h_px);
-                last_grid_measured = target;
-                // The take this presizes moves the PTY, so a viewport that then returns to the grid
-                // sent before (the Observing bar is gone) must be sent again.
-                last_grid_sent = (0, 0, 0, 0);
-            }
-        } else if target != last_grid_sent {
-            pane.resize(target_cols, target_rows, cell_w_px, cell_h_px);
-            last_grid_sent = target;
+        let target = (grid_target, cell_w_px, cell_h_px);
+        // A divider preview owns the viewport until it commits.
+        if !divider_locked && last_target != Some(target) {
+            // The first grid mounts the pane; while it observes, a grid only sizes its next take.
+            pane.resize(grid_target.cols, grid_target.rows, cell_w_px, cell_h_px);
+            last_target = Some(target);
         }
 
         // Wait for our previous submitted frame before mutating shared uniform/instance buffers.
@@ -1210,7 +1203,16 @@ mod tests {
             let width = 1086 * dpr;
             let inset = 8 * dpr;
             let (cell_width, _) = metrics.device_cell();
-            let cols = fitting_cells(u32::from(width), u32::from(inset) * 2, cell_width, 2);
+            let cols = PaneViewport {
+                width: u32::from(width),
+                height: 1,
+                insets: (u32::from(inset) * 2, 0),
+                cell: (cell_width, 1.0),
+                cell_px: (0, 0),
+                dpr: 1.0,
+            }
+            .grid()
+            .cols;
             let right =
                 i32::from(width) - i32::from(inset) - metrics.column_edge(usize::from(cols));
             assert_eq!(cols, 127);
@@ -1218,7 +1220,6 @@ mod tests {
             assert!(right >= i32::from(inset));
             assert!(f64::from(right) < f64::from((f32::from(inset) + cell_width).ceil()));
         }
-        assert_eq!(fitting_cells(8, 16, 8.4, 2), 2);
     }
 
     #[test]

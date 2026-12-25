@@ -307,8 +307,6 @@ pub enum ShellIntent {
         rows: Option<u16>,
         visible: Option<bool>,
         focused: Option<bool>,
-        #[serde(rename = "autoTake", default)]
-        auto_take: Option<bool>,
     },
     /// Unmount a terminal pane and join its render thread.
     UnmountPane {

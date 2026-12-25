@@ -31,7 +31,7 @@ use sigo_service_client::environments::{
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_terminal_client::{
-    GridSize, KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult, TakePolicy, TerminalAddress,
+    GridSize, KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult, TerminalAddress,
     TerminalImageType, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
 use sigo_types::secret::SecretString;
@@ -164,9 +164,10 @@ pub struct OpenComputerTerminalRequest {
     pub cols: Option<u16>,
     #[serde(default)]
     pub rows: Option<u16>,
-    /// `false` opens in `Observing` mode (`DP-033`); `true` immediately takes control.
+    /// The user turned to this terminal, so it takes control once it shows. Without it the pane
+    /// stays `Observing` (`DP-033`).
     #[serde(default)]
-    pub auto_take: bool,
+    pub take_control: bool,
     /// Optional timeout waiting for the remote terminal's first frame before atomic switch (`DP-036`).
     #[serde(default)]
     pub wait_for_first_frame_ms: Option<u64>,
@@ -570,6 +571,17 @@ fn find_space_name_for_terminal(catalog: &EnvironmentCatalog, terminal_id: &str)
         }
     }
     None
+}
+
+/// Waits until the pane's control state satisfies `reached`, or until `deadline`.
+async fn wait_for_control_state(
+    pane: &TerminalPane,
+    deadline: tokio::time::Instant,
+    reached: impl Fn(&str) -> bool,
+) {
+    let mut view = pane.subscribe_view_model();
+    let settled = view.wait_for(|model| reached(model.control_state));
+    let _ = tokio::time::timeout_at(deadline, settled).await;
 }
 
 fn relay_target(env_info: &AccountEnvironment, relay_origin: &ServiceOrigin) -> RelayTarget {
@@ -1801,7 +1813,6 @@ impl ComputersManager {
             );
             cfg.visible = false;
             cfg.focused = false;
-            cfg.take = TakePolicy::from_auto_take(req.auto_take);
             match session.mount_pane(cfg, TerminalStreamPriority::Interactive) {
                 Ok(mounted) => mounted,
                 Err(err) => {
@@ -1811,36 +1822,17 @@ impl ComputersManager {
             }
         };
 
-        // Atomic switch (`DP-036`): wait for `Mounted` (and initial screen/output if requested)
-        // while holding the prior active scene unchanged and gating input.
+        // Atomic switch (`DP-036`): wait for `Mounted` while holding the prior active scene
+        // unchanged and gating input. A pane without a measured grid mounts only once it shows.
         let wait_ms = req
             .wait_for_first_frame_ms
             .unwrap_or(DEFAULT_OPEN_FRAME_WAIT_MS);
-        if wait_ms > 0 {
-            let mut vm_rx = pane.subscribe_view_model();
-            let deadline = tokio::time::Instant::now() + Duration::from_millis(wait_ms);
-            loop {
-                let vm = vm_rx.borrow().clone();
-                let mounted = vm.control_state != "Mounting" && vm.control_state != "Unmounted";
-                let target_ready = if req.auto_take {
-                    vm.control_state == "Controlled"
-                } else {
-                    mounted
-                };
-                if target_ready {
-                    break;
-                }
-                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-                if remaining.is_zero() {
-                    break;
-                }
-                if tokio::time::timeout(remaining, vm_rx.changed())
-                    .await
-                    .is_err()
-                {
-                    break;
-                }
-            }
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(wait_ms);
+        if !pane.awaits_first_mount() {
+            wait_for_control_state(&pane, deadline, |state| {
+                state != "Mounting" && state != "Unmounted"
+            })
+            .await;
         }
 
         // Commit atomic switch: hide prior pane (keeping its session mounted in background!) and
@@ -1893,6 +1885,13 @@ impl ComputersManager {
                 }
                 state.history.push(next_hist);
                 state.history_index = state.history.len().saturating_sub(1);
+            }
+        }
+
+        if req.take_control {
+            pane.request_take();
+            if !pane.awaits_first_mount() {
+                wait_for_control_state(&pane, deadline, |state| state == "Controlled").await;
             }
         }
 
@@ -1967,6 +1966,7 @@ impl ComputersManager {
             {
                 next_pane.set_visible(true);
                 next_pane.set_focused(true);
+                next_pane.request_take();
             }
             state.history_index = next_idx;
             state.active_environment_id = target.environment_id;

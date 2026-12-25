@@ -40,7 +40,7 @@ pub use sigo_terminal_input::{KeyRoute, LineEdit, TextRoute, route_key, route_te
 pub use sigo_terminal_machine::{
     DefaultColors, GridSize, HANDOFF_DWELL_MS, HANDOFF_IDLE_MS, HANDOFF_TTL_MS, HandoffAction,
     HandoffEntry, HandoffEvent, HandoffMachine, HandoffPhase, HandoffTarget, ObservingBanner,
-    TakeOutcome, TakePolicy, ViewerPresence,
+    TakeOutcome, ViewerPresence,
 };
 pub use sigo_vt::{
     CursorStyle, KeyAction, KeyInput, KeyMods, MouseAction, MouseButton, MouseFormat, MouseInput,

@@ -21,6 +21,7 @@ mod render_thread;
 pub(crate) mod resize_tx;
 pub(crate) mod secure_input;
 mod submitter;
+pub(crate) mod viewport;
 mod vsync;
 
 use std::cell::RefCell;
@@ -394,7 +395,7 @@ impl NativeComponent for PaneComponent {
                     && let Ok((_, workbench)) = crate::workbench_handles()
                     && let Some(pane) = workbench.terminal_pane(pane_id)
                 {
-                    pane.set_visible(visible);
+                    pane.set_drawn(visible);
                 }
             }
             "focused" => {

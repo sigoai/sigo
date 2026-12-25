@@ -606,7 +606,16 @@ async fn spawn_lane(
                             );
                         }
                     }
-                    DownstreamRecord::Size { .. } | DownstreamRecord::InputReceipt { .. } => {}
+                    DownstreamRecord::Size {
+                        mount_id,
+                        cols,
+                        rows,
+                    } => {
+                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                            pane.on_pty_size(sigo_terminal_machine::GridSize::new(cols, rows));
+                        }
+                    }
+                    DownstreamRecord::InputReceipt { .. } => {}
                 }
             }
         }
@@ -791,6 +800,7 @@ mod tests {
             )
             .unwrap();
         pane.on_mounted();
+        pane.take_control();
         pane.on_control(
             5,
             1,
@@ -818,8 +828,7 @@ mod tests {
         session.shutdown().await;
     }
 
-    /// The render loop sends the viewport's grid only while the pane does not observe, so a loop
-    /// that parked while it observed has to look again.
+    /// Control resizes the local VT, so a parked render loop has to draw again.
     #[tokio::test]
     async fn a_control_change_wakes_the_render_loop() {
         let (upstream_tx, _upstream) = mpsc::unbounded_channel();
@@ -853,6 +862,7 @@ mod tests {
         let wake = Arc::new(CountingWake(AtomicUsize::new(0)));
         pane.set_wake_sink(Arc::<CountingWake>::clone(&wake));
         pane.on_mounted();
+        pane.take_control();
         let (wakes, drawn) = (wake.0.load(Ordering::SeqCst), pane.dirty_generation());
 
         pane.on_control(
@@ -904,6 +914,7 @@ mod tests {
             read_upstream_record(&mut upstream, &mut decoder).await,
             UpstreamRecord::Mount { mount_id: 1, .. }
         ));
+        pane.take_control();
         send(&DownstreamRecord::Mounted { mount_id: 1 });
         send(&DownstreamRecord::Control {
             mount_id: 1,
@@ -1095,7 +1106,8 @@ mod tests {
         );
         assert!(up_rx.try_recv().is_err());
 
-        // Daemon acknowledges Mount -> auto_take sends Take with presize 90x28.
+        // The user focuses the pane: once the Mount is acknowledged, Take asks for 90x28.
+        pane.take_control();
         down_tx
             .send(encode_downstream(&DownstreamRecord::Mounted { mount_id: 1 }).unwrap())
             .unwrap();
@@ -1228,14 +1240,17 @@ mod tests {
         .unwrap();
         assert!(wake.0.load(Ordering::SeqCst) > wakes_after_attach);
 
-        // Hide pane locally: upstream keeps streaming into `sigo-vt`, while wake count MUST stay
-        // unchanged (0 GPU renders, ADR-0087 section 4).
+        // Hiding the pane reaches the Host daemon, which keeps streaming into `sigo-vt`, while the
+        // wake count MUST stay unchanged (0 GPU renders, ADR-0087 section 4).
         pane.set_visible(false);
         assert!(!pane.is_visible());
-        assert!(
-            up_rx.try_recv().is_err(),
-            "local render hide must not pause upstream VT stream"
-        );
+        assert!(matches!(
+            read_upstream_record(&mut up_rx, &mut up_dec).await,
+            UpstreamRecord::Visibility {
+                mount_id: 1,
+                visible: false
+            }
+        ));
         let wakes_while_hidden = wake.0.load(Ordering::SeqCst);
         down_tx
             .send(
@@ -1271,15 +1286,11 @@ mod tests {
         pane.set_visible(true);
         assert!(wake.0.load(Ordering::SeqCst) > wakes_while_hidden);
 
-        // Explicit upstream visibility toggle still emits `UpstreamRecord::Visibility` for remote
-        // bandwidth/attention handoff (SIGO-1056).
-        pane.set_upstream_visible(false);
-        let vis_rec = read_upstream_record(&mut up_rx, &mut up_dec).await;
         assert!(matches!(
-            vis_rec,
+            read_upstream_record(&mut up_rx, &mut up_dec).await,
             UpstreamRecord::Visibility {
                 mount_id: 1,
-                visible: false
+                visible: true
             }
         ));
 

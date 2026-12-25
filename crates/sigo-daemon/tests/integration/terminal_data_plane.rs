@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use herdr_client::framing::Grid;
+use herdr_client::session::{CoreSession, CoreSessionOptions};
+use herdr_client::viewer::{TerminalViewer, ViewerOptions};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_channel::{StreamOptions, StreamPriority};
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
@@ -111,6 +114,20 @@ impl IsolatedHc {
         .stderr(Stdio::null());
         let status = cmd.status().expect("spawn hc bg terminal");
         assert!(status.success(), "hc run --bg failed for {name}");
+    }
+
+    /// The size core reports for a terminal.
+    fn size(&self, name: &str) -> (u64, u64) {
+        let output = Command::new(&self.hc_bin)
+            .args(["get", name, "--json"])
+            .env("HOME", &self.home)
+            .env("HC_SOCKET", &self.socket_path)
+            .stdin(Stdio::null())
+            .output()
+            .expect("hc get");
+        let terminal: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+        let side = |key: &str| terminal[key].as_u64().expect("a size");
+        (side("cols"), side("rows"))
     }
 }
 
@@ -1086,8 +1103,8 @@ async fn take_control(
     let take = UpstreamRecord::Take {
         mount_id,
         take_id,
-        cols: 80,
-        rows: 24,
+        cols: 111,
+        rows: 33,
         resume: false,
     };
     stream.send(encode_upstream(&take).unwrap()).await.unwrap();
@@ -1226,6 +1243,112 @@ async fn the_later_of_two_connections_that_arrive_together_takes_control() {
         assert_eq!(answer, TakeResult::Taken, "the {name} connection");
         streams.push(stream);
     }
+    client.close();
+    daemon.stop().await;
+}
+
+/// The Host daemon attaches to core for every mount. A viewer that only observes must leave the
+/// PTY at the size the program has (ADR-0095).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn observing_never_changes_the_size_of_the_pty() {
+    let dir = TempDirGuard::new("sigo-passive");
+    let Some(hc) = IsolatedHc::start(dir.path()) else {
+        eprintln!("skipping real-hc passive mount test: `hc` binary not found");
+        return;
+    };
+    let report_resizes = "import signal,time\nsignal.signal(signal.SIGWINCH,lambda *_:print('resized',flush=True))\nwhile True: time.sleep(1)\n";
+    hc.run_bg("sized", &["python3", "-u", "-c", report_resizes]);
+    hc.run_bg("fresh", &["python3", "-u", "-c", report_resizes]);
+    let state_dir = dir.path().join("state");
+    let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
+        state_dir: state_dir.clone(),
+        app_version: "0.0.0-test".to_owned(),
+        host: "127.0.0.1".to_owned(),
+        managed: false,
+        core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
+        handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
+        replica_credential_reader: None,
+    })
+    .await
+    else {
+        panic!("daemon failed to start")
+    };
+    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(2))
+        .await
+        .expect("connect");
+    // Another device controls one of the terminals at its own size.
+    let holder = client.open_terminal_records_stream().unwrap();
+    let mount = UpstreamRecord::Mount {
+        mount_id: 1,
+        client: ClientInstanceId([2; 16]),
+        visible: true,
+        screen_only: false,
+        reference: find_terminal_ref(&client, "sized").await,
+        mode: MountMode::Standard,
+    };
+    holder.send(encode_upstream(&mount).unwrap()).await.unwrap();
+    assert_eq!(
+        take_control(&holder, &mut RecordDecoder::downstream(), 1, 1).await,
+        TakeResult::Taken
+    );
+    let before = [hc.size("sized"), hc.size("fresh")];
+    assert_eq!(before[0], (111, 33), "the size of its holder");
+    assert_ne!(before[1], (80, 24), "a placeholder size would not show");
+
+    let stream = client.open_terminal_records_stream().unwrap();
+    for (mount_id, name, visible) in [(1, "sized", true), (2, "sized", false), (3, "fresh", true)] {
+        let mount = UpstreamRecord::Mount {
+            mount_id,
+            client: ClientInstanceId([1; 16]),
+            visible,
+            screen_only: false,
+            reference: find_terminal_ref(&client, name).await,
+            mode: MountMode::Resume(None),
+        };
+        stream.send(encode_upstream(&mount).unwrap()).await.unwrap();
+    }
+    let mut decoder = RecordDecoder::downstream();
+    let mut mounted = 0;
+    while let Ok(received) = tokio::time::timeout(Duration::from_secs(2), stream.recv()).await {
+        let chunk = received.expect("mux recv").expect("stream open");
+        for record in decoder.push(&chunk).expect("decode downstream") {
+            match record {
+                DownstreamRecord::Mounted { .. } => mounted += 1,
+                DownstreamRecord::Size {
+                    mount_id: 1 | 2,
+                    cols,
+                    rows,
+                } => assert_eq!((cols, rows), (111, 33), "an observer learns the PTY's size"),
+                DownstreamRecord::Unmounted { reason, .. } => panic!("unmounted: {reason:?}"),
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(mounted, 3);
+    assert_eq!([hc.size("sized"), hc.size("fresh")], before);
+
+    // Herdr sizes the other terminal and leaves again. The observer stays attached, and core does
+    // not size the PTY for it.
+    let core = CoreSession::connect(&hc.socket_path, CoreSessionOptions::default())
+        .await
+        .expect("core session");
+    let address = find_terminal_ref(&client, "fresh").await.address;
+    let mut herdr = TerminalViewer::open_active(
+        &core,
+        address,
+        ViewerOptions {
+            initial_grid: Grid { cols: 90, rows: 25 },
+            ..ViewerOptions::default()
+        },
+    )
+    .await
+    .expect("open active");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(hc.size("fresh"), (90, 25));
+    herdr.close();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(hc.size("fresh"), before[1], "core's own size again");
     client.close();
     daemon.stop().await;
 }
