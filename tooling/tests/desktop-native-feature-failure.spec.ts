@@ -1,5 +1,3 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -12,6 +10,7 @@ import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-git
 import { listBotInbox } from "../../contexts/bots/src/client.ts";
 import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { followCoreEvents, isSizeEvent } from "./core-events.ts";
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { gateDaemonSocket, type DaemonSocketGate } from "./daemon-socket-gate.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
@@ -40,31 +39,16 @@ function sigoIsBuilt(): boolean {
   }
 }
 
-/** Collects what `hc events` prints about the isolated core, one JSON line per event. */
-function followCoreEvents(env: NodeJS.ProcessEnv) {
-  const child = spawn(hc!, ["events", "--json"], { env, stdio: ["ignore", "pipe", "inherit"] });
-  let printed = "";
-  child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-    printed += chunk;
-  });
-  return {
-    lines: () => printed.split("\n").filter(Boolean),
-    running: () => child.exitCode === null && child.signalCode === null,
-    async stop() {
-      if (child.exitCode !== null || child.signalCode !== null) return;
-      const stopped = once(child, "exit");
-      child.kill();
-      await stopped;
-    },
+/** Opening Desktop only observes; the click takes control (ADR-0095). */
+async function takeControl(client: NativeDesktopSession["client"]) {
+  const paneControl = async () => {
+    const { panes } = controlSchema.parse(await client.call("workbench.snapshot"));
+    return panes.find(({ paneId }) => paneId === PANE)?.controlState;
   };
+  await expect.poll(paneControl, { timeout: 20_000 }).toBe("Observing");
+  await client.call("test.window.clickTerminal", { paneId: PANE });
+  await expect.poll(paneControl, { timeout: 20_000 }).toBe("Controlled");
 }
-
-async function paneControl(client: NativeDesktopSession["client"]) {
-  const { panes } = controlSchema.parse(await client.call("workbench.snapshot"));
-  return panes.find(({ paneId }) => paneId === PANE)?.controlState;
-}
-
-const isSizeEvent = (line: string) => /"(?:type|event|kind)":\s*"size"/.test(line);
 
 test.describe("native NSH desktop with a failing feature @desktop-native", () => {
   test.skip(
@@ -134,12 +118,12 @@ test.describe("native NSH desktop with a failing feature @desktop-native", () =>
     const { coreSocket, stateDir, env, readBotInbox } = await startWithFailingBots();
 
     gate = await gateDaemonSocket(stateDir);
-    events = followCoreEvents(env);
+    events = followCoreEvents(hc!, env);
     const sizeEvents = () => events!.lines().filter(isSizeEvent).length;
     await expect.poll(() => events!.lines().length, { timeout: 10_000 }).toBeGreaterThan(0);
     app = await launchNativeDesktop(root!, { coreSocket, env: { SIGO_MANAGE_HOST_DAEMON: "0" } });
     const { client } = app;
-    await expect.poll(() => paneControl(client), { timeout: 20_000 }).toBe("Controlled");
+    await takeControl(client);
     const [before] = await waitForStablePaneGrids(client, [{ paneId: PANE, probe: core!.probe }]);
     // Desktop took the terminal at its own size, so this reader does see size events.
     expect(sizeEvents()).toBeGreaterThan(0);
@@ -184,7 +168,7 @@ test.describe("native NSH desktop with a failing feature @desktop-native", () =>
       .toContain("Bots unavailable");
     expect(await label("sidebar-inbox-unavailable")).toBe("");
 
-    await expect.poll(() => paneControl(client), { timeout: 20_000 }).toBe("Controlled");
+    await takeControl(client);
     await client.dispatchIntent({ type: "sendPaneInput", paneId: PANE, text: "ok" });
     await expect.poll(async () => (await core!.probe()).keys, { timeout: 10_000 }).toBe(hex("ok"));
 

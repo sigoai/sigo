@@ -105,6 +105,7 @@ async fn setup_taking_pane(cols: u16, rows: u16) -> PaneSetup {
 
     let mut dec = RecordDecoder::<UpstreamRecord>::upstream();
     let _mount = next_upstream(&mut up_rx, &mut dec).await;
+    pane.take_control();
     down_tx
         .send(encode_downstream(&DownstreamRecord::Mounted { mount_id: 1 }).unwrap())
         .unwrap();

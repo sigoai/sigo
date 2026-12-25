@@ -33,13 +33,15 @@ use sigo_terminal_client::{KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+#[cfg(target_os = "macos")]
+use crate::appkit::pane::viewport::PaneViewport;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::state::ShellError;
 use crate::workbench::{ActiveCatalog, ConnectedCoreHandle, WorkbenchManager, computer_offline};
 pub use targets::LayoutTarget;
 use worktree_picker::WorktreeEntry;
 
-/// Reserved mounted pane ID for the active Terminal Peek overlay (`auto_take = false`).
+/// Reserved mounted pane ID for the active Terminal Peek overlay.
 pub const PEEK_PANE_ID: &str = "__sigo_peek__";
 
 #[cfg(target_os = "macos")]
@@ -751,6 +753,9 @@ pub enum LayoutShellIntent {
         space_id: Option<String>,
         #[serde(rename = "tabId")]
         tab_id: String,
+        /// Sigo brings back what the window showed, so the Tab gets no attention.
+        #[serde(default)]
+        restored: bool,
     },
     StepTab {
         delta: isize,
@@ -857,6 +862,81 @@ pub enum LayoutShellIntent {
     },
 }
 
+/// Whether an intent turns the user's attention to the focused pane, which then takes control
+/// (ADR-0016). Layout changes, restored views and Peek are passive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PaneAttention {
+    Given,
+    /// Closing something matters only to the pane that gets the keyboard next.
+    IfFocusMoves,
+    None,
+}
+
+impl PaneAttention {
+    fn of(intent: &LayoutShellIntent) -> Self {
+        match intent {
+            LayoutShellIntent::SelectTab { restored, .. } if *restored => Self::None,
+            LayoutShellIntent::CreateSpace { .. }
+            | LayoutShellIntent::CreateTab { .. }
+            | LayoutShellIntent::CreateAgentTab { .. }
+            | LayoutShellIntent::CreateSplit { .. }
+            | LayoutShellIntent::SplitPane { .. }
+            | LayoutShellIntent::RerunPane { .. }
+            | LayoutShellIntent::ReopenClosed
+            | LayoutShellIntent::EnterWorktree { .. }
+            | LayoutShellIntent::EnterWorktreeBranch { .. }
+            | LayoutShellIntent::SelectRemoteMachine { .. }
+            | LayoutShellIntent::SelectSpace { .. }
+            | LayoutShellIntent::SelectTab { .. }
+            | LayoutShellIntent::StepTab { .. }
+            | LayoutShellIntent::FocusPane { .. }
+            | LayoutShellIntent::FocusTerminal { .. }
+            | LayoutShellIntent::FocusPaneDirection { .. }
+            | LayoutShellIntent::StepPaneFocus { .. }
+            | LayoutShellIntent::PinPeek { .. } => Self::Given,
+            LayoutShellIntent::ClosePane { .. }
+            | LayoutShellIntent::CloseTab { .. }
+            | LayoutShellIntent::CloseSpace { .. }
+            | LayoutShellIntent::AnswerCloseQuestion { .. }
+            | LayoutShellIntent::QueueRapidClosePane { .. } => Self::IfFocusMoves,
+            _ => Self::None,
+        }
+    }
+}
+
+/// The room that the frame and title of a pane take from its place in the layout, in points.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct MeasuredPane {
+    solo: bool,
+    viewport: PaneViewport,
+    frame: (f64, f64),
+}
+
+/// Everything the grids of the panes out of sight follow from.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Debug, PartialEq)]
+struct HiddenPaneSizing {
+    core_id: String,
+    version: u64,
+    visible: Vec<String>,
+    stage: StageSize,
+    measured: Vec<MeasuredPane>,
+}
+
+#[cfg(target_os = "macos")]
+impl HiddenPaneSizing {
+    /// The measured pane that is framed like one that is, or is not, alone in its Tab. A notice in
+    /// a pane takes room from its terminal for a while, so the one with the most room counts.
+    fn sample(&self, solo: bool) -> Option<&MeasuredPane> {
+        self.measured.iter().min_by(|a, b| {
+            (a.solo != solo)
+                .cmp(&(b.solo != solo))
+                .then(a.frame.1.total_cmp(&b.frame.1))
+        })
+    }
+}
+
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum ActiveTreeNodeJson {
@@ -932,6 +1012,8 @@ struct LayoutControllerInner {
     clipboard: Mutex<String>,
     /// Tracks mounted layout pane IDs managed by this controller (`pane_id -> terminal_id`).
     mounted_layout_panes: Mutex<BTreeMap<String, String>>,
+    #[cfg(target_os = "macos")]
+    hidden_pane_sizing: Mutex<Option<HiddenPaneSizing>>,
     pane_edit_notice: Mutex<(u32, String)>,
     shell_completions: Mutex<shell_completion::ShellCompletions>,
     #[cfg(target_os = "macos")]
@@ -982,6 +1064,8 @@ impl LayoutController {
                 live_resize_presents: AtomicU64::new(0),
                 clipboard: Mutex::new(String::new()),
                 mounted_layout_panes: Mutex::new(BTreeMap::new()),
+                #[cfg(target_os = "macos")]
+                hidden_pane_sizing: Mutex::new(None),
                 pane_edit_notice: Mutex::default(),
                 shell_completions: Mutex::default(),
                 #[cfg(target_os = "macos")]
@@ -1602,12 +1686,31 @@ impl LayoutController {
                 None => self.snapshot(),
             });
         };
+        let attention = PaneAttention::of(&intent);
+        let focused_before = self.focused_pane();
         // Keep the bridge future small when callers dispatch through their own async commands.
         let outcome = Box::pin(self.apply_layout_intent(intent)).await;
+        if outcome.is_ok()
+            && let Some(focused) = self.focused_pane()
+            && match attention {
+                PaneAttention::Given => true,
+                PaneAttention::IfFocusMoves => focused_before.as_ref() != Some(&focused),
+                PaneAttention::None => false,
+            }
+        {
+            self.inner.workbench.attend_pane(&focused);
+        }
         if let Some((at, env, client)) = self.active_layout() {
             self.end_closed_programs(at, env, client);
         }
         outcome
+    }
+
+    /// The pane that has the keyboard, unless a Peek covers it.
+    fn focused_pane(&self) -> Option<String> {
+        let view = self.current_client()?.snapshot();
+        view.focused_pane_id
+            .filter(|id| view.peek.is_none() && view.visible_pane_ids.contains(id))
     }
 
     async fn apply_layout_intent(
@@ -2196,7 +2299,9 @@ impl LayoutController {
                 client.select_space(&space_id);
                 Ok(self.reconcile_and_publish().await)
             }
-            LayoutShellIntent::SelectTab { space_id, tab_id } => {
+            LayoutShellIntent::SelectTab {
+                space_id, tab_id, ..
+            } => {
                 let view = client.snapshot();
                 let sp = space_id
                     .or_else(|| Some(view.model.space_of_tab(&tab_id)?.id.clone()))
@@ -2256,20 +2361,12 @@ impl LayoutController {
                 );
                 let _ = self.publish_from_view(&view);
 
-                // Mount Peek terminal in `Observing` mode (`auto_take = false`) with requested initial grid (`DP-064`).
+                // The Peek observes until a key, paste or click (`DP-064`); its surface measures the grid.
                 self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
                 let _ = self
                     .inner
                     .workbench
-                    .mount_pane_with_options(
-                        String::from(PEEK_PANE_ID),
-                        Some(terminal_id),
-                        cols,
-                        rows,
-                        true,
-                        false,
-                        false,
-                    )
+                    .mount_overlay_pane(String::from(PEEK_PANE_ID), terminal_id, true)
                     .await;
                 let _ = self.inner.workbench.sync_store_snapshot();
                 Ok(self.publish_from_view(&client.snapshot()))
@@ -2325,16 +2422,6 @@ impl LayoutController {
                 title,
                 status,
             } => {
-                let cols = client
-                    .snapshot()
-                    .peek
-                    .as_ref()
-                    .map_or(96, |p| p.initial_cols);
-                let rows = client
-                    .snapshot()
-                    .peek
-                    .as_ref()
-                    .map_or(28, |p| p.initial_rows);
                 let view = client.peek_browse_helper(
                     terminal_id.clone(),
                     title,
@@ -2345,15 +2432,7 @@ impl LayoutController {
                 let _ = self
                     .inner
                     .workbench
-                    .mount_pane_with_options(
-                        String::from(PEEK_PANE_ID),
-                        Some(terminal_id),
-                        cols,
-                        rows,
-                        true,
-                        false,
-                        false,
-                    )
+                    .mount_overlay_pane(String::from(PEEK_PANE_ID), terminal_id, true)
                     .await;
                 Ok(self.publish_from_view(&client.snapshot()))
             }
@@ -2364,14 +2443,10 @@ impl LayoutController {
                     let _ = self
                         .inner
                         .workbench
-                        .mount_pane_with_options(
+                        .mount_overlay_pane(
                             String::from(PEEK_PANE_ID),
-                            Some(peek.terminal_id.clone()),
-                            peek.initial_cols,
-                            peek.initial_rows,
+                            peek.terminal_id.clone(),
                             true,
-                            false,
-                            false,
                         )
                         .await;
                 }
@@ -2807,6 +2882,8 @@ impl LayoutController {
                                 if controller.inner.workbench.take_input_refusal(&view.visible_pane_ids) {
                                     controller.record_pane_edit_notice(INPUT_REFUSED);
                                 }
+                                #[cfg(target_os = "macos")]
+                                controller.size_hidden_panes(view, false);
                                 let _ = controller.publish_if_changed(view);
                             }
                         });
@@ -2880,6 +2957,8 @@ impl LayoutController {
         while let Some(client) = self.current_client() {
             let view = client.snapshot();
             self.reconcile_mounted_panes(&view).await;
+            #[cfg(target_os = "macos")]
+            self.size_hidden_panes(&view, true);
             #[cfg(target_os = "macos")]
             let mut uncovered = None;
             let published = client.with_current_view(|current| {
@@ -3044,6 +3123,78 @@ impl LayoutController {
         }
     }
 
+    /// Gives every pane out of sight the grid it will have on screen, so it mounts, passively, and
+    /// its first take already has the right size (ADR-0095). Its surface does not exist, so the
+    /// measure comes from a pane on screen: same font, same frame, another place in the layout.
+    /// Until one has been measured the panes out of sight stay unmounted.
+    #[cfg(target_os = "macos")]
+    fn size_hidden_panes(&self, view: &LayoutSceneView, remounted: bool) {
+        let shown = self.solve_active_geometry(view);
+        let solo = shown.panes.iter().filter(|pane| pane.visible).count() == 1;
+        let measured: Vec<MeasuredPane> = shown
+            .panes
+            .iter()
+            .filter(|pane| pane.visible)
+            .filter_map(|pane| {
+                let viewport = self
+                    .inner
+                    .workbench
+                    .render_metrics(&pane.pane_id)
+                    .viewport()?;
+                let (width, height) = viewport.points();
+                let frame = (pane.rect.width - width, pane.rect.height - height);
+                Some(MeasuredPane {
+                    solo,
+                    viewport,
+                    frame,
+                })
+            })
+            .collect();
+        let sizing = HiddenPaneSizing {
+            core_id: view.core_id.clone(),
+            version: view.version,
+            visible: view.visible_pane_ids.clone(),
+            stage: shown.stage,
+            measured,
+        };
+        {
+            let mut last = self
+                .inner
+                .hidden_pane_sizing
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !remounted && last.as_ref() == Some(&sizing) {
+                return;
+            }
+            *last = Some(sizing.clone());
+        }
+        let tabs = view.model.spaces.iter().flat_map(|space| &space.tabs);
+        for tab in tabs {
+            let solo = tab.panes().len() == 1;
+            let Some(sample) = sizing.sample(solo) else {
+                return;
+            };
+            let solved = solve_layout_geometry_with_overrides(&tab.root, sizing.stage, None, &[]);
+            for placed in &solved.panes {
+                if view.visible_pane_ids.contains(&placed.pane_id) {
+                    continue;
+                }
+                let Some(pane) = self.inner.workbench.terminal_pane(&placed.pane_id) else {
+                    continue;
+                };
+                let viewport = sample.viewport.with_points(
+                    placed.rect.width - sample.frame.0,
+                    placed.rect.height - sample.frame.1,
+                );
+                let grid = viewport.grid();
+                if pane.viewport_grid() != Some(grid) {
+                    let (cell_width, cell_height) = viewport.cell_px;
+                    pane.resize(grid.cols, grid.rows, cell_width, cell_height);
+                }
+            }
+        }
+    }
+
     fn infer_writer_mode(&self, view: &LayoutSceneView) -> bool {
         let Some(fid) = view.focused_pane_id.as_deref() else {
             return true;
@@ -3083,7 +3234,9 @@ impl LayoutController {
             if !pane_rect.visible {
                 continue;
             }
-            if let Some(pane) = self.inner.workbench.terminal_pane(&pane_rect.pane_id) {
+            if let Some(pane) = self.inner.workbench.terminal_pane(&pane_rect.pane_id)
+                && !pane.awaits_first_mount()
+            {
                 let vm = pane.view_model();
                 let (next_cols, next_rows) = presize_grid_from_rect(
                     pane_rect.rect,
@@ -3289,6 +3442,7 @@ impl LayoutController {
                     .inner
                     .workbench
                     .terminal_pane(PEEK_PANE_ID)
+                    .filter(|pane| !pane.awaits_first_mount())
                     .map(|tp| tp.view_model());
                 let (cols, rows) = match live_peek {
                     Some(vm) => (vm.cols, vm.rows),
@@ -3551,6 +3705,33 @@ fn focus_direction_names(directions: &[SplitDirection]) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::state::ShellStore;
+
+    #[test]
+    fn only_intents_that_turn_the_user_to_a_pane_give_it_attention() {
+        let attention = |intent: serde_json::Value| {
+            PaneAttention::of(&serde_json::from_value(intent).expect("a layout intent"))
+        };
+        let given = [
+            serde_json::json!({ "type": "selectTab", "tabId": "tab" }),
+            serde_json::json!({ "type": "focusPane", "paneId": "pane" }),
+        ];
+        for intent in given {
+            assert_eq!(attention(intent), PaneAttention::Given);
+        }
+        // An update restarts Sigo and brings the Tab back; the user did not select it.
+        assert_eq!(
+            attention(serde_json::json!({ "type": "selectTab", "tabId": "tab", "restored": true })),
+            PaneAttention::None
+        );
+        assert_eq!(
+            attention(serde_json::json!({ "type": "closePane", "paneId": "pane" })),
+            PaneAttention::IfFocusMoves
+        );
+        assert_eq!(
+            attention(serde_json::json!({ "type": "setStageSize", "width": 800, "height": 600 })),
+            PaneAttention::None
+        );
+    }
 
     #[test]
     fn closed_history_upgrades_unversioned_entries_and_persists_tab_focus() {

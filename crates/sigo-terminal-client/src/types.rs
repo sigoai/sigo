@@ -5,7 +5,7 @@
 
 use sigo_environment_client::EnvironmentClientError;
 use sigo_records::records::{FileUploadStatus, PasteResult, TerminalReference, UnmountReason};
-use sigo_terminal_machine::{GridSize, TakePolicy, ViewerPresence};
+use sigo_terminal_machine::{GridSize, ViewerPresence};
 use sigo_vt::{KittyImageData, ScrollbackConfig, VtError};
 use thiserror::Error;
 
@@ -170,9 +170,7 @@ pub struct TerminalPaneConfig {
     /// Target terminal address in the Host daemon.
     pub address: TerminalAddress,
     /// Grid measured from the pane's viewport, or `None` when the layout has not measured it
-    /// yet. Control is never taken at a placeholder grid (ADR-0095): an opened pane without one
-    /// takes control once [`crate::TerminalPane::resize`] or
-    /// [`crate::TerminalPane::measure_viewport`] reports it.
+    /// yet: such a pane mounts once [`crate::TerminalPane::resize`] reports one (ADR-0095).
     pub grid: Option<GridSize>,
     /// Optional initial cell width in device pixels.
     pub cell_width_px: u16,
@@ -182,8 +180,6 @@ pub struct TerminalPaneConfig {
     pub visible: bool,
     /// Whether the pane starts focused.
     pub focused: bool,
-    /// Whether the pane takes write control once mounted or stays `Observing`.
-    pub take: TakePolicy,
     /// Whether this terminal is hosted on a Remote machine target (`hc machine` alias).
     pub is_remote_machine: bool,
     /// Optional fallback working directory when OSC 7 has not been emitted by the shell yet.
@@ -210,7 +206,6 @@ impl TerminalPaneConfig {
             cell_height_px: 0,
             visible: true,
             focused: true,
-            take: TakePolicy::Auto,
             is_remote_machine: false,
             fallback_cwd: None,
             font: TerminalFontSettings::default(),

@@ -51,7 +51,11 @@ async function pollMilestones(
     if (pane && snap.connectionState === "connected") {
       seen.connected ??= performance.now() - tSpawn;
       const metrics = await client.paneMetrics(pane.paneId);
-      if (metrics.renderCount > 0) seen.firstRender ??= performance.now() - tSpawn;
+      if (metrics.renderCount > 0 && seen.firstRender === undefined) {
+        seen.firstRender = performance.now() - tSpawn;
+        // Opening Desktop only observes (ADR-0095), so the user turns to the pane once it shows.
+        await client.call("test.window.clickTerminal", { paneId: pane.paneId });
+      }
       if (metrics.controlState === "Controlled") seen.controlled ??= performance.now() - tSpawn;
       if (seen.promptText === undefined) {
         const grid = await client.paneGridText(pane.paneId);

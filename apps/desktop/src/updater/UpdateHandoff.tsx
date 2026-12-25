@@ -29,7 +29,8 @@ export interface HandoffActions {
 }
 
 const nativeActions: HandoffActions = {
-  selectTab: (tabId) => SigoLayout.dispatch(JSON.stringify({ type: "selectTab", tabId })),
+  selectTab: (tabId) =>
+    SigoLayout.dispatch(JSON.stringify({ type: "selectTab", tabId, restored: true })),
   openPage: (route) => SigoWebSurface.openTab("", route, ""),
 };
 

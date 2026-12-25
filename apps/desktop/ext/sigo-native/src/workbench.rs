@@ -27,9 +27,11 @@ use sigo_host_core::{
 };
 use sigo_terminal_client::{
     GridSize, HistoryBoundary, KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget,
-    TakePolicy, TerminalAddress, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
+    TerminalAddress, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
 
+#[cfg(target_os = "macos")]
+use crate::appkit::pane::viewport::PaneViewport;
 use crate::bundled_runtime::{BundledRuntime, RuntimeSource, VerifiedRuntime};
 use crate::numeric::saturating_u16;
 use crate::runtime::ShellRuntime;
@@ -67,6 +69,9 @@ pub struct PaneRenderMetrics {
     pub render_thread_spawn_count: AtomicU64,
     /// `None` until the first frame.
     cursor_line: watch::Sender<Option<CursorLine>>,
+    /// `None` until the render thread measured the surface.
+    #[cfg(target_os = "macos")]
+    viewport: Mutex<Option<PaneViewport>>,
 }
 
 #[cfg(target_os = "macos")]
@@ -84,6 +89,20 @@ impl PaneRenderMetrics {
             *current = Some(line);
             changed
         });
+    }
+
+    pub(crate) fn record_viewport(&self, viewport: PaneViewport) {
+        *self
+            .viewport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(viewport);
+    }
+
+    pub(crate) fn viewport(&self) -> Option<PaneViewport> {
+        *self
+            .viewport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Records one render thread that exited.
@@ -163,11 +182,11 @@ struct MountPaneArgs {
     pane_id: String,
     requested_terminal: Option<String>,
     layout_core_id: Option<String>,
-    /// Measured grid, or `None` until the pane's render thread measures its viewport.
+    /// Measured grid, or `None` until the pane's render thread measures its viewport. The pane
+    /// mounts with the first one, and mounting is passive (ADR-0095).
     grid: Option<GridSize>,
     visible: bool,
     focused: bool,
-    auto_take: bool,
 }
 
 pub(crate) struct ActiveCatalog {
@@ -515,7 +534,6 @@ impl WorkbenchManager {
                         grid: None,
                         visible: true,
                         focused: true,
-                        auto_take: true,
                     })
                     .await;
             }
@@ -1241,7 +1259,6 @@ impl WorkbenchManager {
                 rows,
                 visible,
                 focused,
-                auto_take,
             } => {
                 self.mount_pane_async(MountPaneArgs {
                     pane_id,
@@ -1250,7 +1267,6 @@ impl WorkbenchManager {
                     grid: cols.zip(rows).map(|(cols, rows)| GridSize::new(cols, rows)),
                     visible: visible.unwrap_or(true),
                     focused: focused.unwrap_or(true),
-                    auto_take: auto_take.unwrap_or(true),
                 })
                 .await?;
                 self.sync_store_snapshot()
@@ -1264,7 +1280,7 @@ impl WorkbenchManager {
                 self.sync_store_snapshot()
             }
             ShellIntent::SetPaneVisibility { pane_id, visible } => {
-                self.set_pane_visibility(&pane_id, visible)?;
+                self.require_pane(&pane_id)?.set_drawn(visible);
                 self.sync_store_snapshot()
             }
             ShellIntent::SendPaneInput { pane_id, text } => {
@@ -1819,7 +1835,6 @@ impl WorkbenchManager {
                                 grid: None,
                                 visible: true,
                                 focused: true,
-                                auto_take: true,
                             })
                             .await;
                     }
@@ -2070,32 +2085,25 @@ impl WorkbenchManager {
         Ok(())
     }
 
-    /// Mounts a terminal pane with explicit `auto_take` control (`false` for `Observing` Peek
-    /// mounts, `true` for interactive workbench panes).
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "parameter struct waits for a second use"
-    )]
-    pub async fn mount_pane_with_options(
+    /// Mounts an overlay pane (Peek or Scratch) beside the layout panes, without unmounting or
+    /// resizing any of them (`DP-091`, `DP-112`). Its surface measures the grid.
+    pub async fn mount_overlay_pane(
         &self,
         pane_id: String,
-        requested_terminal: Option<String>,
-        cols: u16,
-        rows: u16,
+        terminal_id: String,
         visible: bool,
-        focused: bool,
-        auto_take: bool,
     ) -> Result<(), ShellError> {
         self.mount_pane_async(MountPaneArgs {
             pane_id,
-            requested_terminal,
+            requested_terminal: Some(terminal_id),
             layout_core_id: None,
-            grid: Some(GridSize::new(cols, rows)),
+            grid: None,
             visible,
-            focused,
-            auto_take,
+            focused: false,
         })
-        .await
+        .await?;
+        let _ = self.sync_store_snapshot();
+        Ok(())
     }
 
     pub(crate) async fn mount_layout_pane(
@@ -2121,7 +2129,6 @@ impl WorkbenchManager {
             grid: None,
             visible,
             focused: false,
-            auto_take: true,
         })
         .await
     }
@@ -2134,7 +2141,6 @@ impl WorkbenchManager {
             grid,
             visible,
             focused,
-            auto_take,
         } = args;
         let env = self.front_environment()?;
         let session = self.ensure_session_for_env(&env).await?;
@@ -2165,7 +2171,6 @@ impl WorkbenchManager {
         config.is_remote_machine = is_remote_machine;
         config.visible = visible;
         config.focused = focused;
-        config.take = TakePolicy::from_auto_take(auto_take);
         config.font = persisted.font_settings();
 
         let lane = if focused {
@@ -2194,36 +2199,6 @@ impl WorkbenchManager {
         self.inner.store.snapshot()
     }
 
-    /// Mounts an isolated overlay terminal pane (such as the Scratch sheet) with `auto_take = true`
-    /// without touching, unmounting, or resizing any existing layout panes (`DP-091`, `DP-112`).
-    pub async fn mount_overlay_pane(
-        &self,
-        pane_id: String,
-        terminal_id: String,
-        cols: u16,
-        rows: u16,
-    ) -> Result<(), ShellError> {
-        self.mount_pane_with_options(pane_id, Some(terminal_id), cols, rows, true, true, true)
-            .await?;
-        let _ = self.sync_store_snapshot();
-        Ok(())
-    }
-
-    /// Mounts a Scratch overlay pane hidden (`visible = false`) until its generation commit succeeds,
-    /// so stale summons never flash the sheet (`SIGO-1189`).
-    pub async fn mount_scratch_pane_hidden(
-        &self,
-        pane_id: String,
-        terminal_id: String,
-        cols: u16,
-        rows: u16,
-    ) -> Result<(), ShellError> {
-        self.mount_pane_with_options(pane_id, Some(terminal_id), cols, rows, false, false, true)
-            .await?;
-        let _ = self.sync_store_snapshot();
-        Ok(())
-    }
-
     /// Toggles visibility of a single overlay pane without touching other panes (`DP-112`).
     pub fn set_pane_visibility_quiet(
         &self,
@@ -2250,7 +2225,16 @@ impl WorkbenchManager {
 
     /// Updates visibility of `pane_id` if currently mounted.
     pub fn set_pane_visibility_if_present(&self, pane_id: &str, visible: bool) {
-        let _ = self.set_pane_visibility(pane_id, visible);
+        if let Some(pane) = self.terminal_pane(pane_id) {
+            pane.set_visible(visible);
+        }
+    }
+
+    /// Covers or uncovers the screen of a pane that the layout shows, for example with Chat.
+    pub fn set_pane_drawn(&self, pane_id: &str, drawn: bool) {
+        if let Some(pane) = self.terminal_pane(pane_id) {
+            pane.set_drawn(drawn);
+        }
     }
 
     /// Explicitly takes write control of an `Observing` pane (`SIGO-1056`).
@@ -2260,6 +2244,14 @@ impl WorkbenchManager {
         };
         pane.take_control();
         self.sync_store_snapshot()
+    }
+
+    /// The user turned to this pane (opened, selected or focused it): it takes control. Restoring
+    /// focus or showing a pane without the user is passive and does not come here (ADR-0095).
+    pub fn attend_pane(&self, pane_id: &str) {
+        if let Some(pane) = self.terminal_pane(pane_id) {
+            pane.request_take();
+        }
     }
 
     /// Releases every mounted terminal pane upon leaving the terminal view (`DP-075`), sending
@@ -2439,15 +2431,15 @@ impl WorkbenchManager {
                         .len();
                     let pane_id = format!("pane-{pane_idx}");
                     self.mount_pane_async(MountPaneArgs {
-                        pane_id,
+                        pane_id: pane_id.clone(),
                         requested_terminal: Some(newest.terminal_id.clone()),
                         layout_core_id: None,
                         grid: None,
                         visible: true,
                         focused: true,
-                        auto_take: true,
                     })
                     .await?;
+                    self.attend_pane(&pane_id);
                 }
                 Ok(())
             }
@@ -2513,12 +2505,9 @@ impl WorkbenchManager {
         Ok(())
     }
 
-    fn set_pane_visibility(&self, pane_id: &str, visible: bool) -> Result<(), ShellError> {
-        let pane = self
-            .terminal_pane(pane_id)
-            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))?;
-        pane.set_visible(visible);
-        Ok(())
+    fn require_pane(&self, pane_id: &str) -> Result<Arc<TerminalPane>, ShellError> {
+        self.terminal_pane(pane_id)
+            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))
     }
 
     fn require_env(&self) -> Result<EnvironmentClient, ShellError> {
@@ -2591,6 +2580,7 @@ impl WorkbenchManager {
                     pane_summaries.push(PaneSummarySnapshot {
                         pane_id: vm.pane_id,
                         terminal_id: vm.terminal_id,
+                        mount_key: pane.mount_key(),
                         title: vm.title,
                         cols: vm.cols,
                         rows: vm.rows,

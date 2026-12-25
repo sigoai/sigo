@@ -43,6 +43,7 @@ export function ScratchSheetBody(props: ScratchSheetBodyProps) {
             <View class="absolute inset-0 flex-col">
               <TerminalSurface
                 paneId={current.paneId}
+                mountKey={props.scratchPane()?.mountKey}
                 visible={props.present() && props.showTerminal()}
                 focused={
                   !props.exiting() &&

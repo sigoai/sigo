@@ -161,7 +161,10 @@ export function PaneChrome(props: PaneChromeProps) {
   const solo = computed(() => slice().solo);
   const exited = computed(() => slice().exited);
   const exitCode = computed<number | null>(() => slice().exitCode ?? null);
-  const observing = computed(() => slice().controlState === "Observing");
+  // Sigo opens panes without taking control; a terminal that nobody controls needs no notice.
+  const observing = computed(
+    () => slice().controlState === "Observing" && slice().otherHolder.trim().length > 0,
+  );
   const observingSettled = signal(false);
   effect(() => {
     if (!observing()) return;

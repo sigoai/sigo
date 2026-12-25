@@ -169,6 +169,8 @@ test.describe("native NSH desktop external links and local files @desktop-native
       const { col, row } = await cell("MAIL");
       expect((await ux.hoverLink(PANE, col, row)).link).not.toBeNull();
     };
+    // The click takes control and resizes the program, before anything is drawn (ADR-0095).
+    await click("clickTerminal", { paneId: PANE });
     // Core repaints a resized pane without its OSC 8 links, so draw them until they stay.
     let draws = 0;
     await expect(async () => {
