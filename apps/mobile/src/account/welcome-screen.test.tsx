@@ -21,7 +21,7 @@ vi.mock("../platform/theme/useThemeColors.ts", () => ({
 }));
 
 vi.mock("./service-choice.ts", () => ({
-  isOfficial: () => true,
+  isOfficial: (service: URL) => service.origin === "https://api.sigo.sh",
 }));
 
 vi.mock("./service-switch.tsx", () => ({
@@ -193,6 +193,29 @@ describe("WelcomeScreen matches IOSStateEmpty", () => {
       "Sign-in did not complete. Please try again.",
     );
 
+    act(() => renderer.unmount());
+  });
+
+  it("offers the QR code instead of browser sign-in on a server that is not official", () => {
+    const renderer = render(
+      <WelcomeScreen
+        service={new URL("https://sigo.internal.example")}
+        providers={["github", "google"]}
+        signingIn={undefined}
+        signInFailed={false}
+        accountDeleted={false}
+        onSignIn={vi.fn()}
+        onChangeService={vi.fn()}
+        onScan={vi.fn()}
+      />,
+    );
+    const texts = screenReaderTexts(renderer);
+    expect(texts).not.toContain("GitHub");
+    expect(texts).not.toContain("Google");
+    expect(texts).toContain("Scan the QR code on your computer");
+    expect(texts).toContain(
+      'To sign in to this server, open "Add phone" on a signed-in computer and scan its QR code.',
+    );
     act(() => renderer.unmount());
   });
 });
