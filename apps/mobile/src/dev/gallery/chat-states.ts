@@ -362,7 +362,9 @@ export const STATUSES = {
       },
     },
   }),
-  notStarted: chatStatus({ phase: { case: "notStarted", value: {} } }),
+  notStarted: chatStatus({
+    phase: { case: "notStarted", value: { example: 'Try "fix lint errors"' } },
+  }),
   answered: chatStatus({
     phase: { case: "working", value: { since: minutesAgo(0), line: "Thinking" } },
     answered: {
