@@ -69,7 +69,7 @@ pub struct TerminalSession {
 impl TerminalSession {
     /// Opens interactive and background `TerminalRecords` streams on `env` and waits for
     /// `DownstreamRecord::Hello` on both lanes. From then on the session follows the connection
-    /// generations of `env`: it brings its streams back by itself (see [`crate::recovery`]).
+    /// generations of `env`: it brings its streams back by itself.
     pub async fn connect(env: &EnvironmentClient) -> Result<Self, TerminalClientError> {
         env.wait_connected(CONNECTION_WAIT).await?;
         let interactive = env
