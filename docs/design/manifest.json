@@ -818,6 +818,45 @@
     {
       "board": "DeskShell",
       "state": {
+        "bots": "unavailable|needsFix",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/sidebar/SidebarUnavailable.tsx#SidebarUnavailable"
+      },
+      "fixture": "desktop-native:apps/desktop/src/sidebar/DeskSidebar.unavailable.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "inboxUnavailable": "true|false",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/sidebar/SidebarUnavailable.tsx#SidebarUnavailable"
+      },
+      "fixture": "desktop-native:apps/desktop/src/sidebar/DeskSidebar.unavailable.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "bots": "unavailable|needsFix",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bots-sidebar.tsx#BotsSidebarContent"
+      },
+      "fixture": "e2e:tooling/tests/web-bots-unavailable.spec.ts#a Bots database that does not fit says Bots unavailable in the browser while the Space stays open",
+      "status": "partial"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
         "machines": "none|online|offline|empty",
         "platform": "desktop"
       },

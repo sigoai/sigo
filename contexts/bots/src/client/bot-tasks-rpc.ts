@@ -1,5 +1,6 @@
 import {
   BotsService,
+  type BotInboxChange as ProtoBotInboxChange,
   type DaemonRpcClient,
   type CorrectDelegatedAnswerResponse as ProtoCorrectDelegatedAnswerResponse,
   type CreateBotTaskResponse as ProtoCreateBotTaskResponse,
@@ -15,6 +16,7 @@ import {
   botTaskInboxEntrySchema,
   botTaskSchema,
   type BotInboxResponse,
+  type BotTaskInboxEntry,
   type CorrectDelegatedAnswerResponse,
   type CreateBotTaskResponse,
   type ListBotTasksResponse,
@@ -97,14 +99,42 @@ export function decodeUpdateBotPolicyResponse(
   };
 }
 
+function decodeInboxEntries(entriesJson: readonly string[]): BotTaskInboxEntry[] {
+  return entriesJson
+    .filter((raw) => raw.trim().length > 0)
+    .map((raw) => botTaskInboxEntrySchema.parse(JSON.parse(raw) as unknown));
+}
+
 export function decodeGetBotInboxResponse(proto: GetBotInboxResponse): BotInboxResponse {
   return {
     environmentId: proto.environmentId,
     revision: proto.revision,
-    entries: proto.entriesJson
-      .filter((raw) => raw.trim().length > 0)
-      .map((raw) => botTaskInboxEntrySchema.parse(JSON.parse(raw) as unknown)),
+    entries: decodeInboxEntries(proto.entriesJson),
   };
+}
+
+/** What changed in the Bot Inbox since the previous event of one `StreamBots` subscription. */
+export interface BotInboxChange {
+  readonly reset: boolean;
+  readonly entries: readonly BotTaskInboxEntry[];
+  readonly removedTaskIds: readonly string[];
+}
+
+export function decodeBotInboxChange(proto: ProtoBotInboxChange): BotInboxChange {
+  return {
+    reset: proto.reset,
+    entries: decodeInboxEntries(proto.entriesJson),
+    removedTaskIds: proto.removedTaskIds,
+  };
+}
+
+export function applyBotInboxChange(
+  entries: readonly BotTaskInboxEntry[],
+  change: BotInboxChange,
+): readonly BotTaskInboxEntry[] {
+  if (change.reset) return change.entries;
+  const gone = new Set([...change.removedTaskIds, ...change.entries.map(({ taskId }) => taskId)]);
+  return [...entries.filter(({ taskId }) => !gone.has(taskId)), ...change.entries];
 }
 
 export async function listBotTasks(

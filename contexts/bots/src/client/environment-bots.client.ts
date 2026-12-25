@@ -1,6 +1,7 @@
-import { createKeyedStore, type KeyedStore } from "@sigo/state";
+import { createKeyedStore, createStore, type KeyedStore, type StoreApi } from "@sigo/state";
 
 import type { BotStreamEvent, BotSummary, ListBotsResponse } from "../contract.ts";
+import type { BotsProblem } from "./bots-errors.ts";
 
 export interface EnvironmentBotsState {
   readonly online: boolean;
@@ -9,8 +10,11 @@ export interface EnvironmentBotsState {
 
 export interface EnvironmentBotsStore {
   readonly store: KeyedStore<string, EnvironmentBotsState>;
+  /** By Environment key: computers that answer while their Bots do not. */
+  readonly problems: StoreApi<ReadonlyMap<string, BotsProblem>>;
   apply(environmentKey: string, environmentId: string, event: BotStreamEvent): void;
   disconnect(environmentKey: string): void;
+  setProblem(environmentKey: string, problem: BotsProblem | undefined): void;
   patch(
     environmentKey: string,
     update: (bots: readonly BotSummary[]) => readonly BotSummary[],
@@ -19,8 +23,10 @@ export interface EnvironmentBotsStore {
 
 export function createEnvironmentBotsStore(): EnvironmentBotsStore {
   const store = createKeyedStore<string, EnvironmentBotsState>();
+  const problems = createStore<ReadonlyMap<string, BotsProblem>>(() => new Map());
   return {
     store,
+    problems,
     apply(environmentKey, environmentId, event) {
       const current = store.get(environmentKey);
       if (event.kind === "snapshot") {
@@ -47,6 +53,14 @@ export function createEnvironmentBotsStore(): EnvironmentBotsStore {
     disconnect(environmentKey) {
       const current = store.get(environmentKey);
       if (current?.online) store.set(environmentKey, { ...current, online: false });
+    },
+    setProblem(environmentKey, problem) {
+      const known = problems.getState();
+      if (known.get(environmentKey) === problem) return;
+      const next = new Map(known);
+      if (problem) next.set(environmentKey, problem);
+      else next.delete(environmentKey);
+      problems.setState(next, true);
     },
     patch(environmentKey, update) {
       const current = store.get(environmentKey);

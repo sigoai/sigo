@@ -1,5 +1,4 @@
-//! Bots client subset for Desktop native sidebar, Inbox, and Command palette (`ListBots`,
-//! `StreamBots`, `GetBotInbox`; ADR-0087, SIGO-1106).
+//! Bots client subset for Desktop native sidebar, Inbox, and Command palette (`StreamBots`, `GetBotInbox`; ADR-0087, SIGO-1106).
 //!
 //! The writes are `mark_read` on a Bot task (SIGO-1203) and `DeleteBot`. Every other Bot write and
 //! all conversations stay in the Web surface.
@@ -8,8 +7,8 @@
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sigo_protocol::bots::v1::{
-    BotSummary as ProtoBotSummary, DeleteBotRequest, GetBotInboxRequest, GetBotInboxResponse,
-    ListBotsRequest, ListBotsResponse, StreamBotsRequest, StreamBotsResponse, UpdateBotTaskRequest,
+    BotInboxChange, DeleteBotRequest, GetBotInboxRequest, GetBotInboxResponse, StreamBotsRequest,
+    StreamBotsResponse, UpdateBotTaskRequest,
 };
 use sigo_types::error::codes;
 
@@ -17,7 +16,6 @@ use crate::EnvironmentClient;
 use crate::error::{CallError, EnvironmentClientError};
 use crate::transport::{BoxFuture, RpcResponseStreamPort};
 
-pub(crate) const BOTS_LIST_PATH: &str = "/sigo.bots.v1.BotsService/ListBots";
 pub(crate) const BOTS_STREAM_PATH: &str = "/sigo.bots.v1.BotsService/StreamBots";
 pub(crate) const BOTS_GET_INBOX_PATH: &str = "/sigo.bots.v1.BotsService/GetBotInbox";
 pub(crate) const BOTS_UPDATE_TASK_PATH: &str = "/sigo.bots.v1.BotsService/UpdateBotTask";
@@ -33,7 +31,7 @@ pub struct BotAvatarInfo {
 
 /// Read-only summary of a Bot projected for the native Desktop sidebar and palette.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct BotSummaryInfo {
     pub id: String,
     pub environment_id: String,
@@ -54,15 +52,6 @@ pub struct BotSummaryInfo {
     pub needs_you_count: u32,
     pub in_progress_count: u32,
     pub paused_at: Option<i64>,
-}
-
-/// Response from `BotsService/ListBots`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BotsListInfo {
-    pub environment_id: String,
-    pub revision: i64,
-    pub bots: Vec<BotSummaryInfo>,
 }
 
 /// Read-only Bot task Inbox entry parsed from `BotsService/GetBotInbox`.
@@ -104,13 +93,24 @@ pub struct BotInboxInfo {
     pub entries: Vec<BotInboxEntryInfo>,
 }
 
-/// One event yielded by `BotsService/StreamBots`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What changed in the Bot Inbox since the previous event of one stream.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BotInboxChangeInfo {
+    /// `entries` replace everything known before.
+    pub reset: bool,
+    pub entries: Vec<BotInboxEntryInfo>,
+    pub removed_task_ids: Vec<String>,
+}
+
+/// One event yielded by `BotsService/StreamBots`. The events of conversations carry no data here:
+/// conversations stay in the Web surface.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BotsStreamEvent {
     pub kind: String,
-    pub revision: i64,
-    pub protocol_version: u32,
-    pub event_json: String,
+    /// All Bots, on `snapshot` and `bots_updated`.
+    pub bots: Option<Vec<BotSummaryInfo>>,
+    /// Set on every `snapshot`, unless the Host daemon is too old to stream the Bot Inbox.
+    pub inbox: Option<BotInboxChangeInfo>,
 }
 
 /// Server-streaming port for `BotsService/StreamBots`.
@@ -142,12 +142,7 @@ impl BotsStreamPort for RpcBotsStream {
                             "invalid StreamBotsResponse frame: {err}"
                         )))
                     })?;
-                    Ok(Some(BotsStreamEvent {
-                        kind: frame.kind,
-                        revision: frame.revision,
-                        protocol_version: frame.protocol_version,
-                        event_json: frame.event_json,
-                    }))
+                    decode_bots_stream_event(frame).map(Some)
                 }
                 None => Ok(None),
             }
@@ -159,31 +154,57 @@ impl BotsStreamPort for RpcBotsStream {
     }
 }
 
-pub(crate) fn encode_list_bots_request() -> Vec<u8> {
-    ListBotsRequest {}.encode_to_vec()
+pub(crate) fn encode_stream_all_bots_request() -> Vec<u8> {
+    StreamBotsRequest {
+        include_inbox: true,
+        ..Default::default()
+    }
+    .encode_to_vec()
 }
 
-pub(crate) fn decode_list_bots_response(
-    bytes: &[u8],
-) -> Result<BotsListInfo, EnvironmentClientError> {
-    let resp = ListBotsResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Call(CallError::invalid_response(format!(
-            "invalid ListBotsResponse: {err}"
-        )))
-    })?;
-    Ok(BotsListInfo {
-        environment_id: resp.environment_id,
-        revision: resp.revision,
-        bots: resp.bots.into_iter().map(map_bot_summary).collect(),
+fn decode_bots_stream_event(
+    frame: StreamBotsResponse,
+) -> Result<BotsStreamEvent, EnvironmentClientError> {
+    #[derive(Deserialize)]
+    struct WithBots {
+        bots: Vec<BotSummaryInfo>,
+    }
+    let bots = if matches!(frame.kind.as_str(), "snapshot" | "bots_updated") {
+        let event = serde_json::from_str::<WithBots>(&frame.event_json).map_err(|err| {
+            CallError::invalid_response(format!("invalid StreamBots event JSON: {err}"))
+        })?;
+        Some(event.bots)
+    } else {
+        None
+    };
+    Ok(BotsStreamEvent {
+        kind: frame.kind,
+        bots,
+        inbox: frame.inbox.map(decode_bot_inbox_change).transpose()?,
     })
 }
 
-pub(crate) fn encode_stream_bots_request(bot_id: Option<&str>) -> Vec<u8> {
-    StreamBotsRequest {
-        bot_id: bot_id.unwrap_or_default().to_owned(),
-        protocol_version: 0,
-    }
-    .encode_to_vec()
+fn decode_bot_inbox_change(
+    change: BotInboxChange,
+) -> Result<BotInboxChangeInfo, EnvironmentClientError> {
+    Ok(BotInboxChangeInfo {
+        reset: change.reset,
+        entries: decode_bot_inbox_entries(&change.entries_json)?,
+        removed_task_ids: change.removed_task_ids,
+    })
+}
+
+fn decode_bot_inbox_entries(
+    entries_json: &[String],
+) -> Result<Vec<BotInboxEntryInfo>, EnvironmentClientError> {
+    entries_json
+        .iter()
+        .map(|raw| {
+            serde_json::from_str(raw).map_err(|err| {
+                CallError::invalid_response(format!("invalid BotInboxEntryInfo JSON: {err}")).into()
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn encode_get_bot_inbox_request() -> Vec<u8> {
@@ -225,66 +246,17 @@ pub(crate) fn decode_get_bot_inbox_response(
             "invalid GetBotInboxResponse: {err}"
         )))
     })?;
-    let mut entries = Vec::with_capacity(resp.entries_json.len());
-    for raw in resp.entries_json {
-        let entry = serde_json::from_str::<BotInboxEntryInfo>(&raw).map_err(|err| {
-            EnvironmentClientError::Call(CallError::invalid_response(format!(
-                "invalid BotInboxEntryInfo JSON: {err}"
-            )))
-        })?;
-        entries.push(entry);
-    }
     Ok(BotInboxInfo {
         environment_id: resp.environment_id,
         revision: resp.revision,
-        entries,
+        entries: decode_bot_inbox_entries(&resp.entries_json)?,
     })
 }
 
-fn map_bot_summary(bot: ProtoBotSummary) -> BotSummaryInfo {
-    let avatar = bot
-        .avatar
-        .map_or(BotAvatarInfo { seed: 1, tone: 1 }, |a| BotAvatarInfo {
-            seed: a.seed,
-            tone: a.tone,
-        });
-    BotSummaryInfo {
-        id: bot.id,
-        environment_id: bot.environment_id,
-        name: bot.name,
-        preset: bot.preset,
-        avatar,
-        responsibility: bot.responsibility,
-        runtime: bot.runtime,
-        agent_driver: bot.agent_driver,
-        status: bot.status,
-        created_at: bot.created_at,
-        updated_at: bot.updated_at,
-        last_activity_at: bot.last_activity_at,
-        last_message_preview: bot.last_message_preview,
-        last_message_seq: bot.last_message_seq,
-        read_seq: bot.read_seq,
-        unread: bot.unread,
-        needs_you_count: bot.needs_you_count,
-        in_progress_count: bot.in_progress_count,
-        paused_at: bot.has_paused_at.then_some(bot.paused_at),
-    }
-}
-
 impl EnvironmentClient {
-    /// Executes `BotsService/ListBots` (read-only; retries once after silent reconnect on drop).
-    pub async fn list_bots(&self) -> Result<BotsListInfo, EnvironmentClientError> {
-        let req = encode_list_bots_request();
-        let bytes = self.unary_rpc_bytes(BOTS_LIST_PATH, req, true).await?;
-        decode_list_bots_response(&bytes)
-    }
-
-    /// Opens a `BotsService/StreamBots` read-only server stream.
-    pub async fn stream_bots(
-        &self,
-        bot_id: Option<&str>,
-    ) -> Result<Box<dyn BotsStreamPort>, EnvironmentClientError> {
-        let req = encode_stream_bots_request(bot_id);
+    /// Opens a read-only `BotsService/StreamBots` stream of all Bots and of the Bot Inbox.
+    pub async fn stream_all_bots(&self) -> Result<Box<dyn BotsStreamPort>, EnvironmentClientError> {
+        let req = encode_stream_all_bots_request();
         let stream = self.open_server_stream_bytes(BOTS_STREAM_PATH, req).await?;
         Ok(Box::new(RpcBotsStream::new(stream)))
     }
@@ -313,61 +285,65 @@ impl EnvironmentClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sigo_protocol::bots::v1::BotAvatar;
     use sigo_types::error::ErrorKind;
 
-    #[test]
-    fn decodes_list_bots_response_preserving_fields_and_paused_at() {
-        let raw = ListBotsResponse {
-            environment_id: "env-1".into(),
-            revision: 7,
-            bots: vec![
-                ProtoBotSummary {
-                    id: "bot-1".into(),
-                    environment_id: "env-1".into(),
-                    name: "Iris".into(),
-                    preset: "engineering".into(),
-                    avatar: Some(BotAvatar { seed: 1, tone: 2 }),
-                    responsibility: "Review PRs".into(),
-                    runtime: "cloud".into(),
-                    agent_driver: "claude".into(),
-                    status: "active".into(),
-                    created_at: 100,
-                    updated_at: 200,
-                    last_activity_at: 250,
-                    last_message_preview: "#43 guardrail awaiting approval".into(),
-                    last_message_seq: 12,
-                    read_seq: 10,
-                    unread: true,
-                    needs_you_count: 2,
-                    in_progress_count: 1,
-                    has_paused_at: false,
-                    paused_at: 0,
-                    ..Default::default()
-                },
-                ProtoBotSummary {
-                    id: "bot-2".into(),
-                    environment_id: "env-1".into(),
-                    name: "Dependency check".into(),
-                    status: "paused".into(),
-                    has_paused_at: true,
-                    paused_at: 1_700_000_000_000,
-                    ..Default::default()
-                },
-            ],
+    fn frame(event: &serde_json::Value, inbox: Option<BotInboxChange>) -> StreamBotsResponse {
+        StreamBotsResponse {
+            kind: event["kind"].as_str().unwrap().to_owned(),
+            event_json: event.to_string(),
+            inbox,
+            ..Default::default()
         }
-        .encode_to_vec();
+    }
 
-        let decoded = decode_list_bots_response(&raw).unwrap();
-        assert_eq!(decoded.environment_id, "env-1");
-        assert_eq!(decoded.revision, 7);
-        assert_eq!(decoded.bots.len(), 2);
-        assert_eq!(decoded.bots[0].name, "Iris");
-        assert_eq!(decoded.bots[0].avatar, BotAvatarInfo { seed: 1, tone: 2 });
-        assert!(decoded.bots[0].unread);
-        assert_eq!(decoded.bots[0].needs_you_count, 2);
-        assert_eq!(decoded.bots[0].paused_at, None);
-        assert_eq!(decoded.bots[1].paused_at, Some(1_700_000_000_000));
+    #[test]
+    fn a_snapshot_event_carries_the_bots_and_the_inbox() {
+        let entry = serde_json::json!({
+            "botId": "bot-1", "botName": "Iris", "taskId": "task-43", "title": "Approve",
+        });
+        let event = decode_bots_stream_event(frame(
+            &serde_json::json!({
+                "kind": "snapshot",
+                "bots": [
+                    {
+                        "id": "bot-1", "name": "Iris", "avatar": { "seed": 1, "tone": 2 },
+                        "unread": true, "needsYouCount": 2, "pausedAt": null, "guardrails": [],
+                    },
+                    { "id": "bot-2", "name": "Checks", "pausedAt": 1_700_000_000_000_i64 },
+                ],
+            }),
+            Some(BotInboxChange {
+                reset: true,
+                entries_json: vec![entry.to_string()],
+                removed_task_ids: Vec::new(),
+            }),
+        ))
+        .unwrap();
+        let bots = event.bots.unwrap();
+        assert_eq!(bots[0].avatar, BotAvatarInfo { seed: 1, tone: 2 });
+        assert!(bots[0].unread);
+        assert_eq!(bots[0].needs_you_count, 2);
+        assert_eq!(bots[0].paused_at, None);
+        assert_eq!(bots[1].paused_at, Some(1_700_000_000_000));
+        let inbox = event.inbox.unwrap();
+        assert!(inbox.reset);
+        assert_eq!(inbox.entries[0].task_id, "task-43");
+    }
+
+    #[test]
+    fn an_event_of_an_older_or_newer_host_daemon_is_read_as_far_as_it_is_known() {
+        let older = decode_bots_stream_event(frame(
+            &serde_json::json!({ "kind": "bots_updated", "bots": [] }),
+            None,
+        ))
+        .unwrap();
+        assert_eq!(older.bots, Some(Vec::new()));
+        assert_eq!(older.inbox, None);
+
+        let newer =
+            decode_bots_stream_event(frame(&serde_json::json!({ "kind": "something_new" }), None))
+                .unwrap();
+        assert_eq!(newer.bots, None);
     }
 
     #[test]

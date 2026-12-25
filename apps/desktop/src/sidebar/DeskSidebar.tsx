@@ -46,8 +46,11 @@ import {
 import { createAgentSelection } from "./sidebar-selection.ts";
 import { SidebarAccountRow } from "./SidebarAccountRow.tsx";
 import { SidebarAgentList } from "./SidebarAgentList.tsx";
+import { SidebarBotsGroup } from "./SidebarBotsGroup.tsx";
 import { SIDEBAR_HEAD, SIDEBAR_HEAD_NAME, SidebarHeadButton } from "./SidebarHeadButton.tsx";
+import { SidebarSays } from "./SidebarSays.tsx";
 import { type RevealedRow, SidebarTreeRow } from "./SidebarTreeRow.tsx";
+import { SidebarUnavailable } from "./SidebarUnavailable.tsx";
 import { setSpaceIcon, spaceIcons } from "./space-icons.ts";
 import { SpaceIconPicker } from "./SpaceIconPicker.tsx";
 import { currentTimeMs, verificationCodes } from "./spaces-model.ts";
@@ -81,14 +84,6 @@ function without(keys: ReadonlySet<string>, key: string): ReadonlySet<string> {
 
 /** Minutes are what a row shows, so half of one is soon enough. */
 const CLOCK_MS = 30_000;
-
-/** What an empty group holds. Its `+` fills it, so no row repeats that (decision 0186). */
-const says = (empty: Accessor<boolean>, text: string) => () =>
-  empty() ? (
-    <Text class="px-[9px] pt-0.5 pb-1 text-(--text-body-sm) text-fg-subtle select-none">
-      {text}
-    </Text>
-  ) : null;
 
 /**
  * The sidebar under the Search strip (`DeskShell.dc.html`, decision 0179): the places (Bots, and
@@ -321,28 +316,14 @@ export function DeskSidebar(props: DeskSidebarProps) {
           fadingEdgeLength={12}
         >
           {props.bots ? (
-            <View
-              testID="sidebar-group-bots"
-              role="region"
-              accessibilityLabel="Bots"
-              class="shrink-0 flex-col gap-px"
-            >
-              <View
-                testID="sidebar-group-label-bots"
-                class={SIDEBAR_HEAD}
-                onContextMenu={(event) => menus.bots(event.pagePosition)}
-              >
-                <Text class={`flex-1 ${SIDEBAR_HEAD_NAME}`}>Bots</Text>
-                <SidebarHeadButton
-                  testID="sidebar-group-add-bots"
-                  icon="plus"
-                  label={signedIn() ? "New Bot" : "Sign in to create Bots"}
-                  onPress={newBot}
-                />
-              </View>
-              {says(() => botRows().length === 0, "They work while you are away.")}
-              {rows(botRows)}
-            </View>
+            <SidebarBotsGroup
+              bots={props.bots}
+              empty={() => botRows().length === 0}
+              rows={rows(botRows)}
+              actions={actions}
+              onAdd={newBot}
+              onMenu={menus.bots}
+            />
           ) : null}
           <View
             testID="sidebar-group-spaces"
@@ -359,10 +340,22 @@ export function DeskSidebar(props: DeskSidebarProps) {
                 onPress={menus.addPlace}
               />
             </View>
-            {says(() => noSpace() && placeRows().length === 0, "The folders you work in.")}
+            <SidebarSays
+              when={() => noSpace() && placeRows().length === 0}
+              text="The folders you work in."
+            />
             {rows(placeRows)}
           </View>
         </Scroll>
+        <View class="shrink-0 px-2.5 flex-col">
+          <SidebarUnavailable
+            testID="sidebar-inbox-unavailable"
+            feature="Inbox"
+            problem={() => props.inbox?.()?.problem}
+            onRetry={actions.retryInbox}
+            onOpenSettings={() => actions.openSettings("general")}
+          />
+        </View>
         {() =>
           hasAgents() ? (
             <SidebarAgentList
@@ -386,7 +379,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
               <View class={SIDEBAR_HEAD}>
                 <Text class={SIDEBAR_HEAD_NAME}>Agents</Text>
               </View>
-              {says(() => true, "Whoever works in your Spaces.")}
+              <SidebarSays when={() => true} text="Whoever works in your Spaces." />
             </View>
           )
         }

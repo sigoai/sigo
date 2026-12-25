@@ -20,6 +20,7 @@ export {
   useBotConversationSubscription,
   type BotConversationSubscription,
 } from "./use-bot-conversation.ts";
+export type { BotsProblem } from "../client.ts";
 export {
   botActions,
   botMutationPolicy,

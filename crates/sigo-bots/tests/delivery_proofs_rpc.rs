@@ -104,6 +104,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
             &StreamBotsRequest {
                 bot_id: bot_id.clone(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+                ..Default::default()
             },
             RpcCallOptions::default(),
         )
@@ -115,6 +116,27 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         .unwrap()
         .unwrap();
     assert_eq!(first_snap.kind, "snapshot");
+    assert!(first_snap.inbox.is_none(), "nobody asked for the Inbox");
+
+    // A sidebar follows the Inbox on the same kind of stream.
+    let mut sidebar = bots
+        .stream_bots(
+            &StreamBotsRequest {
+                include_inbox: true,
+                ..Default::default()
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let known = tokio::time::timeout(Duration::from_secs(5), sidebar.recv())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+        .inbox
+        .expect("the snapshot has the Inbox");
+    assert!(known.reset);
 
     // 2. Submit Delivery Proof with asleep Live Preview & 2 files.
     let payload_1 = serde_json::json!({
@@ -175,6 +197,29 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         }
     }
     assert!(saw_proof_updated, "expected proof_updated stream event");
+
+    // The task that now waits reaches the sidebar without another call, and unchanged entries do not.
+    let mut waiting = None;
+    for _ in 0..12 {
+        let frame = tokio::time::timeout(Duration::from_secs(5), sidebar.recv())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        if let Some(change) = frame.inbox {
+            assert!(waiting.is_none(), "one change is sent once: {change:?}");
+            waiting = Some(change);
+        }
+        if frame.kind == "bots_updated" {
+            break;
+        }
+    }
+    let waiting = waiting.expect("the Inbox changed");
+    assert!(!waiting.reset);
+    assert_eq!(waiting.entries_json.len(), 1);
+    let entry: serde_json::Value = serde_json::from_str(&waiting.entries_json[0]).unwrap();
+    assert_eq!(entry["taskId"], task_id.as_str());
+    assert_eq!(entry["inboxGroup"], "attention");
 
     // 3. GetBot & ListDeliveryProofs both return the persisted proof.
     let fetched = bots

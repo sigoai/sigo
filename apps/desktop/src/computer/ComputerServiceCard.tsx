@@ -107,10 +107,30 @@ export function ComputerServiceCard(props: ComputerServiceCardProps) {
   );
 }
 
-const MODULE_NAMES: Readonly<Record<string, string>> = {
-  bots: "Bots",
-  connectors: "Connected service",
-};
+/** Names of Host daemon modules, as `computer-service.ts` of the Web app has them. */
+const MODULE_NAMES: ReadonlyMap<string, string> = new Map([
+  ["bots_store", "Bots"],
+  ["connectors_store", "Connected services"],
+  ["core", "Local core"],
+  ["daemon_store", "Sigo data on this computer"],
+  ["environment_store", "Account link"],
+  ["inbox_marks", "Inbox"],
+  ["model-access_store", "Models"],
+  ["relay", "Access from other devices"],
+  ["routines_store", "Routines"],
+  ["runtime_host", "Bot runtime"],
+  ["skills_store", "Skills"],
+  ["workspace_replica", "Offline Workspaces"],
+]);
+
+function moduleName(module: string): string {
+  return module.startsWith("connector:")
+    ? "Connected service"
+    : (MODULE_NAMES.get(module) ?? module);
+}
+
+/** A longer command does not fit in a button; the copied text is the whole one. */
+const SHORT_COMMAND = 24;
 
 const COUNTS = ["No", "One", "Two", "Three", "Four", "Five"] as const;
 
@@ -134,7 +154,7 @@ function DegradedModules(props: {
           const command = module.recoveryAction.startsWith("sigo ") ? module.recoveryAction : "";
           return (
             <SettingsRow
-              title={MODULE_NAMES[module.module] ?? module.module}
+              title={moduleName(module.module)}
               description={command ? module.message : `${module.message}. ${module.recoveryAction}`}
               detail={
                 <Text class="font-mono text-(--text-label) text-fg-subtle">{module.code}</Text>
@@ -143,7 +163,7 @@ function DegradedModules(props: {
               {command ? (
                 <SettingsButton
                   inset
-                  label={`Copy ${command}`}
+                  label={command.length > SHORT_COMMAND ? "Copy command" : `Copy ${command}`}
                   onPress={() => props.onCopy(command)}
                 />
               ) : null}
