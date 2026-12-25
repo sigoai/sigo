@@ -1494,7 +1494,7 @@ impl ShellProjectionController {
                             tokio::time::sleep(STREAM_RETRY_BACKOFF).await;
                         }
                     };
-                    tokio::join!(inbox, bots).0
+                    tokio::join!(inbox, bots);
                 };
                 tokio::select! {
                     () = shutdown.cancelled() => break,
