@@ -2,6 +2,7 @@
 //! again within one blocked request, and the computer does not always know that the earlier question was answered.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,22 +33,31 @@ use crate::inbox_early_and_marks::{connect_local_unix_mux, resolve_hc, run_hc};
 
 /// Stands in for Antigravity, whose questions the computer reads from the screen. Each key answers the question on
 /// the screen and draws the next one. It reports `blocked` once, so all of them share one request.
-const AGENT: &str = r"
-import os, sys, tty
-def ask(number):
-    print('\x1b[2J\x1b[HRequesting permission for:\r\n   touch file-%d\r\n\r\nRun this command?\r\n'
-          '> 1. Yes, run command\r\n  2. No, cancel\r\n\r\n  \u2191/\u2193 Navigate \u00b7 tab Amend\r\nesc to cancel\r\n' % number,
-          end='', flush=True)
-tty.setraw(0)
-number = 1
-ask(number)
-print('\x1b]7501;state=blocked:app=antigravity:kind=permission\x1b\\', end='', flush=True)
-with open(sys.argv[1], 'ab', buffering=0) as typed:
-    while key := os.read(0, 1):
-        typed.write(key)
-        number += 1
-        ask(number)
-";
+///
+/// Chat reads only a version it knows, and asks the program in the terminal for it. So this one answers `--version`
+/// and runs under its own path instead of the interpreter's: the test must not need the real agent on the computer.
+const AGENT: &str = r#"#!/usr/bin/perl
+use strict;
+$| = 1;
+my ($typed, $renamed) = @ARGV;
+if ($typed eq '--version') { print "1.6.0\n"; exit; }
+exit 1 if $typed =~ /^-/;
+exec { $^X } $0, $0, $typed, 'renamed' unless $renamed;
+sub ask {
+    print "\e[2J\e[HRequesting permission for:\r\n   touch file-$_[0]\r\n\r\nRun this command?\r\n",
+        "> 1. Yes, run command\r\n  2. No, cancel\r\n\r\n",
+        "  \xe2\x86\x91/\xe2\x86\x93 Navigate \xc2\xb7 tab Amend\r\nesc to cancel\r\n";
+}
+system('stty', 'raw', '-echo');
+my $number = 1;
+ask($number);
+print "\e]7501;state=blocked:app=antigravity:kind=permission\e\\";
+open(my $log, '>>', $typed) or die;
+while (sysread(STDIN, my $key, 1)) {
+    syswrite($log, $key);
+    ask(++$number);
+}
+"#;
 
 struct Fixture {
     hc: String,
@@ -73,8 +83,9 @@ impl Fixture {
         ensure_private_socket_dir(&state_dir).unwrap();
         let hc_socket = root.join("hc.sock");
         run_hc(&hc, &root, &hc_socket, &["server", "start"]);
-        let agent = root.join("agent.py");
+        let agent = root.join("agy");
         fs::write(&agent, AGENT).unwrap();
+        fs::set_permissions(&agent, fs::Permissions::from_mode(0o755)).unwrap();
         let started: serde_json::Value = serde_json::from_str(&run_hc(
             &hc,
             &root,
@@ -84,8 +95,6 @@ impl Fixture {
                 "--bg",
                 "--no-parent",
                 "--no-notify",
-                "python3",
-                "-u",
                 agent.to_str().unwrap(),
                 root.join("typed").to_str().unwrap(),
             ],
