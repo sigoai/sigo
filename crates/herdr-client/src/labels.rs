@@ -15,6 +15,8 @@ pub const HERDR_TAB_LABEL: &str = "herdr.tab";
 pub const SIGO_BOT_LABEL: &str = "sigo.bot";
 /// Sigo scratch terminal marker label.
 pub const SIGO_SCRATCH_LABEL: &str = "sigo.scratch";
+/// The first thing the user asked in the session of this terminal, written by the Host.
+pub const SIGO_PROMPT_LABEL: &str = "sigo.prompt";
 
 /// Agent attention classification derived from `herdr.seen` and OSC 7501 status (`docs/labels.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -294,6 +295,38 @@ pub(crate) fn resolve_claude_conversation(
         session_id: session.session_id,
         transcript_path,
     })
+}
+
+/// How much of a transcript is read to find its first prompt.
+const FIRST_PROMPT_MAX_BYTES: u64 = 4 * 1024 * 1024;
+const FIRST_PROMPT_MAX_CHARS: usize = 80;
+
+/// The first line the user wrote in the session that `pid` runs, short enough for a name.
+pub fn claude_first_prompt(claude_home: &Path, pid: Option<u32>) -> Option<String> {
+    let session = resolve_claude_conversation(claude_home, pid).ok()?;
+    let transcript = fs::File::open(session.transcript_path).ok()?;
+    BufReader::new(transcript.take(FIRST_PROMPT_MAX_BYTES))
+        .lines()
+        .map_while(Result::ok)
+        .find_map(|line| {
+            let TranscriptLineResult::Entries { entries, .. } = parse_claude_line(&line, None)
+            else {
+                return None;
+            };
+            entries.into_iter().find_map(|entry| match entry.kind {
+                Some(conversation_entry::Kind::Message(message))
+                    if message.kind == MessageKind::User as i32 =>
+                {
+                    let first = message
+                        .text
+                        .lines()
+                        .map(str::trim)
+                        .find(|l| !l.is_empty())?;
+                    Some(truncate_chars(first, FIRST_PROMPT_MAX_CHARS))
+                }
+                _ => None,
+            })
+        })
 }
 
 const IGNORED_CLAUDE_TYPES: &[&str] = &[
@@ -2345,6 +2378,49 @@ async fn start_claude_conversation_tail(
 mod tests {
     use super::*;
     use crate::tail::TranscriptReader;
+
+    #[test]
+    fn a_session_is_named_after_the_first_thing_the_user_wrote() {
+        let home = std::env::temp_dir().join(format!("sigo-first-prompt-{}", std::process::id()));
+        let session_id = "f0fe98ac-0000-4000-8000-000000000001";
+        fs::create_dir_all(home.join("sessions")).unwrap();
+        fs::create_dir_all(home.join("projects/-repo")).unwrap();
+        fs::write(
+            home.join("sessions/42.json"),
+            format!(r#"{{"sessionId":"{session_id}","cwd":"/repo","version":"2.1.358"}}"#),
+        )
+        .unwrap();
+        let user = |id: &str, content: &str| {
+            format!(
+                r#"{{"type":"user","uuid":"{id}","message":{{"role":"user","content":{content}}}}}"#
+            )
+        };
+        let transcript = home.join(format!("projects/-repo/{session_id}.jsonl"));
+        let command = user("u1", r#""<command-name>/clear</command-name>""#);
+        fs::write(&transcript, &command).unwrap();
+        assert_eq!(claude_first_prompt(&home, Some(42)), None);
+
+        let long = "x".repeat(200);
+        let lines = [
+            command,
+            r#"{"type":"mode","mode":"default"}"#.to_owned(),
+            user("u2", &format!(r#""\n  What changed? \nMore: {long}""#)),
+            user("u3", r#""And then?""#),
+        ];
+        fs::write(&transcript, lines.join("\n")).unwrap();
+        assert_eq!(
+            claude_first_prompt(&home, Some(42)).as_deref(),
+            Some("What changed?")
+        );
+        assert_eq!(claude_first_prompt(&home, Some(43)), None);
+
+        fs::write(&transcript, user("u4", &format!(r#""{long}""#))).unwrap();
+        assert_eq!(
+            claude_first_prompt(&home, Some(42)).map(|p| p.len()),
+            Some(80)
+        );
+        fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn iso_timestamps_round_trip_on_both_sides_of_the_epoch() {

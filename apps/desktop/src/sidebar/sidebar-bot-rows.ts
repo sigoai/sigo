@@ -52,10 +52,5 @@ function botRow(bot: SidebarBotItemSliceVm, current: SidebarCurrent): SidebarRow
     unread: bot.unread && !off,
     off,
     extra: offline ? "Offline" : off ? "Paused" : "",
-    tip: offline
-      ? `${bot.name}, ${bot.offlineComputerName} is offline`
-      : bot.quotaExhausted
-        ? `${bot.name}, cloud time used up today`
-        : bot.name,
   };
 }

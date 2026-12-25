@@ -14,8 +14,14 @@ import {
   removeWorktreeQuestion,
 } from "./end-questions.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";
-import type { SidebarAgentGroup } from "./sidebar-agent-groups.ts";
-import { agentGroupMenu, agentMenu, agentsMenu, requestMenu } from "./sidebar-agent-menus.ts";
+import type { SidebarAgentGroup, SidebarSort } from "./sidebar-agent-groups.ts";
+import {
+  agentGroupMenu,
+  agentMenu,
+  agentsMenu,
+  groupByMenu,
+  requestMenu,
+} from "./sidebar-agent-menus.ts";
 import {
   computerMenu,
   createInSpaceMenu,
@@ -156,7 +162,7 @@ export function createRowMenus(options: RowMenusOptions) {
             {
               id: "hide-from-sidebar",
               label: "Hide from sidebar",
-              icon: "eye",
+              icon: "eye-off",
               onSelect: () => actions.hideBot(botId),
             },
             { type: "separator" },
@@ -253,5 +259,9 @@ export function createRowMenus(options: RowMenusOptions) {
       at,
     );
 
-  return { context, several, remove, add, addPlace, bots, group, rename };
+  /** The button at the end of `Agents`. */
+  const groupBy = (sort: SidebarSort, onPick: (sort: SidebarSort) => void) =>
+    show("sidebar-group-by", groupByMenu(sort, onPick));
+
+  return { context, several, remove, add, addPlace, bots, group, groupBy, rename };
 }

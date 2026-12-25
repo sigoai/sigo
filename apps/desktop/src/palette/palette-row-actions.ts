@@ -66,13 +66,13 @@ function spaceActions(
   if (!target) return actions;
   const { computer, space } = target;
   const path = resolveSpacePath(space);
+  if (path && computer.isSelf && !space.isRemoteMachine) {
+    actions.push({ id: "space.open-in-finder", title: "Reveal in Finder" });
+  }
   // The sidebar renames a Space in its row. A worktree listed under its parent has none.
   const online = computer.online && space.online;
   if (online && listedParentKey(space, computer.spaces) === null) {
     actions.push({ id: "space.rename", title: "Rename" });
-  }
-  if (path && computer.isSelf && !space.isRemoteMachine) {
-    actions.push({ id: "space.open-in-finder", title: "Open in Finder" });
   }
   if (path) actions.push({ id: "space.copy-path", title: "Copy path" });
   if (online && !space.isRemoteMachine && isGitCheckoutSpace(space)) {

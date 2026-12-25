@@ -26,9 +26,11 @@ import { LivePreviewWindows } from "./src/live-preview/index.ts";
 import { AgentNotifications } from "./src/notifications/index.ts";
 import { PaletteVisitRecorder } from "./src/palette/index.ts";
 import { NativeTrayBridge } from "./src/platform/index.ts";
-import { BehindSettings, openSettings, SettingsWindow } from "./src/settings/index.ts";
+import { openSettings, SettingsWindow } from "./src/settings/index.ts";
 import { DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
+import { dialogOverMain, OutOfFocus } from "./src/ui/index.ts";
 import { UpdateHandoff } from "./src/updater/UpdateHandoff.tsx";
+import { WebDialogView } from "./src/web-surface/index.ts";
 
 const snapshot = await SigoShell.snapshot();
 const windowChrome = await SigoProjection.windowChrome();
@@ -158,9 +160,11 @@ mount(() => (
     >
       {() => (
         <>
-          <BehindSettings
+          <OutOfFocus
             active={() =>
-              shortcuts().settingsOpen && shortcuts().settingsRequest !== mainInFrontSince()
+              dialogOverMain() ||
+              webSurface().dialog ||
+              (shortcuts().settingsOpen && shortcuts().settingsRequest !== mainInFrontSince())
             }
           >
             <DesktopShell
@@ -186,7 +190,8 @@ mount(() => (
               windowWidth={windowWidth}
               fullScreen={isFullScreen}
             />
-          </BehindSettings>
+          </OutOfFocus>
+          <WebDialogView webSurface={webSurface} />
           <SensitiveActionDialog
             account={account}
             active={() => confirmationWindow() === "main" || !shortcuts().settingsOpen}

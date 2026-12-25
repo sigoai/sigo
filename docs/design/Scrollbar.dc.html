@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Scroll bar</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- The one scroll bar of the desktop (decision 0195): a capsule over the content, 6px wide, 2px from the edge of the card or rail that scrolls, without a track. It takes no room, so nothing moves when it comes. It shows while the list scrolls and while the pointer is at that edge, and goes a second later. Under the pointer it is 8px and stronger; it grows to the inside, and the 2px stay -->
+<span class="{{themeClass}}" aria-hidden="true" style="position: relative; display: block; width: 8px; height: {{height}}px"><span style="{{thumbStyle}}"></span></span>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["shown","hover"],"default":"shown"},"height":{"editor":null},"$preview":{"width":8,"height":96}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const over = this.props.state === 'hover';
+    return { themeClass: (this.props.theme ?? 'dark') === 'light' ? 'sd-light' : 'sd-dark', height: Number(this.props.height ?? 96),
+      thumbStyle: 'position: absolute; top: 0; right: 0; bottom: 0; width: ' + (over ? 8 : 6) + 'px; border-radius: var(--radius-capsule); background: var(' + (over ? '--fill-scrollbar-hover' : '--fill-scrollbar') + ');' };
+  }
+}
+</script>
+</body>
+</html>
