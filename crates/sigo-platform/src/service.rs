@@ -602,6 +602,7 @@ pub struct FakeServiceManager {
     calls: std::sync::Mutex<Vec<String>>,
     refused: std::sync::Mutex<Option<ServiceAction>>,
     permissions: std::sync::Mutex<std::collections::BTreeMap<String, StartPermission>>,
+    session_ended: std::sync::atomic::AtomicBool,
     unsigned: bool,
     signature: Option<FakeSignature>,
 }
@@ -631,6 +632,12 @@ impl FakeServiceManager {
     pub fn refuse(&self, action: ServiceAction) {
         use sigo_types::sync::MutexExt;
         *self.refused.lock_unpoisoned() = Some(action);
+    }
+
+    /// Makes every later status query fail, as after the user session ended.
+    pub fn end_session(&self) {
+        self.session_ended
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Sets what the manager or the person in the system settings decided about `unit`.
@@ -681,6 +688,12 @@ impl FakeServiceManager {
 impl OsServiceManager for FakeServiceManager {
     fn status(&self, unit: &ServiceUnit) -> Result<UnitStatus, ServiceControlError> {
         use sigo_types::sync::MutexExt;
+        if self
+            .session_ended
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(ServiceControlError::NoUserSession);
+        }
         let units = self.units.lock_unpoisoned();
         Ok(units.get(&unit.label).copied().unwrap_or(UnitStatus {
             state: UnitState::NotLoaded,

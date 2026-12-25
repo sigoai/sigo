@@ -11,6 +11,7 @@ import {
 function onlineProjection(overrides: Partial<TrayProjection> = {}): TrayProjection {
   return {
     status: "Online",
+    dimmed: false,
     items: [
       { id: "status", label: "Online", enabled: false, action: "none" },
       { id: "open-sigo", label: "Open Sigo", enabled: true, action: "open-window" },
@@ -32,6 +33,7 @@ function updateProjection(action: "update-download" | "update-install"): TrayPro
     action === "update-download" ? "Download Update (v0.2.0)" : "Restart to Update (v0.2.0)";
   return {
     status: "Online",
+    dimmed: false,
     items: [
       { id: "status", label: "Online", enabled: false, action: "none" },
       { id: "open-sigo", label: "Open Sigo", enabled: true, action: "open-window" },
@@ -68,23 +70,29 @@ test("parseTrayProjection requires typed actions and drops diagnostic-only field
   });
   const parsed = parseTrayProjection(raw);
   expect(parsed?.items[2]?.action).toBe("turn-off");
-  expect(parseTrayProjection(JSON.stringify({ status: "Online", items: [] }))?.items).toEqual([]);
+  expect(
+    parseTrayProjection(JSON.stringify({ status: "Online", dimmed: false, items: [] }))?.items,
+  ).toEqual([]);
   expect(
     parseTrayProjection(
       JSON.stringify({
         status: "Online",
+        dimmed: false,
         items: [
           { id: "turn-off", label: "Turn off on this computer", enabled: true, action: "unknown" },
         ],
       }),
     ),
   ).toBe(null);
-  expect(parseTrayProjection(JSON.stringify({ status: 7, items: [] }))).toBe(null);
-  expect(parseTrayProjection(JSON.stringify({ status: "Online", items: "nope" }))).toBe(null);
+  for (const bad of [{ status: 7 }, { items: "nope" }, { dimmed: "no" }]) {
+    const value = { status: "Online", dimmed: false, items: [], ...bad };
+    expect(parseTrayProjection(JSON.stringify(value))).toBe(null);
+  }
   expect(
     parseTrayProjection(
       JSON.stringify({
         status: "Online",
+        dimmed: false,
         items: [
           {
             id: "turn-off",
@@ -121,6 +129,7 @@ test("equal tray projections commit once and diagnostic revisions commit zero ti
 
   const offline = onlineProjection({
     status: "Sigo is turned off on this computer",
+    dimmed: true,
     items: [
       {
         id: "status",
@@ -217,7 +226,7 @@ test("New agent and Sign in bring the window, and the icon dims while terminals 
       ],
     }),
   );
-  present(onlineProjection({ items: [] }));
+  present(onlineProjection({ dimmed: true }));
   for (const item of commits[0]?.menu ?? []) if ("onSelect" in item) item.onSelect?.();
   expect(events).toEqual(
     ["open-window", "sign-in", "open-window", "new-agent"].concat("click:turn-off"),

@@ -21,6 +21,7 @@ fn decide(version: Option<&str>, compatible: bool, activity: Option<HostActivity
                 compatible,
                 activity,
             }),
+            service_owned: true,
             turned_off: false,
         },
     )
@@ -91,12 +92,38 @@ fn a_computer_without_a_daemon_installs_and_starts_it_unless_it_is_turned_off() 
             BUNDLED,
             &HostDaemonObservation {
                 serving: None,
+                service_owned: false,
                 turned_off,
             },
         )
     };
     assert_eq!(absent(false), Convergence::InstallAndStart);
     assert_eq!(absent(true), Convergence::InstallOnly);
+}
+
+#[test]
+fn a_daemon_outside_the_service_moves_into_it_at_the_same_version() {
+    let outside = |activity, turned_off| {
+        decide_convergence(
+            BUNDLED,
+            &HostDaemonObservation {
+                serving: Some(ServingDaemon {
+                    version: Some(BUNDLED),
+                    compatible: true,
+                    activity: Some(activity),
+                }),
+                service_owned: false,
+                turned_off,
+            },
+        )
+    };
+    assert_eq!(outside(HostActivity::Idle, false), Convergence::UpgradeNow);
+    // Moving it restarts it, which would end the turn.
+    assert_eq!(
+        outside(HostActivity::BotTurnRunning, false),
+        Convergence::UpgradeWhenIdle
+    );
+    assert_eq!(outside(HostActivity::Idle, true), Convergence::InstallOnly);
 }
 
 fn arb_version() -> impl Strategy<Value = SemVer> {
@@ -138,10 +165,10 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(2_000))]
 
     #[test]
-    fn prop_a_newer_daemon_is_never_replaced(bundled in arb_version(), serving in arb_serving(), turned_off: bool) {
+    fn prop_a_newer_daemon_is_never_replaced(bundled in arb_version(), serving in arb_serving(), service_owned: bool, turned_off: bool) {
         let newer = serving.version.is_some_and(|version| version > bundled);
         let compatible = serving.compatible;
-        let decision = decide_convergence(bundled, &HostDaemonObservation { serving: Some(serving), turned_off });
+        let decision = decide_convergence(bundled, &HostDaemonObservation { serving: Some(serving), service_owned, turned_off });
         if newer {
             prop_assert!(!replaces_runtime(decision), "{decision:?}");
             prop_assert_eq!(decision, Convergence::DesktopOutdated { compatible });
@@ -152,8 +179,8 @@ proptest! {
     }
 
     #[test]
-    fn prop_a_turned_off_daemon_is_never_started(bundled in arb_version(), serving in prop::option::of(arb_serving())) {
-        let decision = decide_convergence(bundled, &HostDaemonObservation { serving, turned_off: true });
+    fn prop_a_turned_off_daemon_is_never_started(bundled in arb_version(), serving in prop::option::of(arb_serving()), service_owned: bool) {
+        let decision = decide_convergence(bundled, &HostDaemonObservation { serving, service_owned, turned_off: true });
         let starts = matches!(
             decision,
             Convergence::InstallAndStart | Convergence::UpgradeNow | Convergence::UpgradeWhenIdle
@@ -162,8 +189,8 @@ proptest! {
     }
 
     #[test]
-    fn prop_an_upgrade_waits_only_for_a_running_bot_turn_on_a_usable_daemon(bundled in arb_version(), serving in prop::option::of(arb_serving()), turned_off: bool) {
-        let decision = decide_convergence(bundled, &HostDaemonObservation { serving: serving.clone(), turned_off });
+    fn prop_an_upgrade_waits_only_for_a_running_bot_turn_on_a_usable_daemon(bundled in arb_version(), serving in prop::option::of(arb_serving()), service_owned: bool, turned_off: bool) {
+        let decision = decide_convergence(bundled, &HostDaemonObservation { serving: serving.clone(), service_owned, turned_off });
         if decision == Convergence::UpgradeWhenIdle {
             let serving = serving.unwrap();
             prop_assert!(serving.compatible);
@@ -172,9 +199,9 @@ proptest! {
     }
 
     #[test]
-    fn prop_an_older_running_daemon_always_converges(bundled in arb_version(), mut serving in arb_serving()) {
+    fn prop_an_older_running_daemon_always_converges(bundled in arb_version(), mut serving in arb_serving(), service_owned: bool) {
         serving.version = serving.version.filter(|version| *version < bundled);
-        let decision = decide_convergence(bundled, &HostDaemonObservation { serving: Some(serving), turned_off: false });
+        let decision = decide_convergence(bundled, &HostDaemonObservation { serving: Some(serving), service_owned, turned_off: false });
         let converges = matches!(decision, Convergence::UpgradeNow | Convergence::UpgradeWhenIdle);
         prop_assert!(converges, "{decision:?}");
     }

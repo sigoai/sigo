@@ -1899,39 +1899,37 @@ impl SigoComputer {
 
     /// Retries the local `herdr-core` at once.
     pub fn retry(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
-        change_computer(|computer, _| async move {
+        change_computer(|computer| async move {
             let _ = computer.retry_core_connection().await;
         })
     }
 
     /// `Turn off on this computer`: the service stops until `turn_on` (`DP-007`).
     pub fn turn_off(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
-        change_computer(|computer, _| async move { drop(computer.turn_off().await) })
+        change_computer(|computer| async move { drop(computer.turn_off().await) })
     }
 
     /// `Turn on` (`DP-007`).
     pub fn turn_on(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
-        change_computer(|computer, _| async move { drop(computer.turn_on().await) })
+        change_computer(|computer| async move { drop(computer.turn_on().await) })
     }
 
     /// `Try again` after the service could not start or update.
     pub fn try_again(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
-        change_computer(|computer, spawner| async move {
-            drop(computer.try_service_again(&spawner).await);
-        })
+        change_computer(|computer| async move { drop(computer.try_service_again().await) })
     }
 
     /// `Reconnect`, when the other devices lost this computer.
     pub fn reconnect(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
-        change_computer(|computer, _| async move { drop(computer.reconnect_service().await) })
+        change_computer(|computer| async move { drop(computer.reconnect_service().await) })
     }
 
-    /// Whether the app ships a runtime that `install_sigo_command` can install.
+    /// Whether the app ships a runtime for the command of `install_sigo_command`.
     pub fn can_install_sigo_command() -> bool {
         root().is_ok_and(|active| active.computer.can_install_sigo_command())
     }
 
-    /// Installs the bundled CLI as `~/.local/bin/sigo`.
+    /// Installs `~/.local/bin/sigo`, which runs the installed runtime.
     pub async fn install_sigo_command() -> Result<InstallCommandOutcome, ShellError> {
         let active = root()?;
         let computer = active.computer.clone();
@@ -1943,7 +1941,7 @@ impl SigoComputer {
 
     /// Uninstalls the service and disables launch-at-login (`DP-007`).
     pub fn remove_sigo(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
-        change_computer(|computer, _| async move { drop(computer.remove_sigo().await) })
+        change_computer(|computer| async move { drop(computer.remove_sigo().await) })
     }
 
     /// Toggles "Start in the background at login" explicitly (`DP-020`).
@@ -2037,7 +2035,7 @@ impl SigoComputer {
 
 /// Starts a change of the service, which TSX follows in the snapshot signal.
 fn change_computer<F>(
-    change: impl FnOnce(ComputerController, RuntimeSpawner) -> F,
+    change: impl FnOnce(ComputerController) -> F,
 ) -> Result<ComputerSnapshot, ShellError>
 where
     F: Future<Output = ()> + Send + 'static,
@@ -2045,7 +2043,7 @@ where
     let active = root()?;
     active
         .runtime
-        .spawn_tracked(change(active.computer.clone(), active.runtime.spawner()));
+        .spawn_tracked(change(active.computer.clone()));
     Ok(active.computer.snapshot())
 }
 

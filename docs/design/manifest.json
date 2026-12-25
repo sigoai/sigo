@@ -33,7 +33,7 @@
       "target": {
         "component": "apps/desktop/src/shortcuts/application-menu.ts#buildApplicationMenuTree"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the bundled command and says how to use it",
+      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the command and says how to use it",
       "status": "partial",
       "exceptions": [
         {
@@ -63,7 +63,7 @@
       "target": {
         "component": "apps/desktop/src/shortcuts/install-command.ts#createInstallCommand"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the bundled command and says how to use it",
+      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the command and says how to use it",
       "status": "partial",
       "exceptions": [
         {

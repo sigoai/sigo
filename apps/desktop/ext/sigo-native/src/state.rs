@@ -503,6 +503,8 @@ pub struct TrayItemProjection {
 pub struct TrayProjection {
     /// Current tray status line shown in the menu and tooltip.
     pub status: String,
+    /// The terminals of this computer are off, or not there yet.
+    pub dimmed: bool,
     /// Ordered displayed menu items.
     pub items: Vec<TrayItemProjection>,
 }
@@ -511,6 +513,7 @@ impl Default for TrayProjection {
     fn default() -> Self {
         Self {
             status: String::from("idle"),
+            dimmed: true,
             items: vec![
                 TrayItemProjection {
                     id: String::from("open-sigo"),
@@ -533,6 +536,7 @@ impl From<&TraySnapshot> for TrayProjection {
     fn from(snapshot: &TraySnapshot) -> Self {
         Self {
             status: snapshot.status.clone(),
+            dimmed: snapshot.dimmed,
             items: snapshot.items.clone(),
         }
     }
@@ -544,6 +548,8 @@ impl From<&TraySnapshot> for TrayProjection {
 pub struct TraySnapshot {
     /// Current tray status indicator (`"idle"`, `"attention"`, `"offline"`).
     pub status: String,
+    /// The terminals of this computer are off, or not there yet.
+    pub dimmed: bool,
     /// Ordered menu labels matching `trayLabels()` in the Electron fixture.
     pub labels: Vec<String>,
     /// Structured menu items.
@@ -571,6 +577,7 @@ impl Default for TraySnapshot {
         let labels = items.iter().map(|item| item.label.clone()).collect();
         Self {
             status: String::from("idle"),
+            dimmed: true,
             labels,
             items,
             clicked_ids: Vec::new(),

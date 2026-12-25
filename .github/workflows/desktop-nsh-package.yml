@@ -403,7 +403,7 @@ jobs:
         run: |
           set -euo pipefail
           pnpm test:e2e --project=desktop-upgrade --forbid-only
-          jq -e '.stats | .skipped == 0 and .flaky == 0 and .unexpected == 0 and .expected == 13' \
+          jq -e '.stats | .skipped == 0 and .flaky == 0 and .unexpected == 0 and .expected == 14' \
             "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       - name: Upload the upgrade gate evidence
         if: always()

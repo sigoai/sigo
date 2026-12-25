@@ -2,6 +2,7 @@
 //! runtime store selection, and idempotent unregistration of legacy `sh.sigo.daemon.*` units
 //! (ADR-0062, ADR-0068, ADR-0072).
 
+use std::borrow::Cow;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -71,21 +72,22 @@ pub enum ServiceState {
 }
 
 impl ServiceState {
-    pub const fn human_message(self) -> &'static str {
-        match self {
+    pub fn human_message(self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
             Self::NotInstalled => {
                 "The Host daemon service is not installed. Use sigo daemon install."
             }
             Self::Stopped => "The Host daemon service is stopped. Use sigo daemon start.",
             Self::TurnedOff => "The Host daemon service is turned off. Use sigo daemon start.",
             Self::Blocked => {
-                "macOS does not allow Sigo to run in the background. Allow it in System Settings > General > Login Items & Extensions."
+                let error = ServiceError::Blocked;
+                return Cow::Owned(format!("{error} {}", error.next()));
             }
             Self::Starting => "The Host daemon service is starting.",
             Self::Running => "The Host daemon service is running.",
             Self::Stopping => "The Host daemon service is stopping.",
             Self::Failed => "The Host daemon service failed. Use sigo daemon logs.",
-        }
+        })
     }
 }
 

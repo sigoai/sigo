@@ -70,7 +70,8 @@ test.describe("native NSH desktop tray projection @desktop-native", () => {
     expect((await session.client.traySnapshot()).clickedIds).toContain("diagnostic-only");
 
     // A displayed status/action change commits promptly, once, without JSON projection fetches.
-    const offline = await computerClient(session.client).computerTurnOff();
+    await session.client.clickTray("turn-off");
+    const offline = await computerClient(session.client).computerSnapshot();
     expect(offline.service.kind).toBe("turnedOff");
     await expect
       .poll(async () => (await readMetrics()).tray.commits - steady.tray.commits, {

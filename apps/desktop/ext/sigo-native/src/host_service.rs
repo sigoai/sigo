@@ -16,7 +16,7 @@ use sigo_environment_client::{
 };
 use sigo_types::sync::MutexExt;
 use sigo_types::version::SemVer;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, Notify, watch};
 use tokio::time::Instant;
 
 /// Work that takes less than this shows only the loading shape (decision 0196).
@@ -127,59 +127,20 @@ pub(crate) trait HostServicePort: Send + Sync {
     /// The version of the bundled runtime, or `None` in a build that never changes the service.
     fn converges_on(&self) -> Option<SemVer>;
     fn observe(&self) -> PortFuture<'_, HostObservation>;
+    /// What the service manager lets the service do, or `None` when it does not answer.
+    fn permission(&self) -> PortFuture<'_, Option<ServicePermission>>;
     /// Installs the bundled runtime and moves the service to it. It never turns the service on.
     fn update(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
     /// Returns when the daemon reports that no Bot turn runs.
     fn idle(&self) -> PortFuture<'_, ()>;
+    /// Lets the service run and starts it, with the runtime that is installed, if there is one.
     fn turn_on(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
     fn restart(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
     fn turn_off(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
     fn remove(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
+    /// Writes the `sigo` command that runs the installed runtime.
+    fn install_command(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
     fn start_failure(&self) -> StartFailure;
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
-    /// Use what serves now.
-    Settle,
-    /// Move the service to the bundled runtime, and name the work after a second.
-    Update(Work),
-    WaitForIdle,
-    /// Install the runtime for the next `Turn on`.
-    InstallOnly,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Work {
-    Start,
-    Update,
-}
-
-fn next_step(bundled: Option<SemVer>, observed: &HostObservation) -> Step {
-    let Some(bundled) = bundled.filter(|_| !observed.needs_newer_desktop) else {
-        return Step::Settle;
-    };
-    let decision = decide_convergence(
-        bundled,
-        &HostDaemonObservation {
-            serving: observed.serving.clone(),
-            turned_off: observed.permission == ServicePermission::TurnedOff,
-        },
-    );
-    match decision {
-        Convergence::Current
-            if observed.service_owned || observed.permission != ServicePermission::Allowed =>
-        {
-            Step::Settle
-        }
-        // The version is right, but the service has to own the installed state directory.
-        Convergence::Current | Convergence::UpgradeNow => Step::Update(Work::Update),
-        Convergence::DesktopOutdated { .. } => Step::Settle,
-        Convergence::UpgradeWhenIdle => Step::WaitForIdle,
-        Convergence::InstallAndStart => Step::Update(Work::Start),
-        Convergence::InstallOnly if observed.serving.is_some() => Step::Update(Work::Update),
-        Convergence::InstallOnly => Step::InstallOnly,
-    }
 }
 
 struct Inner {
@@ -187,6 +148,8 @@ struct Inner {
     launched_at: Instant,
     /// Held while something works on the service, so two actions never overlap.
     operation: Mutex<()>,
+    /// An update waits until the running Bot turns end.
+    update_waits: Notify,
     /// When the Account lost this computer. It shows only while the service runs.
     lost_at_ms: std::sync::Mutex<Option<i64>>,
     state: watch::Sender<HostService>,
@@ -205,6 +168,7 @@ impl HostServiceStore {
                 port,
                 launched_at: Instant::now(),
                 operation: Mutex::new(()),
+                update_waits: Notify::new(),
                 lost_at_ms: std::sync::Mutex::new(None),
                 state: watch::Sender::new(HostService::default()),
             }),
@@ -221,50 +185,75 @@ impl HostServiceStore {
         self.inner.state.subscribe()
     }
 
-    /// Converges the service on the bundled runtime. Run it once per launch: a failure is not
-    /// tried again until the person asks for it with `try_again`.
-    pub async fn converge_at_launch(&self) {
-        if self.converge(self.inner.launched_at + ANNOUNCE_AFTER).await {
+    /// Converges the service on the bundled runtime, then runs the updates that wait for a Bot. Run it
+    /// once per launch: a failure is not tried again until the person asks for it.
+    pub async fn run(&self) {
+        self.converge_at_launch().await;
+        loop {
+            self.inner.update_waits.notified().await;
             self.update_when_idle().await;
         }
     }
 
-    /// `Try again`. Returns whether the update has to wait in [`Self::update_when_idle`].
-    pub(crate) async fn try_again(&self) -> bool {
+    async fn converge_at_launch(&self) {
+        let _operation = self.inner.operation.lock().await;
+        self.converge(self.inner.launched_at + ANNOUNCE_AFTER).await;
+    }
+
+    /// `Try again`.
+    pub(crate) async fn try_again(&self) {
+        let _operation = self.inner.operation.lock().await;
         if !self.current().opens_workbench() {
             self.publish(HostService::Loading);
         }
-        self.converge(Instant::now() + ANNOUNCE_AFTER).await
+        self.converge(Instant::now() + ANNOUNCE_AFTER).await;
     }
 
-    /// Returns whether an update waits for a Bot.
-    async fn converge(&self, announce_at: Instant) -> bool {
-        let _operation = self.inner.operation.lock().await;
+    /// Needs the operation lock, like every function that changes the service.
+    async fn converge(&self, announce_at: Instant) {
         let observed = self.inner.port.observe().await;
-        match next_step(self.inner.port.converges_on(), &observed) {
-            Step::Settle => self.settle(&observed, None),
-            Step::Update(work) => {
-                // A retry from Settings keeps the workbench that is open.
-                let quiet = self.current().opens_workbench();
-                self.update(work, (!quiet).then_some(announce_at)).await;
+        let work = match self.decide(&observed) {
+            Convergence::Current | Convergence::DesktopOutdated { .. } => {
+                return self.settle(&observed, None);
             }
-            Step::InstallOnly => {
-                self.publish(HostService::TurnedOff);
-                if let Err(failure) = self.inner.port.update().await {
-                    tracing::warn!(?failure, "could not install the bundled runtime");
-                }
-            }
-            Step::WaitForIdle => {
+            // The workbench opens, and nothing says that an update waits.
+            Convergence::UpgradeWhenIdle => {
                 self.settle(&observed, None);
-                return true;
+                return self.inner.update_waits.notify_one();
             }
-        }
-        false
+            Convergence::UpgradeNow => HostService::Updating,
+            Convergence::InstallAndStart => HostService::Starting,
+            // The runtime is for the next `Turn on`.
+            Convergence::InstallOnly => {
+                if observed.serving.is_none() {
+                    self.publish(HostService::TurnedOff);
+                }
+                HostService::Updating
+            }
+        };
+        // A retry from Settings keeps the workbench that is open, and a service that is off stays off.
+        let current = self.current();
+        let quiet = current.opens_workbench() || current == HostService::TurnedOff;
+        self.update(work, (!quiet).then_some(announce_at)).await;
     }
 
-    /// Updates a daemon that worked for a Bot at launch. The workbench stays open, and nothing says
-    /// that an update waits.
-    pub(crate) async fn update_when_idle(&self) {
+    fn decide(&self, observed: &HostObservation) -> Convergence {
+        match self.inner.port.converges_on() {
+            Some(bundled) if !observed.needs_newer_desktop => decide_convergence(
+                bundled,
+                &HostDaemonObservation {
+                    serving: observed.serving.clone(),
+                    service_owned: observed.service_owned,
+                    turned_off: observed.permission == ServicePermission::TurnedOff,
+                },
+            ),
+            // This build uses what serves, or the daemon speaks a protocol that is still to come.
+            _ => Convergence::Current,
+        }
+    }
+
+    /// Updates a daemon that worked for a Bot when the store looked at it.
+    async fn update_when_idle(&self) {
         loop {
             self.inner.port.idle().await;
             let _operation = self.inner.operation.lock().await;
@@ -272,16 +261,20 @@ impl HostServiceStore {
                 return;
             }
             let observed = self.inner.port.observe().await;
-            match next_step(self.inner.port.converges_on(), &observed) {
-                Step::WaitForIdle => {}
-                Step::Update(work) => return self.update(work, None).await,
-                Step::Settle | Step::InstallOnly => return,
+            match self.decide(&observed) {
+                Convergence::UpgradeWhenIdle => {}
+                Convergence::UpgradeNow | Convergence::InstallAndStart => {
+                    return self.update(HostService::Updating, None).await;
+                }
+                Convergence::Current
+                | Convergence::DesktopOutdated { .. }
+                | Convergence::InstallOnly => return,
             }
         }
     }
 
-    /// Runs the updater, and names the work from `announce_at` on.
-    async fn update(&self, work: Work, announce_at: Option<Instant>) {
+    /// Runs the updater, and publishes `work` from `announce_at` on.
+    async fn update(&self, work: HostService, announce_at: Option<Instant>) {
         let mut update = self.inner.port.update();
         let result = match announce_at {
             None => update.await,
@@ -289,49 +282,70 @@ impl HostServiceStore {
                 biased;
                 result = &mut update => result,
                 () = tokio::time::sleep_until(at) => {
-                    self.publish(match work {
-                        Work::Start => HostService::Starting,
-                        Work::Update => HostService::Updating,
-                    });
+                    self.publish(work);
                     update.await
                 }
             },
         };
-        let observed = self.inner.port.observe().await;
-        self.settle(&observed, result.err());
+        if let Err(failure) = &result {
+            tracing::warn!(?failure, "could not update the Host daemon");
+        }
+        self.look(result.err()).await;
     }
 
-    /// `Turn on`.
-    pub async fn turn_on(&self) {
-        self.publish(HostService::Starting);
+    /// `Turn on`. The installed runtime can be older than the bundled one, so this converges too.
+    /// Fails when the service is still turned off.
+    pub(crate) async fn turn_on(&self) -> Result<(), UpdateFailure> {
         let _operation = self.inner.operation.lock().await;
+        self.publish(HostService::Starting);
         let result = self.inner.port.turn_on().await;
-        let observed = self.inner.port.observe().await;
-        self.settle(&observed, result.err());
+        if result == Err(UpdateFailure::Blocked) {
+            self.look(Some(UpdateFailure::Blocked)).await;
+            return Ok(());
+        }
+        self.converge(Instant::now() + ANNOUNCE_AFTER).await;
+        if self.current() == HostService::TurnedOff {
+            return result;
+        }
+        Ok(())
     }
 
     /// `Reconnect`, when the other devices lost this computer.
     pub async fn reconnect(&self) {
         let _operation = self.inner.operation.lock().await;
         let result = self.inner.port.restart().await;
-        let observed = self.inner.port.observe().await;
-        self.settle(&observed, result.err());
+        self.look(result.err()).await;
     }
 
     /// `Turn off on this computer`. It stays off until [`Self::turn_on`].
     pub(crate) async fn turn_off(&self) -> Result<(), UpdateFailure> {
         let _operation = self.inner.operation.lock().await;
-        self.inner.port.turn_off().await?;
-        self.publish(HostService::TurnedOff);
-        Ok(())
+        let result = self.inner.port.turn_off().await;
+        self.settle_off(result).await
     }
 
     /// `Remove Sigo`.
     pub(crate) async fn remove(&self) -> Result<(), UpdateFailure> {
         let _operation = self.inner.operation.lock().await;
-        self.inner.port.remove().await?;
-        self.publish(HostService::TurnedOff);
-        Ok(())
+        let result = self.inner.port.remove().await;
+        self.settle_off(result).await
+    }
+
+    /// A request that failed may still have stopped the service, so only a look tells.
+    async fn settle_off(&self, result: Result<(), UpdateFailure>) -> Result<(), UpdateFailure> {
+        if result.is_ok() {
+            self.publish(HostService::TurnedOff);
+        } else {
+            self.look(self.known_failure()).await;
+        }
+        result
+    }
+
+    /// `Install sigo command`. The command runs the installed runtime, so this waits for work on the
+    /// service and never changes it.
+    pub(crate) async fn install_command(&self) -> Result<(), UpdateFailure> {
+        let _operation = self.inner.operation.lock().await;
+        self.inner.port.install_command().await
     }
 
     /// Looks again after the connection was lost or the state directory changed. Work in progress
@@ -340,38 +354,44 @@ impl HostServiceStore {
         let Ok(_operation) = self.inner.operation.try_lock() else {
             return;
         };
-        let observed = self.inner.port.observe().await;
-        let failure = match self.current() {
-            // A daemon that came back does not undo a failed update.
+        self.look(self.known_failure()).await;
+    }
+
+    /// A daemon that came back does not undo a failed update.
+    fn known_failure(&self) -> Option<UpdateFailure> {
+        match self.current() {
             HostService::UpdateFailed { details, .. } => Some(UpdateFailure::Failed { details }),
             _ => None,
-        };
+        }
+    }
+
+    /// Settles on what serves now.
+    async fn look(&self, failure: Option<UpdateFailure>) {
+        let observed = self.inner.port.observe().await;
         self.settle(&observed, failure);
     }
 
     /// Returns once macOS allows a service that it blocked: nothing reports that change.
     pub(crate) async fn wait_until_allowed(&self) {
-        let mut was_blocked = false;
         loop {
-            match self.inner.port.observe().await.permission {
-                ServicePermission::Blocked => was_blocked = true,
-                _ if was_blocked => return,
-                _ => {}
-            }
             tokio::time::sleep(PERMISSION_RECHECK).await;
+            let permission = self.inner.port.permission().await;
+            if permission.is_some_and(|permission| permission != ServicePermission::Blocked) {
+                return;
+            }
         }
     }
 
     /// Tells whether the other devices of the Account reach this computer.
     pub fn set_lost_since(&self, lost_at_ms: Option<i64>) {
         *self.inner.lost_at_ms.lock_unpoisoned() = lost_at_ms;
-        let current = self.current();
-        if matches!(
-            current,
-            HostService::Running | HostService::Unreachable { .. }
-        ) {
-            self.publish(HostService::Running);
-        }
+        self.change(|state| {
+            matches!(
+                state,
+                HostService::Running | HostService::Unreachable { .. }
+            )
+            .then_some(HostService::Running)
+        });
     }
 
     /// The state after an attempt, from what serves now and why the attempt failed.
@@ -418,12 +438,19 @@ impl HostServiceStore {
     }
 
     fn publish(&self, next: HostService) {
-        let lost_at_ms = *self.inner.lost_at_ms.lock_unpoisoned();
-        let next = match (next, lost_at_ms) {
-            (HostService::Running, Some(lost_at_ms)) => HostService::Unreachable { lost_at_ms },
-            (next, _) => next,
-        };
+        self.change(|_| Some(next));
+    }
+
+    /// Replaces the state with what `next` makes of it. Nothing else can change the state in between.
+    fn change(&self, next: impl FnOnce(&HostService) -> Option<HostService>) {
         self.inner.state.send_if_modified(|state| {
+            let Some(next) = next(state) else {
+                return false;
+            };
+            let next = match (next, *self.inner.lost_at_ms.lock_unpoisoned()) {
+                (HostService::Running, Some(lost_at_ms)) => HostService::Unreachable { lost_at_ms },
+                (next, _) => next,
+            };
             let changed = *state != next;
             *state = next;
             changed

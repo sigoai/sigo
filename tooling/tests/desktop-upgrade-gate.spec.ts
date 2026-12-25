@@ -138,6 +138,25 @@ test.describe("Desktop upgrade gate @desktop-upgrade", () => {
     await expectTerminalsUntouched(computer);
   });
 
+  test("returns to the 0.1.30 that an older Desktop left behind", async ({
+    computer,
+    runtimes,
+  }) => {
+    // Desktop 0.1.30 ran the runtime of its own bundle, so the store has nothing to return to.
+    computer.startDaemon(runtimes.published("0.1.30"), "desktop");
+    const replaced = await servingPid(computer, false);
+    const upgrade = computer.upgrade();
+    await computer.breakInstalledCandidate(UPGRADE_TIMEOUT);
+    await upgrade.finished;
+    await waitForProcessesExit([replaced], "replaced Host daemon");
+    await expect
+      .poll(() => answeringVersion(computer), { timeout: UPGRADE_TIMEOUT })
+      .toBe("0.1.30");
+    await servingPid(computer, true);
+    expect(computer.selectedRuntime()).toBe("0.1.30");
+    await expectTerminalsUntouched(computer);
+  });
+
   test("finishes the upgrade when Desktop quits in the middle", async ({ computer, runtimes }) => {
     computer.installService(runtimes.published("0.1.25"));
     const replaced = await servingPid(computer, true);
@@ -174,8 +193,10 @@ test.describe("Desktop upgrade gate @desktop-upgrade", () => {
     computer.installBuiltService(runtimes.newer);
     const newer = await servingPid(computer, true);
     const selected = computer.selectedRuntime();
-    await computer.upgrade().finished;
+    const upgrade = computer.upgrade();
+    await upgrade.finished;
     await new Promise((resolve) => setTimeout(resolve, SETTLED_MS));
+    expect(upgrade.foundNewerDaemon({ pid: newer, version: selected })).toBe(true);
     expect(await servingPid(computer, true)).toBe(newer);
     expect(computer.selectedRuntime()).toBe(selected);
     await expectTerminalsUntouched(computer);

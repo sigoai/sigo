@@ -186,6 +186,8 @@ export interface TrayItemProjection {
 
 export interface TrayProjection {
   readonly status: string;
+  /** The terminals of this computer are off, or not there yet. */
+  readonly dimmed: boolean;
   readonly items: readonly TrayItemProjection[];
 }
 
@@ -216,7 +218,7 @@ export interface SigoComputerModule {
   tryAgain(): Promise<ComputerSnapshot>;
   /** When the other devices lost this computer. */
   reconnect(): Promise<ComputerSnapshot>;
-  /** Whether the app ships a runtime that `installSigoCommand` can install. */
+  /** Whether the app ships a runtime for the command of `installSigoCommand`. */
   canInstallSigoCommand(): boolean;
   installSigoCommand(): Promise<InstallCommandOutcome>;
   removeSigo(): Promise<ComputerSnapshot>;

@@ -9,6 +9,7 @@
 pub const ATTACH_NOTICE_SENTINEL: [u8; 4] = [0, 0, 0, 0];
 
 mod client;
+mod command_shim;
 mod diff_support;
 mod environment_origin;
 mod environment_store;
@@ -25,6 +26,7 @@ mod update_lines;
 mod updater;
 
 pub use client::{IssuedAddDeviceCode, LocalClientError, LocalDaemonClient, OwnerAddDeviceStatus};
+pub use command_shim::{CommandShimError, install_command_shim};
 pub use environment_origin::{
     OriginHost, account_state_dir, default_environment_name, default_environment_name_on,
     resolve_environment_origin, resolve_environment_origin_on,

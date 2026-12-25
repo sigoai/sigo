@@ -243,7 +243,7 @@ fn registration_check(state_dir: &Path) -> DoctorCheck {
         ServiceState::Blocked => DoctorCheck::fail(
             id,
             "service_blocked",
-            "macOS does not allow Sigo to run in the background.",
+            DaemonServiceError::Blocked.to_string(),
             DaemonServiceError::Blocked.next(),
         ),
         ServiceState::Stopped | ServiceState::NotInstalled => DoctorCheck::fail(
@@ -426,7 +426,9 @@ fn native_checks(
     Vec<DoctorCheck>,
 ) {
     let start_cmd = match registration.code.as_str() {
-        "service_stopped" | "service_turned_off" | "service_blocked" => START_CMD,
+        "service_stopped" | "service_turned_off" => START_CMD,
+        // macOS refuses a start, so only the step of the registration helps.
+        "service_blocked" => registration.next.as_deref().unwrap_or(START_CMD),
         "registered_running" => "sigo daemon restart",
         "service_failed" => LOGS_CMD,
         _ => INSTALL_CMD,
@@ -1085,4 +1087,26 @@ fn linger_check() -> Option<DoctorCheck> {
             format!("loginctl show-user {uid} --property=Linger"),
         ),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_blocked_service_points_every_check_to_login_items() {
+        let state_dir = std::env::temp_dir().join(format!("sigo-doctor-{}", std::process::id()));
+        let next = DaemonServiceError::Blocked.next().to_owned();
+        let registration = DoctorCheck::fail(
+            "registration",
+            "service_blocked",
+            DaemonServiceError::Blocked.to_string(),
+            next.clone(),
+        );
+        let (daemon, version, permissions, core, relay, _) =
+            native_checks(&state_dir, &registration);
+        for check in [daemon, version, permissions, core, relay] {
+            assert_eq!(check.next.as_ref(), Some(&next), "{}", check.id);
+        }
+    }
 }
