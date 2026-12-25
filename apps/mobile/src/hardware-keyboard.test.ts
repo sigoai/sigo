@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { HardwareKeyboardModule } from "../modules/hardware-keyboard/index.ts";
-import { createHardwareKeyboardSignal } from "./hardware-keyboard.ts";
+import { createHardwareKeyboardSignal, onHardwareDigit } from "./hardware-keyboard.ts";
 
 function fakeNative(connected: boolean) {
   let listener: ((event: unknown) => void) | undefined;
@@ -53,5 +53,21 @@ describe("hardware keyboard signal", () => {
 
     expect(signal.getState()).toBe(false);
     expect(changed).not.toHaveBeenCalled();
+  });
+});
+
+describe("number keys", () => {
+  it("passes the digits on until it is stopped, and nothing else", () => {
+    const { native, emit, remove } = fakeNative(true);
+    const onDigit = vi.fn();
+    const stop = onHardwareDigit(onDigit, native);
+
+    emit({ digit: 2 });
+    emit({ digit: 0 });
+    emit(undefined);
+
+    expect(onDigit.mock.calls).toEqual([[2]]);
+    stop();
+    expect(remove).toHaveBeenCalledTimes(1);
   });
 });

@@ -5,62 +5,67 @@ component: apps/desktop/src/chat/ChatPane.tsx#ChatPane
 
 # ChatPane (Native macOS NSH)
 
-Native Desktop Chat view mounted inside the same pane as `sigo.pane` with visibility-only switching (`ChatThread.dc.html`, `ChatBlocks.dc.html`, ADR-0086, ADR-0087, `SIGO-1108`).
+The Chat of one agent terminal, in the pane of its terminal ([ChatThread](../../../../docs/design/ChatThread.dc.html), [ChatBlocks](../../../../docs/design/ChatBlocks.dc.html), [ADR-0102](../../../../docs/adr/0102-one-chat-state-computed-by-the-host.md), decisions 0198 and 0199). It draws the state of the Host daemon as it comes: no row is grouped, counted or worded here.
 
 ## Structure
 
-- The pane or host provides the body background. In the workbench, the title row and Chat share the surface of the card (decisions 0138 and 0168).
-- Centered max-width 720px reading column inside a virtualized `<List>` with zero per-row local signals.
-- Body text uses `text-(--text-body-xl)` (15/24); user messages align right in `rounded-(--radius-bubble)` (`24px`) `bg-fill-regular` bubbles (queued messages at 55% opacity with `Queued` label).
-- Bottom stack shares the 720px reading column: pinned `ChatTaskBoard`, `ChatBackgroundStrip`, and floating `ChatComposer` with embedded `ChatRequestCard`. When something comes next, `ChatNextStep` stands above the composer (decision 0169).
-- `ChatNotice` sits right above the composer box and says in one bold sentence that an action (Stop, send, answer, setting) did not happen, and in one line why or what to do, with `Open terminal` and `Dismiss` (rule M7: no icon, tint or border). It stays until the user dismisses it or a later action works; an unsent terminal draft keeps its own `Replace and send` prompt. An image that fails to upload after Send calls the message off and says so here; one that fails before Send only leaves the composer, with a toast.
-- A user bubble shows the image paths a message starts with as `Picture N` labels (`sent-images.ts`).
+- No ground of its own: the title row and Chat share the surface of the card (decisions 0138 and 0168).
+- `ChatThread`: a virtualized `List` with a centered column of at most 720px. `ChatRowView` draws one row by its case, `ChatChanges` the files a turn changed, and the last line is what the agent does now.
+- `ChatStart`, `ChatLoading`, `ChatSentence` or the terminal's own screen (`ChatPanel` with `whole`) stand in place of the rows.
+- `ChatComposer` is the one card at the bottom, with everything that waits on top of the message field.
+- The time, how long the turn took and `Copy` of the last reply stand in the gap under it.
 
 ## Variants
 
-- `normal`: folds consecutive tool calls in-place into past-tense summary rows while keeping agent prose visible.
-- `detailed`: toggled via the composer bar or `Ctrl+O`; expands Thinking hairline blocks and full mono tool outputs.
+None. There is no Detailed view any more.
 
 ## States
 
-- `state`: question / described / longOptions / terminalOnly / notSent / answeredElsewhere / next / last / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error / stopFailed / sendFailed / answerFailed / settingFailed
+- `state`: question / described / longOptions / many / several / longList / permission / panel / page / password / signIn / unsent / notSent / answeredElsewhere / next / last / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error / stopFailed / sendFailed / answerFailed / settingFailed
 - `textSize`: 12 / 14 / 18
 
-The board has one `state` axis. The code keeps separate values; the Props mapping says which one draws a state. `notSent`, `answeredElsewhere`, `queued` and `loadingLong` are not implemented.
-
-A question with at most three short answers shows them as buttons with their number keys. Longer answers are rows, so no word is cut. Both are in `ChatRequestCard`.
+`chat-model.ts` says which place is drawn (`place`) and what is on top of the card (`top`). `loadingLong` is `loading` after ten seconds.
 
 ## Props mapping
 
-| Board         | Code                                                                                                | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state`       | `ConversationSnapshotVm.status`, `liveActivity`, `activePlan`, `activePermission`, `awayFromBottom` | Waiting states come from the request; `working`, `plan` and `agents` from the live activity, plan and background items; `older` from `loadingOlder`; `newMessages` from `awayFromBottom`; `next` and `last` from `resolveNextStep`; `stopFailed`, `sendFailed`, `answerFailed` and `settingFailed` from `ChatOutbox.notice` (`chat-actions.ts`) / `initialNotice`, drawn by `ChatNotice` with copy and a typed reason from `sigo-conversation-client` |
-| `textSize`    | None                                                                                                | Text size of Chat is not in code                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `requestMode` | `activePermission` / `activeApproval`                                                               | Rendered inside `ChatComposer` via `ChatRequestCard`                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `plan`        | `activePlan`                                                                                        | `ChatTaskBoard`, folded while a request is open                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `onTerminal`  | `ChatPaneProps.onSwitchToTerminal`                                                                  | Visibility-only switch back to `sigo.pane`                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `bare`        | Embedded inside `PaneChrome`                                                                        | Native pane surface provides the card frame                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `next`        | `resolveNextStep` and `ChatNextStep`                                                                | Above the message field: two things to say about a finished turn, else `Next: <name>`, or nothing when nobody else waits                                                                                                                                                                                                                                                                                                                              |
+| Board         | Code                                   | Notes                                                                                                                  |
+| ------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `state`       | `ChatSession.rows`, `ChatSession.view` | What waits comes from `status`; `unsent`, `notSent` and the four `...Failed` states from the refusal of an action here |
+| `textSize`    | -                                      | Desktop has no text size for Chat                                                                                      |
+| `requestMode` | `ChatStatus.phase`                     | `ChatRequestCard`, or `ChatPanel` for a screen                                                                         |
+| `plan`        | `ChatStatus.tasks`                     | `ChatSide`, not drawn while something waits for an answer                                                              |
+| `next`        | `NextStep`                             | `ChatNextStep`: two things to say about a turn that changed files, or who waits next                                   |
+| `bare`        | -                                      | The pane is the frame                                                                                                  |
 
 ## Tokens
 
-- `surface-card`, `surface-float`, `surface-popover`
-- `fg`, `fg-muted`, `fg-subtle`, `fg-on-primary`, `accent`, `danger`, `status-done`, `fg-diff-added`, `fg-diff-removed`
-- `fill-regular`, `fill-faint`, `fill-hover`, `fill-selected`, `fill-primary`
-- `line`, `line-hair`, `line-well-focus`
-- `radius-panel`, `radius-card`, `radius-row`, `radius-inner`, `radius-bubble`, `radius-capsule`
+- `fg`: messages, replies and the names of files
+- `fg-muted`: what the agent did and does
+- `fg-subtle`: times, notes and line numbers
+- `danger`: a problem
+- `fill-regular`: a message of the person
+- `fill-faint`: the changed files and an opened step
+- `fill-hover`: a line under the pointer
+- `line-focus`: keyboard focus
+- `line-hair`: a divider
+- `surface-popover`: `New messages`
+- `radius-bubble`: a message
+- `radius-card`: the changed files
 
 ## Accessibility
 
-- All status views (`loading`, `notStarted`, `unavailable`, `error`) expose `role="status"` and descriptive `accessibilityLabel`.
-- `ChatNotice` has `role="alert"` and its two sentences as `accessibilityLabel`.
-- Every interactive control carries `role="button"` and `accessibilityLabel`.
-- Number keys answer the question or the finished turn while no field has the keyboard and the message is empty, from 600 ms after it came up. A held key counts once (decision 0173). `⇧⌘J` opens the next one that waits.
-- `Ctrl+O` toggles Normal/Detailed mode with `when: "always"` while the Chat pane is active.
+- Loading, notices and problems are `role="status"`. Every control has a role and a name.
+- `1` to `9` answer the question, or say one of the two things after a finished turn, while the message is empty and this pane has the keyboard, from 600 ms after they came up (rules A7 and A17). A held key counts once.
+- With reduced motion the light over the words stands still.
 
 ## Do not
 
-- Do not unmount `sigo.pane` when switching between Terminal and Chat.
-- Do not allocate signals inside virtualized `<List>` row renderers (`ChatRowView`, `ChatToolRow`, `ChatToolGroup`).
-- Do not report a failed Chat action with a toast: it leaves by itself while the agent may still be working.
-- Do not show toast popups on message Copy; swap the Copy icon to Check for 1.5s.
+- Do not regroup rows, count anything or word what the state already says.
+- Do not send a person to the terminal: what a terminal shows is drawn here, with its keys.
+- Do not keep a signal in a row: rows are used again for other rows. What is open lives in `chat-details.ts`.
+- Do not report a failed action with a toast. It is said where the action was made.
+
+## Deviations
+
+- `queued` has no `Take back`: `ChatService` has no call for it.
+- `error` has its sentence and `Try again`, without the screen of the terminal: nothing arrived to draw.

@@ -1,7 +1,0 @@
-  Claude Code v2.1.345
-  ~/work/sigo
-
-────────────────────────────────────────
-❯ fix the flaky retry test before
-────────────────────────────────────────
-  ? for shortcuts

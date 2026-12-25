@@ -1,14 +1,10 @@
 import { act, createElement, type ReactElement } from "react";
 import { Text } from "react-native";
-import { type Root, type TestInstance } from "test-renderer";
+import type { Root } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
 import { byTestID, render, textOf } from "../../test/chat-harness.ts";
 import { ChatComposer } from "./chat-composer/ChatComposer.tsx";
-import {
-  ChatThreadComposer,
-  type ChatThreadComposerProps,
-} from "./chat-thread/ChatThreadComposer.tsx";
 
 vi.mock("react-native-reanimated", async () =>
   (await import("../../test/reanimated.ts")).createReanimatedMock(),
@@ -49,112 +45,6 @@ vi.mock("../../platform/theme/useThemeColors.ts", () => ({
     fgDisabled: "#DISABLED",
   }),
 }));
-
-describe("ChatThreadComposer", () => {
-  type Layout = { nativeEvent: { layout: Record<string, number> } };
-  const layout = (node: TestInstance, values: Record<string, number>) =>
-    act(() =>
-      (node.props.onLayout as (event: Layout) => void)({ nativeEvent: { layout: values } }),
-    );
-
-  function composer(props: Partial<ChatThreadComposerProps> = {}) {
-    const renderer = render(
-      <ChatThreadComposer
-        testID="composer"
-        value=""
-        onChangeText={vi.fn()}
-        placeholder="Message claude"
-        onSend={vi.fn()}
-        stopLabel="Stop"
-        ready
-        sending={false}
-        sendingLabel="Uploading image"
-        {...props}
-      />,
-    );
-    const draftLayout = byTestID(renderer, "composer-draft-layout");
-    const row = draftLayout.children.find(
-      (child) => typeof child !== "string" && child.props.onLayout,
-    );
-    return {
-      renderer,
-      /** Lays the composer out: a 358pt row with a 290pt slot after the 44pt leading control, 22pt lines. */
-      measure(draftWidth: number, wrappedHeight: number) {
-        const texts = renderer.container.queryAll(
-          (element) => element.type === "Text" && element.props.onLayout !== undefined,
-        );
-        const [line, draft, wrapped] = texts as [TestInstance, TestInstance, TestInstance];
-        layout(row as TestInstance, { width: 358 });
-        const slot = (row as TestInstance).children.find(
-          (child) => typeof child !== "string" && child.props.onLayout,
-        ) as TestInstance;
-        layout(slot, { x: 44, width: 290 });
-        layout(line, { height: 22 });
-        layout(draft, { width: draftWidth });
-        layout(wrapped, { height: wrappedHeight });
-        return slot;
-      },
-      height: () => {
-        const style = draftLayout.props.style as { read: () => { height: number } };
-        return style.read().height;
-      },
-      input: () => byTestID(renderer, "composer-input"),
-    };
-  }
-
-  it("one line sits in a 44pt row between the leading control and Send, which waits for a draft", () => {
-    const { renderer, measure, height } = composer();
-    const slot = measure(0, 22);
-    // Row plus 2pt above and below it.
-    expect(height()).toBe(48);
-    expect(slot.props.style).toEqual({ flex: 1, height: 44 });
-    expect(byTestID(renderer, "composer-send").props.disabled).toBe(true);
-  });
-
-  it("a draft wider than its slot lifts above the toolbar row at the full width, the pill growing to fit", () => {
-    const onSend = vi.fn();
-    const { renderer, measure, height, input } = composer({
-      value: "a line long enough to outgrow the slot between the controls",
-      onSend,
-    });
-    // 300pt unwrapped outgrows the 282pt left of the slot's insets; wrapped at the full width it takes two lines.
-    const slot = measure(300, 44);
-    expect(slot.props.style).toEqual({ flex: 0, width: 0, height: 44 });
-    // Two lines (44) plus 6pt above and below, the 52pt toolbar row, and the pill's 2pt edges.
-    expect(height()).toBe(2 + 56 + 52 + 2);
-    expect(input().props.scrollEnabled).toBe(false);
-    const send = byTestID(renderer, "composer-send");
-    expect(send.props.disabled).toBe(false);
-    act(() => (send.props.onPress as () => void)());
-    expect(onSend).toHaveBeenCalledOnce();
-  });
-
-  it("a newline always lifts the draft; past four lines the pill stops growing and the text scrolls", () => {
-    const { measure, height, input } = composer({ value: "1\n2\n3\n4\n5\n6" });
-    const slot = measure(10, 132);
-    expect(slot.props.style).toEqual({ flex: 0, width: 0, height: 44 });
-    expect(height()).toBe(2 + 88 + 12 + 52 + 2);
-    expect(input().props.scrollEnabled).toBe(true);
-  });
-
-  it("Stop takes Send's place while given; uploading shows a spinner in Send", () => {
-    const onStop = vi.fn();
-    const stopping = composer({ onStop });
-    expect(
-      stopping.renderer.container.queryAll((element) => element.props.testID === "composer-send"),
-    ).toHaveLength(0);
-    act(() => (byTestID(stopping.renderer, "composer-stop").props.onPress as () => void)());
-    expect(onStop).toHaveBeenCalledOnce();
-
-    const uploading = composer({ value: "look", sending: true });
-    const send = byTestID(uploading.renderer, "composer-send");
-    expect(send.props.accessibilityLabel).toBe("Uploading image");
-    expect(send.props.disabled).toBe(true);
-    expect(
-      uploading.renderer.container.queryAll((element) => element.type === "ActivityIndicator"),
-    ).toHaveLength(1);
-  });
-});
 
 describe("ChatComposer", () => {
   it("空草稿禁用发送；有内容可发送并回调", () => {

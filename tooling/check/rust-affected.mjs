@@ -24,7 +24,7 @@ const EXTERNAL_INPUTS = [
   },
   {
     pattern: /^contexts\/conversations\/test\/fixtures\//,
-    crates: ["sigo-conversations", "sigo-daemon"],
+    crates: ["sigo-chat-client", "sigo-conversations", "sigo-daemon"],
   },
   { pattern: /^tooling\/tests\/cli-attach-pty\.py$/, crates: ["sigo"] },
   // Read by `cargo xtask invariants` (NSH version and lock agreement, ADR-0097 sections 1 and 2).
@@ -228,7 +228,7 @@ export const RUST_EXTERNAL_INPUT_MAPPINGS = [
   },
   {
     pattern: /^contexts\/conversations\/test\/fixtures\//,
-    crates: ["sigo-conversations", "sigo-daemon"],
+    crates: ["sigo-chat-client", "sigo-conversations", "sigo-daemon"],
     affectsCliBinary: true,
   },
   {

@@ -6,14 +6,17 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sigo_environment_client::{
-    BackoffConfig, BoxFuture, ChannelError, CorePowerEvent, DaemonDiagnostics, DaemonStatus,
-    DisconnectReason, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
+    BackoffConfig, BoxFuture, CallError, ChannelError, CorePowerEvent, DaemonDiagnostics,
+    DaemonStatus, DisconnectReason, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
     EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, HelloInfo,
     LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort, RelayAccessInfo, TerminalStreamPriority,
     TransportTarget,
 };
+use sigo_types::error::ErrorKind;
 use sigo_types::time::{Clock, FakeClock, UnixMs};
 use tokio::sync::watch;
+
+const CHAT_SEND: &str = "/sigo.chat.v1.ChatService/Send";
 
 struct NoopRecordsStream;
 
@@ -588,8 +591,56 @@ async fn protocol_mismatch_snapshot_is_typed_and_non_retryable() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_failed_chat_call_keeps_its_type_and_leaves_the_channel_open() {
+    let answers: [(ErrorKind, Answer); 3] = [
+        (ErrorKind::Internal, || {
+            CallError::new(ErrorKind::Internal, "").into()
+        }),
+        (ErrorKind::Unavailable, || {
+            CallError::new(ErrorKind::Unavailable, "").into()
+        }),
+        (ErrorKind::Unimplemented, || {
+            CallError::new(ErrorKind::Unimplemented, "").into()
+        }),
+    ];
+    for (kind, answer) in answers {
+        let connector = Arc::new(FakeConnector::new().answering(answer));
+        let client = EnvironmentClient::connect_with_ports(
+            TransportTarget::Local {
+                state_dir: PathBuf::from("/tmp/fake-sigo-chat"),
+            },
+            Arc::<FakeConnector>::clone(&connector),
+            Arc::new(FakeClock::new(UnixMs(10_000))),
+            options(500),
+        )
+        .await
+        .unwrap();
+        let before = client.snapshot();
+
+        let sent = client
+            .unary_rpc_bytes_once(CHAT_SEND, vec![], Duration::from_secs(20))
+            .await
+            .unwrap_err();
+        assert_eq!(sent.as_call().unwrap().kind, kind);
+        // This connection does not offer streams at all.
+        let watched = client
+            .open_server_stream_bytes("/sigo.chat.v1.ChatService/Watch", vec![])
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(watched.domain_code(), Some("unsupported"));
+
+        assert_eq!(client.snapshot(), before, "{kind}");
+        assert_eq!(connector.connect_calls(), 1, "{kind}");
+        assert_eq!(connector.connections()[0].close_count(), 0, "{kind}");
+        client.shutdown().await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_access_verdict_stops_the_channel_until_the_user_asks_again() {
-    for idempotent in [true, false] {
+    // Reads, writes, and the Chat calls with a time limit of their own.
+    for call in ["read", "write", "chat"] {
         let connector = Arc::new(
             FakeConnector::new()
                 .answering(|| EnvironmentClientError::Channel(ChannelError::DeviceRevoked)),
@@ -605,9 +656,15 @@ async fn an_access_verdict_stops_the_channel_until_the_user_asks_again() {
         .await
         .unwrap();
 
-        let refused = client
-            .unary_rpc_bytes("/sigo.bots.v1.BotsService/ListBots", vec![], idempotent)
-            .await;
+        let refused = if call == "chat" {
+            client
+                .unary_rpc_bytes_once(CHAT_SEND, vec![], Duration::from_secs(20))
+                .await
+        } else {
+            client
+                .unary_rpc_bytes("/sigo.bots.v1.BotsService/ListBots", vec![], call == "read")
+                .await
+        };
         assert!(matches!(
             refused,
             Err(EnvironmentClientError::Channel(ChannelError::DeviceRevoked))

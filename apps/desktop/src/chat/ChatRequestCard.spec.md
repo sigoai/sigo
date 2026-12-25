@@ -5,51 +5,63 @@ component: apps/desktop/src/chat/ChatRequestCard.tsx#ChatRequestCard
 
 # ChatRequestCard (Native macOS NSH)
 
-Embedded permission prompt, question picker, terminal fallback, and operation approval card rendered inside `ChatComposer` ([RequestCard.dc.html](../../../../docs/design/RequestCard.dc.html), decisions 0057, 0116, 0117, 0119, 0148, `SIGO-1102`, `SIGO-1108`).
+What an agent asks, on top of the card of `ChatComposer` ([RequestCard](../../../../docs/design/RequestCard.dc.html), decisions 0198 and 0199).
 
 ## Structure
 
-- Renders inside the floating `ChatComposer` box above the input row so the composer draws the outer frame.
-- `options` / `question`: header (`Waiting for reply`), question (15/22 medium), plain 32px option rows with 20px mono keycaps and optional descriptions, plus `Cancel (Esc)` and `Other reply...`. At most three answers of at most 28 characters without a description are a row of capsule buttons instead (`isShortRequest`, decision 0169); a command or diff stays above them. Options all look the same and none has the focus: the arrow keys move to one, and only then does `⏎` pick it. Keys are shown only while they work (decision 0174).
-- `terminal`: plain hint with `Open in terminal` secondary capsule button.
-- `settled`: check-circle icon (`status-done`), answered header, muted question, and chosen label.
-- `approval` / `approval-expired` / `approval-unavailable`: inner `surface-card` frame with `Agent` / `From` / `Target` metadata and `Decline` / `Approve` capsule buttons routed to `SigoInbox.decideOperationApproval` (`InboxService/DecideOperationApproval`).
+- `Question 2 of 2` when there are several. From the second one on it goes back one.
+- The question, what it is about, the command that will run and the files that will change. A file opens to its changes.
+- The options: rows as wide as the card, with the number right before the words, or a 16px box in its place when several answers fit. More than six scroll inside the card.
+- `AnsweredCard` says who answered elsewhere.
+- `ChatApproval` is the card of an operation that asks for approval. It stands above the card of the message field, with a frame of its own.
 
 ## Variants
 
-- `desk`: embedded inside `ChatComposer` without an extra outer card frame (except `approval` states).
-- `ios`: handled by `apps/mobile`, not rendered by this desktop component.
+- `platform=desk` only.
 
 ## States
 
 - `platform`: desk / ios / android
-- `requestMode`: options / longOptions / question / terminal / notSent / approval / approval-expired / approval-unavailable
+- `requestMode`: options / longOptions / question / many / several / longList / permission / notSent / approval / approval-expired / approval-unavailable
 - `settled`: true / false
 
 ## Props mapping
 
-| Board         | Code                                               | Notes                                                               |
-| ------------- | -------------------------------------------------- | ------------------------------------------------------------------- |
-| `platform`    | Native macOS NSH target                            | Always `desk` in `apps/desktop`                                     |
-| `requestMode` | `PermissionPromptVm` / `OperationApprovalVm.state` | Switches between options, terminal, and approval layouts            |
-| `settled`     | `PermissionPromptVm.settled` / approval `state`    | Switches to neutral answered/approved summary                       |
-| `waited`      | `PermissionPromptVm.waitedLabel` / `header`        | Wait duration and optional question header                          |
-| `question`    | `PermissionPromptVm.question` / `approval.action`  | Primary prompt headline                                             |
-| `textScale`   | None                                               | Phones only                                                         |
-| `options`     | `PermissionPromptVm.options`                       | 32px rows with mono keycaps, or capsule buttons when they are short |
-| `onTerminal`  | `ChatRequestCardProps.onOpenTerminal`              | Switches same pane back to Terminal view                            |
+| Board         | Code                       | Notes                                                                   |
+| ------------- | -------------------------- | ----------------------------------------------------------------------- |
+| `platform`    | -                          | Always `desk`                                                           |
+| `requestMode` | `answers.request`          | From its questions, command and files; `ChatApproval` for the approvals |
+| `settled`     | `AnsweredCard`             | A component of its own                                                  |
+| `waited`      | -                          | The board shows no time any more                                        |
+| `question`    | `answers.question`         | `chat-answers.ts` keeps the answers and sends them once, after the last |
+| `options`     | `answers.question.options` |                                                                         |
+| `textScale`   | -                          | Phones only                                                             |
 
 ## Tokens
 
-- `surface-card`, `line-hair`, `fg`, `fg-muted`, `fg-subtle`, `status-done`, `danger`
-- `fill-faint`, `fill-hover`, `fill-selected`, `fill-regular`, `fill-primary`, `fg-on-primary`
-- `radius-row`, `radius-inner`, `radius-capsule`
+- `fg`: the question and the options
+- `fg-muted`: what it is about, descriptions and numbers
+- `danger`: why an answer did not go in
+- `fill-faint`: the command
+- `fill-hover`: the option under the pointer or with the focus
+- `fill-primary`: a ticked box
+- `line-control`: an empty box
+- `line-focus`: keyboard focus
+- `radius-row`: options and the command
+- `surface-popover`: the card of an approval
 
 ## Accessibility
 
-- Option buttons carry `role="button"` and `accessibilityLabel="Pick <key>: <label>"`.
-- Approval `Approve` / `Decline` buttons and `Open in terminal` carry explicit `accessibilityLabel` values and `disabled` state while in flight.
+- The card is a `region` named `Waiting for reply`. Options that can be combined are `checkbox`es, the others `button`s.
+- No option has the focus at first. The arrows move to one, and only then does `Return` pick it (rule A6).
+- Numbers are shown only while they work (rule A6).
 
 ## Do not
 
-- Do not render a second outer floating card frame around desktop `options`/`terminal`/`settled` requests when embedded inside `ChatComposer`.
+- Do not mark or suggest an option (rule A5).
+- Do not move the focus to a request that arrives.
+- Do not cut the words of an option.
+
+## Deviations
+
+- An approval shows `Agent`, `From` and `Target` as three lines. The board has one sentence, and `InboxService` gives no words for it.
