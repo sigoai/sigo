@@ -703,7 +703,7 @@ Coverage: 136 boards, 674 records, implemented 58, partial 420, not started 196;
 
 | Board                                                      | State                                          | Platform | Landing point                                                                                          | Implementation         |
 | ---------------------------------------------------------- | ---------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------ | ---------------------- |
-| [State · Welcome and sign-in](./IOSStateEmpty.dc.html)     | state=welcome                                  | iOS      | [WelcomeScreen](../../apps/mobile/src/account/welcome-screen.tsx), fixture `manual:verify-mobile`      | partial                |
+| [State · Welcome and sign-in](./IOSStateEmpty.dc.html)     | state=welcome                                  | iOS      | [WelcomeScreen](../../apps/mobile/src/account/welcome-screen.tsx), fixture `manual:verify-mobile`      | partial · exceptions 1 |
 |                                                            | state=signingIn / failed / offline             | iOS      | —                                                                                                      | not started            |
 | [State · No computer yet](./IOSStateNoMachine.dc.html)     | state=first                                    | iOS      | [NoComputerGuide](../../apps/mobile/src/account/no-computer-guide.tsx), fixture `manual:verify-mobile` | partial                |
 |                                                            | state=waiting / notSeen / server / serverWrong | iOS      | —                                                                                                      | not started            |
@@ -954,6 +954,10 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 ### iOS · Scan to connect (IOSPair)
 
 - Labels the Computer name as coming from the QR code until the selected Account can verify it, and requests confirmation if the verified name differs. Reason: Decision 0161 requires an authorized pairing target for either QR entry point (SIGO-1126 · iOS state=signedOut / switch)
+
+### State · Welcome and sign-in (IOSStateEmpty)
+
+- On a self-hosted server, one line pointing to Add phone replaces the sign-in buttons. Reason: The browser callback does not name the Service that issued the session, so browser sign-in is limited to the official Service. The board draws the official Service only. (SIGO-1262 · iOS state=welcome)
 
 ### State · Waiting for approval (IOSStateApproval)
 

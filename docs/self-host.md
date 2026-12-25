@@ -32,10 +32,12 @@ Only the official service holds the APNs key for `sh.sigo.app`, so self-hosted s
 ## Switching services on the sign-in screen
 
 - **Web** (bottom of the `WebPair` board): displays `Server · Official` or `Server · <host>`. The official origin is injected at build time via `VITE_SIGO_OFFICIAL_SERVICE`; when unset (e.g., self-hosted Web or test builds), there is no "Official" mode, the button reads **Change server**, and custom-service views offer **Switch back to official**. The active service lives solely in `?service=`: switching navigates to `/?service=<new-service>`, and Bearer sessions are already stored per service origin.
-- **Mobile** (bottom of the `IOSStateEmpty` board): the official service comes from build-time `EXPO_PUBLIC_SIGO_SERVICE_ORIGIN`; a custom service selection is saved in SecureStore under `sigo.service` and removed when switching back to official. `expoClient` stores session cookies per service (`sessionStoragePrefix`) so switching away and back preserves sign-in; switching clears the relay connection cache. When neither an official service nor a custom service is set, the home screen renders a **Connect to Sigo service** form.
+- **Mobile** (bottom of the `IOSStateEmpty` board): the official service comes from build-time `EXPO_PUBLIC_SIGO_SERVICE_ORIGIN`; a custom service selection is saved in SecureStore under `sigo.service` and removed when switching back to official. `expoClient` stores session cookies per service (`sessionStoragePrefix`) so switching away and back preserves sign-in, and records the issuing origin beside each cookie so a session is never sent to another service; switching clears the relay connection cache. When neither an official service nor a custom service is set, the home screen renders a **Connect to Sigo service** form.
 - Users may omit `https://` and trailing slashes (`readServiceAddress`); all other rules match `readRelayOrigin` (HTTPS only, plus `http://127.0.0.1` for local development).
 
 ### Validation messages for invalid addresses
+
+A Workspace join link that names another service never switches by itself: the app runs the same check, then asks the user to confirm the host.
 
 Before switching, the client fetches `/.well-known/sigo` and validates it with `checkServiceMetadata` (`@sigo/accounts/contract`); on failure it stays on the current service. Navigating directly to a misconfigured service shows the same error on the sign-in screen.
 
@@ -53,7 +55,7 @@ Metadata includes `web` (the service's `SIGO_WEB_ORIGIN`) for this check—it is
 
 ## Can the official app's native `idToken` be used on self-hosted services?
 
-Conclusion: **technically verifiable, but must not be enabled.** The official app should only offer native Sign in with Apple / Google one-tap against the official service; when pointed at a self-hosted service, it uses system-browser OAuth with the self-hoster's own OAuth credentials. Native Apple sign-in (SIGO-45) already gates visibility on `isOfficial(service)` in `account-screens.tsx`. The analysis below is derived from source code and public documentation and **has not been tested on a physical device with live Apple/Google credentials**.
+Conclusion: **technically verifiable, but must not be enabled.** The official app should only offer native Sign in with Apple / Google one-tap against the official service; when pointed at a self-hosted service, it signs in with the computer's `Add phone` QR code. Native Apple sign-in (SIGO-45) already gates visibility on `isOfficial(service)` in `account-screens.tsx`. The analysis below is derived from source code and public documentation and **has not been tested on a physical device with live Apple/Google credentials**.
 
 Evidence:
 
@@ -61,13 +63,13 @@ Evidence:
 2. An `idToken` obtained by the official app has `aud` set to the official bundle ID (Apple native sign-in) or the official Google iOS/Android client ID. Both are public identifiers, so a self-hosted service could configure them in `audience`/`clientId` and pass verification.
 3. Doing so makes the `idToken` replayable across services: `better-auth`'s `idToken.nonce` is supplied by the client with the request (`sign-in.mjs` only compares the token's nonce to the request's nonce rather than pre-issuing and binding a server nonce). If a user points the official app at a malicious self-hosted server and uses native sign-in, that server can replay the captured `idToken` against the official service within `maxTokenAge` (1 hour for Apple) to sign in as that user—and vice versa. Accepting the same `aud` merges two services into one login trust domain, violating "accounts belong strictly to one service."
 4. Native Apple sign-in in SIGO-45 (`POST /api/auth/apple/native-sign-in`) also exchanges the authorization code with Apple for a refresh token (`signInNatively` in `contexts/accounts/src/infrastructure/apple.ts`) using `client_id` = official bundle ID and a client secret signed by the official team private key, which self-hosters do not have. Self-hosted services therefore cannot complete native Apple sign-in anyway—yet a malicious server could still forward the raw `identityToken`, authorization code, and nonce directly to the official service within Apple's 5-minute single-use code window, so code exchange does not eliminate the replay risk in point 3.
-5. Browser OAuth does not have this flaw: authorization codes are delivered strictly to the redirect URI registered for each OAuth client, so one service cannot capture another service's code.
+5. Browser OAuth has its own form of this flaw (SIGO-1262). Authorization codes reach only the redirect URI registered for each OAuth client, but the app receives the finished session as `sigo://auth?cookie=<Set-Cookie>`, which does not name the Service that issued it. The requested Service chooses the page the system browser opens, so a malicious server can start sign-in on the official service there; the app would then store the official session under the malicious server's address and send it to that server.
 
 Policy:
 
-- The app hides native sign-in buttons on non-official services (already enforced via `isOfficial(service)` for native Apple) and runs GitHub/Google through the system browser (`signIn.social` + `sigo://` deep link from SIGO-43) using the self-hoster's own OAuth apps.
-- Self-hosters who want Sign in with Apple can register a Services ID on their own Apple Developer account and use the web flow; otherwise Apple sign-in is omitted. App Store Review Guideline 4.8 applies to the official app's built-in sign-in options (the official service always provides Apple).
-- Supporting native one-tap on self-hosted services in the future would require server-issued, single-use, session-bound nonces accepted only by the issuing server. Until then, it remains disabled.
+- The app hides native sign-in buttons on non-official services (already enforced via `isOfficial(service)` for native Apple) and hides GitHub/Google browser sign-in there too. `signIn` in `account-client.ts` refuses a non-official service, so the check does not depend on the screen. On a self-hosted service the phone signs in by scanning `Add phone` on a signed-in computer: that handoff is redeemed directly with the service named in the code and never passes through the browser.
+- A self-hoster's own GitHub, Google, or Apple (Services ID) credentials serve sign-in on Web and Desktop. App Store Review Guideline 4.8 applies to the official app's built-in sign-in options (the official service always provides Apple).
+- Supporting native one-tap on self-hosted services in the future would require server-issued, single-use, session-bound nonces accepted only by the issuing server. Until then, it remains disabled. Browser sign-in could return once the callback names its issuer, set by the issuing service, and the app compares it with the requested service.
 
 ## Docker deployment evaluation
 
