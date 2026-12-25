@@ -1,4 +1,4 @@
-import { agentCommandSource } from "@sigo/commands/agent";
+import { agentCommandSource, type AgentCommandWords } from "@sigo/commands/agent";
 import {
   type Accessor,
   cleanup,
@@ -7,20 +7,13 @@ import {
   type ListRef,
   signal,
   Text,
+  untracked,
   View,
   type ViewRef,
 } from "nsh";
 
-import {
-  CutText,
-  CutTooltip,
-  Icon,
-  type IconName,
-  List,
-  Popover,
-  WorkingText,
-} from "../ui/index.ts";
-import type { CommandMenu, CommandMenuWords } from "./chat-commands.ts";
+import { CutText, Icon, type IconName, List, Popover, Tooltip, WorkingText } from "../ui/index.ts";
+import type { CommandMenu } from "./chat-commands.ts";
 import type { ChatCommand } from "./chat-state.ts";
 
 const MENU_ROW =
@@ -78,7 +71,7 @@ export function ChatCommandList(props: { readonly menu: CommandMenu }) {
 }
 
 function CommandWords(props: {
-  readonly words: Accessor<CommandMenuWords>;
+  readonly words: Accessor<AgentCommandWords>;
   readonly onRetry: () => void;
 }) {
   const { words } = props;
@@ -119,33 +112,43 @@ function CommandRows(props: { readonly menu: CommandMenu }) {
   };
 
   // A key moves the list only when the choice leaves it, and as far as it has to.
-  const place = computed(() => {
-    const at = lines().findIndex(({ key }) => key === menu.selected());
+  const selectedLine = computed(() =>
+    menu.selected() === "" ? -1 : lines().findIndex(({ key }) => key === menu.selected()),
+  );
+  const from = computed(() => {
+    const at = selectedLine();
     const line = lines()[at];
-    if (!line) return "";
+    // Without a highlighted row the list stands at its top.
+    if (!line) return 0;
     // The first row of a group comes with the name of the group.
-    const from = lines()[at - 1]?.group === undefined ? line.top : (lines()[at - 1]?.top ?? 0);
-    return JSON.stringify([from - MENU_ROOM, line.top + line.height + MENU_ROOM]);
+    const name = lines()[at - 1];
+    return (name?.group === undefined ? line.top : name.top) - MENU_ROOM;
   });
-  const reveal = async (view: ListRef, from: number, to: number) => {
+  const to = computed(() => {
+    const line = lines()[selectedLine()];
+    return line ? line.top + line.height + MENU_ROOM : 0;
+  });
+  const reveal = async (view: ListRef, start: number, end: number) => {
     const at = await view.measureScrollPosition();
     if (!at) return;
     const top = (lines()[at.index]?.top ?? 0) + at.offset;
-    const next = Math.min(from, Math.max(top, to - height()));
+    const next = Math.min(start, Math.max(top, end - height()));
     if (Math.abs(next - top) > 0.5) view.scrollToOffset({ offset: next, animated: false });
   };
   effect(() => {
     const view = list();
     menu.typed();
-    if (!view || place() === "") return;
-    const [from, to] = JSON.parse(place()) as [number, number];
+    const [start, end] = [from(), to()];
+    if (!view) return;
     // A list that is gone by then has nothing to move.
-    void reveal(view, from, to).catch(() => undefined);
+    void reveal(view, start, end).catch(() => undefined);
   });
 
-  // Rows are drawn again for other commands, so what the pointer is on is kept here.
+  // Rows are drawn again for other commands, so what the pointer is on is kept here, and whether that is cut off and
+  // the pointer has rested on it.
   const hovered = signal("");
   const cut = signal(false);
+  const rested = signal("");
   return (
     <View
       role="listbox"
@@ -183,13 +186,17 @@ function CommandRows(props: { readonly menu: CommandMenu }) {
                 command={command()}
                 selected={command().name === menu.selected()}
                 hovered={command().name === hovered()}
-                cut={cut()}
+                explained={cut() && rested() === command().name}
                 onCut={(isCut) => cut.set(isCut)}
+                onRest={(rests) => {
+                  if (rests) rested.set(command().name);
+                  else if (rested() === command().name) rested.set("");
+                }}
                 onHover={(inside) => {
                   if (inside) hovered.set(command().name);
                   else if (hovered() === command().name) hovered.set("");
                 }}
-                onRow={menu.addRow}
+                onRow={menu.onRow}
                 onPress={() => menu.pick(command(), "run")}
               />
             )}
@@ -200,24 +207,48 @@ function CommandRows(props: { readonly menu: CommandMenu }) {
   );
 }
 
+/**
+ * Tells which command the view of a cell draws, now and whenever the list gives the cell another one. The view is no
+ * signal: a cell keeps the one it has.
+ */
+function tellView(props: {
+  readonly command: ChatCommand;
+  readonly onRow: CommandMenu["onRow"];
+}): (mounted: ViewRef) => void {
+  let view: ViewRef | undefined;
+  const tell = (name: string | null) => {
+    if (view) props.onRow(view, name);
+  };
+  effect(() => {
+    const { name } = props.command;
+    untracked(() => tell(name));
+  });
+  cleanup(() => tell(null));
+  return (mounted) => {
+    view = mounted;
+    tell(untracked(() => props.command.name));
+  };
+}
+
 /** Every read goes through `props`, because the list gives a cell other commands. */
 function CommandRow(props: {
   readonly command: ChatCommand;
   readonly selected: boolean;
   readonly hovered: boolean;
-  readonly cut: boolean;
+  /** Its whole description stands beside it. */
+  readonly explained: boolean;
   readonly onCut: (cut: boolean) => void;
+  readonly onRest: (rests: boolean) => void;
   readonly onHover: (inside: boolean) => void;
-  readonly onRow: CommandMenu["addRow"];
+  readonly onRow: CommandMenu["onRow"];
   readonly onPress: () => void;
 }) {
-  const view = signal<ViewRef | null>(null);
-  cleanup(props.onRow(view, () => props.command.name));
+  const setView = tellView(props);
   const quiet = () => (props.selected ? "text-fg-muted" : "text-fg-subtle");
   const source = () => agentCommandSource(props.command);
   return (
     <View
-      ref={(mounted: ViewRef) => view.set(mounted)}
+      ref={setView}
       testID={`chat-command-${props.command.name}`}
       role="option"
       focusable={false}
@@ -225,11 +256,13 @@ function CommandRow(props: {
       accessibilityDescription={props.command.description}
       accessibilityState={{ selected: props.selected }}
       tooltip={
-        <CutTooltip
+        <Tooltip
           placement="top"
-          cut={props.hovered && props.cut}
-          text={props.command.description}
-        />
+          open={props.hovered && props.explained}
+          onOpenChange={({ open }) => props.onRest(open)}
+        >
+          {props.command.description}
+        </Tooltip>
       }
       class={`h-[28px] ${MENU_ROW} ${props.selected ? "bg-fill-strong" : "hover:bg-fill-hover"}`}
       onMouseEnter={() => props.onHover(true)}

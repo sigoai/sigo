@@ -108,12 +108,12 @@ export function ChatComposer({
   const unsent = refusal?.code === ChatRefusalCode.DRAFT ? refusal : undefined;
   const typed = text.trim() !== "";
   const menu = useComposerMenu({
+    chat,
     enabled: message,
     draft: text,
     caret,
     searchFiles,
     commandsOf: `${agentName}\n${folder ?? ""}`,
-    readCommands: () => chat.readCommands(),
   });
 
   const targetId = target.kind === "answer" ? target.id : panel?.id;
@@ -173,14 +173,15 @@ export function ChatComposer({
 
   function onMenuKey(event: React.KeyboardEvent): boolean {
     if (!menu) return false;
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    const step = ({ ArrowDown: 1, ArrowUp: -1 } as const)[event.key];
     const { chosen } = menu;
     // Without a list only Esc is the menu's: the field works as if there were none.
     if (event.key === "Escape") menu.close();
-    else if (!chosen) return false;
+    else if (menu.status) return false;
     else if (step) menu.move(step);
-    else if (event.key === "Enter" && !event.shiftKey) pick(chosen, "run");
-    else if (event.key === "Tab" && !event.shiftKey) pick(chosen, "complete");
+    else if (event.key === "Tab" && !event.shiftKey) {
+      if (chosen) pick(chosen, "complete");
+    } else if (event.key === "Enter" && !event.shiftKey && chosen) pick(chosen, "run");
     else return false;
     return true;
   }
@@ -325,7 +326,7 @@ export function ChatComposer({
                   placeholder={suggestion || example || label}
                   aria-describedby={suggestion && !text ? suggestionHint : undefined}
                   aria-autocomplete="list"
-                  aria-controls={menu?.chosen && listId}
+                  aria-controls={menu && !menu.status ? listId : undefined}
                   aria-activedescendant={menu?.chosen && composerRowId(listId, menu.chosen)}
                   onChange={({ target: field }) => draft.type(field.value, field.selectionStart)}
                   onSelect={(event) => draft.setCaret(event.currentTarget.selectionStart)}

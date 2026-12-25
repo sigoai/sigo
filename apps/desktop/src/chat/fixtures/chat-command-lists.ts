@@ -1,6 +1,6 @@
 import { AGENT_COMMAND_KIND, AGENT_COMMAND_SOURCE } from "@sigo/commands/agent";
 
-import type { ChatCommand, ChatCommands } from "../chat-state.ts";
+import { type ChatCommand, type ChatCommands, COMMANDS_PROBLEM } from "../chat-state.ts";
 import { command } from "./chat-samples.ts";
 
 // The `/` and `$` lists of the ChatComposer board, as the Host daemon sends them.
@@ -18,7 +18,10 @@ export const listed = (...samples: readonly Sample[]): ChatCommands => ({
   commands: samples.map(entry),
   problem: null,
 });
-export const notListed = (text: string, reason = 1): ChatCommands => ({
+export const notListed = (
+  text: string,
+  reason: number = COMMANDS_PROBLEM.failed,
+): ChatCommands => ({
   commands: [],
   problem: { reason, text },
 });

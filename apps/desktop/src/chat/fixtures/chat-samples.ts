@@ -104,6 +104,7 @@ export const command = (
   name,
   description,
   hint,
+  aliases: [],
   kind: AGENT_COMMAND_KIND.command,
   source: AGENT_COMMAND_SOURCE.builtin,
   ...extra,

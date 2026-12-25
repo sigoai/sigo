@@ -1025,6 +1025,9 @@ importers:
 
   contexts/conversations:
     dependencies:
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/daemon-protocol':
         specifier: workspace:*
         version: link:../../packages/daemon-protocol

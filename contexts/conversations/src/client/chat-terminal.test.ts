@@ -1,4 +1,7 @@
+import { AGENT_COMMAND_KIND, AGENT_COMMAND_SOURCE } from "@sigo/commands/agent";
 import {
+  ChatCommandKind,
+  ChatCommandSource,
   ChatCommandsProblemReason,
   ChatRefusalCode,
   DaemonRpcError,
@@ -351,3 +354,16 @@ test("a list, no list, and why there is none are told apart", async () => {
     reason: "MacBook Pro did not reply.",
   });
 });
+
+// The rules every client shares are in a package that knows no protocol, so their numbers are written there once more.
+test("the shared rules for `/` have the numbers of the protocol", () => {
+  const { UNSPECIFIED: _kind, ...kinds } = numbersOf(ChatCommandKind);
+  const { UNSPECIFIED: _source, ...sources } = numbersOf(ChatCommandSource);
+  expect(upper(AGENT_COMMAND_KIND)).toEqual(kinds);
+  expect(upper(AGENT_COMMAND_SOURCE)).toEqual(sources);
+});
+
+const numbersOf = (values: object): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === "number"));
+const upper = (values: object) =>
+  Object.fromEntries(Object.entries(values).map(([name, value]) => [name.toUpperCase(), value]));

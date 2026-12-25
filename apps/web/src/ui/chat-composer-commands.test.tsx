@@ -248,6 +248,52 @@ describe("the keys", () => {
   });
 });
 
+describe("rows that no name brought there", () => {
+  const LIST = [
+    {
+      name: "/usage",
+      description: "Session cost",
+      aliases: ["/cost"],
+      kind: COMMAND,
+      source: BUILTIN,
+    },
+    { name: "/memory", description: "Memory settings", kind: COMMAND, source: BUILTIN },
+    { name: "/hooks", description: "Hook settings", kind: COMMAND, source: BUILTIN },
+  ];
+
+  test("Enter sends what is written and Tab does nothing, until an arrow key chooses a row", async () => {
+    const { sent } = showList(LIST);
+    write("/settings");
+    await screen.findByRole("listbox");
+    expect(options()).toHaveLength(2);
+    expect(screen.queryByRole("option", { selected: true })).toBeNull();
+    expect(box()).not.toHaveAttribute("aria-activedescendant");
+    // The focus stays where the person types.
+    expect(press("Tab")).toBe(false);
+    expect(box()).toHaveValue("/settings");
+    press("Enter");
+    await waitFor(() => expect(sent("Send")).toMatchObject([{ text: "/settings" }]));
+
+    write("/settings");
+    press("ArrowUp");
+    expect(chosen()).toMatch(/^\/memory /);
+    press("ArrowDown");
+    expect(chosen()).toMatch(/^\/hooks /);
+    press("Enter");
+    await waitFor(() => expect(sent("Send")).toHaveLength(2));
+    expect(sent("Send")[1]).toMatchObject({ text: "/hooks" });
+  });
+
+  test("another name of a command takes that command", async () => {
+    const { sent } = showList(LIST);
+    write("/cost");
+    await screen.findByRole("listbox");
+    expect(chosen()).toMatch(/^\/usage /);
+    press("Enter");
+    await waitFor(() => expect(sent("Send")).toMatchObject([{ text: "/usage" }]));
+  });
+});
+
 describe("without a list", () => {
   test("it says that it loads, and what is written still goes out", async () => {
     const { sent } = show(held().read);

@@ -59,6 +59,25 @@ test("a long hint is cut and leaves the name whole", async () => {
   expect((app.layout(`text:${hint}`)?.width ?? 0) > 0).toBe(true);
 });
 
+test("a description that is cut off is told whole under the pointer, also after another row", async () => {
+  const long = "Say in many words what this one does ".repeat(8).trim();
+  const { app } = await openWith({
+    commands: [command("/long", long), command("/short", "Little")],
+    problem: null,
+  });
+  await app.type(FIELD, "/");
+  await app.waitFor("/long");
+  for (let time = 0; time < 2; time += 1) {
+    await app.hover("id:chat-command-/long");
+    const measured = app.count(`text:${long}`);
+    await app.waitUntil(() => app.count(`text:${long}`) > measured);
+    await app.hover("id:chat-command-/short");
+    const fits = app.count("text:Little");
+    await app.wait(1000);
+    expect([app.count("text:Little"), app.count(`text:${long}`)]).toEqual([fits, 1]);
+  }
+});
+
 test("typed text gives one ranked list: names first, then what they do", async () => {
   const { app } = await openWith(claude);
   await app.type(FIELD, "/de");
@@ -110,6 +129,65 @@ test("Return runs a built-in command that takes nothing, and fills in everything
   await app.waitUntil(() => done().length === 1);
   expect(done()).toEqual([["send", "/status", [], false]]);
   expect(app.value(FIELD)).toBe("");
+});
+
+test("another name of a command takes that command", async () => {
+  const list = {
+    commands: [
+      command("/skill-doctor", "What your skills cost"),
+      command("/usage", "Show the plan", "", { aliases: ["/cost"] }),
+    ],
+    problem: null,
+  };
+  const { app, done } = await openWith(list);
+  await app.type(FIELD, "/cost");
+  await app.waitFor("/usage");
+  expect(inOrder(app, ["/skill-doctor", "/usage"])).toEqual(["/usage", "/skill-doctor"]);
+  await app.submit(FIELD);
+  await app.waitUntil(() => done().length === 1);
+  expect(done()).toEqual([["send", "/usage", [], false]]);
+});
+
+test("a row that only its description brought there is taken only after an arrow key", async () => {
+  const list = {
+    commands: [
+      command("/memory", "Edit the settings of memory"),
+      command("/hooks", "Settings of hooks"),
+    ],
+    problem: null,
+  };
+  const { app, done } = await openWith(list);
+  await app.type(FIELD, "/settings");
+  await app.waitFor("/memory");
+  expect([isChosen(app, "/hooks"), isChosen(app, "/memory")]).toEqual([false, false]);
+  await press(app, "tab");
+  expect(app.value(FIELD)).toBe("/settings");
+  await app.submit(FIELD);
+  await app.waitUntil(() => done().length === 1);
+  expect(done()).toEqual([["send", "/settings", [], false]]);
+
+  await write(app, "/settings");
+  await app.waitFor("/memory");
+  await press(app, "up");
+  expect(isChosen(app, "/memory")).toBe(true);
+  await press(app, "down");
+  await press(app, "tab");
+  expect(app.value(FIELD)).toBe("/hooks ");
+});
+
+test("a list without a highlighted row stands at its top", async () => {
+  const many = Array.from({ length: 40 }, (_, at) =>
+    command(`/one-${at + 10}`, "Edit the settings"),
+  );
+  const { app } = await openWith({ commands: many, problem: null });
+  await app.type(FIELD, "/one");
+  await app.waitFor("/one-10");
+  await press(app, "up");
+  await app.waitUntil(() => isChosen(app, "/one-49"));
+  await write(app, "/settings");
+  await app.waitUntil(() => app.layout("id:chat-command-/one-10") !== null);
+  const [list, first] = [app.layout(LIST), app.layout("id:chat-command-/one-10")];
+  expect(list && first && first.y >= list.y).toBe(true);
 });
 
 test("a press takes a row as Return does", async () => {

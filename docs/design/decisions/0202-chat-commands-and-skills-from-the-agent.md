@@ -14,6 +14,8 @@ date: 2026-12-24
 > 2026-12-25, brought in line with [ADR-0102](../../adr/0102-one-chat-state-computed-by-the-host.md) and the look of [0198](./0198-everything-an-agent-asks-is-answered-in-chat.md) and [0199](./0199-one-card-at-the-bottom-of-a-chat.md): every command works in Chat, so no row has a terminal mark and nothing switches to Terminal; a row says where it comes from right beside its name; loading is words with a light, without a spinner.
 >
 > 2026-12-25, SIGO-1318: decided by the owner, Web has this whole menu too.
+>
+> 2026-12-25, SIGO-1301: another name of a command (`/cost` of `/usage`) finds it, and a row that only its description brought there is not highlighted by itself. Before, `/cost` and `⏎` ran the first command whose description has the word.
 
 ## Background
 
@@ -53,7 +55,8 @@ Boards: [ChatComposer](../ChatComposer.dc.html) on Desktop and in the browser, [
   | `Personal` | Commands and skills of the user, and those the agent ships with (the `system` source) |
   | `Plugins`  | Commands and skills of the agent's plugins                                            |
 
-- **Typed text**: one list without group names. Names that start with the text come first, then names that contain it, then rows whose description contains it. Inside each of the three the order is that of the groups, so the project comes first, then by name.
+- **Typed text**: one list without group names. A row whose name is the text comes first, then one that has it as another name. Then names that start with the text, names that contain it, rows with another name that contains it, and rows whose description contains it. Inside each of these the order is that of the groups, so the project comes first, then by name.
+- **Another name of a command** (`/cost` of `/usage`, `/settings` of `/config`) finds its row and is no row of its own. The row shows the command's own name, and that is what is taken.
 - **Codex's `$`** lists skills only: the same groups without `Commands`, and the same ranked list.
 - **The list has no limit and scrolls.** On Desktop the menu is as wide as the composer and at most 280px high (ten rows). On the phone it is a card above the message field, at most 320pt high (about five rows).
 
@@ -64,7 +67,7 @@ Boards: [ChatComposer](../ChatComposer.dc.html) on Desktop and in the browser, [
 - **What it does** is one line in the agent's or the author's own words, cut at the end of the row. On Desktop it is on the same line; on the phone it is the line under the name.
 - **Where it comes from** is a word right beside the name, not at the far end of the row ([0199](./0199-one-card-at-the-bottom-of-a-chat.md)): `Project`, `Built-in`, `Personal`, `System` or `Plugin`. It is there in both lists, so a row looks the same wherever it stands.
 - **No row says that a command opens a dialog.** All of them work in Chat ([0198](./0198-everything-an-agent-asks-is-answered-in-chat.md)).
-- **Desktop**: the 28px menu row (rule [M11](../rules/main-window.md)). The name is 12px mono in a column of at least 196px, then the source in a column of 56px, then the description. Both are 12px `fg-subtle`, and all are `fg-muted` on the highlighted row (rule M13). The first row is highlighted when the menu opens.
+- **Desktop**: the 28px menu row (rule [M11](../rules/main-window.md)). The name is 12px mono in a column of at least 196px, then the source in a column of 56px, then the description. Both are 12px `fg-subtle`, and all are `fg-muted` on the highlighted row (rule M13). The first row is highlighted when the menu opens, unless only its description fits what was typed (section 5).
 - **Phone**: a 56pt row of two lines. The name is 15/21 mono with the source (13/18 `fg-muted`) beside it, the description is 13/18 `fg-muted` (rule [T13](../rules/phone.md)). A group name is 13/18 `fg-muted` in the platform's strong weight.
 - **Read out**: the name, the source, then the description. The list is a list box, a group is named, and the words of section 6 are a status.
 
@@ -75,6 +78,7 @@ Boards: [ChatComposer](../ChatComposer.dc.html) on Desktop and in the browser, [
 - **A built-in entry that is a prompt for the model counts as a skill**, such as `/dataviz` of Claude Code: its source is `Built-in`, and it goes into the draft.
 - **A command that opens a dialog runs like any other.** Its dialog is a request or the agent's own screen in Chat ([0198](./0198-everything-an-agent-asks-is-answered-in-chat.md)); the pane does not switch to Terminal.
 - **Desktop**: the arrow keys move, `⏎` takes the highlighted row as above, `⇥` puts any row into the draft without running it, and `esc` closes the menu and keeps the text.
+- **Without a highlighted row** `⏎` sends what is written and `⇥` does nothing, until an arrow key chooses a row. That is so when no name fits and the rows are there for their descriptions: they help to find a command, but `⏎` must not run one that the person did not write. The same holds when a newer list has the chosen row no longer and only such a row stands in its place.
 - **Phone**: a tap takes the row as `⏎` does.
 
 ### 6. When there is no list

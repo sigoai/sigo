@@ -43,7 +43,7 @@ export function useChatPicks({
     value,
     caret,
     chat,
-    of: commandsOf,
+    owner: commandsOf,
     onWrite: write,
     onRun,
   });

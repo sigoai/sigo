@@ -1,3 +1,4 @@
+import type { AgentCommandList } from "@sigo/commands/agent";
 import {
   ChatCommandsProblemReason,
   ChatRefusalCode,
@@ -59,17 +60,8 @@ export interface ChatAnswer {
   readonly text?: string | undefined;
 }
 
-/**
- * The `/` list of a terminal's agent.
- *
- * - `listed`: also when it is empty, and from a Host daemon that cannot say that it failed.
- * - `failed`: reading it again may work; `reason` is one sentence.
- * - `unsupported`: there is no list for this terminal, such as one on a remote machine.
- */
-export type ChatCommandList =
-  | { readonly status: "listed"; readonly commands: readonly ChatCommand[] }
-  | { readonly status: "failed"; readonly reason: string }
-  | { readonly status: "unsupported" };
+/** What reading the `/` list of a terminal came to. */
+export type ChatCommandList = AgentCommandList<ChatCommand>;
 
 export interface ChatTerminalOptions {
   readonly rpc: DaemonRpcClient;

@@ -1,11 +1,16 @@
-import { agentCommandSource, agentCommandTrigger } from "@sigo/commands/agent";
-import type { ChatCommandList } from "@sigo/conversations/client";
+import {
+  agentCommandSource,
+  agentCommandTrigger,
+  chosenAgentCommand,
+  nextRow,
+} from "@sigo/commands/agent";
+import type { ChatTerminal } from "@sigo/conversations/client";
+import { useChatCommandMenu, type ChatCommandMenu } from "@sigo/conversations/headless";
 import type { ChatCommand } from "@sigo/daemon-protocol";
 import { File, Folder } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
-import { useAgentCommands, type ComposerMenuStatus } from "./chat-composer-commands.ts";
 import { OVERLAY_ITEM_BASE_CLASS } from "./lib/overlay-shell.ts";
 import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
@@ -50,12 +55,12 @@ export interface ComposerMenu {
   readonly word: string;
   readonly groups: readonly ComposerMenuGroup[];
   /** Stands in place of the list; the field then works as if there were no menu. */
-  readonly status: ComposerMenuStatus | undefined;
-  /** The row that the arrow keys are on; undefined without a list. */
+  readonly status: ChatCommandMenu["status"];
+  /** The row that Enter and Tab take; undefined when none is highlighted. */
   readonly chosen: ComposerMenuItem | undefined;
   /** Where the typed word starts in the draft. */
   readonly start: number;
-  readonly move: (step: number) => void;
+  readonly move: (step: 1 | -1) => void;
   readonly close: () => void;
 }
 
@@ -64,20 +69,20 @@ const textOf = (item: ComposerMenuItem) =>
 
 /** What the draft asks for at its caret; undefined while there is nothing to offer. */
 export function useComposerMenu({
+  chat,
   enabled,
   draft,
   caret,
   searchFiles,
   commandsOf,
-  readCommands,
 }: {
+  readonly chat: ChatTerminal;
   readonly enabled: boolean;
   readonly draft: string;
   readonly caret: number;
   readonly searchFiles: SearchChatFiles | undefined;
   /** The agent and the folder whose commands and skills these are. */
   readonly commandsOf: string;
-  readonly readCommands: () => Promise<ChatCommandList>;
 }): ComposerMenu | undefined {
   const before = enabled ? draft.slice(0, caret) : "";
   const trigger = agentCommandTrigger(before);
@@ -85,12 +90,12 @@ export function useComposerMenu({
   const start = trigger?.start ?? (mention === undefined ? undefined : caret - mention.length - 1);
   // Where the word that Esc closed the list for starts, so it stays closed while the person types on.
   const [closed, setClosed] = useState<number>();
-  const [choice, setChoice] = useState<{ word: string; text: string; row: number }>();
+  const [choice, setChoice] = useState<{ word: string; name: string; row: number }>();
   if (start === undefined && closed !== undefined) setClosed(undefined);
   if (start === undefined && choice) setChoice(undefined);
   const open = start !== undefined && closed !== start;
   const files = useFiles(open ? mention : undefined, searchFiles);
-  const commands = useAgentCommands(open ? trigger : undefined, commandsOf, readCommands);
+  const commands = useChatCommandMenu(chat, commandsOf, open ? trigger : undefined);
 
   const word = before.slice(start);
   const groups: readonly ComposerMenuGroup[] = commands
@@ -101,34 +106,45 @@ export function useComposerMenu({
     : [{ name: undefined, items: files.map((file) => ({ kind: "file", file })) }];
   const items = groups.flatMap((group) => group.items);
   const mine = choice?.word === word ? choice : undefined;
-  // A newer list keeps the chosen row, wherever that stands now; without it, the row in its place is chosen.
-  const kept = mine ? items.findIndex((item) => textOf(item) === mine.text) : 0;
-  const row = kept < 0 && mine ? Math.min(mine.row, items.length - 1) : kept;
+  // A newer list keeps the chosen row, wherever that stands now.
+  const row =
+    commands && trigger
+      ? chosenAgentCommand(
+          commands.groups.flatMap((group) => group.commands),
+          trigger,
+          mine,
+        )
+      : fileRow(items, mine);
   const chosen = items[row];
   // So does the first row, which nobody chose: Return takes what the person sees. Files are still being found.
-  if (commands && chosen && (mine?.text !== textOf(chosen) || mine.row !== row))
-    setChoice({ word, text: textOf(chosen), row });
+  if (commands && chosen && (mine?.name !== textOf(chosen) || mine.row !== row))
+    setChoice({ word, name: textOf(chosen), row });
 
   if (!open || (!chosen && !commands)) return undefined;
   return {
-    label: labelOf(trigger?.mark ?? "@", mention),
+    label: commands?.label ?? (mention ? `Files matching ${mention}` : "Files"),
     word,
     groups,
     status: commands?.status,
     chosen,
     start,
     move(step) {
-      const at = (row + step + items.length) % items.length;
+      const at = nextRow(row, step, items.length);
       const next = items[at];
-      if (next) setChoice({ word, text: textOf(next), row: at });
+      if (next) setChoice({ word, name: textOf(next), row: at });
     },
     close: () => setClosed(start),
   };
 }
 
-function labelOf(mark: "/" | "$" | "@", mention: string | undefined): string {
-  if (mark === "@") return mention ? `Files matching ${mention}` : "Files";
-  return mark === "$" ? "Skills" : "Commands and skills";
+/** The row that the person moved to, the one in its place when it is gone, or the first. */
+function fileRow(
+  items: readonly ComposerMenuItem[],
+  kept: { readonly name: string; readonly row: number } | undefined,
+): number {
+  if (!kept) return 0;
+  const same = items.findIndex((item) => textOf(item) === kept.name);
+  return same < 0 ? Math.min(kept.row, items.length - 1) : same;
 }
 
 function useFiles(
@@ -183,7 +199,7 @@ export function ComposerPicker({
   const list = useRef<HTMLDivElement>(null);
   const chosenId = chosen && composerRowId(id, chosen);
   const first = groups[0]?.items[0];
-  const atTop = chosen !== undefined && chosen === first;
+  const atTop = chosen === undefined || chosen === first;
   // Keyboard moves and a newer list keep the chosen row in sight, the first one with the name of its group.
   useLayoutEffect(() => {
     if (atTop) list.current?.scrollTo?.({ top: 0 });
@@ -255,7 +271,7 @@ function StatusLine({
   status: { text, busy, retry },
   onRetry,
 }: {
-  readonly status: ComposerMenuStatus;
+  readonly status: NonNullable<ChatCommandMenu["status"]>;
   readonly onRetry: () => void;
 }) {
   return (

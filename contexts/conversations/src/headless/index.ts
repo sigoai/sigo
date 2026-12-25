@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 
 import type { ChatSnapshot, ChatTerminal } from "../client/chat-terminal.ts";
 
+export { useChatCommandMenu, type ChatCommandMenu } from "./use-chat-command-menu.ts";
+
 const NOTHING: ChatSnapshot = {
   connection: "idle",
   state: undefined,

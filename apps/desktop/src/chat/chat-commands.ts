@@ -1,11 +1,14 @@
 import {
   type AgentCommandGroup,
-  agentCommandGroups,
+  type AgentCommandList,
+  agentCommandMenu,
+  type AgentCommandTrigger,
   agentCommandTrigger,
-  AGENT_COMMANDS_FAILED,
-  AGENT_COMMANDS_LOADING,
-  noAgentCommandWords,
-  offeredAgentCommands,
+  type AgentCommandWords,
+  chosenAgentCommand,
+  newerAgentCommands,
+  nextRow,
+  readsAgentCommands,
   takeAgentCommand,
 } from "@sigo/commands/agent";
 import {
@@ -19,16 +22,7 @@ import {
   type ViewRef,
 } from "nsh";
 
-import { type ChatCommand, type ChatCommands, COMMANDS_UNSUPPORTED } from "./chat-state.ts";
-
-/** What stands in the menu while there is no list. */
-export interface CommandMenuWords {
-  readonly text: string;
-  /** The list is on its way. */
-  readonly busy: boolean;
-  /** Reading it again may help. */
-  readonly retry: boolean;
-}
+import { type ChatCommand, type ChatCommands, COMMANDS_PROBLEM } from "./chat-state.ts";
 
 /** The `/` and `$` menu over the message field (decision 0202). The field keeps the keyboard. */
 export interface CommandMenu {
@@ -36,15 +30,15 @@ export interface CommandMenu {
   readonly label: Accessor<string>;
   /** What was typed, with its mark: another word starts the list from its top. */
   readonly typed: Accessor<string>;
-  readonly groups: Accessor<readonly AgentCommandGroup<ChatCommand>[]>;
+  readonly groups: Accessor<readonly AgentCommandGroup[]>;
   /** In place of the list; null with one. */
-  readonly words: Accessor<CommandMenuWords | null>;
-  /** Name of the highlighted row; empty without a list. */
+  readonly words: Accessor<AgentCommandWords | null>;
+  /** Name of the highlighted row; empty without one: no list, or rows that only their description brought there. */
   readonly selected: Accessor<string>;
   /** Its view, which the field names to a screen reader as the active one. */
   readonly selectedView: Accessor<ViewRef | null>;
-  /** Says which view draws which command; the function it returns takes that back. */
-  readonly addRow: (view: Accessor<ViewRef | null>, name: Accessor<string>) => () => void;
+  /** Says which command a view draws now, or null when it is gone. The list gives a view other commands. */
+  readonly onRow: (view: ViewRef, name: string | null) => void;
   /** Puts the command into the field, or runs one that needs no more words. */
   readonly pick: (command: ChatCommand, how: "run" | "complete") => void;
   /** Picks the highlighted row; false without one. */
@@ -70,13 +64,19 @@ export interface CommandMenuOptions {
   readonly onRun: (command: string) => void;
 }
 
-const NOT_READ: ChatCommands = { commands: [], problem: { reason: 1, text: "" } };
+type List = AgentCommandList;
+
+const NOT_READ: List = { status: "failed", reason: "" };
+
+function listOf({ commands, problem }: ChatCommands): List {
+  if (problem === null) return { status: "listed", commands };
+  return problem.reason === COMMANDS_PROBLEM.unsupported
+    ? { status: "unsupported" }
+    : { status: "failed", reason: problem.text };
+}
 
 export function createCommandMenu(options: CommandMenuOptions): CommandMenu {
-  const { draft, caret, owner } = options;
-  const kept = signal<{ readonly owner: string; readonly list: ChatCommands } | null>(null);
-  const attempt = signal(0);
-
+  const { draft, caret } = options;
   const trigger = computed(() =>
     options.enabled() ? (agentCommandTrigger(draft().slice(0, caret())) ?? null) : null,
   );
@@ -87,106 +87,28 @@ export function createCommandMenu(options: CommandMenuOptions): CommandMenu {
   /** Esc closed the menu for the word that starts here, until there is another one. */
   const wordStart = computed(() => trigger()?.start ?? -1);
   const closed = linkedSignal(() => wordStart() < 0);
-  /** The row the person is on, for what is typed. It is kept by name: a newer list does not move it. */
-  const choice = linkedSignal(() => ({ typed: typed(), name: "", row: 0 }));
-  const list = computed(() => {
-    const now = kept();
-    return now?.owner === owner() ? now.list : null;
-  });
-  const offered = computed(() => {
-    const [word, now] = [trigger(), list()];
-    return word && now?.problem === null
-      ? (offeredAgentCommands(now.commands, word) ?? null)
-      : null;
-  });
 
-  // Read each time a word starts, so a new command or skill shows up; the list from before stands
-  // there meanwhile. Whether `$` means anything for this agent is in the list itself.
-  const reads = computed(() => {
+  const { list, retry } = createReader(options, trigger, () => choice.keep());
+  const menu = computed(() => {
     const word = trigger();
-    if (!word) return false;
-    return word.mark === "/" || offered() !== null || list()?.problem !== null;
+    return word && !closed() ? (agentCommandMenu(list(), word) ?? null) : null;
   });
-  effect(() => {
-    const whose = owner();
-    attempt();
-    if (!reads()) return;
-    let over = false;
-    void options
-      .read()
-      .catch(() => NOT_READ)
-      .then((next) => {
-        if (over) return;
-        // A list that is there is better than a read that fails behind it.
-        if (next.problem !== null && list()?.problem === null) return;
-        const name = selected();
-        if (name !== "") choose(rowOf(name));
-        kept.set({ owner: whose, list: next });
-      });
-    return () => {
-      over = true;
-      if (untracked(list)?.problem) kept.set(null);
-    };
-  });
+  const rows = computed(() => menu()?.groups.flatMap(({ commands }) => commands) ?? []);
+  const words = computed(() => menu()?.words ?? null);
+  const choice = createChoice(rows, trigger, typed);
 
-  const open = computed(() => {
-    const word = trigger();
-    if (!word || closed()) return false;
-    if (list()?.problem?.reason === COMMANDS_UNSUPPORTED) return false;
-    return word.mark === "/" || offered() !== null;
-  });
-  const groups = computed(() => {
-    const [word, commands] = [trigger(), offered()];
-    return open() && word && commands ? agentCommandGroups(commands, word) : [];
-  });
-  const rows = computed(() => groups().flatMap(({ commands }) => commands));
-  const rowOf = (name: string) => rows().findIndex((command) => command.name === name);
-  const selected = computed(() => {
-    const { name, row } = choice();
-    if (name === "") return rows()[0]?.name ?? "";
-    // A row that a newer list no longer has leaves its place to the one that is there now.
-    return (rowOf(name) < 0 ? rows()[Math.min(row, rows().length - 1)]?.name : name) ?? "";
-  });
-  const words = computed<CommandMenuWords | null>(() => {
-    const [word, now] = [trigger(), list()];
-    if (!open() || !word || rows().length > 0) return null;
-    if (now === null) return { text: AGENT_COMMANDS_LOADING, busy: true, retry: false };
-    if (now.problem === null) return { text: noAgentCommandWords(word), busy: false, retry: false };
-    return {
-      text: `${AGENT_COMMANDS_FAILED} ${now.problem.text}`.trim(),
-      busy: false,
-      retry: true,
-    };
-  });
-
-  const choose = (row: number) =>
-    choice.set({ typed: typed(), name: rows()[row]?.name ?? "", row });
-  const move = (step: number) => {
-    const count = rows().length;
-    choose((rowOf(selected()) + step + count) % count);
-  };
   const pick: CommandMenu["pick"] = (command, how) => {
     const word = trigger();
     if (!word) return;
-    const taken = takeAgentCommand(
-      command,
-      how === "run" && options.runs() ? "run" : "complete",
-      draft(),
-      caret(),
-      word,
-    );
+    const may = how === "run" && options.runs() ? "run" : "complete";
+    const taken = takeAgentCommand(command, may, draft(), caret(), word);
     options.onWrite(taken.draft, taken.caret);
     if (taken.run !== undefined) options.onRun(taken.run);
   };
   const pickSelected: CommandMenu["pickSelected"] = (how) => {
-    const command = rows()[rowOf(selected())];
+    const command = rows()[choice.row()];
     if (command) pick(command, how);
     return command !== undefined;
-  };
-
-  const retry = () => {
-    kept.set(null);
-    attempt.update((count) => count + 1);
   };
 
   const takes = computed(() => {
@@ -194,49 +116,128 @@ export function createCommandMenu(options: CommandMenuOptions): CommandMenu {
     if (rows().length > 0) return "rows";
     return words()?.retry ? "retry" : "nothing";
   });
+  bindKeys(takes, { move: choice.move, complete: () => void pickSelected("complete"), retry });
+
+  return {
+    open: () => menu() !== null,
+    label: () => menu()?.label ?? "",
+    typed,
+    groups: () => menu()?.groups ?? [],
+    words,
+    selected: choice.name,
+    ...createRowViews(choice.name),
+    pick,
+    pickSelected,
+    retry,
+    close: () => closed.set(true),
+  };
+}
+
+/** The list of the terminal, agent and folder that `owner` names; undefined until it is read. */
+function createReader(
+  { owner, read }: Pick<CommandMenuOptions, "owner" | "read">,
+  trigger: Accessor<AgentCommandTrigger | null>,
+  beforeNewer: () => void,
+) {
+  const kept = signal<{ readonly owner: string; readonly list: List } | null>(null);
+  const attempt = signal(0);
+  const list = computed(() => {
+    const now = kept();
+    return now?.owner === owner() ? now.list : undefined;
+  });
+  // Read each time a word starts, so a new command or skill shows up; the list from before stands
+  // there meanwhile.
+  const reads = computed(() => {
+    const word = trigger();
+    return word !== null && readsAgentCommands(list(), word);
+  });
+  effect(() => {
+    const whose = owner();
+    attempt();
+    if (!reads()) return;
+    let over = false;
+    void read()
+      .then(listOf)
+      .catch(() => NOT_READ)
+      .then((next) => {
+        if (over) return;
+        beforeNewer();
+        kept.set({ owner: whose, list: newerAgentCommands(list(), next) });
+      });
+    return () => {
+      over = true;
+      if (untracked(list)?.status !== "listed") kept.set(null);
+    };
+  });
+  const retry = () => {
+    kept.set(null);
+    attempt.update((count) => count + 1);
+  };
+  return { list, retry };
+}
+
+/** The highlighted row, for what is typed. */
+function createChoice(
+  rows: Accessor<readonly ChatCommand[]>,
+  trigger: Accessor<AgentCommandTrigger | null>,
+  typed: Accessor<string>,
+) {
+  const kept = linkedSignal(() => ({ typed: typed(), name: "", row: 0 }));
+  const row = computed(() => {
+    const word = trigger();
+    const now = kept();
+    return word ? chosenAgentCommand(rows(), word, now.name === "" ? undefined : now) : -1;
+  });
+  const choose = (at: number) => {
+    const command = rows()[at];
+    if (command) kept.set({ typed: typed(), name: command.name, row: at });
+  };
+  return {
+    row,
+    name: computed(() => rows()[row()]?.name ?? ""),
+    /** A newer list is about to come: the row stays, also the first one, which nobody chose. */
+    keep: () => choose(row()),
+    move: (step: 1 | -1) => choose(nextRow(row(), step, rows().length)),
+  };
+}
+
+function bindKeys(
+  takes: Accessor<"rows" | "retry" | "nothing">,
+  run: {
+    readonly move: (step: 1 | -1) => void;
+    readonly complete: () => void;
+    readonly retry: () => void;
+  },
+) {
   effect(() => {
     const what = takes();
     if (what === "nothing") return;
     const how = { when: "always", forFocus: true } as const;
     const unbind =
       what === "retry"
-        ? [keymap.bind("tab", retry, how)]
+        ? [keymap.bind("tab", run.retry, how)]
         : [
-            keymap.bind("down", () => move(1), { ...how, repeat: true }),
-            keymap.bind("up", () => move(-1), { ...how, repeat: true }),
-            keymap.bind("tab", () => void pickSelected("complete"), how),
+            keymap.bind("down", () => run.move(1), { ...how, repeat: true }),
+            keymap.bind("up", () => run.move(-1), { ...how, repeat: true }),
+            keymap.bind("tab", run.complete, how),
           ];
     return () => {
       for (const stop of unbind) stop();
     };
   });
+}
 
-  const views = signal<
-    readonly { readonly view: Accessor<ViewRef | null>; readonly name: Accessor<string> }[]
-  >([]);
-  const selectedView = computed(
-    () =>
-      views()
-        .find(({ name }) => name() === selected())
-        ?.view() ?? null,
-  );
-
+/** Which view draws which command. It is kept here, because the list uses a view again for another one. */
+function createRowViews(selected: Accessor<string>): Pick<CommandMenu, "selectedView" | "onRow"> {
+  const names = signal<ReadonlyMap<ViewRef, string>>(new Map());
   return {
-    open,
-    label: () => (trigger()?.mark === "$" ? "Skills" : "Commands and skills"),
-    typed,
-    groups,
-    words,
-    selected,
-    selectedView,
-    addRow: (view, name) => {
-      const row = { view, name };
-      views.update((all) => [...all, row]);
-      return () => views.update((all) => all.filter((one) => one !== row));
-    },
-    pick,
-    pickSelected,
-    retry,
-    close: () => closed.set(true),
+    selectedView: computed(() => [...names()].find(([, name]) => name === selected())?.[0] ?? null),
+    onRow: (view, name) =>
+      names.update((before) => {
+        const after = new Map(before);
+        if (name === null) after.delete(view);
+        else after.set(view, name);
+        return after;
+      }),
   };
 }

@@ -7,7 +7,7 @@ import { useEffect, useRef } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 
 import { WorkingText } from "../../primitives/working-text/WorkingText.tsx";
-import type { ChatCommandMenu } from "./useChatCommands.ts";
+import type { ChatCommandPicks } from "./useChatCommands.ts";
 import { useChatLook } from "./useChatLook.ts";
 
 /** About five rows. */
@@ -28,7 +28,7 @@ function linesOf(groups: readonly AgentCommandGroup<ChatCommand>[]): readonly Li
   ]);
 }
 
-export function ChatCommandPicker({ menu }: { readonly menu: ChatCommandMenu }) {
+export function ChatCommandPicker({ menu }: { readonly menu: ChatCommandPicks }) {
   const { label, typed, groups, status, onTake } = menu;
   const { radius } = useChatLook();
   const list = useRef<FlatList<Line>>(null);
@@ -63,7 +63,7 @@ export function ChatCommandPicker({ menu }: { readonly menu: ChatCommandMenu }) 
   );
 }
 
-function StatusLine({ text, busy, retry }: NonNullable<ChatCommandMenu["status"]>) {
+function StatusLine({ text, busy, retry }: NonNullable<ChatCommandPicks["status"]>) {
   const { strong, commandRetry } = useChatLook();
   return (
     <View className="min-h-[56px] flex-row items-center gap-[12px] py-[10px] pl-[18px] pr-[12px]">
