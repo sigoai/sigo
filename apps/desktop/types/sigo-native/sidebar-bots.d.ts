@@ -4,6 +4,12 @@
  *
  * Ownership: `SIGO-1106` (Bots section, Explainers entry, and auth-aware Footer).
  */
+/**
+ * Why a feature of this computer is unavailable while its terminals work, by who can end it:
+ * Migration drift, which `sigo doctor` and Settings explain, an older Sigo on it, or another try.
+ */
+export type FeatureProblemVm = "needsFix" | "needsUpdate" | "failing";
+
 export interface SidebarBotItemSliceVm {
   readonly botId: string;
   readonly environmentId: string;
@@ -30,6 +36,8 @@ export interface SidebarWorkspaceItemSliceVm {
 
 export interface SidebarBotsSliceVm {
   readonly signedIn: boolean;
+  /** The last known Bots stay in the lists meanwhile. */
+  readonly problem: FeatureProblemVm | null;
   readonly activeBots: readonly SidebarBotItemSliceVm[];
   readonly pausedBots: readonly SidebarBotItemSliceVm[];
   /** Bots that the person hid and that still exist. */

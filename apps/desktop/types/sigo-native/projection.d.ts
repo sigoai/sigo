@@ -23,6 +23,9 @@ export interface SigoProjectionModule {
   sidebarSpaces(): Promise<Accessor<SidebarSpacesSliceVm>>;
   sidebarBots(): Promise<Accessor<SidebarBotsSliceVm>>;
   sidebarInbox(): Promise<Accessor<SidebarInboxSliceVm>>;
+  /** Reads the Bots of this computer now instead of after the pause between two tries. */
+  retryBots(): void;
+  retryInbox(): void;
   tabBar(): Promise<Accessor<TabBarSliceVm>>;
   paneChrome(paneId: string): Promise<Accessor<PaneChromeSliceVm>>;
   paletteIndex(): Promise<Accessor<PaletteIndexSliceVm>>;

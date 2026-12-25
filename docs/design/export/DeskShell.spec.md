@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:4825f64c3ab87cf2`
+- Source hash: `sha256:b4f0dac75d4427ae`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -30,7 +30,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `agentSort` | enum | need / space | "need" |
 | `tabCreateOpen` | boolean | true / false | false |
 | `scratchRunning` | data | — | — |
-| `bots` | enum | signedOut / empty / populated / localOffline / quotaExhausted | "populated" |
+| `bots` | enum | signedOut / empty / populated / localOffline / quotaExhausted / unavailable / needsFix | "populated" |
+| `inboxUnavailable` | boolean | true / false | false |
 | `machines` | enum | none / online / offline / empty | "none" |
 | `computerUpdate` | enum | none / computer / app | "none" |
 | `workspaces` | enum | off / solo / shared | "solo" |
@@ -67,6 +68,9 @@ Manifest records (`docs/design/manifest.json`):
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
 | tabCreateOpen=true / false, platform=desktop | desktop | partial | 1 |
 | bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 0 |
+| bots=unavailable / needsFix, platform=desktop | desktop | partial | 0 |
+| inboxUnavailable=true / false, platform=desktop | desktop | partial | 0 |
+| bots=unavailable / needsFix, platform=web | web | partial | 0 |
 | machines=none / online / offline / empty, platform=desktop | desktop | partial | 0 |
 | computerUpdate=none / computer / app, platform=desktop | desktop | partial | 0 |
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
@@ -129,6 +133,18 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop, bots=localOffline, workspaces=off | light | `DeskShell/platform-desktop__bots-localOffline__workspaces-off.light.png` |
 | platform=desktop, bots=quotaExhausted, workspaces=off | dark | `DeskShell/platform-desktop__bots-quotaExhausted__workspaces-off.dark.png` |
 | platform=desktop, bots=quotaExhausted, workspaces=off | light | `DeskShell/platform-desktop__bots-quotaExhausted__workspaces-off.light.png` |
+| platform=desktop, bots=unavailable | dark | `DeskShell/platform-desktop__bots-unavailable.dark.png` |
+| platform=desktop, bots=unavailable | light | `DeskShell/platform-desktop__bots-unavailable.light.png` |
+| platform=desktop, bots=needsFix | dark | `DeskShell/platform-desktop__bots-needsFix.dark.png` |
+| platform=desktop, bots=needsFix | light | `DeskShell/platform-desktop__bots-needsFix.light.png` |
+| platform=desktop, inboxUnavailable=true | dark | `DeskShell/platform-desktop__inboxUnavailable-true.dark.png` |
+| platform=desktop, inboxUnavailable=true | light | `DeskShell/platform-desktop__inboxUnavailable-true.light.png` |
+| platform=desktop, inboxUnavailable=false | dark | `DeskShell/platform-desktop__inboxUnavailable-false.dark.png` |
+| platform=desktop, inboxUnavailable=false | light | `DeskShell/platform-desktop__inboxUnavailable-false.light.png` |
+| platform=web, bots=unavailable | dark | `DeskShell/platform-web__bots-unavailable.dark.png` |
+| platform=web, bots=unavailable | light | `DeskShell/platform-web__bots-unavailable.light.png` |
+| platform=web, bots=needsFix | dark | `DeskShell/platform-web__bots-needsFix.dark.png` |
+| platform=web, bots=needsFix | light | `DeskShell/platform-web__bots-needsFix.light.png` |
 | platform=desktop, machines=none | dark | `DeskShell/platform-desktop__machines-none.dark.png` |
 | platform=desktop, machines=none | light | `DeskShell/platform-desktop__machines-none.light.png` |
 | platform=desktop, machines=online | dark | `DeskShell/platform-desktop__machines-online.dark.png` |
@@ -224,6 +240,12 @@ Only semantic elements, control flow (if / each) and component references are ke
               - if `{{g.addLabel}}`
                 - a aria-label=“{{g.addLabel}}” title=“{{g.addLabel}}”
                   - svg
+            - if `{{g.problem}}`
+              - div role=“status”
+                - “{{g.problem}}”
+                - button type=“button” “{{g.problemAction}}”
+                - if `{{g.problemNote}}`
+                  - p “{{g.problemNote}}”
             - if `{{g.says}}`
               - p “{{g.says}}”
             - each `{{g.rows}}` as `r`
@@ -407,6 +429,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “Bots unavailable”
+- “Try again”
+- “Open Settings”
+- “Run sigo doctor on MacBook Pro to fix it.”
 - “M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2”
 - “M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5”
 - “m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0”
@@ -548,6 +574,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Spaces”
 - “The folders you work in.”
 - “New Space or computer”
+- “Inbox unavailable”
 - “Agents”
 - “Sorted by Space”
 - “Sorted by what needs you”

@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use sigo_environment_client::{
-    BotInboxEntryInfo, BotSummaryInfo, DirectoryFreshnessKind, EnvironmentDirectoryInfo,
-    EnvironmentStreamEvent, InboxEntryDetail, InboxMarkActionKind, InboxSnapshotInfo,
-    InboxStreamEvent, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
+    BotInboxChangeInfo, BotInboxEntryInfo, BotSummaryInfo, DirectoryFreshnessKind,
+    EnvironmentDirectoryInfo, EnvironmentStreamEvent, InboxEntryDetail, InboxMarkActionKind,
+    InboxSnapshotInfo, InboxStreamEvent, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
     ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
 };
 use sigo_layout_client::{
@@ -23,6 +23,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::coalesce::MetadataCoalescer;
 use crate::error::ShellClientError;
+use crate::features::{Feature, FeatureProblem};
 use crate::inbox::{
     ComputerInboxSource, InboxProjectionOptions, agent_state_for_terminal, canonical_agent_state,
     higher_agent_state, inbox_entry_for_terminal, project_unified_inbox,
@@ -248,6 +249,8 @@ struct ComputerRecord {
     inbox_entries: BTreeMap<(String, String), InboxEntryDetail>,
     bots: Vec<BotSummaryInfo>,
     bot_inbox: Vec<BotInboxEntryInfo>,
+    /// Features that fail while the Computer is online.
+    problems: BTreeMap<Feature, FeatureProblem>,
 }
 
 impl ComputerRecord {
@@ -263,6 +266,7 @@ impl ComputerRecord {
             inbox_entries: BTreeMap::new(),
             bots: Vec::new(),
             bot_inbox: Vec::new(),
+            problems: BTreeMap::new(),
         }
     }
 
@@ -718,6 +722,55 @@ impl WorkbenchProjection {
             let mut state = self.lock_state();
             let record = ensure_computer_record(&mut state, environment_id, environment_id);
             record.bot_inbox = entries;
+        }
+        self.recompute_all();
+    }
+
+    /// Applies what changed in the Bot Inbox of a Computer (sourced from `StreamBots`).
+    pub(crate) fn apply_bot_inbox_change(&self, environment_id: &str, change: BotInboxChangeInfo) {
+        {
+            let mut state = self.lock_state();
+            let record = ensure_computer_record(&mut state, environment_id, environment_id);
+            if change.reset {
+                record.bot_inbox = change.entries;
+            } else {
+                let gone: BTreeSet<&str> = change
+                    .removed_task_ids
+                    .iter()
+                    .chain(change.entries.iter().map(|entry| &entry.task_id))
+                    .map(String::as_str)
+                    .collect();
+                record
+                    .bot_inbox
+                    .retain(|entry| !gone.contains(entry.task_id.as_str()));
+                record.bot_inbox.extend(change.entries);
+                record.bot_inbox.sort_by(|a, b| {
+                    bot_inbox_rank(&a.inbox_group)
+                        .cmp(&bot_inbox_rank(&b.inbox_group))
+                        .then(b.updated_at.cmp(&a.updated_at))
+                        .then(b.task_number.cmp(&a.task_number))
+                });
+            }
+        }
+        self.recompute_all();
+    }
+
+    pub(crate) fn set_feature_problem(
+        &self,
+        environment_id: &str,
+        feature: Feature,
+        problem: Option<FeatureProblem>,
+    ) {
+        {
+            let mut state = self.lock_state();
+            let record = ensure_computer_record(&mut state, environment_id, environment_id);
+            let previous = match problem {
+                Some(problem) => record.problems.insert(feature, problem),
+                None => record.problems.remove(&feature),
+            };
+            if previous == problem {
+                return;
+            }
         }
         self.recompute_all();
     }
@@ -1212,8 +1265,8 @@ impl WorkbenchProjection {
 
     /// Consumes an Inbox stream port until clean completion, cancellation, or error.
     ///
-    /// If the stream terminates with an error, the Computer is marked offline while preserving
-    /// its last Inbox snapshot. The next stream that delivers an event ends that offline state:
+    /// If the Secure channel is lost, the Computer is marked offline while preserving its last
+    /// Inbox snapshot. A failed call says nothing about the Computer and leaves it online. The next stream that delivers an event ends that offline state:
     /// a reconnect on the same Environment client publishes no new Computer metadata.
     pub async fn ingest_inbox_stream<P: ShellInboxStreamPort>(
         &self,
@@ -1235,6 +1288,9 @@ impl WorkbenchProjection {
                 }
                 Ok(None) => return Ok(()),
                 Err(err) => {
+                    if err.as_call().is_some() {
+                        return Err(ShellClientError::Environment(err));
+                    }
                     if let Some(record) = self.lock_state().computers.get_mut(environment_id) {
                         record.mark_offline(ComputerOfflineState {
                             status_message: err.to_string(),
@@ -1411,7 +1467,7 @@ impl WorkbenchProjection {
 
         let any_connected =
             inbox_sources.iter().any(|s| !s.offline) || state.connection_state == "connected";
-        let inbox_slice = project_unified_inbox(
+        let mut inbox_slice = project_unified_inbox(
             &inbox_sources,
             &InboxProjectionOptions {
                 connected: any_connected,
@@ -1419,6 +1475,8 @@ impl WorkbenchProjection {
                 group_collapsed_overrides: state.group_collapsed_overrides.clone(),
             },
         );
+
+        inbox_slice.problem = own_problem(&state, Feature::Inbox);
 
         // Build SidebarBotsSlice and palette Bots/Workspaces entries (independent of sigo.webview).
         let (sidebar_bots_slice, palette_bots, palette_workspaces) =
@@ -2163,6 +2221,24 @@ pub fn bot_route(bot_id: &str, environment_id: &str) -> String {
     format!("/?{query}")
 }
 
+/// The problem of a feature of this computer, the only one whose features the sidebar follows.
+fn own_problem(state: &ProjectionState, feature: Feature) -> Option<FeatureProblem> {
+    let own = state
+        .computers
+        .values()
+        .find(|record| record.meta.is_self)?;
+    own.problems.get(&feature).copied()
+}
+
+/// The order that the Host daemon gives the Bot Inbox.
+fn bot_inbox_rank(group: &str) -> u8 {
+    match group {
+        "attention" => 0,
+        "active" => 1,
+        _ => 2,
+    }
+}
+
 /// Web surface route of the New Bot dialog on this computer.
 fn new_bot_route(state: &ProjectionState) -> String {
     let environment_id = state
@@ -2271,6 +2347,7 @@ fn project_sidebar_bots(
 
     let slice = SidebarBotsSlice {
         signed_in: state.signed_in,
+        problem: own_problem(state, Feature::Bots).filter(|_| state.signed_in),
         active_bots,
         paused_bots,
         hidden_bot_ids: hidden_bot_ids.into_iter().collect(),

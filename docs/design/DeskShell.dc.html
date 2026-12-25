@@ -62,6 +62,13 @@ body{margin:0}
               </sc-if>
             </div>
           </sc-if>
+          <!-- The feature fails while the computer and its terminals work: what is unavailable, and the way back from here. Rows that are known stay below it -->
+          <sc-if value="{{g.problem}}" hint-placeholder-val="{{ false }}">
+            <div role="status" style="padding: 2px 4px 4px 9px">
+              <div style="min-height: 28px; display: flex; align-items: center; gap: 8px"><span style="flex: 1; min-width: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted)">{{g.problem}}</span><button type="button" style="flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">{{g.problemAction}}</button></div>
+              <sc-if value="{{g.problemNote}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted); text-wrap: pretty">{{g.problemNote}}</p></sc-if>
+            </div>
+          </sc-if>
           <!-- An empty group says what it holds; its + fills it, so no row repeats that (decision 0186) -->
           <sc-if value="{{g.says}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 2px 9px 4px; font-size: 12px; line-height: 18px; color: var(--fg-subtle); text-wrap: pretty">{{g.says}}</p></sc-if>
           <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="4">
@@ -279,7 +286,7 @@ body{margin:0}
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list"],"default":"none"},"tucked":{"editor":"boolean","default":false},"tabs":{"editor":"enum","options":["several","one","many","list"],"default":"several"},"agentSort":{"editor":"enum","options":["need","space"],"default":"need"},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"machines":{"editor":"enum","options":["none","online","offline","empty"],"default":"none"},"computerUpdate":{"editor":"enum","options":["none","computer","app"],"default":"none"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"dividers":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list"],"default":"none"},"tucked":{"editor":"boolean","default":false},"tabs":{"editor":"enum","options":["several","one","many","list"],"default":"several"},"agentSort":{"editor":"enum","options":["need","space"],"default":"need"},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted","unavailable","needsFix"],"default":"populated"},"inboxUnavailable":{"editor":"boolean","default":false},"machines":{"editor":"enum","options":["none","online","offline","empty"],"default":"none"},"computerUpdate":{"editor":"enum","options":["none","computer","app"],"default":"none"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"dividers":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -293,6 +300,9 @@ class Component extends DCLogic {
     // signedOut = no account: Bots holds one row that leads to sign-in, only this computer is listed and the account row says Sign in; the other modes are signed in
     const botsMode = this.props.bots ?? 'populated';
     const hasAccount = botsMode !== 'signedOut';
+    // unavailable = reading the Bots of this computer keeps failing; needsFix = its Bots data does not fit this version, which only that computer can fix. Desktop is on it, so it opens Settings; a browser says where to go
+    const onWeb = this.props.platform === 'web';
+    const botsProblem = { unavailable: { problem: 'Bots unavailable', problemAction: 'Try again', problemNote: '' }, needsFix: { problem: 'Bots unavailable', problemAction: onWeb ? 'Try again' : 'Open Settings', problemNote: onWeb ? 'Run sigo doctor on MacBook Pro to fix it.' : '' } }[botsMode];
     // off = Workspaces turned off in Labs; solo = only the Personal Workspace; shared = there are shared Workspaces
     const workspacesMode = this.props.workspaces ?? 'solo';
     const icons = {
@@ -501,7 +511,7 @@ class Component extends DCLogic {
       ['Review MR 769', { at: 'edgex-web', kind: 'work', agent: 'codex', time: '6m', branch: 'main' }],
       ['Check GitHub Runner', { at: 'acme-app', kind: 'idle', agent: 'claude', time: '1h', branch: 'develop' }],
       ['Metrics API', { at: 'service-api', kind: 'work', agent: 'agy', time: '23m', branch: 'main' }],
-      ...(hasAccount && botsMode !== 'empty' ? [
+      ...(hasAccount && botsMode !== 'empty' && !botsProblem ? [
         ['Add an index to the orders table', { at: 'Iris', kind: 'needs', time: '9m' }],
         ['Checkout error 8F21', { at: 'Sentry on-call', kind: 'work', time: '2m' }]
       ] : [])
@@ -587,7 +597,7 @@ class Component extends DCLogic {
     // Bots: one row each. What a Bot works on is an agent like any other, in the list below, so its row has no mark; paused ones are left to Search. offline = its computer cannot be reached; quota = cloud time used up for today
     const botDefs = [['Iris', 1, 1, 'cloud'], ['Sentry on-call', 3, 3, 'Mac mini'], ['PR acceptance', 2, 2, 'MacBook Pro']];
     const botAdd = this.props.botAdd;
-    const bots = !hasAccount || botsMode === 'empty' ? [] : botDefs.map(([name, seed, tone, on]) => ({ name, bot: [seed, tone], off: on === offlineMachine, paused: botsMode === 'quotaExhausted' && on === 'cloud' }));
+    const bots = !hasAccount || botsMode === 'empty' || botsProblem ? [] : botDefs.map(([name, seed, tone, on]) => ({ name, bot: [seed, tone], off: on === offlineMachine, paused: botsMode === 'quotaExhausted' && on === 'cloud' }));
     if (botAdd) bots.unshift({ name: botAdd[2], bot: [botAdd[0], botAdd[1]] });
     const botRows = bots.map((b) => row(b.name, { bot: b.bot, off: b.off || b.paused, extra: b.off ? 'Offline' : b.paused ? 'Paused' : '', href: 'DeskBotChat.dc.html' }));
     const quietBots = new Set(bots.filter((b) => b.off || b.paused).map((b) => b.name));
@@ -614,7 +624,7 @@ class Component extends DCLogic {
     const head = 'flex: none; display: flex; align-items: center; padding: 0 4px 0 9px; font-size: 12px; line-height: 16px; height: ';
     // A state in words: a little of the text color makes small letters readable on the light ground (4.5:1)
     const word = (color) => 'font-weight: 500; color: color-mix(in oklch, var(' + color + ') 88%, var(--fg));';
-    const group = (title, rows, o) => ({ title, rows, says: '', hasHead: true, folds: false, shut: false, count: '', label: '', total: '', note: '', noteStyle: word('--status-attention'), tail: '', labelStyle: '', foldIcon: icons.chevronDown, expanded: 'true', addLabel: '', addHref: '#', addIcon: icons.plus, headStyle: head + '26px; font-weight: 600; color: var(--fg-muted);', style: list, ...o });
+    const group = (title, rows, o) => ({ title, rows, says: '', problem: '', problemAction: '', problemNote: '', hasHead: true, folds: false, shut: false, count: '', label: '', total: '', note: '', noteStyle: word('--status-attention'), tail: '', labelStyle: '', foldIcon: icons.chevronDown, expanded: 'true', addLabel: '', addHref: '#', addIcon: icons.plus, headStyle: head + '26px; font-weight: 600; color: var(--fg-muted);', style: list, ...o });
     const stateGroup = ([label, members], i) => {
       const shut = label === 'Idle' || label === 'Without a tab' ? !unfolded.has(label) && !members.some(([name]) => name === current) : folded.has(label);
       return group('', shut ? [] : members.flatMap(agentRow), { folds: true, label, count: String(members.length), shut, expanded: String(!shut), foldIcon: shut ? icons.chevron : icons.chevronDown, ...(shut ? tail(members.filter(([name]) => !snoozed.has(name))) : {}),
@@ -625,9 +635,11 @@ class Component extends DCLogic {
     const regions = [
       { style: 'flex: 0 1 auto; min-height: 0; max-height: 60%; padding-bottom: 12px; box-sizing: border-box;' + scroll + fade(12), groups: [
         // Always here. Bots need an account, so signed out the + leads to signing in (decision 0186)
-        group('Bots', botRows, { says: botRows.length ? '' : 'They work while you are away.', addLabel: hasAccount ? 'New Bot' : 'Sign in to create Bots', addHref: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html', style: list.replace('12px', '0') }),
+        group('Bots', botRows, { ...botsProblem, says: botRows.length || botsProblem ? '' : 'They work while you are away.', addLabel: hasAccount ? 'New Bot' : 'Sign in to create Bots', addHref: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html', style: list.replace('12px', '0') }),
         group('Spaces', computerRows, { says: computerRows.length ? '' : 'The folders you work in.', addLabel: 'New Space or computer', addHref: 'DeskAddMachine.dc.html' })
       ] },
+      // The agents of this computer cannot be followed. The last known ones stay listed below
+      ...(this.props.inboxUnavailable ? [{ style: 'flex: none;', groups: [group('', [], { hasHead: false, problem: 'Inbox unavailable', problemAction: 'Try again', style: list.replace('12px', '0') })] }] : []),
       ...(listed.length ? [{ style: 'flex: 1 1 0; min-height: 40%;' + scroll + fade(24), groups: [
         group('Agents', [], { total: String(listed.length), note: agentSort === 'space' && agentNeeds ? agentNeeds + (agentNeeds === 1 ? ' needs you' : ' need you') : '', addLabel: agentSort === 'space' ? 'Sorted by Space' : 'Sorted by what needs you', addIcon: icons.sort, style: list.replace('12px', '0') }),
         ...[...(pinnedTasks.length ? [['Pinned', pinnedTasks]] : []), ...agentGroups, ['Without a tab', parked]].filter(([, members]) => members.length).map(stateGroup)

@@ -117,6 +117,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
 });
 const sidebarInbox = signal<SidebarInboxSliceVm>({
   connected: true,
+  problem: null,
   inboxCollapsed: false,
   needsYouCount: 0,
   hasFallback: false,

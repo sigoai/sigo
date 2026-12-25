@@ -7,6 +7,7 @@
 
 mod coalesce;
 mod error;
+mod features;
 pub mod files;
 mod inbox;
 mod palette;
@@ -19,6 +20,7 @@ pub use coalesce::{
     TerminalCoalescedMetadata,
 };
 pub use error::ShellClientError;
+pub use features::{FeatureProblem, ShellFeaturesPort};
 pub use files::{
     FILES_SNAPSHOT_VERSION, FileFreshness, FileLineRange, FileLink, FilePeekSlice, FileViewId,
     FilesChangeEntrySlice, FilesConnection, FilesConnector, FilesDirSnapshot, FilesProjection,

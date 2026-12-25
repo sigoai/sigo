@@ -263,6 +263,7 @@ export function makeFixtureSidebarInbox({
 }: Partial<Pick<SidebarInboxSliceVm, "entries" | "approvals">> = {}): SidebarInboxSliceVm {
   return {
     connected: true,
+    problem: null,
     inboxCollapsed: false,
     // As the native projection counts: an agent that asks in two ways is one.
     needsYouCount: new Set([

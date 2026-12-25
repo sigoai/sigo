@@ -3144,6 +3144,18 @@ impl SigoProjection {
         sig
     }
 
+    /// `Try again` of `Bots unavailable`.
+    pub fn retry_bots() -> Result<(), ShellError> {
+        root()?.projection.retry_bots();
+        Ok(())
+    }
+
+    /// `Try again` of `Inbox unavailable`.
+    pub fn retry_inbox() -> Result<(), ShellError> {
+        root()?.projection.retry_inbox();
+        Ok(())
+    }
+
     /// Returns a read-only equality-checked accessor for the unified sidebar Inbox slice.
     pub fn sidebar_inbox(_cx: &mut ModuleCx) -> Signal<SidebarInboxSliceVm> {
         let initial = root()
