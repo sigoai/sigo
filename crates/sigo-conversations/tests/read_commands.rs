@@ -5,7 +5,7 @@ mod common;
 use prost::Message as _;
 
 use common::{FakeAgent, Folder, Service, find, recorded, terminal};
-use sigo_conversations::{CLAUDE_CODE_APP, CODEX_APP, TerminalFacts};
+use sigo_conversations::{CLAUDE_CODE_APP, TerminalFacts};
 use sigo_protocol::chat::v1::{
     ChatCommand, ChatCommandKind as Kind, ChatCommandSource as Source,
     ChatCommandsProblemReason as Reason,
@@ -251,45 +251,6 @@ async fn a_terminal_without_a_list_is_unsupported_or_gone() {
     }
 }
 
-/// Until SIGO-1306 reads what Codex knows itself.
-#[tokio::test]
-async fn codex_says_what_an_entry_is_and_where_it_comes_from() {
-    let project = Folder::new();
-    let write = |path: std::path::PathBuf, text: &str| {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    };
-    write(project.join(".agents/skills/draw/SKILL.md"), "# Draw\n");
-    write(
-        project.join(".codex/commands/ship.md"),
-        "---\ndescription: Ship it\nargument-hint: [file]\n---\n",
-    );
-    let nowhere = std::path::Path::new("/nowhere/agent");
-    let codex = Service::new(Some(terminal(CODEX_APP, nowhere, project.join(""))));
-    write(codex.home.join("codex/skills/draw/SKILL.md"), "Another\n");
-    write(codex.home.join("codex/skills/mine/SKILL.md"), "Mine\n");
-    let list = codex.read_commands().await;
-    for (name, expected) in [
-        ("$draw", (Kind::Skill, Source::Project, "Draw", "")),
-        (
-            "/ship",
-            (Kind::Command, Source::Project, "Ship it", "[file]"),
-        ),
-        ("$mine", (Kind::Skill, Source::Personal, "Mine", "")),
-        (
-            "/diff",
-            (
-                Kind::Command,
-                Source::Builtin,
-                "Show the git diff, with untracked files",
-                "",
-            ),
-        ),
-    ] {
-        assert_eq!(shown(find(&list, name)), expected, "{name}");
-    }
-}
-
 /// The messages as an app from before SIGO-1304 knows them.
 #[derive(Clone, PartialEq, prost::Message)]
 struct OlderResponse {
@@ -310,15 +271,21 @@ struct OlderCommand {
 #[tokio::test]
 async fn an_older_app_still_lists_what_a_newer_host_daemon_sends() {
     let project = Folder::new();
-    let codex = Service::new(Some(terminal(
-        CODEX_APP,
-        std::path::Path::new("/nowhere/agent"),
+    let agent = FakeAgent::new("claude", 1, &recorded(CLAUDE_ANSWER));
+    let claude = Service::new(Some(terminal(
+        CLAUDE_CODE_APP,
+        agent.path(),
         project.join(""),
     )));
-    let list = codex.read_commands().await;
+    let list = claude.read_commands().await;
     let older = OlderResponse::decode(list.encode_to_vec().as_slice()).unwrap();
     assert_eq!(older.commands.len(), list.commands.len());
-    assert!(older.commands.iter().any(|command| command.name == "/diff"));
+    assert!(
+        older
+            .commands
+            .iter()
+            .any(|command| command.name == "/compact")
+    );
 
     let failed = Service::new(None).read_commands().await;
     let older = OlderResponse::decode(failed.encode_to_vec().as_slice()).unwrap();

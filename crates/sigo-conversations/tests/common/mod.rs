@@ -10,7 +10,8 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sigo_channel::carrier::memory_carrier_pair;
@@ -23,7 +24,7 @@ use sigo_conversations::{
 use sigo_platform::process::is_process_alive;
 use sigo_protocol::chat::v1::{
     ChatCommand, ChatServiceClient, ChatServiceReadCommandsRequest,
-    ChatServiceReadCommandsResponse, ChatServiceServer,
+    ChatServiceReadCommandsResponse, ChatServiceServer, ChatServiceWatchRequest,
 };
 use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{
@@ -90,6 +91,7 @@ while [ "$asked" -lt {questions} ] && IFS= read -r line; do
   asked=$((asked + 1))
 done
 cat '{there}/answer'
+[ -s '{there}/answer' ] || exit 1
 {end}
 "#
         );
@@ -105,6 +107,11 @@ cat '{there}/answer'
     /// `args`, `cwd`, `env`, `asked`, or `pids`; empty when it never ran.
     pub fn noted(&self, what: &str) -> String {
         fs::read_to_string(self.folder.join(what)).unwrap_or_default()
+    }
+
+    /// What it prints from now on; without an answer it ends as one that fails.
+    pub fn answers(&self, answer: &str) {
+        fs::write(self.folder.join("answer"), answer).unwrap();
     }
 
     /// How often it was started.
@@ -131,7 +138,12 @@ cat '{there}/answer'
 }
 
 /// One terminal, and nothing around it that a list needs.
-struct OneTerminal(Option<TerminalFacts>);
+#[derive(Default)]
+struct OneTerminal {
+    facts: Mutex<Option<TerminalFacts>>,
+    told: Mutex<Vec<mpsc::UnboundedSender<()>>>,
+    looks: AtomicUsize,
+}
 
 impl TerminalPort for OneTerminal {
     fn environment_id(&self) -> String {
@@ -139,11 +151,13 @@ impl TerminalPort for OneTerminal {
     }
 
     fn facts<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Option<TerminalFacts>> {
-        Box::pin(async { self.0.clone() })
+        self.looks.fetch_add(1, Ordering::Relaxed);
+        let facts = self.facts.lock().unwrap().clone();
+        Box::pin(async { facts })
     }
 
     fn paint<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Option<String>> {
-        unreachable!("a list never reads the screen")
+        Box::pin(async { None })
     }
 
     fn keys<'a>(
@@ -168,7 +182,9 @@ impl TerminalPort for OneTerminal {
     }
 
     fn changes<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, mpsc::UnboundedReceiver<()>> {
-        Box::pin(async { mpsc::unbounded_channel().1 })
+        let (tell, changes) = mpsc::unbounded_channel();
+        self.told.lock().unwrap().push(tell);
+        Box::pin(async { changes })
     }
 
     fn save_image<'a>(
@@ -287,6 +303,7 @@ impl RpcAuthorizer for Everybody {
 /// The Host daemon's Chat service around one terminal, with the homes of the agents in `home`.
 pub struct Service {
     client: ChatServiceClient,
+    terminal: Arc<OneTerminal>,
     pub home: Folder,
 }
 
@@ -299,8 +316,12 @@ impl Service {
             agy_home: home.join(".gemini/antigravity-cli"),
             reports: home.join("reports"),
         };
+        let terminal = Arc::new(OneTerminal {
+            facts: Mutex::new(terminal),
+            ..OneTerminal::default()
+        });
         let chats = Chats::new(
-            Arc::new(OneTerminal(terminal)),
+            Arc::<OneTerminal>::clone(&terminal),
             Arc::new(Nobody),
             Arc::new(Nobody),
             Arc::new(Nobody),
@@ -314,22 +335,58 @@ impl Service {
             Arc::new(RpcRouter::new(Everybody).with_service(ChatServiceServer::new(chats)));
         router.spawn_dispatch(open(far, SessionRole::Responder), Arc::new(()));
         let client = ChatServiceClient::new(RpcClient::new(open(near, SessionRole::Initiator)));
-        Self { client, home }
+        Self {
+            client,
+            terminal,
+            home,
+        }
+    }
+
+    /// What core says about the terminal from now on.
+    pub fn becomes(&self, terminal: TerminalFacts) {
+        *self.terminal.facts.lock().unwrap() = Some(terminal);
+        for tell in &*self.terminal.told.lock().unwrap() {
+            let _ = tell.send(());
+        }
+    }
+
+    /// How often core was asked about the terminal.
+    pub fn looks(&self) -> usize {
+        self.terminal.looks.load(Ordering::Relaxed)
+    }
+
+    /// Opens a Chat view with this many rows, and returns once it shows something. It is closed when it is dropped.
+    pub async fn open_chat(&self, rows: u32) -> impl Sized {
+        let request = ChatServiceWatchRequest {
+            terminal: Some(the_terminal()),
+            rows,
+        };
+        let mut updates = self
+            .client
+            .watch(&request, RpcCallOptions::default())
+            .await
+            .unwrap();
+        updates.recv().await.unwrap();
+        updates
     }
 
     /// `ChatService.ReadCommands`, as a device calls it.
     pub async fn read_commands(&self) -> ChatServiceReadCommandsResponse {
         let request = ChatServiceReadCommandsRequest {
-            terminal: Some(TerminalRef {
-                environment_id: "environment".to_owned(),
-                core_id: "core".to_owned(),
-                terminal_id: "t1".to_owned(),
-            }),
+            terminal: Some(the_terminal()),
         };
         self.client
             .read_commands(&request, RpcCallOptions::default())
             .await
             .unwrap()
+    }
+}
+
+fn the_terminal() -> TerminalRef {
+    TerminalRef {
+        environment_id: "environment".to_owned(),
+        core_id: "core".to_owned(),
+        terminal_id: "t1".to_owned(),
     }
 }
 

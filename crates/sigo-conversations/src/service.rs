@@ -183,11 +183,11 @@ where
         request: ChatServiceWatchRequest,
         responses: ResponseSink<ChatServiceWatchResponse>,
     ) -> Result<(), Trailer> {
-        let mut shown = self.lease(&terminal(request.terminal)?).shown;
+        let mut view = self.view(&terminal(request.terminal)?, request.rows);
         let session_id = caller.session_id();
         let mut client = Follower::new(request.rows.min(MOST_ROWS));
         loop {
-            let now = shown.borrow_and_update().clone();
+            let now = view.shown.borrow_and_update().clone();
             // shortcut: a device whose access changes is told with the next change; watch the grants once they can be
             // changed while a device is connected.
             if let Some(now) = now
@@ -202,7 +202,7 @@ where
             }
             tokio::select! {
                 () = caller.rpc_context().cancelled() => return Ok(()),
-                changed = shown.changed() => if changed.is_err() {
+                changed = view.shown.changed() => if changed.is_err() {
                     return Ok(());
                 },
             }

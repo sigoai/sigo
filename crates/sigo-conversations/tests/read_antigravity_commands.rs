@@ -396,3 +396,32 @@ async fn a_name_that_its_menu_gives_to_something_else_is_no_skill() {
     assert!(!has(&list, "/new"));
     assert!(!has(&list, "/quiet"));
 }
+
+#[tokio::test]
+async fn a_change_in_any_of_its_folders_is_in_the_next_list() {
+    let setup = Setup::new("");
+    let home = &setup.service.home;
+    setup.list().await;
+    setup.write(".agent/plugins/kit/plugin.json", "{}");
+    setup.skill(".agent/plugins/kit/skills", "one");
+    assert!(has(&setup.list().await, "/kit:one"));
+    setup.write(".agent/plugins/kit/plugin.json", r#"{"disabled":true}"#);
+    assert!(!has(&setup.list().await, "/kit:one"));
+    setup.skill("tools/two", "two");
+    setup.write(
+        "_agents/skills.json",
+        r#"{"entries":[{"path":"tools/two"}]}"#,
+    );
+    assert!(has(&setup.list().await, "/two"));
+    setup.skill("tools/two", "three");
+    assert!(has(&setup.list().await, "/three"));
+    write(home, ".gemini/config/plugins/mine/plugin.json", "{}");
+    skill(home, ".gemini/config/plugins/mine/skills", "four");
+    assert!(has(&setup.list().await, "/mine:four"));
+    write(
+        home,
+        ".gemini/config/config.json",
+        r#"{"plugins":{"mine":{"enabled":false}}}"#,
+    );
+    assert!(!has(&setup.list().await, "/mine:four"));
+}
