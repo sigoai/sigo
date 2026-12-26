@@ -167,9 +167,6 @@ impl Harness {
                 ServiceClient::new(origin.clone()).unwrap(),
             )),
             DesktopKeychain::for_test(Some(dir.join("keychain.json"))),
-            false,
-            Some(String::from("Test MacBook")),
-            None,
         );
         let (calls_tx, calls) = mpsc::unbounded_channel();
         let client = runtime

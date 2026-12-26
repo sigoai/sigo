@@ -651,9 +651,6 @@ mod tests {
             &origin,
             service,
             DesktopKeychain::for_test(Some(dir.join("keychain.json"))),
-            false,
-            Some("Test MacBook".into()),
-            None,
         );
         let updater = UpdaterStore::new(
             crate::updater::UpdaterConfig {
