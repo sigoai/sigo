@@ -3,7 +3,7 @@
 //! Run with:
 //! `cargo test --locked -p sigo-service-client --test worker_contract -- --ignored`
 
-use sigo_types::id::{AccountId, EnvironmentId};
+use sigo_types::id::{AccountId, DocumentId, EnvironmentId, WorkspaceId, WorkspaceMutationId};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -44,8 +44,8 @@ struct TestServiceFixture {
     session_token: String,
     pat: String,
     pat_expires_at: Option<i64>,
-    workspace_id: String,
-    document_id: String,
+    workspace_id: WorkspaceId,
+    document_id: DocumentId,
 }
 
 struct RunningWorker {
@@ -454,7 +454,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
     }
 
     let doc2_id = Uuid::new_v4().to_string();
-    let mutation_id = Uuid::new_v4().to_string();
+    let mutation_id: WorkspaceMutationId = Uuid::new_v4().to_string().parse().unwrap();
     let mutate_input = WorkspaceMutateInput {
         mutation_id: mutation_id.clone(),
         mutation_type: "documents.create".to_owned(),
