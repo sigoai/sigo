@@ -7,8 +7,8 @@ import {
   type BotConversationItem,
   type BotDecisionAnswer,
   type BotDecisionCardView,
-  type BotProofMedia,
 } from "@sigo/bots/contract";
+import type { LivePreviewTarget } from "@sigo/bots/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { RefObject } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -24,7 +24,7 @@ import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { DECISION_NOT_SENT, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
 import { BotLendCards, type BotLendCardsProps } from "./bot-lend-cards.tsx";
 import { BotLiveReply } from "./bot-live-reply.tsx";
-import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
+import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 
@@ -43,6 +43,7 @@ export interface BotChatTimelineScroll {
   readonly list: RefObject<FlashListRef<BotTimelineItem> | null>;
   readonly timeline: ReturnType<typeof useBotTimelineScroll>;
   readonly scrollProps: ReturnType<typeof usePageScrolled>["scrollProps"];
+  readonly localTaskCards: RefObject<LocalTaskCardsHandle | null>;
 }
 
 export interface BotChatTimelineView {
@@ -61,9 +62,7 @@ export interface BotChatTimelineActions {
   readonly onOpenBotSettings: () => void;
   readonly onNotice: (notice: string | null) => void;
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
-  readonly onOpenPreview: (proofId: string, wake: boolean) => void;
-  readonly onOpenFileDiff: (proofId: string, filePath?: string) => void;
-  readonly onOpenMedia: (title: string, media: readonly BotProofMedia[], mediaId?: string) => void;
+  readonly onOpenPreview: (target: LivePreviewTarget) => void;
   readonly onShowLocalTask: (fromEnd: number) => void;
 }
 
@@ -84,7 +83,7 @@ export function BotChatTimeline({
   readonly place: Pick<BotLendCardsProps, "service" | "computer" | "live">;
 }) {
   const colors = useThemeColors();
-  const { list, timeline, scrollProps } = scroll;
+  const { list, timeline, scrollProps, localTaskCards } = scroll;
   const { items, notice, freshNotice, bot, now, cardsById, startersDisabled } = view;
   const {
     onSelectStarter,
@@ -92,8 +91,6 @@ export function BotChatTimeline({
     onNotice,
     onOpenTerminal,
     onOpenPreview,
-    onOpenFileDiff,
-    onOpenMedia,
     onShowLocalTask,
   } = actions;
 
@@ -184,11 +181,13 @@ export function BotChatTimeline({
                 onOpenTerminal={onOpenTerminal}
               />
               <BotLocalTaskCards
+                ref={localTaskCards}
                 botName={bot.name}
                 tasks={conversation.localTasks}
                 onOpenTerminal={({ coreId, terminalId }, title) =>
                   onOpenTerminal({ environmentId: bot.environmentId, coreId, terminalId }, title)
                 }
+                onOpenPreview={onOpenPreview}
                 onShowCard={onShowLocalTask}
               />
             </>
@@ -250,7 +249,6 @@ export function BotChatTimeline({
                 <BotLiveActivity
                   turnId={item.turnId}
                   conversation={conversation.liveConversation}
-                  onCorrectDelegated={conversation.correctDelegated}
                 />
                 <BotLiveReply
                   turnId={item.turnId}
@@ -288,27 +286,12 @@ export function BotChatTimeline({
                 id={item.id}
                 label={formatWorkedDuration(item.durationMs)}
                 entries={item.entries}
-                onCorrectDelegated={conversation.correctDelegated}
               />
             );
           }
           if (item.kind === "decision_card") {
             const card = cardsById.get(item.cardId);
             if (!card) return null;
-            const rawTerminalRef =
-              card.kind === "guardrail" ||
-              card.kind === "delivery" ||
-              card.kind === "error" ||
-              card.kind === "question"
-                ? card.payload.terminalRef
-                : undefined;
-            const terminalRef: TerminalReference | undefined = rawTerminalRef
-              ? {
-                  environmentId: rawTerminalRef.environmentId,
-                  coreId: rawTerminalRef.coreId,
-                  terminalId: rawTerminalRef.address,
-                }
-              : undefined;
             return (
               <View>
                 <BotDecisionCard
@@ -317,30 +300,11 @@ export function BotChatTimeline({
                   currentDeviceLabel={mobileDeviceLabel().name}
                   timeLabel={formatBotRelativeTime(card.createdAt, now)}
                   pending={conversation.answeringCardId === card.id}
-                  previewBusy={conversation.previewBusy}
                   onAnswer={(answer) => answerCard(card, answer)}
                   onReply={(text) => replyCard(card.id, text)}
                   {...(bot && { botName: bot.name })}
                   onOpenModelSettings={onOpenBotSettings}
                   onOpenBotSettings={onOpenBotSettings}
-                  {...(terminalRef && {
-                    onOpenTerminal: () => onOpenTerminal(terminalRef, card.payload.title),
-                  })}
-                  {...(card.kind === "delivery" &&
-                    card.payload.proofId && {
-                      onOpenPreview: () => onOpenPreview(card.payload.proofId!, false),
-                      onWakePreview: () => onOpenPreview(card.payload.proofId!, true),
-                      onOpenFileDiff: (filePath) => onOpenFileDiff(card.payload.proofId!, filePath),
-                    })}
-                  {...(card.kind === "delivery" &&
-                    card.payload.media &&
-                    card.payload.media.length > 0 && {
-                      onOpenMedia: (mediaId) => {
-                        if (card.kind === "delivery" && card.payload.media) {
-                          onOpenMedia(card.payload.title, card.payload.media, mediaId);
-                        }
-                      },
-                    })}
                 />
               </View>
             );

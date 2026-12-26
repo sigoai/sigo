@@ -184,7 +184,7 @@ fn the_runtime_finds_the_fake_brain() {
             .unwrap();
         let get = GetBotRequest {
             bot_id,
-            protocol_version: 2,
+            protocol_version: 3,
         };
         eventually("the reply", async || {
             let bot: GetBotResponse = local

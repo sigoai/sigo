@@ -1752,7 +1752,7 @@ impl WebSurfaceController {
             BridgeIncoming::OpenLivePreview {
                 environment_id,
                 bot_id,
-                proof_id,
+                attempt_id,
                 title,
                 wake,
                 ..
@@ -1760,7 +1760,7 @@ impl WebSurfaceController {
                 self.open_live_preview(PreviewRequest {
                     environment_id,
                     bot_id,
-                    proof_id,
+                    attempt_id,
                     title,
                     wake,
                     bot: String::new(),

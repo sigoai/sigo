@@ -13,21 +13,19 @@ import { Icon } from "../../primitives/icon/Icon.tsx";
 import { botDecisionCardStyles as styles } from "./BotDecisionCard.styles.ts";
 import type { BotDecisionCardProps } from "./BotDecisionCard.tsx";
 
-export type ComposeMode = "reply" | "decline" | "retry_direction" | "request_changes" | null;
+export type ComposeMode = "reply" | "decline" | null;
 
 export function BotDecisionCardFooter({
   card,
   review,
   turnError,
   disabled,
-  hasTerminal,
   composeMode,
   setComposeMode,
   draft,
   setDraft,
   submitCompose,
   onAnswer,
-  onOpenTerminal,
   onOpenModelSettings,
   onOpenBotSettings,
   testID,
@@ -37,14 +35,12 @@ export function BotDecisionCardFooter({
   readonly review: ApprovalReview | undefined;
   readonly turnError: ErrorDecisionPayload | undefined;
   readonly disabled: boolean;
-  readonly hasTerminal: boolean;
   readonly composeMode: ComposeMode;
   readonly setComposeMode: (update: ComposeMode | ((current: ComposeMode) => ComposeMode)) => void;
   readonly draft: string;
   readonly setDraft: (text: string) => void;
   readonly submitCompose: () => void;
   readonly onAnswer: BotDecisionCardProps["onAnswer"];
-  readonly onOpenTerminal: (() => void) | undefined;
   readonly onOpenModelSettings: (() => void) | undefined;
   readonly onOpenBotSettings: (() => void) | undefined;
   readonly testID: string;
@@ -63,13 +59,7 @@ export function BotDecisionCardFooter({
             value={draft}
             onChangeText={setDraft}
             placeholder={
-              composeMode === "decline"
-                ? "Explain why to decline…"
-                : composeMode === "retry_direction"
-                  ? "Describe another direction…"
-                  : composeMode === "request_changes"
-                    ? "Describe the changes you want…"
-                    : "Reply directly to this task…"
+              composeMode === "decline" ? "Explain why to decline…" : "Reply to the Bot…"
             }
             placeholderTextColor={colors.fgSubtle}
             className="min-h-[40px] rounded-lg bg-surface-card px-3 py-2 text-body text-fg"
@@ -129,31 +119,6 @@ export function BotDecisionCardFooter({
           </>
         )}
 
-        {card.kind === "delivery" && (
-          <>
-            <Button
-              variant="primary"
-              full
-              disabled={disabled}
-              testID={`${testID}-approve-merge`}
-              onPress={() => void onAnswer?.({ decision: "approve_merge" })}
-            >
-              Approve merge
-            </Button>
-            <Button
-              variant="secondary"
-              full
-              disabled={disabled}
-              testID={`${testID}-request-changes`}
-              onPress={() =>
-                setComposeMode((mode) => (mode === "request_changes" ? null : "request_changes"))
-              }
-            >
-              Request changes…
-            </Button>
-          </>
-        )}
-
         {turnError && (
           <>
             {canRetryTurn(turnError) && (
@@ -192,31 +157,6 @@ export function BotDecisionCardFooter({
           </>
         )}
 
-        {card.kind === "error" && turnError === undefined && (
-          <>
-            <Button
-              variant="primary"
-              full
-              disabled={disabled}
-              testID={`${testID}-retry-direction`}
-              onPress={() =>
-                setComposeMode((mode) => (mode === "retry_direction" ? null : "retry_direction"))
-              }
-            >
-              Try another direction…
-            </Button>
-            <Button
-              variant="secondary"
-              full
-              disabled={disabled}
-              testID={`${testID}-cancel-task`}
-              onPress={() => void onAnswer?.({ decision: "cancel_task" })}
-            >
-              Cancel task
-            </Button>
-          </>
-        )}
-
         {onOpenBotSettings && (
           <Pressable
             testID={`${testID}-open-bot-settings`}
@@ -226,20 +166,6 @@ export function BotDecisionCardFooter({
             style={styles.centerAction}
           >
             <Text className="text-body font-medium text-accent underline">Open Bot settings</Text>
-          </Pressable>
-        )}
-
-        {hasTerminal && (
-          <Pressable
-            testID={`${testID}-open-terminal`}
-            accessibilityRole="button"
-            accessibilityLabel="Open terminal"
-            accessibilityState={{ disabled }}
-            disabled={disabled}
-            onPress={onOpenTerminal}
-            style={[styles.centerAction, disabled && styles.dimmed]}
-          >
-            <Text className="text-body font-medium text-accent underline">Open terminal</Text>
           </Pressable>
         )}
 

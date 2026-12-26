@@ -3,7 +3,6 @@ import type {
   BotDecisionAnswer,
   BotDocumentKind,
   BotSummary,
-  GetProofDiffResponse,
   OpenLivePreviewResponse,
   UpdateBotPolicyRequest,
   UpdateBotRequest,
@@ -51,14 +50,12 @@ export interface BotConversationActions {
     answer: BotDecisionAnswer,
   ) => Promise<Awaited<ReturnType<typeof answerDecisionCard>>>;
   readonly replyCard: (cardId: string, text: string) => Promise<void>;
-  readonly correctDelegated: (delegatedAnswerId: string, correction: string) => Promise<void>;
   readonly updateBotAction: (action: UpdateBotRequest["action"], name?: string) => Promise<void>;
   readonly updatePolicy: (input: Omit<UpdateBotPolicyRequest, "botId">) => Promise<void>;
   readonly saveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
   readonly freshStart: FreshStart;
   readonly removeBot: () => Promise<void>;
-  readonly openPreview: (proofId: string, wake?: boolean) => Promise<OpenLivePreviewResponse>;
-  readonly fetchDiff: (proofId: string, filePath?: string) => Promise<GetProofDiffResponse>;
+  readonly openPreview: (attemptId: string, wake?: boolean) => Promise<OpenLivePreviewResponse>;
 }
 
 export function useBotConversation({
@@ -152,12 +149,6 @@ export function useBotConversation({
     async replyCard(cardId, text) {
       await mutations.replyDecision.mutateAsync({ cardId, text: text.trim() });
     },
-    async correctDelegated(delegatedAnswerId, correction) {
-      await mutations.correctDelegated.mutateAsync({
-        delegatedAnswerId,
-        correction: correction.trim(),
-      });
-    },
     async updateBotAction(action, name) {
       await mutations.updateBot.mutateAsync({ action, ...(name !== undefined && { name }) });
     },
@@ -171,7 +162,6 @@ export function useBotConversation({
     async removeBot() {
       await mutations.deleteBot.mutateAsync();
     },
-    openPreview: (proofId, wake) => mutations.openPreview.mutateAsync({ proofId, wake }),
-    fetchDiff: mutations.fetchProofDiff,
+    openPreview: (attemptId, wake) => mutations.openPreview.mutateAsync({ attemptId, wake }),
   };
 }

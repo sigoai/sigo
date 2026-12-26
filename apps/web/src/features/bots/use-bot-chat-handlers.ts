@@ -5,7 +5,6 @@ import type {
   BotDecisionCardView,
   BotDocumentKind,
   BotSummary,
-  BotTerminalRef,
 } from "@sigo/bots/contract";
 import type { useNavigate } from "@tanstack/react-router";
 
@@ -42,17 +41,14 @@ interface UseBotChatHandlersOptions {
   readonly setClaimedWebhookUrl: (
     value: { readonly title: string; readonly url: string; readonly copied: boolean } | null,
   ) => void;
-  readonly openTerminal: (terminal: BotTerminalRef) => void;
 }
 
 export interface BotChatHandlers {
-  readonly handleOpenTerminal: (terminal: BotTerminalRef) => void;
   readonly handleStop: () => void;
   readonly handleSend: (text: string) => void;
   readonly handleAnswerCard: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
-  readonly handleCorrectDelegated: (delegatedAnswerId: string, correction: string) => void;
   readonly handleUpdateAutonomy: (autonomyLevel: BotAutonomyLevel) => void;
-  readonly handleSelectTask: (taskId: string) => void;
+  readonly handleShowTask: (taskId: string) => void;
   readonly handleSaveDocument: (
     kind: BotDocumentKind,
     content: string,
@@ -63,7 +59,7 @@ export interface BotChatHandlers {
 }
 
 /**
- * Conversation action handlers: send, stop, decision answers, delegated corrections, autonomy,
+ * Conversation action handlers: send, stop, decision answers, autonomy,
  * document saves, pause/resume, and delete.
  */
 export function useBotChatHandlers({
@@ -79,12 +75,7 @@ export function useBotChatHandlers({
   setReplyingToCard,
   setComposerDraft,
   setClaimedWebhookUrl,
-  openTerminal,
 }: UseBotChatHandlersOptions): BotChatHandlers {
-  function handleOpenTerminal(terminal: BotTerminalRef) {
-    openTerminal(terminal);
-  }
-
   function handleStop() {
     if (!activeTurn || conversation.stopTurn.isPending) return;
     conversation.stopTurn.mutate(activeTurn.turnId, {
@@ -171,20 +162,6 @@ export function useBotChatHandlers({
     );
   }
 
-  function handleCorrectDelegated(delegatedAnswerId: string, correction: string) {
-    conversation.correctDelegated.mutate(
-      { delegatedAnswerId, correction },
-      {
-        onSuccess() {
-          toast.success("Sent correction override.");
-        },
-        onError() {
-          toast.error("Could not send correction override.");
-        },
-      },
-    );
-  }
-
   function handleUpdateAutonomy(autonomyLevel: BotAutonomyLevel) {
     conversation.updatePolicy.mutate(
       { autonomyLevel },
@@ -199,7 +176,7 @@ export function useBotChatHandlers({
     );
   }
 
-  function handleSelectTask(taskId: string) {
+  function handleShowTask(taskId: string) {
     timelineRef.current?.scrollToTask(taskId);
   }
 
@@ -245,13 +222,11 @@ export function useBotChatHandlers({
   }
 
   return {
-    handleOpenTerminal,
     handleStop,
     handleSend,
     handleAnswerCard,
-    handleCorrectDelegated,
     handleUpdateAutonomy,
-    handleSelectTask,
+    handleShowTask,
     handleSaveDocument,
     handleTogglePause,
     handleDelete,

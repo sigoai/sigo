@@ -166,7 +166,7 @@ fn the_brain_replies_as_scripted() {
         let get = async || {
             let request = GetBotRequest {
                 bot_id: bot_id.clone(),
-                protocol_version: 2,
+                protocol_version: 3,
             };
             let got = bots.get_bot(&request, RpcCallOptions::default());
             got.await.unwrap()

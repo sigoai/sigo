@@ -44,7 +44,7 @@ describe("Bot snapshot codecs", () => {
     const ready = decodeExportMigrationResponse({
       $typeName: "sigo.bots.v1.ExportMigrationResponse",
       status: "ready",
-      activeTasksJson: [],
+      activeTasks: [],
       pendingAcceptanceCount: 0,
       migrationId: "11111111-1111-4111-8111-111111111111",
       botId: "bot_abc123",
@@ -65,22 +65,12 @@ describe("Bot snapshot codecs", () => {
     const blocked = decodeExportMigrationResponse({
       $typeName: "sigo.bots.v1.ExportMigrationResponse",
       status: "active_tasks_running",
-      activeTasksJson: [
-        JSON.stringify({
-          id: "task_1",
-          botId: "bot_abc123",
-          number: 1,
+      activeTasks: [
+        {
+          $typeName: "sigo.bots.v1.RunningLocalTask",
+          taskId: "task_1",
           title: "Deploy fix",
-          source: "conversation",
-          status: "in_progress",
-          acceptanceCriteria: [],
-          attemptCount: 1,
-          retryCount: 0,
-          maxRetries: 2,
-          read: false,
-          createdAt: 1000,
-          updatedAt: 2000,
-        }),
+        },
       ],
       pendingAcceptanceCount: 1,
       migrationId: "",
@@ -95,9 +85,9 @@ describe("Bot snapshot codecs", () => {
     });
     expect(blocked).toMatchObject({
       status: "active_tasks_running",
+      activeTasks: [{ id: "task_1", title: "Deploy fix" }],
       pendingAcceptanceCount: 1,
     });
-    expect(blocked.status === "active_tasks_running" ? blocked.activeTasks : []).toHaveLength(1);
   });
 
   it("decodes import migration responses", () => {

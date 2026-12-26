@@ -1,14 +1,18 @@
 import type { BotConversationRead } from "@sigo/bots/client";
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
-  type BotDecisionCardView,
-  type BotDeliveryProof,
   type BotDocument,
   type BotStreamEvent,
   type BotSummary,
-  type BotTask,
+  type DeliveryEvidence,
+  type LocalTask,
+  type TaskAttempt,
 } from "@sigo/bots/contract";
-import { botDetailQueryOptions, useBotConversationSubscription } from "@sigo/bots/headless";
+import {
+  botDetailQueryOptions,
+  useBotConversationSubscription,
+  type LocalTaskCard,
+} from "@sigo/bots/headless";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -24,8 +28,8 @@ import { BotHomePanel as ControlledPanel } from "./bot-home-panel.tsx";
 import { firstBotHomeView } from "./bot-home-view.ts";
 import { BotLiveReply, BotReplyAnnouncement } from "./bot-live-reply.tsx";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
-import { BotProofDiffDialog } from "./bot-proof-viewers.tsx";
 import { BotTimeline } from "./bot-timeline.tsx";
+import { homeTasks, idleLivePreview } from "./testing/home-tasks.ts";
 
 function render(ui: ReactElement) {
   const modalStackStore = createModalStackStore();
@@ -44,7 +48,7 @@ vi.mock("../skills/bot-skills-section.tsx", () => ({
 function BotHomePanel(
   props: Omit<ComponentProps<typeof ControlledPanel>, "view" | "onViewChange" | "onWrite">,
 ) {
-  const [view, setView] = useState(() => firstBotHomeView(props.tasks.length));
+  const [view, setView] = useState(() => firstBotHomeView(props.tasks.tasks?.length ?? 0));
   return (
     <ControlledPanel {...props} view={view} onViewChange={setView} onWrite={() => undefined} />
   );
@@ -96,214 +100,149 @@ const sampleDocs: readonly BotDocument[] = [
   },
 ];
 
-describe("BotHomePanel Tasks & Materials tabs (SIGO-373)", () => {
-  test("groups Tasks, leaves out empty groups and opens a task on click; lists Results in Materials", () => {
-    const tasks: readonly BotTask[] = [
-      {
-        id: "task_41",
-        botId: "bot_iris",
-        number: 41,
-        title: "Safari pay button unresponsive",
-        source: "conversation",
-        acceptanceCriteria: [],
-        status: "needs_you",
-        attemptCount: 1,
-        retryCount: 0,
-        maxRetries: 2,
-        read: false,
-        createdAt: 1_000,
-        updatedAt: 3_000,
-      },
-      {
-        id: "task_40",
-        botId: "bot_iris",
-        number: 40,
-        title: "Coupon stacking rules",
-        source: "conversation",
-        acceptanceCriteria: [],
-        status: "waiting",
-        waitingReason: "ci",
-        attemptCount: 1,
-        retryCount: 0,
-        maxRetries: 2,
-        read: false,
-        createdAt: 1_000,
-        updatedAt: 2_500,
-      },
-      {
-        id: "task_39",
-        botId: "bot_iris",
-        number: 39,
-        title: "Old finished task",
-        source: "conversation",
-        acceptanceCriteria: [],
-        status: "done",
-        attemptCount: 1,
-        retryCount: 0,
-        maxRetries: 2,
-        read: true,
-        createdAt: 500,
-        updatedAt: 900,
-        completedAt: 900,
-      },
-    ];
+const localTask = (id: string, more: Partial<LocalTask>): LocalTask => ({
+  id,
+  botId: sampleBot.id,
+  title: id,
+  description: "",
+  checklist: [],
+  requirementsVersion: 1,
+  state: "nobody_working",
+  attempts: [],
+  revisions: [],
+  openDecisions: [],
+  keptWorktrees: [],
+  agentRequests: [],
+  ...more,
+});
 
-    const deliveryCard: BotDecisionCardView = {
-      id: "card_41",
-      botId: "bot_iris",
-      taskId: "task_41",
-      taskNumber: 41,
-      kind: "delivery",
-      status: "pending",
-      version: 1,
-      payload: {
-        proofId: "proof_41",
-        taskId: "task_41",
-        taskNumber: 41,
-        title: "Safari pay button unresponsive",
-        summary: ["Switched to pointerup"],
-        criteria: [],
-        checks: ["CI passed"],
-      },
-      createdAt: 3_000,
-      updatedAt: 3_000,
-    };
-
-    const proofs: readonly BotDeliveryProof[] = [
+describe("BotHomePanel Tasks & Materials tabs", () => {
+  const delivered = (attemptId: string, evidence?: DeliveryEvidence): TaskAttempt => ({
+    id: attemptId,
+    state: "delivered",
+    origin: "dispatched",
+    requirementsVersion: 1,
+    createdAt: 1_000,
+    ...(evidence && { evidence }),
+  });
+  const captured = {
+    kind: "captured",
+    files: [{ path: "src/pay.ts", kind: "modified", lines: { added: 142, removed: 38 } }],
+    totalFiles: 1,
+    addedLines: 142,
+    removedLines: 38,
+    leftOut: [],
+  } as const;
+  const preview = { title: "Safari pay page", asleep: false };
+  const review = localTask("Safari pay button", {
+    state: "needs_you",
+    attempts: [delivered("a_pay", { changes: captured, checks: [], preview })],
+    revisions: [
+      { number: 2, attemptId: "a_pay", review: "open", summary: "Fixed", presentedAt: 3_000 },
+    ],
+    openDecisions: [{ kind: "review", revision: 2 }],
+  });
+  const coupons = localTask("Coupon rules", {
+    state: "done",
+    acceptedRevision: 1,
+    attempts: [delivered("a_old")],
+    revisions: [
       {
-        id: "proof_41",
-        botId: "bot_iris",
-        taskId: "task_41",
-        taskNumber: 41,
-        cardId: "card_41",
-        title: "Safari pay button unresponsive",
-        elapsedMs: 18 * 60_000,
-        elapsedLabel: "18m elapsed",
-        additions: 142,
-        deletions: 38,
-        summary: ["Switched to pointerup"],
-        criteria: [],
-        checks: ["CI passed"],
-        media: [
-          { id: "m1", kind: "screenshot", label: "Safari · pay page", mimeType: "image/png" },
-          { id: "m2", kind: "recording", label: "Recording 0:42", mimeType: "video/webm" },
-        ],
-        preview: {
-          state: "ready",
-          title: "Live preview · pay-41",
-          targetUrl: "http://127.0.0.1:4173/pay",
-          environmentKind: "local",
-        },
-        files: [
-          { path: "src/pay/pay-button.tsx", status: "modified", add: 38, del: 12, diff: "+ok" },
-        ],
-        totalFiles: 1,
-        prLabel: "PR #10812",
-        createdAt: 3_000,
-        updatedAt: 3_000,
+        number: 1,
+        attemptId: "a_old",
+        review: "accepted",
+        summary: "",
+        presentedAt: 900,
+        answeredAt: 950,
       },
-    ];
+    ],
+  });
+  const working = localTask("Faster checkout", {
+    state: "working",
+    attempts: [{ ...delivered("a_run"), state: "queued" }],
+  });
 
-    const onSelectTask = vi.fn();
-    const onOpenProofDiff = vi.fn();
-    const onOpenProofMedia = vi.fn();
-    const onOpenProofPreview = vi.fn();
-
+  function show(tasks: ReturnType<typeof homeTasks>, handlers = {}) {
     render(
-      <BotHomePanel
-        environmentId="env_test"
-        bot={sampleBot}
-        tasks={tasks}
-        decisionCards={[deliveryCard]}
-        proofs={proofs}
-        documents={sampleDocs}
-        savingDocument={false}
-        updatingBot={false}
-        updatingPolicy={false}
-        deletingBot={false}
-        onSelectTask={onSelectTask}
-        onOpenProofDiff={onOpenProofDiff}
-        onOpenProofMedia={onOpenProofMedia}
-        onOpenProofPreview={onOpenProofPreview}
-        onSaveDocument={async () => undefined}
-        onTogglePause={() => undefined}
-        onUpdateAutonomy={() => undefined}
-        onDelete={() => undefined}
-      />,
+      <QueryClientProvider client={createTestQueryClient()}>
+        <BotHomePanel
+          environmentId="env_test"
+          bot={sampleBot}
+          tasks={tasks}
+          livePreview={idleLivePreview}
+          documents={sampleDocs}
+          savingDocument={false}
+          updatingBot={false}
+          updatingPolicy={false}
+          deletingBot={false}
+          onShowTask={() => undefined}
+          onSaveDocument={async () => undefined}
+          onTogglePause={() => undefined}
+          onUpdateAutonomy={() => undefined}
+          onDelete={() => undefined}
+          {...handlers}
+        />
+      </QueryClientProvider>,
     );
+  }
+
+  test("lists Tasks by who acts next, and a press shows the cards or else the files of a Task", () => {
+    const onShowTask = vi.fn();
+    const accepted = localTask("Pay page", {
+      ...review,
+      id: "Pay page",
+      title: "Pay page",
+      state: "done",
+      openDecisions: [],
+      acceptedRevision: 2,
+      revisions: review.revisions.map((revision) => ({
+        ...revision,
+        review: "accepted",
+        answeredAt: 4_000,
+      })),
+    });
+    const card = { kind: "review", key: "k", task: review } as unknown as LocalTaskCard;
+    show(homeTasks([accepted, review, working], [card]), { onShowTask });
 
     expect(
       screen.getAllByRole("region").map((region) => region.getAttribute("aria-label")),
     ).toEqual(["Needs you", "Working", "Done"]);
-    expect(screen.getByText(/^#41 · to review/)).toBeDefined();
-    expect(screen.getByText("#40 · waits for the checks")).toBeDefined();
-    expect(screen.getByText("Old finished task")).toBeDefined();
+    expect(screen.getByText(/^to review/)).toBeVisible();
+    expect(screen.getByText("waits for this computer")).toBeVisible();
+    // It has no card and no result, so there is nothing to open.
+    expect(screen.getByRole("button", { name: /Faster checkout/ })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole("button", { name: /Safari pay button/i }));
-    expect(onSelectTask).toHaveBeenCalledWith("task_41");
+    fireEvent.click(screen.getByRole("button", { name: /Safari pay button/ }));
+    expect(onShowTask).toHaveBeenCalledExactlyOnceWith("Safari pay button");
 
-    fireEvent.click(screen.getByRole("tab", { name: "Materials" }));
-    expect(screen.getByRole("region", { name: "Results" })).toBeDefined();
-    expect(screen.getByRole("region", { name: "What Iris knows" })).toBeDefined();
-    expect(screen.getByText("2 things it has learned")).toBeDefined();
-
-    fireEvent.click(screen.getByRole("button", { name: /Safari pay button.*PR #10812/i }));
-    expect(onOpenProofDiff).toHaveBeenCalledWith(proofs[0]);
-
-    fireEvent.click(screen.getByRole("button", { name: /Live preview · pay-41/i }));
-    expect(onOpenProofPreview).toHaveBeenCalledWith(proofs[0]);
-
-    fireEvent.click(screen.getByRole("button", { name: /QA screenshot \(1\), recording \(1\)/i }));
-    expect(onOpenProofMedia).toHaveBeenCalledWith(proofs[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Pay page/ }));
+    expect(screen.getByRole("dialog", { name: "Changes in r2" })).toBeVisible();
   });
 
-  test("BotProofDiffDialog renders read-only diffs, switches files, and marks binary/oversized files", () => {
-    render(
-      <BotProofDiffDialog
-        open
-        data={{
-          proofId: "proof_41",
-          taskNumber: 41,
-          title: "Safari pay button",
-          additions: 40,
-          deletions: 12,
-          totalFiles: 3,
-          files: [
-            {
-              path: "src/pay/pay-button.tsx",
-              status: "modified",
-              add: 38,
-              del: 12,
-              diff: "@@ -1,2 +1,2 @@\n-onClick={pay}\n+onPointerUp={pay}",
-            },
-            {
-              path: "assets/logo.png",
-              status: "binary",
-              add: 0,
-              del: 0,
-              binary: true,
-            },
-            {
-              path: "dist/bundle.js",
-              status: "oversized",
-              add: 5000,
-              del: 0,
-              oversized: true,
-            },
-          ],
-        }}
-        onOpenChange={() => undefined}
-      />,
-    );
+  test("Materials lists the results with what can be opened of them", () => {
+    const open = vi.fn();
+    show(homeTasks([review, coupons]), { livePreview: { busyAttemptId: undefined, open } });
+    fireEvent.click(screen.getByRole("tab", { name: "Materials" }));
+    expect(screen.getByRole("region", { name: "What Iris knows" })).toBeVisible();
+    expect(screen.getByText("2 things it has learned")).toBeVisible();
+    // Sigo captured no files of it.
+    expect(screen.getByRole("button", { name: /Coupon rules/ })).toBeDisabled();
 
-    expect(screen.getByText("View-only diff")).toBeDefined();
-    expect(screen.getByText("+onPointerUp={pay}")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Open Safari pay page" }));
+    expect(open).toHaveBeenCalledExactlyOnceWith({ attemptId: "a_pay", preview });
 
-    fireEvent.click(screen.getByRole("button", { name: /assets\/logo\.png/i }));
-    expect(screen.getByText(/Binary file is not shown in the diff viewer/i)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: /Safari pay button.*r2.*142/ }));
+    expect(screen.getByRole("dialog", { name: "Changes in r2" })).toBeVisible();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: /dist\/bundle\.js/i }));
-    expect(screen.getByText(/File diff is oversized/i)).toBeDefined();
+  test("says that the Tasks are on a computer that cannot be reached", () => {
+    show({
+      ...homeTasks(undefined),
+      tasks: undefined,
+      place: { environmentId: "env_local", computer: "Studio", live: false },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Tasks" }));
+    expect(screen.getByText("They are on Studio. Connect it to see them.")).toBeVisible();
   });
 });
 
@@ -328,10 +267,7 @@ test("renders a warm conversation on its first render while both live transports
     conversation: {
       bot: sampleBot,
       items: [],
-      tasks: [],
       decisionCards: [],
-      proofs: [],
-      delegatedAnswers: [],
       documents: [],
       activeTurn: null,
     },
@@ -377,10 +313,7 @@ test("keeps the open conversation while its source changes, but never shows it f
     conversation: {
       bot: sampleBot,
       items: [],
-      tasks: [],
       decisionCards: [],
-      proofs: [],
-      delegatedAnswers: [],
       documents: [],
       activeTurn: null,
     },
@@ -446,13 +379,7 @@ test("streams a formatted reply without rendering the timeline and announces set
           </Profiler>
           {view.activeTurn && (
             <>
-              <BotLiveActivity
-                conversation={conversation}
-                turnId={view.activeTurn.turnId}
-                correcting={false}
-                onCorrectDelegated={vi.fn()}
-                onOpenTerminal={vi.fn()}
-              />
+              <BotLiveActivity conversation={conversation} turnId={view.activeTurn.turnId} />
               <BotLiveReply conversation={conversation} turnId={view.activeTurn.turnId} />
             </>
           )}
@@ -479,10 +406,7 @@ test("streams a formatted reply without rendering the timeline and announces set
       conversation: {
         bot: sampleBot,
         items: [],
-        tasks: [],
         decisionCards: [],
-        proofs: [],
-        delegatedAnswers: [],
         documents: [],
         activeTurn: {
           turnId,
@@ -624,13 +548,14 @@ describe("BotHomePanel Materials import (SIGO-644)", () => {
           <BotHomePanel
             environmentId="env_test"
             bot={sampleBot}
-            tasks={[]}
+            tasks={homeTasks()}
+            livePreview={idleLivePreview}
             documents={docs}
             savingDocument={false}
             updatingBot={false}
             updatingPolicy={false}
             deletingBot={false}
-            onSelectTask={() => undefined}
+            onShowTask={() => undefined}
             onSaveDocument={async (kind, content, options) => {
               savedCalls.push({ kind, content, silent: options?.silent });
               setDocs((prev) => [
@@ -718,13 +643,14 @@ describe("BotHomePanel Materials import (SIGO-644)", () => {
         <BotHomePanel
           environmentId="env_test"
           bot={sampleBot}
-          tasks={[]}
+          tasks={homeTasks()}
+          livePreview={idleLivePreview}
           documents={sampleDocs}
           savingDocument={false}
           updatingBot={false}
           updatingPolicy={false}
           deletingBot={false}
-          onSelectTask={() => undefined}
+          onShowTask={() => undefined}
           onSaveDocument={onSaveDocument}
           onTogglePause={() => undefined}
           onUpdateAutonomy={() => undefined}
@@ -760,13 +686,14 @@ describe("BotHomePanel Materials import (SIGO-644)", () => {
         <BotHomePanel
           environmentId="env_test"
           bot={sampleBot}
-          tasks={[]}
+          tasks={homeTasks()}
+          livePreview={idleLivePreview}
           documents={sampleDocs}
           savingDocument={false}
           updatingBot={false}
           updatingPolicy={false}
           deletingBot={false}
-          onSelectTask={() => undefined}
+          onShowTask={() => undefined}
           onSaveDocument={onSaveDocument}
           onTogglePause={() => undefined}
           onUpdateAutonomy={() => undefined}

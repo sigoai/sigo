@@ -1,6 +1,6 @@
 // Whom an agent's question goes to, and what Sigo guarantees about it (ADR-0104, design decision 0208). The words of
 // Bot settings on Web and mobile.
-import type { BotAutonomyLevel } from "./task-schemas.ts";
+import type { BotAutonomyLevel } from "./policy.ts";
 
 export const ANSWERING_TITLE: string = "When an agent asks";
 

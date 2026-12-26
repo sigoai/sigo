@@ -60,7 +60,7 @@ pub struct LivePreviewSnapshot {
 pub(crate) struct PreviewRequest {
     pub environment_id: String,
     pub bot_id: String,
-    pub proof_id: String,
+    pub attempt_id: String,
     pub title: String,
     pub bot: String,
     pub wake: bool,
@@ -172,7 +172,7 @@ impl LivePreviewController {
         let same = |window: &&mut PreviewWindow| {
             window.request.environment_id == request.environment_id
                 && window.request.bot_id == request.bot_id
-                && window.request.proof_id == request.proof_id
+                && window.request.attempt_id == request.attempt_id
         };
         if let Some(window) = windows.open.iter_mut().find(same) {
             window.vm.focus_request += 1;

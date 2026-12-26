@@ -3,7 +3,7 @@ import { AlertTriangle, HelpCircle, Package, ShieldAlert, SlidersHorizontal } fr
 
 import { cn } from "./lib/utils.ts";
 
-export type InlineComposeMode = "reply" | "decline" | "retry_direction" | "request_changes" | null;
+export type InlineComposeMode = "reply" | "decline" | null;
 
 export function visualStateOf(
   card: BotDecisionCardView,

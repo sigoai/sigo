@@ -1,13 +1,12 @@
 import {
   GUARANTEES_TITLE,
+  localTaskHome,
   type BotAutonomyLevel,
-  type BotDecisionCardView,
-  type BotDeliveryProof,
   type BotDocument,
   type BotModelReadiness,
   type BotSummary,
-  type BotTask,
 } from "@sigo/bots/contract";
+import { resultChanges, type ReviewChangesRef } from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import {
   use,
@@ -30,6 +29,7 @@ import {
   AlertDialogTitle,
   cn,
 } from "../../ui/index.ts";
+import { useNow } from "../../ui/lib/clock.tsx";
 import { BotSkillsSection } from "../skills/bot-skills-section.tsx";
 import { SkillDetailView } from "../skills/skill-detail-view.tsx";
 import { SkillImportView } from "../skills/skill-import-form.tsx";
@@ -42,15 +42,29 @@ import type { BotHomeTab, BotHomeView } from "./bot-home-view.ts";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
 import { RevealConversationContext } from "./bot-page-layout.tsx";
 import { BotActionsMenu, BotSettingsView } from "./bot-settings-view.tsx";
-
-const EMPTY_DECISION_CARDS: readonly BotDecisionCardView[] = [];
-const EMPTY_PROOFS: readonly BotDeliveryProof[] = [];
+import type { BotLocalTasks } from "./bots-api.ts";
+import { LocalTaskChangesDialog } from "./local-task-card.tsx";
+import type { useLivePreview } from "./use-live-preview.ts";
 
 const TABS: readonly { readonly id: BotHomeTab; readonly label: string }[] = [
   { id: "tasks", label: "Tasks" },
   { id: "materials", label: "Materials" },
   { id: "settings", label: "Settings" },
 ];
+
+export type BotHomeLocalTasks = Pick<
+  BotLocalTasks,
+  "cards" | "failed" | "place" | "retry" | "target" | "tasks"
+>;
+
+/** Why the Tasks are not known here. They stay on the computer of the Bot (ADR-0104). */
+function unreadTasks({ failed, place, retry, tasks }: BotHomeLocalTasks) {
+  if (tasks) return undefined;
+  if (failed) return { text: "Could not read the Tasks.", onRetry: retry };
+  return place.live
+    ? { text: "Reading the Tasks\u2026" }
+    : { text: `They are on ${place.computer}. Connect it to see them.` };
+}
 
 /** Several Bot pages can be mounted in a Desktop window, so the ids start with one of the page. */
 const tabId = (page: string, tab: BotHomeTab) => `${page}-tab-${tab}`;
@@ -137,17 +151,13 @@ export function BotHomePanel({
   environmentId,
   bot,
   tasks,
-  decisionCards = EMPTY_DECISION_CARDS,
-  proofs = EMPTY_PROOFS,
+  livePreview,
   documents,
   savingDocument,
   updatingBot,
   updatingPolicy,
   deletingBot,
-  onSelectTask,
-  onOpenProofDiff,
-  onOpenProofMedia,
-  onOpenProofPreview,
+  onShowTask,
   onSaveDocument,
   onTogglePause,
   onUpdateAutonomy,
@@ -167,9 +177,8 @@ export function BotHomePanel({
   bot: BotSummary;
   /** Model readiness pushed on the Bot stream (ADR-0057). */
   modelReadiness?: BotModelReadiness | undefined;
-  tasks: readonly BotTask[];
-  decisionCards?: readonly BotDecisionCardView[];
-  proofs?: readonly BotDeliveryProof[];
+  tasks: BotHomeLocalTasks;
+  livePreview: Pick<ReturnType<typeof useLivePreview>, "busyAttemptId" | "open">;
   documents: readonly BotDocument[];
   savingDocument: boolean;
   updatingBot: boolean;
@@ -179,10 +188,8 @@ export function BotHomePanel({
   onViewChange: (view: BotHomeView) => void;
   /** Gives the keyboard to the message field. */
   onWrite: () => void;
-  onSelectTask: (taskId: string) => void;
-  onOpenProofDiff?: (proof: BotDeliveryProof) => void;
-  onOpenProofMedia?: (proof: BotDeliveryProof) => void;
-  onOpenProofPreview?: (proof: BotDeliveryProof) => void;
+  /** Shows the cards of a Task in the conversation. */
+  onShowTask: (taskId: string) => void;
   onSaveDocument: SaveBotDocumentFn;
   onTogglePause: () => void;
   onUpdateAutonomy: (level: BotAutonomyLevel) => void;
@@ -195,6 +202,8 @@ export function BotHomePanel({
   remoteMcpServersSlot?: ReactNode | undefined;
 }) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [changes, setChanges] = useState<ReviewChangesRef>();
+  const home = localTaskHome(tasks.tasks ?? [], useNow());
   const revealConversation = use(RevealConversationContext);
   const ref = useViewFocus(view);
   const pageId = useId();
@@ -209,6 +218,19 @@ export function BotHomePanel({
   const backToMaterials = () => onViewChange({ tab: "materials" });
   const openSkill = (slug: string) =>
     onViewChange({ tab: "materials", page: { kind: "skill", slug } });
+
+  /** Its cards in the conversation, or else the files of its result. */
+  function openTask(taskId: string) {
+    if (tasks.cards.some(({ task }) => task.id === taskId)) {
+      return () => {
+        revealConversation();
+        onShowTask(taskId);
+      };
+    }
+    const result = home.results.find((item) => item.taskId === taskId);
+    const files = result && resultChanges(result);
+    return files && (() => setChanges(files));
+  }
 
   let content: ReactNode;
   if (openedDocument) {
@@ -286,12 +308,9 @@ export function BotHomePanel({
             {view.tab === "tasks" && (
               <BotHomeTasksTab
                 botName={bot.name}
-                tasks={tasks}
-                decisionCards={decisionCards}
-                onSelectTask={(taskId) => {
-                  revealConversation();
-                  onSelectTask(taskId);
-                }}
+                home={home}
+                unread={unreadTasks(tasks)}
+                openTask={openTask}
                 onWrite={() => {
                   revealConversation();
                   onWrite();
@@ -302,7 +321,8 @@ export function BotHomePanel({
               <BotHomeMaterialsTab
                 environmentId={environmentId}
                 bot={bot}
-                proofs={proofs}
+                results={home.results}
+                busyPreviewAttemptId={livePreview.busyAttemptId}
                 documents={documents}
                 savingDocument={savingDocument}
                 skillsSection={
@@ -320,9 +340,8 @@ export function BotHomePanel({
                   onViewChange({ tab: "materials", page: { kind: "document", doc } })
                 }
                 onSaveDocument={onSaveDocument}
-                onOpenProofDiff={onOpenProofDiff}
-                onOpenProofMedia={onOpenProofMedia}
-                onOpenProofPreview={onOpenProofPreview}
+                onOpenChanges={setChanges}
+                onOpenPreview={tasks.place.live ? livePreview.open : undefined}
               />
             )}
             {view.tab === "settings" && (
@@ -351,6 +370,11 @@ export function BotHomePanel({
     <div ref={ref} data-slot="bot-home-panel" className="flex min-h-0 flex-1 flex-col">
       {content}
 
+      <LocalTaskChangesDialog
+        target={tasks.target}
+        changes={changes}
+        onClose={() => setChanges(undefined)}
+      />
       <AlertDialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>

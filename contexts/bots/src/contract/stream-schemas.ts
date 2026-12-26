@@ -15,16 +15,8 @@ import {
   type BotDocument,
 } from "./conversation-schemas.ts";
 import { botIdSchema } from "./core-schemas.ts";
-import { botDeliveryProofSchema, type BotDeliveryProof } from "./delivery.ts";
 import { botModelReadinessSchema, type BotModelReadiness } from "./model-readiness-schemas.ts";
-import {
-  botDecisionCardViewSchema,
-  botDelegatedAnswerSchema,
-  botTaskSchema,
-  type BotDecisionCardView,
-  type BotDelegatedAnswer,
-  type BotTask,
-} from "./tasks.ts";
+import { botDecisionCardViewSchema, type BotDecisionCardView } from "./tasks.ts";
 
 const botPartEventTargetSchema = {
   revision: z.number().int().nonnegative(),
@@ -95,32 +87,10 @@ export type BotStreamEvent =
       readonly bot: BotSummary;
     }
   | {
-      readonly kind: "task_updated";
-      readonly revision: number;
-      readonly botId: string;
-      readonly task: BotTask;
-      readonly bot: BotSummary;
-    }
-  | {
       readonly kind: "decision_card_updated";
       readonly revision: number;
       readonly botId: string;
       readonly card: BotDecisionCardView;
-      readonly bot: BotSummary;
-    }
-  | {
-      readonly kind: "delegated_answer_updated";
-      readonly revision: number;
-      readonly botId: string;
-      readonly delegatedAnswer: BotDelegatedAnswer;
-      readonly updatedItem?: BotConversationItem | undefined;
-      readonly bot: BotSummary;
-    }
-  | {
-      readonly kind: "proof_updated";
-      readonly revision: number;
-      readonly botId: string;
-      readonly proof: BotDeliveryProof;
       readonly bot: BotSummary;
     }
   | {
@@ -198,32 +168,10 @@ export const botStreamEventSchema: z.ZodType<BotStreamEvent> = z.discriminatedUn
     bot: botSummarySchema,
   }),
   z.object({
-    kind: z.literal("task_updated"),
-    revision: z.number().int().nonnegative(),
-    botId: botIdSchema,
-    task: botTaskSchema,
-    bot: botSummarySchema,
-  }),
-  z.object({
     kind: z.literal("decision_card_updated"),
     revision: z.number().int().nonnegative(),
     botId: botIdSchema,
     card: botDecisionCardViewSchema,
-    bot: botSummarySchema,
-  }),
-  z.object({
-    kind: z.literal("delegated_answer_updated"),
-    revision: z.number().int().nonnegative(),
-    botId: botIdSchema,
-    delegatedAnswer: botDelegatedAnswerSchema,
-    updatedItem: botConversationItemSchema.optional(),
-    bot: botSummarySchema,
-  }),
-  z.object({
-    kind: z.literal("proof_updated"),
-    revision: z.number().int().nonnegative(),
-    botId: botIdSchema,
-    proof: botDeliveryProofSchema,
     bot: botSummarySchema,
   }),
   z.object({

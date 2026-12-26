@@ -1,4 +1,4 @@
-import type { BotDeliveryProof, BotDocument, BotSummary, BotTask } from "@sigo/bots/contract";
+import type { BotDocument, BotSummary, LocalTaskHome } from "@sigo/bots/contract";
 import type { SkillDetail } from "@sigo/skills/contract";
 import type { ReactNode } from "react";
 
@@ -52,80 +52,46 @@ const IRIS: BotSummary = {
   guardrails: [],
 };
 
-function proof(
-  taskNumber: number,
-  title: string,
-  prLabel: string,
-  ago: number,
-  extra: Partial<BotDeliveryProof> = {},
-): BotDeliveryProof {
-  return {
-    id: `proof_${taskNumber}`,
-    botId: IRIS.id,
-    taskId: `task_${taskNumber}`,
-    taskNumber,
-    title,
-    elapsedMs: 18 * MIN,
-    elapsedLabel: "18m elapsed",
-    additions: 42,
-    deletions: 8,
-    summary: [],
-    criteria: [],
-    checks: [],
-    media: [],
-    preview: { state: "unavailable" },
-    files: [],
-    totalFiles: 0,
-    prLabel,
-    createdAt: NOW - ago,
-    updatedAt: NOW - ago,
-    ...extra,
-  };
-}
+const CAPTURED = { files: [], totalFiles: 4, addedLines: 42, removedLines: 8, leftOut: [] };
 
-const PROOFS = [
-  proof(41, "fixes Safari pay click", "PR #10812", 18 * MIN, {
-    preview: { state: "ready", title: "Live preview zio-41", environmentKind: "cloud" },
-    media: [
-      { id: "m1", kind: "screenshot", label: "Checkout", mimeType: "image/png" },
-      { id: "m2", kind: "recording", label: "Pay flow", mimeType: "video/webm" },
-    ],
-  }),
-  proof(40, "coupon stacking", "PR #10806", DAY),
-];
-
-function task(
-  number: number,
-  title: string,
-  status: BotTask["status"],
-  extra: Partial<BotTask> = {},
-): BotTask {
-  return {
-    id: `task_${number}`,
-    botId: IRIS.id,
-    number,
-    title,
-    source: "conversation",
-    acceptanceCriteria: [],
-    status,
-    attemptCount: 1,
-    retryCount: 0,
-    maxRetries: 2,
-    read: true,
-    createdAt: NOW - DAY,
-    updatedAt: NOW - 9 * MIN,
-    ...extra,
-  };
-}
-
-const TASKS = [
-  task(12, "Add an index to the orders table", "needs_you"),
-  task(13, "Make the checkout page open faster", "in_progress"),
-  task(11, "Let two coupons work together", "waiting", { waitingReason: "ci" }),
-  task(14, "Remove the old payment code", "planned"),
-  task(41, "Fix Safari pay click", "done", { completedAt: NOW - 20 * MIN }),
-  task(9, "Coupons show their end date", "done", { completedAt: NOW - DAY }),
-];
+const HOME: LocalTaskHome = {
+  needsYou: [{ id: "t12", title: "Add an index to the orders table", note: "asks first · 9m" }],
+  working: [
+    { id: "t13", title: "Make the checkout page open faster", note: "working · 9m" },
+    { id: "t11", title: "Let two coupons work together", note: "waits for this computer" },
+  ],
+  nobodyWorking: [{ id: "t14", title: "Remove the old payment code" }],
+  done: [
+    { id: "t41", title: "Fix Safari pay click", note: "accepted · 20m" },
+    { id: "t9", title: "Coupons show their end date", note: "accepted · 1d" },
+  ],
+  results: [
+    {
+      taskId: "t41",
+      attemptId: "a41",
+      revision: 2,
+      title: "Fix Safari pay click",
+      presentedAt: NOW - 18 * MIN,
+      captured: CAPTURED,
+      preview: { title: "Checkout", asleep: false },
+    },
+    {
+      taskId: "t9",
+      attemptId: "a9",
+      revision: 1,
+      title: "Coupons show their end date",
+      presentedAt: NOW - DAY,
+      captured: CAPTURED,
+    },
+  ],
+};
+const EMPTY_HOME: LocalTaskHome = {
+  needsYou: [],
+  working: [],
+  nobodyWorking: [],
+  done: [],
+  results: [],
+};
 
 const SOUL = `# Iris
 
@@ -299,22 +265,15 @@ function BotMaterialsGallery() {
       <GalleryState title="Tasks, and a Bot without any" code="view=tasks|tasksEmpty">
         <RailCard>
           <BotHomeCardBody>
-            <BotHomeTasksTab
-              botName="Iris"
-              tasks={TASKS}
-              decisionCards={[]}
-              onSelectTask={noop}
-              onWrite={noop}
-            />
+            <BotHomeTasksTab botName="Iris" home={HOME} openTask={() => noop} onWrite={noop} />
           </BotHomeCardBody>
         </RailCard>
         <RailCard>
           <BotHomeCardBody>
             <BotHomeTasksTab
               botName="Iris"
-              tasks={[]}
-              decisionCards={[]}
-              onSelectTask={noop}
+              home={EMPTY_HOME}
+              openTask={() => noop}
               onWrite={noop}
             />
           </BotHomeCardBody>
@@ -327,7 +286,9 @@ function BotMaterialsGallery() {
             <BotHomeMaterialsTab
               environmentId={IRIS.environmentId}
               bot={IRIS}
-              proofs={PROOFS}
+              results={HOME.results}
+              onOpenChanges={noop}
+              onOpenPreview={noop}
               documents={DOCUMENTS}
               savingDocument={false}
               skillsSection={
@@ -350,7 +311,8 @@ function BotMaterialsGallery() {
             <BotHomeMaterialsTab
               environmentId={IRIS.environmentId}
               bot={{ ...IRIS, memoryNoteCount: 0 }}
-              proofs={[]}
+              results={[]}
+              onOpenChanges={noop}
               documents={NEW_DOCUMENTS}
               savingDocument={false}
               skillsSection={

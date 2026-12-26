@@ -3,7 +3,7 @@
 use sigo_protocol::bots::v1::BotGuardrailRule;
 
 /// Major version of the live Bot conversation protocol (`contexts/bots/src/contract/core-schemas.ts`).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 2;
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 3;
 
 /// Maximum character count for `SOUL.md` and `MEMORY.md` documents.
 pub(crate) const MAX_BOT_DOCUMENT_CHARS: usize = 256_000;

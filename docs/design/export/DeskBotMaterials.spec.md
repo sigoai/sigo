@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:9a5eeaf6c1bf77c0`
+- Source hash: `sha256:b4dfb13656a97134`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -23,7 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=tasks / tasksEmpty | web | implemented | 1 |
+| view=tasks / tasksEmpty | web | implemented | 0 |
 | view=list / listNew | web | implemented | 2 |
 | view=rules / memory | web | implemented | 2 |
 | view=skill / skillOfficial / skillUntrusted | web | implemented | 4 |
@@ -189,23 +189,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Settings”
 - “Needs you”
 - “Add an index to the orders table”
-- “SIDE-12 · 9m”
+- “to review · 9m”
 - “Working”
 - “Make the checkout page open faster”
-- “SIDE-13 · measuring”
+- “working · 12m”
 - “Let two coupons work together”
-- “SIDE-11 · waits for the checks”
-- “Planned”
+- “waits for this computer”
+- “Nobody working”
 - “Remove the old payment code”
-- “SIDE-14”
 - “Done”
 - “Fix Safari pay click”
-- “PAY-41 · 20m”
+- “accepted · 20m”
 - “Show all 12”
 - “Results”
-- “The Safari pay click is fixed”
-- “Coupons show their end date”
-- “SIDE-9 · 1d”
+- “r2 · 20m”
+- “Show the end date of coupons”
+- “r1 · 1d”
 - “What Iris finishes shows up here.”
 - “What Iris knows”
 - “Rules”

@@ -1,17 +1,18 @@
 import { z } from "zod";
 
 import {
-  deliveryDecisionAnswerSchema,
+  botDecisionStatusSchema,
   deliveryDecisionPayloadSchema,
-  errorDecisionAnswerSchema,
   errorDecisionPayloadSchema,
   guardrailDecisionAnswerSchema,
   guardrailDecisionPayloadSchema,
-  questionDecisionAnswerSchema,
   questionDecisionPayloadSchema,
   settingDecisionAnswerSchema,
   settingDecisionPayloadSchema,
-  type DeliveryDecisionAnswer,
+  settledDeliveryAnswerSchema,
+  settledErrorAnswerSchema,
+  settledQuestionAnswerSchema,
+  type BotDecisionStatus,
   type DeliveryDecisionPayload,
   type ErrorDecisionAnswer,
   type ErrorDecisionPayload,
@@ -21,14 +22,17 @@ import {
   type QuestionDecisionPayload,
   type SettingDecisionAnswer,
   type SettingDecisionPayload,
+  type SettledDeliveryAnswer,
+  type SettledErrorAnswer,
+  type SettledQuestionAnswer,
 } from "./decision-payloads.ts";
-import { botDecisionStatusSchema, type BotDecisionStatus } from "./decision-payloads.ts";
 
 /** Whether Retry can run the turn of this card again. */
 export function canRetryTurn(payload: ErrorDecisionPayload): boolean {
   return payload.retryItemId !== undefined || payload.retryTurnId !== undefined;
 }
 
+/** Whether an `Error` card is about a turn of the Bot, and not an old one about a task. */
 export function isTurnErrorCard(card: BotDecisionCardView): boolean {
   return (
     card.kind === "error" &&
@@ -36,107 +40,58 @@ export function isTurnErrorCard(card: BotDecisionCardView): boolean {
   );
 }
 
-/** Delivery payload rendered on the `Delivery` `DecisionCard` (SIGO-373, Decision 0050). */
-
+/** What a person can answer. A card about a result only has the answer that it got. */
 export type BotDecisionAnswer =
   | QuestionDecisionAnswer
   | GuardrailDecisionAnswer
   | ErrorDecisionAnswer
-  | DeliveryDecisionAnswer
   | SettingDecisionAnswer;
 
-export type BotDecisionCardView =
-  | {
-      readonly id: string;
-      readonly botId: string;
-      readonly taskId?: string | undefined;
-      readonly taskNumber?: number | undefined;
-      readonly kind: "question";
-      readonly status: BotDecisionStatus;
-      readonly version: number;
-      readonly payload: QuestionDecisionPayload;
-      readonly answer?: QuestionDecisionAnswer | undefined;
-      readonly answeredBy?: string | undefined;
-      readonly staleReason?: string | undefined;
-      readonly createdAt: number;
-      readonly updatedAt: number;
-      readonly expiresAt?: number | undefined;
-      readonly settledAt?: number | undefined;
-    }
-  | {
-      readonly id: string;
-      readonly botId: string;
-      readonly taskId?: string | undefined;
-      readonly taskNumber?: number | undefined;
-      readonly kind: "guardrail";
-      readonly status: BotDecisionStatus;
-      readonly version: number;
-      readonly payload: GuardrailDecisionPayload;
-      readonly answer?: GuardrailDecisionAnswer | undefined;
-      readonly answeredBy?: string | undefined;
-      readonly staleReason?: string | undefined;
-      readonly createdAt: number;
-      readonly updatedAt: number;
-      readonly expiresAt?: number | undefined;
-      readonly settledAt?: number | undefined;
-    }
-  | {
-      readonly id: string;
-      readonly botId: string;
-      readonly taskId?: string | undefined;
-      readonly taskNumber?: number | undefined;
-      readonly kind: "error";
-      readonly status: BotDecisionStatus;
-      readonly version: number;
-      readonly payload: ErrorDecisionPayload;
-      readonly answer?: ErrorDecisionAnswer | undefined;
-      readonly answeredBy?: string | undefined;
-      readonly staleReason?: string | undefined;
-      readonly createdAt: number;
-      readonly updatedAt: number;
-      readonly expiresAt?: number | undefined;
-      readonly settledAt?: number | undefined;
-    }
-  | {
-      readonly id: string;
-      readonly botId: string;
-      readonly taskId?: string | undefined;
-      readonly taskNumber?: number | undefined;
-      readonly kind: "delivery";
-      readonly status: BotDecisionStatus;
-      readonly version: number;
-      readonly payload: DeliveryDecisionPayload;
-      readonly answer?: DeliveryDecisionAnswer | undefined;
-      readonly answeredBy?: string | undefined;
-      readonly staleReason?: string | undefined;
-      readonly createdAt: number;
-      readonly updatedAt: number;
-      readonly expiresAt?: number | undefined;
-      readonly settledAt?: number | undefined;
-    }
-  | {
-      readonly id: string;
-      readonly botId: string;
-      readonly taskId?: string | undefined;
-      readonly taskNumber?: number | undefined;
-      readonly kind: "setting";
-      readonly status: BotDecisionStatus;
-      readonly version: number;
-      readonly payload: SettingDecisionPayload;
-      readonly answer?: SettingDecisionAnswer | undefined;
-      readonly answeredBy?: string | undefined;
-      readonly staleReason?: string | undefined;
-      readonly createdAt: number;
-      readonly updatedAt: number;
-      readonly expiresAt?: number | undefined;
-      readonly settledAt?: number | undefined;
-    };
+interface DecisionCardBase {
+  readonly id: string;
+  readonly botId: string;
+  readonly status: BotDecisionStatus;
+  readonly version: number;
+  readonly answeredBy?: string | undefined;
+  readonly staleReason?: string | undefined;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly expiresAt?: number | undefined;
+  readonly settledAt?: number | undefined;
+}
+
+export type BotDecisionCardView = DecisionCardBase &
+  (
+    | {
+        readonly kind: "question";
+        readonly payload: QuestionDecisionPayload;
+        readonly answer?: SettledQuestionAnswer | undefined;
+      }
+    | {
+        readonly kind: "guardrail";
+        readonly payload: GuardrailDecisionPayload;
+        readonly answer?: GuardrailDecisionAnswer | undefined;
+      }
+    | {
+        readonly kind: "error";
+        readonly payload: ErrorDecisionPayload;
+        readonly answer?: SettledErrorAnswer | undefined;
+      }
+    | {
+        readonly kind: "delivery";
+        readonly payload: DeliveryDecisionPayload;
+        readonly answer?: SettledDeliveryAnswer | undefined;
+      }
+    | {
+        readonly kind: "setting";
+        readonly payload: SettingDecisionPayload;
+        readonly answer?: SettingDecisionAnswer | undefined;
+      }
+  );
 
 const decisionCardBaseFields = {
   id: z.string().min(1).max(128),
   botId: z.string().min(1).max(64),
-  taskId: z.string().min(1).max(128).optional(),
-  taskNumber: z.number().int().positive().optional(),
   status: botDecisionStatusSchema,
   version: z.number().int().positive(),
   answeredBy: z.string().max(160).optional(),
@@ -154,7 +109,7 @@ export const botDecisionCardViewSchema: z.ZodType<BotDecisionCardView> = z.discr
       ...decisionCardBaseFields,
       kind: z.literal("question"),
       payload: questionDecisionPayloadSchema,
-      answer: questionDecisionAnswerSchema.optional(),
+      answer: settledQuestionAnswerSchema.optional(),
     }),
     z.object({
       ...decisionCardBaseFields,
@@ -166,13 +121,13 @@ export const botDecisionCardViewSchema: z.ZodType<BotDecisionCardView> = z.discr
       ...decisionCardBaseFields,
       kind: z.literal("error"),
       payload: errorDecisionPayloadSchema,
-      answer: errorDecisionAnswerSchema.optional(),
+      answer: settledErrorAnswerSchema.optional(),
     }),
     z.object({
       ...decisionCardBaseFields,
       kind: z.literal("delivery"),
       payload: deliveryDecisionPayloadSchema,
-      answer: deliveryDecisionAnswerSchema.optional(),
+      answer: settledDeliveryAnswerSchema.optional(),
     }),
     z.object({
       ...decisionCardBaseFields,
@@ -182,3 +137,113 @@ export const botDecisionCardViewSchema: z.ZodType<BotDecisionCardView> = z.discr
     }),
   ],
 );
+
+/** Format a single-line collapsed summary for a settled DecisionCard (Decision 0050). */
+export function formatDecisionResolvedLine(
+  card: BotDecisionCardView,
+  currentDeviceLabel?: string,
+): { readonly text: string; readonly elsewhere: boolean } {
+  const actor = card.answeredBy?.trim();
+  const elsewhere = Boolean(
+    actor &&
+    actor !== "You" &&
+    currentDeviceLabel !== undefined &&
+    actor.toLowerCase() !== currentDeviceLabel.trim().toLowerCase(),
+  );
+  const onDevice = elsewhere && actor ? ` on ${actor}` : "";
+
+  switch (card.kind) {
+    case "question": {
+      const answer = card.answer;
+      const reply =
+        answer?.kind === "option"
+          ? answer.label
+          : answer?.kind === "text"
+            ? answer.text
+            : answer?.kind === "picks"
+              ? // Several questions: each one's picked labels, in question order.
+                (card.payload.questions ?? [])
+                  .map(({ options }, index) =>
+                    options
+                      .filter((option) => answer.picks[index]?.includes(option.key))
+                      .map((option) => option.label)
+                      .join(", "),
+                  )
+                  .join("; ")
+              : "";
+      if (elsewhere && actor) {
+        return { text: reply ? `Replied on ${actor}: ${reply}` : `Replied on ${actor}`, elsewhere };
+      }
+      return { text: reply ? `You replied: ${reply}` : "You replied", elsewhere: false };
+    }
+    case "guardrail": {
+      if (card.answer?.decision === "reject") {
+        const note = card.answer.note?.trim();
+        if (elsewhere && actor) {
+          return {
+            text: note ? `Declined on ${actor}: ${note}` : `Declined on ${actor}`,
+            elsewhere,
+          };
+        }
+        return { text: note ? `You declined: ${note}` : "You declined", elsewhere: false };
+      }
+      return {
+        text: elsewhere ? `Approved${onDevice}` : `You approved ${card.payload.title}`,
+        elsewhere,
+      };
+    }
+    case "delivery": {
+      if (card.answer?.decision === "request_changes") {
+        const note = card.answer.note.trim();
+        if (elsewhere && actor) {
+          return {
+            text: note ? `Requested changes on ${actor}: ${note}` : `Requested changes on ${actor}`,
+            elsewhere,
+          };
+        }
+        return {
+          text: note ? `You requested changes: ${note}` : "You requested changes",
+          elsewhere: false,
+        };
+      }
+      const prSuffix = card.payload.prLabel ? ` · ${card.payload.prLabel} merged to main` : "";
+      return {
+        text: elsewhere ? `Approved the merge${onDevice}` : `You approved the merge${prSuffix}`,
+        elsewhere,
+      };
+    }
+    case "error": {
+      if (card.answer?.decision === "retry") {
+        return {
+          text: elsewhere && actor ? `Retried on ${actor}` : "You retried the message",
+          elsewhere,
+        };
+      }
+      if (card.answer?.decision === "dismiss") {
+        return {
+          text: elsewhere && actor ? `Dismissed on ${actor}` : "You dismissed it",
+          elsewhere,
+        };
+      }
+      if (card.answer?.decision === "cancel_task") {
+        return {
+          text: elsewhere ? `Canceled the task${onDevice}` : "You canceled the task",
+          elsewhere,
+        };
+      }
+      return {
+        text: elsewhere ? `Sent new direction${onDevice}` : "You sent a new direction",
+        elsewhere,
+      };
+    }
+    case "setting": {
+      if (card.answer?.decision === "later") {
+        return { text: elsewhere ? `Deferred${onDevice}` : "Deferred for later", elsewhere };
+      }
+      return {
+        text: elsewhere ? `Updated setting${onDevice}` : `Applied ${card.payload.title}`,
+        elsewhere,
+      };
+    }
+  }
+}

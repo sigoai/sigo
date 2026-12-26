@@ -1,13 +1,20 @@
 import { BotsService, type DaemonRpcClient } from "@sigo/daemon-protocol";
 
-import { BOT_CONVERSATION_PROTOCOL_VERSION, type BotStreamEvent } from "../contract.ts";
+import {
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+  type BotStreamEvent,
+  type LocalTaskInboxEntry,
+} from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
-import { decodeBotInboxChange, type BotInboxChange } from "./bot-tasks-rpc.ts";
+import { decodeBotInboxChange } from "./bot-inbox-rpc.ts";
 import { decodeStreamBotsEvent } from "./bots-codec.ts";
 import { botConversationReadError } from "./bots-errors.ts";
 
-/** `inbox` is set only when the subscription asked for it and the Host daemon can stream it. */
-export type BotEventHandler = (event: BotStreamEvent, inbox?: BotInboxChange) => void;
+/** `inbox` is every Local Task that waits. It is set when the subscription asked for it and it changed. */
+export type BotEventHandler = (
+  event: BotStreamEvent,
+  inbox?: readonly LocalTaskInboxEntry[],
+) => void;
 
 /**
  * Consume one `StreamBots` subscription until the Runtime ends it or the caller aborts. The first

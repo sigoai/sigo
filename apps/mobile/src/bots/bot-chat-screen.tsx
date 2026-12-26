@@ -1,14 +1,15 @@
 // Full-screen mobile BotConversation (board IOSBotChat page=chat; Decisions 0050, 0051, 0053).
-// Features live streaming, collapsed activity expansion with "Correct" on DelegatedAnswers,
+// Features live streaming, collapsed activity expansion,
 // top Bot name capsule opening the two-detent BotHomeSheet (phone) or collapsible right column (iPad),
 // "Open terminal" handoff, in-app authenticated Live Preview WebView, and hold-to-dictate voice input (draft only).
 import { isModelNotReady } from "@sigo/bots/client";
 import {
   botReplyText,
   isBotFirstMessageState,
+  localTaskHome,
   type BotDecisionCardView,
-  type BotDeliveryProof,
 } from "@sigo/bots/contract";
+import { resultChanges, type LivePreviewTarget, type ReviewChangesRef } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useRef, useState } from "react";
@@ -28,14 +29,17 @@ import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatFailure, BotChatLoading } from "./bot-chat-loading.tsx";
 import { BotChatNameCapsule } from "./bot-chat-name-capsule.tsx";
 import { BotChatOverlays } from "./bot-chat-overlays.tsx";
-import { useBotChatProofModals } from "./bot-chat-proof-modals.ts";
 import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-chat-timeline.tsx";
 import { botHomeActions } from "./bot-home-actions.ts";
+import { unreadTasks } from "./bot-home-tab-content.tsx";
+import type { LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
+import { LocalTaskChangesPage } from "./local-task-card.tsx";
 import { useBotConversation } from "./use-bot-conversation.ts";
 import { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
 import { useFreshStartNotice } from "./use-fresh-start-notice.ts";
+import { useLivePreview } from "./use-live-preview.ts";
 
 export interface BotChatScreenProps {
   readonly service: URL;
@@ -89,7 +93,9 @@ export function BotChatScreen({
   });
   const [notice, setNotice] = useState<string | null>(null);
   const [stopNotice, setStopNotice] = useState<string | null>(null);
+  const [changes, setChanges] = useState<ReviewChangesRef>();
   const list = useRef<FlashListRef<BotTimelineItem>>(null);
+  const localTaskCards = useRef<LocalTaskCardsHandle>(null);
   const timeline = useBotTimelineScroll(list);
   const { scrolled, scrollProps } = usePageScrolled();
   const dragOriginY = useRef<number | null>(null);
@@ -110,7 +116,7 @@ export function BotChatScreen({
       setDraft((current) => mergeDictatedDraft(current, transcript));
     },
   });
-  const proofs = useBotChatProofModals({ conversation: conv, setNotice });
+  const livePreview = useLivePreview({ conversation: conv, setNotice });
 
   const { state } = conv;
   const bot = state.bot;
@@ -178,26 +184,6 @@ export function BotChatScreen({
     }
   }
 
-  const cardIdsInTimeline = new Set(
-    state.items.flatMap((item) => (item.kind === "decision_card" ? [item.cardId] : [])),
-  );
-  const openableTaskIds = new Set(
-    state.decisionCards.flatMap((card) =>
-      card.taskId !== undefined && cardIdsInTimeline.has(card.id) ? [card.taskId] : [],
-    ),
-  );
-
-  function scrollToTask(taskId: string) {
-    const matchingCard = state.decisionCards.reduce<
-      (typeof state.decisionCards)[number] | undefined
-    >((latest, card) => (card.taskId === taskId ? card : latest), undefined);
-    if (!matchingCard) return;
-    const index = state.items.findIndex(
-      (item) => item.kind === "decision_card" && item.cardId === matchingCard.id,
-    );
-    if (index >= 0) timeline.scrollToItem(index, barInset);
-  }
-
   function handleMicPressIn(event: GestureResponderEvent) {
     dragOriginY.current = event.nativeEvent.pageY;
     void voice.pressIn();
@@ -255,9 +241,17 @@ export function BotChatScreen({
 
   if (conv.failure) return <BotChatFailure failure={conv.failure} onRetry={conv.retry} />;
 
-  function handleSelectTaskFromHome(task: { readonly id: string }) {
-    if (!tablet) homeSheet.cancel();
-    scrollToTask(task.id);
+  /** Its cards in the chat, or else the files of its result. */
+  function openTask(taskId: string) {
+    if (conv.localTasks.cards.some(({ task }) => task.id === taskId)) {
+      return () => {
+        if (!tablet) homeSheet.cancel();
+        localTaskCards.current?.showTask(taskId);
+      };
+    }
+    const result = home.results.find((item) => item.taskId === taskId);
+    const files = result && resultChanges(result);
+    return files && (() => handleOpenChangesFromHome(files));
   }
 
   function handleOpenTerminalFromHome(reference: TerminalReference, title?: string) {
@@ -265,9 +259,14 @@ export function BotChatScreen({
     onOpenTerminal(reference, title);
   }
 
-  function handleOpenProofFromHome(proof: BotDeliveryProof) {
+  function handleOpenChangesFromHome(ref: ReviewChangesRef) {
     if (!tablet) homeSheet.cancel();
-    void proofs.openFileDiff(proof.id);
+    setChanges(ref);
+  }
+
+  function handleOpenPreviewFromHome(target: LivePreviewTarget) {
+    if (!tablet) homeSheet.cancel();
+    void livePreview.open(target);
   }
 
   function handleFreshStarted() {
@@ -282,6 +281,7 @@ export function BotChatScreen({
     onDeleted?.();
   }
 
+  const home = localTaskHome(conv.localTasks.tasks ?? [], now);
   const readOnly = !online || conv.readOnlySource === "snapshot";
   const localOffline = !isQuotaExhausted && listed?.runtime === "local" && !online;
   const connecting = !isQuotaExhausted && online && readOnly && Boolean(bot);
@@ -326,7 +326,7 @@ export function BotChatScreen({
           <BotChatLoading waitingFor={environmentName} onRetry={conv.retry} />
         ) : (
           <BotChatTimeline
-            scroll={{ list, timeline, scrollProps }}
+            scroll={{ list, timeline, scrollProps, localTaskCards }}
             conversation={conv}
             view={{
               items: timelineItems,
@@ -342,9 +342,7 @@ export function BotChatScreen({
               onOpenBotSettings: openBotSettings,
               onNotice: setNotice,
               onOpenTerminal,
-              onOpenPreview: (proofId, wake) => void proofs.openPreview(proofId, wake),
-              onOpenFileDiff: (proofId, filePath) => void proofs.openFileDiff(proofId, filePath),
-              onOpenMedia: proofs.openMedia,
+              onOpenPreview: (target) => void livePreview.open(target),
               onShowLocalTask: (fromEnd) => timeline.scrollToFooter(fromEnd, barInset),
             }}
             active={active}
@@ -399,12 +397,13 @@ export function BotChatScreen({
             ? {
                 modelSettings,
                 bot,
-                tasks: state.tasks,
-                openableTaskIds,
+                now,
+                home,
+                unread: unreadTasks(conv.localTasks, readOnly, environmentName),
+                openTask,
                 documents: state.documents,
-                proofs: state.proofs,
-                onSelectTask: handleSelectTaskFromHome,
-                onOpenProof: handleOpenProofFromHome,
+                onOpenChanges: handleOpenChangesFromHome,
+                ...(!readOnly && { onOpenPreview: handleOpenPreviewFromHome }),
                 onSaveDocument: conv.saveDocument,
                 freshStart: conv.freshStart,
                 onFreshStarted: handleFreshStarted,
@@ -418,17 +417,20 @@ export function BotChatScreen({
               }
             : null
         }
-        proofs={{
+        preview={{
           service,
           environmentId,
-          activePreview: proofs.activePreview,
-          onClosePreview: proofs.closePreview,
-          diff: proofs.diffState,
-          onCloseDiff: proofs.closeDiff,
-          media: proofs.mediaState,
-          onCloseMedia: proofs.closeMedia,
+          grant: livePreview.grant,
+          onClose: livePreview.close,
         }}
       />
+      {changes && (
+        <LocalTaskChangesPage
+          target={conv.localTasks.target}
+          changes={changes}
+          onClose={() => setChanges(undefined)}
+        />
+      )}
     </View>
   );
 }

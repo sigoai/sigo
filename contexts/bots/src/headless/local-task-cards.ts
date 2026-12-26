@@ -16,12 +16,14 @@ import {
   type CoreTerminalRef,
   type CorrectAnswer,
   type DelegatedAnswersView,
+  type DeliveryPreview,
   type FailedQuestionView,
   type FailureAnswer,
   type KeptWorktree,
   type LeftoverAnswer,
   type LeftoverChangesView,
   type LocalTask,
+  type LocalTaskResultRow,
   type LocalTaskViewContext,
   type ReviewAnswer,
   type ReviewView,
@@ -45,6 +47,7 @@ export type LocalTaskCard = {
       readonly view: ReviewView;
       /** What `View all changes` opens. */
       readonly changes?: ReviewChangesRef;
+      readonly preview?: LivePreviewTarget;
     }
   | { readonly kind: "failure"; readonly view: FailedQuestionView; readonly attemptId: string }
   | { readonly kind: "leftover"; readonly view: LeftoverChangesView; readonly kept: KeptWorktree }
@@ -60,6 +63,22 @@ export interface ReviewChangesRef {
   readonly attemptId: string;
   readonly revision: number;
   readonly captured: CapturedChanges;
+}
+
+/** What opens the files of a result, when Sigo captured them. */
+export function resultChanges({
+  taskId,
+  attemptId,
+  revision,
+  captured,
+}: LocalTaskResultRow): ReviewChangesRef | undefined {
+  return captured && { taskId, attemptId, revision, captured };
+}
+
+/** The preview of one result, by the Attempt that delivered it. */
+export interface LivePreviewTarget {
+  readonly attemptId: string;
+  readonly preview: DeliveryPreview;
 }
 
 export type LocalTaskAnswer =
@@ -213,6 +232,9 @@ export function taskCards(
               revision: revision.number,
               captured,
             },
+          }),
+          ...(attempt.evidence?.preview && {
+            preview: { attemptId: attempt.id, preview: attempt.evidence.preview },
           }),
           ...terminalOf(attempt),
         },

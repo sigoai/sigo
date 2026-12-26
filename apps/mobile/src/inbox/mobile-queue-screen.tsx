@@ -1,95 +1,36 @@
 // Mobile "Handle one by one" Queue Mode screen (board IOSQueue; Decision 0053 & 0057).
-// Includes both BotTasks (DecisionCards) and terminal Needs you entries sequentially.
-// Skip leaves an item for later; Guardrail and Delivery cards require explicit button approval after inspection.
-import type {
-  BotDecisionAnswer,
-  BotTaskInboxEntry,
-  GetProofDiffResponse,
-} from "@sigo/bots/contract";
+// Terminals that need you, one after another. Skip leaves one for later.
 import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
-import {
-  DECISION_NOT_SENT,
-  PREVIEW_NOT_OPENED,
-  REPLY_NOT_SENT,
-} from "../bots/bot-delivery-copy.ts";
-import {
-  LivePreviewModal,
-  ProofDiffModal,
-  ProofMediaModal,
-  type ActiveLivePreviewGrant,
-} from "../bots/live-preview-sheet.tsx";
 import { backItem, type PageHeader } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { ScreenModal } from "../page-header/screen-modal.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, Callout, Icon } from "../ui/index.ts";
-import {
-  QueueBotItem,
-  QueueTerminalItem,
-  buildMobileQueueItems,
-  type MobileQueueItem,
-  type QueueMediaRequest,
-} from "./mobile-queue-items.tsx";
+import { Button, Icon } from "../ui/index.ts";
+import { QueueTerminalItem, buildMobileQueueItems } from "./mobile-queue-items.tsx";
 
 export function MobileQueueScreen({
   visible,
   service,
-  botTasks,
   terminalEntries,
-  now,
   onClose,
-  onAnswerBotCard,
-  onReplyBotCard,
-  onOpenBotPreview,
-  onFetchBotDiff,
   onOpenTerminal,
 }: {
   readonly visible: boolean;
   readonly service: URL;
-  readonly botTasks: readonly BotTaskInboxEntry[];
   readonly terminalEntries: readonly InboxEntry[];
-  readonly now: number;
   readonly onClose: () => void;
-  readonly onAnswerBotCard: (
-    entry: BotTaskInboxEntry,
-    answer: BotDecisionAnswer,
-  ) => Promise<{ ok: boolean; reason?: string; answeredBy?: string }>;
-  readonly onReplyBotCard?: ((entry: BotTaskInboxEntry, text: string) => Promise<void>) | undefined;
-  readonly onOpenBotPreview?: (
-    entry: BotTaskInboxEntry,
-    proofId: string,
-    wake: boolean,
-  ) => Promise<ActiveLivePreviewGrant | { ok: false; note?: string | undefined }>;
-  readonly onFetchBotDiff?: (
-    entry: BotTaskInboxEntry,
-    proofId: string,
-    filePath?: string,
-  ) => Promise<GetProofDiffResponse>;
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
 }) {
   const colors = useThemeColors();
   const [handledIds, setHandledIds] = useState<ReadonlySet<string>>(() => new Set());
   const [skippedIds, setSkippedIds] = useState<readonly string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [activePreview, setActivePreview] = useState<
-    { readonly environmentId: string; readonly grant: ActiveLivePreviewGrant } | undefined
-  >(undefined);
-  const [diffState, setDiffState] = useState<{
-    readonly visible: boolean;
-    readonly loading: boolean;
-    readonly data?: GetProofDiffResponse | undefined;
-    readonly initialFilePath?: string | undefined;
-    readonly error?: string | undefined;
-  }>({ visible: false, loading: false });
-  const [mediaState, setMediaState] = useState<QueueMediaRequest>();
 
   if (!visible) return null;
 
-  const allItems = buildMobileQueueItems(botTasks, terminalEntries);
+  const allItems = buildMobileQueueItems(terminalEntries);
   const remaining = allItems.filter((item) => !handledIds.has(item.id));
   const orderedRemaining = [
     ...remaining.filter((item) => !skippedIds.includes(item.id)),
@@ -106,83 +47,7 @@ export function MobileQueueScreen({
 
   function skipCurrent() {
     if (!current || orderedRemaining.length <= 1) return;
-    setNotice(null);
     setSkippedIds((prev) => [...prev.filter((id) => id !== current.id), current.id]);
-  }
-
-  async function handleAnswerBot(
-    item: Extract<MobileQueueItem, { kind: "bot_task" }>,
-    answer: BotDecisionAnswer,
-  ): Promise<boolean> {
-    if (busy) return false;
-    setBusy(true);
-    setNotice(null);
-    try {
-      const res = await onAnswerBotCard(item.entry, answer);
-      if (res.ok) {
-        markHandled(item.id);
-        return true;
-      }
-      if (res.reason === "already_settled" || res.reason === "conflict") {
-        setNotice(
-          res.answeredBy
-            ? `Already handled on ${res.answeredBy}.`
-            : "Already handled on another device.",
-        );
-        markHandled(item.id);
-      } else if (res.reason === "expired") {
-        setNotice("This request has expired.");
-        markHandled(item.id);
-      } else {
-        setNotice("Could not submit decision. Please try again.");
-      }
-    } catch {
-      setNotice(DECISION_NOT_SENT);
-    } finally {
-      setBusy(false);
-    }
-    return false;
-  }
-
-  async function handleReplyBot(
-    item: Extract<MobileQueueItem, { kind: "bot_task" }>,
-    send: (entry: BotTaskInboxEntry, text: string) => Promise<void>,
-    text: string,
-  ): Promise<boolean> {
-    if (busy) return false;
-    setBusy(true);
-    setNotice(null);
-    try {
-      await send(item.entry, text);
-      markHandled(item.id);
-      return true;
-    } catch {
-      setNotice(REPLY_NOT_SENT);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function openPreview(entry: BotTaskInboxEntry, proofId: string, wake: boolean) {
-    if (!onOpenBotPreview) return;
-    setNotice(null);
-    try {
-      const res = await onOpenBotPreview(entry, proofId, wake);
-      if (res.ok) setActivePreview({ environmentId: entry.environmentId, grant: res });
-      else setNotice(res.note ?? "Live preview is not ready.");
-    } catch {
-      setNotice(PREVIEW_NOT_OPENED);
-    }
-  }
-
-  function openFileDiff(entry: BotTaskInboxEntry, proofId: string, filePath?: string) {
-    if (!onFetchBotDiff) return;
-    const initial = filePath !== undefined ? { initialFilePath: filePath } : {};
-    setDiffState({ visible: true, loading: true, ...initial });
-    void onFetchBotDiff(entry, proofId, filePath)
-      .then((data) => setDiffState({ visible: true, loading: false, data, ...initial }))
-      .catch(() => setDiffState({ visible: true, loading: false, error: "Could not load diff." }));
   }
 
   function openTerminal(reference: TerminalReference, title: string) {
@@ -277,50 +142,13 @@ export function MobileQueueScreen({
               contentInsetAdjustmentBehavior="automatic"
               contentContainerClassName="gap-3 p-4 pb-10"
             >
-              {notice !== null && (
-                <Callout tone="warning" alert testID="queue-notice">
-                  {notice}
-                </Callout>
-              )}
-
-              {current.kind === "bot_task" ? (
-                <QueueBotItem
-                  entry={current.entry}
-                  now={now}
-                  busy={busy}
-                  onAnswer={(answer) => handleAnswerBot(current, answer)}
-                  {...(onReplyBotCard && {
-                    onReply: (text: string) => handleReplyBot(current, onReplyBotCard, text),
-                  })}
-                  onOpenTerminal={(reference) =>
-                    openTerminal(
-                      {
-                        environmentId: reference.environmentId,
-                        coreId: reference.coreId,
-                        terminalId: reference.address,
-                      },
-                      current.entry.title,
-                    )
-                  }
-                  {...(onOpenBotPreview && {
-                    onOpenPreview: (proofId: string, wake: boolean) =>
-                      void openPreview(current.entry, proofId, wake),
-                  })}
-                  {...(onFetchBotDiff && {
-                    onOpenFileDiff: (proofId: string, filePath?: string) =>
-                      openFileDiff(current.entry, proofId, filePath),
-                  })}
-                  onOpenMedia={setMediaState}
-                />
-              ) : (
-                <QueueTerminalItem
-                  key={current.id}
-                  service={service}
-                  entry={current.entry}
-                  onAnswered={() => markHandled(current.id)}
-                  onOpenTerminal={() => openTerminal(current.entry.reference, current.entry.title)}
-                />
-              )}
+              <QueueTerminalItem
+                key={current.id}
+                service={service}
+                entry={current.entry}
+                onAnswered={() => markHandled(current.id)}
+                onOpenTerminal={() => openTerminal(current.entry.reference, current.entry.title)}
+              />
 
               {orderedRemaining.length > 1 && (
                 <Text className="pt-2 text-center text-caption text-fg-subtle">
@@ -329,28 +157,6 @@ export function MobileQueueScreen({
               )}
             </ScrollView>
           )}
-
-          <LivePreviewModal
-            service={service}
-            environmentId={activePreview?.environmentId}
-            grant={activePreview?.grant}
-            onClose={() => setActivePreview(undefined)}
-          />
-          <ProofDiffModal
-            visible={diffState.visible}
-            loading={diffState.loading}
-            data={diffState.data}
-            initialFilePath={diffState.initialFilePath}
-            error={diffState.error}
-            onClose={() => setDiffState({ visible: false, loading: false })}
-          />
-          <ProofMediaModal
-            visible={mediaState !== undefined}
-            title={mediaState?.title ?? ""}
-            media={mediaState?.media ?? []}
-            initialMediaId={mediaState?.initialMediaId}
-            onClose={() => setMediaState(undefined)}
-          />
         </View>
       </PageStack>
     </ScreenModal>

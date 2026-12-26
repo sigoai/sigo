@@ -52,6 +52,8 @@ export interface LocalTaskReach {
 }
 
 export interface LocalTaskCards {
+  /** The newest first, as Bot home lists them. Undefined until they are read here for the first time. */
+  readonly tasks: readonly LocalTask[] | undefined;
   /** The oldest Task first, as the conversation reads. */
   readonly cards: readonly LocalTaskCard[];
   /** The agents that wait without needing anybody. */
@@ -164,6 +166,7 @@ export function useLocalTaskCards(
   };
 
   return {
+    tasks: query.data,
     cards: tasks.toReversed().flatMap((task) => taskCards(task, context, onScreen, requests)),
     waits: live ? attemptWaits(tasks, now) : [],
     loading: live && query.isPending,

@@ -1,6 +1,5 @@
-import type { BotDecisionAnswer, CoreTerminalRef, CreateBotRequest } from "@sigo/bots/contract";
+import type { CoreTerminalRef, CreateBotRequest } from "@sigo/bots/contract";
 import {
-  botActions,
   botMutationPolicy,
   createBotOnEnvironment,
   botListStatus,
@@ -159,7 +158,7 @@ export function useAccountBotsFrom(
       avoidWake,
     });
   });
-  const { catalogs, entries, localTasks, problems, retry, retryComputer } = useAccountBotQueries(
+  const { catalogs, localTasks, problems, retry, retryComputer } = useAccountBotQueries(
     targets,
     live,
   );
@@ -195,7 +194,6 @@ export function useAccountBotsFrom(
   bots.sort((a, b) => b.lastActivityAt - a.lastActivityAt || b.createdAt - a.createdAt);
   return {
     bots,
-    entries,
     localTasks,
     presenceByEnv,
     unavailable,
@@ -203,102 +201,6 @@ export function useAccountBotsFrom(
     status: botListStatus(catalogs.filter((_catalog, index) => !problems[index])),
     retry,
   };
-}
-
-export function useBotInboxActions() {
-  const workbench = useEnvironmentContext();
-  const desktopHost = useDesktopHost();
-  const queryClient = useQueryClient();
-  const usage = useCloudUsage().data;
-  const actions = (environmentId: string, botId: string) => {
-    const cloud = usage?.environments.find((item) => item.environmentId === environmentId);
-    return botActions(
-      queryClient,
-      {
-        ...webBotTarget(workbench, desktopHost, environmentId),
-        avoidWake: !!cloud && (cloud.state !== "running" || Boolean(usage?.exhausted)),
-      },
-      botId,
-    );
-  };
-
-  const markTaskRead = useMutation({
-    ...botMutationPolicy,
-    mutationFn: ({
-      environmentId,
-      botId,
-      taskId,
-    }: {
-      environmentId: string;
-      botId: string;
-      taskId: string;
-    }) => actions(environmentId, botId).updateTask({ taskId, action: "mark_read" }),
-  });
-
-  const answerCard = useMutation({
-    ...botMutationPolicy,
-    mutationFn: ({
-      environmentId,
-      botId,
-      ...request
-    }: {
-      environmentId: string;
-      botId: string;
-      cardId: string;
-      expectedVersion: number;
-      answer: BotDecisionAnswer;
-      deviceLabel?: string | undefined;
-    }) => actions(environmentId, botId).answer(request),
-  });
-
-  const replyCard = useMutation({
-    ...botMutationPolicy,
-    mutationFn: ({
-      environmentId,
-      botId,
-      ...request
-    }: {
-      environmentId: string;
-      botId: string;
-      cardId: string;
-      text: string;
-    }) =>
-      actions(environmentId, botId).reply({
-        ...request,
-        operationId: `queue_${crypto.randomUUID()}`,
-      }),
-  });
-
-  const openPreview = useMutation({
-    ...botMutationPolicy,
-    mutationFn: ({
-      environmentId,
-      botId,
-      ...request
-    }: {
-      environmentId: string;
-      botId: string;
-      proofId: string;
-      wake?: boolean | undefined;
-    }) => actions(environmentId, botId).preview(request),
-  });
-
-  const fetchProofDiff = ({
-    environmentId,
-    botId,
-    ...request
-  }: {
-    environmentId: string;
-    botId: string;
-    proofId: string;
-    filePath?: string | undefined;
-  }) =>
-    actions(environmentId, botId).diff({
-      proofId: request.proofId,
-      ...(request.filePath !== undefined && { filePath: request.filePath }),
-    });
-
-  return { markTaskRead, answerCard, replyCard, openPreview, fetchProofDiff };
 }
 
 export function useCreateBotMutation(environmentId: string) {

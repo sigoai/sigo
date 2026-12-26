@@ -1,4 +1,3 @@
-import type { BotDecisionAnswer, BotTaskInboxEntry } from "@sigo/bots/contract";
 import { useStore } from "@sigo/state/react";
 import type {
   InboxEntry,
@@ -31,7 +30,6 @@ import {
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
 import { ComputerUnreachable } from "./computer-unreachable.tsx";
 import { EntryMenu, type EntryMenuChoice } from "./entry-menu.tsx";
-import { BotInboxSections } from "./inbox-bot-rows.tsx";
 import { Degraded } from "./inbox-degraded.tsx";
 import { inboxFilterStore, selectInboxFilter as setFilter } from "./inbox-filter-store.ts";
 import { HandoffCard } from "./inbox-handoff.tsx";
@@ -68,7 +66,6 @@ export interface InlineQuickReply {
 }
 
 const EMPTY_LOCAL_TASKS: readonly WaitingLocalTask[] = [];
-const EMPTY_BOT_TASKS: readonly BotTaskInboxEntry[] = [];
 const EMPTY_WORKSPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
 const EMPTY_WORKSPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
@@ -92,13 +89,8 @@ export function InboxScreen({
   openTerminal,
   showInSpaces,
   onSettings,
-  botTasks = EMPTY_BOT_TASKS,
   localTasks = EMPTY_LOCAL_TASKS,
-  mutedBotKeys,
   onOpenBot,
-  onViewBotCard,
-  onAnswerBotQuestion,
-  onToggleMuteBot,
   onOpenQueue,
   workspaceItems = EMPTY_WORKSPACE_ITEMS,
   workspaceNotifications = EMPTY_WORKSPACE_NOTIFICATIONS,
@@ -128,18 +120,9 @@ export function InboxScreen({
   showInSpaces: (computer: { id: string; name: string }) => void;
   /** Top-right gear button. */
   onSettings: () => void;
-  /** Bot tasks projected into Inbox across connected computers (SIGO-378). */
-  botTasks?: readonly BotTaskInboxEntry[] | undefined;
   /** Local Tasks that wait for their owner (SIGO-1328). */
   localTasks?: readonly WaitingLocalTask[] | undefined;
-  mutedBotKeys?: ReadonlySet<string> | undefined;
   onOpenBot?: ((ref: SelectedBotRef) => void) | undefined;
-  onViewBotCard?: ((entry: BotTaskInboxEntry) => void) | undefined;
-  onAnswerBotQuestion?: (
-    entry: BotTaskInboxEntry,
-    answer: BotDecisionAnswer,
-  ) => Promise<{ ok: boolean; reason?: string; answeredBy?: string }>;
-  onToggleMuteBot?: ((environmentId: string, botId: string) => void) | undefined;
   onOpenQueue?: (() => void) | undefined;
   /** Account-level Workspace invitations, Access requests, and ownership transfers (ADR-0052, IOSInbox workspaceItems=true). */
   workspaceItems?: readonly WorkspaceInboxItem[] | undefined;
@@ -172,11 +155,7 @@ export function InboxScreen({
   const { handoff } = view;
   const isShown = (environmentId: string) =>
     filter.kind !== "computer" || environmentId === filter.id;
-  const filteredBotTasks = botTasks.filter(({ environmentId }) => isShown(environmentId));
   const filteredLocalTasks = localTasks.filter(({ task }) => isShown(task.environmentId));
-  const botAttentionCount = filteredBotTasks.filter(
-    (entry) => entry.inboxGroup === "attention" && entry.pendingCard !== undefined,
-  ).length;
   const visibleWorkspaceItems = filter.kind === "all" ? workspaceItems : EMPTY_WORKSPACE_ITEMS;
   const visibleWorkspaceNotifications =
     filter.kind === "all" ? workspaceNotifications : EMPTY_WORKSPACE_NOTIFICATIONS;
@@ -184,13 +163,10 @@ export function InboxScreen({
     connected && isShown(computer.id) ? (inbox?.approvals ?? []) : [],
   );
   const totalAttentionCount =
-    view.attention +
-    botAttentionCount +
-    approvals.filter(({ state }) => state === "pending").length;
+    view.attention + approvals.filter(({ state }) => state === "pending").length;
   const entries =
     view.sections.reduce((count, { rows }) => count + rows.length, 0) +
     view.snoozed.length +
-    filteredBotTasks.length +
     filteredLocalTasks.length +
     visibleWorkspaceItems.length +
     visibleWorkspaceNotifications.length +
@@ -374,19 +350,6 @@ export function InboxScreen({
             />
           )}
         </Inset>
-        {filteredBotTasks.length > 0 && onOpenBot && onViewBotCard && onAnswerBotQuestion && (
-          <BotInboxSections
-            entries={filteredBotTasks}
-            handlers={{
-              now,
-              mutedBotKeys: mutedBotKeys ?? new Set<string>(),
-              onOpenBot,
-              onViewCard: onViewBotCard,
-              onAnswerQuestion: onAnswerBotQuestion,
-              onToggleMuteBot: onToggleMuteBot ?? (() => undefined),
-            }}
-          />
-        )}
         <InboxSections
           view={view}
           context={context}

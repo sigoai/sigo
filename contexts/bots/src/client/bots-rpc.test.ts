@@ -3,6 +3,7 @@ import {
   DaemonRpcError,
   DOMAIN_CODES,
   LivePreviewService,
+  LocalTaskWait,
   StatusCode,
 } from "@sigo/daemon-protocol";
 import { serveTestRpc } from "@sigo/daemon-protocol/testing";
@@ -10,17 +11,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   answerDecisionCard,
-  correctDelegatedAnswer,
   createBot,
   deleteBot,
   getBot,
   getBotDocument,
-  getProofDiff,
   isModelNotReady,
   listBotInbox,
   listBots,
-  listBotTasks,
-  listDeliveryProofs,
   markBotRead,
   openLivePreview,
   replyDecisionCard,
@@ -28,10 +25,8 @@ import {
   sendBotMessage,
   stopBotTurn,
   streamBots,
-  submitDeliveryProof,
   updateBot,
   updateBotPolicy,
-  updateBotTask,
   wakeLivePreview,
 } from "../client.ts";
 import {
@@ -75,8 +70,6 @@ function makeProtoSummary(id = "bot_123456abcdef", name = "Nova", status = "acti
       description: rule.description,
       enabled: rule.enabled,
       nonDelegable: rule.nonDelegable,
-      hasMaxDurationMs: rule.maxDurationMs !== undefined,
-      maxDurationMs: rule.maxDurationMs ?? 0,
       pattern: rule.pattern ?? "",
     })),
   };
@@ -212,23 +205,6 @@ describe("BotsService client", () => {
     expect(deleted).toEqual({ deleted: true, botId: "bot_123456abcdef" });
   });
 
-  it("reads the level of a computer with an older Sigo", async () => {
-    const levels = ["ask_everything", "routine_questions", "all_except_guardrails"];
-    const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.listBots, async () => ({
-        environmentId: "env-local",
-        revision: 1,
-        bots: levels.map((autonomyLevel) => Object.assign(makeProtoSummary(), { autonomyLevel })),
-      }));
-    });
-    const { bots } = await listBots(rpc);
-    expect(bots.map(({ autonomyLevel }) => autonomyLevel)).toEqual([
-      "ask_everything",
-      "answer_for_me",
-      "answer_for_me",
-    ]);
-  });
-
   it("surfaces structured runtime_unavailable errors cleanly", async () => {
     const rpc = await serveTestRpc((server) => {
       server.handleUnary(BotsService.method.listBots, async () => {
@@ -344,7 +320,6 @@ describe("BotsService client", () => {
             createdAt: now,
           }),
         },
-        routedToTerminal: false,
       }));
       server.handleServerStream(BotsService.method.streamBots, async function* () {
         yield {
@@ -409,7 +384,7 @@ describe("BotsService client", () => {
       text: "Proceed",
       operationId: "op_reply",
     });
-    expect(replied.routedToTerminal).toBe(false);
+    expect(replied.userItem).toMatchObject({ kind: "user_message", text: "Proceed" });
 
     const events: BotStreamEvent[] = [];
     await streamBots(rpc, { botId: summary.id, onEvent: (event) => events.push(event) });
@@ -419,262 +394,81 @@ describe("BotsService client", () => {
     ]);
   });
 
-  it("routes Bot Tasks, delegation correction, policy updates, and Bot Inbox through BotsService", async () => {
-    const now = 1_734_200_000_000;
+  it("changes the policy of a Bot and reads what waits for its owner", async () => {
     const summary = makeProtoSummary();
-    const task = {
-      id: "task_0001",
-      botId: summary.id,
-      number: 1,
-      title: "Fix Safari click",
-      source: "conversation",
-      acceptanceCriteria: [{ id: "ac_1", text: "Opens modal", status: "pending" }],
-      status: "in_progress",
-      attemptCount: 1,
-      retryCount: 0,
-      maxRetries: 2,
-      read: false,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const delegated = {
-      id: "del_0001",
-      botId: summary.id,
-      taskId: task.id,
-      taskNumber: 1,
-      runId: "run_0001",
-      question: "Install vitest? (y/n)",
-      answer: "yes",
-      policyReason: "Routine engineering confirmation within autonomy policy.",
-      corrected: true,
-      correctionText: "Use workspace vitest",
-      correctedAt: now + 10,
-      createdAt: now,
-    };
-    const inboxEntry = {
-      kind: "bot_task",
-      environmentId: "env-local",
-      botId: summary.id,
-      botName: summary.name,
-      botAvatar: { seed: 5, tone: 2 },
-      taskId: task.id,
-      taskNumber: 1,
-      title: task.title,
-      status: "in_progress",
-      inboxGroup: "active",
-      unread: true,
-      since: now,
-      updatedAt: now,
-    };
-
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.listBotTasks, async () => ({
-        tasksJson: [JSON.stringify(task)],
-        decisionCardsJson: [],
-        delegatedAnswersJson: [JSON.stringify(delegated)],
-      }));
-      server.handleUnary(BotsService.method.updateBotTask, async () => ({
-        bot: summary,
-        taskJson: JSON.stringify({ ...task, read: true }),
-      }));
-      server.handleUnary(BotsService.method.correctDelegatedAnswer, async () => ({
-        bot: summary,
-        delegatedAnswerJson: JSON.stringify(delegated),
-        routedToTerminal: true,
-      }));
       server.handleUnary(BotsService.method.updateBotPolicy, async (req) => ({
-        bot: {
-          ...summary,
-          autonomyLevel: req.autonomyLevel || summary.autonomyLevel,
-        },
+        bot: { ...summary, autonomyLevel: req.autonomyLevel || summary.autonomyLevel },
       }));
       server.handleUnary(BotsService.method.getBotInbox, async () => ({
         environmentId: "env-local",
         revision: 9,
-        entriesJson: [JSON.stringify(inboxEntry)],
+        localTasks: {
+          entries: [
+            {
+              taskId: "task_0001",
+              botId: summary.id,
+              title: "Fix the login page",
+              waitsFor: LocalTaskWait.REVIEW,
+              since: 7,
+            },
+          ],
+        },
       }));
     });
-
-    const listed = await listBotTasks(rpc, summary.id);
-    expect(listed.tasks).toHaveLength(1);
-    expect(listed.delegatedAnswers).toHaveLength(1);
-
-    const updated = await updateBotTask(rpc, {
-      botId: summary.id,
-      taskId: task.id,
-      action: "mark_read",
-    });
-    expect(updated.task.read).toBe(true);
-
-    const corrected = await correctDelegatedAnswer(rpc, {
-      botId: summary.id,
-      delegatedAnswerId: delegated.id,
-      correction: "Use workspace vitest",
-    });
-    expect(corrected.routedToTerminal).toBe(true);
-    expect(corrected.delegatedAnswer.correctionText).toBe("Use workspace vitest");
 
     const policy = await updateBotPolicy(rpc, {
       botId: summary.id,
       autonomyLevel: "ask_everything",
     });
     expect(policy.bot.autonomyLevel).toBe("ask_everything");
-
-    const inbox = await listBotInbox(rpc);
-    expect(inbox.revision).toBe(9);
-    expect(inbox.entries).toHaveLength(1);
-    expect(inbox.entries[0]?.taskId).toBe(task.id);
-  });
-
-  it("routes Delivery Proof and Live Preview RPCs over BotsService protobuf", async () => {
-    const now = 1_734_200_000_000;
-    const summary = makeProtoSummary();
-    const task = {
-      id: "task_0001",
-      botId: summary.id,
-      number: 1,
-      title: "Fix Safari click",
-      source: "conversation",
-      acceptanceCriteria: [{ id: "ac_1", text: "Opens modal", status: "verified" }],
-      status: "needs_you",
-      attemptCount: 1,
-      retryCount: 0,
-      maxRetries: 2,
-      read: false,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const proof = {
-      id: "proof_0001",
-      botId: summary.id,
-      taskId: task.id,
-      taskNumber: 1,
-      cardId: "card_0001",
-      title: task.title,
-      elapsedMs: 18 * 60_000,
-      elapsedLabel: "18m elapsed",
-      additions: 12,
-      deletions: 3,
-      summary: ["Use pointerup handler"],
-      criteria: [{ id: "ac_1", text: "Opens modal", status: "verified" }],
-      checks: ["Unit tests passed"],
-      media: [],
-      preview: {
-        state: "ready",
-        title: "Live preview · pay-41",
-        targetUrl: "http://127.0.0.1:4123/pay",
-      },
-      files: [
+    expect(await listBotInbox(rpc)).toEqual({
+      environmentId: "env-local",
+      revision: 9,
+      localTasks: [
         {
-          path: "src/pay.tsx",
-          status: "modified",
-          add: 12,
-          del: 3,
-          diff: "@@ -1 +1 @@\n-a\n+b",
+          taskId: "task_0001",
+          botId: summary.id,
+          title: "Fix the login page",
+          waitsFor: "review",
+          since: 7,
         },
       ],
-      totalFiles: 1,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const card = {
-      id: "card_0001",
-      botId: summary.id,
-      kind: "delivery",
-      status: "pending",
-      version: 1,
-      taskId: task.id,
-      taskNumber: 1,
-      payload: {
-        proofId: proof.id,
-        taskId: task.id,
-        taskNumber: 1,
-        title: task.title,
-        summary: proof.summary,
-        criteria: proof.criteria,
-        checks: proof.checks,
-        previewState: "ready",
-        totalFiles: 1,
-      },
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.submitDeliveryProof, async () => ({
-        proofJson: JSON.stringify(proof),
-        cardJson: JSON.stringify(card),
-        taskJson: JSON.stringify(task),
-        bot: summary,
-      }));
-      server.handleUnary(BotsService.method.listDeliveryProofs, async () => ({
-        proofsJson: [JSON.stringify(proof)],
-      }));
-      server.handleUnary(BotsService.method.getProofDiff, async () => ({
-        proofId: proof.id,
-        taskNumber: 1,
-        title: proof.title,
-        additions: 12,
-        deletions: 3,
-        totalFiles: 1,
-        filesJson: [JSON.stringify(proof.files[0])],
-      }));
-      server.handleUnary(LivePreviewService.method.openLivePreview, async (req) =>
-        req.wake
-          ? {
-              ok: true,
-              proofId: proof.id,
-              title: "Live preview · pay-41",
-              state: "ready",
-              grantToken: "grant_token_1234567890abcdef",
-              redeemPath: "/preview/redeem?grant=grant_token_1234567890abcdef",
-              previewOrigin: "http://127.0.0.1:45678",
-              expiresAt: now + 60_000,
-            }
-          : {
-              ok: false,
-              reason: "asleep",
-              note: "Environment idle",
-            },
-      );
-      server.handleUnary(LivePreviewService.method.wakeLivePreview, async () => ({
-        ok: true,
-        proofId: proof.id,
-        title: "Live preview · pay-41",
-        state: "ready",
-        grantToken: "grant_token_woken_1234567890",
-        redeemPath: "/preview/redeem?grant=grant_token_woken_1234567890",
-        previewOrigin: "http://127.0.0.1:45678",
-        expiresAt: now + 60_000,
-      }));
     });
+  });
 
-    const submitted = await submitDeliveryProof(rpc, {
-      botId: summary.id,
-      taskId: task.id,
-      summary: ["Use pointerup handler"],
-    });
-    expect(submitted.proof.id).toBe(proof.id);
-    expect(submitted.card.kind).toBe("delivery");
-
-    const listed = await listDeliveryProofs(rpc, summary.id, task.id);
-    expect(listed.proofs).toHaveLength(1);
-    expect(listed.proofs[0]?.id).toBe(proof.id);
-
-    const diff = await getProofDiff(rpc, {
-      botId: summary.id,
-      proofId: proof.id,
-      filePath: "src/pay.tsx",
-    });
-    expect(diff.files).toHaveLength(1);
-    expect(diff.additions).toBe(12);
-
-    const asleep = await openLivePreview(rpc, { botId: summary.id, proofId: proof.id });
-    expect(asleep).toEqual({ ok: false, reason: "asleep", note: "Environment idle" });
-
-    const woken = await wakeLivePreview(rpc, summary.id, proof.id);
-    expect(woken).toMatchObject({
+  it("opens and wakes the live preview of the Attempt that delivered a result", async () => {
+    const expiresAt = 1_734_200_060_000;
+    const attemptId = "attempt_0001";
+    const ready = {
       ok: true,
+      proofId: attemptId,
+      title: "Live preview",
+      state: "ready",
+      grantToken: "grant_token_woken_1234567890",
+      redeemPath: "/preview/redeem?grant=grant_token_woken_1234567890",
+      previewOrigin: "http://127.0.0.1:45678",
+      expiresAt,
+    };
+    const rpc = await serveTestRpc((server) => {
+      server.handleUnary(LivePreviewService.method.openLivePreview, async (req) =>
+        req.proofId === attemptId && req.wake
+          ? ready
+          : { ok: false, reason: "asleep", note: "Environment idle" },
+      );
+      server.handleUnary(LivePreviewService.method.wakeLivePreview, async (req) =>
+        req.proofId === attemptId ? ready : { ok: false, reason: "unavailable", note: "" },
+      );
+    });
+    const botId = "bot_123456abcdef";
+    expect(await openLivePreview(rpc, { botId, attemptId })).toEqual({
+      ok: false,
+      reason: "asleep",
+      note: "Environment idle",
+    });
+    expect(await wakeLivePreview(rpc, botId, attemptId)).toMatchObject({
+      ok: true,
+      attemptId,
       previewOrigin: "http://127.0.0.1:45678",
       redeemPath: "/preview/redeem?grant=grant_token_woken_1234567890",
     });

@@ -58,13 +58,13 @@ export function createWebSurfaceSenders(
   isDisposed: () => boolean,
 ): DesktopBridgeWebSurfaceSenders {
   return {
-    openLivePreview({ environmentId, botId, proofId, title, wake }) {
+    openLivePreview({ environmentId, botId, attemptId, title, wake }) {
       if (isDisposed()) return;
       sendRaw({
         requestId: "",
         payload: {
           case: "openLivePreview",
-          value: { environmentId, botId, proofId, title, wake },
+          value: { environmentId, botId, attemptId, title, wake },
         },
       });
     },

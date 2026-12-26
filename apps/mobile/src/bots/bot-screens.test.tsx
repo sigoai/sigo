@@ -1,22 +1,11 @@
 import { createBotConversationStore } from "@sigo/bots/client";
-import {
-  type BotConversationItem,
-  type BotDecisionCardView,
-  type BotSummary,
-} from "@sigo/bots/contract";
+import { type BotConversationItem, type BotSummary } from "@sigo/bots/contract";
 import type { BotListStatus } from "@sigo/bots/headless";
-import {
-  act,
-  createElement,
-  useImperativeHandle,
-  type ReactElement,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { act, createElement, useImperativeHandle, type ReactNode, type Ref } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { barItem, headerSubviews, stackItemHeader } from "../page-header/testing.ts";
+import { barItem, stackItemHeader } from "../page-header/testing.ts";
 import { botDrafts } from "../terminal-drafts.ts";
 import type { AccountBotEntry } from "./bot-preferences.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
@@ -217,7 +206,6 @@ vi.mock("./use-bot-conversation.ts", () => ({
 }));
 
 const { BotsListScreen, BotsSidebarSection } = await import("./bots-list-screen.tsx");
-const { BotDecisionScreen } = await import("./bot-decision-screen.tsx");
 
 afterEach(() => {
   botDrafts.clearAll();
@@ -391,85 +379,6 @@ describe("BotsListScreen and iPad BotsSidebarSection (IOSBotsList / IPadSplit)",
     );
     act(() => byTestId(root, "sidebar-bot-pr").props.onPress());
     expect(onSelectBot).toHaveBeenCalledWith({ environmentId: "env-mac", botId: "pr" });
-    act(() => root.unmount());
-  });
-});
-
-describe("BotDecisionScreen (IOSBotChat page=card)", () => {
-  it("pins a standard native bar with an Inbox back item, the card title and pending count, and Open terminal", () => {
-    const onClose = vi.fn();
-    const onOpenTerminal = vi.fn();
-    const terminalRef = { environmentId: "env-cloud", coreId: "core-1", address: "p1" };
-    const card = {
-      id: "card-guardrail",
-      botId: "iris",
-      taskId: "task-43",
-      taskNumber: 43,
-      kind: "guardrail",
-      status: "pending",
-      version: 1,
-      createdAt: 1000,
-      updatedAt: 1000,
-      payload: {
-        title: "Add index to orders table",
-        ruleId: "prod_db",
-        ruleLabel: "Production writes need your approval",
-        actionCommand: "psql -f migrations/0312_orders_idx.sql",
-        detail: "On cloud-1",
-        terminalRef,
-      },
-    } as unknown as BotDecisionCardView;
-    const root = createRoot();
-    act(() =>
-      root.render(
-        <BotDecisionScreen
-          service={new URL("https://relay.example")}
-          botName="Iris"
-          card={card}
-          moreCount={1}
-          onClose={onClose}
-          onAnswer={vi.fn(async () => ({ ok: true }))}
-          onOpenTerminal={onOpenTerminal}
-        />,
-      ),
-    );
-
-    const header = stackItemHeader(root.container);
-    expect(header).toMatchObject({ hidden: false, title: "Iris · guardrail", largeTitle: false });
-    const back = barItem(header, "Back to Inbox");
-    expect(back).toMatchObject({
-      type: "button",
-      title: "Inbox",
-      icon: { type: "sfSymbol", name: "chevron.backward" },
-    });
-    expect(header.headerLeftBarButtonItems).toEqual([back]);
-    const [titleView] = headerSubviews(header, "ScreenStackHeaderCenterView");
-    const title = createRoot();
-    act(() => title.render((titleView?.props as { children: ReactElement }).children));
-    const texts = title.container
-      .queryAll((n) => n.type === "Text")
-      .map((n) => n.props.children as string);
-    expect(texts).toEqual(["Iris · guardrail", "1 more needs you"]);
-    // The old in-content top bar is gone.
-    expect(
-      root.container.queryAll((n) => n.props.testID === "bot-decision-screen-close"),
-    ).toHaveLength(0);
-
-    act(() => {
-      if (back?.type === "button") back.onPress();
-    });
-    expect(onClose).toHaveBeenCalledTimes(1);
-    const terminal = barItem(header, "Open terminal");
-    act(() => {
-      if (terminal?.type === "button") terminal.onPress();
-    });
-    expect(onClose).toHaveBeenCalledTimes(2);
-    expect(onOpenTerminal).toHaveBeenCalledWith({
-      environmentId: "env-cloud",
-      coreId: "core-1",
-      terminalId: "p1",
-    });
-    act(() => title.unmount());
     act(() => root.unmount());
   });
 });

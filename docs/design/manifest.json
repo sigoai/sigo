@@ -6108,16 +6108,7 @@
         "component": "apps/web/src/features/bots/bot-home-tasks.tsx#BotHomeTasksTab"
       },
       "fixture": "gallery:bot-materials",
-      "status": "implemented",
-      "exceptions": [
-        {
-          "state": {
-            "view": "tasks"
-          },
-          "what": "A task is named by its own number (#13), and a working one says how long ago it changed instead of what it does now (measuring)",
-          "reason": "A Bot task has neither the key of an issue nor a line about its current step in the Bot API"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "DeskBotMaterials",
@@ -6135,8 +6126,8 @@
           "state": {
             "view": "list"
           },
-          "what": "A result can also show buttons for its live preview and its pictures",
-          "reason": "Both open from here today, and the board has no other place for them"
+          "what": "A result can also show a button for its Live Preview",
+          "reason": "It opens from here today, and the board has no other place for it"
         },
         {
           "state": {

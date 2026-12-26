@@ -278,10 +278,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
         bot,
         items: [],
         documents: [],
-        tasks: [],
         decisionCards: [],
-        delegatedAnswers: [],
-        proofs: [],
         activeTurn: null,
         deleted: false,
       },
@@ -297,14 +294,12 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sendMessage: vi.fn(async () => undefined),
       answerCard: vi.fn(),
       replyCard: vi.fn(),
-      correctDelegated: vi.fn(),
       freshStart: { pending: false, problem: null, waiting: false, reset: vi.fn(), start: vi.fn() },
       updateBotAction: vi.fn(),
       updatePolicy: vi.fn(),
       saveDocument: vi.fn(),
       removeBot: vi.fn(),
       openPreview: vi.fn(),
-      fetchDiff: vi.fn(),
     };
 
     const service = new URL("https://relay.example");
@@ -384,10 +379,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
         bot: sampleBot("iris"),
         items: [],
         documents: [],
-        tasks: [],
         decisionCards: [],
-        delegatedAnswers: [],
-        proofs: [],
         activeTurn: null,
         deleted: true,
       },
@@ -408,14 +400,12 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sendMessage: vi.fn(async () => undefined),
       answerCard: vi.fn(),
       replyCard: vi.fn(),
-      correctDelegated: vi.fn(),
       freshStart: { pending: false, problem: null, waiting: false, reset: vi.fn(), start: vi.fn() },
       updateBotAction: vi.fn(),
       updatePolicy: vi.fn(),
       saveDocument: vi.fn(),
       removeBot: vi.fn(),
       openPreview: vi.fn(),
-      fetchDiff: vi.fn(),
     };
     const root = createRoot();
     act(() =>
@@ -486,10 +476,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
         bot,
         items: createdItems,
         documents: [],
-        tasks: [],
         decisionCards: [],
-        delegatedAnswers: [],
-        proofs: [],
         activeTurn: null,
         deleted: false,
       },
@@ -505,7 +492,6 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sendMessage,
       answerCard: vi.fn(),
       replyCard: vi.fn(),
-      correctDelegated: vi.fn(),
       freshStart: {
         pending: false,
         problem: null,
@@ -518,7 +504,6 @@ describe("BotChatScreen (IOSBotChat)", () => {
       saveDocument: vi.fn(),
       removeBot: vi.fn(),
       openPreview: vi.fn(),
-      fetchDiff: vi.fn(),
     };
 
     const service = new URL("https://relay.example");

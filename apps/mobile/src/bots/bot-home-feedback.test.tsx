@@ -1,10 +1,9 @@
-import type { BotSummary, BotTask, GetProofDiffResponse } from "@sigo/bots/contract";
+import type { BotSummary, LocalTaskHome, LocalTaskResultRow } from "@sigo/bots/contract";
 import { act } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("react-native", () => ({
-  Image: "Image",
   Modal: "Modal",
   Pressable: "Pressable",
   ScrollView: "ScrollView",
@@ -35,7 +34,6 @@ vi.mock("../ui/index.ts", () => ({
 import { ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { BotHomeSettings } from "./bot-home-settings.tsx";
 import { BotHomeMaterialsTab, BotHomeTasksTab } from "./bot-home-tab-content.tsx";
-import { ProofDiffModal, ProofMediaModal } from "./live-preview-sheet.tsx";
 
 type Root = ReturnType<typeof createRoot>;
 
@@ -120,8 +118,9 @@ describe("Bot home says when a change did not land", () => {
       root.render(
         <BotHomeMaterialsTab
           documents={[{ kind: "soul", content: "Be brief", updatedAt: 1 } as never]}
-          proofs={[]}
-          onOpenProof={vi.fn()}
+          results={[]}
+          now={0}
+          onOpenChanges={vi.fn()}
           onSaveDocument={offline}
         />,
       ),
@@ -136,26 +135,102 @@ describe("Bot home says when a change did not land", () => {
     act(() => root.unmount());
   });
 
-  it("makes a task row pressable only when the chat has a card to go to", () => {
-    const task = (id: string, number: number) =>
-      ({ id, number, title: id, status: "in_progress" }) as unknown as BotTask;
-    const onSelectTask = vi.fn();
+  it("makes a Task row pressable only when there is something to see of it", () => {
+    const home: LocalTaskHome = {
+      needsYou: [{ id: "with-card", title: "Fix login", note: "to review" }],
+      working: [{ id: "no-card", title: "Bump Rust" }],
+      nobodyWorking: [],
+      done: [],
+      results: [],
+    };
+    const onOpen = vi.fn();
     const root = newRoot();
     act(() =>
       root.render(
         <BotHomeTasksTab
-          tasks={[task("with-card", 1), task("no-card", 2)]}
-          openableTaskIds={new Set(["with-card"])}
-          onSelectTask={onSelectTask}
+          home={home}
+          openTask={(id) => (id === "with-card" ? onOpen : undefined)}
         />,
       ),
     );
-    expect(byTestId(root, "bot-home-task-1").props).toMatchObject({
+    expect(byTestId(root, "bot-home-task-with-card").props).toMatchObject({
       accessibilityRole: "button",
       disabled: false,
     });
-    expect(byTestId(root, "bot-home-task-2").props.disabled).toBe(true);
-    expect(byTestId(root, "bot-home-task-2").props.accessibilityRole).toBeUndefined();
+    act(() => byTestId(root, "bot-home-task-with-card").props.onPress());
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(byTestId(root, "bot-home-task-no-card").props.disabled).toBe(true);
+    expect(byTestId(root, "bot-home-task-no-card").props.accessibilityRole).toBeUndefined();
+    act(() => root.unmount());
+  });
+
+  it("does not say that there are no Tasks while they cannot be read", () => {
+    const root = newRoot();
+    const onRetry = vi.fn();
+    act(() =>
+      root.render(
+        <BotHomeTasksTab
+          home={{ needsYou: [], working: [], nobodyWorking: [], done: [], results: [] }}
+          unread={{ text: "Could not read the Tasks.", onRetry }}
+          openTask={() => undefined}
+        />,
+      ),
+    );
+    const shown = root.container.queryAll((node) => node.type === "Text");
+    expect(shown.map((node) => node.props.children)).toEqual(["Could not read the Tasks."]);
+    act(() => root.container.queryAll((node) => node.type === "Button")[0]?.props.onPress());
+    expect(onRetry).toHaveBeenCalledOnce();
+    act(() => root.unmount());
+  });
+
+  it("opens the files and the preview of a result, by the Attempt that delivered it", () => {
+    const captured = {
+      kind: "captured",
+      files: [],
+      totalFiles: 0,
+      addedLines: 3,
+      removedLines: 1,
+      leftOut: [],
+    } as const;
+    const result: LocalTaskResultRow = {
+      taskId: "t1",
+      attemptId: "a1",
+      revision: 2,
+      title: "Fix login",
+      presentedAt: 0,
+      captured,
+      preview: { title: "Login page", asleep: true },
+    };
+    const onOpenChanges = vi.fn();
+    const onOpenPreview = vi.fn();
+    const root = newRoot();
+    const render = (reachable: boolean) =>
+      act(() =>
+        root.render(
+          <BotHomeMaterialsTab
+            documents={[]}
+            results={[result]}
+            now={60_000}
+            onOpenChanges={onOpenChanges}
+            {...(reachable && { onOpenPreview })}
+            onSaveDocument={offline}
+          />,
+        ),
+      );
+    render(true);
+    act(() => byTestId(root, "bot-home-result-t1").props.onPress());
+    expect(onOpenChanges).toHaveBeenCalledWith({
+      taskId: "t1",
+      attemptId: "a1",
+      revision: 2,
+      captured,
+    });
+    const preview = byTestId(root, "bot-home-preview-t1");
+    expect(preview.props.accessibilityLabel).toBe("Wake and open Login page");
+    act(() => preview.props.onPress());
+    expect(onOpenPreview).toHaveBeenCalledWith({ attemptId: "a1", preview: result.preview });
+    render(false);
+    expect(find(root, "bot-home-preview-t1")).toHaveLength(0);
     act(() => root.unmount());
   });
 });
@@ -165,15 +240,7 @@ describe("Bot activity row", () => {
     const root = newRoot();
     const render = (live: boolean) =>
       act(() =>
-        root.render(
-          <ActivitySummaryBlock
-            id="a"
-            label="Worked for 1m"
-            entries={[]}
-            live={live}
-            onCorrectDelegated={vi.fn()}
-          />,
-        ),
+        root.render(<ActivitySummaryBlock id="a" label="Worked for 1m" entries={[]} live={live} />),
       );
     render(false);
     expect(byTestId(root, "bot-activity-toggle-a").props.disabled).toBe(true);
@@ -184,95 +251,6 @@ describe("Bot activity row", () => {
     render(true);
     act(() => byTestId(root, "bot-activity-toggle-a").props.onPress());
     expect(byTestId(root, "bot-activity-empty-a").props.children).toBe("No steps to show yet.");
-    act(() => root.unmount());
-  });
-
-  it("keeps the correction with the reason when it could not be sent", async () => {
-    const root = newRoot();
-    act(() =>
-      root.render(
-        <ActivitySummaryBlock
-          id="t1"
-          label="Worked for 1m"
-          entries={[
-            {
-              id: "e1",
-              kind: "delegated_answer",
-              delegatedAnswerId: "d1",
-              question: "Which branch?",
-              answer: "main",
-              createdAt: 1,
-            } as never,
-          ]}
-          onCorrectDelegated={offline}
-        />,
-      ),
-    );
-    act(() => byTestId(root, "bot-activity-toggle-t1").props.onPress());
-    act(() => byTestId(root, "bot-delegated-correct-d1").props.onPress());
-    act(() => byTestId(root, "bot-delegated-input-d1").props.onChangeText("release"));
-    await act(async () => byTestId(root, "bot-delegated-submit-d1").props.onPress());
-    expect(byTestId(root, "bot-delegated-input-d1").props.value).toBe("release");
-    expect(byTestId(root, "bot-delegated-error-d1").props.children).toBe(
-      "Could not send the correction. Check the connection to this Bot and try again.",
-    );
-    act(() => root.unmount());
-  });
-});
-
-describe("delivery proof modals", () => {
-  it("says when there is no change to show for the opened file", () => {
-    const root = newRoot();
-    act(() =>
-      root.render(
-        <ProofDiffModal
-          visible
-          loading={false}
-          data={{ taskNumber: 7, files: [] } as unknown as GetProofDiffResponse}
-          initialFilePath="src/gone.ts"
-          onClose={vi.fn()}
-        />,
-      ),
-    );
-    expect(byTestId(root, "proof-diff-empty").props.children).toBe(
-      "No change to show for src/gone.ts.",
-    );
-    act(() => root.unmount());
-  });
-
-  it("shows an inline screenshot and says where a recording can be watched", () => {
-    const root = newRoot();
-    act(() =>
-      root.render(
-        <ProofMediaModal
-          visible
-          title="Delivery"
-          media={[
-            {
-              id: "shot",
-              kind: "screenshot",
-              label: "Home",
-              mimeType: "image/png",
-              dataUrl: "data:image/png;base64,AAAA",
-              width: 200,
-              height: 100,
-            },
-            { id: "clip", kind: "recording", label: "Flow", mimeType: "video/mp4" },
-          ]}
-          onClose={vi.fn()}
-        />,
-      ),
-    );
-    const images = root.container.queryAll((node) => node.type === "Image");
-    expect(images.map((image) => image.props)).toEqual([
-      expect.objectContaining({
-        source: { uri: "data:image/png;base64,AAAA" },
-        accessibilityLabel: "Home",
-      }),
-    ]);
-    expect(byTestId(root, "proof-media-note-clip").props.children).toBe(
-      "Open this delivery in Sigo on your computer to watch the recording.",
-    );
     act(() => root.unmount());
   });
 });

@@ -1,7 +1,11 @@
 // What the Local Tasks of a Bot ask their owner, below the conversation. A settled one is one line.
 import type { CoreTerminalRef } from "@sigo/bots/contract";
-import type { LocalTaskCard as LocalTaskCardModel, ReviewChangesRef } from "@sigo/bots/headless";
-import { useState } from "react";
+import type {
+  LivePreviewTarget,
+  LocalTaskCard as LocalTaskCardModel,
+  ReviewChangesRef,
+} from "@sigo/bots/headless";
+import { useImperativeHandle, useState, type Ref } from "react";
 import { Text, View } from "react-native";
 
 import { Button } from "../ui/index.ts";
@@ -9,15 +13,24 @@ import { BotAttemptWaits } from "./bot-attempt-waits.tsx";
 import { LocalTaskCard, LocalTaskChangesPage } from "./local-task-card.tsx";
 import type { BotLocalTasks } from "./use-bot-local-tasks.ts";
 
+export interface LocalTaskCardsHandle {
+  /** Scrolls to the first card of a Task. */
+  readonly showTask: (taskId: string) => void;
+}
+
 export function BotLocalTaskCards({
+  ref,
   botName,
   tasks: { answer, cards, failed, hasTerminal, retry, target, waits },
   onOpenTerminal,
+  onOpenPreview,
   onShowCard,
 }: {
+  readonly ref?: Ref<LocalTaskCardsHandle> | undefined;
   readonly botName: string;
   readonly tasks: BotLocalTasks;
   readonly onOpenTerminal: (terminal: CoreTerminalRef, title: string) => void;
+  readonly onOpenPreview: (target: LivePreviewTarget) => void;
   /** Scrolls to a card, told by how far its top is from the end of these cards. */
   readonly onShowCard: (fromEnd: number) => void;
 }) {
@@ -25,12 +38,25 @@ export function BotLocalTaskCards({
   const [height, setHeight] = useState(0);
   const [tops, setTops] = useState<ReadonlyMap<string, number>>(new Map());
 
+  useImperativeHandle(ref, () => ({
+    showTask(taskId) {
+      const first = cards.find(({ task }) => task.id === taskId);
+      const top = first && tops.get(first.key);
+      if (top !== undefined) onShowCard(height - top);
+    },
+  }));
+
   function placeOf({ task, terminal }: LocalTaskCardModel) {
     return {
       kind: "chat" as const,
       ...(terminal &&
         hasTerminal(terminal) && { onOpenTerminal: () => onOpenTerminal(terminal, task.title) }),
     };
+  }
+
+  function openPreviewOf(card: LocalTaskCardModel) {
+    const preview = card.kind === "review" ? card.preview : undefined;
+    return preview && (() => onOpenPreview(preview));
   }
 
   /** The newer result of the same Task, when there is one to go to. */
@@ -77,6 +103,7 @@ export function BotLocalTaskCards({
             place={placeOf(card)}
             onAnswer={(value) => answer(card, value)}
             onOpenChanges={setChanges}
+            onOpenPreview={openPreviewOf(card)}
             onShowNewer={newerOf(card)}
           />
         </View>

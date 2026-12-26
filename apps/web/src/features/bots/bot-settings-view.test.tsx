@@ -7,6 +7,7 @@ import { describe, expect, test, vi } from "vitest";
 import { ModalStackProvider } from "../../ui/modal-stack-provider.tsx";
 import { createModalStackStore } from "../../ui/modal-stack-store.ts";
 import { BotHomePanel } from "./bot-home-panel.tsx";
+import { homeTasks, idleLivePreview } from "./testing/home-tasks.ts";
 
 function render(ui: ReactElement) {
   const modalStackStore = createModalStackStore();
@@ -84,13 +85,14 @@ describe("BotHomePanel settings view (DeskBotMaterials view=settings)", () => {
       <BotHomePanel
         environmentId="env_test"
         bot={{ ...sampleBot, guardrails: createDefaultBotGuardrails() }}
-        tasks={[]}
+        tasks={homeTasks()}
+        livePreview={idleLivePreview}
         documents={sampleDocs}
         savingDocument={false}
         updatingBot={false}
         updatingPolicy={false}
         deletingBot={false}
-        onSelectTask={() => undefined}
+        onShowTask={() => undefined}
         onSaveDocument={async () => undefined}
         view={{ tab: "settings" }}
         onViewChange={onViewChange}

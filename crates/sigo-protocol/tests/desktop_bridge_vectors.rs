@@ -133,13 +133,13 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                     let OpenLivePreviewIntent {
                         environment_id,
                         bot_id,
-                        proof_id,
+                        attempt_id,
                         title,
                         wake,
                     } = req;
                     assert_eq!(environment_id, expected["environmentId"].as_str().unwrap());
                     assert_eq!(bot_id, expected["botId"].as_str().unwrap());
-                    assert_eq!(proof_id, expected["proofId"].as_str().unwrap());
+                    assert_eq!(attempt_id, expected["attemptId"].as_str().unwrap());
                     assert_eq!(title, expected["title"].as_str().unwrap());
                     assert_eq!(*wake, expected["wake"].as_bool().unwrap());
                 }

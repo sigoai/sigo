@@ -3,7 +3,7 @@ import { createFakeRpcClient, type FakeRpcCall } from "@sigo/daemon-protocol/tes
 import { createTestQueryClient } from "@sigo/state/testing";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { BOT_CONVERSATION_PROTOCOL_VERSION, type BotTaskInboxEntry } from "../contract.ts";
+import { BOT_CONVERSATION_PROTOCOL_VERSION } from "../contract.ts";
 import { environmentBotsFor } from "./bot-cache.ts";
 import { acquireBotCatalog, retryBotCatalog } from "./bot-catalog-stream.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
@@ -11,21 +11,6 @@ import { botQueryKeys } from "./bot-query-options.ts";
 const environmentId = "computer_a";
 const environmentKey = "transfer:computer_a";
 
-const entry = (taskId: string, title: string): BotTaskInboxEntry => ({
-  kind: "bot_task",
-  environmentId,
-  botId: "bot_abc00001",
-  botName: "Iris",
-  botAvatar: { seed: 1, tone: 1 },
-  taskId,
-  taskNumber: 4,
-  title,
-  status: "needs_you",
-  inboxGroup: "attention",
-  unread: true,
-  since: 1,
-  updatedAt: 1,
-});
 const frame = (event: object, inbox?: object) => ({
   eventJson: JSON.stringify(event),
   ...(inbox && { inbox }),
@@ -41,10 +26,7 @@ const snapshot = (inbox?: object) =>
     },
     inbox,
   );
-const reset = (...entries: BotTaskInboxEntry[]) => ({
-  reset: true,
-  entriesJson: entries.map((item) => JSON.stringify(item)),
-});
+const waits = (...entries: object[]) => ({ localTasks: { entries } });
 const updated = (revision: number, inbox?: object) =>
   frame({ kind: "bots_updated", revision, bots: [] }, inbox);
 
@@ -75,10 +57,6 @@ function watch(stream: (call: FakeRpcCall) => AsyncIterable<unknown> | Iterable<
   return {
     streams,
     problem: () => environmentBotsFor(queries).problems.getState().get(environmentKey),
-    inbox: () =>
-      queries
-        .getQueryData<{ entries: readonly BotTaskInboxEntry[] }>(botQueryKeys.inbox(environmentKey))
-        ?.entries.map(({ taskId, title }) => [taskId, title]),
     localTasks: () =>
       queries.getQueryData<{ localTasks: unknown }>(botQueryKeys.inbox(environmentKey))?.localTasks,
     cardsAreStale: (botId: string) =>
@@ -87,12 +65,6 @@ function watch(stream: (call: FakeRpcCall) => AsyncIterable<unknown> | Iterable<
       queries.setQueryData(botQueryKeys.localTasks(environmentKey, botId), []),
     inboxIsStale: () => queries.getQueryState(botQueryKeys.inbox(environmentKey))?.isInvalidated,
     retry: () => retryBotCatalog(queries, environmentKey),
-    seedInbox: () =>
-      queries.setQueryData(botQueryKeys.inbox(environmentKey), {
-        environmentId,
-        revision: 0,
-        entries: [],
-      }),
   };
 }
 
@@ -103,35 +75,20 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("the stream alone keeps the Bot Inbox current", async () => {
-  const bots = watch((call) =>
-    open(call, [
-      snapshot(reset(entry("one", "First"), entry("two", "Second"))),
-      updated(2, {
-        entriesJson: [JSON.stringify(entry("two", "Renamed"))],
-        removedTaskIds: ["one"],
-      }),
-      updated(3),
-    ]),
-  );
-  await vi.advanceTimersByTimeAsync(0);
-  expect(bots.streams.mock.calls[0]?.[0].input).toMatchObject({ includeInbox: true });
-  expect(bots.inbox()).toEqual([["two", "Renamed"]]);
-  expect(bots.inboxIsStale()).toBe(false);
-});
-
 test("the stream names the Local Tasks that wait, and their cards are read again", async () => {
   const waiting = { taskId: "t1", botId: "iris", title: "Fix the login page", since: 7 };
   const bots = watch((call) =>
     open(call, [
-      snapshot({ ...reset(), localTasks: { entries: [{ ...waiting, waitsFor: 1 }] } }),
+      snapshot(waits({ ...waiting, waitsFor: 1 })),
       // Says nothing about Local Tasks, so they still wait.
-      updated(2, { removedTaskIds: ["other"] }),
+      updated(2),
     ]),
   );
   bots.seedCards("iris");
   await vi.advanceTimersByTimeAsync(0);
   expect(bots.localTasks()).toEqual([{ ...waiting, waitsFor: "review" }]);
+  expect(bots.streams.mock.calls[0]?.[0].input).toMatchObject({ includeInbox: true });
+  expect(bots.inboxIsStale()).toBe(false);
   expect(bots.cardsAreStale("iris")).toBe(true);
 });
 
@@ -139,20 +96,12 @@ test("a Local Task that was answered elsewhere leaves the Inbox", async () => {
   const waiting = { taskId: "t1", botId: "iris", title: "Fix the login page", since: 7 };
   const bots = watch((call) =>
     open(call, [
-      snapshot({ ...reset(), localTasks: { entries: [{ ...waiting, waitsFor: 2 }] } }),
-      updated(2, { localTasks: { entries: [{ ...waiting, waitsFor: 99 }] } }),
+      snapshot(waits({ ...waiting, waitsFor: 2 })),
+      updated(2, waits({ ...waiting, waitsFor: 99 })),
     ]),
   );
   await vi.advanceTimersByTimeAsync(0);
   expect(bots.localTasks()).toEqual([]);
-});
-
-test("an older Host daemon that streams no Inbox still has it read again", async () => {
-  const bots = watch((call) => open(call, [snapshot(), updated(2)]));
-  bots.seedInbox();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(bots.inboxIsStale()).toBe(true);
-  expect(bots.problem()).toBeUndefined();
 });
 
 test("Bots that keep failing are a problem of the Bots, tried again ever more rarely", async () => {
@@ -184,7 +133,7 @@ test("Try again asks at once, and an answer ends the problem", async () => {
   let broken = true;
   const bots = watch((call) => {
     if (broken) throw new DaemonRpcError(StatusCode.INTERNAL, "", "disk I/O error");
-    return open(call, [snapshot(reset())]);
+    return open(call, [snapshot(waits())]);
   });
   await vi.advanceTimersByTimeAsync(20_000);
   expect(bots.problem()).toBe("failing");
@@ -199,7 +148,7 @@ test("Try again asks at once, and an answer ends the problem", async () => {
 test("one unreadable event does not end the subscription", async () => {
   let tries = 0;
   const bots = watch((call) =>
-    open(call, ++tries === 1 ? [snapshot(reset()), frame({ kind: "?" })] : [snapshot(reset())]),
+    open(call, ++tries === 1 ? [snapshot(waits()), frame({ kind: "?" })] : [snapshot(waits())]),
   );
   await vi.advanceTimersByTimeAsync(1_000);
   expect(bots.streams).toHaveBeenCalledTimes(2);
@@ -208,13 +157,13 @@ test("one unreadable event does not end the subscription", async () => {
 
 test.each([
   ["as the first event", [frame({ kind: "?" })]],
-  ["after a readable snapshot", [snapshot(reset()), frame({ kind: "?" })]],
+  ["after a readable snapshot", [snapshot(waits()), frame({ kind: "?" })]],
 ])("Bots that stay unreadable %s are a problem of the Bots", async (_, frames) => {
   let broken = true;
   const bots = watch((call) =>
     open(
       call,
-      broken ? frames : [snapshot(reset()), frame({ kind: "heartbeat", revision: 1, at: 1 })],
+      broken ? frames : [snapshot(waits()), frame({ kind: "heartbeat", revision: 1, at: 1 })],
     ),
   );
   await vi.advanceTimersByTimeAsync(1_000);

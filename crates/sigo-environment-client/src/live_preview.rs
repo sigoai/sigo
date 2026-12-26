@@ -55,12 +55,12 @@ impl EnvironmentClient {
     pub async fn open_live_preview(
         &self,
         bot_id: &str,
-        proof_id: &str,
+        attempt_id: &str,
         wake: bool,
     ) -> Result<LivePreviewOffer, EnvironmentClientError> {
         let request = OpenLivePreviewRequest {
             bot_id: bot_id.to_owned(),
-            proof_id: proof_id.to_owned(),
+            proof_id: attempt_id.to_owned(),
             wake,
         }
         .encode_to_vec();

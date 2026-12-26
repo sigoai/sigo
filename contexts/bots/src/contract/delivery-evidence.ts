@@ -4,6 +4,15 @@ export interface DeliveryEvidence {
   readonly changes: DeliveryChanges;
   /** In the order of the checklist. Empty until the Bot checked the result. */
   readonly checks: readonly ChecklistCheck[];
+  /** Set when the changed app can be opened. */
+  readonly preview?: DeliveryPreview;
+}
+
+/** Only results from before Local Tasks have one (ADR-0104). */
+export interface DeliveryPreview {
+  readonly title: string;
+  /** Opening it wakes its computer. */
+  readonly asleep: boolean;
 }
 
 export type DeliveryChanges =

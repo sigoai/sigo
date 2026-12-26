@@ -7,6 +7,7 @@ import type { BotLocalTasks } from "../bots/use-bot-local-tasks.ts";
 /** A Bot without Local Tasks. */
 export function noLocalTasks(): BotLocalTasks {
   return {
+    tasks: [],
     cards: [],
     waits: [],
     loading: false,

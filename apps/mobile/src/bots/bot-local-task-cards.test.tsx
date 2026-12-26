@@ -1,15 +1,15 @@
 import type { CoreTerminalRef, LocalTask } from "@sigo/bots/contract";
-import { botQueryKeys, useLocalTaskCards } from "@sigo/bots/headless";
+import { botQueryKeys, useLocalTaskCards, type LivePreviewTarget } from "@sigo/bots/headless";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, type ReactNode } from "react";
+import { act, createRef, type ReactNode } from "react";
 import { createRoot, type TestInstance } from "test-renderer";
 import { expect, it, vi } from "vitest";
 
 import { noLocalTasks } from "../test/no-local-tasks.ts";
 import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
-import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
+import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
@@ -155,7 +155,9 @@ function textOf(node: TestInstance): string {
 function showCards(tasks: readonly LocalTask[], { live = false, offline = false } = {}) {
   const sent: unknown[] = [];
   const opened: CoreTerminalRef[] = [];
+  const previews: LivePreviewTarget[] = [];
   const shown = vi.fn();
+  const handle = createRef<LocalTaskCardsHandle>();
   const target = {
     ...noLocalTasks().target,
     rpc: createFakeRpcClient(({ method, input }) => {
@@ -176,9 +178,11 @@ function showCards(tasks: readonly LocalTask[], { live = false, offline = false 
     );
     return (
       <BotLocalTaskCards
+        ref={handle}
         botName="Iris"
         tasks={{ ...local, target, hasTerminal: ({ terminalId }) => terminalId === "term" }}
         onOpenTerminal={(terminal) => opened.push(terminal)}
+        onOpenPreview={(target) => previews.push(target)}
         onShowCard={shown}
       />
     );
@@ -204,6 +208,8 @@ function showCards(tasks: readonly LocalTask[], { live = false, offline = false 
   return {
     sent,
     opened,
+    previews,
+    handle,
     shown,
     container,
     button,
@@ -242,6 +248,30 @@ it("opens the changes as a page of their own", async () => {
   const [bar] = card.container.queryAll(({ type }) => type === "PageStack");
   act(() => bar?.props.header.left[0].onPress());
   expect(card.container.queryAll(({ type }) => type === "ScreenModal")).toHaveLength(0);
+});
+
+it("opens the preview from a checklist item that nobody could verify", async () => {
+  const preview = { title: "Login page", asleep: true };
+  const [delivered] = review.attempts;
+  const changes = delivered?.evidence?.changes;
+  if (!delivered || !changes) throw new Error("The fixture has a result");
+  const evidence = {
+    changes,
+    checks: [{ item: "Safari works", finding: "not_verified", note: "No Safari here" }],
+    preview,
+  } as const;
+  const card = showCards([{ ...review, attempts: [{ ...delivered, evidence }] }]);
+  await card.press("Open preview");
+  expect(card.previews).toEqual([{ attemptId: "a1", preview }]);
+});
+
+it("scrolls to the card of a Task that Bot home names", () => {
+  const card = showCards([review]);
+  const [all, one] = card.container.queryAll(({ props }) => props.onLayout !== undefined);
+  act(() => all?.props.onLayout({ nativeEvent: { layout: { height: 500 } } }));
+  act(() => one?.props.onLayout({ nativeEvent: { layout: { y: 120 } } }));
+  card.handle.current?.showTask("t1");
+  expect(card.shown).toHaveBeenCalledExactlyOnceWith(380);
 });
 
 it("asks for changes in words", async () => {

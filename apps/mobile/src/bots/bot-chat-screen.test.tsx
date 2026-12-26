@@ -268,9 +268,8 @@ function sampleBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary 
 }
 
 describe("BotChatScreen (IOSBotChat)", () => {
-  it("supports collapsed activity expansion with Correct on DelegatedAnswer, hold-to-dictate into draft without auto-sending, and iPad collapsible home column", async () => {
+  it("supports collapsed activity expansion, hold-to-dictate into draft without auto-sending, and iPad collapsible home column", async () => {
     const sendMessage = vi.fn(async () => undefined);
-    const correctDelegated = vi.fn(async () => undefined);
     const stopTurn = vi.fn(async () => {
       throw new Error("Stop didn't take effect: the Bot is still working. Try again.");
     });
@@ -292,12 +291,8 @@ describe("BotChatScreen (IOSBotChat)", () => {
               {
                 id: "e-1",
                 kind: "delegated_answer",
-                delegatedAnswerId: "del-1",
-                taskId: "task-1",
-                taskNumber: 1,
                 question: "Create index concurrently?",
                 answer: "Use PostgreSQL index concurrently",
-                policyReason: "routine_questions",
                 createdAt: 1000,
               },
             ],
@@ -330,10 +325,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           },
         ],
         documents: [],
-        tasks: [],
         decisionCards: [],
-        delegatedAnswers: [],
-        proofs: [],
         activeTurn: {
           turnId: "t1",
           startedAt: 2000,
@@ -353,14 +345,12 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sendMessage,
       answerCard: vi.fn(),
       replyCard: vi.fn(),
-      correctDelegated,
       freshStart: { pending: false, problem: null, waiting: false, reset: vi.fn(), start: vi.fn() },
       updateBotAction: vi.fn(),
       updatePolicy: vi.fn(),
       saveDocument: vi.fn(),
       removeBot: vi.fn(),
       openPreview: vi.fn(),
-      fetchDiff: vi.fn(),
     };
 
     mockLiveConversation.apply({
@@ -371,10 +361,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
       conversation: {
         bot,
         items: [],
-        tasks: [],
         decisionCards: [],
-        proofs: [],
-        delegatedAnswers: [],
         documents: [],
         activeTurn: {
           turnId: "t1",
@@ -567,16 +554,14 @@ describe("BotChatScreen (IOSBotChat)", () => {
     mockConvState.current = { ...mockConvState.current, stopping: false };
     render();
 
-    // Expand collapsed activity and submit a correction on the DelegatedAnswer.
+    // An answer from before Local Tasks stays readable in the collapsed activity.
     act(() => byTestId(root, "bot-activity-toggle-act-1").props.onPress());
-    act(() => byTestId(root, "bot-delegated-correct-del-1").props.onPress());
-    act(() =>
-      byTestId(root, "bot-delegated-input-del-1").props.onChangeText("Use a staged rollout"),
+    const [answered] = byTestId(root, "bot-activity-entries-act-1").queryAll(
+      (node) => node.type === "Text",
     );
-    await act(async () => {
-      await byTestId(root, "bot-delegated-submit-del-1").props.onPress();
-    });
-    expect(correctDelegated).toHaveBeenCalledWith("del-1", "Use a staged rollout");
+    expect(answered?.props.children).toBe(
+      "Answered automatically: Use PostgreSQL index concurrently",
+    );
 
     // Hold-to-dictate populates draft WITHOUT auto-sending.
     await act(async () => {
@@ -642,10 +627,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
         ],
         activeTurn: null,
         documents: [],
-        tasks: [],
         decisionCards: [],
-        proofs: [],
-        delegatedAnswers: [],
       },
     } as const;
     act(() => {
@@ -682,10 +664,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           bot: sampleBot("iris"),
           items: [],
           documents: [],
-          tasks: [],
           decisionCards: [],
-          delegatedAnswers: [],
-          proofs: [],
           activeTurn: null,
           deleted: false,
         },

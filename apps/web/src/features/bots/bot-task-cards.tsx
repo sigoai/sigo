@@ -9,6 +9,7 @@ export function BotTaskCards({
   bot,
   tasks,
   onOpenTerminal,
+  onOpenPreview,
 }: {
   readonly bot: BotSummary;
   readonly tasks: ComponentProps<typeof BotLocalTaskCards>["tasks"] & {
@@ -19,11 +20,17 @@ export function BotTaskCards({
     >;
   };
   readonly onOpenTerminal: ComponentProps<typeof BotLocalTaskCards>["onOpenTerminal"];
+  readonly onOpenPreview: ComponentProps<typeof BotLocalTaskCards>["onOpenPreview"];
 }) {
   return (
     <>
       <BotLendCards {...tasks.place} target={tasks.target} bot={bot} />
-      <BotLocalTaskCards botName={bot.name} tasks={tasks} onOpenTerminal={onOpenTerminal} />
+      <BotLocalTaskCards
+        botName={bot.name}
+        tasks={tasks}
+        onOpenTerminal={onOpenTerminal}
+        onOpenPreview={onOpenPreview}
+      />
     </>
   );
 }

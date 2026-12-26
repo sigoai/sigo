@@ -472,10 +472,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           },
         ],
         documents: [],
-        tasks: [],
         decisionCards: [],
-        delegatedAnswers: [],
-        proofs: [],
         activeTurn: null,
         deleted: false,
       },
@@ -491,14 +488,12 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sendMessage: vi.fn(async () => undefined),
       answerCard: vi.fn(),
       replyCard: vi.fn(),
-      correctDelegated: vi.fn(),
       freshStart: { pending: false, problem: null, waiting: false, reset: vi.fn(), start: vi.fn() },
       updateBotAction: vi.fn(),
       updatePolicy: vi.fn(),
       saveDocument: vi.fn(),
       removeBot: vi.fn(),
       openPreview: vi.fn(),
-      fetchDiff: vi.fn(),
     };
     act(() => {
       root.render(

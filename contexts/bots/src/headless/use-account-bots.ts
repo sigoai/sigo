@@ -3,7 +3,7 @@ import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react
 import { useEffect, useRef } from "react";
 
 import type { BotsProblem } from "../client.ts";
-import type { BotSummary, BotTaskInboxEntry, LocalTaskInboxEntry } from "../contract.ts";
+import type { BotSummary, LocalTaskInboxEntry } from "../contract.ts";
 import { environmentBotsFor } from "./bot-cache.ts";
 import { acquireBotCatalog, retryBotCatalog } from "./bot-catalog-stream.ts";
 import {
@@ -38,7 +38,6 @@ export interface AccountLocalTask extends LocalTaskInboxEntry {
 
 export interface AccountBotQueries {
   readonly catalogs: readonly UseQueryResult<BotCatalogRead>[];
-  readonly entries: readonly BotTaskInboxEntry[];
   /** Local Tasks that wait for their owner, the longest wait first. */
   readonly localTasks: readonly AccountLocalTask[];
   /** By target: why its computer answers but its Bots do not. */
@@ -97,10 +96,6 @@ export function useAccountBotQueries(
       enabled: active && !target.avoidWake && catalogs[index]?.data?.source !== "snapshot",
     })),
   });
-  const entries = inboxes.flatMap((query, index) => {
-    if (targets[index]?.avoidWake || catalogs[index]?.data?.source === "snapshot") return [];
-    return query.data?.entries ?? [];
-  });
   // These stay while their computer cannot be reached: the card says so.
   const localTasks = inboxes
     .flatMap((query, index) => {
@@ -113,20 +108,12 @@ export function useAccountBotQueries(
       });
     })
     .toSorted((a, b) => a.since - b.since);
-  const order = { attention: 0, active: 1, done: 2 };
-  entries.sort(
-    (a, b) =>
-      order[a.inboxGroup] - order[b.inboxGroup] ||
-      b.updatedAt - a.updatedAt ||
-      b.taskNumber - a.taskNumber,
-  );
   const failing = useStore(store.problems, (state) => state);
   const problems = targets.map((target) =>
     target.avoidWake ? undefined : failing.get(target.environmentKey),
   );
   return {
     catalogs,
-    entries,
     localTasks,
     problems,
     status: botListStatus(catalogs),

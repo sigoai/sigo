@@ -3,87 +3,28 @@ import { z } from "zod";
 import { botSummarySchema, type BotSummary } from "./bot-summary-schemas.ts";
 import { botConversationItemSchema, type BotConversationItem } from "./conversation-schemas.ts";
 import { botIdSchema } from "./core-schemas.ts";
-import { botDeliveryProofSchema, type BotDeliveryProof } from "./delivery.ts";
 import {
   botAutonomyLevelSchema,
   botDecisionCardViewSchema,
-  botDelegatedAnswerSchema,
   botGuardrailRuleSchema,
-  botTaskCriterionSchema,
-  botTaskInboxEntrySchema,
-  localTaskInboxEntrySchema,
-  botTaskSchema,
-  botTaskStatusSchema,
-  deliveryDecisionAnswerSchema,
   errorDecisionAnswerSchema,
   guardrailDecisionAnswerSchema,
+  localTaskInboxEntrySchema,
   questionDecisionAnswerSchema,
   settingDecisionAnswerSchema,
   type BotAutonomyLevel,
   type BotDecisionAnswer,
   type BotDecisionCardView,
-  type BotDelegatedAnswer,
   type BotGuardrailRule,
-  type BotTask,
-  type BotTaskCriterion,
-  type BotTaskInboxEntry,
   type LocalTaskInboxEntry,
-  type BotTaskStatus,
 } from "./tasks.ts";
 
-// ---- Tasks, DecisionCards, DelegatedAnswers, Policy, and Bot Inbox Wire Schemas ----
-
-export interface ListBotTasksRequest {
-  readonly botId: string;
-}
-
-export const listBotTasksRequestSchema: z.ZodType<ListBotTasksRequest> = z.object({
-  botId: botIdSchema,
-});
-
-export interface ListBotTasksResponse {
-  readonly tasks: readonly BotTask[];
-  readonly decisionCards: readonly BotDecisionCardView[];
-  readonly delegatedAnswers: readonly BotDelegatedAnswer[];
-}
-
-export const listBotTasksResponseSchema: z.ZodType<ListBotTasksResponse> = z.object({
-  tasks: z.array(botTaskSchema),
-  decisionCards: z.array(botDecisionCardViewSchema),
-  delegatedAnswers: z.array(botDelegatedAnswerSchema),
-});
-
-export interface UpdateBotTaskRequest {
-  readonly botId: string;
-  readonly taskId: string;
-  readonly action: "mark_read" | "cancel" | "set_status";
-  readonly status?: BotTaskStatus | undefined;
-  readonly criteria?: readonly BotTaskCriterion[] | undefined;
-}
-
-export const updateBotTaskRequestSchema: z.ZodType<UpdateBotTaskRequest> = z.object({
-  botId: botIdSchema,
-  taskId: z.string().min(1).max(128),
-  action: z.enum(["mark_read", "cancel", "set_status"]),
-  status: botTaskStatusSchema.optional(),
-  criteria: z.array(botTaskCriterionSchema).max(20).optional(),
-});
-
-export interface UpdateBotTaskResponse {
-  readonly bot: BotSummary;
-  readonly task: BotTask;
-}
-
-export const updateBotTaskResponseSchema: z.ZodType<UpdateBotTaskResponse> = z.object({
-  bot: botSummarySchema,
-  task: botTaskSchema,
-});
+// ---- DecisionCards, Policy, and Bot Inbox Wire Schemas ----
 
 const botDecisionAnswerSchema: z.ZodType<BotDecisionAnswer> = z.union([
   questionDecisionAnswerSchema,
   guardrailDecisionAnswerSchema,
   errorDecisionAnswerSchema,
-  deliveryDecisionAnswerSchema,
   settingDecisionAnswerSchema,
 ]);
 
@@ -108,7 +49,6 @@ export type AnswerDecisionCardResponse =
       readonly ok: true;
       readonly card: BotDecisionCardView;
       readonly bot: BotSummary;
-      readonly task?: BotTask | undefined;
     }
   | {
       readonly ok: false;
@@ -123,7 +63,6 @@ export const answerDecisionCardResponseSchema: z.ZodType<AnswerDecisionCardRespo
       ok: z.literal(true),
       card: botDecisionCardViewSchema,
       bot: botSummarySchema,
-      task: botTaskSchema.optional(),
     }),
     z.object({
       ok: z.literal(false),
@@ -150,40 +89,12 @@ export const replyDecisionCardRequestSchema: z.ZodType<ReplyDecisionCardRequest>
 export interface ReplyDecisionCardResponse {
   readonly bot: BotSummary;
   readonly userItem: BotConversationItem;
-  readonly routedToTerminal: boolean;
 }
 
 export const replyDecisionCardResponseSchema: z.ZodType<ReplyDecisionCardResponse> = z.object({
   bot: botSummarySchema,
   userItem: botConversationItemSchema,
-  routedToTerminal: z.boolean(),
 });
-
-export interface CorrectDelegatedAnswerRequest {
-  readonly botId: string;
-  readonly delegatedAnswerId: string;
-  readonly correction: string;
-}
-
-export const correctDelegatedAnswerRequestSchema: z.ZodType<CorrectDelegatedAnswerRequest> =
-  z.object({
-    botId: botIdSchema,
-    delegatedAnswerId: z.string().min(1).max(128),
-    correction: z.string().trim().min(1).max(4000),
-  });
-
-export interface CorrectDelegatedAnswerResponse {
-  readonly bot: BotSummary;
-  readonly delegatedAnswer: BotDelegatedAnswer;
-  readonly routedToTerminal: boolean;
-}
-
-export const correctDelegatedAnswerResponseSchema: z.ZodType<CorrectDelegatedAnswerResponse> =
-  z.object({
-    bot: botSummarySchema,
-    delegatedAnswer: botDelegatedAnswerSchema,
-    routedToTerminal: z.boolean(),
-  });
 
 export interface UpdateBotPolicyRequest {
   readonly botId: string;
@@ -205,24 +116,9 @@ export const updateBotPolicyResponseSchema: z.ZodType<UpdateBotPolicyResponse> =
   bot: botSummarySchema,
 });
 
-export interface SubmitDeliveryProofResponse {
-  readonly proof: BotDeliveryProof;
-  readonly card: BotDecisionCardView;
-  readonly task: BotTask;
-  readonly bot: BotSummary;
-}
-
-export const submitDeliveryProofResponseSchema: z.ZodType<SubmitDeliveryProofResponse> = z.object({
-  proof: botDeliveryProofSchema,
-  card: botDecisionCardViewSchema,
-  task: botTaskSchema,
-  bot: botSummarySchema,
-});
-
 export interface BotInboxResponse {
   readonly environmentId: string;
   readonly revision: number;
-  readonly entries: readonly BotTaskInboxEntry[];
   /** The longest wait first. */
   readonly localTasks: readonly LocalTaskInboxEntry[];
 }
@@ -230,6 +126,5 @@ export interface BotInboxResponse {
 export const botInboxResponseSchema: z.ZodType<BotInboxResponse> = z.object({
   environmentId: z.string().min(1).max(128),
   revision: z.number().int().nonnegative(),
-  entries: z.array(botTaskInboxEntrySchema),
   localTasks: z.array(localTaskInboxEntrySchema),
 });

@@ -13,12 +13,10 @@ import {
 } from "./core-schemas.ts";
 import { type BotAvatar, type BotPresetId } from "./presets.ts";
 import {
-  storedBotAutonomyLevelSchema,
+  botAutonomyLevelSchema,
   botGuardrailRuleSchema,
-  botTerminalRefSchema,
   type BotAutonomyLevel,
   type BotGuardrailRule,
-  type BotTerminalRef,
 } from "./tasks.ts";
 
 /** Summary row rendered in the sidebar Bots list and header capsule. */
@@ -76,7 +74,7 @@ export const botSummarySchema: z.ZodType<BotSummary> = z.object({
   memoryUpdatedAt: z.number().int(),
   memoryUpdatedBy: z.enum(["user", "bot"]),
   memoryNoteCount: z.number().int().nonnegative(),
-  autonomyLevel: storedBotAutonomyLevelSchema,
+  autonomyLevel: botAutonomyLevelSchema,
   guardrails: z.array(botGuardrailRuleSchema),
 });
 
@@ -102,26 +100,21 @@ export type BotActivityEntry =
       readonly summary: string;
       readonly createdAt: number;
     }
+  /** Only in activity from before Local Tasks. */
   | {
       readonly kind: "delegated_answer";
       readonly id: string;
-      readonly delegatedAnswerId: string;
-      readonly taskId: string;
-      readonly taskNumber: number;
       readonly question: string;
       readonly answer: string;
-      readonly policyReason: string;
       readonly corrected?: boolean | undefined;
       readonly correctionText?: string | undefined;
       readonly createdAt: number;
     }
+  /** Only in activity from before Local Tasks. */
   | {
       readonly kind: "task_event";
       readonly id: string;
-      readonly taskId: string;
-      readonly taskNumber: number;
       readonly summary: string;
-      readonly terminalRef?: BotTerminalRef | undefined;
       readonly createdAt: number;
     }
   | {
@@ -166,12 +159,8 @@ export const botActivityEntrySchema: z.ZodType<BotActivityEntry> = z.discriminat
   z.object({
     kind: z.literal("delegated_answer"),
     id: z.string().min(1).max(128),
-    delegatedAnswerId: z.string().min(1).max(128),
-    taskId: z.string().min(1).max(128),
-    taskNumber: z.number().int().positive(),
     question: z.string().min(1).max(2000),
     answer: z.string().min(1).max(2000),
-    policyReason: z.string().min(1).max(400),
     corrected: z.boolean().optional(),
     correctionText: z.string().max(2000).optional(),
     createdAt: z.number().int(),
@@ -179,10 +168,7 @@ export const botActivityEntrySchema: z.ZodType<BotActivityEntry> = z.discriminat
   z.object({
     kind: z.literal("task_event"),
     id: z.string().min(1).max(128),
-    taskId: z.string().min(1).max(128),
-    taskNumber: z.number().int().positive(),
     summary: z.string().min(1).max(400),
-    terminalRef: botTerminalRefSchema.optional(),
     createdAt: z.number().int(),
   }),
   z.object({

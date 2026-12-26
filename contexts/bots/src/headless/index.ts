@@ -55,7 +55,13 @@ export {
   type LocalTaskReach,
   type ReviewDiff,
 } from "./use-local-task-cards.ts";
-export type { LocalTaskAnswer, LocalTaskCard, ReviewChangesRef } from "./local-task-cards.ts";
+export {
+  resultChanges,
+  type LivePreviewTarget,
+  type LocalTaskAnswer,
+  type LocalTaskCard,
+  type ReviewChangesRef,
+} from "./local-task-cards.ts";
 export { useRequestSteps, type RequestSteps } from "./use-request-steps.ts";
 export type { DecideLocalTask } from "./local-task-answers.ts";
 export { useOneLocalTask, type OneLocalTask } from "./use-one-local-task.ts";

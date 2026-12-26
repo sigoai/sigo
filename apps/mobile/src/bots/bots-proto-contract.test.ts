@@ -1,5 +1,4 @@
 import {
-  getProofDiff,
   isModelNotReady,
   listBots,
   openLivePreview,
@@ -101,8 +100,6 @@ function makeProtoSummary(id = "bot_123456abcdef", name = "Atlas") {
       description: rule.description,
       enabled: rule.enabled,
       nonDelegable: rule.nonDelegable,
-      hasMaxDurationMs: rule.maxDurationMs !== undefined,
-      maxDurationMs: rule.maxDurationMs ?? 0,
       pattern: rule.pattern ?? "",
     })),
   };
@@ -116,7 +113,7 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
     vi.clearAllMocks();
   });
 
-  it("wires mobileBotTarget to shared BotsService RPCs (catalog, create, send, diff, snapshot key)", async () => {
+  it("wires mobileBotTarget to shared BotsService RPCs (catalog, create, send, snapshot key)", async () => {
     const summary = makeProtoSummary();
     const sentMessages: Array<{ botId: string; text: string; operationId: string }> = [];
     const createdNames: string[] = [];
@@ -162,23 +159,6 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
           steered: false,
         };
       });
-      server.handleUnary(BotsService.method.getProofDiff, (req) => ({
-        proofId: req.proofId,
-        taskNumber: 7,
-        title: "Fix mobile layout",
-        additions: 14,
-        deletions: 2,
-        totalFiles: 1,
-        filesJson: [
-          JSON.stringify({
-            path: req.filePath || "apps/mobile/src/files-channel.ts",
-            status: "modified",
-            add: 14,
-            del: 2,
-            diff: "@@ -1,2 +1,4 @@\n+export const ok = true;",
-          }),
-        ],
-      }));
       server.handleUnary(BotSnapshotsService.method.getSnapshotKey, () => ({
         keyBase64Url: "A".repeat(43),
       }));
@@ -218,19 +198,6 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
     expect(sent.turnId).toBe("turn-1");
     expect(sentMessages).toEqual([{ botId: summary.id, text: "Run checks", operationId: "op-1" }]);
 
-    const actions = botActions(queryClient, target, summary.id);
-    const diff = await actions.diff({
-      proofId: "proof-1",
-      filePath: "apps/mobile/src/files-channel.ts",
-    });
-    expect(diff).toMatchObject({ proofId: "proof-1", taskNumber: 7, additions: 14, deletions: 2 });
-
-    const directDiff = await getProofDiff(target.rpc, {
-      botId: summary.id,
-      proofId: "proof-1",
-    });
-    expect(directDiff.files).toHaveLength(1);
-
     const key = await syncMobileSnapshotKey(lease, target.rpc);
     expect(key).toBe("A".repeat(43));
     expect(saveSnapshotKeyMock).toHaveBeenCalledWith(lease, "A".repeat(43));
@@ -268,20 +235,23 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
     const target = mobileBotTarget(service, environmentId);
     const actions = botActions(createTestQueryClient(), target, "bot-1");
 
-    const asleep = await actions.preview({ proofId: "proof-9" });
+    const asleep = await actions.preview({ attemptId: "attempt-9" });
     expect(asleep).toEqual({
       ok: false,
       reason: "asleep",
       note: "Preview server is asleep",
     });
 
-    const directAsleep = await openLivePreview(target.rpc, { botId: "bot-1", proofId: "proof-9" });
+    const directAsleep = await openLivePreview(target.rpc, {
+      botId: "bot-1",
+      attemptId: "attempt-9",
+    });
     expect(directAsleep.ok).toBe(false);
 
-    const woken = await wakeLivePreview(target.rpc, "bot-1", "proof-9");
+    const woken = await wakeLivePreview(target.rpc, "bot-1", "attempt-9");
     expect(woken).toMatchObject({
       ok: true,
-      proofId: "proof-9",
+      attemptId: "attempt-9",
       grantToken: "grant_mobile_1234567890",
     });
     if (!woken.ok) throw new Error("Expected woken preview grant.");
@@ -295,9 +265,9 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
       `https://relay.sigo.example/v1/environments/${environmentId}/preview/redeem?grant=grant_mobile_1234567890`,
     );
     expect(calls).toEqual([
-      "open:bot-1:proof-9:false",
-      "open:bot-1:proof-9:false",
-      "wake:bot-1:proof-9",
+      "open:bot-1:attempt-9:false",
+      "open:bot-1:attempt-9:false",
+      "wake:bot-1:attempt-9",
     ]);
   });
 

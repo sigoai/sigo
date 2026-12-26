@@ -1,18 +1,22 @@
 import type { CoreTerminalRef } from "@sigo/bots/contract";
-import type { LocalTaskCard as LocalTaskCardModel, ReviewChangesRef } from "@sigo/bots/headless";
+import type {
+  LivePreviewTarget,
+  LocalTaskCard as LocalTaskCardModel,
+  ReviewChangesRef,
+} from "@sigo/bots/headless";
 import { useRef, useState } from "react";
 
 import { Button } from "../../ui/index.ts";
 import { BotAttemptWaits } from "./bot-attempt-waits.tsx";
 import type { BotLocalTasks } from "./bots-api.ts";
-import { CardDialog } from "./card-dialog.tsx";
-import { LocalTaskCard, LocalTaskChanges } from "./local-task-card.tsx";
+import { LocalTaskCard, LocalTaskChangesDialog } from "./local-task-card.tsx";
 
 /** What the Local Tasks of a Bot ask their owner, below the conversation. A settled one is one line. */
 export function BotLocalTaskCards({
   botName,
   tasks: { answer, cards, failed, hasTerminal, retry, target, waits },
   onOpenTerminal,
+  onOpenPreview,
 }: {
   readonly botName: string;
   readonly tasks: Pick<
@@ -20,6 +24,7 @@ export function BotLocalTaskCards({
     "answer" | "cards" | "failed" | "hasTerminal" | "retry" | "target" | "waits"
   >;
   readonly onOpenTerminal: (terminal: CoreTerminalRef) => void;
+  readonly onOpenPreview: (target: LivePreviewTarget) => void;
 }) {
   const [changes, setChanges] = useState<ReviewChangesRef>();
   const shown = useRef(new Map<string, HTMLElement>());
@@ -53,34 +58,32 @@ export function BotLocalTaskCards({
         </p>
       )}
       <BotAttemptWaits waits={waits} />
-      {cards.map((card) => (
-        <LocalTaskCard
-          key={card.key}
-          card={card}
-          botName={botName}
-          place={placeOf(card)}
-          onAnswer={(value) => answer(card, value)}
-          onOpenChanges={setChanges}
-          onShowNewer={newerOf(card)}
-          ref={(element) => {
-            if (element) shown.current.set(card.key, element);
-            else shown.current.delete(card.key);
-          }}
-        />
-      ))}
-      <CardDialog
-        open={changes !== undefined}
-        label={`Changes in r${changes?.revision ?? 1}`}
+      {cards.map((card) => {
+        const preview = card.kind === "review" ? card.preview : undefined;
+        return (
+          // Bot home leads here by the Task.
+          <div key={card.key} data-task-id={card.task.id}>
+            <LocalTaskCard
+              card={card}
+              botName={botName}
+              place={placeOf(card)}
+              onAnswer={(value) => answer(card, value)}
+              onOpenChanges={setChanges}
+              onOpenPreview={preview && (() => onOpenPreview(preview))}
+              onShowNewer={newerOf(card)}
+              ref={(element) => {
+                if (element) shown.current.set(card.key, element);
+                else shown.current.delete(card.key);
+              }}
+            />
+          </div>
+        );
+      })}
+      <LocalTaskChangesDialog
+        target={target}
+        changes={changes}
         onClose={() => setChanges(undefined)}
-      >
-        {changes && (
-          <LocalTaskChanges
-            target={target}
-            changes={changes}
-            onClose={() => setChanges(undefined)}
-          />
-        )}
-      </CardDialog>
+      />
     </>
   );
 }

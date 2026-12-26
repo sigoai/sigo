@@ -92,7 +92,6 @@ export type BotMigrationResult =
       readonly status: "requires_confirmation";
       readonly activeTasks: readonly {
         readonly id: string;
-        readonly number: number;
         readonly title: string;
       }[];
       readonly pendingAcceptanceCount: number;
@@ -143,11 +142,7 @@ export async function executeBotMigration(input: {
     if (exported.status === "active_tasks_running") {
       return {
         status: "requires_confirmation",
-        activeTasks: exported.activeTasks.map((task) => ({
-          id: task.id,
-          number: task.number,
-          title: task.title,
-        })),
+        activeTasks: exported.activeTasks,
         pendingAcceptanceCount: exported.pendingAcceptanceCount,
       };
     }

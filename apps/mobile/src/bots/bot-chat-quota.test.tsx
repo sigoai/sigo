@@ -262,7 +262,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
   it("builds authenticated in-app Live Preview redeem URLs preserving single-use grant tokens", () => {
     const grant = {
       ok: true as const,
-      proofId: "proof-41",
+      attemptId: "attempt-41",
       title: "Live preview · pay page",
       state: "ready" as const,
       grantToken: "tok_secret_once",
@@ -312,10 +312,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           },
         ],
         documents: [],
-        tasks: [],
         decisionCards: [],
-        delegatedAnswers: [],
-        proofs: [],
         activeTurn: null,
         deleted: false,
       },
@@ -336,14 +333,12 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sendMessage: vi.fn(async () => undefined),
       answerCard: vi.fn(),
       replyCard: vi.fn(async () => undefined),
-      correctDelegated: vi.fn(async () => undefined),
       freshStart: { pending: false, problem: null, waiting: false, reset: vi.fn(), start: vi.fn() },
       updateBotAction: vi.fn(async () => undefined),
       updatePolicy: vi.fn(async () => undefined),
       saveDocument: vi.fn(async () => undefined),
       removeBot: vi.fn(async () => undefined),
       openPreview: vi.fn(),
-      fetchDiff: vi.fn(),
     };
 
     const root = createRoot();
@@ -442,10 +437,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           },
         ],
         documents: [],
-        tasks: [],
         decisionCards: [card],
-        delegatedAnswers: [],
-        proofs: [],
         activeTurn: null,
         deleted: false,
       },
@@ -465,14 +457,12 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sendMessage: vi.fn(async () => undefined),
       answerCard,
       replyCard,
-      correctDelegated: vi.fn(async () => undefined),
       freshStart: { pending: false, problem: null, waiting: false, reset: vi.fn(), start: vi.fn() },
       updateBotAction: vi.fn(async () => undefined),
       updatePolicy: vi.fn(async () => undefined),
       saveDocument: vi.fn(async () => undefined),
       removeBot: vi.fn(async () => undefined),
       openPreview,
-      fetchDiff: vi.fn(),
     };
     const root = createRoot();
     act(() => {

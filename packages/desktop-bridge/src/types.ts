@@ -126,7 +126,8 @@ export interface DesktopBridgeShortcutsSyncEvent {
 export interface DesktopBridgeOpenLivePreviewInput {
   readonly environmentId: string;
   readonly botId: string;
-  readonly proofId: string;
+  /** The Attempt that delivered the result. */
+  readonly attemptId: string;
   readonly title: string;
   readonly wake: boolean;
 }

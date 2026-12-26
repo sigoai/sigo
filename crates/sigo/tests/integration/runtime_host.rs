@@ -311,7 +311,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
     let mut abandoned = bots
         .stream_bots(
             &StreamBotsRequest {
-                protocol_version: 2,
+                protocol_version: 3,
                 ..Default::default()
             },
             RpcCallOptions {
@@ -371,7 +371,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         .get_bot(
             &GetBotRequest {
                 bot_id: bot_id.clone(),
-                protocol_version: 2,
+                protocol_version: 3,
             },
             RpcCallOptions::default(),
         )
@@ -411,7 +411,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         .get_bot(
             &GetBotRequest {
                 bot_id: bot_id.clone(),
-                protocol_version: 2,
+                protocol_version: 3,
             },
             RpcCallOptions::default(),
         )

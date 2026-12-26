@@ -197,10 +197,7 @@ test("announces only an observed reply finished during a disconnect, once", () =
         },
       ],
       documents: [],
-      tasks: [],
       decisionCards: [],
-      delegatedAnswers: [],
-      proofs: [],
       activeTurn: null,
     },
   };

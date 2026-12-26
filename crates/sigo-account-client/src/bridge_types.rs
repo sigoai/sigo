@@ -169,7 +169,7 @@ pub enum BridgeIncoming {
         request_id: String,
         environment_id: String,
         bot_id: String,
-        proof_id: String,
+        attempt_id: String,
         title: String,
         wake: bool,
     },

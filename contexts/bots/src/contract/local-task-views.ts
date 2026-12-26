@@ -13,6 +13,7 @@ import {
   type CapturedChanges,
   type ChecklistCheck,
   type DeliveryChanges,
+  type DeliveryEvidence,
 } from "./delivery-evidence.ts";
 import type {
   FailedQuestionView,
@@ -105,7 +106,7 @@ export function reviewView(
     revision: revision.number,
     waiting: formatBotRelativeTime(revision.presentedAt, context.now),
     agentSummary: revision.summary,
-    checklist: checklistItems(task, attempt, evidence?.checks ?? []),
+    checklist: checklistItems(task, attempt, evidence),
     changes:
       attempt && evidence
         ? changesView(evidence.changes, lentChangesNote(attempt))
@@ -119,14 +120,19 @@ export function reviewView(
 function checklistItems(
   task: LocalTask,
   attempt: TaskAttempt | undefined,
-  checks: readonly ChecklistCheck[],
+  evidence: DeliveryEvidence | undefined,
 ): readonly ChecklistItemView[] {
+  const checks = evidence?.checks ?? [];
   const checked = new Set(checks.map(({ item }) => item));
   const added = task.checklist.filter((item) => !checked.has(item));
   const older = attempt !== undefined && attempt.requirementsVersion < task.requirementsVersion;
   const late = older && checks.length > 0 ? "You added this after the work started." : undefined;
   return [...checks.map(checkView), ...added.map((text) => notVerified(text, late))].map(
-    (item, index) => Object.assign(item, { id: String(index) }),
+    (item, index): ChecklistItemView =>
+      Object.assign(item, {
+        id: String(index),
+        ...(item.verdict === "not_verified" && evidence?.preview && { inPreview: true }),
+      }),
   );
 }
 

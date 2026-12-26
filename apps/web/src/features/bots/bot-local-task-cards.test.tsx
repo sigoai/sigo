@@ -203,6 +203,7 @@ function showCards(first: Answer) {
         botName="Iris"
         tasks={{ ...tasks, target, hasTerminal: ({ terminalId }) => terminalId !== "gone" }}
         onOpenTerminal={(terminal) => opened.push(terminal)}
+        onOpenPreview={(target) => opened.push(target)}
       />
     );
   }

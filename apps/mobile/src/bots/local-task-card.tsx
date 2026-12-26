@@ -24,6 +24,7 @@ export function LocalTaskCard({
   place,
   onAnswer,
   onOpenChanges,
+  onOpenPreview,
   onShowNewer,
 }: {
   readonly card: LocalTaskCardModel;
@@ -31,6 +32,7 @@ export function LocalTaskCard({
   readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: LocalTaskAnswer) => void;
   readonly onOpenChanges: (changes: ReviewChangesRef) => void;
+  readonly onOpenPreview?: (() => void) | undefined;
   readonly onShowNewer?: (() => void) | undefined;
 }) {
   switch (card.kind) {
@@ -43,6 +45,7 @@ export function LocalTaskCard({
           place={place}
           onAnswer={onAnswer}
           onOpenChanges={() => changes && onOpenChanges(changes)}
+          onOpenPreview={onOpenPreview}
           onShowNewer={onShowNewer}
         />
       );
