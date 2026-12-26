@@ -160,12 +160,10 @@ mod tests {
     use uuid::Uuid;
 
     use crate::access_ports::daemon_access;
-    use crate::rpc_router::{DaemonRouter, DaemonWiring};
     use crate::streams::TerminalStreamManager;
     use sigo_access::{AccessPolicy, Config, OfflineAccess};
     use sigo_environment::CoreConfig;
     use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
-    use sigo_relay_host::RelayState;
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(
@@ -196,86 +194,26 @@ mod tests {
         };
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
         let access_mgr = daemon_access(state_dir.clone());
-        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-            env_id.clone(),
-            "This computer".to_owned(),
-            &state_dir,
-            &streams,
-            SupervisionRegistry::new(),
-            sigo_inbox::DEFAULT_SNOOZE_MS,
-            access_mgr.clone(),
-            CancellationToken::new(),
-            TaskTracker::new(),
-            None,
-        );
-        let agents = inbox_stack.agents;
-        let inbox = inbox_stack.inbox;
-        let notifications = inbox_stack.notifications;
-        let operation_approvals = inbox_stack.operation_approvals;
-        let wb_config = crate::workbench_wiring::workbench_config(
-            &state_dir,
-            &streams,
-            &agents,
-            TaskTracker::new(),
-            false,
-        );
-        let (layout, terminal_directory, worktree) =
-            crate::workbench_wiring::build_managers(wb_config, &streams);
         // The recovery command of a damaged store names the state directory.
         fs::write(state_dir.join("bots.sqlite"), b"not a database").unwrap();
         let supervision = SupervisionRegistry::new();
         crate::daemon::supervise_non_core_stores(&state_dir, &supervision).await;
         let access = access_mgr.clone();
-        let rpc_state = Arc::new(DaemonWiring {
-            state_dir: state_dir.clone(),
-            app_version: "0.1.0".to_owned(),
-            host: "cli".to_owned(),
-            pid: 1,
-            started_at_ms: 1000,
-            protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
-            features: vec!["diagnostics".to_owned()],
-            workbench_origin: "http://127.0.0.1:1".to_owned(),
-            relay_state: RelayState::new(),
+        let router = Arc::new(crate::test_support::test_router(
+            &state_dir,
+            &env_id,
+            &streams,
             supervision,
-            access: access_mgr,
-            files: crate::files_wiring::new_files_manager(
-                &streams,
-                &agents,
-                "env-test".parse().unwrap(),
-                TaskTracker::new(),
-            ),
-            streams: streams.clone(),
-            agents,
-            inbox,
-            operation_approvals,
-            notifications,
-            layout,
-            terminal_directory,
-            worktree,
-            workspace_replica: crate::new_workspace_replica_manager(
-                &state_dir,
-                None,
-                &CancellationToken::new(),
-            ),
-            runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
-                sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
-                    state_dir.clone(),
-                    env_id.clone(),
-                ),
-                SupervisionRegistry::new(),
-            ),
-            restart_tx: None,
-            allow_remote_writes: false,
-            remote_updater: None,
-            claude_home: sigo_conversations::resolve_claude_home(),
-            explainer_outbox: None,
-        });
+            &["diagnostics"],
+            false,
+            None,
+        ));
 
         let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
         let (disc_tx, disc_rx) = watch::channel(false);
         let responder_task = tokio::spawn(accept_relay_channel(
             server_carrier,
-            DaemonRouter::new(&rpc_state),
+            Arc::clone(&router),
             env_id.clone(),
             Arc::clone(&identity),
             disc_rx,
@@ -392,7 +330,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(hello.daemon.unwrap().pid, 1);
+        assert_eq!(hello.daemon.unwrap().pid, u64::from(crate::test_support::TEST_PID));
         assert_eq!(hello.degraded.len(), 1);
 
         let _ = disc_tx.send(true);
@@ -423,81 +361,22 @@ mod tests {
             sockets: vec![],
         };
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
-        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-            env_id.clone(),
-            "This computer".to_owned(),
+        let supervision = SupervisionRegistry::new();
+        let router = Arc::new(crate::test_support::test_router(
             &state_dir,
+            &env_id,
             &streams,
-            SupervisionRegistry::new(),
-            sigo_inbox::DEFAULT_SNOOZE_MS,
-            access.clone(),
-            CancellationToken::new(),
-            TaskTracker::new(),
-            None,
-        );
-        let agents = inbox_stack.agents;
-        let inbox = inbox_stack.inbox;
-        let notifications = inbox_stack.notifications;
-        let operation_approvals = inbox_stack.operation_approvals;
-        let wb_config = crate::workbench_wiring::workbench_config(
-            &state_dir,
-            &streams,
-            &agents,
-            TaskTracker::new(),
+            supervision,
+            &["access"],
             false,
-        );
-        let (layout, terminal_directory, worktree) =
-            crate::workbench_wiring::build_managers(wb_config, &streams);
-        let rpc_state = Arc::new(DaemonWiring {
-            state_dir: state_dir.clone(),
-            app_version: "0.1.0".to_owned(),
-            host: "cli".to_owned(),
-            pid: 1,
-            started_at_ms: 1000,
-            protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
-            features: vec!["access".to_owned()],
-            workbench_origin: "http://127.0.0.1:1".to_owned(),
-            relay_state: RelayState::new(),
-            supervision: SupervisionRegistry::new(),
-            access: access.clone(),
-            files: crate::files_wiring::new_files_manager(
-                &streams,
-                &agents,
-                "env-test".parse().unwrap(),
-                TaskTracker::new(),
-            ),
-            streams: streams.clone(),
-            agents,
-            inbox,
-            operation_approvals,
-            notifications,
-            layout,
-            terminal_directory,
-            worktree,
-            workspace_replica: crate::new_workspace_replica_manager(
-                &state_dir,
-                None,
-                &CancellationToken::new(),
-            ),
-            runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
-                sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
-                    state_dir.clone(),
-                    env_id.clone(),
-                ),
-                SupervisionRegistry::new(),
-            ),
-            restart_tx: None,
-            allow_remote_writes: false,
-            remote_updater: None,
-            claude_home: sigo_conversations::resolve_claude_home(),
-            explainer_outbox: None,
-        });
+            None,
+        ));
 
         let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
         let (disc_tx, disc_rx) = watch::channel(false);
         let responder_task = tokio::spawn(accept_relay_channel(
             server_carrier,
-            DaemonRouter::new(&rpc_state),
+            Arc::clone(&router),
             env_id.clone(),
             Arc::clone(&identity),
             disc_rx.clone(),
@@ -575,81 +454,21 @@ mod tests {
     async fn serve_mux_session_exposes_owner_access_and_rejects_device_access() {
         let state_dir = temp_state_dir("sigo-local-mux-access");
         let env_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
-        let access = daemon_access(state_dir.clone());
         let core_config = CoreConfig {
             source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
             sockets: vec![],
         };
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
-        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-            env_id.clone(),
-            "This computer".to_owned(),
+        let supervision = SupervisionRegistry::new();
+        let router = Arc::new(crate::test_support::test_router(
             &state_dir,
+            &env_id,
             &streams,
-            SupervisionRegistry::new(),
-            sigo_inbox::DEFAULT_SNOOZE_MS,
-            access.clone(),
-            CancellationToken::new(),
-            TaskTracker::new(),
-            None,
-        );
-        let agents = inbox_stack.agents;
-        let inbox = inbox_stack.inbox;
-        let notifications = inbox_stack.notifications;
-        let operation_approvals = inbox_stack.operation_approvals;
-        let wb_config = crate::workbench_wiring::workbench_config(
-            &state_dir,
-            &streams,
-            &agents,
-            TaskTracker::new(),
+            supervision,
+            &["access"],
             false,
-        );
-        let (layout, terminal_directory, worktree) =
-            crate::workbench_wiring::build_managers(wb_config, &streams);
-        let rpc_state = Arc::new(DaemonWiring {
-            state_dir: state_dir.clone(),
-            app_version: "0.1.0".to_owned(),
-            host: "cli".to_owned(),
-            pid: 1,
-            started_at_ms: 1000,
-            protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
-            features: vec!["access".to_owned()],
-            workbench_origin: "http://127.0.0.1:1".to_owned(),
-            relay_state: RelayState::new(),
-            supervision: SupervisionRegistry::new(),
-            access: access.clone(),
-            files: crate::files_wiring::new_files_manager(
-                &streams,
-                &agents,
-                "env-test".parse().unwrap(),
-                TaskTracker::new(),
-            ),
-            streams: streams.clone(),
-            agents,
-            inbox,
-            operation_approvals,
-            notifications,
-            layout,
-            terminal_directory,
-            worktree,
-            workspace_replica: crate::new_workspace_replica_manager(
-                &state_dir,
-                None,
-                &CancellationToken::new(),
-            ),
-            runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
-                sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
-                    state_dir.clone(),
-                    env_id,
-                ),
-                SupervisionRegistry::new(),
-            ),
-            restart_tx: None,
-            allow_remote_writes: false,
-            remote_updater: None,
-            claude_home: sigo_conversations::resolve_claude_home(),
-            explainer_outbox: None,
-        });
+            None,
+        ));
 
         let (client_carrier, server_carrier) = memory_carrier_pair(LOCAL_CHANNEL_FRAME_BYTES);
         let (disc_tx, disc_rx) = watch::channel(false);
@@ -672,7 +491,7 @@ mod tests {
         };
         let server_task = tokio::spawn(serve_mux_session(
             server_session,
-            DaemonRouter::new(&rpc_state),
+            Arc::clone(&router),
             owner_peer,
             disc_rx,
         ));
@@ -749,82 +568,23 @@ mod tests {
             sockets: vec![],
         };
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
-        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-            env_id.clone(),
-            "This computer".to_owned(),
+        let supervision = SupervisionRegistry::new();
+        let router = Arc::new(crate::test_support::test_router(
             &state_dir,
+            &env_id,
             &streams,
-            SupervisionRegistry::new(),
-            sigo_inbox::DEFAULT_SNOOZE_MS,
-            access.clone(),
-            CancellationToken::new(),
-            TaskTracker::new(),
-            None,
-        );
-        let agents = inbox_stack.agents;
-        let inbox = inbox_stack.inbox;
-        let notifications = inbox_stack.notifications;
-        let operation_approvals = inbox_stack.operation_approvals;
-        let wb_config = crate::workbench_wiring::workbench_config(
-            &state_dir,
-            &streams,
-            &agents,
-            TaskTracker::new(),
+            supervision,
+            &["access"],
             false,
-        );
-        let (layout, terminal_directory, worktree) =
-            crate::workbench_wiring::build_managers(wb_config, &streams);
-        let rpc_state = Arc::new(DaemonWiring {
-            state_dir: state_dir.clone(),
-            app_version: "0.1.0".to_owned(),
-            host: "cli".to_owned(),
-            pid: 1,
-            started_at_ms: 1000,
-            protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
-            features: vec!["access".to_owned()],
-            workbench_origin: "http://127.0.0.1:1".to_owned(),
-            relay_state: RelayState::new(),
-            supervision: SupervisionRegistry::new(),
-            access: access.clone(),
-            files: crate::files_wiring::new_files_manager(
-                &streams,
-                &agents,
-                "env-test".parse().unwrap(),
-                TaskTracker::new(),
-            ),
-            streams: streams.clone(),
-            agents,
-            inbox,
-            operation_approvals,
-            notifications,
-            layout,
-            terminal_directory,
-            worktree,
-            workspace_replica: crate::new_workspace_replica_manager(
-                &state_dir,
-                None,
-                &CancellationToken::new(),
-            ),
-            runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
-                sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
-                    state_dir.clone(),
-                    env_id.clone(),
-                ),
-                SupervisionRegistry::new(),
-            ),
-            restart_tx: None,
-            allow_remote_writes: false,
-            remote_updater: None,
-            claude_home: sigo_conversations::resolve_claude_home(),
-            explainer_outbox: None,
-        });
+            None,
+        ));
 
         // 1. Trusted device sends Flight 1 early inbox subscribe -> immediately receives even stream ID 2.
         let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
         let (disc_tx, disc_rx) = watch::channel(false);
         let responder_task = tokio::spawn(accept_relay_channel(
             server_carrier,
-            DaemonRouter::new(&rpc_state),
+            Arc::clone(&router),
             env_id.clone(),
             Arc::clone(&identity),
             disc_rx,
@@ -869,7 +629,7 @@ mod tests {
         let (u_disc_tx, u_disc_rx) = watch::channel(false);
         let u_responder = tokio::spawn(accept_relay_channel(
             u_server_carrier,
-            DaemonRouter::new(&rpc_state),
+            Arc::clone(&router),
             env_id.clone(),
             Arc::clone(&identity),
             u_disc_rx,

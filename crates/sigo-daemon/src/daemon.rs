@@ -24,7 +24,9 @@ use crate::handoff::{
     ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HandoffEnvelope, take_handoff_file,
     write_handoff_file,
 };
-use crate::rpc_router::{DaemonRouter, DaemonWiring};
+use crate::inbox_wiring::InboxStack;
+use crate::rpc_router::DaemonRouter;
+use crate::rpc_server::HostRuntime;
 use crate::rpc_server::{
     ListenerStartMode, LocalRpcListener, RestartRequest, start_local_rpc_listener_with_token,
 };
@@ -168,6 +170,51 @@ pub struct RunningDaemon {
 }
 
 impl RunningDaemon {
+    /// Start the background loops only after serving health and the local listener are ready.
+    async fn start_background(
+        router: &DaemonRouter,
+        inbox: &InboxStack,
+        streams: &TerminalStreamManager,
+        workspace: &WorkspaceReplicaManager,
+        cloud: &CloudHostReporter,
+        tracker: &TaskTracker,
+        background: &CancellationToken,
+    ) {
+        let host = router.host();
+        supervise_non_core_stores(&host.state_dir, &host.supervision).await;
+        let access = &host.access;
+        access.migrate_legacy_if_existing();
+        inbox.agents.spawn(background.clone());
+        if crate::relay::has_linked_devices(&host.state_dir).await
+            || sigo_runtime_supervisor::has_configured_work(&host.state_dir)
+        {
+            inbox.agents.ensure_started();
+        }
+        inbox
+            .marks
+            .spawn_loop(inbox.agents.clone(), background.clone());
+        inbox.notifications.spawn_loop(background.clone());
+        workspace.resume_pending_outboxes_at_boot();
+        host.runtime.reconcile_startup_demand().await;
+        tracker.spawn(sigo_runtime_supervisor::rotate_snapshot_keys(
+            access.clone(),
+            host.runtime.clone(),
+            host.state_dir.clone(),
+            background.clone(),
+        ));
+        cloud.spawn();
+        crate::session_prompts::spawn(
+            tracker,
+            inbox.agents.clone(),
+            streams.clone(),
+            resolve_claude_home(),
+            background.clone(),
+        );
+        router
+            .explainers
+            .spawn_follow_ups(tracker, background.clone());
+    }
+
     /// Returns a clone of the process-root [`CancellationToken`] (`daemon_token -> subsystem_token
     /// -> session_token -> rpc_call_token`).
     #[cfg(test)]
@@ -607,78 +654,49 @@ pub async fn start_daemon_speaking(
         tracker.clone(),
         Some(runtime.bot_push()),
     );
-    let agents = inbox_stack.agents;
-    let inbox_marks = inbox_stack.marks;
-    let inbox = inbox_stack.inbox;
-    let notifications = inbox_stack.notifications;
-    let operation_approvals = inbox_stack.operation_approvals;
     let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES").map_or(true, |v| v == "1");
-    let workbench_config = crate::workbench_wiring::workbench_config(
-        &options.state_dir,
-        &streams,
-        &agents,
-        tracker.clone(),
-        allow_remote_writes,
-    );
-    let (layout, terminal_directory, worktree) =
-        crate::workbench_wiring::build_managers(workbench_config, &streams);
     let cloud_host = CloudHostReporter::from_env(
         sigo_environment_store::EnvironmentStore::new(&options.state_dir),
         runtime.clone(),
         &background,
     );
 
-    // 2. Adopt live `herdr-core` connections + 256 KiB resume rings BEFORE starting listener accept
-    //    so immediately reconnecting CLIs resume cleanly with 0 gaps and 0 duplicates.
-    #[cfg(unix)]
-    let listener_mode = if let Some(ref env) = handoff {
-        let _adopted = streams.adopt_handoff(env).await;
-        match u32::try_from(env.listener_fd) {
-            Ok(fd) => ListenerStartMode::InheritedFd {
-                fd,
-                socket_path: PathBuf::from(&env.socket_path),
-            },
-            Err(_) => ListenerStartMode::AtomicGenerationSwap,
-        }
-    } else {
-        ListenerStartMode::Fresh
-    };
-    #[cfg(not(unix))]
-    let listener_mode = ListenerStartMode::Fresh;
+    let listener_mode = listener_mode(&streams, handoff.as_ref()).await;
 
-    // 3. Bind or adopt local Unix socket RPC + terminal-records listener immediately.
-    let files =
-        crate::files_wiring::new_files_manager(&streams, &agents, environment_id, tracker.clone());
-    let rpc_state = Arc::new(DaemonWiring {
+    // Register services from the handles they consume, before opening local admission.
+    let host = HostRuntime {
         state_dir: options.state_dir.clone(),
-        app_version: options.app_version.clone(),
-        host: holder.host.clone(),
-        pid: u64::from(holder.pid),
-        started_at_ms: holder.started_at,
-        protocol_versions,
-        features: daemon_features(options.remote_updater.is_some()),
-        remote_updater: options.remote_updater,
-        workbench_origin: String::new(),
         relay_state: relay_state.clone(),
         supervision: supervision.clone(),
         access,
-        files,
-        streams: streams.clone(),
-        agents: agents.clone(),
-        inbox: inbox.clone(),
-        operation_approvals,
-        notifications: notifications.clone(),
-        layout,
-        terminal_directory,
-        worktree,
-        workspace_replica: workspace_replica.clone(),
+        inbox: inbox_stack.inbox.clone(),
         runtime: runtime.clone(),
-        restart_tx: Some(restart_tx),
-        allow_remote_writes,
-        claude_home: resolve_claude_home(),
         explainer_outbox,
-    });
-    let router = DaemonRouter::with_tasks(&rpc_state, tracker.clone(), daemon_token.child_token());
+    };
+    let peer = sigo_peer_environment::Config::new(options.state_dir.clone(), tracker.clone())
+        .with_app_version(options.app_version.clone())
+        .with_features(daemon_features(options.remote_updater.is_some()))
+        .with_remote_updater(options.remote_updater)
+        .with_allow_remote_writes(allow_remote_writes)
+        .with_shutdown(daemon_token.child_token());
+    let environment = environment_dependencies(
+        &host,
+        &streams,
+        &inbox_stack,
+        &holder,
+        &peer,
+        protocol_versions,
+        Some(restart_tx),
+    );
+    let router = Arc::new(DaemonRouter::assemble(
+        host,
+        &streams,
+        &inbox_stack,
+        environment_id,
+        environment,
+        peer,
+        workspace_replica.clone(),
+    ));
     let unix_listener_token = daemon_token.child_token();
 
     let rpc_listener = match start_local_rpc_listener_with_token(
@@ -713,59 +731,28 @@ pub async fn start_daemon_speaking(
         );
     }
 
-    // 5. Supervise non-core SQLite stores, clean up any legacy local-pairing access schema,
-    //    and spawn Agent projection, Inbox marks loop, pending Workspace outboxes, and Relay connector OFF the `hello` critical path.
-    supervise_non_core_stores(&options.state_dir, &supervision).await;
-    rpc_state.access.migrate_legacy_if_existing();
-    agents.spawn(background.clone());
-    if crate::relay::has_linked_devices(&options.state_dir).await
-        || sigo_runtime_supervisor::has_configured_work(&options.state_dir)
-    {
-        agents.ensure_started();
-    }
-    let _marks_loop = inbox_marks.spawn_loop(agents.clone(), background.clone());
-    let _notifications_loop = notifications.spawn_loop(background.clone());
-    workspace_replica.resume_pending_outboxes_at_boot();
-    runtime.reconcile_startup_demand().await;
-    tracker.spawn(sigo_runtime_supervisor::rotate_snapshot_keys(
-        rpc_state.access.clone(),
-        runtime.clone(),
-        options.state_dir.clone(),
-        background.clone(),
-    ));
-    cloud_host.spawn();
-    crate::session_prompts::spawn(
+    RunningDaemon::start_background(
+        &router,
+        &inbox_stack,
+        &streams,
+        &workspace_replica,
+        &cloud_host,
         &tracker,
-        agents.clone(),
-        rpc_state.streams.clone(),
-        rpc_state.claude_home.clone(),
-        background.clone(),
-    );
-    router
-        .explainers
-        .spawn_follow_ups(&tracker, background.clone());
+        &background,
+    )
+    .await;
     let relay = crate::relay::host(Arc::clone(&router)).start(&daemon_token);
     tracker.spawn(relay.drained());
-
-    tracing::info!(
-        host = %holder.host,
-        pid = holder.pid,
-        version = %options.app_version,
-        socket = %socket_path.display(),
-        managed = options.managed,
-        "Host daemon started"
-    );
-    tracing::info!("Listening on {}", socket_path.display());
-    DaemonRestartOutcome::Started(Box::new(RunningDaemon {
+    let daemon = RunningDaemon {
         socket_path,
         holder,
         core_config: options.core_config,
         supervision,
         relay_state,
         streams,
-        agents,
-        inbox,
-        notifications,
+        agents: inbox_stack.agents,
+        inbox: inbox_stack.inbox,
+        notifications: inbox_stack.notifications,
         workspace_replica,
         runtime,
         cloud_host,
@@ -778,7 +765,76 @@ pub async fn start_daemon_speaking(
         rpc_listener: Some(rpc_listener),
         instance_lock: Some(instance_lock),
         restart_rx,
-    }))
+    };
+    tracing::info!(
+        host = %daemon.holder.host,
+        pid = daemon.holder.pid,
+        version = %options.app_version,
+        socket = %daemon.socket_path.display(),
+        managed = options.managed,
+        "Host daemon started"
+    );
+    tracing::info!("Listening on {}", daemon.socket_path.display());
+    DaemonRestartOutcome::Started(Box::new(daemon))
+}
+
+#[cfg(unix)]
+async fn listener_mode(
+    streams: &TerminalStreamManager,
+    handoff: Option<&HandoffEnvelope>,
+) -> ListenerStartMode {
+    let Some(env) = handoff else {
+        return ListenerStartMode::Fresh;
+    };
+    // Adopt live streams and resume rings before accepting clients on the inherited fd.
+    streams.adopt_handoff(env).await;
+    match u32::try_from(env.listener_fd) {
+        Ok(fd) => ListenerStartMode::InheritedFd {
+            fd,
+            socket_path: PathBuf::from(&env.socket_path),
+        },
+        Err(_) => ListenerStartMode::AtomicGenerationSwap,
+    }
+}
+
+#[cfg(not(unix))]
+async fn listener_mode(
+    _streams: &TerminalStreamManager,
+    _handoff: Option<&HandoffEnvelope>,
+) -> ListenerStartMode {
+    ListenerStartMode::Fresh
+}
+
+pub(crate) fn environment_dependencies(
+    host: &HostRuntime,
+    streams: &TerminalStreamManager,
+    inbox: &InboxStack,
+    holder: &HolderRecord,
+    peer: &sigo_peer_environment::Config,
+    protocol_versions: &'static [u32],
+    restart_tx: Option<mpsc::Sender<RestartRequest>>,
+) -> sigo_environment::EnvironmentDeps {
+    sigo_environment::EnvironmentDeps {
+        offline_access: sigo_access::OfflineAccess::new(sigo_access::Config::new(&host.state_dir)),
+        state_dir: host.state_dir.clone(),
+        app_version: peer.app_version.clone(),
+        host: holder.host.clone(),
+        pid: u64::from(holder.pid),
+        started_at_ms: holder.started_at,
+        protocol_versions,
+        features: peer.features.clone(),
+        workbench_origin: peer.workbench_origin.clone(),
+        relay_state: host.relay_state.clone(),
+        supervision: host.supervision.clone(),
+        streams: streams.stream_handle(),
+        core_manager: streams.core_manager().clone(),
+        environment_projection: streams.environment_projection().clone(),
+        operation_approvals: inbox.operation_approvals.clone(),
+        restart_tx,
+        allow_remote_writes: peer.allow_remote_writes,
+        agents: inbox.agents.clone(),
+        activity: host.runtime.activity(),
+    }
 }
 
 fn daemon_features(has_remote_updater: bool) -> Vec<String> {

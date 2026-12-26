@@ -103,12 +103,9 @@ mod tests {
     use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon, start_daemon_speaking};
     use crate::peer::PeerCredentials;
     use crate::relay_responder::serve_mux_session;
-    use crate::rpc_router::DaemonRouter;
-    use crate::rpc_router::DaemonWiring;
     use sigo_daemon_client::{LocalClientError, LocalDaemonClient, LocalHost};
     use sigo_environment::CoreConfig;
     use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
-    use sigo_relay_host::RelayState;
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(
@@ -408,76 +405,15 @@ mod tests {
                 sockets: vec![],
             },
         );
-        let access = crate::access_ports::daemon_access(state.clone());
-        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-            "env-test".parse().unwrap(),
-            "This computer".to_owned(),
+        let router = Arc::new(crate::test_support::test_router(
             &state,
+            &"env-test".parse().unwrap(),
             &streams,
             SupervisionRegistry::new(),
-            sigo_inbox::DEFAULT_SNOOZE_MS,
-            access.clone(),
-            tokio_util::sync::CancellationToken::new(),
-            tokio_util::task::TaskTracker::new(),
-            None,
-        );
-        let agents = inbox_stack.agents;
-        let inbox = inbox_stack.inbox;
-        let notifications = inbox_stack.notifications;
-        let operation_approvals = inbox_stack.operation_approvals;
-        let wb_config = crate::workbench_wiring::workbench_config(
-            &state,
-            &streams,
-            &agents,
-            tokio_util::task::TaskTracker::new(),
+            &[],
             false,
-        );
-        let (layout, terminal_directory, worktree) =
-            crate::workbench_wiring::build_managers(wb_config, &streams);
-        let rpc_state = Arc::new(DaemonWiring {
-            state_dir: state.clone(),
-            app_version: "0.1.0".to_owned(),
-            host: "cli".to_owned(),
-            pid: 1,
-            started_at_ms: 1000,
-            protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
-            features: vec![],
-            workbench_origin: "http://127.0.0.1:1".to_owned(),
-            relay_state: RelayState::new(),
-            supervision: SupervisionRegistry::new(),
-            access,
-            files: crate::files_wiring::new_files_manager(
-                &streams,
-                &agents,
-                "env-test".parse().unwrap(),
-                tokio_util::task::TaskTracker::new(),
-            ),
-            streams,
-            agents,
-            inbox,
-            operation_approvals,
-            notifications,
-            layout,
-            terminal_directory,
-            worktree,
-            workspace_replica: crate::new_workspace_replica_manager(
-                &state,
-                None,
-                &tokio_util::sync::CancellationToken::new(),
-            ),
-            runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
-                sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
-                    state.clone(),
-                    "env-test".parse().unwrap(),
-                ),
-                SupervisionRegistry::new(),
-            ),
-            restart_tx: None,
-            allow_remote_writes: false,
-            remote_updater: None,
-            claude_home: sigo_conversations::resolve_claude_home(),
-            explainer_outbox: None,
-        });
+            None,
+        ));
 
         let foreign_peer = PeerCredentials {
             uid: 999_999,
@@ -490,7 +426,7 @@ mod tests {
         let (_disconnect_tx, disconnect_rx) = tokio::sync::watch::channel(false);
         let dispatch = tokio::spawn(serve_mux_session(
             server_session,
-            DaemonRouter::new(&rpc_state),
+            router,
             foreign_peer,
             disconnect_rx,
         ));

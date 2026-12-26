@@ -13,8 +13,6 @@ use sigo_types::error::{DomainError, ErrorKind, codes};
 use sigo_types::id::{DeviceId, EnvironmentId};
 use sigo_types::peer::PeerCredentials;
 use sigo_types::time::UnixMs;
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
 
 use crate::streams::TerminalStreamManager;
 use sigo_access::AccessManager;
@@ -25,25 +23,11 @@ use sigo_inbox::{
 };
 use sigo_notifications::NotificationsManager;
 
-/// Constructor-injected host dependencies of the PeerEnvironment adapters and pool.
-pub(crate) struct PeerEnvironmentDeps {
-    pub state_dir: PathBuf,
-    pub app_version: String,
-    pub features: Vec<String>,
-    pub remote_updater: Option<sigo_peer_environment::RemoteUpdater>,
-    pub workbench_origin: String,
-    pub access: AccessManager,
-    pub streams: TerminalStreamManager,
-    pub workbench: sigo_workbench::WorkbenchRpcService,
-    pub agents: AgentProjectionManager,
-    pub operation_approvals: OperationApprovals,
-    pub notifications: NotificationsManager,
-    pub allow_remote_writes: bool,
-}
-
 /// Host daemon adapter for Environment identity and Account link reads.
-pub(crate) struct DaemonPeerIdentityPort {
-    state: Arc<PeerEnvironmentDeps>,
+struct DaemonPeerIdentityPort {
+    state_dir: PathBuf,
+    access: AccessManager,
+    streams: TerminalStreamManager,
 }
 
 impl sigo_peer_environment::PeerIdentityPort for DaemonPeerIdentityPort {
@@ -51,7 +35,7 @@ impl sigo_peer_environment::PeerIdentityPort for DaemonPeerIdentityPort {
         &self,
     ) -> BoxFuture<'_, Option<sigo_peer_environment::LinkedEnvironment>> {
         Box::pin(async move {
-            let snapshot = sigo_environment_store::EnvironmentStore::new(&self.state.state_dir)
+            let snapshot = sigo_environment_store::EnvironmentStore::new(&self.state_dir)
                 .read_link_snapshot()
                 .await
                 .ok()
@@ -68,11 +52,11 @@ impl sigo_peer_environment::PeerIdentityPort for DaemonPeerIdentityPort {
     }
 
     fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>> {
-        Box::pin(async move { self.state.access.environment_public_key_b64u().await })
+        Box::pin(async move { self.access.environment_public_key_b64u().await })
     }
 
     fn local_environment_id(&self) -> BoxFuture<'_, EnvironmentId> {
-        Box::pin(self.state.streams.local_environment_id())
+        Box::pin(self.streams.local_environment_id())
     }
 }
 
@@ -150,8 +134,14 @@ impl sigo_peer_environment::ApprovalGatePort for DaemonApprovalGatePort {
 }
 
 /// Host daemon adapter bridging target-side local workbench, agents, terminals, and records.
-pub(crate) struct DaemonLocalStreamBridgePort {
-    state: Arc<PeerEnvironmentDeps>,
+#[derive(Clone)]
+struct DaemonLocalStreamBridgePort {
+    access: AccessManager,
+    streams: TerminalStreamManager,
+    workbench: sigo_workbench::WorkbenchRpcService,
+    agents: AgentProjectionManager,
+    notifications: NotificationsManager,
+    allow_remote_writes: bool,
 }
 
 fn inbox_reference(value: peer::TerminalReference) -> TerminalReference {
@@ -230,7 +220,7 @@ fn agent_entry(entry: sigo_inbox::InboxEntry) -> peer::AgentEntry {
 
 impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePort {
     fn get_catalog(&self) -> BoxFuture<'static, peer::EnvironmentCatalog> {
-        let state = Arc::clone(&self.state);
+        let state = self.clone();
         Box::pin(async move { state.workbench.get_catalog(false).await })
     }
 
@@ -238,12 +228,12 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
         &self,
         request: peer::ReadScreen,
     ) -> BoxFuture<'static, Result<String, DomainError>> {
-        let state = Arc::clone(&self.state);
+        let state = self.clone();
         Box::pin(async move { state.workbench.read_screen(request).await })
     }
 
     fn list_agents(&self) -> BoxFuture<'static, peer::AgentList> {
-        let state = Arc::clone(&self.state);
+        let state = self.clone();
         Box::pin(async move {
             match state.agents.list_agents_native().await {
                 Ok(entries) => peer::AgentList {
@@ -264,7 +254,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
         responses: peer::AgentEventSink,
         ctx: RpcContext,
     ) -> BoxFuture<'static, Result<(), DomainError>> {
-        let state = Arc::clone(&self.state);
+        let state = self.clone();
         Box::pin(async move {
             let target = request.reference.ok_or_else(|| {
                 DomainError::new(
@@ -317,7 +307,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
         device_id: DeviceId,
         request: peer::ReplyAgent,
     ) -> BoxFuture<'static, peer::AgentReply> {
-        let state = Arc::clone(&self.state);
+        let state = self.clone();
         Box::pin(async move {
             let input = match request.input {
                 peer::ReplyInput::Key(key) => Some(sigo_inbox::ReplyInput::Key(key)),
@@ -351,7 +341,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
     }
 
     fn stop_agent(&self, request: peer::StopAgent) -> BoxFuture<'static, peer::AgentStopped> {
-        let state = Arc::clone(&self.state);
+        let state = self.clone();
         Box::pin(async move {
             let Some(reference) = request.reference else {
                 return peer::AgentStopped {
@@ -384,7 +374,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
     }
 
     fn send_input(&self, request: peer::SendInput) -> BoxFuture<'static, peer::InputSent> {
-        let state = Arc::clone(&self.state);
+        let state = self.clone();
         Box::pin(async move {
             let Some(reference) = request.reference else {
                 return peer::InputSent {
@@ -407,7 +397,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
     }
 
     fn exec_program(&self, request: peer::ExecProgram) -> BoxFuture<'static, peer::ProgramOutput> {
-        let state = Arc::clone(&self.state);
+        let state = self.clone();
         Box::pin(async move {
             let Some(reference) = request.reference else {
                 return peer::ProgramOutput {
@@ -446,7 +436,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
         device_id: Option<DeviceId>,
         ctx: RpcContext,
     ) -> BoxFuture<'static, ()> {
-        let state = Arc::clone(&self.state);
+        let state = self.clone();
         Box::pin(async move {
             let device = if let Some(id) = device_id {
                 let enrollment = state
@@ -481,45 +471,39 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
 
 /// Constructs the daemon-owned PeerEnvironment services and pool.
 pub(crate) fn new_peer_environment(
-    state: &Arc<PeerEnvironmentDeps>,
-    tasks: TaskTracker,
-    shutdown: CancellationToken,
+    config: peer::Config,
+    access: &AccessManager,
+    streams: &TerminalStreamManager,
+    workbench: sigo_workbench::WorkbenchRpcService,
+    inbox: &crate::inbox_wiring::InboxStack,
 ) -> (
     sigo_peer_environment::PeerEnvironmentPool,
     sigo_peer_environment::PeerEnvironmentRpc,
     sigo_peer_environment::PeerEnvironmentTargetRpc,
 ) {
-    let config = sigo_peer_environment::Config::new(state.state_dir.clone(), tasks)
-        .with_app_version(state.app_version.clone())
-        .with_features(state.features.clone())
-        .with_remote_updater(state.remote_updater.clone())
-        .with_workbench_origin(state.workbench_origin.clone())
-        .with_allow_remote_writes(state.allow_remote_writes)
-        .with_shutdown(shutdown);
-    let identity: Arc<dyn sigo_peer_environment::PeerIdentityPort> =
-        Arc::new(DaemonPeerIdentityPort {
-            state: Arc::clone(state),
-        });
-    let target_identity: Arc<dyn sigo_peer_environment::PeerIdentityPort> =
-        Arc::new(DaemonPeerIdentityPort {
-            state: Arc::clone(state),
-        });
-    let approval: Arc<dyn sigo_peer_environment::ApprovalGatePort> =
-        Arc::new(DaemonApprovalGatePort {
-            approvals: state.operation_approvals.clone(),
-        });
-    let bridge: Arc<dyn sigo_peer_environment::LocalStreamBridgePort> =
-        Arc::new(DaemonLocalStreamBridgePort {
-            state: Arc::clone(state),
-        });
-    let pool = sigo_peer_environment::PeerEnvironmentPool::start(&config, Arc::clone(&identity));
-    let rpc = sigo_peer_environment::PeerEnvironmentRpc::new(
+    let identity: Arc<dyn peer::PeerIdentityPort> = Arc::new(DaemonPeerIdentityPort {
+        state_dir: config.state_dir.clone(),
+        access: access.clone(),
+        streams: streams.clone(),
+    });
+    let approval = Arc::new(DaemonApprovalGatePort {
+        approvals: inbox.operation_approvals.clone(),
+    });
+    let bridge = Arc::new(DaemonLocalStreamBridgePort {
+        access: access.clone(),
+        streams: streams.clone(),
+        workbench,
+        agents: inbox.agents.clone(),
+        notifications: inbox.notifications.clone(),
+        allow_remote_writes: config.allow_remote_writes,
+    });
+    let pool = peer::PeerEnvironmentPool::start(&config, Arc::clone(&identity));
+    let rpc = peer::PeerEnvironmentRpc::new(
         config.clone(),
         pool.clone(),
-        identity,
+        Arc::clone(&identity),
         approval,
     );
-    let target =
-        sigo_peer_environment::PeerEnvironmentTargetRpc::new(config, target_identity, bridge);
+    let target = peer::PeerEnvironmentTargetRpc::new(config, identity, bridge);
     (pool, rpc, target)
 }

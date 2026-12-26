@@ -1,13 +1,12 @@
 //! The RPC router of the Host daemon. One instance serves the Unix socket, the loopback workbench,
 //! and every Relay channel (ADR-0081 section 2).
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use sigo_access::{DeviceAccess, OwnerAccess, SessionCaller};
 use sigo_channel::session::MuxStream;
 use sigo_conversations::Chats;
-use sigo_explainers::{ExplainerHost, ExplainerOutbox, Explainers};
+use sigo_explainers::{ExplainerHost, Explainers};
 use sigo_protocol::access::v1::{DeviceAccessServiceServer, OwnerAccessServiceServer};
 use sigo_protocol::bots::v1::LivePreviewServiceServer;
 use sigo_protocol::chat::v1::ChatServiceServer;
@@ -44,72 +43,21 @@ use sigo_environment::EnvironmentDeps;
 use sigo_environment::{Environment, EnvironmentStream};
 use sigo_live_preview::LivePreview;
 
+use crate::inbox_wiring::InboxStack;
 use crate::peer::PeerCredentials;
-use crate::peer_environment_wiring::{PeerEnvironmentDeps, new_peer_environment};
+use crate::peer_environment_wiring::new_peer_environment;
 use crate::rpc_auth::DaemonAuthorizer;
-use crate::rpc_server::{HostRuntime, RestartRequest};
+use crate::rpc_server::HostRuntime;
 use crate::streams::TerminalStreamManager;
 use sigo_access::AccessManager;
 use sigo_files::FilesManager;
-use sigo_host_state::SupervisionRegistry;
-use sigo_inbox::{AgentProjectionManager, InboxService, OperationApprovals};
-use sigo_notifications::{NotificationsManager, NotificationsRpcService};
+use sigo_notifications::NotificationsRpcService;
 use sigo_peer_environment::{PeerEnvironmentPool, PeerEnvironmentRpc, PeerEnvironmentTargetRpc};
-use sigo_relay_host::RelayState;
-use sigo_runtime_supervisor::RuntimeSupervisor;
+use sigo_types::id::EnvironmentId;
 use sigo_workbench::WorkbenchRpcService;
-use sigo_workbench::{
-    LayoutManager, LayoutRpcService, TerminalDirectoryManager, TerminalDirectoryRpcService,
-    WorktreeManager, WorktreeRpcService,
-};
+use sigo_workbench::{LayoutRpcService, TerminalDirectoryRpcService, WorktreeRpcService};
 use sigo_workspace_replica::WorkspaceReplicaManager;
 use tokio_util::task::TaskTracker;
-
-/// Composition-root input for [`DaemonRouter::new`]. It is only read while wiring the global
-/// router, loopback gateway, and Relay transport layers; handlers receive narrow deps instead.
-pub(crate) struct DaemonWiring {
-    pub state_dir: PathBuf,
-    pub app_version: String,
-    pub host: String,
-    pub pid: u64,
-    pub started_at_ms: i64,
-    pub protocol_versions: &'static [u32],
-    pub features: Vec<String>,
-    pub remote_updater: Option<sigo_peer_environment::RemoteUpdater>,
-    pub workbench_origin: String,
-    pub relay_state: RelayState,
-    pub supervision: SupervisionRegistry,
-    pub access: AccessManager,
-    pub files: FilesManager,
-    pub streams: TerminalStreamManager,
-    pub agents: AgentProjectionManager,
-    pub inbox: InboxService,
-    pub operation_approvals: OperationApprovals,
-    pub notifications: NotificationsManager,
-    pub layout: LayoutManager,
-    pub terminal_directory: TerminalDirectoryManager,
-    pub worktree: WorktreeManager,
-    pub workspace_replica: WorkspaceReplicaManager,
-    pub runtime: RuntimeSupervisor,
-    pub restart_tx: Option<tokio::sync::mpsc::Sender<RestartRequest>>,
-    pub allow_remote_writes: bool,
-    pub claude_home: PathBuf,
-    pub explainer_outbox: Option<ExplainerOutbox>,
-}
-
-impl DaemonWiring {
-    pub(crate) fn host_runtime(&self) -> HostRuntime {
-        HostRuntime {
-            state_dir: self.state_dir.clone(),
-            relay_state: self.relay_state.clone(),
-            supervision: self.supervision.clone(),
-            access: self.access.clone(),
-            inbox: self.inbox.clone(),
-            runtime: self.runtime.clone(),
-            explainer_outbox: self.explainer_outbox.clone(),
-        }
-    }
-}
 
 /// Daemon host runtime together with the global services that run on it. Build it once at startup.
 pub(crate) struct DaemonRouter {
@@ -120,95 +68,109 @@ pub(crate) struct DaemonRouter {
     admission: AdmissionGate,
 }
 
-impl DaemonRouter {
-    #[cfg(test)]
-    pub(crate) fn new(wiring: &Arc<DaemonWiring>) -> Arc<Self> {
-        Self::with_tasks(wiring, TaskTracker::new(), CancellationToken::new())
-    }
+type Services = RpcRouter<DaemonAuthorizer>;
 
-    /// Builds a router whose PeerEnvironment pool runs inside the daemon task tracker.
-    pub(crate) fn with_tasks(
-        wiring: &Arc<DaemonWiring>,
-        tasks: TaskTracker,
-        shutdown: CancellationToken,
-    ) -> Arc<Self> {
-        let peer_deps = Arc::new(PeerEnvironmentDeps {
-            state_dir: wiring.state_dir.clone(),
-            app_version: wiring.app_version.clone(),
-            features: wiring.features.clone(),
-            remote_updater: wiring.remote_updater.clone(),
-            workbench_origin: wiring.workbench_origin.clone(),
-            access: wiring.access.clone(),
-            streams: wiring.streams.clone(),
-            workbench: WorkbenchRpcService::new(
-                wiring.streams.stream_handle(),
-                Arc::new(wiring.streams.account_linker().clone()),
-            ),
-            agents: wiring.agents.clone(),
-            operation_approvals: wiring.operation_approvals.clone(),
-            notifications: wiring.notifications.clone(),
-            allow_remote_writes: wiring.allow_remote_writes,
-        });
-        let (pool, peer_environment, peer_environment_target) =
-            new_peer_environment(&peer_deps, tasks.clone(), shutdown.clone());
-        let (services, explainers) = Self::services(
-            wiring,
-            &peer_environment,
-            &peer_environment_target,
+impl DaemonRouter {
+    pub(crate) fn assemble(
+        host: HostRuntime,
+        streams: &TerminalStreamManager,
+        inbox: &InboxStack,
+        environment_id: EnvironmentId,
+        environment: EnvironmentDeps,
+        peer_config: sigo_peer_environment::Config,
+        workspace: WorkspaceReplicaManager,
+    ) -> Self {
+        let tasks = peer_config.tasks.clone();
+        let shutdown = peer_config.shutdown.clone();
+        let allow_remote_writes = environment.allow_remote_writes;
+        let authorizer = DaemonAuthorizer::new(host.access.clone(), allow_remote_writes);
+        let services = register_environment(RpcRouter::new(authorizer), environment, streams);
+        let (services, workbench, files) = register_workbench(
+            services,
+            streams,
+            inbox,
+            &host.state_dir,
+            environment_id,
+            tasks.clone(),
+            allow_remote_writes,
+        );
+        let (services, explainers) = register_conversations(
+            services,
+            &host,
+            streams,
+            &inbox.operation_approvals,
+            files,
             tasks,
             shutdown,
+            allow_remote_writes,
         );
-        let host = Arc::new(wiring.host_runtime());
-        Arc::new(Self {
-            host,
+        let (pool, peer, target) =
+            new_peer_environment(peer_config, &host.access, streams, workbench, inbox);
+        let live_preview = LivePreview::new(
+            host.runtime.live_preview().clone(),
+            Arc::new(host.runtime.clone()),
+        );
+        let mut services = services
+            .with_service(DeviceAccessServiceServer::new(DeviceAccess::new(
+                host.access.clone(),
+            )))
+            .with_service(OwnerAccessServiceServer::new(OwnerAccess::new(
+                host.access.clone(),
+                Arc::new(OperationApprovalGate::new(
+                    inbox.operation_approvals.clone(),
+                )),
+            )))
+            .with_service(PeerEnvironmentServiceServer::new(peer.clone()))
+            .with_service(PeerEnvironmentTargetServiceServer::new(target.clone()))
+            .with_service(WorkspaceReplicaServiceServer::new(
+                sigo_workspace_replica::WorkspaceReplicaRpc::new(workspace),
+            ))
+            .with_service(TerminalServiceServer::new(
+                sigo_terminal_streams::TerminalRpcService::new(
+                    streams.stream_handle(),
+                    Arc::new(crate::streams::DaemonTerminalApprovalPort::new(
+                        inbox.operation_approvals.clone(),
+                        allow_remote_writes,
+                    )),
+                ),
+            ))
+            .with_service(AgentServiceServer::new(
+                crate::inbox_wiring::agent_rpc_service(
+                    inbox.agents.clone(),
+                    inbox.operation_approvals.clone(),
+                    allow_remote_writes,
+                ),
+            ))
+            .with_service(InboxServiceServer::new(sigo_inbox::InboxRpcService::new(
+                host.inbox.clone(),
+            )))
+            .with_service(NotificationsServiceServer::new(
+                NotificationsRpcService::new(inbox.notifications.clone()),
+            ))
+            .with_service(LivePreviewServiceServer::new(live_preview));
+        Self::register_raw_streams(
+            &mut services,
+            host.access.clone(),
+            streams.clone(),
+            peer,
+            target,
+        );
+        Self {
+            host: Arc::new(host),
             services,
             explainers,
             peer_environment_pool: pool,
             admission: AdmissionGate::new(),
-        })
+        }
     }
 
-    /// A router that also serves `service`.
     #[cfg(test)]
-    pub(crate) fn new_with(
-        wiring: &Arc<DaemonWiring>,
+    pub(crate) fn with_service(
+        mut self,
         service: impl sigo_rpc::ServiceDispatcher<DaemonAuthorizer>,
     ) -> Arc<Self> {
-        let peer_deps = Arc::new(PeerEnvironmentDeps {
-            state_dir: wiring.state_dir.clone(),
-            app_version: wiring.app_version.clone(),
-            features: wiring.features.clone(),
-            remote_updater: wiring.remote_updater.clone(),
-            workbench_origin: wiring.workbench_origin.clone(),
-            access: wiring.access.clone(),
-            streams: wiring.streams.clone(),
-            workbench: WorkbenchRpcService::new(
-                wiring.streams.stream_handle(),
-                Arc::new(wiring.streams.account_linker().clone()),
-            ),
-            agents: wiring.agents.clone(),
-            operation_approvals: wiring.operation_approvals.clone(),
-            notifications: wiring.notifications.clone(),
-            allow_remote_writes: wiring.allow_remote_writes,
-        });
-        let (pool, peer_environment, peer_environment_target) =
-            new_peer_environment(&peer_deps, TaskTracker::new(), CancellationToken::new());
-        let (services, explainers) = Self::services(
-            wiring,
-            &peer_environment,
-            &peer_environment_target,
-            TaskTracker::new(),
-            CancellationToken::new(),
-        );
-        let services = services.with_service(service);
-        let host = Arc::new(wiring.host_runtime());
-        Arc::new(Self {
-            host,
-            services,
-            explainers,
-            peer_environment_pool: pool,
-            admission: AdmissionGate::new(),
-        })
+        self.services = self.services.with_service(service);
+        Arc::new(self)
     }
 
     /// Closes cached outbound peer sessions and waits for the pool actor to finish.
@@ -216,166 +178,13 @@ impl DaemonRouter {
         self.peer_environment_pool.close().await;
     }
 
-    fn services(
-        wiring: &Arc<DaemonWiring>,
-        peer_environment: &PeerEnvironmentRpc,
-        peer_environment_target: &PeerEnvironmentTargetRpc,
-        tasks: TaskTracker,
-        shutdown: CancellationToken,
-    ) -> (RpcRouter<DaemonAuthorizer>, Explainers) {
-        let conversations = Arc::new(ConversationsPort {
-            state_dir: wiring.state_dir.clone(),
-            claude_home: wiring.claude_home.clone(),
-            streams: wiring.streams.clone(),
-            inbox: wiring.inbox.clone(),
-            access: wiring.access.clone(),
-            allow_remote_writes: wiring.allow_remote_writes,
-        });
-        let paths = conversations.paths();
-        let explainers = Explainers::new(
-            ExplainerHost {
-                environment: sigo_environment_store::EnvironmentStore::new(&wiring.state_dir),
-                access: wiring.access.clone(),
-                streams: wiring.streams.stream_handle(),
-                operation_approvals: wiring.operation_approvals.clone(),
-                files: wiring.files.clone(),
-                allow_remote_writes: wiring.allow_remote_writes,
-                paths: paths.clone(),
-                callers: Arc::<ConversationsPort>::clone(&conversations),
-            },
-            wiring.explainer_outbox.clone(),
-            wiring.relay_state.link_generation(),
-        );
-        let chats = Chats::new(
-            Arc::<ConversationsPort>::clone(&conversations),
-            Arc::<ConversationsPort>::clone(&conversations),
-            Arc::<ConversationsPort>::clone(&conversations),
-            conversations,
-            paths,
-            tasks,
-            shutdown,
-        );
-        let environment_deps = Arc::new(EnvironmentDeps {
-            offline_access: sigo_access::OfflineAccess::new(sigo_access::Config::new(
-                &wiring.state_dir,
-            )),
-            state_dir: wiring.state_dir.clone(),
-            app_version: wiring.app_version.clone(),
-            host: wiring.host.clone(),
-            pid: wiring.pid,
-            started_at_ms: wiring.started_at_ms,
-            protocol_versions: wiring.protocol_versions,
-            features: wiring.features.clone(),
-            workbench_origin: wiring.workbench_origin.clone(),
-            relay_state: wiring.relay_state.clone(),
-            supervision: wiring.supervision.clone(),
-            streams: wiring.streams.stream_handle(),
-            core_manager: wiring.streams.core_manager().clone(),
-            environment_projection: wiring.streams.environment_projection().clone(),
-            operation_approvals: wiring.operation_approvals.clone(),
-            restart_tx: wiring.restart_tx.clone(),
-            allow_remote_writes: wiring.allow_remote_writes,
-            agents: wiring.agents.clone(),
-            activity: wiring.runtime.activity(),
-        });
-        let core_deps = Arc::new(CoreManagementDeps {
-            app_version: wiring.app_version.clone(),
-            host: wiring.host.clone(),
-            pid: wiring.pid,
-            started_at_ms: wiring.started_at_ms,
-            core_manager: wiring.streams.core_manager().clone(),
-            account_linker: wiring.streams.account_linker().clone(),
-        });
-        let live_preview = LivePreview::new(
-            wiring.runtime.live_preview().clone(),
-            Arc::new(wiring.runtime.clone()),
-        );
-        let authorizer = DaemonAuthorizer::new(wiring.access.clone(), wiring.allow_remote_writes);
-        let router = RpcRouter::new(authorizer)
-            .with_service(EnvironmentServiceServer::new(Environment::new(Arc::clone(
-                &environment_deps,
-            ))))
-            .with_service(EnvironmentStreamServiceServer::new(EnvironmentStream::new(
-                Arc::clone(&environment_deps),
-            )))
-            .with_service(CoreManagementServiceServer::new(CoreManagement::new(
-                Arc::clone(&core_deps),
-            )))
-            .with_service(DeviceAccessServiceServer::new(DeviceAccess::new(
-                wiring.access.clone(),
-            )))
-            .with_service(OwnerAccessServiceServer::new(OwnerAccess::new(
-                wiring.access.clone(),
-                Arc::new(OperationApprovalGate::new(
-                    wiring.operation_approvals.clone(),
-                )),
-            )))
-            .with_service(ChatServiceServer::new(chats.clone()))
-            .with_service(ConversationsServiceServer::new(chats))
-            .with_service(FilesServiceServer::new(sigo_files::FilesRpc::new(
-                wiring.files.clone(),
-            )))
-            .with_service(PeerEnvironmentServiceServer::new(peer_environment.clone()))
-            .with_service(PeerEnvironmentTargetServiceServer::new(
-                peer_environment_target.clone(),
-            ))
-            .with_service(WorkspaceReplicaServiceServer::new(
-                sigo_workspace_replica::WorkspaceReplicaRpc::new(wiring.workspace_replica.clone()),
-            ))
-            .with_service(TerminalServiceServer::new(
-                sigo_terminal_streams::TerminalRpcService::new(
-                    wiring.streams.stream_handle(),
-                    Arc::new(crate::streams::DaemonTerminalApprovalPort::new(
-                        wiring.operation_approvals.clone(),
-                        wiring.allow_remote_writes,
-                    )),
-                ),
-            ))
-            .with_service(AgentServiceServer::new(
-                crate::inbox_wiring::agent_rpc_service(
-                    wiring.agents.clone(),
-                    wiring.operation_approvals.clone(),
-                    wiring.allow_remote_writes,
-                ),
-            ))
-            .with_service(WorkbenchServiceServer::new(WorkbenchRpcService::new(
-                wiring.streams.stream_handle(),
-                Arc::new(wiring.streams.account_linker().clone()),
-            )))
-            .with_service(InboxServiceServer::new(sigo_inbox::InboxRpcService::new(
-                wiring.inbox.clone(),
-            )))
-            .with_service(NotificationsServiceServer::new(
-                NotificationsRpcService::new(wiring.notifications.clone()),
-            ))
-            .with_service(TerminalDirectoryServiceServer::new(
-                TerminalDirectoryRpcService::new(wiring.terminal_directory.clone()),
-            ))
-            .with_service(LayoutServiceServer::new(LayoutRpcService::new(
-                wiring.layout.clone(),
-            )))
-            .with_service(WorktreeServiceServer::new(WorktreeRpcService::new(
-                wiring.worktree.clone(),
-            )))
-            .with_service(LivePreviewServiceServer::new(live_preview));
-        let mut router = explainers.register(router);
-        Self::register_raw_streams(
-            &mut router,
-            wiring,
-            peer_environment,
-            peer_environment_target,
-        );
-        (router, explainers)
-    }
-
     fn register_raw_streams(
-        router: &mut RpcRouter<DaemonAuthorizer>,
-        wiring: &Arc<DaemonWiring>,
-        peer_environment: &PeerEnvironmentRpc,
-        peer_environment_target: &PeerEnvironmentTargetRpc,
+        router: &mut Services,
+        records_access: AccessManager,
+        records_streams: TerminalStreamManager,
+        attach_rpc: PeerEnvironmentRpc,
+        target_rpc: PeerEnvironmentTargetRpc,
     ) {
-        let records_access = wiring.access.clone();
-        let records_streams = wiring.streams.clone();
         router.register_raw_stream(
             METHOD_TERMINAL_RECORDS,
             AuthPolicy::Workbench,
@@ -419,7 +228,6 @@ impl DaemonRouter {
             },
         );
 
-        let attach_rpc = peer_environment.clone();
         router.register_raw_stream(
             METHOD_PEER_ENVIRONMENT_ATTACH,
             AuthPolicy::LocalOwner,
@@ -435,7 +243,6 @@ impl DaemonRouter {
             },
         );
 
-        let target_rpc = peer_environment_target.clone();
         router.register_raw_stream(
             METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS,
             AuthPolicy::TrustedRelayDevice,
@@ -540,6 +347,118 @@ impl DaemonRouter {
             .dispatch_stream_with_token(stream, caller, session_token)
             .await;
     }
+}
+
+fn register_environment(
+    services: Services,
+    environment: EnvironmentDeps,
+    streams: &TerminalStreamManager,
+) -> Services {
+    let core = CoreManagementDeps {
+        app_version: environment.app_version.clone(),
+        host: environment.host.clone(),
+        pid: environment.pid,
+        started_at_ms: environment.started_at_ms,
+        core_manager: streams.core_manager().clone(),
+        account_linker: streams.account_linker().clone(),
+    };
+    let environment = Arc::new(environment);
+    services
+        .with_service(EnvironmentServiceServer::new(Environment::new(
+            environment.clone(),
+        )))
+        .with_service(EnvironmentStreamServiceServer::new(EnvironmentStream::new(
+            environment,
+        )))
+        .with_service(CoreManagementServiceServer::new(CoreManagement::new(
+            Arc::new(core),
+        )))
+}
+
+fn register_workbench(
+    services: Services,
+    streams: &TerminalStreamManager,
+    inbox: &InboxStack,
+    state_dir: &std::path::Path,
+    environment_id: EnvironmentId,
+    tasks: TaskTracker,
+    allow_remote_writes: bool,
+) -> (Services, WorkbenchRpcService, FilesManager) {
+    let config = crate::workbench_wiring::workbench_config(
+        state_dir,
+        streams,
+        &inbox.agents,
+        tasks.clone(),
+        allow_remote_writes,
+    );
+    let (layout, directory, worktree) = crate::workbench_wiring::build_managers(config, streams);
+    let workbench = WorkbenchRpcService::new(
+        streams.stream_handle(),
+        Arc::new(streams.account_linker().clone()),
+    );
+    let files =
+        crate::files_wiring::new_files_manager(streams, &inbox.agents, environment_id, tasks);
+    let services = services
+        .with_service(WorkbenchServiceServer::new(workbench.clone()))
+        .with_service(FilesServiceServer::new(sigo_files::FilesRpc::new(
+            files.clone(),
+        )))
+        .with_service(TerminalDirectoryServiceServer::new(
+            TerminalDirectoryRpcService::new(directory),
+        ))
+        .with_service(LayoutServiceServer::new(LayoutRpcService::new(layout)))
+        .with_service(WorktreeServiceServer::new(WorktreeRpcService::new(
+            worktree,
+        )));
+    (services, workbench, files)
+}
+
+fn register_conversations(
+    services: Services,
+    host: &HostRuntime,
+    streams: &TerminalStreamManager,
+    approvals: &sigo_inbox::OperationApprovals,
+    files: FilesManager,
+    tasks: TaskTracker,
+    shutdown: CancellationToken,
+    allow_remote_writes: bool,
+) -> (Services, Explainers) {
+    let conversations = Arc::new(ConversationsPort {
+        state_dir: host.state_dir.clone(),
+        claude_home: sigo_conversations::resolve_claude_home(),
+        streams: streams.clone(),
+        inbox: host.inbox.clone(),
+        access: host.access.clone(),
+        allow_remote_writes,
+    });
+    let paths = conversations.paths();
+    let explainers = Explainers::new(
+        ExplainerHost {
+            environment: sigo_environment_store::EnvironmentStore::new(&host.state_dir),
+            access: host.access.clone(),
+            streams: streams.stream_handle(),
+            operation_approvals: approvals.clone(),
+            files,
+            allow_remote_writes,
+            paths: paths.clone(),
+            callers: Arc::<ConversationsPort>::clone(&conversations),
+        },
+        host.explainer_outbox.clone(),
+        host.relay_state.link_generation(),
+    );
+    let chats = Chats::new(
+        Arc::<ConversationsPort>::clone(&conversations),
+        Arc::<ConversationsPort>::clone(&conversations),
+        Arc::<ConversationsPort>::clone(&conversations),
+        conversations,
+        paths,
+        tasks,
+        shutdown,
+    );
+    let services = services
+        .with_service(ChatServiceServer::new(chats.clone()))
+        .with_service(ConversationsServiceServer::new(chats));
+    (explainers.register(services), explainers)
 }
 
 async fn reject_draining(stream: &MuxStream) {
