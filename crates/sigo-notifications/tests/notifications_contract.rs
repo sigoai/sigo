@@ -214,9 +214,9 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     // Snooze (Remind later) -> after the 250 ms clock advance and settle, re-push with SAME collapseId.
     let entry = inbox.current_entries().into_iter().next().unwrap();
     let identity = InboxEntryIdentity::from_entry(&entry);
-    inbox.mark_snooze(&identity);
+    inbox.mark_snooze(&identity).await;
     clock_impl.set(UnixMs(i64::try_from(t0 + 250).unwrap()));
-    inbox.settle();
+    inbox.settle().await;
     wait_for(Duration::from_secs(5), || {
         http.recorded
             .lock()
@@ -415,7 +415,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
 
     shutdown_tx.cancel();
     let _ = notif_task.await;
-    inbox.close();
+    inbox.close().await;
     http.stop();
     let _ = fs::remove_dir_all(&root);
 }
@@ -592,7 +592,7 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
 
     shutdown_tx.cancel();
     let _ = notif_task.await;
-    inbox.close();
+    inbox.close().await;
     http.stop();
     let _ = fs::remove_dir_all(&root);
 }

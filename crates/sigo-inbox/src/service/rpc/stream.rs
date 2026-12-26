@@ -162,7 +162,7 @@ impl InboxService {
                 }
             }
 
-            let Some(mut next) = self.current_decorated() else {
+            let Some(mut next) = self.current_decorated().await else {
                 // Keep stream open across transient core restarts / stop-start outages;
                 // emit a full resync snapshot once core reconnects.
                 saw_outage = true;
@@ -266,7 +266,7 @@ impl InboxService {
                 }
             }
 
-            let Some(mut next_inbox) = self.current_decorated() else {
+            let Some(mut next_inbox) = self.current_decorated().await else {
                 saw_outage = true;
                 continue;
             };
@@ -350,7 +350,7 @@ impl InboxService {
         let mut approvals_rx = self.subscribe_approvals();
 
         // Wait for the first available snapshot (immediate if core is already connected).
-        let mut previous = if let Some(current) = self.current_decorated() {
+        let mut previous = if let Some(current) = self.current_decorated().await {
             current
         } else if fail_if_no_core {
             let ensure = tokio::select! {
@@ -375,7 +375,7 @@ impl InboxService {
             }
         } else {
             loop {
-                if let Some(current) = self.current_decorated() {
+                if let Some(current) = self.current_decorated().await {
                     break current;
                 }
                 let wait_outcome = tokio::select! {
@@ -440,7 +440,7 @@ impl InboxService {
                 _ => {}
             }
 
-            let Some(mut next) = self.current_decorated() else {
+            let Some(mut next) = self.current_decorated().await else {
                 saw_outage = true;
                 continue;
             };

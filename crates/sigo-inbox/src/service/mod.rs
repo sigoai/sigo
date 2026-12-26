@@ -131,8 +131,8 @@ impl InboxService {
         self.approvals.snapshot()
     }
 
-    fn decorate_with_handoff(&self, inbox: &TerminalInbox) -> TerminalInbox {
-        let mut decorated = self.marks.decorate(inbox);
+    async fn decorate_with_handoff(&self, inbox: &TerminalInbox) -> TerminalInbox {
+        let mut decorated = self.marks.decorate(inbox).await;
         decorated.handoff = self.handoff.current();
         decorated.approvals = self.current_approvals();
         decorated
@@ -149,9 +149,9 @@ impl InboxService {
 
     /// Returns the latest marks-, handoff-, and approvals-decorated `TerminalInbox`, or `None` if
     /// no core is connected and no operation approvals are pending.
-    pub fn current_decorated(&self) -> Option<TerminalInbox> {
+    pub async fn current_decorated(&self) -> Option<TerminalInbox> {
         if let Some(projected) = self.agents.current() {
-            return Some(self.decorate_with_handoff(&projected.inbox));
+            return Some(self.decorate_with_handoff(&projected.inbox).await);
         }
         let approvals = self.current_approvals();
         if approvals.is_empty() {
@@ -170,7 +170,7 @@ impl InboxService {
     /// and operation approvals.
     pub async fn ensure_decorated(&self) -> Option<TerminalInbox> {
         if let Some(projected) = self.agents.ensure_projected().await {
-            return Some(self.decorate_with_handoff(&projected.inbox));
+            return Some(self.decorate_with_handoff(&projected.inbox).await);
         }
         let approvals = self.current_approvals();
         if approvals.is_empty() {
@@ -278,20 +278,23 @@ impl InboxService {
                 if matches!(identity.state, Some(AgentState::Done | AgentState::Idle)) =>
             {
                 self.mark_agent_unread(&identity).await?;
-                let _ = self.marks.mark(PersistedMarkAction::Unread, &identity);
+                let _ = self
+                    .marks
+                    .mark(PersistedMarkAction::Unread, &identity)
+                    .await;
             }
             MarkAction::SetPinned(pinned) => self.write_pin_label(&identity, pinned).await?,
-            MarkAction::Persist(action) => self.persist_mark(action, &identity)?,
+            MarkAction::Persist(action) => self.persist_mark(action, &identity).await?,
         }
         Ok(())
     }
 
-    fn persist_mark(
+    async fn persist_mark(
         &self,
         action: PersistedMarkAction,
         identity: &InboxEntryIdentity,
     ) -> Result<(), DomainError> {
-        self.marks.mark(action, identity).map_err(|err| {
+        self.marks.mark(action, identity).await.map_err(|err| {
             DomainError::new(
                 ErrorKind::Internal,
                 "",

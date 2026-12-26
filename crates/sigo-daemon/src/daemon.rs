@@ -343,7 +343,7 @@ impl RunningDaemon {
         self.workspace_replica.shutdown().await;
         self.runtime.shutdown().await;
         self.notifications.shutdown().await;
-        self.inbox.marks().close();
+        self.inbox.marks().close().await;
         if let Some(outbox) = &self.router.host().explainer_outbox {
             outbox.shutdown().await;
         }
@@ -483,7 +483,7 @@ impl RunningDaemon {
         self.runtime.shutdown().await;
         self.workspace_replica.shutdown().await;
         self.notifications.shutdown().await;
-        self.inbox.marks().close();
+        self.inbox.marks().close().await;
         if let Some(outbox) = &self.router.host().explainer_outbox {
             outbox.shutdown().await;
         }
@@ -654,6 +654,7 @@ pub async fn start_daemon_speaking(
         tracker.clone(),
         Some(runtime.bot_push()),
     );
+    inbox_stack.inbox.marks().initialize().await;
     let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES").map_or(true, |v| v == "1");
     let cloud_host = CloudHostReporter::from_env(
         sigo_environment_store::EnvironmentStore::new(&options.state_dir),

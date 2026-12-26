@@ -52,13 +52,13 @@ pub trait InboxPort: Send + Sync + 'static {
 
     fn subscribe_handoff(&self) -> watch::Receiver<u64>;
 
-    fn decorate(&self, inbox: &TerminalInbox) -> TerminalInbox;
+    fn decorate<'a>(&'a self, inbox: &'a TerminalInbox) -> BoxFuture<'a, TerminalInbox>;
 
-    fn mark(
-        &self,
+    fn mark<'a>(
+        &'a self,
         action: PersistedMarkAction,
-        identity: &InboxEntryIdentity,
-    ) -> Result<(), DomainError>;
+        identity: &'a InboxEntryIdentity,
+    ) -> BoxFuture<'a, Result<(), DomainError>>;
 
     fn read_inbox_fresh(&self) -> BoxFuture<'_, Option<ProjectedInbox>>;
 

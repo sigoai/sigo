@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-use sigo_inbox::{InboxEntry, InboxResolution};
+use sigo_inbox::InboxResolution;
 use tokio::sync::mpsc;
 
 use super::NotificationsManager;
@@ -131,9 +131,10 @@ impl NotificationsManager {
 
         let bot_source = self.inner.config.bot_push.as_ref().map(|feed| &feed.source);
         let projected_raw = self.inner.inbox.current_with_origin();
-        let decorated_entries: Option<Vec<InboxEntry>> = projected_raw
-            .as_ref()
-            .map(|(projected, _)| self.inner.inbox.decorate(&projected.inbox).entries);
+        let decorated_entries = match &projected_raw {
+            Some((projected, _)) => Some(self.inner.inbox.decorate(&projected.inbox).await.entries),
+            None => None,
+        };
 
         let bot_la = bot_source.map(|source| source.live_activity());
         let has_bot_la = bot_la
