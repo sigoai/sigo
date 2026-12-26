@@ -12,10 +12,10 @@ use sigo_types::error::codes;
 use super::ledger::FollowUpKind;
 use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger, trusted_executable};
 use crate::explainer_follow_ups::ExplainerDeps;
-use crate::peer::{PeerCredentials, PeerOrigin};
-use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
+use sigo_access::{DaemonAuthorizer, LocalOwnerCtx};
 use sigo_git::{NO_FETCH_ENV, build_hardened_readonly_git_args};
 use sigo_inbox::AgentContext;
+use sigo_types::peer::{PeerCredentials, PeerOrigin};
 
 /// Generated `sigo.explainers.v1.ExplainerService` implementation mounted on `DaemonRouter`
 /// (ADR-0081).
@@ -79,24 +79,27 @@ async fn find_assignment(
     state: &ExplainerDeps,
     peer: &PeerCredentials,
 ) -> Result<Option<(String, ledger::Attempt)>, Trailer> {
-    let Some(link) = current_link(&state.state_dir).await else {
+    let Some(link) = current_link(&state.host.environment).await else {
         return Ok(None);
     };
     let scope = ledger::scope(&link);
-    let AgentContext::Agent(pane) =
-        crate::inbox_wiring::classify_caller(peer, &state.streams, &link.environment_id).await
+    let AgentContext::Agent(pane) = state
+        .host
+        .callers
+        .classify(peer, &link.environment_id)
+        .await
     else {
         return Ok(None);
     };
     let created = pane.created_at.ok_or_else(permission_denied)?;
-    if current_link(&state.state_dir)
+    if current_link(&state.host.environment)
         .await
         .is_none_or(|current| ledger::scope(&current) != scope)
     {
         return Err(permission_denied());
     }
     let (key, terminal) = (scope.clone(), pane.terminal.clone());
-    let attempt = ledger::with_db(&state.state_dir, move |db| {
+    let attempt = ledger::with_db(state.host.environment.state_dir(), move |db| {
         ledger::for_pane(
             db,
             &key,
@@ -113,6 +116,7 @@ async fn find_assignment(
     // Core may have accepted a new-agent terminal before the worker records the pane in its ledger.
     // Refuse an unbound publication until that assignment is visible.
     let (_, core) = state
+        .host
         .streams
         .find_core_session(&pane.terminal.core_id)
         .await
@@ -270,11 +274,17 @@ impl ExplainerService<DaemonAuthorizer> for ExplainerFollowUps {
                     checked_commit,
                 }
             });
-            if ledger::save_async(&self.state.state_dir, &scope, &attempt, &result)
-                .await
-                .map_err(|_| unavailable())?
+            if ledger::save_async(
+                self.state.host.environment.state_dir(),
+                &scope,
+                &attempt,
+                &result,
+            )
+            .await
+            .map_err(|_| unavailable())?
             {
-                let _ = clean_bundle(&self.state.state_dir, &scope, &result).await;
+                let _ =
+                    clean_bundle(self.state.host.environment.state_dir(), &scope, &result).await;
                 self.state.wake_follow_ups();
                 return Ok(response);
             }

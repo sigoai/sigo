@@ -12,7 +12,7 @@ use sigo_service_client::{ExplainerPublication, PublishExplainer};
 use sigo_service_client::{FollowUpClaim, FollowUpOutcome, FollowUpResponder, FollowUpTerminal};
 
 use super::proof::digest;
-use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
+use sigo_environment_store::EnvironmentLinkSnapshot;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) struct Provenance {
@@ -129,7 +129,7 @@ pub(super) fn directory(state: &Path) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
-pub(super) fn scope(link: &LinkedEnvironmentSnapshot) -> String {
+pub(super) fn scope(link: &EnvironmentLinkSnapshot) -> String {
     serde_json::json!([
         link.service_origin,
         link.account_id,
@@ -211,14 +211,15 @@ pub(super) async fn save_async(
 }
 
 pub(crate) async fn record_publication(
-    state_dir: &Path,
+    environment: &sigo_environment_store::EnvironmentStore,
     service_origin: &str,
     account_id: &AccountId,
     input: &PublishExplainer<'_>,
     receipt: &ExplainerPublication,
     pane_created_at: Option<u64>,
 ) -> io::Result<()> {
-    let Some(link) = read_environment_snapshot(state_dir)
+    let Some(link) = environment
+        .read_link_snapshot()
         .await
         .map_err(io::Error::other)?
     else {
@@ -237,7 +238,7 @@ pub(crate) async fn record_publication(
     let html = digest(input.html);
     let note = digest(input.source_note);
     let origin = input.origin.cloned();
-    with_db(state_dir, move |db| {
+    with_db(environment.state_dir(), move |db| {
     record_revision(db, &scope, &publish_id, &id, version)?;
     let Some(origin) = origin else {
         return Ok(());

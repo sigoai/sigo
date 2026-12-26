@@ -9,7 +9,7 @@ use sigo_service_client::MAX_EXPLAINER_HTML_BYTES;
 use sigo_service_client::normalize_p256_low_s;
 use sigo_service_client::{AnchorLocation, FollowUpCommentQuote, FollowUpIntent, FollowUpJob};
 
-use crate::relay_responder::identify_channel_device;
+use sigo_access::identify_channel_device;
 
 pub(super) fn digest(value: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(value.as_bytes()))
