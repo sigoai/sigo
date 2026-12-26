@@ -74,6 +74,19 @@ impl InstanceLock {
         Err(StoreError::LockUnidentified)
     }
 
+    /// Lock contention and SQLite recovery must not block the daemon executor.
+    pub async fn acquire_async(state_dir: &Path, host: &str) -> Result<AcquireOutcome, StoreError> {
+        let state_dir = state_dir.to_owned();
+        let host = host.to_owned();
+        tokio::task::spawn_blocking(move || Self::acquire(&state_dir, &host))
+            .await
+            .map_err(|_| StoreError::LockUnidentified)?
+    }
+
+    pub async fn release_async(mut self) {
+        let _ = tokio::task::spawn_blocking(move || self.release()).await;
+    }
+
     pub fn holder(&self) -> &HolderRecord {
         &self.holder
     }

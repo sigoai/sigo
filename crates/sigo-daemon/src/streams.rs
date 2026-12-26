@@ -177,8 +177,8 @@ impl TerminalStreamManager {
         self.inner.generation()
     }
 
-    pub fn local_environment_id(&self) -> String {
-        self.inner.local_environment_id()
+    pub async fn local_environment_id(&self) -> String {
+        self.inner.local_environment_id().await
     }
 
     #[cfg(unix)]

@@ -1,6 +1,11 @@
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::params;
+use sigo_store::{
+    StoreError,
+    store::{read_existing_async, write_once_async},
+};
+use std::time::Duration;
 use tokio::sync::watch;
 
 use super::git::Git;
@@ -18,9 +23,8 @@ pub async fn register_checkout(
     let root = PathBuf::from(&origin.root);
     let marker = checkout_marker(&root, cancel).await?;
     let db_path = state_dir.join(FILENAME);
-    tokio::task::spawn_blocking(move || {
-        let mut db = Connection::open(db_path)?;
-        db.busy_timeout(std::time::Duration::from_millis(300))?;
+    write_once_async(db_path, move |mut db| -> Result<(), StoreError> {
+        db.busy_timeout(Duration::from_millis(300))?;
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS checkouts (
                 root TEXT PRIMARY KEY, marker TEXT NOT NULL, seen_at INTEGER NOT NULL
@@ -38,10 +42,10 @@ pub async fn register_checkout(
             )",
             [MAX_REGISTERED],
         )?;
-        tx.commit()
+        tx.commit()?;
+        Ok(())
     })
     .await
-    .map_err(|_| SourceError::Unavailable)?
     .map_err(|_| SourceError::Unavailable)
 }
 
@@ -53,15 +57,17 @@ pub async fn registered_checkout(
     let root = PathBuf::from(&origin.root);
     let db_path = state_dir.join(FILENAME);
     let path = origin.root.clone();
-    let expected: String = tokio::task::spawn_blocking(move || {
-        let db = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-        db.query_row(
-            "SELECT marker FROM checkouts WHERE root = ?1",
-            [path],
-            |row| row.get(0),
-        )
-        .ok()
-    })
+    let expected: String = read_existing_async(
+        db_path,
+        Duration::from_millis(300),
+        move |db| -> Result<String, StoreError> {
+            Ok(db.query_row(
+                "SELECT marker FROM checkouts WHERE root = ?1",
+                [path],
+                |row| row.get(0),
+            )?)
+        },
+    )
     .await
     .ok()??;
     let actual = checkout_marker(&root, cancel).await.ok()?;
@@ -76,23 +82,26 @@ pub async fn registered_checkouts(
 ) -> Vec<PathBuf> {
     let db_path = state_dir.join(FILENAME);
     let limit = i64::try_from(limit).unwrap_or(MAX_REGISTERED);
-    let entries: Vec<(String, String)> = tokio::task::spawn_blocking(move || {
-        let Ok(db) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
-            return Vec::new();
-        };
-        let Ok(mut stmt) =
-            db.prepare("SELECT root, marker FROM checkouts ORDER BY seen_at DESC, root LIMIT ?1")
-        else {
-            return Vec::new();
-        };
-        let Ok(rows) = stmt.query_map([limit], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        }) else {
-            return Vec::new();
-        };
-        rows.filter_map(Result::ok).collect()
-    })
+    let entries: Vec<(String, String)> = read_existing_async(
+        db_path,
+        Duration::from_millis(300),
+        move |db| -> Result<Vec<_>, StoreError> {
+            let Ok(mut stmt) = db
+                .prepare("SELECT root, marker FROM checkouts ORDER BY seen_at DESC, root LIMIT ?1")
+            else {
+                return Ok(Vec::new());
+            };
+            let Ok(rows) = stmt.query_map([limit], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            }) else {
+                return Ok(Vec::new());
+            };
+            Ok(rows.filter_map(Result::ok).collect())
+        },
+    )
     .await
+    .ok()
+    .flatten()
     .unwrap_or_default();
     let mut verified = Vec::new();
     for (root, marker) in entries {
@@ -125,9 +134,8 @@ async fn checkout_marker(
         .filter(|line| Path::new(line).is_absolute() && !line.chars().any(char::is_control))
         .ok_or(SourceError::RepositoryUnavailable)?;
     let metadata_path = PathBuf::from(location);
-    let metadata = tokio::task::spawn_blocking(move || std::fs::metadata(metadata_path))
+    let metadata = tokio::fs::metadata(metadata_path)
         .await
-        .map_err(|_| SourceError::RepositoryUnavailable)?
         .map_err(|_| SourceError::RepositoryUnavailable)?;
     if !metadata.is_dir() {
         return Err(SourceError::RepositoryUnavailable);

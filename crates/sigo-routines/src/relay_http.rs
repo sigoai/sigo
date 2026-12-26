@@ -14,7 +14,7 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(8);
 
 async fn read_environment_credentials(state_dir: &Path) -> Option<LinkedEnvironmentSigner> {
     EnvironmentStore::new(state_dir)
-        .read_linked_signer_async()
+        .read_linked_signer()
         .await
         .ok()
         .flatten()

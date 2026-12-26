@@ -81,6 +81,25 @@ where
     .map_err(|_| StoreError::ReaderClosed)?
 }
 
+/// A short-lived writer for a database with no resident pool. The owner supplies
+/// its schema and transaction. Opening, migration, commit and close stay together,
+/// including when the caller stops waiting for the result.
+pub async fn write_once_async<R, E>(
+    path: PathBuf,
+    write: impl FnOnce(Connection) -> Result<R, E> + Send + 'static,
+) -> Result<R, E>
+where
+    R: Send + 'static,
+    E: From<StoreError> + Send + 'static,
+{
+    tokio::task::spawn_blocking(move || {
+        let conn = Connection::open(path).map_err(StoreError::from)?;
+        write(conn)
+    })
+    .await
+    .map_err(|_| StoreError::WriterClosed)?
+}
+
 /// Validates an existing SQLite WAL database without mutating it (ADR-0068).
 ///
 /// Works even on a closed WAL database that has no `-wal`/`-shm` sidecar files.
@@ -380,6 +399,22 @@ impl SqliteStore {
                 reader_workers: Mutex::new(None),
             }),
         })
+    }
+
+    /// Opening includes integrity checks, migration rehearsal and writer startup.
+    pub async fn open_async(
+        path: PathBuf,
+        plan: Option<&'static SchemaPlan>,
+        config: StoreConfig,
+    ) -> Result<Self, StoreError> {
+        tokio::task::spawn_blocking(move || Self::open(path, plan, config))
+            .await
+            .map_err(|_| StoreError::WriterClosed)?
+    }
+
+    /// Drain and join the writer off the executor before releasing the store.
+    pub async fn close_async(self) {
+        let _ = tokio::task::spawn_blocking(move || self.close()).await;
     }
 
     pub fn path(&self) -> &Path {

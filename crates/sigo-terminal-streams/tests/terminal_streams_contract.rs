@@ -76,13 +76,13 @@ fn temp_state_dir(prefix: &str) -> PathBuf {
 async fn local_environment_id_reads_host_environment_sqlite_without_creating_files() {
     let state = temp_state_dir("sigo-ts-env");
     let store = EnvironmentStore::new(&state);
-    let created = store.load_or_create_environment_id().unwrap();
+    let created = store.load_or_create_environment_id().await.unwrap();
     let clock = FakeClock::new(UnixMs(1_735_000_000_000));
     assert_eq!(clock.now(), UnixMs(1_735_000_000_000));
     let port: Arc<dyn CoreHostPort> = Arc::new(FakeCoreHostPort::new(false));
     let streams = TerminalStreams::new(Config::new(state.clone()), port);
-    assert_eq!(streams.local_environment_id(), created);
-    assert_eq!(resolve_local_environment_id(&state), created);
+    assert_eq!(streams.local_environment_id().await, created);
+    assert_eq!(resolve_local_environment_id(&state).await, created);
     assert!(state.join("environment.sqlite").exists());
     let _ = std::fs::remove_dir_all(&state);
 }

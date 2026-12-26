@@ -100,7 +100,8 @@ mod tests {
     fn churn_is_no_error_in_a_release_build() {
         let state = std::env::temp_dir().join(format!("sigo-release-churn-{}", std::process::id()));
         let config = LogRotationConfig::for_desktop(&state);
-        let subscriber = build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
+        let (subscriber, guard) =
+            build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
         tracing::subscriber::with_default(subscriber, || {
             let target = TransportTarget::Local {
                 state_dir: PathBuf::new(),
@@ -111,6 +112,7 @@ mod tests {
                 log.lost(&ChannelError::Lost(String::from("peer reset")));
             }
         });
+        drop(guard);
         let contents = std::fs::read_to_string(desktop_log_path(&state)).unwrap();
         let _ = std::fs::remove_dir_all(&state);
 

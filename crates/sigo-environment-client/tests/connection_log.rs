@@ -135,7 +135,8 @@ impl EnvironmentConnector for FakeConnector {
 async fn log_of_generations(name: &str, generations: u64, pause: Duration) -> String {
     let state = std::env::temp_dir().join(format!("sigo-{name}-{}", std::process::id()));
     let config = LogRotationConfig::for_desktop(&state);
-    let subscriber = build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
+    let (subscriber, log_guard) =
+        build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
     let guard = tracing::subscriber::set_default(subscriber);
 
     let connector = Arc::new(FakeConnector::default());
@@ -162,6 +163,7 @@ async fn log_of_generations(name: &str, generations: u64, pause: Duration) -> St
     client.shutdown().await;
 
     drop(guard);
+    drop(log_guard);
     let log = std::fs::read_to_string(desktop_log_path(&state)).unwrap();
     let _ = std::fs::remove_dir_all(&state);
     log

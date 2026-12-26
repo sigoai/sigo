@@ -45,7 +45,7 @@ pub use health::{
 };
 pub use logging::{
     DAEMON_LOG_DIR_NAME, DAEMON_LOG_FILE_NAME, DEFAULT_MAX_LOG_FILE_BYTES, DEFAULT_MAX_LOG_FILES,
-    DESKTOP_LOG_FILE_NAME, DESKTOP_MAX_LOG_FILES, LogForwarder, LogRotationConfig,
+    DESKTOP_LOG_FILE_NAME, DESKTOP_MAX_LOG_FILES, DesktopLogGuard, LogForwarder, LogRotationConfig,
     MAX_LOG_LINE_BYTES, RUNTIME_LOG_FILE_NAME, RedactedTerminalPayload, RedactingEventWriter,
     RotatingOwnerLogWriter, build_daemon_subscriber, build_desktop_subscriber, daemon_log_path,
     desktop_log_path, init_daemon_logging, init_desktop_logging, init_runtime_logging,
