@@ -127,10 +127,15 @@ function showCards(first: Answer) {
   );
   return {
     sent,
-    /** Changes the Task on the computer, which tells the clients that already read it. */
-    async change(next: Answer) {
+    /** The stream is open and the read that it caused is on screen. */
+    async settled() {
       await waitFor(() => expect(push).toBeDefined());
       await expect.poll(() => reads).toBeGreaterThan(1);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    },
+    /** Changes the Task on the computer, which tells the clients that already read it. */
+    async change(next: Answer) {
+      await this.settled();
       listed = next;
       act(() => push?.(event("bots_updated", 2)));
     },
@@ -213,7 +218,7 @@ test("Tasks that cannot be read say so and can be read again", async () => {
 
 test("a computer without Local Tasks shows nothing", async () => {
   const computer = showCards(new DaemonRpcError(StatusCode.UNIMPLEMENTED, "", "no such method"));
-  await computer.change(task);
-  expect(await screen.findByRole("button", { name: "Accept r1" })).toBeVisible();
+  await computer.settled();
   expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("region")).toBeNull();
 });
