@@ -1,4 +1,4 @@
-use crate::MenuItemId;
+use crate::{CommandOutcome, MenuItemId};
 use crate::{
     palette::{Favorites, PaletteMemory},
     preferences::KeyboardPreferences,
@@ -147,7 +147,7 @@ pub struct ShortcutsSnapshot {
     pub registered_bindings: Vec<RegisteredKeyBinding>,
     pub terminal_pass_chords: Vec<String>,
     pub last_command_action: String,
-    pub last_command_outcome: String,
+    pub last_command_outcome: Option<CommandOutcome>,
     pub command_dispatch_count: u64,
 }
 
@@ -222,7 +222,7 @@ impl Default for ShortcutsSnapshot {
             registered_bindings: Vec::new(),
             terminal_pass_chords: Vec::new(),
             last_command_action: String::new(),
-            last_command_outcome: String::new(),
+            last_command_outcome: None,
             command_dispatch_count: 0,
         }
     }
