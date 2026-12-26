@@ -17,7 +17,8 @@ use thiserror::Error;
 
 use crate::condition::create_uninitialized_condition_state;
 use crate::schedule::initial_next_run_at;
-use crate::service::RoutinesServiceState;
+use crate::service::{RoutinesServiceState, lacks_condition_source};
+use crate::store::CONDITION_SOURCE_REMOVED_REASON;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,39 +137,18 @@ fn parse_routine_trigger_from_json(
         }
         "condition" => {
             let src = value.get("source").and_then(Value::as_object);
-            let source_kind = src
-                .and_then(|s| s.get("sourceKind"))
-                .and_then(Value::as_str)
-                .unwrap_or("repository")
-                .to_owned();
-            let args_json = src
-                .and_then(|s| s.get("args"))
-                .and_then(|v| serde_json::to_string(v).ok())
-                .unwrap_or_else(|| "{}".to_owned());
-            let source = ConditionSource {
-                source_kind,
-                repo_path: src
-                    .and_then(|s| s.get("repoPath"))
+            let text = |key: &str| {
+                src.and_then(|s| s.get(key))
                     .and_then(Value::as_str)
                     .unwrap_or_default()
-                    .to_owned(),
-                metric: src
-                    .and_then(|s| s.get("metric"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                connection_id: src
-                    .and_then(|s| s.get("connectionId"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                tool_name: src
-                    .and_then(|s| s.get("toolName"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                args_json,
+                    .to_owned()
             };
+            let source = Some(ConditionSource {
+                source_kind: text("sourceKind"),
+                repo_path: text("repoPath"),
+                metric: text("metric"),
+            })
+            .filter(|s| s.source_kind == "repository" && !s.repo_path.is_empty());
             let operator = value
                 .get("operator")
                 .and_then(Value::as_str)
@@ -184,7 +164,7 @@ fn parse_routine_trigger_from_json(
                 "condition",
                 RoutineTrigger {
                     trigger: Some(TriggerOneof::Condition(ConditionTrigger {
-                        source: Some(source),
+                        source,
                         operator,
                         has_threshold: threshold.is_some(),
                         threshold: threshold.unwrap_or(0.0),
@@ -271,8 +251,10 @@ impl RoutinesServiceState {
 
             let (trigger_kind, parsed_trigger) = parse_routine_trigger_from_json(&entry.trigger)
                 .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+            let lacks_source = lacks_condition_source(&parsed_trigger);
+            let enabled = entry.enabled && !lacks_source;
             let next_run_at =
-                initial_next_run_at(&entry.id, &parsed_trigger, entry.enabled, UnixMs(timestamp))
+                initial_next_run_at(&entry.id, &parsed_trigger, enabled, UnixMs(timestamp))
                     .map(|t| t.0);
 
             let mut stored_trigger = entry.trigger.clone();
@@ -288,11 +270,12 @@ impl RoutinesServiceState {
                 "INSERT INTO routine_routines (
                 id, environment_id, bot_id, name, instructions,
                 trigger_kind, trigger_json, model_slot, enabled, cooldown_ms,
-                last_notified_at, last_fired_at, next_run_at, version, created_at, updated_at
+                last_notified_at, last_fired_at, next_run_at, version, created_at, updated_at,
+                disabled_reason
              ) VALUES (
                 ?1, ?2, ?3, ?4, ?5,
                 ?6, ?7, ?8, ?9, ?10,
-                NULL, NULL, ?11, 1, ?12, ?12
+                NULL, NULL, ?11, 1, ?12, ?12, ?13
              )",
                 params![
                     entry.id,
@@ -303,10 +286,11 @@ impl RoutinesServiceState {
                     trigger_kind,
                     trigger_json,
                     entry.model_slot,
-                    i32::from(entry.enabled),
+                    i32::from(enabled),
                     entry.cooldown_ms,
                     next_run_at,
                     timestamp,
+                    lacks_source.then_some(CONDITION_SOURCE_REMOVED_REASON),
                 ],
             )?;
 

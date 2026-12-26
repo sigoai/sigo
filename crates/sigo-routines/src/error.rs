@@ -51,13 +51,3 @@ pub enum AutomationError {
     #[error(transparent)]
     Task(#[from] JoinError),
 }
-
-/// Reason a condition trigger source cannot be read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum ConditionSourceError {
-    #[error("Condition source is missing.")]
-    Missing,
-
-    #[error("ConnectorConditionPort is not configured.")]
-    ConnectorUnavailable,
-}

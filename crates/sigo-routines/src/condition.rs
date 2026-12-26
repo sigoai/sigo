@@ -12,7 +12,7 @@ use tokio::sync::watch;
 pub(crate) const REPOSITORY_CONDITION_TIMEOUT: Duration = Duration::from_secs(5);
 const GIT_MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
-/// Deterministic probe reading returned by a repository or connector condition reader.
+/// Deterministic probe reading of a repository condition.
 #[derive(Debug, Clone)]
 pub(crate) struct ConditionReading {
     pub value: Option<f64>,
@@ -537,9 +537,6 @@ mod tests {
                 source_kind: "repository".to_owned(),
                 repo_path: "/tmp/repo".to_owned(),
                 metric: "dirty_files".to_owned(),
-                connection_id: String::new(),
-                tool_name: String::new(),
-                args_json: String::new(),
             }),
             operator: "gte".to_owned(),
             has_threshold: true,
