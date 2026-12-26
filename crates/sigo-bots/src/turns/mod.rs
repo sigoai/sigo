@@ -12,8 +12,10 @@ use sigo_types::id::{BotId, CliSessionId, ConnectionId, ModelId, ToolCallId, Tur
 
 pub(crate) mod adapters;
 pub(crate) mod compaction;
+mod decisions;
 mod execution;
 mod lifecycle;
+mod messaging;
 pub(crate) mod provider;
 mod rpc;
 mod state_machine;
@@ -22,6 +24,7 @@ mod supervisor;
 pub(crate) mod taint;
 pub(crate) mod tools;
 
+pub use lifecycle::TurnSnapshotError;
 pub use supervisor::TurnSupervisor;
 
 use std::collections::{HashMap, HashSet};
@@ -33,14 +36,6 @@ use crate::records::{BotConversationItem, BotDocument, BotSummary};
 use serde_json::Value;
 use sigo_connectors::{ConnectorApproval, ConnectorToolInput, ConnectorToolResult};
 use sigo_model_access::{ModelReadiness, ModelReadinessFix};
-use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, AnswerDecisionCardResponse, CompactBotContextRequest,
-    CompactBotContextResponse, MarkBotReadRequest, MarkBotReadResponse, ReplyDecisionCardRequest,
-    ReplyDecisionCardResponse, SendBotMessageRequest, SendBotMessageResponse,
-    StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
-    StopBotTurnResponse,
-};
-use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;
@@ -86,20 +81,20 @@ use crate::tasks::{TaskCoordinator, list_bot_tasks_for_snapshot};
 enum BrainTargetError {
     #[error("Model access is not configured on this Runtime.")]
     ModelAccessUnavailable,
-    #[error(transparent)]
+    #[error("{0}")]
     Target(#[from] ModelTargetError),
 }
 
 /// Failure while reading or compacting the context a turn sends to its model.
 #[derive(Debug, Error)]
 pub(crate) enum TurnContextError {
-    #[error(transparent)]
+    #[error("{0}")]
     Document(#[from] io::Error),
-    #[error(transparent)]
+    #[error("{0}")]
     Store(#[from] StoreError),
-    #[error(transparent)]
+    #[error("{0}")]
     Task(#[from] JoinError),
-    #[error(transparent)]
+    #[error("{0}")]
     Machine(#[from] crate::turn_machine::TurnError),
 }
 
@@ -110,12 +105,74 @@ impl IntoDomainError for TurnContextError {
     }
 }
 
+/// A turn command rejected before it could complete.
+#[derive(Debug, Error)]
+enum TurnCommandError {
+    #[error("Bot not found.")]
+    BotNotFound,
+    #[error("Invalid AnswerDecisionCardRequest.")]
+    InvalidAnswer,
+    #[error("Decision card not found.")]
+    DecisionNotFound,
+    #[error("Bot \"{0}\" is paused.")]
+    BotPaused(String),
+    #[error(
+        "The Bot is still answering or waiting for a decision. Stop the turn or answer the card first."
+    )]
+    TurnActive(#[source] crate::turn_machine::TurnError),
+    #[error("{0}")]
+    ModelNotReady(#[from] ModelNotReady),
+    #[error("{0}")]
+    Store(#[from] StoreError),
+    #[error("{0}")]
+    Id(#[from] sigo_types::id::IdError),
+    #[error("{0}")]
+    Context(#[from] TurnContextError),
+}
+
+impl IntoDomainError for TurnCommandError {
+    fn into_domain_error(self) -> DomainError {
+        let (kind, code) = match self {
+            Self::BotNotFound => (ErrorKind::NotFound, codes::BOT_NOT_FOUND),
+            Self::InvalidAnswer => (ErrorKind::InvalidArgument, codes::INVALID_REQUEST),
+            Self::DecisionNotFound => (ErrorKind::NotFound, codes::DECISION_NOT_FOUND),
+            Self::BotPaused(_) => (ErrorKind::FailedPrecondition, codes::BOT_PAUSED),
+            Self::TurnActive(_) => (ErrorKind::FailedPrecondition, codes::BOT_TURN_ACTIVE),
+            Self::ModelNotReady(error) => return error.into_domain_error(),
+            Self::Store(_) | Self::Id(_) | Self::Context(_) => (ErrorKind::Internal, ""),
+        };
+        DomainError::new(kind, code, self.to_string())
+    }
+}
+
+#[derive(Debug, Error)]
+#[error("{name} cannot answer until its model is ready.")]
+struct ModelNotReady {
+    name: String,
+    readiness: Box<ModelReadiness>,
+}
+
+impl IntoDomainError for ModelNotReady {
+    fn into_domain_error(self) -> DomainError {
+        let mut error = DomainError::new(
+            ErrorKind::FailedPrecondition,
+            codes::MODEL_NOT_READY,
+            self.to_string(),
+        );
+        if let Ok(raw) = serde_json::to_string(&model_readiness_to_json(&self.readiness)) {
+            error = error.with_detail("model_readiness", raw);
+        }
+        error.with_detail("http_status", "412")
+    }
+}
+
 /// A tool call that ended without a saved result. The text is shown to the user or the model.
 #[derive(Debug, Error)]
 enum ToolRunError {
     #[error("\"{tool}\" did not run because Sigo could not record it first: {reason}")]
     NotRun {
         tool: String,
+        #[source]
         reason: TurnContextError,
     },
     #[error(
@@ -123,6 +180,7 @@ enum ToolRunError {
     )]
     ResultNotSaved {
         tool: String,
+        #[source]
         reason: TurnContextError,
     },
 }
@@ -193,17 +251,7 @@ impl TurnEngine {
             published_readiness: Arc::new(Mutex::new(HashMap::new())),
             active_turns_token,
         };
-        let computer_name = engine
-            .core
-            .environment_name
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("this computer");
-        if let Ok(report) = engine
-            .core
-            .turn_store
-            .reconcile_on_startup(engine.core.now_ms(), computer_name)
-            .await
+        if let Ok(report) = engine.run_startup_reconciliation().await
             && (!report.interrupted_turns.is_empty() || !report.preserved_parked_turns.is_empty())
         {
             tracing::info!(
@@ -429,18 +477,6 @@ fn clip_str(text: &str, max_chars: usize) -> String {
     }
     let prefix: String = text.chars().take(max_chars.saturating_sub(1)).collect();
     format!("{prefix}\u{2026}")
-}
-
-fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
-}
-
-fn bot_not_found() -> Trailer {
-    Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found.")
-}
-
-fn internal_err(err: impl std::fmt::Display) -> Trailer {
-    Trailer::error(StatusCode::Internal, "", err.to_string())
 }
 
 #[derive(Debug, Clone)]
