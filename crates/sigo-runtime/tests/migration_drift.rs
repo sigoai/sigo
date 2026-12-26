@@ -88,7 +88,7 @@ impl Runtime {
             server,
             RuntimeHostConfig {
                 state_dir: state_dir.to_path_buf(),
-                environment_id: "env-drift".to_owned(),
+                environment_id: "env-drift".parse().unwrap(),
                 environment_name: Some("Drift Mac".to_owned()),
             },
         ));

@@ -5,12 +5,16 @@ use super::{
     encode_trigger_json, map_delivery_row, map_output_row, map_raw_webhook_row, params,
     query_condition_state, query_routine_by_id, query_webhook_endpoint,
 };
+use sigo_types::id::{
+    BotId, DecisionCardId, OperationId, RoutineId, RoutineProposalId, WebhookDeliveryId,
+    WebhookRouteId,
+};
 use sigo_types::patch::Patch;
 
 impl RoutineStore {
     pub(crate) async fn get_condition_state(
         &self,
-        routine_id: &str,
+        routine_id: &RoutineId,
     ) -> Result<ConditionStateSnapshot, StoreError> {
         let routine_id = routine_id.to_owned();
         self.sqlite
@@ -23,7 +27,7 @@ impl RoutineStore {
 
     pub(crate) async fn save_condition_state(
         &self,
-        routine_id: &str,
+        routine_id: &RoutineId,
         state: ConditionStateSnapshot,
         now_ms: i64,
     ) -> Result<(), StoreError> {
@@ -48,7 +52,7 @@ impl RoutineStore {
                     last_error = excluded.last_error,
                     updated_at = excluded.updated_at",
                     params![
-                        routine_id,
+                        routine_id.as_str(),
                         state.state,
                         state.has_baseline_value.then_some(state.baseline_value),
                         state.has_last_value.then_some(state.last_value),
@@ -68,7 +72,7 @@ impl RoutineStore {
 
     pub(crate) async fn set_next_run_at(
         &self,
-        routine_id: &str,
+        routine_id: &RoutineId,
         next_run_at: Option<i64>,
         now_ms: i64,
     ) -> Result<(), StoreError> {
@@ -77,7 +81,7 @@ impl RoutineStore {
             .write_async(move |conn| {
                 conn.execute(
                     "UPDATE routine_routines SET next_run_at = ?1, updated_at = ?2 WHERE id = ?3",
-                    params![next_run_at, now_ms, routine_id],
+                    params![next_run_at, now_ms, routine_id.as_str()],
                 )?;
                 Ok(())
             })
@@ -86,7 +90,7 @@ impl RoutineStore {
 
     pub(crate) async fn get_webhook_endpoint_by_routine_id(
         &self,
-        routine_id: &str,
+        routine_id: &RoutineId,
     ) -> Result<Option<WebhookEndpointRecord>, StoreError> {
         let routine_id = routine_id.to_owned();
         let vault = self.vault.clone();
@@ -99,7 +103,7 @@ impl RoutineStore {
                         ingress_public_key, ingress_private_key_enc, hmac_secret_enc,
                         hmac_header, hmac_algorithm, relay_registered
                  FROM routine_webhook_endpoints WHERE routine_id = ?1",
-                    &routine_id,
+                    routine_id.as_str(),
                 )
             })
             .await
@@ -107,7 +111,7 @@ impl RoutineStore {
 
     pub(crate) async fn get_webhook_endpoint_by_route_id(
         &self,
-        route_id: &str,
+        route_id: &WebhookRouteId,
     ) -> Result<Option<WebhookEndpointRecord>, StoreError> {
         let route_id = route_id.to_owned();
         let vault = self.vault.clone();
@@ -120,7 +124,7 @@ impl RoutineStore {
                         ingress_public_key, ingress_private_key_enc, hmac_secret_enc,
                         hmac_header, hmac_algorithm, relay_registered
                  FROM routine_webhook_endpoints WHERE route_id = ?1",
-                    &route_id,
+                    route_id.as_str(),
                 )
             })
             .await
@@ -151,7 +155,7 @@ impl RoutineStore {
 
     pub(crate) async fn set_webhook_relay_registered(
         &self,
-        route_id: &str,
+        route_id: &WebhookRouteId,
         registered: bool,
         now_ms: i64,
     ) -> Result<(), StoreError> {
@@ -160,13 +164,13 @@ impl RoutineStore {
             let tx = conn.transaction()?;
             tx.execute(
                 "UPDATE routine_webhook_endpoints SET relay_registered = ?1, updated_at = ?2 WHERE route_id = ?3",
-                params![i32::from(registered), now_ms, route_id],
+                params![i32::from(registered), now_ms, route_id.as_str()],
             )?;
-            let routine_id: Option<String> = tx
+            let routine_id: Option<RoutineId> = tx
                 .query_row(
                     "SELECT routine_id FROM routine_webhook_endpoints WHERE route_id = ?1",
-                    params![route_id],
-                    |r| r.get(0),
+                    params![route_id.as_str()],
+                    |r| sigo_store::row_id(r, 0),
                 )
                 .optional()?;
             if let Some(rid) = routine_id
@@ -178,7 +182,7 @@ impl RoutineStore {
                 let trigger_json = encode_trigger_json(trigger)?;
                 tx.execute(
                     "UPDATE routine_routines SET trigger_json = ?1, updated_at = ?2 WHERE id = ?3",
-                    params![trigger_json, now_ms, rid],
+                    params![trigger_json, now_ms, rid.as_str()],
                 )?;
             }
             tx.commit()?;
@@ -188,7 +192,7 @@ impl RoutineStore {
 
     pub(crate) async fn find_delivery_by_dedup_key(
         &self,
-        routine_id: &str,
+        routine_id: &RoutineId,
         dedup_key: &str,
     ) -> Result<Option<InboundDeliveryRecord>, StoreError> {
         let routine_id = routine_id.to_owned();
@@ -201,7 +205,7 @@ impl RoutineStore {
                      FROM routine_inbound_deliveries
                      WHERE routine_id = ?1 AND dedup_key = ?2
                      LIMIT 1",
-                    params![routine_id, dedup_key],
+                    params![routine_id.as_str(), dedup_key],
                     map_delivery_row,
                 )
                 .optional()?;
@@ -216,10 +220,10 @@ impl RoutineStore {
     )]
     pub(crate) async fn record_delivery(
         &self,
-        delivery_id: &str,
-        routine_id: &str,
-        route_id: &str,
-        bot_id: &str,
+        delivery_id: &WebhookDeliveryId,
+        routine_id: &RoutineId,
+        route_id: &WebhookRouteId,
+        bot_id: &BotId,
         dedup_key: &str,
         status: &str,
         received_at: i64,
@@ -241,10 +245,10 @@ impl RoutineStore {
                     received_at, processed_at, coalesced_count, payload_summary, entity_key, created_at
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11)",
                 params![
-                    delivery_id,
-                    routine_id,
-                    route_id,
-                    bot_id,
+                    delivery_id.as_str(),
+                    routine_id.as_str(),
+                    route_id.as_str(),
+                    bot_id.as_str(),
                     dedup_key,
                     status,
                     received_at,
@@ -264,10 +268,10 @@ impl RoutineStore {
     )]
     pub(crate) async fn coalesce_queued_delivery(
         &self,
-        delivery_id: &str,
-        routine_id: &str,
-        route_id: &str,
-        bot_id: &str,
+        delivery_id: &WebhookDeliveryId,
+        routine_id: &RoutineId,
+        route_id: &WebhookRouteId,
+        bot_id: &BotId,
         dedup_key: &str,
         entity_key: &str,
         received_at: i64,
@@ -289,7 +293,7 @@ impl RoutineStore {
                      WHERE routine_id = ?1 AND status = 'queued'
                      ORDER BY received_at DESC
                      LIMIT 1",
-                    params![routine_id],
+                    params![routine_id.as_str()],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
@@ -307,10 +311,10 @@ impl RoutineStore {
                         received_at, processed_at, coalesced_count, payload_summary, entity_key, created_at
                      ) VALUES (?1, ?2, ?3, ?4, ?5, 'coalesced', ?6, ?7, 1, NULL, ?8, ?7)",
                     params![
-                        delivery_id,
-                        routine_id,
-                        route_id,
-                        bot_id,
+                        delivery_id.as_str(),
+                        routine_id.as_str(),
+                        route_id.as_str(),
+                        bot_id.as_str(),
                         dedup_key,
                         received_at,
                         now_ms,
@@ -326,10 +330,10 @@ impl RoutineStore {
                     received_at, processed_at, coalesced_count, payload_summary, entity_key, created_at
                  ) VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, NULL, 1, ?7, ?8, ?9)",
                 params![
-                    delivery_id,
-                    routine_id,
-                    route_id,
-                    bot_id,
+                    delivery_id.as_str(),
+                    routine_id.as_str(),
+                    route_id.as_str(),
+                    bot_id.as_str(),
                     dedup_key,
                     received_at,
                     payload_summary,
@@ -344,9 +348,9 @@ impl RoutineStore {
 
     pub(crate) async fn list_queued_deliveries(
         &self,
-        routine_id: Option<&str>,
+        routine_id: Option<&RoutineId>,
     ) -> Result<Vec<InboundDeliveryRecord>, StoreError> {
-        let routine_id = routine_id.map(str::to_owned);
+        let routine_id = routine_id.cloned();
         self.sqlite
             .read_async(move |conn| {
                 let mut out = Vec::new();
@@ -357,7 +361,7 @@ impl RoutineStore {
                      WHERE routine_id = ?1 AND status = 'queued'
                      ORDER BY received_at ASC",
                 )?;
-                    for row in stmt.query_map(params![rid], map_delivery_row)? {
+                    for row in stmt.query_map(params![rid.as_str()], map_delivery_row)? {
                         out.push(row?);
                     }
                 } else {
@@ -378,7 +382,7 @@ impl RoutineStore {
 
     pub(crate) async fn mark_delivery_status(
         &self,
-        delivery_id: &str,
+        delivery_id: &WebhookDeliveryId,
         status: &str,
         processed_at: i64,
     ) -> Result<(), StoreError> {
@@ -387,7 +391,7 @@ impl RoutineStore {
         self.sqlite.write_async(move |conn| {
             conn.execute(
                 "UPDATE routine_inbound_deliveries SET status = ?1, processed_at = ?2 WHERE delivery_id = ?3",
-                params![status, processed_at, delivery_id],
+                params![status, processed_at, delivery_id.as_str()],
             )?;
             Ok(())
         }).await
@@ -401,12 +405,12 @@ impl RoutineStore {
     /// (preventing cross-restart double-firing).
     pub(crate) async fn record_execution_atomic(
         &self,
-        operation_id: &str,
+        operation_id: &OperationId,
         output: RoutineOutputRecord,
         fired_at: i64,
         notified_at: Option<i64>,
         next_run_at: Patch<Option<i64>>,
-        delivery_id: Option<String>,
+        delivery_id: Option<WebhookDeliveryId>,
     ) -> Result<bool, StoreError> {
         let operation_id = operation_id.to_owned();
         self.sqlite.write_async(move |conn| {
@@ -414,20 +418,20 @@ impl RoutineStore {
             let inserted = tx.execute(
                 "INSERT OR IGNORE INTO routine_execution_ledger (operation_id, routine_id, trigger_kind, created_at)
                  VALUES (?1, ?2, ?3, ?4)",
-                params![operation_id, output.routine_id, output.trigger_kind, fired_at],
+                params![operation_id.as_str(), output.routine_id.as_str(), output.trigger_kind, fired_at],
             )?;
             if inserted == 0 {
                 // Already executed prior to restart: advance next_run_at if needed without double-recording!
                 if let Patch::Set(next_at) = next_run_at {
                     tx.execute(
                         "UPDATE routine_routines SET next_run_at = ?1, updated_at = ?2 WHERE id = ?3",
-                        params![next_at, fired_at, output.routine_id],
+                        params![next_at, fired_at, output.routine_id.as_str()],
                     )?;
                 }
                 if let Some(ref did) = delivery_id {
                     tx.execute(
                         "UPDATE routine_inbound_deliveries SET status = 'processed', processed_at = ?1 WHERE delivery_id = ?2",
-                        params![fired_at, did],
+                        params![fired_at, did.as_str()],
                     )?;
                 }
                 tx.commit()?;
@@ -441,9 +445,9 @@ impl RoutineStore {
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     output.id,
-                    output.routine_id,
-                    output.bot_id,
-                    output.has_turn_id.then_some(output.turn_id),
+                    output.routine_id.as_str(),
+                    output.bot_id.as_str(),
+                    output.has_turn_id.then_some(output.turn_id.as_str()),
                     output.trigger_kind,
                     output.trigger_summary,
                     output.output_text,
@@ -465,7 +469,7 @@ impl RoutineStore {
                              next_run_at = ?3,
                              updated_at = ?1
                          WHERE id = ?4",
-                        params![fired_at, notified_at, next_at, output.routine_id],
+                        params![fired_at, notified_at, next_at, output.routine_id.as_str()],
                     )?;
                 }
                 Patch::Keep => {
@@ -475,7 +479,7 @@ impl RoutineStore {
                              last_notified_at = COALESCE(?2, last_notified_at),
                              updated_at = ?1
                          WHERE id = ?3",
-                        params![fired_at, notified_at, output.routine_id],
+                        params![fired_at, notified_at, output.routine_id.as_str()],
                     )?;
                 }
             }
@@ -483,7 +487,7 @@ impl RoutineStore {
             if let Some(ref did) = delivery_id {
                 tx.execute(
                     "UPDATE routine_inbound_deliveries SET status = 'processed', processed_at = ?1 WHERE delivery_id = ?2",
-                    params![fired_at, did],
+                    params![fired_at, did.as_str()],
                 )?;
             }
 
@@ -494,7 +498,7 @@ impl RoutineStore {
 
     pub(crate) async fn list_recent_outputs(
         &self,
-        routine_id: &str,
+        routine_id: &RoutineId,
         limit: u32,
     ) -> Result<Vec<RoutineOutputRecord>, StoreError> {
         let routine_id = routine_id.to_owned();
@@ -508,7 +512,7 @@ impl RoutineStore {
                  ORDER BY created_at DESC
                  LIMIT ?2",
                 )?;
-                let rows = stmt.query_map(params![routine_id, limit], map_output_row)?;
+                let rows = stmt.query_map(params![routine_id.as_str(), limit], map_output_row)?;
                 let mut out = Vec::new();
                 for r in rows {
                     out.push(r?);
@@ -518,14 +522,14 @@ impl RoutineStore {
             .await
     }
 
-    pub(crate) async fn is_bot_muted(&self, bot_id: &str) -> Result<bool, StoreError> {
+    pub(crate) async fn is_bot_muted(&self, bot_id: &BotId) -> Result<bool, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
             .read_async(move |conn| {
                 let muted: Option<i32> = conn
                     .query_row(
                         "SELECT notifications_muted FROM routine_bot_preferences WHERE bot_id = ?1",
-                        params![bot_id],
+                        params![bot_id.as_str()],
                         |r| r.get(0),
                     )
                     .optional()?;
@@ -536,7 +540,7 @@ impl RoutineStore {
 
     pub(crate) async fn set_bot_muted(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         muted: bool,
         now_ms: i64,
     ) -> Result<bool, StoreError> {
@@ -549,14 +553,14 @@ impl RoutineStore {
                  ON CONFLICT(bot_id) DO UPDATE SET
                     notifications_muted = excluded.notifications_muted,
                     updated_at = excluded.updated_at",
-                    params![bot_id, i32::from(muted), now_ms],
+                    params![bot_id.as_str(), i32::from(muted), now_ms],
                 )?;
                 Ok(muted)
             })
             .await
     }
 
-    pub(crate) async fn list_muted_bot_ids(&self) -> Result<Vec<String>, StoreError> {
+    pub(crate) async fn list_muted_bot_ids(&self) -> Result<Vec<BotId>, StoreError> {
         self.sqlite
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
@@ -564,7 +568,7 @@ impl RoutineStore {
                  WHERE notifications_muted = 1
                  ORDER BY bot_id ASC",
                 )?;
-                let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+                let rows = stmt.query_map([], |row| sigo_store::row_id(row, 0))?;
                 let mut out = Vec::new();
                 for row in rows {
                     out.push(row?);
@@ -607,10 +611,10 @@ impl RoutineStore {
                 )?;
                 let rows = stmt.query_map(params![limit], |row| {
                     Ok(PushableRoutineOutput {
-                        output_id: row.get(0)?,
-                        routine_id: row.get(1)?,
-                        bot_id: row.get(2)?,
-                        turn_id: row.get(3)?,
+                        output_id: sigo_store::row_id(row, 0)?,
+                        routine_id: sigo_store::row_id(row, 1)?,
+                        bot_id: sigo_store::row_id(row, 2)?,
+                        turn_id: sigo_store::row_optional_id(row, 3)?,
                         routine_name: row.get(4)?,
                         trigger_summary: row.get(5)?,
                         output_text: row.get(6)?,
@@ -627,7 +631,7 @@ impl RoutineStore {
     }
 
     /// Returns the distinct Bot ids with queued deliveries for enabled routines.
-    pub(crate) async fn queued_delivery_bot_ids(&self) -> Result<Vec<String>, StoreError> {
+    pub(crate) async fn queued_delivery_bot_ids(&self) -> Result<Vec<BotId>, StoreError> {
         self.sqlite
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
@@ -637,7 +641,7 @@ impl RoutineStore {
                  WHERE d.status = 'queued'
                    AND r.enabled = 1",
                 )?;
-                let rows = stmt.query_map([], |row| row.get(0))?;
+                let rows = stmt.query_map([], |row| sigo_store::row_id(row, 0))?;
                 let mut out = Vec::new();
                 for row in rows {
                     out.push(row?);
@@ -659,11 +663,11 @@ impl RoutineStore {
                     proposal_json, status, stale_reason, created_at, settled_at
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', NULL, ?8, NULL)",
                     params![
-                        proposal.id,
-                        proposal.bot_id,
-                        proposal.card_id,
+                        proposal.id.as_str(),
+                        proposal.bot_id.as_str(),
+                        proposal.card_id.as_ref().map(DecisionCardId::as_str),
                         proposal.action,
-                        proposal.target_routine_id,
+                        proposal.target_routine_id.as_ref().map(RoutineId::as_str),
                         proposal.expected_version,
                         proposal.proposal_json,
                         proposal.now_ms,
@@ -676,8 +680,8 @@ impl RoutineStore {
 
     pub(crate) async fn attach_proposal_card_id(
         &self,
-        proposal_id: &str,
-        card_id: &str,
+        proposal_id: &RoutineProposalId,
+        card_id: &DecisionCardId,
     ) -> Result<(), StoreError> {
         let proposal_id = proposal_id.to_owned();
         let card_id = card_id.to_owned();
@@ -685,7 +689,7 @@ impl RoutineStore {
             .write_async(move |conn| {
                 conn.execute(
                     "UPDATE routine_proposals SET card_id = ?1 WHERE id = ?2",
-                    params![card_id, proposal_id],
+                    params![card_id.as_str(), proposal_id.as_str()],
                 )?;
                 Ok(())
             })
@@ -694,7 +698,7 @@ impl RoutineStore {
 
     pub(crate) async fn get_proposal_by_card_id(
         &self,
-        card_id: &str,
+        card_id: &DecisionCardId,
     ) -> Result<Option<RoutineProposalRecord>, StoreError> {
         let card_id = card_id.to_owned();
         self.sqlite
@@ -704,11 +708,11 @@ impl RoutineStore {
                  FROM routine_proposals
                  WHERE card_id = ?1
                  LIMIT 1",
-                    params![card_id],
+                    params![card_id.as_str()],
                     |row| {
                         Ok(RoutineProposalRecord {
-                            id: row.get(0)?,
-                            bot_id: row.get(1)?,
+                            id: sigo_store::row_id(row, 0)?,
+                            bot_id: sigo_store::row_id(row, 1)?,
                             proposal_json: row.get(2)?,
                             status: row.get(3)?,
                             stale_reason: row.get(4)?,
@@ -723,7 +727,7 @@ impl RoutineStore {
 
     pub(crate) async fn settle_proposal(
         &self,
-        proposal_id: &str,
+        proposal_id: &RoutineProposalId,
         status: &str,
         now_ms: i64,
         stale_reason: Option<&str>,
@@ -737,7 +741,7 @@ impl RoutineStore {
                     "UPDATE routine_proposals
                  SET status = ?1, stale_reason = ?2, settled_at = ?3
                  WHERE id = ?4 AND status = 'pending'",
-                    params![status, stale_reason, now_ms, proposal_id],
+                    params![status, stale_reason, now_ms, proposal_id.as_str()],
                 )?;
                 Ok(changed > 0)
             })

@@ -3,6 +3,7 @@
 //!
 //! Uses the shared hardened Git runner with a 15 s timeout, so no hook or filter of the repository
 //! runs (ADR-0008).
+use sigo_types::id::{BotId, CoreId, RunId};
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -21,8 +22,8 @@ const REV_PARSE_MAX_BYTES: usize = 64 * 1024;
 /// Active isolated Git worktree entry tracked for a Bot run.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct ActiveWorktreeEntry {
-    pub bot_id: String,
-    pub run_id: String,
+    pub bot_id: BotId,
+    pub run_id: RunId,
     pub repo_root: PathBuf,
     pub worktree_path: PathBuf,
 }
@@ -55,7 +56,7 @@ pub(crate) fn sanitize_path_segment(value: &str) -> String {
 }
 
 /// Canonical terminal map key shared by the run supervisor and worktree registry.
-pub(crate) fn run_terminal_key(core_id: &str, address: &str) -> String {
+pub(crate) fn run_terminal_key(core_id: &CoreId, address: &str) -> String {
     format!("{core_id}\0{address}")
 }
 
@@ -110,8 +111,8 @@ fn ensure_inside_worktrees_root(
 /// is inside a committed Git repository; falls back cleanly to `cwd` otherwise.
 pub(crate) async fn prepare_isolated_worktree(
     state_dir: &Path,
-    bot_id: &str,
-    run_id: &str,
+    bot_id: &BotId,
+    run_id: &RunId,
     cwd: &Path,
     branch: Option<&str>,
 ) -> PreparedWorktree {
@@ -134,8 +135,8 @@ pub(crate) async fn prepare_isolated_worktree(
 
     let raw_wt_path = state_dir
         .join("bot-worktrees")
-        .join(sanitize_path_segment(bot_id))
-        .join(sanitize_path_segment(run_id));
+        .join(sanitize_path_segment(bot_id.as_str()))
+        .join(sanitize_path_segment(run_id.as_str()));
     let Ok(worktree_path) = ensure_inside_worktrees_root(state_dir, &raw_wt_path) else {
         return PreparedWorktree {
             run_cwd: cwd.to_path_buf(),
@@ -174,7 +175,11 @@ pub(crate) async fn prepare_isolated_worktree(
         if let GitRunOutcome::Failed { stderr, .. } = &added {
             let said = String::from_utf8_lossy(stderr);
             let said = said.lines().next().unwrap_or_default();
-            tracing::warn!(run_id, said, "Task Run works in the repository itself");
+            tracing::warn!(
+                run_id = run_id.as_str(),
+                said,
+                "Task Run works in the repository itself"
+            );
         }
         let _ = fs::remove_dir_all(&worktree_path);
         return PreparedWorktree {
@@ -218,7 +223,7 @@ pub(crate) async fn remove_isolated_worktree(entry: &ActiveWorktreeEntry) {
 pub(crate) struct BotWorktreeRegistry {
     state_dir: PathBuf,
     by_terminal: Mutex<HashMap<String, ActiveWorktreeEntry>>,
-    by_bot: Mutex<HashMap<String, HashSet<ActiveWorktreeEntry>>>,
+    by_bot: Mutex<HashMap<BotId, HashSet<ActiveWorktreeEntry>>>,
 }
 
 impl BotWorktreeRegistry {
@@ -232,8 +237,8 @@ impl BotWorktreeRegistry {
 
     pub(crate) async fn prepare(
         &self,
-        bot_id: &str,
-        run_id: &str,
+        bot_id: &BotId,
+        run_id: &RunId,
         cwd: &Path,
         branch: Option<&str>,
     ) -> PreparedWorktree {
@@ -261,7 +266,7 @@ impl BotWorktreeRegistry {
         }
     }
 
-    pub(crate) async fn cleanup_bot(&self, bot_id: &str) {
+    pub(crate) async fn cleanup_bot(&self, bot_id: &BotId) {
         let entries: Vec<ActiveWorktreeEntry> = self
             .by_bot
             .lock_unpoisoned()
@@ -270,7 +275,7 @@ impl BotWorktreeRegistry {
             .unwrap_or_default();
         if !entries.is_empty() {
             let mut by_term = self.by_terminal.lock_unpoisoned();
-            by_term.retain(|_, v| v.bot_id != bot_id);
+            by_term.retain(|_, v| &v.bot_id != bot_id);
         }
         for entry in entries {
             remove_isolated_worktree(&entry).await;
@@ -278,7 +283,7 @@ impl BotWorktreeRegistry {
         let bot_dir = self
             .state_dir
             .join("bot-worktrees")
-            .join(sanitize_path_segment(bot_id));
+            .join(sanitize_path_segment(bot_id.as_str()));
         let _ = fs::remove_dir_all(bot_dir);
     }
 }
@@ -332,20 +337,39 @@ mod tests {
         git(&repo, &["commit", "-q", "-m", "initial"]);
 
         let registry = BotWorktreeRegistry::new(state.clone());
-        let prepared = registry.prepare("bot_abc", "run_001", &sub, None).await;
+        let prepared = registry
+            .prepare(
+                &"bot_abc".parse().unwrap(),
+                &"run_001".parse().unwrap(),
+                &sub,
+                None,
+            )
+            .await;
         let entry = prepared.entry.expect("isolated worktree created");
         assert!(entry.worktree_path.exists());
         assert_eq!(prepared.run_cwd, entry.worktree_path.join("packages/app"));
         assert!(prepared.run_cwd.join("hello.txt").exists());
 
-        registry.track(run_terminal_key("core-1", "t1"), entry.clone());
-        registry.release(&run_terminal_key("core-1", "t1")).await;
+        registry.track(
+            run_terminal_key(&"core-1".parse().unwrap(), "t1"),
+            entry.clone(),
+        );
+        registry
+            .release(&run_terminal_key(&"core-1".parse().unwrap(), "t1"))
+            .await;
         assert!(!entry.worktree_path.exists());
 
         // Non-git directory falls back cleanly without error.
         let non_git = root.join("plain");
         fs::create_dir_all(&non_git).unwrap();
-        let plain = registry.prepare("bot_abc", "run_002", &non_git, None).await;
+        let plain = registry
+            .prepare(
+                &"bot_abc".parse().unwrap(),
+                &"run_002".parse().unwrap(),
+                &non_git,
+                None,
+            )
+            .await;
         assert!(plain.entry.is_none());
         assert_eq!(plain.run_cwd, non_git);
 
@@ -384,7 +408,14 @@ mod tests {
         .unwrap();
         fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
 
-        let prepared = prepare_isolated_worktree(&state, "bot_abc", "run_001", &repo, None).await;
+        let prepared = prepare_isolated_worktree(
+            &state,
+            &"bot_abc".parse().unwrap(),
+            &"run_001".parse().unwrap(),
+            &repo,
+            None,
+        )
+        .await;
         let entry = prepared.entry.expect("isolated worktree created");
         assert_eq!(
             fs::read_to_string(entry.worktree_path.join("app.txt")).unwrap(),

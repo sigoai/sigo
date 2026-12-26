@@ -1,5 +1,6 @@
 //! Built-in Bot tool pack (`bot_update_memory`, `bot_read_materials`, `bot_external_send`)
 //! and deterministic local crash-injection barrier helper for ADR-0072 `SIGKILL` tests.
+use sigo_types::id::{BotId, ToolCallId};
 
 use std::fs;
 use std::path::PathBuf;
@@ -16,7 +17,7 @@ use super::taint::{ToolEffect, task_command};
 use crate::files::BotFileStore;
 use crate::presets::count_memory_notes;
 use crate::store::BotStore;
-use crate::tasks::TaskOperationsPort;
+use crate::tasks::TaskCoordinator;
 
 /// Environment variable pointing to a local temporary directory used exclusively by
 /// crash-injection integration tests to synchronize real `SIGKILL` delivery at exact durable
@@ -236,10 +237,10 @@ pub(crate) struct ExecutedToolOutcome {
 pub(crate) async fn execute_builtin_tool(
     store: &BotStore,
     files: &BotFileStore,
-    tasks: Option<&Arc<dyn TaskOperationsPort>>,
+    tasks: Option<&Arc<TaskCoordinator>>,
     now_ms: i64,
-    bot_id: &str,
-    call_id: &str,
+    bot_id: &BotId,
+    call_id: &ToolCallId,
     tool_name: &str,
     args: &Value,
 ) -> ExecutedToolOutcome {
@@ -270,7 +271,7 @@ pub(crate) async fn execute_builtin_tool(
             let idem_key = args
                 .get("idempotencyKey")
                 .and_then(Value::as_str)
-                .unwrap_or(call_id);
+                .unwrap_or(call_id.as_str());
             let client = match reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(Duration::from_secs(30))
@@ -430,7 +431,7 @@ pub(crate) async fn execute_builtin_tool(
     }
 }
 
-async fn read_materials(files: &BotFileStore, bot_id: &str, args: &Value) -> ExecutedToolOutcome {
+async fn read_materials(files: &BotFileStore, bot_id: &BotId, args: &Value) -> ExecutedToolOutcome {
     let doc = args
         .get("document")
         .and_then(Value::as_str)
@@ -478,7 +479,7 @@ async fn read_materials(files: &BotFileStore, bot_id: &str, args: &Value) -> Exe
 async fn update_memory(
     store: &BotStore,
     files: &BotFileStore,
-    bot_id: &str,
+    bot_id: &BotId,
     args: &Value,
     now_ms: i64,
 ) -> ExecutedToolOutcome {

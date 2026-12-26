@@ -5,6 +5,7 @@
 //! - Fresh random 256-bit DEK per secret, wrapped with AES-256-GCM + AAD `"dek:{aad}"`.
 //! - Plaintext encrypted with DEK + AES-256-GCM + AAD `"data:{aad}"`.
 //! - Never links `Security.framework` or `CoreFoundation`; uses workspace `aws-lc-rs`.
+use sigo_types::id::{CredentialId, EnvironmentId};
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -57,7 +58,10 @@ struct EnvelopePayload {
 }
 
 /// Builds the canonical AAD bound to a credential row (matches TS `credentialAad`).
-pub(crate) fn credential_aad(environment_id: &str, credential_id: &str) -> String {
+pub(crate) fn credential_aad(
+    environment_id: &EnvironmentId,
+    credential_id: &CredentialId,
+) -> String {
     format!("sigo:model-credential:v1:{environment_id}:{credential_id}")
 }
 
@@ -270,7 +274,8 @@ mod tests {
             assert_eq!(mode, 0o600);
         }
 
-        let aad = credential_aad("env-1", "cred_abc");
+        let aad = credential_aad(&"env-1".parse().unwrap(), &"cred_abc".parse().unwrap());
+        assert_eq!(aad, "sigo:model-credential:v1:env-1:cred_abc");
         let secret = "sk-ant-test-secret-value-9988";
         let sealed = seal_envelope(secret, &key1, &aad).unwrap();
         assert!(!sealed.contains(secret));

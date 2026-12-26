@@ -10,7 +10,10 @@ use crate::turns::taint::ToolEffect;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
-use sigo_store::StoreError;
+use sigo_store::{StoreError, row_id, row_optional_id};
+use sigo_types::id::{
+    BotId, ConversationItemId, DecisionCardId, OperationId, ToolCallId, TurnId, TurnMessageId,
+};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -43,9 +46,9 @@ pub(crate) fn format_worked_duration(duration_ms: i64) -> String {
 )]
 pub(crate) fn append_conversation_item_tx(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
     kind: &str,
-    turn_id: Option<&str>,
+    turn_id: Option<&TurnId>,
     payload: &Value,
     created_at: i64,
     preview: Option<&str>,
@@ -53,17 +56,26 @@ pub(crate) fn append_conversation_item_tx(
 ) -> Result<(BotConversationItem, BotSummary), StoreError> {
     let next_seq: u32 = conn.query_row(
         "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_conversation_items WHERE bot_id = ?1",
-        params![bot_id],
+        params![bot_id.as_str()],
         |r| r.get(0),
     )?;
-    let item_id = format!("item_{}", short_hex_12());
+    let item_id = ConversationItemId::try_from(format!("item_{}", short_hex_12()))
+        .map_err(std::io::Error::other)?;
     let payload_json =
         serde_json::to_string(payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
 
     conn.execute(
         "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![bot_id, next_seq, item_id, kind, turn_id, payload_json, created_at],
+        params![
+            bot_id.as_str(),
+            next_seq,
+            item_id.as_str(),
+            kind,
+            turn_id.map(TurnId::as_str),
+            payload_json,
+            created_at,
+        ],
     )?;
 
     if let Some(preview_text) = preview {
@@ -76,7 +88,7 @@ pub(crate) fn append_conversation_item_tx(
                      last_activity_at = MAX(last_activity_at, ?3),
                      updated_at = ?3
                  WHERE id = ?4",
-                params![next_seq, preview_text, created_at, bot_id],
+                params![next_seq, preview_text, created_at, bot_id.as_str()],
             )?;
         } else {
             conn.execute(
@@ -86,7 +98,7 @@ pub(crate) fn append_conversation_item_tx(
                      last_activity_at = MAX(last_activity_at, ?3),
                      updated_at = ?3
                  WHERE id = ?4",
-                params![next_seq, preview_text, created_at, bot_id],
+                params![next_seq, preview_text, created_at, bot_id.as_str()],
             )?;
         }
     } else if mark_read {
@@ -97,7 +109,7 @@ pub(crate) fn append_conversation_item_tx(
                  last_activity_at = MAX(last_activity_at, ?2),
                  updated_at = ?2
              WHERE id = ?3",
-            params![next_seq, created_at, bot_id],
+            params![next_seq, created_at, bot_id.as_str()],
         )?;
     } else {
         conn.execute(
@@ -105,7 +117,7 @@ pub(crate) fn append_conversation_item_tx(
              SET last_activity_at = MAX(last_activity_at, ?1),
                  updated_at = ?1
              WHERE id = ?2",
-            params![created_at, bot_id],
+            params![created_at, bot_id.as_str()],
         )?;
     }
 
@@ -113,7 +125,7 @@ pub(crate) fn append_conversation_item_tx(
         "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
          FROM bot_conversation_items
          WHERE bot_id = ?1 AND seq = ?2",
-        params![bot_id, next_seq],
+        params![bot_id.as_str(), next_seq],
         map_item_row,
     )?;
     let bot = query_bot_by_id(conn, bot_id)?
@@ -127,33 +139,34 @@ pub(crate) fn append_conversation_item_tx(
 )]
 pub(crate) fn append_turn_message_tx(
     conn: &Connection,
-    bot_id: &str,
-    turn_id: &str,
+    bot_id: &BotId,
+    turn_id: &TurnId,
     role: &str,
     tool_name: Option<&str>,
-    tool_call_id: Option<&str>,
+    tool_call_id: Option<&ToolCallId>,
     content: &str,
     tainted: bool,
     created_at: i64,
 ) -> Result<(), StoreError> {
     let next_seq: u32 = conn.query_row(
         "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_turn_messages WHERE bot_id = ?1 AND turn_id = ?2",
-        params![bot_id, turn_id],
+        params![bot_id.as_str(), turn_id.as_str()],
         |r| r.get(0),
     )?;
-    let id = format!("tmsg_{}", short_hex_12());
+    let id = TurnMessageId::try_from(format!("tmsg_{}", short_hex_12()))
+        .map_err(std::io::Error::other)?;
     conn.execute(
         "INSERT INTO bot_turn_messages (
             id, bot_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
-            id,
-            bot_id,
-            turn_id,
+            id.as_str(),
+            bot_id.as_str(),
+            turn_id.as_str(),
             next_seq,
             role,
             tool_name,
-            tool_call_id,
+            tool_call_id.map(ToolCallId::as_str),
             content,
             i32::from(tainted),
             created_at,
@@ -164,7 +177,7 @@ pub(crate) fn append_turn_message_tx(
 
 pub(crate) fn create_or_dedupe_card_tx(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
     kind: &str,
     intent_hash: &str,
     payload: &Value,
@@ -177,7 +190,7 @@ pub(crate) fn create_or_dedupe_card_tx(
                     answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
              FROM bot_decision_cards
              WHERE scope_id = ?1 AND intent_hash = ?2 AND status = 'pending'",
-            params![bot_id, intent_hash],
+            params![bot_id.as_str(), intent_hash],
             map_card_row,
         )
         .optional()?;
@@ -187,14 +200,15 @@ pub(crate) fn create_or_dedupe_card_tx(
                 "UPDATE bot_decision_cards
                  SET status = 'expired', version = version + 1, updated_at = ?1, settled_at = ?1
                  WHERE id = ?2 AND status = 'pending' AND version = ?3",
-                params![now_ms, card.id, card.version],
+                params![now_ms, card.id.as_str(), card.version],
             )?;
         } else {
             return Ok((false, card));
         }
     }
 
-    let id = format!("card_{}", short_hex_12());
+    let id = DecisionCardId::try_from(format!("card_{}", short_hex_12()))
+        .map_err(std::io::Error::other)?;
     let payload_json =
         serde_json::to_string(payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     conn.execute(
@@ -203,8 +217,8 @@ pub(crate) fn create_or_dedupe_card_tx(
             created_at, updated_at, expires_at
          ) VALUES (?1, ?2, ?3, ?4, 'pending', 1, ?5, ?6, ?6, ?7)",
         params![
-            id,
-            bot_id,
+            id.as_str(),
+            bot_id.as_str(),
             kind,
             intent_hash,
             payload_json,
@@ -219,8 +233,8 @@ pub(crate) fn create_or_dedupe_card_tx(
 
 pub(crate) fn expire_stale_turn_error_cards_tx(
     conn: &Connection,
-    bot_id: &str,
-    answered_turn_id: &str,
+    bot_id: &BotId,
+    answered_turn_id: &TurnId,
     now_ms: i64,
 ) -> Result<Vec<DecisionCardView>, StoreError> {
     let cards = query_cards_by_bot(conn, bot_id)?;
@@ -233,7 +247,7 @@ pub(crate) fn expire_stale_turn_error_cards_tx(
         if !matches!(cause, Some("model" | "interrupted")) {
             continue;
         }
-        if card.payload.get("turnId").and_then(Value::as_str) == Some(answered_turn_id) {
+        if card.payload.get("turnId").and_then(Value::as_str) == Some(answered_turn_id.as_str()) {
             continue;
         }
         let changed = conn.execute(
@@ -242,7 +256,7 @@ pub(crate) fn expire_stale_turn_error_cards_tx(
                  stale_reason = 'A newer message already went through',
                  updated_at = ?1, settled_at = ?1
              WHERE id = ?2 AND status = 'pending' AND version = ?3",
-            params![now_ms, card.id, card.version],
+            params![now_ms, card.id.as_str(), card.version],
         )?;
         if changed == 1
             && let Some(updated) = query_card_by_id(conn, &card.id)?
@@ -255,13 +269,13 @@ pub(crate) fn expire_stale_turn_error_cards_tx(
 
 pub(crate) fn recompute_needs_you_count_tx(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
     now_ms: i64,
 ) -> Result<(), StoreError> {
     sync_bot_task_counts_tx(conn, bot_id)?;
     conn.execute(
         "UPDATE bot_bots SET updated_at = ?1 WHERE id = ?2",
-        params![now_ms, bot_id],
+        params![now_ms, bot_id.as_str()],
     )?;
     Ok(())
 }
@@ -411,14 +425,14 @@ pub(crate) fn validate_card_answer(
 
 pub(crate) fn query_turn_by_id(
     conn: &Connection,
-    turn_id: &str,
+    turn_id: &TurnId,
 ) -> Result<Option<TurnRecord>, StoreError> {
     conn.query_row(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
                 parked_call_id, prompt_text, updated_at
          FROM bot_turns WHERE id = ?1",
-        params![turn_id],
+        params![turn_id.as_str()],
         map_turn_row,
     )
     .optional()
@@ -427,14 +441,14 @@ pub(crate) fn query_turn_by_id(
 
 pub(crate) fn query_turn_by_op(
     conn: &Connection,
-    op_id: &str,
+    op_id: &OperationId,
 ) -> Result<Option<TurnRecord>, StoreError> {
     conn.query_row(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
                 parked_call_id, prompt_text, updated_at
          FROM bot_turns WHERE operation_id = ?1",
-        params![op_id],
+        params![op_id.as_str()],
         map_turn_row,
     )
     .optional()
@@ -443,8 +457,8 @@ pub(crate) fn query_turn_by_op(
 
 pub(crate) fn query_tool_call(
     conn: &Connection,
-    bot_id: &str,
-    call_id: &str,
+    bot_id: &BotId,
+    call_id: &ToolCallId,
 ) -> Result<Option<ToolIdempotencyRecord>, StoreError> {
     conn.query_row(
         "SELECT bot_id, pi_tool_call_id, turn_id, tool_name, effect_class,
@@ -452,7 +466,7 @@ pub(crate) fn query_tool_call(
                 signal_key, card_id, tainted_at_call, updated_at
          FROM bot_tool_idempotency
          WHERE bot_id = ?1 AND pi_tool_call_id = ?2",
-        params![bot_id, call_id],
+        params![bot_id.as_str(), call_id.as_str()],
         map_tool_row,
     )
     .optional()
@@ -461,13 +475,13 @@ pub(crate) fn query_tool_call(
 
 pub(crate) fn query_card_by_id(
     conn: &Connection,
-    card_id: &str,
+    card_id: &DecisionCardId,
 ) -> Result<Option<DecisionCardView>, StoreError> {
     conn.query_row(
         "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
                 answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
          FROM bot_decision_cards WHERE id = ?1",
-        params![card_id],
+        params![card_id.as_str()],
         map_card_row,
     )
     .optional()
@@ -476,7 +490,7 @@ pub(crate) fn query_card_by_id(
 
 pub(crate) fn query_cards_by_bot(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Vec<DecisionCardView>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
@@ -485,7 +499,7 @@ pub(crate) fn query_cards_by_bot(
          WHERE scope_id = ?1
          ORDER BY created_at ASC, id ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id], map_card_row)?;
+    let rows = stmt.query_map(params![bot_id.as_str()], map_card_row)?;
     let mut out = Vec::new();
     for r in rows {
         out.push(r?);
@@ -495,20 +509,20 @@ pub(crate) fn query_cards_by_bot(
 
 pub(crate) fn query_compaction_mirror(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Option<CompactionMirrorRecord>, StoreError> {
     conn.query_row(
         "SELECT bot_id, compaction_epoch, summary, constraints_json,
                 compacted_through_seq, tainted, updated_at
          FROM bot_compaction_mirror
          WHERE bot_id = ?1",
-        params![bot_id],
+        params![bot_id.as_str()],
         |r| {
             let constraints_raw: String = r.get(3)?;
             let constraints: Vec<ConstraintLedgerEntry> =
                 serde_json::from_str(&constraints_raw).unwrap_or_default();
             Ok(CompactionMirrorRecord {
-                bot_id: r.get(0)?,
+                bot_id: row_id(r, 0)?,
                 compaction_epoch: r.get(1)?,
                 summary: r.get(2)?,
                 constraints,
@@ -524,9 +538,9 @@ pub(crate) fn query_compaction_mirror(
 
 pub(crate) fn map_turn_row(row: &Row<'_>) -> rusqlite::Result<TurnRecord> {
     Ok(TurnRecord {
-        id: row.get(0)?,
-        bot_id: row.get(1)?,
-        operation_id: row.get(2)?,
+        id: row_id(row, 0)?,
+        bot_id: row_id(row, 1)?,
+        operation_id: row_id(row, 2)?,
         kind: row.get(3)?,
         status: row.get(4)?,
         tainted: row.get::<_, i32>(5)? != 0,
@@ -534,8 +548,8 @@ pub(crate) fn map_turn_row(row: &Row<'_>) -> rusqlite::Result<TurnRecord> {
         started_at: row.get(7)?,
         finished_at: row.get(8)?,
         steering_count: row.get(9)?,
-        parked_card_id: row.get(10)?,
-        parked_call_id: row.get(11)?,
+        parked_card_id: row_optional_id(row, 10)?,
+        parked_call_id: row_optional_id(row, 11)?,
         prompt_text: row.get(12)?,
         updated_at: row.get(13)?,
     })
@@ -546,18 +560,18 @@ pub(crate) fn map_tool_row(row: &Row<'_>) -> rusqlite::Result<ToolIdempotencyRec
     let result_raw: Option<String> = row.get(8)?;
     let result = result_raw.and_then(|raw| serde_json::from_str::<ToolExecutionResult>(&raw).ok());
     Ok(ToolIdempotencyRecord {
-        bot_id: row.get(0)?,
-        pi_tool_call_id: row.get(1)?,
-        turn_id: row.get(2)?,
+        bot_id: row_id(row, 0)?,
+        pi_tool_call_id: row_id(row, 1)?,
+        turn_id: row_id(row, 2)?,
         tool_name: row.get(3)?,
         effect_class: ToolEffect::from_str_lossy(&effect_raw),
         args_json: row.get(5)?,
         args_hash: row.get(6)?,
         status: row.get(7)?,
         result,
-        task_id: row.get(9)?,
+        task_id: row_optional_id(row, 9)?,
         signal_key: row.get(10)?,
-        card_id: row.get(11)?,
+        card_id: row_optional_id(row, 11)?,
         tainted_at_call: row.get::<_, i32>(12)? != 0,
         updated_at: row.get(13)?,
     })
@@ -578,14 +592,18 @@ pub(crate) fn map_card_row(row: &Row<'_>) -> rusqlite::Result<DecisionCardView> 
     let task_id = payload
         .get("taskId")
         .and_then(Value::as_str)
-        .map(ToOwned::to_owned);
+        .map(sigo_types::id::TaskId::try_from)
+        .transpose()
+        .map_err(|err| {
+            rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(err))
+        })?;
     let task_number = payload
         .get("taskNumber")
         .and_then(Value::as_u64)
         .and_then(|n| u32::try_from(n).ok());
     Ok(DecisionCardView {
-        id: row.get(0)?,
-        bot_id: row.get(1)?,
+        id: row_id(row, 0)?,
+        bot_id: row_id(row, 1)?,
         task_id,
         task_number,
         kind: row.get(2)?,

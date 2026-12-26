@@ -1,5 +1,6 @@
 //! Canonical model provider catalog, coding plan metadata, and pure helper functions
 //! matching `contexts/model-access/src/{provider-registry,contract-readiness,contract-helpers}.ts`.
+use sigo_types::id::ModelId;
 
 use sigo_protocol::model_access::v1::DetectedCliAgent;
 
@@ -13,9 +14,9 @@ pub(crate) const LEGACY_CODING_PLAN_MODEL_IDS: &[&str] =
     &["claude-sonnet-4-5", "gpt-5-codex", "antigravity-pro"];
 
 /// Normalizes legacy coding plan placeholder IDs to `"default"`.
-pub(crate) fn coding_plan_model_id(model_id: &str) -> &str {
-    if LEGACY_CODING_PLAN_MODEL_IDS.contains(&model_id) {
-        CODING_PLAN_DEFAULT_MODEL_ID
+pub(crate) fn coding_plan_model_id(model_id: ModelId) -> ModelId {
+    if LEGACY_CODING_PLAN_MODEL_IDS.contains(&model_id.as_str()) {
+        ModelId::from_static(CODING_PLAN_DEFAULT_MODEL_ID)
     } else {
         model_id
     }
@@ -313,10 +314,19 @@ mod tests {
     #[test]
     fn legacy_coding_plan_model_ids_normalize_to_default() {
         for legacy in ["claude-sonnet-4-5", "gpt-5-codex", "antigravity-pro"] {
-            assert_eq!(coding_plan_model_id(legacy), "default");
+            assert_eq!(
+                coding_plan_model_id(legacy.parse().unwrap()).as_str(),
+                "default"
+            );
         }
-        assert_eq!(coding_plan_model_id("opus"), "opus");
-        assert_eq!(coding_plan_model_id("default"), "default");
+        assert_eq!(
+            coding_plan_model_id("opus".parse().unwrap()).as_str(),
+            "opus"
+        );
+        assert_eq!(
+            coding_plan_model_id("default".parse().unwrap()).as_str(),
+            "default"
+        );
     }
 
     #[test]

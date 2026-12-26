@@ -1,19 +1,20 @@
 use super::{
-    BOT_CONVERSATION_PROTOCOL_VERSION, BotDocument, BotId, BotSummary, BrainTargetError,
-    CliCursorRecord, DecisionCardView, FinishedCliSession, HashMap, MAX_SUMMARY_CHARS,
-    MAX_TAIL_LINE_CHARS, ModelTargetError, MutexExt, ProviderFailure, ProviderStreamEvent,
-    ResolvedBrainTarget, ResolvedModelTarget, StartupRecoveryReport, StatusCode, StoreError,
-    StreamEventEnvelope, Trailer, TurnEngine, Value, bot_document_to_json, bot_item_to_json,
-    bot_not_found, bot_summary_to_json, clip_str, codes, compute_cli_cursor_prefix_hash,
-    internal_err, list_bot_tasks_for_snapshot, model_readiness_to_json,
+    BOT_CONVERSATION_PROTOCOL_VERSION, BotDocument, BotSummary, BrainTargetError, CliCursorRecord,
+    DecisionCardView, FinishedCliSession, HashMap, MAX_SUMMARY_CHARS, MAX_TAIL_LINE_CHARS,
+    MutexExt, ProviderFailure, ProviderStreamEvent, ResolvedBrainTarget, ResolvedModelTarget,
+    StartupRecoveryReport, StatusCode, StoreError, StreamEventEnvelope, Trailer, TurnEngine, Value,
+    bot_document_to_json, bot_item_to_json, bot_not_found, bot_summary_to_json, clip_str, codes,
+    compute_cli_cursor_prefix_hash, internal_err, list_bot_tasks_for_snapshot,
+    model_readiness_to_json,
 };
+use sigo_types::id::{BotId, ConversationItemId, TurnId};
 
 impl TurnEngine {
     /// Opens (or deduplicates) a standalone `DecisionCard` for a Bot, optionally marking the Bot
     /// read immediately (used for first-run onboarding `Connect services` SettingsCards).
     pub async fn open_decision_card(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         kind: &str,
         intent_key: &str,
         payload: &Value,
@@ -87,25 +88,23 @@ impl TurnEngine {
     }
 
     /// Auto-assigns the first Ready coding plan to a newly created Bot (ADR-0057 / SIGO-638).
-    pub async fn auto_assign_ready_coding_plan(&self, bot_id: &str) {
+    pub async fn auto_assign_ready_coding_plan(&self, bot_id: &BotId) {
         let Some(ref ma) = self.ports.model_access else {
             return;
         };
-        let Ok(bot_id) = BotId::try_from(bot_id.to_owned()) else {
-            return;
-        };
-        ma.auto_assign_ready_coding_plan(&bot_id).await;
+
+        ma.auto_assign_ready_coding_plan(bot_id).await;
     }
 
     /// Computes JSON `BotModelReadiness` for `bot_id`, or `None` if ModelAccess is absent.
-    pub async fn model_readiness_value(&self, bot_id: &str) -> Option<Value> {
+    pub async fn model_readiness_value(&self, bot_id: &BotId) -> Option<Value> {
         let ma = self.ports.model_access.as_ref()?;
-        let bot_id = BotId::try_from(bot_id.to_owned()).ok()?;
-        let readiness = ma.model_readiness(&bot_id).await;
+
+        let readiness = ma.model_readiness(bot_id).await;
         Some(model_readiness_to_json(&readiness))
     }
 
-    pub async fn model_readiness_json(&self, bot_id: &str) -> String {
+    pub async fn model_readiness_json(&self, bot_id: &BotId) -> String {
         self.model_readiness_value(bot_id)
             .await
             .and_then(|v| serde_json::to_string(&v).ok())
@@ -113,18 +112,18 @@ impl TurnEngine {
     }
 
     /// Publishes `model_readiness_updated` events for any Bot whose readiness changed.
-    pub async fn publish_model_readiness(&self, bot_ids: Option<&[String]>) {
+    pub async fn publish_model_readiness(&self, bot_ids: Option<&[BotId]>) {
         if self.ports.model_access.is_none() {
             return;
         }
-        let ids: Vec<String> = match bot_ids {
+        let ids: Vec<BotId> = match bot_ids {
             Some(list) => list.to_vec(),
             None => self
                 .core
                 .bot_store
                 .list_bots()
                 .await
-                .map(|bots| bots.into_iter().map(|b| b.id).collect())
+                .map(|bots| bots.into_iter().filter_map(|b| b.id.parse().ok()).collect())
                 .unwrap_or_default(),
         };
         for bot_id in ids {
@@ -170,23 +169,23 @@ impl TurnEngine {
         }
     }
 
-    pub fn active_turn_json(&self, bot_id: &str) -> String {
+    pub fn active_turn_json(&self, bot_id: &BotId) -> String {
         self.supervisor.active_turn_json(bot_id)
     }
 
-    pub fn active_turn_value(&self, bot_id: &str) -> Value {
+    pub fn active_turn_value(&self, bot_id: &BotId) -> Value {
         self.supervisor.active_turn_value(bot_id)
     }
 
-    pub fn is_bot_busy(&self, bot_id: &str) -> bool {
+    pub fn is_bot_busy(&self, bot_id: &BotId) -> bool {
         self.supervisor.is_bot_busy(bot_id)
     }
 
-    pub async fn wait_for_turn_idle(&self, bot_id: &str) {
+    pub async fn wait_for_turn_idle(&self, bot_id: &BotId) {
         self.supervisor.wait_for_turn_idle(bot_id).await;
     }
 
-    pub async fn cancel_active_turn_for_migration(&self, bot_id: &str) {
+    pub async fn cancel_active_turn_for_migration(&self, bot_id: &BotId) {
         self.supervisor
             .cancel_active_turn_for_migration(bot_id)
             .await;
@@ -196,30 +195,36 @@ impl TurnEngine {
         self.core.emit_bots_updated().await;
     }
 
-    pub fn emit_documents_updated(&self, bot: &BotSummary, documents: &[BotDocument]) {
-        self.core.emit_documents_updated(bot, documents);
+    pub fn emit_documents_updated(
+        &self,
+        bot_id: &BotId,
+        bot: &BotSummary,
+        documents: &[BotDocument],
+    ) {
+        self.core.emit_documents_updated(bot_id, bot, documents);
     }
 
-    pub async fn emit_bot_deleted(&self, bot_id: &str) {
+    pub async fn emit_bot_deleted(&self, bot_id: &BotId) {
         self.supervisor.cancel_bot(bot_id);
         self.core.emit_bot_deleted(bot_id).await;
     }
 
     pub(crate) async fn load_documents(
         &self,
+        bot_id: &BotId,
         bot: &BotSummary,
     ) -> Result<Vec<BotDocument>, Trailer> {
         let soul = self
             .core
             .files
-            .read_document(&bot.id, "soul")
+            .read_document(bot_id, "soul")
             .await
             .map_err(internal_err)?
             .unwrap_or_default();
         let memory = self
             .core
             .files
-            .read_document(&bot.id, "memory")
+            .read_document(bot_id, "memory")
             .await
             .map_err(internal_err)?
             .unwrap_or_default();
@@ -243,7 +248,7 @@ impl TurnEngine {
 
     pub async fn build_snapshot_event(
         &self,
-        bot_id: Option<&str>,
+        bot_id: Option<&BotId>,
     ) -> Result<StreamEventEnvelope, Trailer> {
         let bots = self
             .core
@@ -270,7 +275,7 @@ impl TurnEngine {
                 .list_items(target_id)
                 .await
                 .map_err(internal_err)?;
-            let documents = self.load_documents(&bot).await?;
+            let documents = self.load_documents(target_id, &bot).await?;
             let cards = self
                 .core
                 .turn_store
@@ -333,17 +338,21 @@ impl TurnEngine {
         &self,
         kind: &str,
         revision: i64,
-        bot_id: Option<&str>,
+        bot_id: Option<&BotId>,
         payload: &Value,
     ) {
         self.core.emit_event(kind, revision, bot_id, payload);
     }
 
-    pub(super) async fn require_ready_model(&self, bot: &BotSummary) -> Result<(), Trailer> {
+    pub(super) async fn require_ready_model(
+        &self,
+        bot_id: &BotId,
+        bot: &BotSummary,
+    ) -> Result<(), Trailer> {
         let Some(ref ma) = self.ports.model_access else {
             return Ok(());
         };
-        let readiness = self.model_readiness_value(&bot.id).await;
+        let readiness = self.model_readiness_value(bot_id).await;
         if readiness
             .as_ref()
             .and_then(|r| r.get("state"))
@@ -354,21 +363,21 @@ impl TurnEngine {
         }
         // Re-probe host runtimes once before refusing send (ADR-0057).
         let () = ma.refresh_host_runtimes(false).await;
-        let readiness = self.model_readiness_value(&bot.id).await;
+        let readiness = self.model_readiness_value(bot_id).await;
         if readiness
             .as_ref()
             .and_then(|r| r.get("state"))
             .and_then(Value::as_str)
             == Some("ready")
         {
-            self.publish_model_readiness(Some(std::slice::from_ref(&bot.id)))
+            self.publish_model_readiness(Some(std::slice::from_ref(bot_id)))
                 .await;
             return Ok(());
         }
 
         // Force-publish readiness so open clients show the fix card immediately.
-        self.published_readiness.lock_unpoisoned().remove(&bot.id);
-        self.publish_model_readiness(Some(std::slice::from_ref(&bot.id)))
+        self.published_readiness.lock_unpoisoned().remove(bot_id);
+        self.publish_model_readiness(Some(std::slice::from_ref(bot_id)))
             .await;
 
         let mut details = HashMap::new();
@@ -388,14 +397,12 @@ impl TurnEngine {
 
     pub(super) async fn resolve_brain_target(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<ResolvedBrainTarget, BrainTargetError> {
         let Some(ref ma) = self.ports.model_access else {
             return Err(BrainTargetError::ModelAccessUnavailable);
         };
-        let bot_id = BotId::try_from(bot_id.to_owned())
-            .map_err(|_| BrainTargetError::Target(ModelTargetError::NoModel))?;
-        let target = ma.resolve_model_target(&bot_id).await?;
+        let target = ma.resolve_model_target(bot_id).await?;
         Ok(match target {
             ResolvedModelTarget::SubscriptionCli {
                 adapter,
@@ -428,21 +435,21 @@ impl TurnEngine {
         })
     }
 
-    pub(super) fn push_live_activity(&self, bot_id: &str, entry: Value) {
+    pub(super) fn push_live_activity(&self, bot_id: &BotId, entry: Value) {
         self.supervisor.push_live_activity(bot_id, entry);
     }
 
     pub(super) fn apply_provider_stream_event(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         evt: ProviderStreamEvent,
     ) {
         self.supervisor
             .apply_provider_stream_event(bot_id, turn_id, evt);
     }
 
-    pub(super) async fn release_active_turn_for_park(&self, bot_id: &str, turn_id: &str) {
+    pub(super) async fn release_active_turn_for_park(&self, bot_id: &BotId, turn_id: &TurnId) {
         let done = self.supervisor.take_parked(bot_id, turn_id).await;
         if let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id).await {
             let rev = self.next_revision();
@@ -467,8 +474,8 @@ impl TurnEngine {
 
     pub(super) async fn finish_done(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         started_at: i64,
         reply_text: &str,
         cli_session: Option<FinishedCliSession<'_>>,
@@ -597,8 +604,8 @@ impl TurnEngine {
 
     pub(super) async fn finish_aborted(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         started_at: i64,
         partial_text: &str,
     ) {
@@ -690,10 +697,10 @@ impl TurnEngine {
 
     pub(super) async fn finish_failed(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         started_at: i64,
-        retry_item_id: Option<&str>,
+        retry_item_id: Option<&ConversationItemId>,
         failure: ProviderFailure,
     ) {
         let finished_at = self.core.now_ms();
@@ -729,7 +736,7 @@ impl TurnEngine {
             });
             if let Some(obj) = p.as_object_mut() {
                 if let Some(item_id) = retry_item_id {
-                    obj.insert("retryItemId".to_owned(), Value::String(item_id.to_owned()));
+                    obj.insert("retryItemId".to_owned(), Value::String(item_id.to_string()));
                 }
                 if let Some(ref label) = failure.agent_label {
                     obj.insert("agentLabel".to_owned(), Value::String(label.clone()));

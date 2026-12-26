@@ -1,6 +1,8 @@
 //! Bot migration bundle DTOs and the routine-table import bridge used by the Runtime shell
 //! inside its atomic `bots.sqlite` transaction.
 
+use sigo_types::id::{BotId, EnvironmentId, RoutineId, WebhookRouteId};
+
 use std::collections::HashMap;
 
 use rusqlite::{Connection, params};
@@ -22,7 +24,7 @@ use crate::service::RoutinesServiceState;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebhookRouteMigrationRecord {
-    pub route_id: String,
+    pub route_id: WebhookRouteId,
     pub token_hash: String,
     pub url_origin: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -37,7 +39,7 @@ pub struct WebhookRouteMigrationRecord {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoutineMigrationEntry {
-    pub id: String,
+    pub id: RoutineId,
     pub name: String,
     pub instructions: String,
     pub trigger: Value,
@@ -64,7 +66,7 @@ impl RoutineMigrationEntry {
 #[serde(rename_all = "camelCase")]
 pub struct BotRoutinesMigrationBundle {
     pub version: u32,
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub notifications_muted: bool,
     #[serde(default)]
     pub routines: Vec<RoutineMigrationEntry>,
@@ -80,10 +82,10 @@ pub struct PreparedWebhookKeys {
 /// Route repoint target returned after importing a webhook routine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepointedWebhookRoute {
-    pub route_id: String,
-    pub routine_id: String,
-    pub bot_id: String,
-    pub target_environment_id: String,
+    pub route_id: WebhookRouteId,
+    pub routine_id: RoutineId,
+    pub bot_id: BotId,
+    pub target_environment_id: EnvironmentId,
     pub target_ingress_public_key: String,
 }
 
@@ -247,10 +249,10 @@ impl RoutinesServiceState {
     pub fn import_migration_routines_tx(
         &self,
         tx: &Connection,
-        env_id: &str,
-        bot_id: &str,
+        env_id: &EnvironmentId,
+        bot_id: &BotId,
         bundle: &BotRoutinesMigrationBundle,
-        prepared_keys: &HashMap<String, PreparedWebhookKeys>,
+        prepared_keys: &HashMap<RoutineId, PreparedWebhookKeys>,
         timestamp: i64,
     ) -> Result<Vec<RepointedWebhookRoute>, StoreError> {
         tx.execute(
@@ -259,14 +261,18 @@ impl RoutinesServiceState {
          ON CONFLICT (bot_id) DO UPDATE SET
             notifications_muted = excluded.notifications_muted,
             updated_at = excluded.updated_at",
-            params![bot_id, i32::from(bundle.notifications_muted), timestamp],
+            params![
+                bot_id.as_str(),
+                i32::from(bundle.notifications_muted),
+                timestamp
+            ],
         )?;
 
         let mut repoint_targets = Vec::new();
         for entry in &bundle.routines {
             tx.execute(
                 "DELETE FROM routine_routines WHERE id = ?1",
-                params![entry.id],
+                params![entry.id.as_str()],
             )?;
 
             let (trigger_kind, parsed_trigger) = parse_routine_trigger_from_json(&entry.trigger)
@@ -295,9 +301,9 @@ impl RoutinesServiceState {
                 NULL, NULL, ?11, 1, ?12, ?12
              )",
                 params![
-                    entry.id,
-                    env_id,
-                    bot_id,
+                    entry.id.as_str(),
+                    env_id.as_str(),
+                    bot_id.as_str(),
                     entry.name,
                     entry.instructions,
                     trigger_kind,
@@ -328,7 +334,7 @@ impl RoutinesServiceState {
                     consecutive_errors = 0,
                     last_error = NULL,
                     updated_at = excluded.updated_at",
-                params![entry.id, init.state, timestamp],
+                params![entry.id.as_str(), init.state, timestamp],
             )?;
             }
 
@@ -378,10 +384,10 @@ impl RoutinesServiceState {
                     relay_registered = excluded.relay_registered,
                     updated_at = excluded.updated_at",
                     params![
-                        wh.route_id,
-                        entry.id,
-                        bot_id,
-                        env_id,
+                        wh.route_id.as_str(),
+                        entry.id.as_str(),
+                        bot_id.as_str(),
+                        env_id.as_str(),
                         wh.token_hash,
                         wh.url_origin,
                         keys.ingress_public_key,
@@ -395,8 +401,8 @@ impl RoutinesServiceState {
                 repoint_targets.push(RepointedWebhookRoute {
                     route_id: wh.route_id.clone(),
                     routine_id: entry.id.clone(),
-                    bot_id: bot_id.to_owned(),
-                    target_environment_id: env_id.to_owned(),
+                    bot_id: bot_id.clone(),
+                    target_environment_id: env_id.clone(),
                     target_ingress_public_key: keys.ingress_public_key.clone(),
                 });
             }

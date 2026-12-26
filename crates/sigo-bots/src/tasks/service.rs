@@ -6,18 +6,15 @@ use super::{
     MAX_TASK_SOURCE_CHARS, MAX_TASK_TITLE_CHARS, TaskCoordinator, TaskPatch, Trailer,
     UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotTaskRequest, UpdateBotTaskResponse,
     bot_item_to_json, bot_not_found, bot_summary_to_json, delegated_answer_not_found, internal_err,
-    invalid_request, is_valid_autonomy_level, is_valid_bot_id, is_valid_task_status,
-    normalize_guardrails, project_bot_tasks_to_inbox, task_not_found,
+    invalid_request, is_valid_autonomy_level, is_valid_task_status, normalize_guardrails,
+    project_bot_tasks_to_inbox, task_not_found,
 };
 use crate::stream_inbox::InboxEntries;
+use sigo_types::id::{BotId, DelegatedAnswerId, TaskId};
 use sigo_types::patch::Patch;
 
 impl TaskCoordinator {
-    pub async fn list_tasks(&self, bot_id: &str) -> Result<ListBotTasksResponse, Trailer> {
-        let bot_id = bot_id.trim();
-        if !is_valid_bot_id(bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
+    pub async fn list_tasks(&self, bot_id: &BotId) -> Result<ListBotTasksResponse, Trailer> {
         if self
             .core
             .bot_store
@@ -64,14 +61,16 @@ impl TaskCoordinator {
         self: &Arc<Self>,
         req: CreateBotTaskRequest,
     ) -> Result<CreateBotTaskResponse, Trailer> {
-        let bot_id = req.bot_id.trim().to_owned();
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid CreateBotTaskRequest."))?;
         let title = req.title.trim().to_owned();
-        if !is_valid_bot_id(&bot_id)
-            || title.is_empty()
-            || title.chars().count() > MAX_TASK_TITLE_CHARS
-        {
+        if title.is_empty() || title.chars().count() > MAX_TASK_TITLE_CHARS {
             return Err(invalid_request("Invalid CreateBotTaskRequest."));
         }
+
         let source = if req.source.trim().is_empty() {
             "conversation".to_owned()
         } else {
@@ -91,7 +90,7 @@ impl TaskCoordinator {
                 return Err(invalid_request("Invalid acceptance criterion."));
             }
             criteria.push(BotTaskCriterion {
-                id: format!("ac_{}", idx + 1),
+                id: format!("ac_{}", idx + 1).parse().map_err(internal_err)?,
                 text: text.to_owned(),
                 status: "pending".to_owned(),
                 note: None,
@@ -161,14 +160,14 @@ impl TaskCoordinator {
     /// Helper invoked by the built-in `bot_create_task` turn tool.
     pub async fn create_task_from_tool(
         self: &Arc<Self>,
-        bot_id: &str,
+        bot_id: &BotId,
         title: &str,
         acceptance_criteria: Vec<String>,
         command: Option<String>,
     ) -> Result<BotTask, CreateTaskToolError> {
         let resp = self
             .create_task(CreateBotTaskRequest {
-                bot_id: bot_id.to_owned(),
+                bot_id: bot_id.to_string(),
                 title: title.to_owned(),
                 source: "conversation".to_owned(),
                 acceptance_criteria,
@@ -186,11 +185,16 @@ impl TaskCoordinator {
         self: &Arc<Self>,
         req: UpdateBotTaskRequest,
     ) -> Result<UpdateBotTaskResponse, Trailer> {
-        let bot_id = req.bot_id.trim().to_owned();
-        let task_id = req.task_id.trim().to_owned();
-        if !is_valid_bot_id(&bot_id) || task_id.is_empty() || task_id.len() > 128 {
-            return Err(invalid_request("Invalid UpdateBotTaskRequest."));
-        }
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid UpdateBotTaskRequest."))?;
+        let task_id: TaskId = req
+            .task_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid UpdateBotTaskRequest."))?;
 
         let Some(existing) = self
             .task_store
@@ -317,15 +321,18 @@ impl TaskCoordinator {
         self: &Arc<Self>,
         req: CorrectDelegatedAnswerRequest,
     ) -> Result<CorrectDelegatedAnswerResponse, Trailer> {
-        let bot_id = req.bot_id.trim().to_owned();
-        let del_id = req.delegated_answer_id.trim().to_owned();
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid CorrectDelegatedAnswerRequest."))?;
+        let del_id: DelegatedAnswerId = req
+            .delegated_answer_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid CorrectDelegatedAnswerRequest."))?;
         let correction = req.correction.trim().to_owned();
-        if !is_valid_bot_id(&bot_id)
-            || del_id.is_empty()
-            || del_id.len() > 128
-            || correction.is_empty()
-            || correction.chars().count() > MAX_CORRECTION_CHARS
-        {
+        if correction.is_empty() || correction.chars().count() > MAX_CORRECTION_CHARS {
             return Err(invalid_request("Invalid CorrectDelegatedAnswerRequest."));
         }
 
@@ -381,10 +388,12 @@ impl TaskCoordinator {
         &self,
         req: &UpdateBotPolicyRequest,
     ) -> Result<UpdateBotPolicyResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        if !is_valid_bot_id(bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+
         let autonomy = if req.autonomy_level.trim().is_empty() {
             None
         } else {
@@ -404,7 +413,7 @@ impl TaskCoordinator {
         };
         let Some(bot) = self
             .task_store
-            .update_bot_policy(bot_id, autonomy, guardrails.as_deref(), self.core.now_ms())
+            .update_bot_policy(&bot_id, autonomy, guardrails.as_deref(), self.core.now_ms())
             .await
             .map_err(internal_err)?
         else {
@@ -445,32 +454,9 @@ impl TaskCoordinator {
     pub async fn get_inbox(&self) -> Result<GetBotInboxResponse, Trailer> {
         let entries = self.inbox_entries().await?;
         Ok(GetBotInboxResponse {
-            environment_id: self.core.environment_id.clone(),
+            environment_id: self.core.environment_id.to_string(),
             revision: self.core.current_revision(),
             entries_json: entries.into_iter().map(|(_, json)| json).collect(),
         })
-    }
-
-    pub(super) async fn create_task_from_tool_impl(
-        self: &Arc<Self>,
-        bot_id: &str,
-        title: &str,
-        acceptance_criteria: Vec<String>,
-        command: Option<String>,
-    ) -> Result<BotTask, CreateTaskToolError> {
-        let resp = self
-            .create_task(CreateBotTaskRequest {
-                bot_id: bot_id.to_owned(),
-                title: title.to_owned(),
-                source: "conversation".to_owned(),
-                acceptance_criteria,
-                has_start_session: true,
-                start_session: true,
-                command: command.unwrap_or_default(),
-                cwd: String::new(),
-            })
-            .await
-            .map_err(CreateTaskToolError::Rejected)?;
-        Ok(serde_json::from_str::<BotTask>(&resp.task_json)?)
     }
 }

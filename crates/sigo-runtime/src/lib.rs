@@ -169,7 +169,7 @@ mod tests {
             server_sock,
             RuntimeHostConfig {
                 state_dir: state_dir.clone(),
-                environment_id: "env-local-test".to_owned(),
+                environment_id: "env-local-test".parse().unwrap(),
                 environment_name: Some("Dev Mac".to_owned()),
             },
         ));

@@ -3,6 +3,7 @@
 //!
 //! Zero external regex dependencies: all matchers are hand-written ASCII word-boundary and
 //! phrase scanners to keep the `sigo` binary well below the 15 MiB budget.
+use sigo_types::id::GuardrailRuleId;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -156,7 +157,7 @@ pub(crate) struct RunAnswer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RunInterruptionDecision {
     Guardrail {
-        rule_id: String,
+        rule_id: GuardrailRuleId,
         rule_label: String,
         /// All that approving releases, or `None` when Sigo cannot show that.
         releases: Option<ApprovalText>,
@@ -547,8 +548,12 @@ pub(crate) fn evaluate_run_interruption(
             }
             _ => continue,
         };
+        let rule_id = rule
+            .id
+            .parse()
+            .unwrap_or_else(|_| GuardrailRuleId::from_static("invalid_rule"));
         return RunInterruptionDecision::Guardrail {
-            rule_id: rule.id.clone(),
+            rule_id,
             rule_label: rule.label.clone(),
             releases: released_by_approval(time_limit.as_deref(), prompt, request),
             detail,

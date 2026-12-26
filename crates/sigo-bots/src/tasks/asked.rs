@@ -1,6 +1,7 @@
 //! Reads a Bot Run's own agent prompt (Claude Code / Codex transcript + PermissionRequest hook)
 //! into `RunAsked`, attaches Chat hooks when spawning Claude Code / Codex runs, and presses paced
 //! key sequences (decision 0141, parity with `apps/host-daemon/src/bot-run-asked.ts`).
+use sigo_types::id::CliSessionId;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -351,7 +352,11 @@ async fn read_claude_run_asked(
             .await
             .ok()?;
     let sess_json: Value = serde_json::from_str(&sess_raw).ok()?;
-    let session_id = sess_json.get("sessionId").and_then(Value::as_str)?;
+    let session_id: CliSessionId = sess_json
+        .get("sessionId")
+        .and_then(Value::as_str)?
+        .parse()
+        .ok()?;
 
     // 1. Check PermissionRequest hook report first.
     if let Some(token) = claude_token.filter(|t| is_valid_uuid_token(t)) {
@@ -360,7 +365,7 @@ async fn read_claude_run_asked(
             tokio::fs::read_to_string(&perm_path).await,
             read_mtime_ms(&perm_path).await,
         ) && let Ok(json) = serde_json::from_str::<Value>(&raw)
-            && let Some((question, options)) = parse_claude_permission_for_run(&json, session_id)
+            && let Some((question, options)) = parse_claude_permission_for_run(&json, &session_id)
             && permission_matches(&question, mtime_ms, blocked_message, blocked_at_ms)
         {
             return Some((
@@ -375,7 +380,7 @@ async fn read_claude_run_asked(
     }
 
     // 2. Otherwise inspect latest unanswered `AskUserQuestion` from Claude's transcript.
-    let transcript = find_claude_transcript(claude_home, session_id).await?;
+    let transcript = find_claude_transcript(claude_home, &session_id).await?;
     read_claude_pending_ask(&transcript).await
 }
 
@@ -397,11 +402,11 @@ fn reported_permission(json: &Value) -> Option<RunPermission> {
 
 fn parse_claude_permission_for_run(
     json: &Value,
-    session_id: &str,
+    session_id: &CliSessionId,
 ) -> Option<(String, Vec<QuestionDecisionOption>)> {
     let obj = json.as_object()?;
     if obj.get("hook_event_name").and_then(Value::as_str) != Some("PermissionRequest")
-        || obj.get("session_id").and_then(Value::as_str) != Some(session_id)
+        || obj.get("session_id").and_then(Value::as_str) != Some(session_id.as_str())
     {
         return None;
     }
@@ -481,7 +486,7 @@ fn parse_claude_permission_for_run(
     Some((clip(&question, 1024), options))
 }
 
-async fn find_claude_transcript(claude_home: &Path, session_id: &str) -> Option<PathBuf> {
+async fn find_claude_transcript(claude_home: &Path, session_id: &CliSessionId) -> Option<PathBuf> {
     let projects = claude_home.join("projects");
     let filename = format!("{session_id}.jsonl");
     let mut entries = tokio::fs::read_dir(&projects).await.ok()?;
@@ -557,7 +562,11 @@ async fn read_codex_run_asked(
     let report_path = reports_dir.join(format!("{codex_token}.json"));
     let report_raw = tokio::fs::read_to_string(&report_path).await.ok()?;
     let report_json: Value = serde_json::from_str(&report_raw).ok()?;
-    let session_id = report_json.get("session_id").and_then(Value::as_str)?;
+    let session_id: CliSessionId = report_json
+        .get("session_id")
+        .and_then(Value::as_str)?
+        .parse()
+        .ok()?;
     let transcript_path = report_json.get("transcript_path").and_then(Value::as_str)?;
 
     // 1. Check PermissionRequest hook report first.
@@ -566,7 +575,7 @@ async fn read_codex_run_asked(
         tokio::fs::read_to_string(&perm_path).await,
         read_mtime_ms(&perm_path).await,
     ) && let Ok(json) = serde_json::from_str::<Value>(&raw)
-        && let Some((question, options)) = parse_codex_permission_for_run(&json, session_id)
+        && let Some((question, options)) = parse_codex_permission_for_run(&json, &session_id)
         && permission_matches(&question, mtime_ms, blocked_message, blocked_at_ms)
     {
         return Some((
@@ -585,11 +594,11 @@ async fn read_codex_run_asked(
 
 fn parse_codex_permission_for_run(
     json: &Value,
-    session_id: &str,
+    session_id: &CliSessionId,
 ) -> Option<(String, Vec<QuestionDecisionOption>)> {
     let obj = json.as_object()?;
     if obj.get("hook_event_name").and_then(Value::as_str) != Some("PermissionRequest")
-        || obj.get("session_id").and_then(Value::as_str) != Some(session_id)
+        || obj.get("session_id").and_then(Value::as_str) != Some(session_id.as_str())
     {
         return None;
     }

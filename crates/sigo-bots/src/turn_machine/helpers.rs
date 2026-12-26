@@ -1,15 +1,23 @@
 use serde_json::Value;
+use sigo_types::id::{ToolCallId, TurnId};
 
 use super::types::{
     BotDurableState, CardStatus, ConversationItemState, DecisionCardState, ToolCallState,
-    TurnError, TurnMessageState, TurnState, TurnStatus,
+    TurnError, TurnMessageState, TurnProgress, TurnState, TurnStatus,
 };
 use crate::turns::taint::sha256_hex;
 
-pub(crate) fn short_id(prefix: &str, seed: &str) -> String {
+#[expect(
+    clippy::expect_used,
+    reason = "the fixed prefixes and twelve hexadecimal digits fit all three generated ID types"
+)]
+fn short_id<T>(prefix: &str, seed: &str) -> T
+where
+    T: TryFrom<String, Error = sigo_types::id::IdError>,
+{
     let digest = sha256_hex(seed.as_bytes());
     let short: String = digest.chars().take(12).collect();
-    format!("{prefix}_{short}")
+    T::try_from(format!("{prefix}_{short}")).expect("generated ID is valid")
 }
 
 pub(crate) fn next_item_seq(state: &BotDurableState) -> u32 {
@@ -22,11 +30,11 @@ pub(crate) fn next_item_seq(state: &BotDurableState) -> u32 {
         .saturating_add(1)
 }
 
-pub(crate) fn next_turn_message_seq(state: &BotDurableState, turn_id: &str) -> u32 {
+pub(crate) fn next_turn_message_seq(state: &BotDurableState, turn_id: &TurnId) -> u32 {
     state
         .turn_messages
         .iter()
-        .filter(|message| message.turn_id == turn_id)
+        .filter(|message| &message.turn_id == turn_id)
         .map(|message| message.seq)
         .max()
         .unwrap_or(0)
@@ -37,7 +45,7 @@ pub(crate) fn make_item(
     state: &BotDurableState,
     seq: u32,
     kind: &str,
-    turn_id: Option<&str>,
+    turn_id: Option<&TurnId>,
     payload: Value,
     created_at: i64,
 ) -> ConversationItemState {
@@ -109,11 +117,28 @@ pub(crate) fn recompute_counts(state: &mut BotDurableState) {
     state.needs_you_count = card_needs;
 }
 
-pub(crate) fn upsert_turn(state: &mut BotDurableState, turn: TurnState) {
-    if let Some(existing) = state.turns.iter_mut().find(|item| item.id == turn.id) {
-        *existing = turn;
+pub(crate) fn update_turn(state: &mut BotDurableState, progress: &TurnProgress) {
+    if let Some(existing) = state
+        .turns
+        .iter_mut()
+        .find(|item| item.progress.id == progress.id)
+    {
+        existing.progress.clone_from(progress);
+    }
+}
+
+pub(crate) fn upsert_turn(state: &mut BotDurableState, turn: &TurnState) {
+    if let Some(existing) = state
+        .turns
+        .iter_mut()
+        .find(|item| item.progress.id == turn.progress.id)
+    {
+        existing.progress.clone_from(&turn.progress);
     } else {
-        state.turns.push(turn);
+        state.turns.push(TurnState {
+            origin: std::sync::Arc::clone(&turn.origin),
+            progress: turn.progress.clone(),
+        });
     }
 }
 
@@ -138,16 +163,16 @@ pub(crate) fn upsert_tool_call(state: &mut BotDurableState, call: ToolCallState)
 }
 
 pub(crate) fn ensure_not_terminal(turn: &TurnState, event: &'static str) -> Result<(), TurnError> {
-    if turn.status.is_terminal() {
+    if turn.progress.status.is_terminal() {
         return Err(TurnError::TerminalTurn {
-            turn_id: turn.id.clone(),
-            status: turn.status,
+            turn_id: turn.progress.id.clone(),
+            status: turn.progress.status,
         });
     }
-    if turn.finished_at.is_some() {
+    if turn.progress.finished_at.is_some() {
         return Err(TurnError::TerminalTurn {
-            turn_id: turn.id.clone(),
-            status: turn.status,
+            turn_id: turn.progress.id.clone(),
+            status: turn.progress.status,
         });
     }
     let _ = event;
@@ -156,7 +181,7 @@ pub(crate) fn ensure_not_terminal(turn: &TurnState, event: &'static str) -> Resu
 
 pub(crate) fn require_turn<'a>(
     state: &'a BotDurableState,
-    turn_id: &str,
+    turn_id: &TurnId,
     event: &'static str,
 ) -> Result<&'a TurnState, TurnError> {
     let turn = state.turn(turn_id).ok_or_else(|| TurnError::TurnNotFound {
@@ -171,19 +196,19 @@ pub(crate) fn require_status(
     allowed: &[TurnStatus],
     event: &'static str,
 ) -> Result<(), TurnError> {
-    if allowed.contains(&turn.status) {
+    if allowed.contains(&turn.progress.status) {
         Ok(())
     } else {
         Err(TurnError::InvalidTransition {
-            turn_id: turn.id.clone(),
-            from: turn.status,
+            turn_id: turn.progress.id.clone(),
+            from: turn.progress.status,
             event,
         })
     }
 }
 
 pub(crate) fn effective_tainted(state: &BotDurableState, turn: &TurnState) -> bool {
-    turn.tainted || state.context_tainted()
+    turn.progress.tainted || state.context_tainted()
 }
 
 #[expect(
@@ -192,10 +217,10 @@ pub(crate) fn effective_tainted(state: &BotDurableState, turn: &TurnState) -> bo
 )]
 pub(crate) fn make_turn_message(
     state: &BotDurableState,
-    turn_id: &str,
+    turn_id: &TurnId,
     role: &str,
     tool_name: Option<&str>,
-    tool_call_id: Option<&str>,
+    tool_call_id: Option<&ToolCallId>,
     content: &str,
     tainted: bool,
     created_at: i64,

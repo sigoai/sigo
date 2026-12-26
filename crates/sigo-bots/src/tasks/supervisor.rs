@@ -8,6 +8,7 @@
 //!   `sigo.bot_hidden=1`, `herdr.seen=0`, and `sigo.name=#N <title>`.
 //! - Emits terminal facts and lost notifications over a constructor-injected channel so the
 //!   Task coordinator serializes them without an unbounded per-terminal lock table.
+use sigo_types::id::{BotId, CoreId, RunId, TaskId};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -47,11 +48,11 @@ const CORE_RPC_TIMEOUT: Duration = Duration::from_secs(15);
 #[derive(Debug)]
 pub(crate) enum RunSupervisorEvent {
     Fact {
-        core_id: String,
+        core_id: CoreId,
         terminal: Box<Terminal>,
     },
     Lost {
-        core_id: String,
+        core_id: CoreId,
         address: String,
     },
 }
@@ -59,10 +60,10 @@ pub(crate) enum RunSupervisorEvent {
 /// Parameters for spawning a coding-agent run inside `herdr-core`.
 #[derive(Debug, Clone)]
 pub(crate) struct SpawnRunInput {
-    pub bot_id: String,
-    pub task_id: String,
+    pub bot_id: BotId,
+    pub task_id: TaskId,
     pub task_number: u32,
-    pub run_id: String,
+    pub run_id: RunId,
     pub title: String,
     pub agent_driver: String,
     pub command: Option<String>,
@@ -73,7 +74,7 @@ pub(crate) struct SpawnRunInput {
 /// Metadata returned after spawning a coding-agent terminal inside `herdr-core`.
 #[derive(Debug, Clone)]
 pub(crate) struct SpawnRunResult {
-    pub core_id: String,
+    pub core_id: CoreId,
     pub terminal_address: String,
     pub worktree_path: Option<String>,
     pub repo_root: Option<String>,
@@ -99,7 +100,7 @@ enum SupervisorCommand {
         reply: oneshot::Sender<Result<CoreSession, SpawnRunError>>,
     },
     FindCoreSession {
-        core_id: String,
+        core_id: CoreId,
         reply: oneshot::Sender<Option<CoreSession>>,
     },
     Shutdown,
@@ -147,7 +148,7 @@ impl RunSupervisor {
 
     pub(crate) fn retrack_worktree(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         address: &str,
         entry: ActiveWorktreeEntry,
     ) {
@@ -176,7 +177,10 @@ impl RunSupervisor {
     }
 
     /// Finds an open session for `core_id`, reconnecting on demand if needed.
-    pub(crate) async fn find_core_session(self: &Arc<Self>, core_id: &str) -> Option<CoreSession> {
+    pub(crate) async fn find_core_session(
+        self: &Arc<Self>,
+        core_id: &CoreId,
+    ) -> Option<CoreSession> {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self.commands.send(SupervisorCommand::FindCoreSession {
             core_id: core_id.to_owned(),
@@ -250,9 +254,9 @@ impl RunSupervisor {
             .collect();
 
         let mut labels = BTreeMap::new();
-        labels.insert(SIGO_BOT_LABEL.to_owned(), input.bot_id.clone());
-        labels.insert("sigo.bot_task".to_owned(), input.task_id.clone());
-        labels.insert("sigo.bot_run".to_owned(), input.run_id.clone());
+        labels.insert(SIGO_BOT_LABEL.to_owned(), input.bot_id.to_string());
+        labels.insert("sigo.bot_task".to_owned(), input.task_id.to_string());
+        labels.insert("sigo.bot_run".to_owned(), input.run_id.to_string());
         labels.insert("sigo.bot_hidden".to_owned(), "1".to_owned());
         labels.insert(HERDR_SEEN_LABEL.to_owned(), "0".to_owned());
         labels.insert("sigo.name".to_owned(), terminal_name);
@@ -354,7 +358,7 @@ impl RunSupervisor {
     /// Reads the agent's own structured prompt from its conversation/hook for a blocked Run.
     pub(crate) async fn read_run_asked(
         self: &Arc<Self>,
-        core_id: &str,
+        core_id: &CoreId,
         address: &str,
         blocked_message: Option<&str>,
         blocked_at_ms: Option<i64>,
@@ -385,7 +389,7 @@ impl RunSupervisor {
     /// Reads the last `lines` lines from a supervised terminal (fallback when OSC 7501 msg is empty).
     pub(crate) async fn read_run_tail(
         self: &Arc<Self>,
-        core_id: &str,
+        core_id: &CoreId,
         address: &str,
         lines: u32,
     ) -> Vec<String> {
@@ -405,7 +409,7 @@ impl RunSupervisor {
 
     /// Performs an immediate `terminal.get` probe and feeds the authoritative fact through the
     /// serialized event channel.
-    pub(crate) async fn reconcile_terminal(self: &Arc<Self>, core_id: &str, address: &str) {
+    pub(crate) async fn reconcile_terminal(self: &Arc<Self>, core_id: &CoreId, address: &str) {
         let Some(session) = self.find_core_session(core_id).await else {
             return;
         };
@@ -420,7 +424,7 @@ impl RunSupervisor {
 
     /// Reconciles a list of persisted active runs on Runtime startup by connecting to their cores,
     /// ensuring event subscriptions, and inspecting each terminal's live state.
-    pub(crate) async fn reconcile_recovered_runs(self: &Arc<Self>, runs: &[(String, String)]) {
+    pub(crate) async fn reconcile_recovered_runs(self: &Arc<Self>, runs: &[(CoreId, String)]) {
         for (core_id, address) in runs {
             if let Some(session) = self.find_core_session(core_id).await {
                 match tokio::time::timeout(CORE_RPC_TIMEOUT, session.terminal_get(address)).await {
@@ -444,13 +448,13 @@ impl RunSupervisor {
         }
     }
 
-    pub(crate) async fn cleanup_bot_worktrees(&self, bot_id: &str) {
+    pub(crate) async fn cleanup_bot_worktrees(&self, bot_id: &BotId) {
         self.worktrees.cleanup_bot(bot_id).await;
     }
 }
 
 async fn fetch_and_emit(
-    core_id: String,
+    core_id: CoreId,
     address: String,
     session: CoreSession,
     events: &mpsc::UnboundedSender<RunSupervisorEvent>,
@@ -468,7 +472,7 @@ async fn fetch_and_emit(
 
 fn spawn_fact_fetch(
     tracker: &TaskTracker,
-    core_id: String,
+    core_id: CoreId,
     address: String,
     session: CoreSession,
     events: mpsc::UnboundedSender<RunSupervisorEvent>,
@@ -480,9 +484,9 @@ fn spawn_fact_fetch(
 
 struct RunSupervisorActor {
     state_dir: PathBuf,
-    sessions: HashMap<String, CoreSession>,
-    monitored: HashSet<String>,
-    monitors: JoinSet<String>,
+    sessions: HashMap<CoreId, CoreSession>,
+    monitored: HashSet<CoreId>,
+    monitors: JoinSet<CoreId>,
     shutdown_token: CancellationToken,
     tracker: TaskTracker,
     events: mpsc::UnboundedSender<RunSupervisorEvent>,
@@ -582,7 +586,7 @@ impl RunSupervisorActor {
         Err(last_err.map_or(SpawnRunError::NoCore, SpawnRunError::Connect))
     }
 
-    async fn find_core_session(&mut self, core_id: &str) -> Option<CoreSession> {
+    async fn find_core_session(&mut self, core_id: &CoreId) -> Option<CoreSession> {
         self.sessions.retain(|_, session| session.is_open());
         if let Some(session) = self.sessions.get(core_id).cloned() {
             self.ensure_monitor(session.clone());
@@ -601,7 +605,7 @@ impl RunSupervisorActor {
                 let id = session.core_id().to_owned();
                 self.sessions.insert(id.clone(), session.clone());
                 self.ensure_monitor(session.clone());
-                if id == core_id {
+                if &id == core_id {
                     return Some(session);
                 }
             }
@@ -611,7 +615,7 @@ impl RunSupervisorActor {
 }
 
 async fn run_core_event_loop(
-    core_id: String,
+    core_id: CoreId,
     session: CoreSession,
     shutdown_token: CancellationToken,
     events: mpsc::UnboundedSender<RunSupervisorEvent>,

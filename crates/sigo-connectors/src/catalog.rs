@@ -1,5 +1,6 @@
 //! First-party Connector manifests (`github`, `linear`, `sentry`, `slack`) matching
 //! `contexts/connectors/src/contract/first-party-manifests.ts`.
+use sigo_types::id::ConnectorId;
 
 use sigo_protocol::connectors::v1::{ConnectorManifest, ConnectorToolManifest};
 
@@ -14,8 +15,8 @@ pub(crate) fn first_party_manifests() -> Vec<ConnectorManifest> {
 }
 
 /// Looks up a built-in first-party connector manifest by id.
-pub(crate) fn get_connector_manifest(id: &str) -> Option<ConnectorManifest> {
-    match id {
+pub(crate) fn get_connector_manifest(id: &ConnectorId) -> Option<ConnectorManifest> {
+    match id.as_str() {
         "github" => Some(github_manifest()),
         "linear" => Some(linear_manifest()),
         "sentry" => Some(sentry_manifest()),
