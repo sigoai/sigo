@@ -558,15 +558,20 @@ impl BotsServiceState {
 }
 
 fn build_onboarding_connect_payload(preset: &str) -> serde_json::Value {
-    let connector_ids: &[&str] = match preset {
-        "issue-to-pr" => &["github", "linear"],
-        "sentry-hotfix" => &["sentry", "github"],
-        "pr-acceptance" => &["github"],
-        _ => &["github", "linear", "sentry", "slack"],
+    let mut connector_ids: Vec<&str> = sigo_connectors::catalog_ids().collect();
+    let wanted: Option<&[&str]> = match preset {
+        "issue-to-pr" => Some(&["github", "linear"]),
+        "sentry-hotfix" => Some(&["sentry", "github"]),
+        "pr-acceptance" => Some(&["github"]),
+        _ => None,
     };
+    // A preset may want a service that this release does not list yet.
+    if let Some(wanted) = wanted {
+        connector_ids.retain(|id| wanted.contains(id));
+    }
     let prompt = match preset {
         "sentry-hotfix" => {
-            "Connect Sentry and GitHub so I can triage alerts and open verified hotfix PRs. Credentials stay encrypted on this computer."
+            "Connect the services below so I can triage alerts and open verified hotfix PRs. Credentials stay encrypted on this computer."
         }
         "issue-to-pr" => {
             "Issues -> PRs need to know where to pick up work. Connect a service now; add more in chat anytime."

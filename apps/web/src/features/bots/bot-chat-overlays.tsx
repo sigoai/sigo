@@ -12,10 +12,7 @@ import { botComputerName } from "@sigo/model-access/headless";
 import { useState } from "react";
 
 import { toast } from "../../ui/index.ts";
-import {
-  ConnectedServicesSection,
-  RemoteMcpServersSection,
-} from "../connectors/connected-services-section.tsx";
+import { ConnectorsSection, RemoteMcpServersSection } from "../connectors/connectors-section.tsx";
 import { TriggersAndAutomationsSection } from "../routines/triggers-and-automations-section.tsx";
 import { AddProviderDialog } from "./add-provider/index.ts";
 import { BotFreshStartDialog } from "./bot-fresh-start.tsx";
@@ -122,8 +119,8 @@ export function BotChatHome({
             <TriggersAndAutomationsSection environmentId={environmentId} botId={bot.id} />
           )
         }
-        connectedServicesSlot={
-          canReadLive && <ConnectedServicesSection environmentId={environmentId} botId={bot.id} />
+        connectorsSlot={
+          canReadLive && <ConnectorsSection environmentId={environmentId} botId={bot.id} />
         }
         remoteMcpServersSlot={
           canReadLive && <RemoteMcpServersSection environmentId={environmentId} botId={bot.id} />

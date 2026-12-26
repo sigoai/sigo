@@ -1,0 +1,272 @@
+//! The public RPC surface of the crate over a private `bots.sqlite`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use serde_json::Value;
+use sigo_connectors::{
+    ActivityLease, ActivityPort, BotConnectorTool, CatalogEntry, Config, ConnectorsError,
+    ConnectorsRpc, ConnectorsServiceState, WorkbenchCall,
+};
+use sigo_protocol::connectors::v2::{
+    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectionGrant,
+    ConnectorsService, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
+    ListConnectorsRequest, ListConnectorsResponse,
+};
+use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, Trailer};
+use sigo_store::{SqliteStore, StoreConfig, ensure_private_dir};
+use sigo_types::id::EnvironmentId;
+use sigo_types::time::{FakeClock, UnixMs};
+use tokio_util::task::TaskTracker;
+use uuid::Uuid;
+
+pub(crate) const ENVIRONMENT: &str = "env-connectors";
+pub(crate) const BOT: &str = "bot_alpha";
+
+pub(crate) struct TestCaller;
+
+impl RpcCapability for TestCaller {
+    fn revalidate(&self) -> Result<(), Trailer> {
+        Ok(())
+    }
+}
+
+impl WorkbenchCall for TestCaller {}
+
+pub(crate) struct TestAuthorizer;
+
+impl RpcAuthorizer for TestAuthorizer {
+    type Caller = ();
+    type PublicCtx = TestCaller;
+    type LocalOwnerCtx = TestCaller;
+    type RelayDeviceCtx = TestCaller;
+    type TrustedRelayCtx = TestCaller;
+    type WorkbenchCtx = TestCaller;
+    type RuntimeInternalCtx = TestCaller;
+
+    fn caller_kind(&self, _caller: &Self::Caller) -> &'static str {
+        "test"
+    }
+
+    fn authorize_public(
+        &self,
+        _caller: &Self::Caller,
+        _context: RpcContext,
+    ) -> Result<Self::PublicCtx, Trailer> {
+        Ok(TestCaller)
+    }
+
+    fn authorize_local_owner(
+        &self,
+        _caller: &Self::Caller,
+        _context: RpcContext,
+    ) -> Result<Self::LocalOwnerCtx, Trailer> {
+        Ok(TestCaller)
+    }
+
+    fn authorize_relay_device(
+        &self,
+        _caller: &Self::Caller,
+        _context: RpcContext,
+    ) -> Result<Self::RelayDeviceCtx, Trailer> {
+        Ok(TestCaller)
+    }
+
+    fn authorize_trusted_relay(
+        &self,
+        _caller: &Self::Caller,
+        _context: RpcContext,
+    ) -> Result<Self::TrustedRelayCtx, Trailer> {
+        Ok(TestCaller)
+    }
+
+    fn authorize_workbench(
+        &self,
+        _caller: &Self::Caller,
+        _context: RpcContext,
+    ) -> Result<Self::WorkbenchCtx, Trailer> {
+        Ok(TestCaller)
+    }
+
+    fn authorize_runtime_internal(
+        &self,
+        _caller: &Self::Caller,
+        _context: RpcContext,
+    ) -> Result<Self::RuntimeInternalCtx, Trailer> {
+        Ok(TestCaller)
+    }
+
+    fn authorize_remote_write(&self, _caller: &Self::Caller) -> Result<(), Trailer> {
+        Ok(())
+    }
+}
+
+struct LeaseHandle {
+    active: Arc<AtomicUsize>,
+}
+
+impl Drop for LeaseHandle {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+struct FakeActivity {
+    active: Arc<AtomicUsize>,
+    max: Arc<AtomicUsize>,
+}
+
+impl ActivityPort for FakeActivity {
+    fn acquire_lease(&self) -> ActivityLease {
+        let now = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max.fetch_max(now, Ordering::SeqCst);
+        ActivityLease::new(LeaseHandle {
+            active: Arc::clone(&self.active),
+        })
+    }
+}
+
+/// A state directory that is deleted when the test ends.
+pub(crate) struct StateDir(PathBuf);
+
+impl StateDir {
+    pub(crate) fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("sigo-connectors-{}", Uuid::new_v4()));
+        ensure_private_dir(&dir).unwrap();
+        Self(dir)
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+
+    pub(crate) fn database(&self) -> PathBuf {
+        self.0.join("bots.sqlite")
+    }
+}
+
+impl Drop for StateDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+pub(crate) struct Fixture {
+    pub(crate) rpc: ConnectorsRpc,
+    pub(crate) clock: Arc<FakeClock>,
+    pub(crate) max_leases: Arc<AtomicUsize>,
+    state: Arc<ConnectorsServiceState>,
+    // Declared last: the connections close before their files are deleted.
+    _dir: StateDir,
+}
+
+impl Fixture {
+    pub(crate) fn new(catalog: Vec<CatalogEntry>) -> Self {
+        Self::open(StateDir::new(), catalog).unwrap()
+    }
+
+    pub(crate) fn open(dir: StateDir, catalog: Vec<CatalogEntry>) -> Result<Self, ConnectorsError> {
+        let sqlite = SqliteStore::open(dir.database(), None, StoreConfig::default())?;
+        let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
+        let config = Config::new(
+            EnvironmentId::try_from(ENVIRONMENT.to_owned()).unwrap(),
+            dir.path().to_path_buf(),
+            TaskTracker::new(),
+        )
+        .with_clock(Arc::<FakeClock>::clone(&clock))
+        .with_catalog(catalog);
+        let max_leases = Arc::new(AtomicUsize::new(0));
+        let activity = FakeActivity {
+            active: Arc::new(AtomicUsize::new(0)),
+            max: Arc::clone(&max_leases),
+        };
+        let state = Arc::new(ConnectorsServiceState::open(
+            config,
+            sqlite,
+            Arc::new(activity),
+        )?);
+        Ok(Self {
+            rpc: ConnectorsRpc::new(Arc::clone(&state)),
+            clock,
+            max_leases,
+            state,
+            _dir: dir,
+        })
+    }
+
+    pub(crate) async fn list(&self) -> ListConnectorsResponse {
+        ConnectorsService::<TestAuthorizer>::list_connectors(
+            &self.rpc,
+            TestCaller,
+            ListConnectorsRequest { bot_id: None },
+        )
+        .await
+        .unwrap()
+    }
+
+    /// `(bot, level)` of every grant on a connection.
+    pub(crate) async fn grants(&self, connection_id: &str) -> Vec<(String, String)> {
+        let mut grants: Vec<(String, String)> = self
+            .list()
+            .await
+            .grants
+            .into_iter()
+            .filter(|grant: &ConnectionGrant| grant.connection_id == connection_id)
+            .map(|grant| (grant.bot_id, grant.level))
+            .collect();
+        grants.sort();
+        grants
+    }
+
+    pub(crate) async fn connect_token(
+        &self,
+        request: ConnectConnectorTokenRequest,
+    ) -> Result<ConnectConnectorTokenResponse, Trailer> {
+        ConnectorsService::<TestAuthorizer>::connect_connector_token(&self.rpc, TestCaller, request)
+            .await
+    }
+
+    pub(crate) fn tools(&self, bot_id: &str) -> Vec<BotConnectorTool> {
+        self.state.bot_tools(bot_id).unwrap().tools
+    }
+
+    /// Runs a tool for [`BOT`] in a turn that holds no outside text.
+    pub(crate) async fn execute(
+        &self,
+        connection_id: &str,
+        tool: &str,
+        args: Value,
+    ) -> ExecuteConnectorToolResponse {
+        self.execute_request(ExecuteConnectorToolRequest {
+            bot_id: BOT.to_owned(),
+            connection_id: connection_id.to_owned(),
+            tool_name: tool.to_owned(),
+            args_json: args.to_string(),
+            tainted: Some(false),
+            guardrail_approved: Some(false),
+        })
+        .await
+    }
+
+    pub(crate) async fn execute_request(
+        &self,
+        request: ExecuteConnectorToolRequest,
+    ) -> ExecuteConnectorToolResponse {
+        ConnectorsService::<TestAuthorizer>::execute_connector_tool(&self.rpc, TestCaller, request)
+            .await
+            .unwrap()
+    }
+}
+
+/// A pasted token for `connector_id`, sent from [`BOT`].
+pub(crate) fn paste_token(connector_id: &str, token: &str) -> ConnectConnectorTokenRequest {
+    ConnectConnectorTokenRequest {
+        connector_id: connector_id.to_owned(),
+        token: token.to_owned(),
+        bot_id: Some(BOT.to_owned()),
+        grant_level: None,
+        reconnect_connection_id: None,
+    }
+}

@@ -36,7 +36,7 @@ use sigo_protocol::bots::v1::{
     SendBotMessageRequest, SendBotMessageResponse, StartCleanBotContextRequest,
     StartCleanBotContextResponse, StopBotTurnRequest, StopBotTurnResponse,
 };
-use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
+use sigo_protocol::connectors::v2::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
 use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
@@ -68,7 +68,7 @@ use self::taint::{
 use self::tools::{
     builtin_tool_specs, execute_builtin_tool, tool_effect_for_name, wait_at_barrier,
 };
-use sigo_connectors::{BotConnectorToolRoute, ConnectorsError};
+use sigo_connectors::ConnectorsError;
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_routines::{AutomationError, scrub_webhook_tokens};
 use sigo_types::id::BotId;
@@ -474,10 +474,6 @@ fn internal_err(err: impl std::fmt::Display) -> Trailer {
 
 #[derive(Debug, Clone)]
 enum McpToolRoute {
-    FirstParty {
-        connection_id: String,
-        effect: ToolEffect,
-    },
     RemoteMcpDirect {
         connection_id: String,
         remote_tool_name: String,

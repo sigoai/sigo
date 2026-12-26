@@ -1,40 +1,23 @@
-import { FIRST_PARTY_CONNECTOR_MANIFESTS } from "./first-party-manifests.ts";
-import type {
-  ConnectServicesSettingDetails,
-  ConnectorManifest,
-  ConnectorToolManifest,
-  FirstPartyConnectorId,
-} from "./types.ts";
+import { CONNECTOR_CATALOG } from "./catalog.generated.ts";
+import type { ConnectorCatalogEntry, ConnectServicesSettingDetails } from "./types.ts";
 
-export { FIRST_PARTY_CONNECTOR_MANIFESTS } from "./first-party-manifests.ts";
+export { CONNECTOR_CATALOG } from "./catalog.generated.ts";
 
-export function getConnectorManifest(id: string): ConnectorManifest | undefined {
-  return FIRST_PARTY_CONNECTOR_MANIFESTS.find((manifest) => manifest.id === id);
+export function connectorCatalogEntry(id: string): ConnectorCatalogEntry | undefined {
+  return CONNECTOR_CATALOG.find((entry) => entry.id === id);
 }
 
-/** Look up a first-party connector tool definition across all built-in manifests. */
-export function findFirstPartyConnectorTool(
-  toolName: string,
-): { readonly manifest: ConnectorManifest; readonly tool: ConnectorToolManifest } | undefined {
-  for (const manifest of FIRST_PARTY_CONNECTOR_MANIFESTS) {
-    const tool = manifest.tools.find((item) => item.name === toolName);
-    if (tool) return { manifest, tool };
-  }
-  return undefined;
-}
+const PRESET_CONNECTORS: Readonly<Record<string, readonly string[]>> = {
+  "issue-to-pr": ["github", "linear"],
+  "sentry-hotfix": ["sentry", "github"],
+  "pr-acceptance": ["github"],
+};
 
-/** Select the recommended first-party connectors to prompt during first-run onboarding for a Bot preset. */
-export function recommendedConnectorsForPreset(preset: string): readonly FirstPartyConnectorId[] {
-  switch (preset) {
-    case "issue-to-pr":
-      return ["github", "linear"];
-    case "sentry-hotfix":
-      return ["sentry", "github"];
-    case "pr-acceptance":
-      return ["github"];
-    default:
-      return ["github", "linear", "sentry", "slack"];
-  }
+/** The connectors to offer when a Bot preset is first run, as far as this release lists them. */
+export function recommendedConnectorsForPreset(preset: string): readonly string[] {
+  const wanted = PRESET_CONNECTORS[preset];
+  if (!wanted) return CONNECTOR_CATALOG.map((entry) => entry.id);
+  return wanted.filter((id) => connectorCatalogEntry(id) !== undefined);
 }
 
 /**
@@ -43,7 +26,7 @@ export function recommendedConnectorsForPreset(preset: string): readonly FirstPa
  */
 export function buildConnectServicesSettingPayload(input: {
   readonly preset?: string | undefined;
-  readonly connectorIds?: readonly FirstPartyConnectorId[] | undefined;
+  readonly connectorIds?: readonly string[] | undefined;
   readonly requestedBy?: "onboarding" | "conversation" | undefined;
 }): {
   readonly title: string;
@@ -60,7 +43,7 @@ export function buildConnectServicesSettingPayload(input: {
 
   const prompt =
     input.preset === "sentry-hotfix"
-      ? "Connect Sentry and GitHub so I can triage alerts and open verified hotfix PRs. Credentials stay encrypted on this computer."
+      ? "Connect the services below so I can triage alerts and open verified hotfix PRs. Credentials stay encrypted on this computer."
       : input.preset === "issue-to-pr"
         ? "Issues -> PRs need to know where to pick up work. Connect a service now; add more in chat anytime."
         : input.preset === "pr-acceptance"

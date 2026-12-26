@@ -56,7 +56,8 @@ type Mutation<F extends (...args: never[]) => Promise<unknown>, Input> = UseMuta
 export interface BotConnectors {
   readonly data: ListConnectorsResponse | undefined;
   readonly isLoading: boolean;
-  readonly isError: boolean;
+  /** Why the last read failed. */
+  readonly error: Error | null;
   readonly startOAuth: Mutation<typeof startConnectorOAuth, StartConnectorOAuthRequest>;
   readonly completeOAuth: Mutation<typeof completeConnectorOAuth, CompleteConnectorOAuthRequest>;
   readonly connectToken: Mutation<typeof connectConnectorToken, ConnectConnectorTokenRequest>;
@@ -153,7 +154,7 @@ export function useBotConnectors(
   return {
     data: query.data,
     isLoading: query.isLoading,
-    isError: query.isError,
+    error: query.error,
     startOAuth,
     completeOAuth,
     connectToken,

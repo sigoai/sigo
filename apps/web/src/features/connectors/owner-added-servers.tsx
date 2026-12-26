@@ -1,5 +1,5 @@
 import type { ConnectionGrantLevel, InspectMcpServerResponse } from "@sigo/connectors/contract";
-import { projectBotConnectedServices } from "@sigo/connectors/headless";
+import type { BotOwnerAddedRow } from "@sigo/connectors/headless";
 import { AlertTriangle, Check, Plug, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
 
@@ -12,24 +12,23 @@ import {
   BotSettingsRowText,
   BotSettingsSection,
 } from "../bots/bot-settings-section.tsx";
-import { GrantSelector } from "./connected-first-party.tsx";
+import { GrantSelector } from "./connector-service-rows.tsx";
 import type { useBotConnectors } from "./connectors-api.ts";
 import { McpManifestReview, reviewDriftedTools, reviewNewTools } from "./mcp-manifest-review.tsx";
 
-type McpRow = ReturnType<typeof projectBotConnectedServices>["mcp"][number];
 type ConnectorApi = ReturnType<typeof useBotConnectors>;
 
 /**
  * Owner-added remote MCP server rows: inspect and freeze manifests, schema drift approval, and
  * grants.
  */
-export function ConnectedMcpServers({
+export function OwnerAddedServers({
   api,
   rows,
   botId,
 }: {
   readonly api: ConnectorApi;
-  readonly rows: readonly McpRow[];
+  readonly rows: readonly BotOwnerAddedRow[];
   readonly botId: string;
 }) {
   const { inspectMcp, saveMcp, refreshMcp, approveDrift, removeMcp, setGrant } = api;
@@ -69,7 +68,6 @@ export function ConnectedMcpServers({
         expectedManifestHash: mcpPreview.manifestHash,
         botId,
         grantLevel: "read",
-        ownWriteAuto: false,
       },
       {
         onSuccess(res) {
@@ -208,7 +206,6 @@ export function ConnectedMcpServers({
         const manifest = row.connection.mcpManifest;
         const liveManifestHash = manifest?.liveManifestHash;
         const grantLevel: ConnectionGrantLevel = row.grant?.level ?? "off";
-        const ownWriteAuto = row.grant?.ownWriteAuto ?? false;
 
         return (
           <div
@@ -223,7 +220,7 @@ export function ConnectedMcpServers({
                 title={row.connection.displayName}
                 sub={
                   <span className="truncate font-mono">
-                    {manifest?.tools.length ?? 0} frozen tools · {row.connection.mcpServerUrl}
+                    {manifest?.tools.length ?? 0} frozen tools · {row.connection.serverUrl}
                   </span>
                 }
               />
@@ -296,21 +293,9 @@ export function ConnectedMcpServers({
 
               <GrantSelector
                 level={grantLevel}
-                ownWriteAuto={ownWriteAuto}
                 disabled={setGrant.isPending}
-                onChangeLevel={(next) =>
-                  setGrant.mutate({
-                    connectionId: row.connection.id,
-                    level: next,
-                    ownWriteAuto,
-                  })
-                }
-                onToggleOwnWriteAuto={(nextAuto) =>
-                  setGrant.mutate({
-                    connectionId: row.connection.id,
-                    level: grantLevel,
-                    ownWriteAuto: nextAuto,
-                  })
+                onChangeLevel={(level) =>
+                  setGrant.mutate({ connectionId: row.connection.id, level })
                 }
               />
             </div>

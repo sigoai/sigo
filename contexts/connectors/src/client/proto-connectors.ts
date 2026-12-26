@@ -66,16 +66,8 @@ export async function startConnectorOAuth(
       returnTo: input.returnTo,
       ...(input.botId !== undefined && { botId: input.botId }),
       ...(input.grantLevel !== undefined && { grantLevel: input.grantLevel }),
-      ...(input.ownWriteAuto !== undefined && { ownWriteAuto: input.ownWriteAuto }),
-      ...(input.clientId !== undefined && { clientId: input.clientId }),
-      ...(input.scopes !== undefined && { scopes: [...input.scopes] }),
-      ...(input.relayOrigin !== undefined && { relayOrigin: input.relayOrigin }),
-      ...(input.authorizeUrlOverride !== undefined && {
-        authorizeUrlOverride: input.authorizeUrlOverride,
-      }),
-      ...(input.tokenUrlOverride !== undefined && { tokenUrlOverride: input.tokenUrlOverride }),
-      ...(input.apiBaseUrlOverride !== undefined && {
-        apiBaseUrlOverride: input.apiBaseUrlOverride,
+      ...(input.reconnectConnectionId !== undefined && {
+        reconnectConnectionId: input.reconnectConnectionId,
       }),
     },
     signal && { signal },
@@ -108,11 +100,9 @@ export async function connectConnectorToken(
       token: input.token.trim(),
       ...(input.botId !== undefined && { botId: input.botId }),
       ...(input.grantLevel !== undefined && { grantLevel: input.grantLevel }),
-      ...(input.ownWriteAuto !== undefined && { ownWriteAuto: input.ownWriteAuto }),
-      ...(input.apiBaseUrlOverride !== undefined && {
-        apiBaseUrlOverride: input.apiBaseUrlOverride,
+      ...(input.reconnectConnectionId !== undefined && {
+        reconnectConnectionId: input.reconnectConnectionId,
       }),
-      ...(input.displayName !== undefined && { displayName: input.displayName.trim() }),
     },
     signal && { signal },
   );
@@ -143,7 +133,6 @@ export async function setConnectionGrant(
       botId: input.botId,
       connectionId: input.connectionId,
       level: input.level,
-      ...(input.ownWriteAuto !== undefined && { ownWriteAuto: input.ownWriteAuto }),
     },
     signal && { signal },
   );
@@ -180,7 +169,6 @@ export async function saveMcpServer(
       ...(input.bearerToken !== undefined && { bearerToken: input.bearerToken.trim() }),
       ...(input.botId !== undefined && { botId: input.botId }),
       ...(input.grantLevel !== undefined && { grantLevel: input.grantLevel }),
-      ...(input.ownWriteAuto !== undefined && { ownWriteAuto: input.ownWriteAuto }),
     },
     signal && { signal },
   );

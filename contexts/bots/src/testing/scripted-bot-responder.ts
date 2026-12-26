@@ -291,16 +291,10 @@ export function createConnectorAwareBotResponder(
 
     if (lastMsg?.role === "user" && request.toolNames.includes("connectors_open_settings_card")) {
       const text = lastMsg.text.trim();
-      if (
-        /\bconnect\b.*\b(github|linear|sentry|slack|service|services|connector|connectors)\b/i.test(
-          text,
-        )
-      ) {
+      if (/\bconnect\b.*\b(github|linear|service|services|connector|connectors)\b/i.test(text)) {
         const mentioned: string[] = [];
         if (/\bgithub\b/i.test(text)) mentioned.push("github");
         if (/\blinear\b/i.test(text)) mentioned.push("linear");
-        if (/\bsentry\b/i.test(text)) mentioned.push("sentry");
-        if (/\bslack\b/i.test(text)) mentioned.push("slack");
         return {
           kind: "tool_call",
           id: `conn_card_${randomBytes(4).toString("hex")}`,

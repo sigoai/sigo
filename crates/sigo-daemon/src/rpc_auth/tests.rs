@@ -12,7 +12,7 @@ use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::bots::v1::{bot_snapshots_service, bots_service, live_preview_service};
-use sigo_protocol::connectors::v1::connectors_service;
+use sigo_protocol::connectors::v2::connectors_service;
 use sigo_protocol::environment::v1::{
     PeerEnvironmentOutcome, RemoteTerminalAttachInit, RemoteTerminalAttachReply,
 };
@@ -1488,6 +1488,20 @@ async fn every_public_proto_method_is_served_by_singleton_router_and_internal_ru
         assert_eq!(status, StatusCode::Unimplemented, "{internal}");
         assert_eq!(domain_code, "", "{internal}");
     }
+}
+
+#[tokio::test]
+async fn a_client_of_a_replaced_service_is_told_to_update() {
+    let daemon = Daemon::start(true);
+    let (client, _session) = daemon.connect(Caller::UnixOwner).await;
+    for method in ["ListConnectors", "ConnectConnectorToken"] {
+        let path = format!("/sigo.connectors.v1.ConnectorsService/{method}");
+        assert_eq!(
+            call(&client, &path).await,
+            (StatusCode::FailedPrecondition, "update_client".to_owned())
+        );
+    }
+    assert_eq!(daemon.router.host().runtime.active_pid(), None);
 }
 
 #[tokio::test]

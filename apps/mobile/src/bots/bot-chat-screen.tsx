@@ -30,6 +30,7 @@ import { BotChatNameCapsule } from "./bot-chat-name-capsule.tsx";
 import { BotChatOverlays } from "./bot-chat-overlays.tsx";
 import { useBotChatProofModals } from "./bot-chat-proof-modals.ts";
 import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-chat-timeline.tsx";
+import { BotConnectorsSection } from "./bot-connectors-section.tsx";
 import { botHomeActions } from "./bot-home-actions.ts";
 import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { useBotConversation } from "./use-bot-conversation.ts";
@@ -394,6 +395,13 @@ export function BotChatScreen({
           bot
             ? {
                 modelSettings,
+                connectors: bot && (
+                  <BotConnectorsSection
+                    service={service}
+                    environmentId={environmentId}
+                    botId={bot.id}
+                  />
+                ),
                 bot,
                 tasks: state.tasks,
                 openableTaskIds,

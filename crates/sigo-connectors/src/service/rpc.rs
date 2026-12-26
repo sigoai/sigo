@@ -1,4 +1,6 @@
-//! Generated `sigo.connectors.v1.ConnectorsService` implementation.
+//! Generated `sigo.connectors.v2.ConnectorsService` implementation.
+
+use std::future::ready;
 
 use super::{
     ApproveMcpDriftRequest, ApproveMcpDriftResponse, Arc, CompleteConnectorOAuthRequest,
@@ -12,7 +14,7 @@ use super::{
     StartConnectorOAuthRequest, StartConnectorOAuthResponse, Trailer, WorkbenchCall, internal_err,
 };
 
-/// Generated RPC service adapter for `sigo.connectors.v1.ConnectorsService`.
+/// Generated RPC service adapter for `sigo.connectors.v2.ConnectorsService`.
 pub struct ConnectorsRpc {
     state: Arc<ConnectorsServiceState>,
 }
@@ -39,25 +41,20 @@ where
             .map_err(internal_err)?
     }
 
-    async fn start_connector_o_auth(
+    fn start_connector_o_auth(
         &self,
         _caller: A::WorkbenchCtx,
         request: StartConnectorOAuthRequest,
-    ) -> Result<StartConnectorOAuthResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.start_oauth(request))
-            .await
-            .map_err(internal_err)?
+    ) -> impl Future<Output = Result<StartConnectorOAuthResponse, Trailer>> + Send {
+        ready(self.state.start_oauth(&request))
     }
 
-    async fn complete_connector_o_auth(
+    fn complete_connector_o_auth(
         &self,
         _caller: A::WorkbenchCtx,
         request: CompleteConnectorOAuthRequest,
-    ) -> Result<CompleteConnectorOAuthResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state.complete_oauth(request).await
+    ) -> impl Future<Output = Result<CompleteConnectorOAuthResponse, Trailer>> + Send {
+        ready(self.state.complete_oauth(&request))
     }
 
     async fn connect_connector_token(

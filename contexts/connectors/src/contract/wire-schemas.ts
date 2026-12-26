@@ -5,8 +5,8 @@ import {
   connectionGrantSchema,
   connectionViewSchema,
   connectorEffectClassSchema,
-  connectorManifestSchema,
-  firstPartyConnectorIdSchema,
+  connectorCatalogEntrySchema,
+  connectorIdSchema,
   idPattern,
   mcpFrozenManifestSchema,
   mcpManifestDiffSchema,
@@ -15,9 +15,8 @@ import type {
   ConnectionGrant,
   ConnectionGrantLevel,
   ConnectionView,
+  ConnectorCatalogEntry,
   ConnectorEffectClass,
-  ConnectorManifest,
-  FirstPartyConnectorId,
   McpFrozenManifest,
   McpManifestDiff,
 } from "./types.ts";
@@ -33,42 +32,31 @@ export const listConnectorsRequestSchema: z.ZodType<ListConnectorsRequest> = z.o
 
 export interface ListConnectorsResponse {
   readonly environmentId: string;
-  readonly catalog: readonly ConnectorManifest[];
+  readonly catalog: readonly ConnectorCatalogEntry[];
   readonly connections: readonly ConnectionView[];
   readonly grants: readonly ConnectionGrant[];
 }
 export const listConnectorsResponseSchema: z.ZodType<ListConnectorsResponse> = z.object({
   environmentId: z.string().min(1).max(128),
-  catalog: z.array(connectorManifestSchema),
+  catalog: z.array(connectorCatalogEntrySchema),
   connections: z.array(connectionViewSchema),
   grants: z.array(connectionGrantSchema),
 });
 
 export interface StartConnectorOAuthRequest {
-  readonly connectorId: FirstPartyConnectorId;
+  readonly connectorId: string;
   readonly botId?: string | undefined;
   readonly returnTo: string;
   readonly grantLevel?: ConnectionGrantLevel | undefined;
-  readonly ownWriteAuto?: boolean | undefined;
-  readonly clientId?: string | undefined;
-  readonly scopes?: readonly string[] | undefined;
-  readonly relayOrigin?: string | undefined;
-  readonly authorizeUrlOverride?: string | undefined;
-  readonly tokenUrlOverride?: string | undefined;
-  readonly apiBaseUrlOverride?: string | undefined;
+  /** The connection to sign in again. Absent, the sign-in makes a new one. */
+  readonly reconnectConnectionId?: string | undefined;
 }
 export const startConnectorOAuthRequestSchema: z.ZodType<StartConnectorOAuthRequest> = z.object({
-  connectorId: firstPartyConnectorIdSchema,
+  connectorId: connectorIdSchema,
   botId: z.string().regex(idPattern).optional(),
   returnTo: z.string().url().max(1024),
   grantLevel: connectionGrantLevelSchema.optional(),
-  ownWriteAuto: z.boolean().optional(),
-  clientId: z.string().min(1).max(256).optional(),
-  scopes: z.array(z.string().min(1).max(120)).max(32).optional(),
-  relayOrigin: z.string().url().max(512).optional(),
-  authorizeUrlOverride: z.string().url().max(512).optional(),
-  tokenUrlOverride: z.string().url().max(512).optional(),
-  apiBaseUrlOverride: z.string().url().max(512).optional(),
+  reconnectConnectionId: z.string().regex(idPattern).optional(),
 });
 
 export interface StartConnectorOAuthResponse {
@@ -97,46 +85,39 @@ export const completeConnectorOAuthRequestSchema: z.ZodType<CompleteConnectorOAu
 export interface CompleteConnectorOAuthResponse {
   readonly connection: ConnectionView;
   readonly grant?: ConnectionGrant | undefined;
-  readonly updatedExisting: boolean;
 }
 export const completeConnectorOAuthResponseSchema: z.ZodType<CompleteConnectorOAuthResponse> =
   z.object({
     connection: connectionViewSchema,
     grant: connectionGrantSchema.optional(),
-    updatedExisting: z.boolean(),
   });
 
 export interface ConnectConnectorTokenRequest {
-  readonly connectorId: FirstPartyConnectorId;
+  readonly connectorId: string;
   readonly token: string;
   readonly botId?: string | undefined;
   readonly grantLevel?: ConnectionGrantLevel | undefined;
-  readonly ownWriteAuto?: boolean | undefined;
-  readonly apiBaseUrlOverride?: string | undefined;
-  readonly displayName?: string | undefined;
+  /** The connection to sign in again. Absent, the token makes a new one. */
+  readonly reconnectConnectionId?: string | undefined;
 }
 export const connectConnectorTokenRequestSchema: z.ZodType<ConnectConnectorTokenRequest> = z.object(
   {
-    connectorId: firstPartyConnectorIdSchema,
+    connectorId: connectorIdSchema,
     token: z.string().trim().min(1).max(4096),
     botId: z.string().regex(idPattern).optional(),
     grantLevel: connectionGrantLevelSchema.optional(),
-    ownWriteAuto: z.boolean().optional(),
-    apiBaseUrlOverride: z.string().url().max(512).optional(),
-    displayName: z.string().trim().min(1).max(160).optional(),
+    reconnectConnectionId: z.string().regex(idPattern).optional(),
   },
 );
 
 export interface ConnectConnectorTokenResponse {
   readonly connection: ConnectionView;
   readonly grant?: ConnectionGrant | undefined;
-  readonly updatedExisting: boolean;
 }
 export const connectConnectorTokenResponseSchema: z.ZodType<ConnectConnectorTokenResponse> =
   z.object({
     connection: connectionViewSchema,
     grant: connectionGrantSchema.optional(),
-    updatedExisting: z.boolean(),
   });
 
 export interface DisconnectConnectorRequest {
@@ -157,13 +138,11 @@ export interface SetConnectionGrantRequest {
   readonly botId: string;
   readonly connectionId: string;
   readonly level: ConnectionGrantLevel;
-  readonly ownWriteAuto?: boolean | undefined;
 }
 export const setConnectionGrantRequestSchema: z.ZodType<SetConnectionGrantRequest> = z.object({
   botId: z.string().regex(idPattern),
   connectionId: z.string().regex(idPattern),
   level: connectionGrantLevelSchema,
-  ownWriteAuto: z.boolean().optional(),
 });
 
 export interface SetConnectionGrantResponse {
@@ -219,7 +198,6 @@ export interface SaveMcpServerRequest {
   readonly expectedManifestHash: string;
   readonly botId?: string | undefined;
   readonly grantLevel?: ConnectionGrantLevel | undefined;
-  readonly ownWriteAuto?: boolean | undefined;
 }
 export const saveMcpServerRequestSchema: z.ZodType<SaveMcpServerRequest> = z.object({
   serverUrl: z.string().url().max(1024),
@@ -228,7 +206,6 @@ export const saveMcpServerRequestSchema: z.ZodType<SaveMcpServerRequest> = z.obj
   expectedManifestHash: z.string().min(16).max(128),
   botId: z.string().regex(idPattern).optional(),
   grantLevel: connectionGrantLevelSchema.optional(),
-  ownWriteAuto: z.boolean().optional(),
 });
 
 export interface SaveMcpServerResponse {

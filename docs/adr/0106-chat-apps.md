@@ -118,7 +118,7 @@ Each names what to do next (P1).
 
 ### In Sigo
 
-- Bot settings get a section `Chat apps`, beside `Connected services`, in the one-section pattern of [Design Decision 0135](../design/decisions/0135-bot-settings-one-section-pattern.md): one row per chat app with the account's state, its allowed groups with their access level under it, and `Add chat app`.
+- Bot settings get a section `Chat apps`, beside `Connectors`, in the one-section pattern of [Design Decision 0135](../design/decisions/0135-bot-settings-one-section-pattern.md): one row per chat app with the account's state, its allowed groups with their access level under it, and `Add chat app`.
 - Bot home lists the Outside conversations (ADR-0105).
 - Desktop, Web and Mobile show the same. Setup needs the computer online, and can be done from any of them.
 - The boards are drawn before any UI is built ([design index](../design/README.md)).

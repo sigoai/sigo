@@ -1,0 +1,25 @@
+{
+  "connectors": [
+    {
+      "id": "github",
+      "name": "GitHub",
+      "description": "Repositories, issues, pull requests and CI",
+      "category": "development",
+      "mark": "github",
+      "serverUrl": "https://api.githubcopilot.com/mcp/",
+      "signIn": ["token"],
+      "ownWriteTools": [],
+      "account": { "tool": "get_me", "idField": "id", "labelField": "login" }
+    },
+    {
+      "id": "linear",
+      "name": "Linear",
+      "description": "Issues, projects and team updates",
+      "category": "planning",
+      "mark": "linear",
+      "serverUrl": "https://mcp.linear.app/mcp",
+      "signIn": ["oauth", "token"],
+      "ownWriteTools": []
+    }
+  ]
+}

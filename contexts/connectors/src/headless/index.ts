@@ -1,75 +1,83 @@
+import { DOMAIN_CODES, isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+
 import type {
   ConnectionGrant,
   ConnectionGrantLevel,
+  ConnectionStatus,
   ConnectionView,
-  ConnectorManifest,
-  FirstPartyConnectorId,
+  ConnectorCatalogEntry,
   ListConnectorsResponse,
 } from "../contract.ts";
 
 export * from "../contract.ts";
 
-/** Joined view of a first-party Connector manifest with its environment Connection(s) and Bot grant. */
-export interface BotFirstPartyServiceRow {
-  readonly manifest: ConnectorManifest;
+/** A catalog service with one connection of the computer and what this Bot may do with it. */
+export interface BotServiceRow {
+  readonly connectorId: string;
+  readonly name: string;
+  /** Absent for a sign-in to a service that this version of Sigo does not list. */
+  readonly entry: ConnectorCatalogEntry | undefined;
   readonly connection: ConnectionView | undefined;
   readonly grant: ConnectionGrant | undefined;
   readonly connectedForBot: boolean;
 }
 
-/** Joined view of an owner-added remote MCP Connection and its Bot grant. */
-export interface BotMcpServiceRow {
+/** A server that the owner added, and what this Bot may do with it. */
+export interface BotOwnerAddedRow {
   readonly connection: ConnectionView;
   readonly grant: ConnectionGrant | undefined;
   readonly driftedCount: number;
 }
 
-/** Project environment Connections and per-Bot grants into display rows for SettingsCard and Connected services. */
-export function projectBotConnectedServices(
+/** The rows of a Bot's Connectors. `onlyIds` keeps the services with these ids. */
+export function projectBotConnectors(
   data: ListConnectorsResponse,
   botId: string,
-  filterConnectorIds?: readonly FirstPartyConnectorId[],
+  onlyIds?: readonly string[],
 ): {
-  readonly firstParty: readonly BotFirstPartyServiceRow[];
-  readonly mcp: readonly BotMcpServiceRow[];
+  readonly services: readonly BotServiceRow[];
+  readonly ownerAdded: readonly BotOwnerAddedRow[];
 } {
-  const grantsByConn = new Map<string, ConnectionGrant>();
-  for (const grant of data.grants) {
-    if (grant.botId === botId) {
-      grantsByConn.set(grant.connectionId, grant);
-    }
-  }
+  const grants = new Map(
+    data.grants
+      .filter((grant) => grant.botId === botId)
+      .map((grant) => [grant.connectionId, grant] as const),
+  );
+  const signIns = data.connections.filter((connection) => connection.kind === "catalog");
+  const entries = new Map(data.catalog.map((entry) => [entry.id, entry] as const));
+  const ids = [...new Set([...entries.keys(), ...signIns.map((item) => item.connectorId)])];
 
-  const allowedSet = filterConnectorIds ? new Set<string>(filterConnectorIds) : undefined;
-  const firstParty: BotFirstPartyServiceRow[] = [];
-  for (const manifest of data.catalog) {
-    if (allowedSet && !allowedSet.has(manifest.id)) continue;
-    const matching = data.connections.filter(
-      (c) => c.kind === "first_party" && c.connectorId === manifest.id,
-    );
-    const active = matching.find((c) => c.status === "active") ?? matching[0];
-    const grant = active ? grantsByConn.get(active.id) : undefined;
-    firstParty.push({
-      manifest,
-      connection: active,
-      grant,
-      connectedForBot:
-        active !== undefined &&
-        active.status === "active" &&
-        grant !== undefined &&
-        grant.level !== "off",
-    });
-  }
-
-  const mcp: BotMcpServiceRow[] = data.connections
-    .filter((c) => c.kind === "mcp")
-    .map((connection) => {
-      const grant = grantsByConn.get(connection.id);
-      const driftedCount = connection.mcpManifest?.tools.filter((tool) => tool.drifted).length ?? 0;
-      return { connection, grant, driftedCount };
+  const services = ids
+    .filter((id) => onlyIds === undefined || onlyIds.includes(id))
+    .flatMap((connectorId): BotServiceRow[] => {
+      const entry = entries.get(connectorId);
+      const all = signIns.filter((connection) => connection.connectorId === connectorId);
+      const live = all.filter((connection) => connection.status !== "disconnected");
+      // What is left of a disconnected service matters only while nothing replaced it.
+      const shown = live.length > 0 ? live : [all[0]];
+      return shown.map((connection) => {
+        const grant = connection && grants.get(connection.id);
+        return {
+          connectorId,
+          name: entry?.name ?? connection?.displayName ?? connectorId,
+          entry,
+          connection,
+          grant,
+          connectedForBot:
+            connection?.status === "active" && grant !== undefined && grant.level !== "off",
+        };
+      });
     });
 
-  return { firstParty, mcp };
+  const ownerAdded = data.connections
+    .filter((connection) => connection.kind === "owner_added")
+    .map((connection) => ({
+      connection,
+      grant: grants.get(connection.id),
+      driftedCount: connection.mcpManifest?.tools.filter((tool) => tool.drifted).length ?? 0,
+    }));
+
+  return { services, ownerAdded };
 }
 
 /** Human-readable label for a per-Bot ConnectionGrant level (Design Decision 0137). */
@@ -82,6 +90,40 @@ export function formatGrantLevelLabel(level: ConnectionGrantLevel): string {
     case "write":
       return "Read and write";
   }
+}
+
+/** The state of a connection as the owner reads it (ADR-0107). */
+export function formatConnectionStatus(status: ConnectionStatus): string {
+  switch (status) {
+    case "active":
+      return "Connected";
+    case "reauth_required":
+      return "Sign-in expired";
+    case "disconnected":
+      return "Not connected";
+  }
+}
+
+/** Why the Connectors of a computer cannot be shown, with the next step. */
+export function connectorsProblem(error: unknown): string {
+  if (isDaemonRpcError(error)) {
+    if (error.domainCode === DOMAIN_CODES.UPDATE_CLIENT) {
+      return "Update Sigo on this device to use Connectors.";
+    }
+    if (error.status === StatusCode.UNIMPLEMENTED) {
+      return "Update Sigo on the computer that runs this Bot to use Connectors.";
+    }
+  }
+  return "Could not load Connectors. Check the connection to the computer.";
+}
+
+/** The Host daemon's message for a failure that it explains to the owner, or else `fallback`. */
+export function connectorErrorText(error: unknown, fallback: string): string {
+  const explained =
+    isDaemonRpcError(error) &&
+    (error.domainCode === DOMAIN_CODES.ACCOUNT_MISMATCH ||
+      error.domainCode === DOMAIN_CODES.UNSUPPORTED);
+  return explained ? error.rpcMessage : fallback;
 }
 
 export * from "./queries.ts";

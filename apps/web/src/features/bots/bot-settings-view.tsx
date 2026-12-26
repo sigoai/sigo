@@ -113,7 +113,7 @@ export function BotSettingsView({
   onStartFresh,
   cloudUsage,
   triggersAndAutomationsSlot,
-  connectedServicesSlot,
+  connectorsSlot,
   remoteMcpServersSlot,
 }: {
   environmentId: string;
@@ -126,8 +126,8 @@ export function BotSettingsView({
   onStartFresh?: (() => void) | undefined;
   cloudUsage?: CloudUsageSummary | undefined;
   triggersAndAutomationsSlot?: ReactNode | undefined;
-  connectedServicesSlot?: ReactNode | undefined;
-  /** Rows for the servers that only the owner adds, below the connected services. */
+  connectorsSlot?: ReactNode | undefined;
+  /** Rows for the servers that only the owner adds, below the connectors. */
   remoteMcpServersSlot?: ReactNode | undefined;
 }) {
   const [guardrailsOpen, setGuardrailsOpen] = useState(false);
@@ -230,7 +230,7 @@ export function BotSettingsView({
       </BotSettingsSection>
 
       {triggersAndAutomationsSlot}
-      {connectedServicesSlot}
+      {connectorsSlot}
       {remoteMcpServersSlot}
 
       {onOpenMigration && (

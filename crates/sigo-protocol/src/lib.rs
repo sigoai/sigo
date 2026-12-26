@@ -31,8 +31,8 @@ pub mod chat {
 }
 
 pub mod connectors {
-    pub mod v1 {
-        include!(concat!(env!("OUT_DIR"), "/sigo.connectors.v1.rs"));
+    pub mod v2 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.connectors.v2.rs"));
     }
 }
 
@@ -149,7 +149,7 @@ pub mod workspaces {
 pub const RUNTIME_SERVICE_NAMES: &[&str] = &[
     bots::v1::bots_service::SERVICE_NAME,
     bots::v1::bot_snapshots_service::SERVICE_NAME,
-    connectors::v1::connectors_service::SERVICE_NAME,
+    connectors::v2::connectors_service::SERVICE_NAME,
     model_access::v1::model_access_service::SERVICE_NAME,
     routines::v1::routines_service::SERVICE_NAME,
     skills::v1::skills_service::SERVICE_NAME,
@@ -160,6 +160,19 @@ pub fn is_runtime_method(method: &str) -> bool {
     method
         .rsplit_once('/')
         .is_some_and(|(service, _)| RUNTIME_SERVICE_NAMES.contains(&service))
+}
+
+/// Services that a newer version replaced, with the feature they served. A client that still calls
+/// one is told to update (ADR-0107).
+const RETIRED_SERVICES: &[(&str, &str)] = &[("sigo.connectors.v1.ConnectorsService", "Connectors")];
+
+/// The feature that `method` served, when its service was replaced by a newer version.
+pub fn retired_feature(method: &str) -> Option<&'static str> {
+    let (service, _) = method.trim_start_matches('/').rsplit_once('/')?;
+    RETIRED_SERVICES
+        .iter()
+        .find(|(retired, _)| *retired == service)
+        .map(|(_, feature)| *feature)
 }
 
 /// Dedicated raw local Unix socket stream for remote CLI terminal attach bridged over Relay.
@@ -347,7 +360,7 @@ mod tests {
             bots::v1::bot_snapshots_service::methods::GET_SNAPSHOT_KEY
         ));
         assert!(is_runtime_method(
-            connectors::v1::connectors_service::methods::LIST_CONNECTORS
+            connectors::v2::connectors_service::methods::LIST_CONNECTORS
         ));
         assert!(is_runtime_method(
             model_access::v1::model_access_service::methods::GET_OVERVIEW

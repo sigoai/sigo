@@ -52,6 +52,7 @@ mimalloc.workspace = true
 [dev-dependencies]
 flate2.workspace = true
 prost.workspace = true
+sigo-connectors = { workspace = true, features = ["test-support"] }
 sigo-platform = { workspace = true, features = ["process", "test-support"] }
 tar.workspace = true
 

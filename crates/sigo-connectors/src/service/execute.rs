@@ -1,11 +1,14 @@
 //! Connector tool execution handler with policy, drift, and credential checks.
 
+use sigo_protocol::connectors::v2::ConnectionView;
+
 use super::{
-    ConnectorHttpError, ConnectorStoreError, ConnectorsServiceState, ExecuteConnectorToolRequest,
-    ExecuteConnectorToolResponse, FenceNonce, McpFrozenManifest, PolicyDecision, PolicyInput,
-    StoredConnectionSecret, Trailer, UNREADABLE_CREDENTIAL, Value, bearer_token, diff_mcp_manifest,
-    evaluate_connector_tool_access, exec_fail, find_first_party_tool, format_untrusted_mcp_output,
-    internal_err, invalid_request, is_valid_id, json, wrap_untrusted_content,
+    CatalogEntry, ConnectionKind, ConnectorHttpError, ConnectorStoreError, ConnectorsServiceState,
+    ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, FenceNonce, McpFrozenManifest,
+    McpLiveTool, PolicyDecision, PolicyInput, StoredConnectionSecret, Trailer,
+    UNREADABLE_CREDENTIAL, Value, diff_mcp_manifest, evaluate_connector_tool_access, exec_fail,
+    format_untrusted_mcp_output, internal_err, invalid_request, is_valid_id, json,
+    refuse_connection, wrap_untrusted_content,
 };
 
 impl ConnectorsServiceState {
@@ -51,137 +54,44 @@ impl ConnectorsServiceState {
             ));
         };
 
-        let tainted = req.tainted.unwrap_or(false);
-        let guardrail_approved = req.guardrail_approved.unwrap_or(false);
-
-        let effect: String;
-        // The approved manifest and decrypted credential; `None` for a first-party connector.
-        let mcp_target: Option<(McpFrozenManifest, Option<StoredConnectionSecret>)>;
-        if connection.kind == "first_party" {
-            let Some((manifest, tool)) = find_first_party_tool(&req.tool_name) else {
-                return Ok(exec_fail(
-                    "denied",
-                    "unknown_tool",
-                    format!(
-                        "Tool \"{}\" is not declared on connector \"{}\".",
-                        req.tool_name, connection.connector_id
-                    ),
-                ));
-            };
-            if manifest.id != connection.connector_id {
-                return Ok(exec_fail(
-                    "denied",
-                    "unknown_tool",
-                    format!(
-                        "Tool \"{}\" is not declared on connector \"{}\".",
-                        req.tool_name, connection.connector_id
-                    ),
-                ));
-            }
-            effect = tool.effect;
-            mcp_target = None;
-        } else {
-            let Some(manifest) = connection.mcp_manifest.clone() else {
-                return Ok(exec_fail(
-                    "drift_blocked",
-                    "mcp_manifest_missing",
-                    "Remote MCP server has no approved frozen manifest.",
-                ));
-            };
-            let store = self.store.clone();
-            let cid = connection.id.clone();
-            let sec_res = tokio::task::spawn_blocking(move || store.get_decrypted_secret(&cid))
-                .await
-                .map_err(internal_err)?;
-            let mcp_secret = match sec_res {
-                Ok(s) => s,
-                Err(ConnectorStoreError::CorruptedCredential) => {
-                    let store = self.store.clone();
-                    let cid = connection.id.clone();
-                    let now_ms = self.clock.now().0;
-                    let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, UNREADABLE_CREDENTIAL, now_ms)
-                    })
-                    .await;
-                    return Ok(exec_fail(
-                        "denied",
-                        "connection_reauth_required",
-                        UNREADABLE_CREDENTIAL,
-                    ));
-                }
-                Err(err) => return Err(internal_err(err)),
-            };
-
-            let live = match self
-                .http
-                .fetch_mcp_tools_list(&manifest.server_url, bearer_token(mcp_secret.as_ref()))
-                .await
-            {
-                Ok((_, tools)) => tools,
-                Err(ConnectorHttpError::AuthFailed { message, .. }) => {
-                    let store = self.store.clone();
-                    let cid = connection.id.clone();
-                    let msg = message.clone();
-                    let now_ms = self.clock.now().0;
-                    let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, &msg, now_ms)
-                    })
-                    .await;
-                    return Ok(after_remote_contact(exec_fail(
-                        "denied",
-                        "connection_reauth_required",
-                        message,
-                    )));
-                }
-                Err(err) => {
-                    return remote_failure(
-                        "mcp_unreachable",
-                        "The remote MCP server could not list its tools.",
-                        &format!("mcp:{}:error:tools/list", connection.id),
-                        &err,
-                    );
-                }
-            };
-
-            let now_ms = self.clock.now().0;
-            let (compared_manifest, diff) = diff_mcp_manifest(&manifest, &live, now_ms);
-            if diff.has_drift {
-                let store = self.store.clone();
-                let to_save = compared_manifest.clone();
-                let _ =
-                    tokio::task::spawn_blocking(move || store.save_mcp_manifest(to_save, now_ms))
-                        .await;
-            }
-            let tool_entry = compared_manifest
-                .tools
-                .iter()
-                .find(|t| t.name == req.tool_name);
-            let Some(tool) = tool_entry.filter(|t| t.enabled && !t.drifted) else {
-                let message = tool_entry
-                    .and_then(|t| t.drift_summary.clone())
-                    .unwrap_or_else(|| {
-                        format!(
-                            "Remote MCP tool \"{}\" drifted from its frozen manifest and was disabled until re-approved.",
-                            req.tool_name
-                        )
-                    });
-                return Ok(ExecuteConnectorToolResponse {
-                    ok: false,
-                    text: String::new(),
-                    tainted: true,
-                    effect: String::new(),
-                    data_json: None,
-                    outcome: "drift_blocked".to_owned(),
-                    code: "mcp_manifest_drifted".to_owned(),
-                    message,
-                    decision_card_id: None,
-                    intent_hash: None,
-                    diff: Some(diff),
-                });
-            };
-            effect = tool.effect.clone();
-            mcp_target = Some((manifest, mcp_secret));
+        if let Some((code, reason)) = refuse_connection(&connection, grant.as_ref()) {
+            return Ok(exec_fail("denied", code, reason));
         }
+
+        let secret = match self.load_secret(&connection.id).await? {
+            Ok(secret) => secret,
+            Err(refusal) => return Ok(*refusal),
+        };
+        let target = match self.remote_target(&connection) {
+            Ok(target) => target,
+            Err(refusal) => return Ok(*refusal),
+        };
+        let token = secret.as_ref().and_then(StoredConnectionSecret::token);
+
+        // The live list decides what the tool is now, so a tool that changed is never called under
+        // what it used to be.
+        let listing = match self.http.list_tools(&target.server_url, token).await {
+            Ok(listing) => listing,
+            Err(ConnectorHttpError::AuthFailed { message, .. }) => {
+                return Ok(self.sign_in_expired(&connection.id, message).await);
+            }
+            Err(err) => {
+                return remote_failure(
+                    "mcp_unreachable",
+                    "The remote MCP server could not list its tools.",
+                    &format!("mcp:{}:error:tools/list", connection.id),
+                    &err,
+                );
+            }
+        };
+        let session_id = listing.session_id.clone();
+        let effect = match self
+            .current_effect(&connection.id, &target, listing.tools, &req.tool_name)
+            .await?
+        {
+            Ok(effect) => effect,
+            Err(refusal) => return Ok(*refusal),
+        };
 
         let decision = evaluate_connector_tool_access(&PolicyInput {
             bot_id: &req.bot_id,
@@ -190,18 +100,13 @@ impl ConnectorsServiceState {
             tool_name: &req.tool_name,
             effect: &effect,
             args: &args,
-            tainted,
-            guardrail_approved,
+            tainted: req.tainted.unwrap_or(false),
+            guardrail_approved: req.guardrail_approved.unwrap_or(false),
         });
         match decision {
             PolicyDecision::Allow => {}
             PolicyDecision::Deny { code, reason } => {
-                let denied = exec_fail("denied", code, reason);
-                return Ok(if mcp_target.is_some() {
-                    after_remote_contact(denied)
-                } else {
-                    denied
-                });
+                return Ok(after_remote_contact(exec_fail("denied", code, reason)));
             }
             PolicyDecision::ParkForDecision {
                 rule_id,
@@ -209,175 +114,194 @@ impl ConnectorsServiceState {
                 detail,
             } => {
                 return Ok(ExecuteConnectorToolResponse {
-                    ok: false,
-                    text: String::new(),
-                    tainted: false,
-                    effect: String::new(),
-                    data_json: None,
-                    outcome: "park_for_decision".to_owned(),
-                    code: rule_id.to_owned(),
-                    message: detail,
-                    decision_card_id: None,
                     intent_hash: Some(intent_hash),
-                    diff: None,
+                    ..exec_fail("park_for_decision", rule_id, detail)
                 });
             }
         }
 
-        if let Some((manifest, mcp_secret)) = mcp_target {
-            let nonce = FenceNonce::generate().map_err(internal_err)?;
-            match self
-                .http
-                .call_mcp_tool(
-                    &manifest.server_url,
-                    bearer_token(mcp_secret.as_ref()),
+        let nonce = FenceNonce::generate().map_err(internal_err)?;
+        match self
+            .http
+            .call_tool(
+                &target.server_url,
+                token,
+                session_id.as_deref(),
+                &req.tool_name,
+                &args,
+            )
+            .await
+        {
+            Ok(result) => Ok(ExecuteConnectorToolResponse {
+                ok: true,
+                text: format_untrusted_mcp_output(
+                    nonce,
+                    &target.server_name,
                     &req.tool_name,
-                    &args,
-                )
-                .await
-            {
-                Ok(res) => {
-                    let wrapped = format_untrusted_mcp_output(
-                        nonce,
-                        &manifest.server_name,
-                        &req.tool_name,
-                        &res.text,
-                    );
-                    let data_json = serde_json::to_string(&res.data).ok();
-                    Ok(ExecuteConnectorToolResponse {
-                        ok: true,
-                        text: wrapped,
-                        tainted: true,
-                        effect,
-                        data_json,
-                        outcome: String::new(),
-                        code: String::new(),
-                        message: String::new(),
-                        decision_card_id: None,
-                        intent_hash: None,
-                        diff: None,
-                    })
-                }
-                Err(ConnectorHttpError::AuthFailed { message, .. }) => {
-                    let store = self.store.clone();
-                    let cid = connection.id.clone();
-                    let msg = message.clone();
-                    let now_ms = self.clock.now().0;
-                    let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, &msg, now_ms)
-                    })
-                    .await;
-                    Ok(after_remote_contact(exec_fail(
-                        "denied",
-                        "connection_reauth_required",
-                        message,
-                    )))
-                }
-                Err(err) => remote_failure(
-                    "mcp_call_failed",
-                    "The remote MCP server returned an error.",
-                    &format!("mcp:{}:error:{}", manifest.server_name, req.tool_name),
-                    &err,
+                    &result.text,
                 ),
+                tainted: true,
+                effect,
+                data_json: serde_json::to_string(&result.data).ok(),
+                ..ExecuteConnectorToolResponse::default()
+            }),
+            Err(ConnectorHttpError::AuthFailed { message, .. }) => {
+                Ok(self.sign_in_expired(&connection.id, message).await)
             }
-        } else {
-            let store = self.store.clone();
-            let cid = connection.id.clone();
-            let secret = match tokio::task::spawn_blocking(move || store.get_decrypted_secret(&cid))
-                .await
-                .map_err(internal_err)?
-            {
-                Ok(s) => s,
-                Err(ConnectorStoreError::CorruptedCredential) => {
-                    let store = self.store.clone();
-                    let cid = connection.id.clone();
-                    let now_ms = self.clock.now().0;
-                    let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, UNREADABLE_CREDENTIAL, now_ms)
-                    })
+            Err(err) => remote_failure(
+                "mcp_call_failed",
+                &format!("{} returned an error.", target.server_name),
+                &format!("mcp:{}:error:{}", target.server_name, req.tool_name),
+                &err,
+            ),
+        }
+    }
+
+    /// The credential of a connection, or why it cannot be used. A credential that cannot be read
+    /// ends the sign-in.
+    async fn load_secret(
+        &self,
+        connection_id: &str,
+    ) -> Result<Result<Option<StoredConnectionSecret>, Refusal>, Trailer> {
+        let store = self.store.clone();
+        let id = connection_id.to_owned();
+        match tokio::task::spawn_blocking(move || store.get_decrypted_secret(&id))
+            .await
+            .map_err(internal_err)?
+        {
+            Ok(secret) => Ok(Ok(secret)),
+            Err(ConnectorStoreError::CorruptedCredential) => {
+                self.mark_reauth_required(connection_id, UNREADABLE_CREDENTIAL)
                     .await;
-                    return Ok(exec_fail(
-                        "denied",
-                        "connection_reauth_required",
-                        UNREADABLE_CREDENTIAL,
-                    ));
-                }
-                Err(err) => return Err(internal_err(err)),
-            };
-            let Some(access_token) = secret.and_then(|s| s.access_token) else {
-                let store = self.store.clone();
-                let cid = connection.id.clone();
-                let now_ms = self.clock.now().0;
-                let _ = tokio::task::spawn_blocking(move || {
-                    store.mark_reauth_required(&cid, "Stored token missing; re-authorize.", now_ms)
-                })
-                .await;
-                return Ok(exec_fail(
+                Ok(Err(Box::new(exec_fail(
                     "denied",
                     "connection_reauth_required",
-                    format!("{} needs re-authorization.", connection.display_name),
-                ));
+                    UNREADABLE_CREDENTIAL,
+                ))))
+            }
+            Err(err) => Err(internal_err(err)),
+        }
+    }
+
+    /// The server behind a connection and the rule its tools follow.
+    fn remote_target(&self, connection: &ConnectionView) -> Result<RemoteTarget, Refusal> {
+        if connection.kind == ConnectionKind::Catalog.as_str() {
+            let Some(entry) = self.catalog_entry(&connection.connector_id) else {
+                return Err(Box::new(exec_fail(
+                    "denied",
+                    "connection_not_active",
+                    format!(
+                        "This version of Sigo does not connect to {}.",
+                        connection.display_name
+                    ),
+                )));
             };
-            let nonce = FenceNonce::generate().map_err(internal_err)?;
-            match self
-                .http
-                .execute_first_party_tool(
-                    &connection.connector_id,
-                    &req.tool_name,
-                    &connection.api_base_url,
-                    access_token.expose_secret(),
-                    &args,
-                )
-                .await
-            {
-                Ok(res) => {
-                    let wrapped = wrap_untrusted_content(
-                        nonce,
-                        &res.text,
-                        &format!("connector:{}:{}", connection.connector_id, req.tool_name),
-                    );
-                    let data_json = serde_json::to_string(&res.data).ok();
-                    Ok(ExecuteConnectorToolResponse {
-                        ok: true,
-                        text: wrapped,
-                        tainted: true,
-                        effect,
-                        data_json,
-                        outcome: String::new(),
-                        code: String::new(),
-                        message: String::new(),
-                        decision_card_id: None,
-                        intent_hash: None,
-                        diff: None,
-                    })
-                }
-                Err(ConnectorHttpError::AuthFailed { message, .. }) => {
-                    let store = self.store.clone();
-                    let cid = connection.id.clone();
-                    let msg = message.clone();
-                    let now_ms = self.clock.now().0;
+            return Ok(RemoteTarget {
+                server_url: entry.server_url.clone().into_owned(),
+                server_name: entry.name.to_owned(),
+                tools: ToolRule::Catalog(entry.clone()),
+            });
+        }
+        let Some(manifest) = connection.mcp_manifest.clone() else {
+            return Err(Box::new(exec_fail(
+                "drift_blocked",
+                "mcp_manifest_missing",
+                "Remote MCP server has no approved frozen manifest.",
+            )));
+        };
+        Ok(RemoteTarget {
+            server_url: manifest.server_url.clone(),
+            server_name: manifest.server_name.clone(),
+            tools: ToolRule::Frozen(Box::new(manifest)),
+        })
+    }
+
+    /// What the tool may do according to the list the server just sent, or why it may not run.
+    async fn current_effect(
+        &self,
+        connection_id: &str,
+        target: &RemoteTarget,
+        live: Vec<McpLiveTool>,
+        tool_name: &str,
+    ) -> Result<Result<String, Refusal>, Trailer> {
+        let now_ms = self.clock.now().0;
+        let store = self.store.clone();
+        match &target.tools {
+            ToolRule::Catalog(entry) => {
+                let effect = live
+                    .iter()
+                    .find(|tool| tool.name == tool_name)
+                    .map(|tool| entry.tool_effect(tool).to_owned());
+                let id = connection_id.to_owned();
+                tokio::task::spawn_blocking(move || store.save_tool_list(&id, live, now_ms))
+                    .await
+                    .map_err(internal_err)?
+                    .map_err(internal_err)?;
+                Ok(effect.ok_or_else(|| {
+                    Box::new(after_remote_contact(exec_fail(
+                        "denied",
+                        "unknown_tool",
+                        format!("{} has no tool \"{tool_name}\".", entry.name),
+                    )))
+                }))
+            }
+            ToolRule::Frozen(manifest) => {
+                let (compared, diff) = diff_mcp_manifest(manifest, &live, now_ms);
+                if diff.has_drift {
+                    let to_save = compared.clone();
                     let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, &msg, now_ms)
+                        store.save_mcp_manifest(to_save, now_ms)
                     })
                     .await;
-                    Ok(after_remote_contact(exec_fail(
-                        "denied",
-                        "connection_reauth_required",
-                        message,
-                    )))
                 }
-                Err(err) => remote_failure(
-                    "upstream_error",
-                    &format!("{} returned an error.", connection.display_name),
-                    &format!(
-                        "connector:{}:error:{}",
-                        connection.connector_id, req.tool_name
-                    ),
-                    &err,
-                ),
+                let entry = compared.tools.iter().find(|tool| tool.name == tool_name);
+                if let Some(tool) = entry.filter(|tool| tool.enabled && !tool.drifted) {
+                    return Ok(Ok(tool.effect.clone()));
+                }
+                let message = entry
+                    .and_then(|tool| tool.drift_summary.clone())
+                    .unwrap_or_else(|| {
+                        format!(
+                            "Remote MCP tool \"{tool_name}\" drifted from its frozen manifest and was disabled until re-approved."
+                        )
+                    });
+                Ok(Err(Box::new(ExecuteConnectorToolResponse {
+                    diff: Some(diff),
+                    ..after_remote_contact(exec_fail(
+                        "drift_blocked",
+                        "mcp_manifest_drifted",
+                        message,
+                    ))
+                })))
             }
         }
     }
+
+    async fn sign_in_expired(
+        &self,
+        connection_id: &str,
+        message: String,
+    ) -> ExecuteConnectorToolResponse {
+        self.mark_reauth_required(connection_id, &message).await;
+        after_remote_contact(exec_fail("denied", "connection_reauth_required", message))
+    }
+}
+
+type Refusal = Box<ExecuteConnectorToolResponse>;
+
+/// The remote MCP server that one call goes to.
+struct RemoteTarget {
+    server_url: String,
+    server_name: String,
+    tools: ToolRule,
+}
+
+/// Which tools of a server may run (ADR-0107).
+enum ToolRule {
+    /// The tools follow the server, and the catalog says which are the Bot's own writes.
+    Catalog(CatalogEntry),
+    /// Only the tools the owner reviewed, as they were then.
+    Frozen(Box<McpFrozenManifest>),
 }
 
 /// Longest remote error text passed to the model.
@@ -401,7 +325,7 @@ fn remote_failure(
 ) -> Result<ExecuteConnectorToolResponse, Trailer> {
     let detail = match err {
         // Rejected on this computer before any request was sent.
-        ConnectorHttpError::InvalidUrl(reason) | ConnectorHttpError::InvalidArgument(reason) => {
+        ConnectorHttpError::InvalidUrl(reason) => {
             return Ok(exec_fail("error", code, reason.clone()));
         }
         ConnectorHttpError::AuthFailed { .. } | ConnectorHttpError::Upstream(_) => err.to_string(),

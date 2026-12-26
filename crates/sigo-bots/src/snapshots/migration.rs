@@ -41,8 +41,9 @@ use sigo_routines::{
 };
 
 /// Version 2 leaves the webhook secrets behind and says what the model context holds (SIGO-1265,
-/// SIGO-1230).
-const BUNDLE_VERSION: u32 = 2;
+/// SIGO-1230). Version 3 has no own-write switch in a connector grant and names the kinds of a
+/// connection anew (SIGO-1354).
+const BUNDLE_VERSION: u32 = 3;
 const MAX_MIGRATION_CIPHERTEXT_BYTES: usize = 16 * 1024 * 1024;
 
 pub use sigo_connectors::ConnectorMigrationGrant as BotMigrationGrantRecord;

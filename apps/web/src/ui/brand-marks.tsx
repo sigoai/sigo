@@ -38,7 +38,7 @@ const MARKS = {
 type BrandMarkId = keyof typeof MARKS;
 
 interface BrandMarkProps extends Omit<React.ComponentProps<"svg">, "children"> {
-  /** Model provider (`anthropic`, `openai`, `gemini`) or connected service (`github`, `linear`, `sentry`, `slack`). */
+  /** Model provider (`anthropic`, `openai`, `gemini`) or connector (`github`, `linear`, `sentry`, `slack`). */
   brand: BrandMarkId;
 }
 
@@ -63,5 +63,10 @@ function BrandMark({ brand, className, ...props }: BrandMarkProps) {
   );
 }
 
-export { BrandMark };
+/** Whether a name from outside, such as a catalog entry's `mark`, has a glyph here. */
+function isBrandMark(name: string | undefined): name is BrandMarkId {
+  return name !== undefined && Object.hasOwn(MARKS, name);
+}
+
+export { BrandMark, isBrandMark };
 export type { BrandMarkId, BrandMarkProps };
