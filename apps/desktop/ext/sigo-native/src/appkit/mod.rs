@@ -64,6 +64,20 @@ pub(crate) fn reduce_transparency() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
 }
 
+/// Hands a validated Files command to Launch Services on the local file worker.
+pub(crate) fn open_local_file(args: &[String]) -> bool {
+    let status = std::process::Command::new("/usr/bin/open")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    match status {
+        Ok(status) if status.success() => true,
+        _ => false,
+    }
+}
+
 /// Whether Finder shows this folder as one item, such as an app bundle.
 pub(crate) fn is_file_package(path: &std::path::Path) -> bool {
     NSWorkspace::sharedWorkspace().isFilePackageAtPath(&NSString::from_str(&path.to_string_lossy()))
