@@ -96,7 +96,7 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
         "cmd+enter",
         () => {
           const latest = props.scratch?.();
-          if (!latest?.open || latest.phase !== "ready" || latest.openAsPaneBusy) return;
+          if (!latest?.open || latest.phase !== "ready" || latest.placement === "placing") return;
           void SigoScratch.openAsPane().catch(() => {
             // Placement failures stay visible on the Scratch sheet notice until retried or dismissed.
           });

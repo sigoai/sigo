@@ -49,7 +49,7 @@ function agentRows(
 
 function scratchRow(scratch: ScratchSnapshot | undefined, toggle: () => void): DesktopMenuEntry {
   const off = scratch !== undefined && !scratch.open && scratch.disabledReason.length > 0;
-  const running = scratch !== undefined && !scratch.open && scratch.foregroundBusy;
+  const running = scratch !== undefined && !scratch.open && scratch.availability.foregroundBusy;
   return {
     id: "create-scratch",
     label: scratch?.open

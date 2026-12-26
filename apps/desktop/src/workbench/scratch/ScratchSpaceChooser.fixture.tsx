@@ -25,10 +25,9 @@ setColorScheme(theme);
 
 const scratch = signal<ScratchSnapshot>(
   makeFixtureScratchSnapshot({
-    needsSpace: true,
     phase: "needs_space",
     open: false,
-    canOpen: false,
+    availability: { canOpen: false, foregroundBusy: false, hasLiveSession: false },
     disabledReason: "no_root",
     root: "",
     name: "",
@@ -118,7 +117,7 @@ function FixtureApp() {
             onPress={() =>
               scratch.set({
                 ...scratch(),
-                needsSpace: false,
+                phase: "hidden",
                 disabledReason: "offline",
               })
             }
@@ -133,7 +132,7 @@ function FixtureApp() {
               sidebarSpaces.set({ ...sidebarSpaces(), computers: [] });
               scratch.set({
                 ...scratch(),
-                needsSpace: false,
+                phase: "hidden",
                 disabledReason: "no_root",
               });
             }}
@@ -146,7 +145,7 @@ function FixtureApp() {
             onPress={() =>
               scratch.set({
                 ...scratch(),
-                needsSpace: true,
+                phase: "needs_space",
                 disabledReason: scratch().disabledReason || "no_root",
               })
             }
@@ -160,7 +159,7 @@ function FixtureApp() {
           sidebarSpaces={sidebarSpaces}
           onCancel={() => {
             lastAction.set("cancel");
-            scratch.set({ ...scratch(), needsSpace: false, phase: "hidden", disabledReason: "" });
+            scratch.set({ ...scratch(), phase: "hidden", disabledReason: "" });
           }}
           onOpenForSpace={async (spaceId) => {
             if (failing) {
@@ -168,7 +167,7 @@ function FixtureApp() {
               throw new Error("Could not reach the Space. Try again.");
             }
             lastAction.set(`open:${spaceId}`);
-            scratch.set({ ...scratch(), needsSpace: false, phase: "opening", disabledReason: "" });
+            scratch.set({ ...scratch(), phase: "opening", disabledReason: "" });
           }}
         />
       </View>

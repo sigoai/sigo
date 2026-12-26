@@ -342,7 +342,7 @@ export function createInSpaceMenu(
         scratchOff ? scratchDisabledHint(scratch.disabledReason) : null,
       ),
       // The dot says that something still runs in the hidden Scratch, as in the View menu.
-      icon: scratch?.foregroundBusy && !scratch.open ? "terminal-active" : "terminal",
+      icon: scratch?.availability.foregroundBusy && !scratch.open ? "terminal-active" : "terminal",
       ...(scratchOff ? { disabled: true } : { shortcut: "mod+j", onSelect: actions.toggleScratch }),
     },
     ...worktreeRows(target, actions),

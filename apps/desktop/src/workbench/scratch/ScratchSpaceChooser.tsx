@@ -86,7 +86,7 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
   const offline = computed(() => {
     const current = props.scratch();
     return (
-      current.needsSpace &&
+      current.phase === "needs_space" &&
       (current.disabledReason === "offline" || current.disabledReason === "core_lost")
     );
   });
@@ -103,7 +103,7 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
       if (props.onOpenForSpace) {
         await props.onOpenForSpace(spaceId);
       } else {
-        SigoScratch.openForSpace(spaceId);
+        await SigoScratch.openForSpace(spaceId);
       }
     } catch (error: unknown) {
       errorText.set(
@@ -116,7 +116,7 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
     }
   };
 
-  const handleCancel = () => {
+  const handleCancel = async () => {
     if (cancelling()) return;
     cancelling.set(true);
     errorText.set("");
@@ -124,7 +124,7 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
       if (props.onCancel) {
         props.onCancel();
       } else {
-        SigoScratch.cancelSpacePicker();
+        await SigoScratch.cancelSpacePicker();
       }
     } catch (error: unknown) {
       reportActionFailure(
@@ -137,15 +137,15 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
   };
 
   const handleOpenChange = ({ open }: { readonly open: boolean }) => {
-    if (!open) handleCancel();
+    if (!open) void handleCancel();
   };
 
-  const handleClose = () => {
+  const handleClose = async () => {
     // The native modal restores its own pre-open focus as it goes away; restore the page only
     // after the dialog has fully closed so its focus restoration cannot win the race.
     if (props.onCancel) return;
     try {
-      SigoScratch.completeSpacePickerCancel();
+      await SigoScratch.completeSpacePickerCancel();
     } catch (error: unknown) {
       reportActionFailure(error, "Could not return focus to the page. Click the page to continue.");
     }
@@ -184,7 +184,7 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
 
   return (
     <Dialog
-      open={props.scratch().needsSpace}
+      open={props.scratch().phase === "needs_space"}
       size="form"
       overMain
       closeOnEscape
@@ -192,7 +192,7 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
       accessibilityLabel="Choose a Space for Scratch"
       testID="scratch-space-chooser"
       onOpenChange={handleOpenChange}
-      onClose={handleClose}
+      onClose={() => void handleClose()}
     >
       <DialogBody
         title="Choose a Space for Scratch"
@@ -200,7 +200,7 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
         description="No Space is open in this window. Scratch opens over this page, in the one you choose."
         problem={offline() ? undefined : errorText() || undefined}
         problemTestID="scratch-space-error"
-        close={{ testID: "scratch-space-close", onPress: handleCancel }}
+        close={{ testID: "scratch-space-close", onPress: () => void handleCancel() }}
       >
         {() =>
           offline()

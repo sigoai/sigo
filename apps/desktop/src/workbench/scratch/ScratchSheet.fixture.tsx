@@ -104,15 +104,17 @@ const scratchSnap = signal<ScratchSnapshot>(
     heading: "Scratch · sigo",
     zoomed: isZoomed,
     focusTarget: isOpen ? "scratch-input" : "main-pane",
-    pasteMenuEnabled: isOpen,
-    searchCommandEnabled: isOpen,
+    controls: { pasteMenuEnabled: isOpen, searchCommandEnabled: isOpen },
     error: isCoreLost
       ? "The computer disconnected. Reconnect to continue using this Scratch terminal."
       : "",
     recoveryAction: isCoreLost ? "reconnect" : "",
-    canOpen: !isOffline && !isCoreLost,
+    availability: {
+      canOpen: !isOffline && !isCoreLost,
+      foregroundBusy: false,
+      hasLiveSession: isOpen && !isCoreLost,
+    },
     disabledReason: isOffline ? "offline" : isCoreLost ? "core_lost" : "",
-    hasLiveSession: isOpen && !isCoreLost,
   }),
 );
 
