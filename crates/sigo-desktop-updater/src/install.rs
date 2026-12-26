@@ -65,7 +65,7 @@ impl UpdaterState {
         if matches!(installed, Ok(true)) {
             if relaunch != Relaunch::Never {
                 // Skip quit confirmation dialogs and terminate cleanly so the new bundle runs.
-                self.shell_store.request_app_quit();
+                self.port.request_app_quit();
             }
             return Ok(installing);
         }

@@ -4,11 +4,10 @@
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs" = { lines = 1045, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2614, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/computers.rs" = { lines = 2177, ticket = "SIGO-1256" }
-"apps/desktop/ext/sigo-native/src/daemon_supervisor.rs" = { lines = 1458, ticket = "SIGO-1254" }
+"apps/desktop/ext/sigo-native/src/daemon_supervisor.rs" = { lines = 1442, ticket = "SIGO-1254" }
 "apps/desktop/ext/sigo-native/src/layout.rs" = { lines = 3127, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/scratch.rs" = { lines = 3142, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/shortcuts.rs" = { lines = 1612, ticket = "SIGO-1255" }
-"apps/desktop/ext/sigo-native/src/updater.rs" = { lines = 1492, ticket = "SIGO-1254" }
 "apps/desktop/ext/sigo-native/src/web_surface.rs" = { lines = 1792, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/workbench.rs" = { lines = 1991, ticket = "SIGO-1256" }
 "crates/herdr-client/src/layout.rs" = { lines = 1936, ticket = "SIGO-1258" }
@@ -30,7 +29,7 @@
 "crates/sigo-shell-client/src/files.rs" = { lines = 1178, ticket = "SIGO-1258" }
 "crates/sigo-shell-client/src/palette.rs" = { lines = 1561, ticket = "SIGO-1258" }
 "crates/sigo-shell-client/src/projection.rs" = { lines = 2065, ticket = "SIGO-1258" }
-"crates/sigo-terminal-client/src/pane.rs" = { lines = 1792, ticket = "SIGO-1258" }
+"crates/sigo-terminal-client/src/pane.rs" = { lines = 1798, ticket = "SIGO-1258" }
 "crates/sigo-workbench/src/layout/edit.rs" = { lines = 1200, ticket = "SIGO-1258" }
 
 [shells]

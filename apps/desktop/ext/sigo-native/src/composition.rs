@@ -7,7 +7,6 @@ pub(crate) use navigation::dispatch_desktop_layout_intent;
 
 use crate::live_preview::controller::LivePreviewController;
 use crate::live_preview::port::DesktopPreviewPort;
-use crate::updater_schedule::Attendance;
 use crate::{
     AccountController, ChatController, ComputerController, ComputersManager,
     ExplainerReadyController, FilesController, HandoffController, InboxController,
@@ -17,6 +16,7 @@ use crate::{
     add_phone, agent_mode, agent_output, files, handle_workbench_deep_link, runtime, scratch,
 };
 use nsh_core::prelude::{next_url_scheme_open, spawn};
+use sigo_desktop_updater::Attendance;
 
 #[cfg(target_os = "macos")]
 use crate::RuntimeSpawner;

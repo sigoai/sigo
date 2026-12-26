@@ -68,7 +68,6 @@ pub mod state;
 pub mod terminal_interactions;
 pub mod terminal_keys;
 pub mod updater;
-mod updater_schedule;
 pub mod web_surface;
 pub mod workbench;
 mod worker;

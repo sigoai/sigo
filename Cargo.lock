@@ -3432,6 +3432,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-desktop-updater"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-environment-client",
+ "sigo-platform",
+ "sigo-release",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+ "webpki-roots",
+]
+
+[[package]]
 name = "sigo-environment"
 version = "0.1.0"
 dependencies = [
@@ -3742,7 +3764,6 @@ dependencies = [
  "quircs",
  "read-fonts 0.41.0",
  "reqwest",
- "rustls",
  "serde",
  "serde_json",
  "sha2",
@@ -3750,6 +3771,7 @@ dependencies = [
  "sigo-chat-client",
  "sigo-daemon-client",
  "sigo-desktop-supervisor",
+ "sigo-desktop-updater",
  "sigo-environment-client",
  "sigo-host-state",
  "sigo-layout-client",
@@ -3759,7 +3781,6 @@ dependencies = [
  "sigo-native",
  "sigo-platform",
  "sigo-relay-initiator",
- "sigo-release",
  "sigo-service-client",
  "sigo-shell-client",
  "sigo-terminal-client",
@@ -3773,7 +3794,6 @@ dependencies = [
  "unicode-general-category",
  "url",
  "uuid",
- "webpki-roots",
 ]
 
 [[package]]
