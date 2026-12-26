@@ -1,7 +1,8 @@
 use crate::bindings::computers::snapshot::ComputerConflictKind;
 pub(super) use crate::bindings::computers::snapshot::TakePlaceOutcome;
 pub use crate::bindings::computers::snapshot::{ComputerConflictSnapshot, TakePlaceResult};
-use sigo_shell_client::{ComputerConflict, OtherSigo};
+use sigo_shell_client::ComputerConflict;
+use sigo_shell_client::computers as client;
 
 impl From<ComputerConflict> for ComputerConflictSnapshot {
     fn from(conflict: ComputerConflict) -> Self {
@@ -23,19 +24,17 @@ impl From<ComputerConflict> for ComputerConflictSnapshot {
     }
 }
 
-impl TakePlaceResult {
-    pub(super) fn new(outcome: TakePlaceOutcome) -> Self {
+impl From<client::TakePlaceResult> for TakePlaceResult {
+    fn from(value: client::TakePlaceResult) -> Self {
         Self {
-            outcome,
-            ..Self::default()
-        }
-    }
-
-    pub(super) fn changed(other: OtherSigo) -> Self {
-        Self {
-            outcome: TakePlaceOutcome::Changed,
-            other_name: other.name,
-            other_generation: other.generation,
+            outcome: match value.outcome {
+                client::TakePlaceOutcome::Done => TakePlaceOutcome::Done,
+                client::TakePlaceOutcome::Failed => TakePlaceOutcome::Failed,
+                client::TakePlaceOutcome::Changed => TakePlaceOutcome::Changed,
+                client::TakePlaceOutcome::Full => TakePlaceOutcome::Full,
+            },
+            other_name: value.other_name,
+            other_generation: value.other_generation,
         }
     }
 }

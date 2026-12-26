@@ -7,6 +7,7 @@
 
 mod coalesce;
 mod computer_place;
+pub mod computers;
 mod error;
 mod features;
 pub mod files;

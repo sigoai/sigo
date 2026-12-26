@@ -10,6 +10,7 @@ mod bots;
 mod carrier;
 mod client;
 mod core_mgmt;
+mod desktop_relay;
 mod error;
 mod files;
 mod inbox_handoff;
@@ -46,6 +47,7 @@ pub use core_mgmt::{
     ProjectedMachineTargetInfo, ProjectedShellCompletionInfo, ProjectedTerminalInfo,
     ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo, ReadyExplainer,
 };
+pub use desktop_relay::{DesktopRelay, RelayAccountPort, RemoteAccess, end_trust_on, watch_relay};
 pub use error::{CallError, ChannelError, EnvironmentClientError};
 pub use files::{
     FilesAgentWriteInfo, FilesChangeEntryInfo, FilesChangeStatusInfo, FilesChangesSnapshotInfo,

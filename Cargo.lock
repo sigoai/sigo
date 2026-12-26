@@ -4125,6 +4125,7 @@ dependencies = [
 name = "sigo-shell-client"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "imara-diff",
  "serde",
  "serde_json",
