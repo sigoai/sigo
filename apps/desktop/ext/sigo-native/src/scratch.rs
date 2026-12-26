@@ -72,11 +72,8 @@ pub fn scratch_pane_id_for_root(
     hasher.update([0]);
     hasher.update(root.as_bytes());
     let digest = hasher.finalize();
-    let mut hex = String::with_capacity(16);
-    for byte in digest.iter().take(8) {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{byte:02x}");
-    }
+    let (prefix, _) = digest.split_at(8);
+    let hex = sigo_types::hex_lower(prefix);
     format!("{SCRATCH_PANE_ID}:{hex}")
         .parse()
         .expect("valid Scratch pane prefix and digest")

@@ -6,7 +6,6 @@
 //! was modified is the time its root was last used.
 
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -40,10 +39,7 @@ fn digest(parts: &[&str]) -> String {
     }
     let bytes: [u8; 32] = hash.finalize().into();
     let (half, _) = bytes.split_at(16);
-    half.iter().fold(String::new(), |mut name, byte| {
-        let _ = write!(name, "{byte:02x}");
-        name
-    })
+    sigo_types::hex_lower(half)
 }
 
 fn file_name(scope: &str, snapshot: &FilesTreeSnapshot) -> String {
