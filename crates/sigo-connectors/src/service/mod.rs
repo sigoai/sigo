@@ -5,16 +5,20 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
+use sigo_protocol::connectors::v2::poll_connector_device_sign_in_response::Outcome;
 use sigo_protocol::connectors::v2::{
-    ApproveMcpDriftRequest, ApproveMcpDriftResponse, CompleteConnectorOAuthRequest,
-    CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
-    ConnectionGrant, ConnectionView, ConnectorsService, DisconnectConnectorRequest,
-    DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
-    InspectMcpServerRequest, InspectMcpServerResponse, InspectedMcpTool, ListConnectorsRequest,
-    ListConnectorsResponse, ManualRevocation, McpFrozenManifest, RefreshMcpServerRequest,
-    RefreshMcpServerResponse, RemoveMcpServerRequest, RemoveMcpServerResponse,
-    SaveMcpServerRequest, SaveMcpServerResponse, SetConnectionGrantRequest,
-    SetConnectionGrantResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
+    AddMcpServerRequest, AddMcpServerResponse, AddedServerLimit, ApproveMcpDriftRequest,
+    ApproveMcpDriftResponse, CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse,
+    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectionGrant, ConnectionView,
+    ConnectorDeviceSignInDone, ConnectorDeviceSignInWaiting, ConnectorsService,
+    DisconnectConnectorRequest, DisconnectConnectorResponse, ExecuteConnectorToolRequest,
+    ExecuteConnectorToolResponse, ListConnectorsRequest, ListConnectorsResponse, ManualRevocation,
+    McpFrozenManifest, McpServerAdded, PollConnectorDeviceSignInRequest,
+    PollConnectorDeviceSignInResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
+    RemoveMcpServerRequest, RemoveMcpServerResponse, SetConnectionGrantRequest,
+    SetConnectionGrantResponse, StartConnectorDeviceSignInRequest,
+    StartConnectorDeviceSignInResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
+    add_mcp_server_request, add_mcp_server_response,
 };
 use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer};
 use sigo_store::SqliteStore;
@@ -25,15 +29,12 @@ use sigo_types::time::Clock;
 use tokio_util::task::TaskTracker;
 
 use crate::catalog::CatalogEntry;
-use crate::config::{AccountServicePort, ActivityPort, Config, WorkbenchCall};
+use crate::config::{AccountServicePort, ActivityPort, Config, PlanPort, WorkbenchCall};
 use crate::error::ConnectorsError;
-use crate::http::{
-    ConnectorHttpClient, ConnectorHttpError, McpListing, assert_allowed_connector_url,
-};
+use crate::http::{ConnectorHttpClient, ConnectorHttpError, McpListing};
 use crate::mcp_manifest::{
-    FenceNonce, McpLiveTool, OWNER_ADDED_EFFECT, diff_mcp_manifest,
-    format_untrusted_mcp_description, format_untrusted_mcp_output, freeze_mcp_manifest,
-    hash_live_mcp_tools, hash_mcp_tool_schema, reapprove_mcp_manifest, schema_without_prose,
+    FenceNonce, McpLiveTool, diff_mcp_manifest, format_untrusted_mcp_description,
+    format_untrusted_mcp_output, hash_live_mcp_tools, reapprove_mcp_manifest, schema_without_prose,
     wrap_untrusted_content,
 };
 use crate::migration::ConnectionKind;
@@ -42,8 +43,9 @@ use crate::policy::{
     refuse_connection,
 };
 use crate::store::{
-    ConnectorStore, ConnectorStoreError, ExternalAccount, PendingSignIn, SetGrantInput,
-    SignInGrant, SignInRequest, SignedInConnection, StoredConnectionSecret, UNREADABLE_CREDENTIAL,
+    AddedServer, ConnectorStore, ConnectorStoreError, DeviceSignInState, ExternalAccount,
+    PendingDeviceSignIn, PendingSignIn, ServerToAdd, SetGrantInput, SignInGrant, SignInRequest,
+    SignInTarget, SignedInConnection, StoredConnectionSecret, UNREADABLE_CREDENTIAL,
 };
 use crate::vault::VaultError;
 
@@ -79,9 +81,12 @@ pub struct ConnectorsServiceState {
     clock: Arc<dyn Clock>,
     catalog: Arc<[CatalogEntry]>,
     account_service: Arc<dyn AccountServicePort>,
+    plan: Arc<dyn PlanPort>,
     tasks: TaskTracker,
     gates: credentials::Gates,
     on_change: Arc<Mutex<Option<ConnectorChangeHook>>>,
+    /// Held while a service is asked about a code.
+    device_sign_ins: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl ConnectorsServiceState {
@@ -101,9 +106,11 @@ impl ConnectorsServiceState {
             clock: config.clock,
             catalog: config.catalog.into(),
             account_service: config.account_service,
+            plan: config.plan,
             tasks: config.tasks,
             gates: credentials::Gates::default(),
             on_change: Arc::new(Mutex::new(None)),
+            device_sign_ins: Arc::default(),
         })
     }
 
@@ -311,11 +318,14 @@ fn internal_err(err: impl std::fmt::Display) -> Trailer {
     Trailer::error(StatusCode::Internal, "", err.to_string())
 }
 
+mod add_server;
 mod connections;
 mod credentials;
+mod device_sign_in;
 mod execute;
 mod mcp;
 mod rpc;
+mod server_address;
 mod sign_in;
 
 pub use rpc::ConnectorsRpc;

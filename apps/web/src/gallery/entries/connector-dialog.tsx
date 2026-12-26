@@ -1,7 +1,9 @@
+import type { DeviceSignInPhase } from "@sigo/connectors/headless";
 import type { ReactNode } from "react";
 
 import { BrowserStep } from "../../features/connectors/dialog/browser-step.tsx";
 import { CatalogStep } from "../../features/connectors/dialog/catalog-step.tsx";
+import { DeviceCodeStep } from "../../features/connectors/dialog/device-code-step.tsx";
 import { ReviewChangeStep, ReviewStep } from "../../features/connectors/dialog/review-step.tsx";
 import { reviewChange, reviewTool } from "../../features/connectors/dialog/server-tools.ts";
 import type { SignInTarget } from "../../features/connectors/dialog/sign-in-target.ts";
@@ -149,6 +151,26 @@ const BROWSER_STEPS: readonly {
   },
 ];
 
+const CODE = {
+  userCode: "WDJB-MJHT",
+  verificationUrl: "https://github.com/login/device",
+  minutes: 15,
+};
+
+const CODE_PHASES: readonly {
+  readonly step: string;
+  readonly title: string;
+  readonly phase: DeviceSignInPhase;
+}[] = [
+  { step: "code", title: "Code", phase: { kind: "code", code: CODE } },
+  { step: "codeExpired", title: "Code ran out", phase: { kind: "expired", code: CODE } },
+  {
+    step: "repositories",
+    title: "No repository yet",
+    phase: { kind: "choosing", connection: rowOf("conn_github").connection },
+  },
+];
+
 const SAMPLE_TOKEN = "x".repeat(20);
 
 function SignInGallery() {
@@ -162,6 +184,20 @@ function SignInGallery() {
               place={PLACE}
               phase={phase}
               onReopen={noop}
+              onUseToken={noop}
+              onCancel={noop}
+            />
+          </Panel>
+        </GalleryState>
+      ))}
+      {CODE_PHASES.map(({ step, title, phase }) => (
+        <GalleryState key={step} title={title} code={`step=${step}`}>
+          <Panel>
+            <DeviceCodeStep
+              name="GitHub"
+              signIn={{ phase, restart: noop, skipChoice: noop }}
+              who="Iris"
+              computerName="MacBook Pro"
               onUseToken={noop}
               onCancel={noop}
             />
@@ -240,7 +276,9 @@ const URL_STEPS: readonly {
     step: "urlNeedsToken",
     title: "The server needs a token",
     draft: { address: WIKI, signIn: "token" },
-    trouble: { needsToken: true },
+    trouble: {
+      signIn: "The server does not say how to sign in. Paste a token from the people who run it.",
+    },
   },
   {
     step: "urlCommand",
@@ -317,6 +355,7 @@ function Review({ tools }: { readonly tools: readonly (typeof WIKI_TOOLS)[number
         pending={false}
         problem={undefined}
         onAllow={noop}
+        onRetry={noop}
         onCancel={noop}
       />
     </Panel>

@@ -17,6 +17,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../../ui/index.ts";
+import { openBeside } from "../../account/page-location.ts";
 import { botLink } from "../../bots/bot-links.ts";
 import { computerLink } from "../../environment/computer-links.ts";
 import { AccountAndState } from "../connector-row.tsx";
@@ -152,6 +153,8 @@ function ConnectionItem({
 }) {
   const state = connectionStateOf(row, offline);
   const { label, fix } = CONNECTION_STATE_COPY[state];
+  // Where the service shares repositories by its own page, a new sign-in would change nothing.
+  const accessUrl = row.entry?.accessUrl;
   const named = [row.name, row.account].filter(Boolean).join(", ");
   // A service that this version does not list has nothing to sign in with.
   const fixes = fix === "Review" || row.entry || row.connection.serverUrl ? fix : undefined;
@@ -197,7 +200,12 @@ function ConnectionItem({
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-58">
-                {row.entry && state === "connected" && (
+                {accessUrl !== undefined && (
+                  <DropdownMenuItem onSelect={() => openBeside(accessUrl)}>
+                    Choose repositories…
+                  </DropdownMenuItem>
+                )}
+                {row.entry && accessUrl === undefined && state === "connected" && (
                   <DropdownMenuItem onSelect={() => onReconnect(row)}>
                     <span className="flex min-w-0 flex-col py-0.5">
                       <span>Sign in again</span>
@@ -212,9 +220,11 @@ function ConnectionItem({
             </DropdownMenu>
           )}
         </div>
-        {state === "changed" && (
+        {(state === "changed" || state === "unreviewed") && (
           <span className="mt-0.5 block text-label text-pretty text-fg-muted">
-            Its tools changed. No Bot can use it until you review them.
+            {state === "changed"
+              ? "Its tools changed. No Bot can use it until you review them."
+              : "No Bot can use it until you have read its tools."}
           </span>
         )}
         {trouble !== undefined && (

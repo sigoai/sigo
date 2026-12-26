@@ -2,11 +2,14 @@
 export const CONNECTION_KINDS = ["catalog", "owner_added"] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
-export const CONNECTOR_SIGN_IN_METHODS = ["oauth", "token"] as const;
+export const CONNECTOR_SIGN_IN_METHODS = ["oauth", "device_code", "token"] as const;
 export type ConnectorSignInMethod = (typeof CONNECTOR_SIGN_IN_METHODS)[number];
 
-/** `changed`: a server that the owner added changed its tools, and none runs until the review. */
-export const CONNECTION_STATUSES = ["active", "changed", "reauth_required"] as const;
+/**
+ * Of a server that the owner added, and no tool of it runs until the review: `unreviewed` waits for
+ * the first one, `changed` no longer offers the tools that were reviewed.
+ */
+export const CONNECTION_STATUSES = ["active", "unreviewed", "changed", "reauth_required"] as const;
 export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
 
 export const CONNECTION_GRANT_LEVELS = ["off", "read", "write"] as const;
@@ -30,6 +33,8 @@ export interface ConnectorCatalogEntry {
   readonly signIn: readonly ConnectorSignInMethod[];
   /** Tools of the server that only change something of the Bot's own. */
   readonly ownWriteTools: readonly string[];
+  /** Page of the service where the owner chooses what Sigo may see, where that is a choice. */
+  readonly accessUrl?: string | undefined;
 }
 
 export const MCP_DRIFT_KINDS = ["added", "changed", "removed"] as const;
@@ -59,6 +64,7 @@ export interface McpFrozenManifest {
   readonly connectionId: string;
   readonly serverUrl: string;
   readonly serverName: string;
+  /** Zero until the owner approved the tools once. */
   readonly approvedAt: number;
   readonly approvedBy: string;
   readonly manifestHash: string;
@@ -122,6 +128,14 @@ export interface ConnectionGrant {
   readonly connectionId: string;
   readonly level: ConnectionGrantLevel;
   readonly updatedAt: number;
+}
+
+/** How many servers the owner may add by address. Services of the catalog do not count. */
+export interface AddedServerLimit {
+  /** Name of the plan, such as `Pro`. */
+  readonly plan: string;
+  readonly servers: number;
+  readonly used: number;
 }
 
 /** Structured `details` payload attached to a conversational `settingKind: "connect"` SettingsCard. */

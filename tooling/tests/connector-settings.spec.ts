@@ -7,7 +7,6 @@ import { createBotResponseSchema } from "../../contexts/bots/src/contract.ts";
 import { parseOAuthCallbackFragment } from "../../contexts/connectors/src/client.ts";
 import {
   executeConnectorToolResponseSchema,
-  inspectMcpServerResponseSchema,
   listConnectorsResponseSchema,
   startConnectorOAuthResponseSchema,
 } from "../../contexts/connectors/src/contract.ts";
@@ -30,7 +29,7 @@ test("Settings signs in to a connector again and ends it for every Bot (SIGO-136
   let environment: BrowserBotEnvironment | undefined;
   try {
     const linear = await startFakeConnectorService({
-      signIn: true,
+      signIn: "oauth",
       tools: [{ name: "list_issues", readOnly: true, reply: "PAY-7 is open" }],
     });
     const docs = await startFakeConnectorService({
@@ -77,13 +76,9 @@ test("Settings signs in to a connector again and ends it for every Bot (SIGO-136
     );
     const linearId = (await listed()).connections[0]?.id ?? "";
     await post("connectors/grants/set", { botId: novaId, connectionId: linearId, level: "read" });
-    const server = inspectMcpServerResponseSchema.parse(
-      await post("connectors/mcp/inspect", { serverUrl: docs.url }),
-    );
-    await post("connectors/mcp/save", {
+    await post("connectors/mcp/add", {
       serverUrl: docs.url,
-      serverName: server.serverName,
-      expectedManifestHash: server.manifestHash,
+      signIn: { method: "none" },
       botId: irisId,
     });
 
@@ -116,6 +111,13 @@ test("Settings signs in to a connector again and ends it for every Bot (SIGO-136
     });
     await expect(linearRow).toContainText("Connected");
     expect((await listed()).connections.find(({ id }) => id === linearId)?.status).toBe("active");
+
+    // The tools of the new server wait for the owner, who can read them from here too.
+    const serverRow = settings.getByRole("group", { name: /^Docs MCP/ });
+    await expect(serverRow).toContainText("Not reviewed");
+    await serverRow.getByRole("button", { name: /^Review Docs MCP/ }).click();
+    await page.getByRole("button", { name: /^Allow 1 tool/ }).click({ timeout: 15_000 });
+    await expect(serverRow).toContainText("Connected", { timeout: 10_000 });
 
     // The question names both Bots. Cancel changes nothing and gives the keyboard back.
     const more = linearRow.getByRole("button", { name: /^More for Linear/ });
@@ -150,7 +152,6 @@ test("Settings signs in to a connector again and ends it for every Bot (SIGO-136
 
     // Neither Bot has it. The name of a Bot leads to its settings.
     const connectors = page.locator('[data-slot="bot-connectors"]');
-    const serverRow = settings.getByRole("group", { name: /^Docs MCP/ });
     await serverRow.getByRole("link", { name: /^Iris/ }).click();
     await expect(connectors).toBeVisible({ timeout: 15_000 });
     await expect(settings).toHaveCount(0);

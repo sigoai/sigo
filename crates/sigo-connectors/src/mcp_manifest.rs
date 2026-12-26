@@ -346,6 +346,28 @@ pub(crate) fn freeze_mcp_manifest(
     }
 }
 
+/// `approved_at` of a server that the owner added and has not reviewed.
+pub(crate) const NEVER_APPROVED: i64 = 0;
+
+/// The manifest of a server that was just added. Nothing is approved, so every tool is new.
+pub(crate) fn unreviewed_mcp_manifest(
+    connection_id: &str,
+    server_url: &str,
+    server_name: &str,
+    live_tools: &[McpLiveTool],
+    now_ms: i64,
+) -> McpFrozenManifest {
+    let nothing = freeze_mcp_manifest(
+        connection_id,
+        server_url,
+        server_name,
+        &[],
+        "",
+        NEVER_APPROVED,
+    );
+    diff_mcp_manifest(&nothing, live_tools, now_ms).0
+}
+
 /// Why a stored tool is drifted, as `drift_kind` holds it.
 pub(crate) const DRIFT_ADDED: &str = "added";
 pub(crate) const DRIFT_CHANGED: &str = "changed";

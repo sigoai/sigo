@@ -65,7 +65,7 @@ impl Authorization {
             session: OAuthSession {
                 token_endpoint: server.token_endpoint,
                 revocation_endpoint: server.revocation_endpoint,
-                resource,
+                resource: Some(resource),
                 client,
             },
             redirect_uri,

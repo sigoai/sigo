@@ -1,15 +1,17 @@
 //! Generated `sigo.connectors.v2.ConnectorsService` implementation.
 
 use super::{
-    ApproveMcpDriftRequest, ApproveMcpDriftResponse, Arc, CompleteConnectorOAuthRequest,
-    CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
-    ConnectorsService, ConnectorsServiceState, ConversationKind, DisconnectConnectorRequest,
+    AddMcpServerRequest, AddMcpServerResponse, ApproveMcpDriftRequest, ApproveMcpDriftResponse,
+    Arc, CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse,
+    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectorsService,
+    ConnectorsServiceState, ConversationKind, DisconnectConnectorRequest,
     DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
-    InspectMcpServerRequest, InspectMcpServerResponse, ListConnectorsRequest,
-    ListConnectorsResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
-    RemoveMcpServerRequest, RemoveMcpServerResponse, RpcAuthorizer, SaveMcpServerRequest,
-    SaveMcpServerResponse, SetConnectionGrantRequest, SetConnectionGrantResponse,
-    StartConnectorOAuthRequest, StartConnectorOAuthResponse, Trailer, WorkbenchCall, internal_err,
+    ListConnectorsRequest, ListConnectorsResponse, PollConnectorDeviceSignInRequest,
+    PollConnectorDeviceSignInResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
+    RemoveMcpServerRequest, RemoveMcpServerResponse, RpcAuthorizer, SetConnectionGrantRequest,
+    SetConnectionGrantResponse, StartConnectorDeviceSignInRequest,
+    StartConnectorDeviceSignInResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
+    Trailer, WorkbenchCall, internal_err,
 };
 
 /// Generated RPC service adapter for `sigo.connectors.v2.ConnectorsService`.
@@ -57,6 +59,24 @@ where
         self.state.complete_oauth(request).await
     }
 
+    async fn start_connector_device_sign_in(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: StartConnectorDeviceSignInRequest,
+    ) -> Result<StartConnectorDeviceSignInResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.start_device_sign_in(request).await
+    }
+
+    async fn poll_connector_device_sign_in(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: PollConnectorDeviceSignInRequest,
+    ) -> Result<PollConnectorDeviceSignInResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.poll_device_sign_in(request).await
+    }
+
     async fn connect_connector_token(
         &self,
         _caller: A::WorkbenchCtx,
@@ -99,22 +119,13 @@ where
             .await
     }
 
-    async fn inspect_mcp_server(
+    async fn add_mcp_server(
         &self,
         _caller: A::WorkbenchCtx,
-        request: InspectMcpServerRequest,
-    ) -> Result<InspectMcpServerResponse, Trailer> {
+        request: AddMcpServerRequest,
+    ) -> Result<AddMcpServerResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.inspect_mcp_server(request).await
-    }
-
-    async fn save_mcp_server(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: SaveMcpServerRequest,
-    ) -> Result<SaveMcpServerResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state.save_mcp_server(request).await
+        self.state.add_mcp_server(request).await
     }
 
     async fn refresh_mcp_server(

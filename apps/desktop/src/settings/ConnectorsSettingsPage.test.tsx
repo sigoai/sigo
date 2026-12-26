@@ -24,8 +24,11 @@ test("lists what each computer is signed in to, with the Bots that use it", asyn
 test("Disconnect names the Bots that lose it, and what is left to do", async () => {
   const app = await open(FIXTURE, at({ view: "list" }));
   await app.waitFor("id:desk-settings-connection-linear");
-  await app.press("label:More for Linear, Payments");
+  await app.press("id:desk-settings-connection-more-linear");
   expect(app.menu()?.map((item) => item.label)).toEqual(["Sign in again", "Disconnect…"]);
+  await app.press("id:desk-settings-connection-more-github");
+  expect(app.menu()?.map((item) => item.label)).toEqual(["Choose repositories…", "Disconnect…"]);
+  await app.press("id:desk-settings-connection-more-linear");
   await app.chooseMenuItem("Disconnect…");
   await app.waitFor("Disconnect Linear?");
   expect(app.shows("id:desk-settings-disconnect-bots")).toBe(true);
@@ -45,7 +48,7 @@ test("Disconnect names the Bots that lose it, and what is left to do", async () 
 test("a computer that does not answer keeps the question open", async () => {
   const app = await open(FIXTURE, at({ view: "unreachable" }));
   await app.waitFor("id:desk-settings-connection-linear");
-  await app.press("label:More for Linear, Payments");
+  await app.press("id:desk-settings-connection-more-linear");
   await app.chooseMenuItem("Disconnect…");
   await app.press("id:desk-settings-disconnect-confirm");
   await app.waitFor("id:desk-settings-disconnect-problem");

@@ -13,10 +13,13 @@ import { describe, expect, it } from "vitest";
 
 import { mcpFrozenToolSchema } from "../contract.ts";
 import {
+  addMcpServer,
   connectConnectorToken,
   disconnectConnector,
   executeConnectorTool,
   listConnectors,
+  pollConnectorDeviceSignIn,
+  startConnectorDeviceSignIn,
 } from "./proto-connectors.ts";
 
 async function connectRpc(): Promise<{
@@ -223,6 +226,111 @@ describe("proto-connectors client", () => {
       close();
     }
   });
+
+  it("adds a server by its address, at once or through its sign-in page", async () => {
+    const { rpc, server, close } = await connectRpc();
+    const asked: unknown[] = [];
+    server.handleUnary(ConnectorsService.method.addMcpServer, ({ serverUrl, signIn, botId }) => {
+      const way = signIn.case === "token" ? signIn.value.token : signIn.case;
+      asked.push([serverUrl, way, botId]);
+      if (signIn.case === "discover") {
+        return {
+          outcome: {
+            case: "signIn",
+            value: {
+              state: "s".repeat(32),
+              authorizeUrl: "https://login.example/authorize",
+              redirectUri: signIn.value.returnTo,
+              expiresAt: 1_700_000_600_000,
+            },
+          },
+        };
+      }
+      return {
+        outcome: {
+          case: "added",
+          value: {
+            connection: {
+              id: "conn_wiki",
+              environmentId: "env-proto-1",
+              connectorId: "mcp",
+              kind: "owner_added",
+              displayName: "Acme wiki",
+              status: "unreviewed",
+              updatedAt: 1_700_000_000_000,
+            },
+          },
+        },
+      };
+    });
+    const serverUrl = "https://wiki.example/mcp";
+    const returnTo = "https://app.example/oauth/callback";
+
+    const page = await addMcpServer(rpc, { serverUrl, signIn: { method: "discover", returnTo } });
+    expect(page).toMatchObject({
+      outcome: "sign_in",
+      signIn: { authorizeUrl: "https://login.example/authorize", redirectUri: returnTo },
+    });
+    for (const signIn of [{ method: "token", token: " t0 " }, { method: "none" }] as const) {
+      expect(await addMcpServer(rpc, { serverUrl, signIn, botId: "bot_1" })).toMatchObject({
+        outcome: "added",
+        connection: { id: "conn_wiki", status: "unreviewed" },
+      });
+    }
+    expect(asked).toEqual([
+      [serverUrl, "discover", undefined],
+      [serverUrl, "t0", "bot_1"],
+      [serverUrl, "none", "bot_1"],
+    ]);
+    close();
+  });
+});
+
+it("signs in with a device code: the code, the wait, then the connection", async () => {
+  const { rpc, server, close } = await connectRpc();
+  const code = {
+    signInId: "device_1",
+    userCode: "WDJB-MJHT",
+    verificationUrl: "https://github.com/login/device",
+    expiresAt: 1_700_000_900_000,
+    retryAfterMs: 5000,
+  };
+  server.handleUnary(ConnectorsService.method.startConnectorDeviceSignIn, (request) => ({
+    ...code,
+    signInId: `device_${request.connectorId}`,
+  }));
+  let polls = 0;
+  server.handleUnary(ConnectorsService.method.pollConnectorDeviceSignIn, () => {
+    polls += 1;
+    if (polls === 1) return { outcome: { case: "waiting", value: { retryAfterMs: 10_000 } } };
+    const connection = {
+      id: "conn_1",
+      environmentId: "env-1",
+      connectorId: "github",
+      kind: "catalog",
+      displayName: "GitHub (zio-314)",
+      status: "active",
+    };
+    return {
+      outcome: {
+        case: "done",
+        value: { connection, grant: { botId: "bot_1", connectionId: "conn_1", level: "write" } },
+      },
+    };
+  });
+  try {
+    const started = await startConnectorDeviceSignIn(rpc, { connectorId: "github" });
+    expect(started).toEqual({ ...code, signInId: "device_github" });
+    const poll = () => pollConnectorDeviceSignIn(rpc, { signInId: started.signInId });
+    expect(await poll()).toEqual({ status: "waiting", retryAfterMs: 10_000 });
+    expect(await poll()).toMatchObject({
+      status: "done",
+      connection: { id: "conn_1", status: "active" },
+      grant: { level: "write" },
+    });
+  } finally {
+    close();
+  }
 });
 
 it("a drift kind that this client does not know leaves the manifest readable", () => {

@@ -7,7 +7,7 @@ import {
 import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 import { useRef, useState } from "react";
 
-import { useComputerConnectors } from "../connectors-api.ts";
+import { useBotConnectors } from "../connectors-api.ts";
 import { ConnectorDialog } from "../dialog/connector-dialog.tsx";
 import { useConnectorDialog } from "../dialog/use-connector-dialog.ts";
 import { ComputerGroup, type ComputerReading } from "./computer-group.tsx";
@@ -42,7 +42,11 @@ export function ComputerConnectors({
   /** What had the keyboard is gone. */
   readonly onFocusLost: () => void;
 }) {
-  const api = useComputerConnectors(environmentId, reading !== "offline" && reading !== "closed");
+  const api = useBotConnectors(
+    environmentId,
+    undefined,
+    reading !== "offline" && reading !== "closed",
+  );
   const [asking, setAsking] = useState<ConnectionRow>();
   const [trouble, setTrouble] = useState<{ connectionId: string; text: string }>();
   const [fresh, setFresh] = useState<string>();

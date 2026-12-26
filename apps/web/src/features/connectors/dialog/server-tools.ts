@@ -30,6 +30,14 @@ interface ToolText {
   readonly inputSchema: Record<string, unknown>;
 }
 
+/** Every tool of a server that nobody has reviewed yet. */
+export function reviewAll(manifest: McpFrozenManifest): readonly ReviewedTool[] {
+  return manifest.tools.flatMap((tool) => {
+    const live = liveOf(tool);
+    return live ? [reviewTool(live)] : [];
+  });
+}
+
 /** A tool with everything that a Bot reads of it. */
 export function reviewTool(tool: ToolText): ReviewedTool {
   return {

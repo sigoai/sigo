@@ -78,6 +78,7 @@ const CATALOG = ["GitHub", "Linear", "Sentry", "Notion", "Vercel"].map((name) =>
   id: name.toLowerCase(),
   name,
   mark: name.toLowerCase(),
+  accessUrl: name === "GitHub" ? "https://github.com/apps/sigoai/installations/new" : null,
 }));
 
 const signIn = (id: string, connectorId: string, account: string, status = "active") => ({

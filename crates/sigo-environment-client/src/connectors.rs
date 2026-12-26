@@ -35,6 +35,8 @@ pub struct ConnectorServiceInfo {
     pub id: String,
     pub name: String,
     pub mark: String,
+    /// The page of the service where the owner chooses what it shares, such as repositories.
+    pub access_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -47,7 +49,7 @@ pub struct ConnectionInfo {
     /// From the service or the server, with hidden characters shown.
     pub display_name: String,
     pub account: String,
-    /// `active`, `changed` or `reauth_required`.
+    /// `active`, `unreviewed`, `changed` or `reauth_required`.
     pub status: String,
     pub authorized_at: Option<i64>,
     pub server_url: Option<String>,
@@ -94,6 +96,7 @@ fn decode_connectors(bytes: &[u8]) -> Result<ConnectorsInfo, EnvironmentClientEr
                 id: entry.id,
                 name: entry.name,
                 mark: entry.mark,
+                access_url: entry.access_url,
             })
             .collect(),
         connections: resp

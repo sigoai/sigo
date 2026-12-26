@@ -1,8 +1,12 @@
-import { listConnectionRows } from "@sigo/connectors/headless";
+import {
+  CONNECTION_STATE_COPY,
+  connectionStateOf,
+  listConnectionRows,
+} from "@sigo/connectors/headless";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { Dialog, DialogContent } from "../../../ui/index.ts";
-import { useComputerConnectors } from "../connectors-api.ts";
+import { useBotConnectors } from "../connectors-api.ts";
 import { ConnectorDialog } from "../dialog/connector-dialog.tsx";
 import { atStart } from "../dialog/sign-in-target.ts";
 import { StepFrame } from "../dialog/step-frame.tsx";
@@ -25,7 +29,7 @@ export function ConnectionFixDialog({
   readonly active: boolean;
   readonly onClose: () => void;
 }) {
-  const api = useComputerConnectors(environmentId);
+  const api = useBotConnectors(environmentId, undefined);
   const { computerName } = useComputerFacts(environmentId);
   const flow = useConnectorDialog({ api, bot: undefined, computerName, onMade: () => undefined });
   const [begun, setBegun] = useState(false);
@@ -35,7 +39,7 @@ export function ConnectionFixDialog({
     const row =
       api.data && listConnectionRows(api.data).find((item) => item.connection.id === connectionId);
     setBegun(true);
-    if (row?.status === "changed") flow.review(row);
+    if (row && CONNECTION_STATE_COPY[connectionStateOf(row)].fix === "Review") flow.review(row);
     else if (row) flow.reconnect(row);
   });
   useEffect(() => {

@@ -10369,8 +10369,11 @@
         "step": "code|codeOpened|codeExpired|repositories"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/device-code-step.tsx#DeviceCodeStep"
+      },
+      "status": "partial",
+      "fixture": "gallery:connector-sign-in"
     },
     {
       "board": "DeskAddConnector",
@@ -10462,8 +10465,11 @@
         "step": "code|codeOpened|codeExpired|repositories"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/device-code-step.tsx#DeviceCodeStep"
+      },
+      "status": "partial",
+      "fixture": "gallery:connector-sign-in"
     },
     {
       "board": "DeskAddConnector",

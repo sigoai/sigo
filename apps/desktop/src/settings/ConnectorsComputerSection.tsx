@@ -5,6 +5,7 @@ import type { SidebarBotItemSliceVm } from "sigo-native";
 import {
   BotMark,
   ConnectorMark,
+  openLink,
   SettingsButton,
   SettingsLoading,
   SettingsMenuButton,
@@ -79,6 +80,7 @@ export function ConnectorsComputerSection(props: ConnectorsComputerSectionProps)
 const STATE_TONES = {
   connected: "text-fg-subtle",
   expired: "text-danger",
+  unreviewed: "text-fg",
   changed: "text-fg",
   offline: "text-fg-subtle",
 } as const;
@@ -90,11 +92,12 @@ function ConnectionItem(
   },
 ) {
   const { row, offline } = props;
+  const { accessUrl } = row;
   const state = connectionState(row, offline);
   const label = STATE_LABELS[state];
   const named = row.account ? `${row.name}, ${row.account}` : row.name;
-  const fix =
-    state === "changed" ? "Review" : state === "expired" && row.canSignIn ? "Reconnect" : "";
+  const waits = state === "changed" || state === "unreviewed";
+  const fix = waits ? "Review" : state === "expired" && row.canSignIn ? "Reconnect" : "";
   return (
     <View
       testID={`desk-settings-connection-${row.id}`}
@@ -142,7 +145,14 @@ function ConnectionItem(
                 menuId="desk-settings-connection"
                 accessibilityLabel={`More for ${named}`}
                 items={() => [
-                  state === "connected" &&
+                  accessUrl !== undefined && {
+                    id: "choose-repositories",
+                    label: "Choose repositories…",
+                    onSelect: () => void openLink(accessUrl, row.name),
+                  },
+                  // A new sign-in changes what is shared, unless the service has a page for that.
+                  accessUrl === undefined &&
+                    state === "connected" &&
                     !row.addedByUrl &&
                     row.canSignIn && {
                       id: "sign-in-again",
@@ -159,9 +169,11 @@ function ConnectionItem(
             </View>
           )}
         </View>
-        {state === "changed" ? (
+        {waits ? (
           <Text class="mt-0.5 text-(--text-label) leading-[16px] text-fg-muted">
-            Its tools changed. No Bot can use it until you review them.
+            {state === "changed"
+              ? "Its tools changed. No Bot can use it until you review them."
+              : "No Bot can use it until you have read its tools."}
           </Text>
         ) : null}
         <View class="mt-1.5 flex-row flex-wrap gap-x-[18px] gap-y-1">

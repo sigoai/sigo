@@ -12,9 +12,19 @@ export const CONNECTOR_CATALOG: readonly ConnectorCatalogEntry[] = [
     "mark": "github",
     "serverUrl": "https://api.githubcopilot.com/mcp/",
     "signIn": [
+      "device_code",
       "token"
     ],
-    "ownWriteTools": []
+    "accessUrl": "https://github.com/apps/sigoai/installations/new",
+    "ownWriteTools": [
+      "add_comment_to_pending_review",
+      "add_issue_comment",
+      "add_reply_to_pull_request_comment",
+      "create_branch",
+      "issue_write",
+      "sub_issue_write",
+      "update_issue_comment"
+    ]
   },
   {
     "id": "linear",

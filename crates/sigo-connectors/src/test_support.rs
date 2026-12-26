@@ -1,7 +1,6 @@
 //! A remote MCP service on this computer, for tests. It answers `initialize`, `tools/list` and
 //! `tools/call`, can require a bearer token or offer a sign-in, and remembers the calls it got.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -14,8 +13,11 @@ use tokio::task::JoinHandle;
 
 use crate::catalog::{self, CatalogEntry};
 
+mod device;
 mod sign_in;
 
+use device::DeviceSignInServer;
+pub use device::FakeCodeAnswer;
 use sign_in::AuthorizationServer;
 pub use sign_in::{FakeOutage, FakeReturn, FakeSignIn};
 
@@ -91,6 +93,9 @@ struct State {
     page_size: Option<usize>,
     calls: Vec<FakeCall>,
     sign_in: Option<AuthorizationServer>,
+    device: Option<DeviceSignInServer>,
+    /// Answers every request with this status, content type and body instead.
+    only: Option<(&'static str, &'static str, &'static str)>,
     /// The status that every tool call gets.
     refusal: Option<&'static str>,
     paused: watch::Sender<bool>,
@@ -156,6 +161,78 @@ impl FakeService {
         state.sign_in = Some(AuthorizationServer::new(origin, offer));
     }
 
+    /// Answers `401` to every caller without a token that a code entered here brought. A code lasts
+    /// 899 seconds and may be asked about every 5.
+    pub fn offer_device_sign_in(&self) {
+        let mut state = self.state.lock_unpoisoned();
+        state.tokens = Some(BTreeSet::new());
+        state.device = Some(DeviceSignInServer::default());
+    }
+
+    /// What the service says about the newest code from now on.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn answer_code(&self, answer: FakeCodeAnswer) {
+        let mut state = self.state.lock_unpoisoned();
+        let device = state.device.as_mut();
+        device.expect("`offer_device_sign_in` comes first").answer = answer;
+    }
+
+    /// Whether the owner installed the app, which GitHub asks apart from the sign-in. Installed
+    /// unless said otherwise.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn install_app(&self, installed: bool) {
+        let mut state = self.state.lock_unpoisoned();
+        let device = state.device.as_mut();
+        device
+            .expect("`offer_device_sign_in` comes first")
+            .not_installed = !installed;
+    }
+
+    /// The owner removes Sigo in the settings of the service: no token works, and no refresh.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn remove_app(&self) {
+        self.end_access_tokens();
+        let mut state = self.state.lock_unpoisoned();
+        let device = state.device.as_mut();
+        device
+            .expect("`offer_device_sign_in` comes first")
+            .end_sign_ins();
+    }
+
+    /// How often somebody asked where the app is installed.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn installation_requests(&self) -> usize {
+        let state = self.state.lock_unpoisoned();
+        let device = state.device.as_ref();
+        device.expect("`offer_device_sign_in` comes first").looks
+    }
+
+    /// The form of every request for a code or its token, oldest first.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn device_requests(&self) -> Vec<BTreeMap<String, String>> {
+        let state = self.state.lock_unpoisoned();
+        let device = state.device.as_ref();
+        device
+            .expect("`offer_device_sign_in` comes first")
+            .requests
+            .clone()
+    }
+
     fn with_sign_in<T>(&self, run: impl FnOnce(&mut AuthorizationServer) -> T) -> T {
         let mut state = self.state.lock_unpoisoned();
         run(state.sign_in.as_mut().expect("`offer_sign_in` comes first"))
@@ -195,6 +272,16 @@ impl FakeService {
     /// Panics without [`Self::offer_sign_in`].
     pub fn forget_clients(&self) {
         self.with_sign_in(AuthorizationServer::forget_clients);
+    }
+
+    /// Is no MCP server: answers every request with this status line, content type and body.
+    pub fn answer_only(
+        &self,
+        status: &'static str,
+        content_type: &'static str,
+        body: &'static str,
+    ) {
+        self.state.lock_unpoisoned().only = Some((status, content_type, body));
     }
 
     /// The form of every refresh.
@@ -294,7 +381,7 @@ pub fn catalog_at(servers: &[(&str, &FakeService)]) -> Vec<CatalogEntry> {
     let mut catalog = catalog::bundled();
     for entry in &mut catalog {
         if let Some((_, service)) = servers.iter().find(|(id, _)| *id == entry.id) {
-            entry.server_url = Cow::Owned(service.url().to_owned());
+            entry.move_to(service.url());
         }
     }
     catalog
@@ -320,6 +407,7 @@ enum HttpReply {
     Answer {
         status: &'static str,
         challenge: Option<String>,
+        content_type: &'static str,
         body: String,
     },
     /// The connection closes without an answer.
@@ -333,6 +421,7 @@ impl HttpReply {
         Self::Answer {
             status,
             challenge: None,
+            content_type: "application/json",
             body: body.to_string(),
         }
     }
@@ -354,12 +443,13 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
         let mut paused = state.lock_unpoisoned().paused.subscribe();
         let _ = paused.wait_for(|paused| !paused).await;
     }
-    let (status, challenge, body) = match answer(&state, &request) {
+    let (status, challenge, content_type, body) = match answer(&state, &request) {
         HttpReply::Answer {
             status,
             challenge,
+            content_type,
             body,
-        } => (status, challenge, body),
+        } => (status, challenge, content_type, body),
         HttpReply::Closed => return,
         HttpReply::Hanging => std::future::pending().await,
     };
@@ -369,7 +459,7 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
     let _ = stream
         .write_all(
             format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{challenge}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\n{challenge}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             )
             .as_bytes(),
@@ -420,6 +510,19 @@ fn is_tool_call(request: &HttpRequest) -> bool {
 fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
     let mut state = state.lock_unpoisoned();
     let state = &mut *state;
+    if let Some((status, content_type, body)) = state.only {
+        return HttpReply::Answer {
+            status,
+            challenge: None,
+            content_type,
+            body: body.to_owned(),
+        };
+    }
+    if request.path != "/mcp"
+        && let Some(device) = &mut state.device
+    {
+        return device.answer(request, state.tokens.get_or_insert_default());
+    }
     if request.path != "/mcp"
         && let Some(sign_in) = &mut state.sign_in
     {
@@ -434,6 +537,7 @@ fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
         return HttpReply::Answer {
             status: "401 Unauthorized",
             challenge: state.sign_in.as_ref().map(AuthorizationServer::challenge),
+            content_type: "application/json",
             body: json!({ "error": "unauthorized" }).to_string(),
         };
     }

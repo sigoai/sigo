@@ -1,13 +1,13 @@
 //! Connection list, pasted tokens, and grant handlers.
 
 use super::{
-    CatalogEntry, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectionGrant,
-    ConnectionKind, ConnectionView, ConnectorsServiceState, ExternalAccount, ListConnectorsRequest,
-    ListConnectorsResponse, McpListing, SecretString, SetConnectionGrantRequest,
-    SetConnectionGrantResponse, SetGrantInput, SignInGrant, SignInRequest, SignedInConnection,
-    StatusCode, StoredConnectionSecret, Trailer, Value, check_level_of_kind, codes,
-    connection_not_found, internal_err, invalid_request, is_valid_grant_level, is_valid_id, json,
-    map_http_err,
+    AddedServerLimit, CatalogEntry, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
+    ConnectionGrant, ConnectionKind, ConnectionView, ConnectorsServiceState, ExternalAccount,
+    ListConnectorsRequest, ListConnectorsResponse, McpListing, SecretString,
+    SetConnectionGrantRequest, SetConnectionGrantResponse, SetGrantInput, SignInGrant,
+    SignInRequest, SignedInConnection, StatusCode, StoredConnectionSecret, Trailer, Value,
+    check_level_of_kind, codes, connection_not_found, internal_err, invalid_request,
+    is_valid_grant_level, is_valid_id, json, map_http_err,
 };
 
 pub(super) fn check_sign_in_request(request: &SignInRequest) -> Result<(), Trailer> {
@@ -47,11 +47,20 @@ impl ConnectorsServiceState {
             .store
             .list_grants(req.bot_id.as_deref())
             .map_err(internal_err)?;
+        let added_server_limit = match self.plan.added_servers() {
+            Some(plan) => Some(AddedServerLimit {
+                plan: plan.name,
+                servers: plan.servers,
+                used: self.store.count_added_servers().map_err(internal_err)?,
+            }),
+            None => None,
+        };
         Ok(ListConnectorsResponse {
             environment_id: self.store.environment_id().to_owned(),
             catalog: self.catalog.iter().map(Into::into).collect(),
             connections,
             grants,
+            added_server_limit,
         })
     }
 

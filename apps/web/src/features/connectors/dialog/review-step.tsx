@@ -12,44 +12,51 @@ import { SMALL_BUTTON, SMALL_BUTTON_TONE, StepFrame } from "./step-frame.tsx";
  */
 export function ReviewStep({
   serverName,
-  tools,
+  tools: read,
   place,
   pending,
   problem,
   onAllow,
+  onRetry,
   onCancel,
 }: {
   readonly serverName: string;
-  readonly tools: readonly ReviewedTool[];
+  /** Undefined while the server is asked what it has now. */
+  readonly tools: readonly ReviewedTool[] | undefined;
   readonly place: ConnectorPlace;
   readonly pending: boolean;
   readonly problem: string | undefined;
   readonly onAllow: () => void;
+  /** Asks the server again after it did not answer. */
+  readonly onRetry: () => void;
   readonly onCancel: () => void;
 }) {
+  const tools = read ?? [];
   const reading = useReading(tools);
   const count = `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`;
   const who = whoUses(place);
   return (
     <StepFrame
       title={`Let ${who} use ${serverName}?`}
-      lead={
-        tools.length === 1
-          ? `This is its one tool, in the server’s own words. ${askedEachTime(place, "it")}`
-          : `These are its ${count}, in the server’s own words. ${askedEachTime(place, "one")}`
-      }
+      lead={read && leadOf(tools.length, place)}
+      now={read || problem !== undefined ? undefined : `Asking ${serverName} what it has…`}
       help={
         reading.cut
           ? "Show the full text to allow these tools."
-          : `If the server changes a tool, ${place.botName ?? "every Bot"} stops using all of them until you have read the change.`
+          : read &&
+            `If the server changes a tool, ${place.botName ?? "every Bot"} stops using all of them until you have read the change.`
       }
-      button={{
-        label: `Allow ${count}`,
-        tone: "main",
-        disabled: reading.cut,
-        busy: pending,
-        onPress: onAllow,
-      }}
+      button={
+        problem !== undefined && !read
+          ? { label: "Try again", tone: "main", onPress: onRetry }
+          : {
+              label: read ? `Allow ${count}` : "Allow",
+              tone: "main",
+              disabled: reading.cut || !read,
+              busy: pending,
+              onPress: onAllow,
+            }
+      }
       onCancel={onCancel}
     >
       <Problem text={problem} />
@@ -111,6 +118,12 @@ export function ReviewChangeStep({
       <ToolGroup label="Removed" titled tools={removed} reading={reading} />
     </StepFrame>
   );
+}
+
+function leadOf(count: number, place: ConnectorPlace): string {
+  return count === 1
+    ? `This is its one tool, in the server’s own words. ${askedEachTime(place, "it")}`
+    : `These are its ${count} tools, in the server’s own words. ${askedEachTime(place, "one")}`;
 }
 
 function askedEachTime({ botName }: ConnectorPlace, what: "it" | "one"): string {

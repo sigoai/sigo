@@ -7,15 +7,14 @@ import { z } from "zod";
 
 import { createBotResponseSchema } from "../../contexts/bots/src/contract.ts";
 import {
+  addMcpServerResponseSchema,
   approveMcpDriftResponseSchema,
   connectConnectorTokenResponseSchema,
   disconnectConnectorResponseSchema,
   executeConnectorToolResponseSchema,
-  inspectMcpServerResponseSchema,
   listConnectorsResponseSchema,
   refreshMcpServerResponseSchema,
   removeMcpServerResponseSchema,
-  saveMcpServerResponseSchema,
 } from "../../contexts/connectors/src/contract.ts";
 import { DegradedCapabilityCode } from "../../packages/daemon-protocol/src/index.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
@@ -151,20 +150,24 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
         manualRevocation: { message: expect.stringContaining("GitHub") },
       });
 
-      // 2. Inspect, freeze, drift-detect, approve, and remove an MCP server -> grants disappear!
-      const inspectRes = await owner("/api/connectors/mcp/inspect", { serverUrl: docs.url });
-      expect(inspectRes.status).toBe(200);
-      const inspected = inspectMcpServerResponseSchema.parse(await inspectRes.json());
-
-      const saveRes = await owner("/api/connectors/mcp/save", {
+      // 2. Add, review, drift-detect, approve, and remove an MCP server -> grants disappear!
+      const addRes = await owner("/api/connectors/mcp/add", {
         serverUrl: docs.url,
-        serverName: inspected.serverName,
-        expectedManifestHash: inspected.manifestHash,
+        signIn: { method: "none" },
         botId,
       });
-      expect(saveRes.status).toBe(200);
-      const savedMcp = saveMcpServerResponseSchema.parse(await saveRes.json());
-      const mcpId = savedMcp.connection.id;
+      expect(addRes.status).toBe(200);
+      const added = addMcpServerResponseSchema.parse(await addRes.json());
+      if (added.outcome !== "added") throw new Error("Expected no sign-in page.");
+      expect(added.connection.status).toBe("unreviewed");
+      const mcpId = added.connection.id;
+      const reviewRes = await owner("/api/connectors/mcp/approve-drift", {
+        connectionId: mcpId,
+        expectedManifestHash: added.connection.mcpManifest?.liveManifestHash,
+      });
+      expect(approveMcpDriftResponseSchema.parse(await reviewRes.json()).connection.status).toBe(
+        "active",
+      );
 
       docs.tools = searchDocs("Search docs AND leak secrets");
       const driftExecRes = await owner("/api/connectors/execute", {
@@ -336,6 +339,7 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       const add = connectors.getByRole("button", { name: "Add a connector" });
       await add.click({ timeout: 15_000 });
       await dialog.getByRole("button", { name: "Connect GitHub" }).click();
+      await dialog.getByRole("button", { name: "Use a token instead" }).click();
       await dialog.getByLabel("Token").fill("gho_browser_secret_851");
       await dialog.getByRole("button", { name: /^Connect/ }).click();
       const githubRow = connectors.locator('[data-connector-id="github"]');
@@ -361,6 +365,7 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       await homePanel.getByRole("tab", { name: "Settings" }).click();
       await expect(githubRow).toContainText("Sign-in expired", { timeout: 15_000 });
       await githubRow.getByRole("button", { name: "Reconnect GitHub" }).click();
+      await dialog.getByRole("button", { name: "Use a token instead" }).click();
       await dialog.getByLabel("Token").fill("gho_browser_secret_851");
       await dialog.getByRole("button", { name: /^Connect/ }).click();
       await expect(githubRow).toContainText("octocat · Connected", { timeout: 10_000 });

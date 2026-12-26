@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage } from "node:http";
 
 import { z } from "zod";
 
+import { createFakeDeviceSignIn } from "./fake-connector-device-sign-in.ts";
 import { createFakeSignIn, type FakeSignIn } from "./fake-connector-sign-in.ts";
 
 /** One tool of a fake remote MCP service, and what calling it answers. */
@@ -39,12 +40,13 @@ async function readBody(request: IncomingMessage): Promise<string> {
 
 /**
  * A remote MCP service on a loopback port. With `tokens`, every caller without one of them gets
- * `401`; with `signIn`, the owner signs in on a page of the service. The Rust twin is `sigo_connectors::test_support::FakeService`.
+ * `401`; with `signIn`, the owner signs in on a page of the service, or
+ * enters a code there when it is `device_code`. The Rust twin is `sigo_connectors::test_support::FakeService`.
  */
 export async function startFakeConnectorService(options: {
   readonly tools: readonly FakeConnectorTool[];
   readonly tokens?: readonly string[];
-  readonly signIn?: boolean;
+  readonly signIn?: "oauth" | "device_code";
 }): Promise<FakeConnectorService> {
   const calls: string[] = [];
   const service = { tools: options.tools };
@@ -83,7 +85,9 @@ export async function startFakeConnectorService(options: {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Expected a TCP address.");
-  if (options.signIn) signIn = createFakeSignIn(`http://127.0.0.1:${address.port}`);
+  const origin = `http://127.0.0.1:${address.port}`;
+  if (options.signIn === "oauth") signIn = createFakeSignIn(origin);
+  if (options.signIn === "device_code") signIn = createFakeDeviceSignIn(origin);
   return Object.assign(service, {
     signIn,
     url: `http://127.0.0.1:${address.port}/mcp`,

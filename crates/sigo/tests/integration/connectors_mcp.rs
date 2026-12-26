@@ -14,13 +14,14 @@ use serde_json::{Value, json};
 use sigo_connectors::test_support::{FakeService, FakeTool};
 use sigo_host_core::LocalDaemonClient;
 use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse, bots_service};
+use sigo_protocol::connectors::v2::add_mcp_server_request::SignIn;
+use sigo_protocol::connectors::v2::add_mcp_server_response::Outcome;
 use sigo_protocol::connectors::v2::{
-    ApproveMcpDriftRequest, ApproveMcpDriftResponse, ConnectConnectorTokenRequest,
-    ConnectConnectorTokenResponse, DisconnectConnectorRequest, DisconnectConnectorResponse,
-    ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, InspectMcpServerRequest,
-    InspectMcpServerResponse, ListConnectorsRequest, ListConnectorsResponse,
-    RefreshMcpServerRequest, RefreshMcpServerResponse, RemoveMcpServerRequest,
-    RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
+    AddMcpServerRequest, AddMcpServerResponse, ApproveMcpDriftRequest, ApproveMcpDriftResponse,
+    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, DisconnectConnectorRequest,
+    DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
+    ListConnectorsRequest, ListConnectorsResponse, McpNoSignIn, RefreshMcpServerRequest,
+    RefreshMcpServerResponse, RemoveMcpServerRequest, RemoveMcpServerResponse,
     SetConnectionGrantRequest, SetConnectionGrantResponse, connectors_service,
 };
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
@@ -415,36 +416,41 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
     assert_eq!(denied_after_disconnect.outcome, "denied");
     assert_eq!(denied_after_disconnect.code, "connection_not_found");
 
-    // 5. Inspect remote MCP server (Streamable HTTP SSE), verify mismatch rejection, then freeze.
-    let inspected: InspectMcpServerResponse = client
+    // 5. Add a remote MCP server (Streamable HTTP SSE), verify mismatch rejection, then approve it.
+    let answer: AddMcpServerResponse = client
         .rpc()
         .unary(
-            connectors_service::methods::INSPECT_MCP_SERVER,
-            &InspectMcpServerRequest {
+            connectors_service::methods::ADD_MCP_SERVER,
+            &AddMcpServerRequest {
                 server_url: mcp_url.clone(),
-                bearer_token: None,
+                sign_in: Some(SignIn::None(McpNoSignIn {})),
+                bot_id: Some(bot_id.clone()),
             },
             RpcCallOptions::default(),
         )
         .await
         .unwrap();
-    assert_eq!(inspected.server_name, "Docs MCP");
-    assert_eq!(inspected.tools.len(), 1);
-    assert_eq!(inspected.tools[0].name, "search_docs");
+    let Some(Outcome::Added(added)) = answer.outcome else {
+        panic!("the server asks for no sign-in");
+    };
+    let added = added.connection.unwrap();
+    assert_eq!(added.display_name, "Docs MCP");
+    assert_eq!(added.status, "unreviewed");
+    let mcp_conn_id = added.id;
+    let unreviewed = added.mcp_manifest.unwrap();
+    assert_eq!(unreviewed.tools.len(), 1);
+    assert_eq!(unreviewed.tools[0].name, "search_docs");
 
+    let approve = |expected_manifest_hash: String| ApproveMcpDriftRequest {
+        connection_id: mcp_conn_id.clone(),
+        expected_manifest_hash,
+        approved_by: Some("owner".to_owned()),
+    };
     let mismatch_err = client
         .rpc()
-        .unary::<SaveMcpServerRequest, SaveMcpServerResponse>(
-            connectors_service::methods::SAVE_MCP_SERVER,
-            &SaveMcpServerRequest {
-                server_url: mcp_url.clone(),
-                server_name: "Docs MCP".to_owned(),
-                bearer_token: None,
-                expected_manifest_hash: "0".repeat(64),
-                bot_id: Some(bot_id.clone()),
-                grant_level: None,
-                approved_by: None,
-            },
+        .unary::<ApproveMcpDriftRequest, ApproveMcpDriftResponse>(
+            connectors_service::methods::APPROVE_MCP_DRIFT,
+            &approve("0".repeat(64)),
             RpcCallOptions::default(),
         )
         .await
@@ -461,25 +467,16 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
         other => panic!("expected FailedPrecondition, got {other:?}"),
     }
 
-    let saved_mcp: SaveMcpServerResponse = client
+    let reviewed: ApproveMcpDriftResponse = client
         .rpc()
         .unary(
-            connectors_service::methods::SAVE_MCP_SERVER,
-            &SaveMcpServerRequest {
-                server_url: mcp_url.clone(),
-                server_name: "Docs MCP".to_owned(),
-                bearer_token: None,
-                expected_manifest_hash: inspected.manifest_hash.clone(),
-                bot_id: Some(bot_id.clone()),
-                grant_level: None,
-                approved_by: Some("owner".to_owned()),
-            },
+            connectors_service::methods::APPROVE_MCP_DRIFT,
+            &approve(unreviewed.live_manifest_hash.unwrap()),
             RpcCallOptions::default(),
         )
         .await
         .unwrap();
-    let mcp_conn_id = saved_mcp.connection.unwrap().id;
-    assert!(!saved_mcp.manifest.unwrap().has_drift);
+    assert_eq!(reviewed.connection.unwrap().status, "active");
 
     // Toggle grant on MCP connection.
     let grant_resp: SetConnectionGrantResponse = client
@@ -560,11 +557,7 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
         .rpc()
         .unary(
             connectors_service::methods::APPROVE_MCP_DRIFT,
-            &ApproveMcpDriftRequest {
-                connection_id: mcp_conn_id.clone(),
-                expected_manifest_hash: drifted.live_manifest_hash.unwrap(),
-                approved_by: Some("owner".to_owned()),
-            },
+            &approve(drifted.live_manifest_hash.unwrap()),
             RpcCallOptions::default(),
         )
         .await
@@ -890,7 +883,7 @@ async fn corrupted_single_connector_credential_degrades_only_that_connector_in_h
 }
 
 #[tokio::test]
-async fn mcp_inspect_holds_active_lease_across_idle_timeout() {
+async fn adding_a_server_holds_active_lease_across_idle_timeout() {
     let root = temp_dir("sigo-conn-lease");
     let state_dir = root.join("state");
     ensure_private_dir(&state_dir).unwrap();
@@ -941,20 +934,25 @@ async fn mcp_inspect_holds_active_lease_across_idle_timeout() {
         .await
         .unwrap();
 
-    let inspected: InspectMcpServerResponse = client
+    let answer: AddMcpServerResponse = client
         .rpc()
         .unary(
-            connectors_service::methods::INSPECT_MCP_SERVER,
-            &InspectMcpServerRequest {
+            connectors_service::methods::ADD_MCP_SERVER,
+            &AddMcpServerRequest {
                 server_url: mcp_url,
-                bearer_token: None,
+                sign_in: Some(SignIn::None(McpNoSignIn {})),
+                bot_id: None,
             },
             RpcCallOptions::default(),
         )
         .await
-        .expect("slow mcp/inspect must not be killed by idle timeout");
-    assert_eq!(inspected.server_name, "Slow MCP");
-    assert_eq!(inspected.tools.len(), 1);
+        .expect("adding a slow server must not be killed by idle timeout");
+    let Some(Outcome::Added(added)) = answer.outcome else {
+        panic!("the server asks for no sign-in");
+    };
+    let added = added.connection.unwrap();
+    assert_eq!(added.display_name, "Slow MCP");
+    assert_eq!(added.mcp_manifest.unwrap().tools.len(), 1);
 
     // After the lease drops, Runtime cleanly idle-exits.
     #[cfg(unix)]
@@ -965,7 +963,7 @@ async fn mcp_inspect_holds_active_lease_across_idle_timeout() {
         }
         assert!(
             runtime_child_pids(daemon.pid).is_empty(),
-            "Runtime failed to idle-exit after mcp/inspect completed"
+            "Runtime failed to idle-exit after the server was added"
         );
     }
 

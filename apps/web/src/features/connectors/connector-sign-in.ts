@@ -1,10 +1,12 @@
 import { DESKTOP_PROTOCOL } from "@sigo/accounts/contract";
 import {
+  addMcpServer,
   completeConnectorOAuth,
   parseOAuthCallbackFragment,
   startConnectorOAuth,
   type CompleteConnectorOAuthRequest,
   type CompleteConnectorOAuthResponse,
+  type ConnectionView,
   type StartConnectorOAuthResponse,
 } from "@sigo/connectors/client";
 import { connectorErrorText } from "@sigo/connectors/headless";
@@ -21,36 +23,71 @@ import { leaveApp, pageOrigin } from "../account/page-location.ts";
 const PENDING_SIGN_IN_KEY = "sigo:connector-sign-in";
 const ANSWER_CHANNEL = "sigo:connector-sign-in";
 
-const connectorSignInSchema = z.object({
+const signInOriginSchema = z.object({
   /** Service that this computer is reached through. */
   service: z.string().optional(),
   environmentId: z.string().min(1),
   /** The Bot that may use the connection. Absent when it is only signed in again. */
   botId: z.string().min(1).optional(),
-  connectorId: z.string().min(1),
   /** Name of the connector, for the page that the browser comes back to. */
   name: z.string().min(1),
-  /** The connection to sign in again. */
-  reconnectConnectionId: z.string().min(1).optional(),
 });
+const connectorSignInSchema = z.union([
+  signInOriginSchema.extend({
+    connectorId: z.string().min(1),
+    /** The connection to sign in again. */
+    reconnectConnectionId: z.string().min(1).optional(),
+  }),
+  /** A server that is added by its address, or signed in to again. */
+  signInOriginSchema.extend({ serverUrl: z.string().min(1) }),
+]);
 export type ConnectorSignIn = z.infer<typeof connectorSignInSchema>;
 
-const pendingSignInSchema = connectorSignInSchema.extend({ state: z.string().min(1) });
+const pendingSignInSchema = connectorSignInSchema.and(z.object({ state: z.string().min(1) }));
+
+export type RequestedSignIn =
+  | { readonly kind: "page"; readonly page: StartConnectorOAuthResponse }
+  /** The server asks for no sign-in, so there is nothing to wait for. */
+  | { readonly kind: "connected"; readonly connection: ConnectionView };
 
 /** Asks the computer for the sign-in page of the connector. */
-export function requestSignInPage(
+export async function requestSignIn(
   rpc: DaemonRpcClient,
   signIn: ConnectorSignIn,
   host: boolean,
-): Promise<StartConnectorOAuthResponse> {
-  return startConnectorOAuth(rpc, {
-    connectorId: signIn.connectorId,
-    returnTo: host ? `${DESKTOP_PROTOCOL}://oauth/callback` : `${pageOrigin()}/oauth/callback`,
-    ...(signIn.botId !== undefined && { botId: signIn.botId }),
-    ...(signIn.reconnectConnectionId !== undefined && {
-      reconnectConnectionId: signIn.reconnectConnectionId,
-    }),
+): Promise<RequestedSignIn> {
+  const { botId } = signIn;
+  const returnTo = signInReturnAddress(host);
+  if ("serverUrl" in signIn) {
+    const answer = await addMcpServer(rpc, {
+      serverUrl: signIn.serverUrl,
+      signIn: { method: "discover", returnTo },
+      ...(botId !== undefined && { botId }),
+    });
+    return answer.outcome === "sign_in"
+      ? { kind: "page", page: answer.signIn }
+      : { kind: "connected", connection: answer.connection };
+  }
+  const { connectorId, reconnectConnectionId } = signIn;
+  const page = await startConnectorOAuth(rpc, {
+    connectorId,
+    returnTo,
+    ...(botId !== undefined && { botId }),
+    ...(reconnectConnectionId !== undefined && { reconnectConnectionId }),
   });
+  return { kind: "page", page };
+}
+
+/** Where the account service sends the browser after the page of the service. */
+export function signInReturnAddress(host: boolean): string {
+  return host ? `${DESKTOP_PROTOCOL}://oauth/callback` : `${pageOrigin()}/oauth/callback`;
+}
+
+/** The next step after a sign-in that ended away from the dialog. */
+export function signedInText({ displayName, status }: ConnectionView): string {
+  return status === "unreviewed"
+    ? `Signed in to ${displayName}. Review its tools in Connectors.`
+    : `Connected ${displayName}`;
 }
 
 /** Goes to the sign-in page in this tab. The callback page ends the sign-in. */

@@ -99,6 +99,7 @@ Each state names what to do next (P1).
 | ------------------ | --------------------------------------------- | ----------- |
 | `Connected`        | The last use or refresh worked                |             |
 | `Sign-in expired`  | The service says the sign-in is gone          | `Reconnect` |
+| `Not reviewed`     | An owner-added server was never reviewed      | `Review`    |
 | `Changed`          | An owner-added server changed a reviewed tool | `Review`    |
 | `Computer offline` | Seen from another device                      |             |
 
@@ -112,6 +113,8 @@ Each state names what to do next (P1).
 ### Add by URL
 
 - It signs in by the discovery above, by one pasted bearer token, or not at all.
+- **It is saved before its review,** as `Not reviewed`, because signing in leaves the page that would hold it. No tool runs until the owner allows them, and `Cancel` removes it (SIGO-1361).
+- **The same address is the same connector.** Adding it again signs in again and keeps its grants and its review.
 - **Not in it:** request headers the owner sets, and servers started as a local command.
 
 ### A Routine condition no longer reads a connector (P3)
@@ -124,6 +127,8 @@ Each state names what to do next (P1).
 ### Plans
 
 The limit `Custom MCP servers` of ADR-0046 counts owner-added servers only. A connector from the catalog is not counted on any plan.
+
+The Host daemon asks a port for the plan of the owner. Until there are subscriptions it answers that there is no limit, as Workspaces do ([ADR-0045](./0045-workspace-identity-key-aliases-and-membership.md)).
 
 ### Contracts (P4)
 
@@ -174,7 +179,8 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 ## Open
 
 - **Tried with a fake service only:** the redirect through the account service (SIGO-1356).
-- **Not tried yet:** naming the client by a metadata document, a sign-in with any server but Linear, and whether a token from the device flow of a GitHub App is taken by GitHub's MCP server. Each is tried before its part is built.
+- **Tried with the owner on 2026-12-26 (SIGO-1367):** GitHub's MCP server takes a token from the device flow of a GitHub App, also after a refresh without a client secret. A refresh ends the old access token at once.
+- **Not tried yet:** naming the client by a metadata document, a sign-in with any server but Linear and GitHub, and what a GitHub token reads before the owner installs the app on repositories. Each is tried before its part is built.
 - **Which tools of each service are `own write`.** Without a list, every change a Bot makes in Linear asks first, 101 tools of 150. The list is written with each catalog entry.
 - **Not measured:** how well a model finds the right tool through search, by driver.
 - **Later:** servers started as a local command, request headers for owner-added servers, and adding a connector from a phone.

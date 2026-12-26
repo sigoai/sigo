@@ -11,7 +11,7 @@ use sigo_types::secret::SecretString;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::mcp_manifest::{McpLiveTool, live_manifest_hash};
+use crate::mcp_manifest::{McpLiveTool, NEVER_APPROVED, live_manifest_hash};
 
 use super::{
     ConnectionSecretPayload, ConnectorStoreError, ConnectorVault, EncryptedSecretEnvelope,
@@ -172,13 +172,13 @@ pub(super) fn save_connection_tx(
             scopes_json = excluded.scopes_json,
             status = 'active',
             last_error = NULL,
-            key_version = COALESCE(excluded.key_version, key_version),
-            wrapped_dek = COALESCE(excluded.wrapped_dek, wrapped_dek),
-            dek_iv = COALESCE(excluded.dek_iv, dek_iv),
-            dek_tag = COALESCE(excluded.dek_tag, dek_tag),
-            secret_ciphertext = COALESCE(excluded.secret_ciphertext, secret_ciphertext),
-            secret_iv = COALESCE(excluded.secret_iv, secret_iv),
-            secret_tag = COALESCE(excluded.secret_tag, secret_tag),
+            key_version = excluded.key_version,
+            wrapped_dek = excluded.wrapped_dek,
+            dek_iv = excluded.dek_iv,
+            dek_tag = excluded.dek_tag,
+            secret_ciphertext = excluded.secret_ciphertext,
+            secret_iv = excluded.secret_iv,
+            secret_tag = excluded.secret_tag,
             authorized_at = excluded.authorized_at,
             updated_at = excluded.updated_at",
         params![
@@ -202,6 +202,36 @@ pub(super) fn save_connection_tx(
         ],
     )?;
     require_connection(conn, environment_id, &id)
+}
+
+/// How many servers the owner added.
+pub(super) fn count_added_servers(
+    conn: &Connection,
+    environment_id: &str,
+) -> Result<u32, StoreError> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM conn_connections
+         WHERE environment_id = ?1 AND kind = 'owner_added'",
+        params![environment_id],
+        |row| row.get(0),
+    )
+    .map_err(StoreError::from)
+}
+
+/// The connection of an address that the owner added.
+pub(super) fn find_added_server(
+    conn: &Connection,
+    environment_id: &str,
+    server_url: &str,
+) -> Result<Option<String>, StoreError> {
+    conn.query_row(
+        "SELECT id FROM conn_connections
+         WHERE environment_id = ?1 AND server_url = ?2",
+        params![environment_id, server_url],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(StoreError::from)
 }
 
 /// A connection that this transaction just wrote.
@@ -425,11 +455,15 @@ pub(super) fn map_connection_row(
     let scopes_raw: String = row.get(8)?;
     let scopes: Vec<String> = serde_json::from_str(&scopes_raw).unwrap_or_default();
     let mcp_manifest = manifests.get(&id).cloned();
-    // Stored apart, so that a changed server whose sign-in expired is still changed after the owner
+    // Stored apart, so that a server whose sign-in expired still waits for its review after the owner
     // signs in again.
-    let changed = mcp_manifest
-        .as_ref()
-        .is_some_and(|manifest| manifest.has_drift);
+    let review = mcp_manifest.as_ref().and_then(|manifest| {
+        if manifest.approved_at == NEVER_APPROVED {
+            Some("unreviewed")
+        } else {
+            manifest.has_drift.then_some("changed")
+        }
+    });
     let status: String = row.get(9)?;
     Ok(ConnectionView {
         id,
@@ -441,10 +475,9 @@ pub(super) fn map_connection_row(
         external_account_label: row.get(6)?,
         server_url: row.get(7)?,
         scopes,
-        status: if changed && status == "active" {
-            "changed".to_owned()
-        } else {
-            status
+        status: match review {
+            Some(review) if status == "active" => review.to_owned(),
+            _ => status,
         },
         last_error: row.get(10)?,
         authorized_at: row.get(11)?,

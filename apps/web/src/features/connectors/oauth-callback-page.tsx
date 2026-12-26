@@ -10,7 +10,8 @@ import { resolveEnvironmentSession } from "../environment/environment-context.ts
 import {
   leaveForSignIn,
   offerSignInAnswer,
-  requestSignInPage,
+  requestSignIn,
+  signedInText,
   signInProblem,
   takeReturnedSignIn,
   type ConnectorSignIn,
@@ -113,8 +114,11 @@ function FinishHere({
   const navigate = useNavigate();
   const [problem, setProblem] = useState<string>();
   const again = useMutation({
-    mutationFn: async (signIn: ConnectorSignIn) =>
-      leaveForSignIn(signIn, await requestSignInPage(signInClient(signIn), signIn, false)),
+    async mutationFn(signIn: ConnectorSignIn) {
+      const requested = await requestSignIn(signInClient(signIn), signIn, false);
+      if (requested.kind === "page") leaveForSignIn(signIn, requested.page);
+      else void navigate(startOf(signIn));
+    },
     onError: (error) => setProblem(signInProblem(error)),
   });
 
@@ -124,7 +128,7 @@ function FinishHere({
     void complete().then(
       ({ connection }) => {
         if (left) return;
-        toast.success(`Connected ${connection.displayName}`);
+        toast.success(signedInText(connection));
         void navigate(startOf(signIn));
       },
       (error: unknown) => {

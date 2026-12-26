@@ -62,6 +62,12 @@ pub(crate) fn refuse_connection(
     if connection.status == "reauth_required" {
         return Some(("connection_reauth_required", sign_in_expired(service)));
     }
+    if connection.status == "unreviewed" {
+        return Some((
+            "connection_not_active",
+            format!("The owner has not reviewed the tools of {service} yet, in Connectors."),
+        ));
+    }
     if !matches!(connection.status.as_str(), "active" | "changed") {
         return Some((
             "connection_not_active",

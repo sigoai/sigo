@@ -17,6 +17,10 @@ vi.mock("../environment/environment-api.ts", () => ({
   computerClient: () => ({ rpc, target: {} }),
   environmentKey: () => "env",
 }));
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => vi.fn(),
+}));
 vi.mock("./use-computer-facts.ts", () => ({
   useComputerFacts: () => ({
     computerName: "MacBook Pro",
@@ -255,6 +259,183 @@ test("a rejected token says why under its field", async () => {
   expect(callsOf("ConnectConnectorToken")).toMatchObject([
     { token: "wrong", reconnectConnectionId: "conn_own" },
   ]);
+});
+
+const WIKI = "https://wiki.acme.example/mcp";
+
+/** The wiki after it was added: its one tool waits for the owner. */
+function addedWiki(status: "unreviewed" | "active") {
+  const reviewed = status === "active";
+  return {
+    ...connection("conn_wiki", "mcp", WIKI, status),
+    kind: "owner_added",
+    displayName: "Acme wiki",
+    serverUrl: WIKI,
+    mcpManifest: {
+      connectionId: "conn_wiki",
+      serverUrl: WIKI,
+      serverName: "Acme wiki",
+      approvedAt: reviewed ? 1 : 0,
+      approvedBy: "",
+      manifestHash: "a".repeat(64),
+      lastCheckedAt: 1,
+      hasDrift: !reviewed,
+      ...(!reviewed && { liveManifestHash: "b".repeat(64) }),
+      tools: [
+        {
+          name: "search_pages",
+          description: "",
+          inputSchemaJson: "{}",
+          schemaHash: "c".repeat(64),
+          effect: "external_send",
+          enabled: reviewed,
+          drifted: !reviewed,
+          ...(!reviewed && {
+            driftKind: "added",
+            liveDescription: "Search the pages.",
+            liveInputSchemaJson: '{"type":"object","properties":{"query":{"type":"string"}}}',
+            liveSchemaHash: "d".repeat(64),
+            liveEffect: "external_send",
+          }),
+        },
+      ],
+    },
+  };
+}
+
+function addWiki() {
+  computer.connections = [...computer.connections, addedWiki("unreviewed")];
+  computer.grants = [...computer.grants, grant(IRIS.id, "conn_wiki", "write")];
+  return { connection: addedWiki("unreviewed"), grant: computer.grants.at(-1) };
+}
+
+/** Answers `AddMcpServer` with `add`, and everything else as the computer does. */
+function whenAdding(add: (input: Record<string, unknown>) => unknown) {
+  calls.mockImplementation((method, input) => {
+    if (method === "AddMcpServer") return add(input);
+    if (method === "ApproveMcpDrift") {
+      computer.connections = computer.connections.map((item) =>
+        item.id === "conn_wiki" ? addedWiki("active") : item,
+      );
+      return { connection: addedWiki("active"), manifest: addedWiki("active").mcpManifest };
+    }
+    if (method === "DisconnectConnector") return { connectionId: input["connectionId"] };
+    return answer(method, input);
+  });
+}
+
+async function typeAddress(address: string) {
+  await userEvent.click(await screen.findByRole("button", { name: "Add a connector" }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Add by URL/ }));
+  await userEvent.type(await screen.findByLabelText("Server address"), `${address}{Enter}`);
+}
+
+test("a server waits for the review of its tools, and Allow gives it to the Bot", async () => {
+  whenAdding(() => ({ outcome: { case: "added", value: addWiki() } }));
+  open();
+  await typeAddress(WIKI);
+  const dialog = await screen.findByRole("dialog", { name: "Let Iris use Acme wiki?" });
+  expect(dialog).toHaveTextContent("Search the pages.");
+  expect(dialog).toHaveTextContent("Takes query");
+  await userEvent.click(within(dialog).getByRole("button", { name: /^Allow 1 tool/ }));
+  expect(
+    await screen.findByRole("group", { name: "Acme wiki, wiki.acme.example, Connected" }),
+  ).toBeVisible();
+  expect(callsOf("ApproveMcpDrift")).toMatchObject([
+    { connectionId: "conn_wiki", expectedManifestHash: "b".repeat(64) },
+  ]);
+  expect(callsOf("DisconnectConnector")).toEqual([]);
+});
+
+test("Cancel in the first review adds nothing", async () => {
+  whenAdding(() => ({ outcome: { case: "added", value: addWiki() } }));
+  open();
+  await typeAddress(WIKI);
+  await screen.findByRole("dialog", { name: "Let Iris use Acme wiki?" });
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() =>
+    expect(callsOf("DisconnectConnector")).toMatchObject([{ connectionId: "conn_wiki" }]),
+  );
+});
+
+test("leaving the review of a server that was there before keeps it", async () => {
+  addWiki();
+  calls.mockImplementation((method, input) => {
+    if (method === "RefreshMcpServer")
+      return {
+        connection: addedWiki("unreviewed"),
+        manifest: addedWiki("unreviewed").mcpManifest,
+        diff: { hasDrift: true, items: [] },
+      };
+    return answer(method, input);
+  });
+  open();
+  const row = await screen.findByRole("group", {
+    name: "Acme wiki, wiki.acme.example, Not reviewed",
+  });
+  await userEvent.click(within(row).getByRole("button", { name: "Review Acme wiki" }));
+  expect(await screen.findByText("Search the pages.")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(callsOf("DisconnectConnector")).toEqual([]);
+});
+
+test("a server that wants a token leads to its field, and one with a page to the browser", async () => {
+  const refused = (code: string) => () => {
+    throw new DaemonRpcError(StatusCode.FAILED_PRECONDITION, code, "Said by the computer.");
+  };
+  whenAdding(refused(DOMAIN_CODES.TOKEN_REQUIRED));
+  open();
+  await typeAddress(WIKI);
+  const token = await screen.findByLabelText("Token");
+  expect(token).toHaveFocus();
+  expect(screen.getByText(/^The server does not say how to sign in\./)).toBeVisible();
+  await userEvent.type(token, "wrong");
+  whenAdding(refused(DOMAIN_CODES.AUTH_FAILED));
+  await userEvent.click(screen.getByRole("button", { name: /^Connect/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^The server did not accept/);
+
+  await userEvent.click(screen.getByRole("radio", { name: "Find out for me" }));
+  whenAdding(() => ({
+    outcome: {
+      case: "signIn",
+      value: {
+        state: STATE,
+        authorizeUrl: "https://login.acme.example/authorize",
+        redirectUri: "https://api.test/oauth/callback",
+        expiresAt: Date.now() + 600_000,
+      },
+    },
+  }));
+  await userEvent.click(screen.getByRole("button", { name: /^Connect/ }));
+  expect(await screen.findByRole("dialog", { name: "Connect wiki.acme.example" })).toBeVisible();
+  expect(opened.go).toHaveBeenCalledWith("https://login.acme.example/authorize");
+});
+
+test("a command is refused in the words of the computer, and a full plan before anything is typed", async () => {
+  whenAdding(() => {
+    throw new DaemonRpcError(
+      StatusCode.FAILED_PRECONDITION,
+      DOMAIN_CODES.UNSUPPORTED,
+      "This is a command.",
+    );
+  });
+  const { unmount } = open();
+  await typeAddress("npx -y wiki-mcp");
+  expect(await screen.findByRole("alert")).toHaveTextContent("This is a command.");
+  expect(callsOf("AddMcpServer")).toMatchObject([{ serverUrl: "npx -y wiki-mcp" }]);
+  unmount();
+
+  calls.mockImplementation((method, input) =>
+    method === "ListConnectors"
+      ? Object.assign({}, answer(method, input), {
+          addedServerLimit: { plan: "Pro", servers: 10, used: 10 },
+        })
+      : answer(method, input),
+  );
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "Add a connector" }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Add by URL/ }));
+  expect(await screen.findByRole("dialog", { name: "All 10 places are taken" })).toBeVisible();
 });
 
 test("an offline computer shows what was read last, says why, and locks the rows", async () => {

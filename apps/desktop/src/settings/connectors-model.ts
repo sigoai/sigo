@@ -3,9 +3,9 @@ import { isJsonRecord, parseJsonRecord } from "../platform/json-record.ts";
 // What native Settings reads about Connectors (ADR-0107, Decision 0209). The Web client has the same
 // rules in `contexts/connectors/src/headless`.
 
-export type ConnectionStatus = "active" | "changed" | "reauth_required";
+export type ConnectionStatus = "active" | "unreviewed" | "changed" | "reauth_required";
 export type ConnectionLevel = "read" | "write";
-export type ConnectionState = "connected" | "expired" | "changed" | "offline";
+export type ConnectionState = "connected" | "expired" | "unreviewed" | "changed" | "offline";
 
 /** One sign-in of a computer, as its row says it. */
 export interface ConnectionRowData {
@@ -16,6 +16,8 @@ export interface ConnectionRowData {
   /** Whose account it is. Empty where the service has not said it and there is only one. */
   readonly account: string;
   readonly status: ConnectionStatus;
+  /** The page of the service where the owner chooses repositories. */
+  readonly accessUrl: string | undefined;
   readonly addedByUrl: boolean;
   /** Something is there to sign in with: this version lists the service, or it has an address. */
   readonly canSignIn: boolean;
@@ -30,6 +32,7 @@ export interface ManualRevocationData {
 export const STATE_LABELS: Readonly<Record<ConnectionState, string>> = {
   connected: "Connected",
   expired: "Sign-in expired",
+  unreviewed: "Not reviewed",
   changed: "Changed",
   offline: "Computer offline",
 };
@@ -41,6 +44,7 @@ export const LEVEL_LABELS: Readonly<Record<ConnectionLevel, string>> = {
 
 const STATES: Readonly<Record<ConnectionStatus, ConnectionState>> = {
   active: "connected",
+  unreviewed: "unreviewed",
   changed: "changed",
   reauth_required: "expired",
 };
@@ -68,9 +72,15 @@ function dayOf(ms: number): string {
 }
 
 function statusOf(value: unknown): ConnectionStatus | undefined {
-  return value === "active" || value === "changed" || value === "reauth_required"
-    ? value
-    : undefined;
+  switch (value) {
+    case "active":
+    case "unreviewed":
+    case "changed":
+    case "reauth_required":
+      return value;
+    default:
+      return undefined;
+  }
 }
 
 /** The rows of a computer: services as its catalog lists them, then added servers by name. */
@@ -96,6 +106,7 @@ export function parseConnections(raw: string): readonly ConnectionRowData[] {
         mark: text(entry?.["mark"]) || undefined,
         account: accountOf(item, connections, addedByUrl),
         status,
+        accessUrl: text(entry?.["accessUrl"]) || undefined,
         addedByUrl,
         canSignIn: entry !== undefined || text(item["serverUrl"]) !== "",
         uses: grants.flatMap((grant) => {

@@ -496,7 +496,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       "Requires compiled sigo daemon and SIGO_TEST_HC.",
     );
     linear = await startFakeConnectorService({
-      signIn: true,
+      signIn: "oauth",
       tools: [{ name: "list_issues", readOnly: true, reply: "PAY-7 is open" }],
     });
     const { session, client, account, stateDirectory } = await launchSignedIn(
@@ -505,8 +505,14 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     );
     await client.webviewOpenTab({ tabId: "carrier-home", route: "/", title: "Home" });
     await expect
-      .poll(async () => (await client.webviewState()).accountId, { timeout: 25_000 })
-      .toBe(account.accountId);
+      .poll(
+        async () => {
+          const state = await client.webviewState();
+          return state.host.kind === "ready" && state.accountId === account.accountId;
+        },
+        { timeout: 25_000 },
+      )
+      .toBe(true);
     const created = await withLocalDaemon(stateDirectory, ({ rpc }) =>
       createBot(rpc, { name: "Iris", preset: "blank", avatar: { seed: 5, tone: 5 } }),
     );

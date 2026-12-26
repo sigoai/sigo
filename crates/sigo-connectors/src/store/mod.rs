@@ -12,7 +12,10 @@ use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError, rehearse_and_ap
 use sigo_types::secret::SecretString;
 use thiserror::Error;
 
-use crate::mcp_manifest::{McpLiveTool, drift_kind_of_old_summary};
+use crate::mcp_manifest::{
+    McpLiveTool, NEVER_APPROVED, diff_mcp_manifest, drift_kind_of_old_summary,
+    unreviewed_mcp_manifest,
+};
 use crate::migration::ConnectionKind;
 use crate::oauth::OAuthSession;
 use crate::vault::{ConnectorVault, EncryptedSecretEnvelope, VaultError, build_aad};
@@ -416,8 +419,20 @@ pub(crate) struct SignedInConnection {
     pub server_url: Option<String>,
     /// What the service granted, when it said.
     pub scopes: Vec<String>,
-    /// `None` keeps the credential of a connection that is signed in again.
+    /// `None` for a server that asks for no sign-in.
     pub secret: Option<StoredConnectionSecret>,
+    pub now_ms: i64,
+}
+
+/// A server that the owner added by its address and that just listed its tools.
+#[derive(Debug, Clone)]
+pub(crate) struct AddedServer {
+    pub server_url: String,
+    pub name: String,
+    pub scopes: Vec<String>,
+    /// `None` when it asks for no sign-in.
+    pub secret: Option<StoredConnectionSecret>,
+    pub tools: Vec<McpLiveTool>,
     pub now_ms: i64,
 }
 
@@ -691,34 +706,78 @@ impl ConnectorStore {
             .map_err(ConnectorStoreError::from)
     }
 
-    /// Saves a server that the owner added with the manifest that `build_manifest` freezes. The same
-    /// address is the same connection.
-    pub(crate) fn save_owner_added_connection(
+    /// How many servers the owner added.
+    pub(crate) fn count_added_servers(&self) -> Result<u32, StoreError> {
+        self.sqlite
+            .read(|conn| count_added_servers(conn, &self.environment_id))
+    }
+
+    pub(crate) fn has_added_server(&self, server_url: &str) -> Result<bool, StoreError> {
+        self.sqlite
+            .read(|conn| find_added_server(conn, &self.environment_id, server_url))
+            .map(|id| id.is_some())
+    }
+
+    /// Saves a server that the owner added, for the owner to review. The same address is the same
+    /// connection: it keeps its grants, and a review as long as the tools are the same. `None` when
+    /// all `places` are taken.
+    pub(crate) fn save_added_server(
         &self,
-        mut input: SignedInConnection,
-        build_manifest: impl FnOnce(&str) -> McpFrozenManifest + Send + 'static,
+        server: AddedServer,
+        places: Option<u32>,
         grant: Option<SignInGrant>,
-    ) -> Result<(ConnectionView, McpFrozenManifest, Option<ConnectionGrant>), ConnectorStoreError>
-    {
+    ) -> Result<Option<(ConnectionView, Option<ConnectionGrant>)>, ConnectorStoreError> {
         let vault = self.resolve_vault()?;
         let env_id = self.environment_id.clone();
         self.sqlite
             .write(move |conn| {
                 let tx = conn.transaction()?;
-                input.reconnect = tx
-                    .query_row(
-                        "SELECT id FROM conn_connections WHERE environment_id = ?1 AND server_url = ?2",
-                        params![env_id, input.server_url],
-                        |row| row.get(0),
-                    )
-                    .optional()?;
-                let saved = save_connection_tx(&tx, &vault, &env_id, &input)?;
-                let manifest = build_manifest(&saved.id);
-                save_mcp_manifest_tx(&tx, &manifest, input.now_ms)?;
-                let grant = grant_sign_in_tx(&tx, &saved.id, grant, input.now_ms)?;
-                let connection = require_connection(&tx, &env_id, &saved.id)?;
+                let reconnect = find_added_server(&tx, &env_id, &server.server_url)?;
+                if reconnect.is_none()
+                    && let Some(places) = places
+                    && count_added_servers(&tx, &env_id)? >= places
+                {
+                    return Ok(None);
+                }
+                let reviewed = match reconnect.as_deref() {
+                    Some(id) => query_manifest_by_id(&tx, id)?,
+                    None => None,
+                }
+                .filter(|manifest| manifest.approved_at != NEVER_APPROVED);
+                let name = reviewed
+                    .as_ref()
+                    .map_or(server.name, |manifest| manifest.server_name.clone());
+                let now_ms = server.now_ms;
+                let input = SignedInConnection {
+                    reconnect,
+                    connector_id: "mcp".to_owned(),
+                    kind: ConnectionKind::OwnerAdded,
+                    display_name: name.clone(),
+                    account: Some(ExternalAccount {
+                        id: server.server_url.clone(),
+                        label: server.server_url.clone(),
+                    }),
+                    server_url: Some(server.server_url.clone()),
+                    scopes: server.scopes,
+                    secret: server.secret,
+                    now_ms,
+                };
+                let id = save_connection_tx(&tx, &vault, &env_id, &input)?.id;
+                let manifest = match reviewed {
+                    Some(reviewed) => diff_mcp_manifest(&reviewed, &server.tools, now_ms).0,
+                    None => unreviewed_mcp_manifest(
+                        &id,
+                        &server.server_url,
+                        &name,
+                        &server.tools,
+                        now_ms,
+                    ),
+                };
+                save_mcp_manifest_tx(&tx, &manifest, now_ms)?;
+                let grant = grant_sign_in_tx(&tx, &id, grant, now_ms)?;
+                let connection = require_connection(&tx, &env_id, &id)?;
                 tx.commit()?;
-                Ok((connection, manifest, grant))
+                Ok(Some((connection, grant)))
             })
             .map_err(ConnectorStoreError::from)
     }
@@ -957,11 +1016,14 @@ mod rows;
 mod sign_in;
 pub(crate) use rows::upsert_grant_tx;
 use rows::{
-    SecretRow, decrypt_secret_row, encrypt_secret, grant_sign_in_tx, load_all_manifests,
-    map_connection_row, map_grant_row, query_connection_by_id, read_secret_columns,
-    require_connection, save_connection_tx, save_mcp_manifest_tx, save_tool_list_tx,
+    SecretRow, count_added_servers, decrypt_secret_row, encrypt_secret, find_added_server,
+    grant_sign_in_tx, load_all_manifests, map_connection_row, map_grant_row,
+    query_connection_by_id, query_manifest_by_id, read_secret_columns, require_connection,
+    save_connection_tx, save_mcp_manifest_tx, save_tool_list_tx,
 };
-pub(crate) use sign_in::{PendingSignIn, SignInRequest};
+pub(crate) use sign_in::{
+    DeviceSignInState, PendingDeviceSignIn, PendingSignIn, ServerToAdd, SignInRequest, SignInTarget,
+};
 
 #[cfg(test)]
 mod tests {
@@ -1012,7 +1074,7 @@ mod tests {
             oauth: Some(OAuthSession {
                 token_endpoint: String::new(),
                 revocation_endpoint: None,
-                resource: String::new(),
+                resource: Some(String::new()),
                 client: OAuthClient {
                     client_id: String::new(),
                     auth: ClientAuth::ClientSecretBasic(sentinel.clone().into()),
