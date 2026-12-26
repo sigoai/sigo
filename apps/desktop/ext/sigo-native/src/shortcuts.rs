@@ -528,8 +528,8 @@ mod tests {
         .unwrap();
         let selected =
             serde_json::to_value(controller.sync_palette_state(update).await.unwrap()).unwrap();
-        assert_eq!(selected["paletteSelectedId"], "terminal:t-1");
-        assert_eq!(selected["paletteRestorePaneId"], "pane-1");
+        assert_eq!(selected.get("paletteSelectedId").unwrap(), "terminal:t-1");
+        assert_eq!(selected.get("paletteRestorePaneId").unwrap(), "pane-1");
 
         let update = serde_json::from_value(serde_json::json!({
             "open": false,
@@ -539,8 +539,8 @@ mod tests {
         .unwrap();
         let cleared =
             serde_json::to_value(controller.sync_palette_state(update).await.unwrap()).unwrap();
-        assert_eq!(cleared["paletteSelectedId"], "");
-        assert_eq!(cleared["paletteRestorePaneId"], "");
+        assert_eq!(cleared.get("paletteSelectedId").unwrap(), "");
+        assert_eq!(cleared.get("paletteRestorePaneId").unwrap(), "");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -597,7 +597,7 @@ mod tests {
         let parsed: KeyboardPreferences = serde_json::from_value(backup.clone()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), backup);
         let mut invalid = backup;
-        invalid["bindings"][0]["trigger"]["kind"] = serde_json::json!("other");
+        *invalid.pointer_mut("/bindings/0/trigger/kind").unwrap() = serde_json::json!("other");
         assert!(serde_json::from_value::<KeyboardPreferences>(invalid).is_err());
     }
 
@@ -673,7 +673,7 @@ mod tests {
 
         let reset = reloaded.reset_all_preferences().await.unwrap();
         assert!(!reset.preferences.auto_copy);
-        assert!(reset.preferences.bindings.is_empty());
+        assert_eq!(reset.preferences.bindings, []);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
