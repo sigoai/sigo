@@ -4,7 +4,7 @@ use crate::binding_id::JsId;
 use crate::composition::root;
 use crate::{LivePreviewSnapshot, ShellError};
 
-use super::signals::latest;
+use super::signals::mapped_signal;
 use nsh_core::prelude::{ModuleCx, Signal, module};
 use sigo_types::id::PreviewWindowId;
 
@@ -18,10 +18,7 @@ pub struct SigoLivePreview;
 impl SigoLivePreview {
     /// Returns a read-only equality-checked accessor for the open windows.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<LivePreviewSnapshot> {
-        latest(
-            |active| active.live_previews.subscribe(),
-            LivePreviewSnapshot::default(),
-        )
+        mapped_signal(|active| active.live_previews.subscribe())
     }
 
     /// The person closed the window. Its session ends.

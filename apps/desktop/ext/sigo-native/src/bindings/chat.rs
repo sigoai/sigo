@@ -1,12 +1,12 @@
 mod labels;
 pub(crate) mod snapshot;
 
-use super::signals::watch_signal;
+use super::signals::mapped_signal;
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::chat::{ChatSelection, ChatViewId};
 use crate::composition::root;
 use crate::{ChatRowVm, ChatViewModesSnapshot, ShellError};
-use nsh_core::prelude::{ModuleCx, PropEnum, Signal, module, signal};
+use nsh_core::prelude::{ModuleCx, PropEnum, Signal, module, signal, spawn};
 use sigo_chat_client::{ChatPress, ChatTerminal};
 use sigo_types::id::{
     ChatPanelId, ChatRequestId, ChatRowId, CoreId, EnvironmentId, PaneId, TerminalId,
@@ -28,13 +28,7 @@ pub struct SigoChat;
 impl SigoChat {
     /// Returns a reactive signal of per-pane Terminal <-> Chat view modes (updates only on toggle).
     pub fn view_modes(_cx: &mut ModuleCx) -> Signal<ChatViewModesSnapshot> {
-        match root() {
-            Ok(active) => watch_signal(
-                active.chat.view_modes_snapshot(),
-                active.chat.subscribe_view_modes(),
-            ),
-            Err(_) => signal(ChatViewModesSnapshot::default()),
-        }
+        mapped_signal(|active| active.chat.subscribe_view_modes())
     }
 
     /// Returns the active view mode (`"terminal"` by default on Desktop) for `pane_id`/`terminal_id`.
@@ -86,7 +80,10 @@ impl SigoChat {
         view_id: JsId<ChatViewId>,
         _cx: &mut ModuleCx,
     ) -> Result<Signal<Vec<ChatRowVm>>, ShellError> {
-        root()?.chat.rows(view_id.as_ref())
+        let view = root()?.chat.view(view_id.as_ref())?;
+        Ok(show_while_open(view.chat.rows(), view.closed, |rows| {
+            rows.iter().map(ChatRowVm::from).collect()
+        }))
     }
 
     /// everything else an open view draws: `{connection, state, sent, answeredHere}`.
@@ -94,7 +91,13 @@ impl SigoChat {
         view_id: JsId<ChatViewId>,
         _cx: &mut ModuleCx,
     ) -> Result<Signal<ChatViewVm>, ShellError> {
-        root()?.chat.view(view_id.as_ref())
+        let view = root()?.chat.view(view_id.as_ref())?;
+        Ok(show_while_open(view.chat.view(), view.closed, |json| {
+            serde_json::from_str(json).unwrap_or_else(|err| {
+                tracing::warn!(%err, "cannot display the chat view");
+                ChatViewVm::default()
+            })
+        }))
     }
 
     /// Closes a view. Its terminal is followed while another view shows it.
@@ -261,4 +264,32 @@ where
 fn decode_chat<T: serde::de::DeserializeOwned>(payload: &str) -> Result<T, ShellError> {
     serde_json::from_str(payload)
         .map_err(|err| ShellError::InvalidIntent(format!("Refresh this chat and try again. {err}")))
+}
+
+/// An NSH signal of what `receiver` holds, as `show` gives it, until `closed`.
+fn show_while_open<T, V>(
+    mut receiver: tokio::sync::watch::Receiver<T>,
+    closed: tokio_util::sync::CancellationToken,
+    show: fn(&T) -> V,
+) -> Signal<V>
+where
+    T: Send + Sync + 'static,
+    V: Clone + PartialEq + 'static,
+{
+    let shown = signal(show(&receiver.borrow_and_update()));
+    drop(spawn(async move {
+        loop {
+            tokio::select! {
+                () = closed.cancelled() => return,
+                changed = receiver.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                }
+            }
+            let next = show(&receiver.borrow_and_update());
+            shown.set(next);
+        }
+    }));
+    shown
 }
