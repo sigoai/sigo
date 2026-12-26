@@ -984,7 +984,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_selected_release_is_named_by_the_path_that_updates_keep() {
-        let store = std::env::temp_dir().join(format!("sigo-lasting-{}", uuid::Uuid::new_v4()));
+        let store = std::env::temp_dir().join(format!("sigo-lasting-{}", Uuid::new_v4()));
         let release = |version: &str| store.join("versions").join(version).join("sigo");
         for version in ["1.0.0", "1.1.0"] {
             fs::create_dir_all(release(version).parent().unwrap()).unwrap();
