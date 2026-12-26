@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use sigo_account_client::{
     AccountClient, AccountClientPorts, AccountError, AccountPhase, AccountProfile,
     AccountViewModel, ConfirmationDecision, CredentialSource, DeviceTrustPort, ExternalBrowserPort,
@@ -18,10 +17,10 @@ use sigo_account_client::{
     ServiceAccountPort, SignInFailure, SignOutEvent, SignOutListenerPort, server_host_from_origin,
 };
 use sigo_daemon_client::{LocalAccountLink, LocalHost};
+use sigo_service_client::AccountProvider;
+use sigo_service_client::EnvironmentLinkRequest;
 use sigo_service_client::ReportedEnvironmentOrigin;
-use sigo_service_client::{AccountProvider, DeleteUserOutcome};
 use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, ServiceClient, ServiceOrigin};
-use sigo_service_client::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_types::secret::SecretString;
 use sigo_types::time::SystemClock;
 use tokio::sync::watch;
@@ -746,7 +745,7 @@ impl AccountController {
     pub async fn execute_sensitive_action(
         &self,
         request: SensitiveActionRequest,
-    ) -> Result<Value, ShellError> {
+    ) -> Result<SensitiveActionResult, ShellError> {
         let action = match request {
             SensitiveActionRequest::CreatePersonalAccessToken {
                 name,
@@ -796,57 +795,7 @@ impl AccountController {
             .map_err(map_account_error)?;
         let _ = self.publish_now(&self.client.view_model());
 
-        Ok(match result {
-            SensitiveActionResult::CreatedPersonalAccessToken(pat) => json!({
-                "kind": "createdPersonalAccessToken",
-                "id": pat.id,
-                "name": pat.name,
-                "displayPrefix": pat.display_prefix,
-                "expiresAt": pat.expires_at,
-                "createdAt": pat.created_at,
-                "token": pat.token.expose_secret(),
-            }),
-            SensitiveActionResult::EnvironmentLinked {
-                environment_id,
-                outcome,
-            } => json!({
-                "kind": "environmentLinked",
-                "environmentId": environment_id,
-                "outcome": match outcome {
-                    EnvironmentLinkOutcome::Linked { .. } => "linked",
-                    EnvironmentLinkOutcome::QuotaReached { .. } => "quota_reached",
-                    EnvironmentLinkOutcome::EnvironmentTaken { .. } => "environment_taken",
-                    EnvironmentLinkOutcome::ComputerActive { .. } => "computer_active",
-                    EnvironmentLinkOutcome::UnlinkPending => "unlink_pending",
-                    EnvironmentLinkOutcome::LinkPending => "link_pending",
-                },
-            }),
-            SensitiveActionResult::DeviceCodeDecided {
-                user_code,
-                approved,
-            } => json!({
-                "kind": "deviceCodeDecided",
-                "userCode": user_code,
-                "approved": approved,
-            }),
-            SensitiveActionResult::AddDeviceLoginIssued(issued) => json!({
-                "kind": "addDeviceLoginIssued",
-                "token": issued.token.expose_secret(),
-                "expiresAt": issued.expires_at,
-            }),
-            SensitiveActionResult::AddDeviceLoginCancelled => json!({
-                "kind": "addDeviceLoginCancelled",
-            }),
-            SensitiveActionResult::AccountDeletion(outcome) => json!({
-                "kind": "accountDeletion",
-                "outcome": match outcome {
-                    DeleteUserOutcome::Deleted => "deleted",
-                    DeleteUserOutcome::OwnedWorkspacesRequireAction(_) => "owned_workspaces_require_action",
-                    DeleteUserOutcome::StaleSession => "stale_session",
-                    DeleteUserOutcome::AppleRevokeFailed => "apple_revoke_failed",
-                },
-            }),
-        })
+        Ok(result)
     }
 
     /// Lists personal access token metadata for the signed-in account (never returns secrets).

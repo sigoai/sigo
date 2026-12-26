@@ -187,7 +187,7 @@ const shortcutsSnap = signal<ShortcutsSnapshot>({
   newTerminalTargetSpaceId: "",
   diagnosticOpen: false,
   diagnosticFocused: false,
-  diagnosticContext: "",
+  diagnosticContext: "terminal-input",
   diagnosticLastChord: "",
   diagnosticLastOwner: "",
   diagnosticLastAction: "",

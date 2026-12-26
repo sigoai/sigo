@@ -311,7 +311,21 @@ export function parseDesktopKeyboardPreferences(stored: unknown): KeyboardPrefer
 
 export function desktopPreferences(preferences: KeyboardPreferences): NativeKeyboardPreferences {
   if (preferences.host !== "desktop") throw new Error("Choose a Desktop keyboard backup.");
-  return preferences;
+  return {
+    ...preferences,
+    optionMode: preferences.optionMode ?? null,
+    terminalExit: preferences.terminalExit ?? null,
+    bindings: preferences.bindings.map((entry) =>
+      entry.kind === "bind"
+        ? {
+            ...entry,
+            aliases: entry.aliases ?? null,
+            allowProgramInput: entry.allowProgramInput ?? null,
+            keepDefault: entry.keepDefault ?? null,
+          }
+        : entry,
+    ),
+  };
 }
 
 export function resolveDesktopBindings(

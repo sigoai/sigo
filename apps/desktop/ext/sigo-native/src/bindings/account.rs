@@ -1,12 +1,14 @@
 use super::run;
+mod results;
 pub(crate) mod snapshot;
 
-use super::json_response;
 use super::signals::root_signal;
 use crate::binding_id::JsId;
 use crate::composition::root;
 use crate::{AccountSnapshot, ShellError, account};
 use nsh_core::prelude::{ModuleCx, Signal, module};
+use results::*;
+use sigo_account_client::SensitiveActionResult;
 use sigo_types::id::PersonalAccessTokenId;
 
 /// Native desktop account bridge exposed to TSX via `import { SigoAccount } from "sigo-native"`.
@@ -83,42 +85,67 @@ impl SigoAccount {
     pub async fn approve_device_code(
         user_code: String,
         approve: bool,
-    ) -> Result<String, ShellError> {
-        sensitive_action(account::SensitiveActionRequest::ApproveDeviceCode { user_code, approve })
-            .await
+    ) -> Result<DeviceCodeDecisionVm, ShellError> {
+        let result = sensitive_action(account::SensitiveActionRequest::ApproveDeviceCode {
+            user_code,
+            approve,
+        })
+        .await?;
+        let SensitiveActionResult::DeviceCodeDecided {
+            user_code,
+            approved,
+        } = result
+        else {
+            return Err(unexpected_result());
+        };
+        Ok(DeviceCodeDecisionVm {
+            user_code,
+            approved,
+        })
     }
 
     /// Initiates native-confirmed account deletion using Keychain credentials (SIGO-1119).
-    pub async fn delete_account() -> Result<String, ShellError> {
-        sensitive_action(account::SensitiveActionRequest::DeleteAccount).await
+    pub async fn delete_account() -> Result<AccountDeletionVm, ShellError> {
+        let result = sensitive_action(account::SensitiveActionRequest::DeleteAccount).await?;
+        let SensitiveActionResult::AccountDeletion(outcome) = result else {
+            return Err(unexpected_result());
+        };
+        Ok(outcome.into())
     }
 
     /// Fetches the zero-wake Cloud computer usage summary.
-    pub async fn fetch_cloud_usage() -> Result<String, ShellError> {
-        json_response(root()?.account.fetch_cloud_usage()).await
+    pub async fn fetch_cloud_usage() -> Result<CloudUsageSummaryVm, ShellError> {
+        let usage = run(|active| active.account.fetch_cloud_usage()).await??;
+        Ok(usage.into())
     }
 
     /// Lists personal access token metadata for the signed-in account.
-    pub async fn list_personal_access_tokens() -> Result<String, ShellError> {
-        json_response(root()?.account.list_personal_access_tokens()).await
+    pub async fn list_personal_access_tokens()
+    -> Result<Vec<PersonalAccessTokenSummaryVm>, ShellError> {
+        let tokens = run(|active| active.account.list_personal_access_tokens()).await??;
+        Ok(tokens.into_iter().map(Into::into).collect())
     }
 
     /// Returns the plaintext token once, without storing it in a snapshot or log.
     pub async fn create_personal_access_token(
         name: String,
         expires_in_days: i32,
-    ) -> Result<String, ShellError> {
-        sensitive_action(account::SensitiveActionRequest::CreatePersonalAccessToken {
+    ) -> Result<CreatedPersonalAccessTokenVm, ShellError> {
+        let result = sensitive_action(account::SensitiveActionRequest::CreatePersonalAccessToken {
             name,
             expires_in_days: u32::try_from(expires_in_days).ok().filter(|days| *days > 0),
         })
-        .await
+        .await?;
+        let SensitiveActionResult::CreatedPersonalAccessToken(token) = result else {
+            return Err(unexpected_result());
+        };
+        Ok(token.into())
     }
 
     /// Revokes an active personal access token or deletes an expired one (SIGO-1120).
     pub async fn revoke_personal_access_token(
         id: JsId<PersonalAccessTokenId>,
-    ) -> Result<String, ShellError> {
+    ) -> Result<RevokedPersonalAccessTokenVm, ShellError> {
         run(|active| async move {
             active
                 .account
@@ -126,10 +153,18 @@ impl SigoAccount {
                 .await
         })
         .await??;
-        Ok(r#"{"revoked":true}"#.to_owned())
+        Ok(RevokedPersonalAccessTokenVm { revoked: true })
     }
 }
 
-async fn sensitive_action(request: account::SensitiveActionRequest) -> Result<String, ShellError> {
-    json_response(root()?.account.execute_sensitive_action(request)).await
+async fn sensitive_action(
+    request: account::SensitiveActionRequest,
+) -> Result<SensitiveActionResult, ShellError> {
+    run(|active| async move { active.account.execute_sensitive_action(request).await }).await?
+}
+
+fn unexpected_result() -> ShellError {
+    ShellError::Workbench(
+        "Unexpected account response. Refresh Account settings and try again.".into(),
+    )
 }
