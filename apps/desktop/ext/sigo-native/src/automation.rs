@@ -1584,10 +1584,8 @@ async fn dispatch_method(
         },
         #[cfg(target_os = "macos")]
         "test.window.elementText" => {
-            let Some(test_id) = params.get("testId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "expected test ID", None);
-            };
-            let text = crate::appkit::view_probe::element_text(test_id.to_owned()).await;
+            let test_id = required_id!("testId", crate::appkit::ui_automation::TestSelector);
+            let text = crate::appkit::view_probe::element_text(test_id).await;
             RpcResponse::ok(id, json!({ "text": text }))
         }
         #[cfg(target_os = "macos")]
@@ -1621,7 +1619,7 @@ async fn dispatch_method(
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]
             struct ClickParams {
-                test_id: String,
+                test_id: crate::appkit::ui_automation::TestSelector,
                 #[serde(default)]
                 button: crate::appkit::ui_automation::MouseButton,
                 /// `[x, y]` from the top left corner of the view; its center without it.
@@ -1649,7 +1647,7 @@ async fn dispatch_method(
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]
             struct KeyParams {
-                test_id: String,
+                test_id: crate::appkit::ui_automation::TestSelector,
                 text: String,
                 key_code: u16,
             }
@@ -1685,14 +1683,12 @@ async fn dispatch_method(
         ),
         #[cfg(target_os = "macos")]
         "test.ui.insertText" => {
-            let (Some(test_id), Some(text)) = (
-                params.get("testId").and_then(Value::as_str),
-                params.get("text").and_then(Value::as_str),
-            ) else {
+            let test_id = required_id!("testId", crate::appkit::ui_automation::TestSelector);
+            let Some(text) = params.get("text").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "expected testId and text", None);
             };
             let inserted =
-                crate::appkit::ui_automation::insert_text(test_id.to_owned(), text.to_owned())
+                crate::appkit::ui_automation::insert_text(test_id, text.to_owned())
                     .await;
             RpcResponse::ok(id, json!({ "inserted": inserted }))
         }
@@ -1717,10 +1713,8 @@ async fn dispatch_method(
         }
         #[cfg(target_os = "macos")]
         "test.window.elementLabel" => {
-            let Some(test_id) = params.get("testId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "expected test ID", None);
-            };
-            let label = crate::appkit::ui_automation::label(test_id.to_owned()).await;
+            let test_id = required_id!("testId", crate::appkit::ui_automation::TestSelector);
+            let label = crate::appkit::ui_automation::label(test_id).await;
             RpcResponse::ok(id, json!({ "label": label }))
         }
         #[cfg(target_os = "macos")]
