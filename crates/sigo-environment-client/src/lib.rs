@@ -13,6 +13,7 @@ pub mod core_mgmt;
 mod error;
 pub mod files;
 pub mod inbox_handoff;
+mod lending;
 mod live_preview;
 pub mod metrics;
 pub mod model_access;
@@ -58,9 +59,12 @@ pub use inbox_handoff::{
     ExplainerOperationApprovalInfo, HandoffFocusTarget, InboxAgentRequestInfo, InboxCursorInfo,
     InboxDisplayEntryInfo, InboxDisplaySnapshotInfo, InboxDisplayStreamEvent,
     InboxDisplayStreamPort, InboxEntryDetail, InboxFallbackTerminalInfo, InboxHandoffInfo,
-    InboxMarkActionKind, InboxMarkInfo, InboxMarkTarget, InboxPermissionOptionInfo,
+    InboxLoanInfo, InboxMarkActionKind, InboxMarkInfo, InboxMarkTarget, InboxPermissionOptionInfo,
     InboxPermissionPromptInfo, InboxSnapshotInfo, InboxStreamEvent, InboxStreamPort,
     OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
+};
+pub use lending::{
+    CannotLendReason, LendableInfo, LendingBotInfo, PermissionMode, TerminalLoanInfo,
 };
 pub use live_preview::{LivePreviewOffer, LivePreviewRenewal, LivePreviewTerminal};
 pub use metrics::{EnvironmentClientMetrics, snapshot as environment_client_metrics_snapshot};

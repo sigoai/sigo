@@ -161,6 +161,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
       {
         target: {
@@ -192,6 +193,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
     ],
     approvals: [],

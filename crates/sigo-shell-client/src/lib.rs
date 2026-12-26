@@ -48,8 +48,8 @@ pub use projection::{
 pub use slices::{
     BotAvatarSlice, BotTaskTarget, ComputerGroupSlice, Density, ExplainerOperationApprovalSlice,
     InboxAgentRequestSlice, InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice,
-    InboxHandoffSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice, InboxTarget,
-    OperationApprovalSlice, PaletteBotItem, PaletteComputerItem, PaletteInboxItem,
+    InboxHandoffSlice, InboxLoanSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice,
+    InboxTarget, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem, PaletteInboxItem,
     PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem,
     PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
     SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,

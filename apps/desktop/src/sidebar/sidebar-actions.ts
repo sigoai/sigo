@@ -15,6 +15,7 @@ import {
 
 import { openInFinder } from "../files/local-file-actions.ts";
 import { decideApproval, type OperationApprovalDecision } from "../inbox/index.ts";
+import { type LendActions, nativeLendActions } from "../lending/index.ts";
 import { type DesktopSettingsSection, openSettings } from "../settings/index.ts";
 import { isInFront, spaceIntent, type SpaceRef } from "../shell/space-ref.ts";
 import { copyText, openLink, toast, toastFailure } from "../ui/index.ts";
@@ -33,7 +34,7 @@ export type InboxMark =
   | "mute"
   | "unmute";
 
-export interface SidebarActions {
+export interface SidebarActions extends LendActions {
   /** Goes to what an Inbox item is about: a terminal, or the page of the Bot that asks. */
   readonly openTarget: (target: InboxTargetVm) => void;
   readonly markAgent: (target: TerminalTargetVm, mark: InboxMark) => void;
@@ -120,6 +121,7 @@ async function deleteAgents(agents: readonly TerminalTargetVm[]): Promise<void> 
 
 /** What each row of the sidebar does, through the native controllers. */
 export const nativeSidebarActions: SidebarActions = {
+  ...nativeLendActions,
   openTarget: (target) => void SigoInbox.openEntry(target).catch(targetFailed[target.kind]),
   markAgent: (target, mark) =>
     void SigoInbox.markTerminal(target, mark).catch(refused("Could not save this")),

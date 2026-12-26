@@ -23,7 +23,7 @@ export type {
 export { CutText, CutTooltip } from "./CutText.tsx";
 export { DialogBody } from "./DialogBody.tsx";
 export type { DialogAction, DialogBodyProps, DialogMainAction } from "./DialogBody.tsx";
-export { CheckField, Choices, MenuField, MoreButton } from "./DialogFields.tsx";
+export { CheckField, Choices, MenuField, MoreButton, RowChoices } from "./DialogFields.tsx";
 export type { Choice } from "./DialogFields.tsx";
 export { EmptyArt } from "./EmptyArt.tsx";
 export type { EmptyArtShape } from "./EmptyArt.tsx";

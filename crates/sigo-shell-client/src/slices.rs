@@ -428,6 +428,19 @@ pub struct InboxEntrySlice {
     pub turn: u64,
     pub request: Option<InboxAgentRequestSlice>,
     pub permission: Option<InboxPermissionPromptSlice>,
+    /// Set on the row of a Lent terminal only.
+    pub loan: Option<InboxLoanSlice>,
+}
+
+/// The Bot that looks after a Lent terminal (ADR-0104).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxLoanSlice {
+    pub bot_id: String,
+    pub bot_name: String,
+    pub avatar: BotAvatarSlice,
+    /// The agent asked something and the Bot answers it.
+    pub answering: bool,
 }
 
 /// Fallback terminal listed when no terminal on a Computer has reported agent status yet.

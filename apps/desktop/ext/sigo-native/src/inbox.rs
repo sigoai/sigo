@@ -90,6 +90,10 @@ impl InboxController {
         }
     }
 
+    pub(crate) fn layout(&self) -> &LayoutController {
+        &self.inner.layout
+    }
+
     /// Reads the local Access queue for the sidebar without retaining another copy. It reads on the
     /// open connection to this Computer: the sidebar asks again and again, and must never dial.
     pub async fn read_device_approvals(&self) -> Result<Vec<InboxDeviceApproval>, ShellError> {

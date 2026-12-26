@@ -601,7 +601,7 @@ fn remote_client_options() -> EnvironmentClientOptions {
     }
 }
 
-fn resolve_device_label_name() -> String {
+pub(crate) fn resolve_device_label_name() -> String {
     let raw = std::env::var("SIGO_COMPUTER_NAME")
         .ok()
         .filter(|v| !v.trim().is_empty())
