@@ -469,7 +469,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 sqlite.clone(),
                 Arc::new(activity.clone()),
                 Arc::new(BotStoreDirectory::new(bots_store.clone())),
-                host.clone(),
+                Arc::<HostClient>::clone(&host),
             ))
             .await
             .map(Arc::new)
@@ -524,7 +524,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 lifecycle.active_turns_token.clone(),
                 lifecycle.run_supervisor_token.clone(),
                 lifecycle.tracker.clone(),
-                host.clone(),
+                Arc::<HostClient>::clone(&host),
             )
             .with_migration_blocked(migration_blocked);
             if let Some(state) = model_access_state.ready() {
@@ -543,7 +543,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 bots_config = bots_config
                     .with_connectors(Arc::new(ConnectorsAdapter::new(Arc::clone(state))));
             }
-            open_bots_services(bots_config, host.clone()).await
+            open_bots_services(bots_config, Arc::clone(&host)).await
         })
         .await?;
     if let (Some(bots), Some(model_access)) = (bots_services.ready(), model_access_state.ready()) {
