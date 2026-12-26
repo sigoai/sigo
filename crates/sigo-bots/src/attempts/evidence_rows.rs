@@ -11,12 +11,13 @@ use sigo_types::id::TaskId;
 use super::rows::json;
 use super::{Attempts, AttemptsError};
 use crate::attempt_machine::{AttemptId, EvidenceId, RevisionNumber};
-use crate::evidence::{Baseline, Changes, Evidence, ItemCheck};
+use crate::evidence::{Baseline, CapturedChanges, Changes, Evidence, ItemCheck};
 
 /// Migration 7 of the `bots` namespace.
 ///
 /// A row in `bot_kept_worktrees` with a
-/// `follow_up_task` is settled: that Task goes on in the Worktree.
+/// `follow_up_task` is settled: that Task goes on in the Worktree. One with `holds_result` is no
+/// question to the owner: it says where the accepted result is.
 ///
 /// `baseline`, `base`, `changes`, `commands` and `checks` hold JSON of the types in `evidence`. The defaults
 /// are for results that were reported before Sigo captured anything.
@@ -51,7 +52,8 @@ CREATE TABLE bot_kept_worktrees (
     changes TEXT NOT NULL,
     content_token TEXT,
     kept_at INTEGER NOT NULL,
-    follow_up_task TEXT
+    follow_up_task TEXT,
+    holds_result INTEGER NOT NULL DEFAULT 0 CHECK (holds_result IN (0, 1))
 );
 "#;
 
@@ -225,7 +227,7 @@ impl Attempts {
                 kept.content_token
              FROM bot_kept_worktrees kept
              JOIN bot_attempts attempt ON attempt.id = kept.attempt_id
-             WHERE attempt.task_id = ?1 AND kept.follow_up_task IS NULL
+             WHERE attempt.task_id = ?1 AND kept.follow_up_task IS NULL AND kept.holds_result = 0
              ORDER BY attempt.position",
         )?;
         let rows = statement.query_map([task.as_str()], |row| {
@@ -264,6 +266,47 @@ impl Attempts {
             ],
         )?;
         Ok(())
+    }
+
+    /// Notes that `directory` holds exactly the accepted result, which is on no branch.
+    pub(super) fn name_result(
+        conn: &Connection,
+        attempt: &AttemptId,
+        directory: &Path,
+        now_ms: i64,
+    ) -> Result<(), AttemptsError> {
+        conn.execute(
+            "INSERT INTO bot_kept_worktrees (attempt_id, directory, reason, changes, kept_at,
+                holds_result)
+             VALUES (?1, ?2, 'It holds the accepted result.', ?3, ?4, 1)
+             ON CONFLICT (attempt_id) DO NOTHING",
+            params![
+                attempt.as_str(),
+                directory.to_string_lossy(),
+                text(&Changes::Captured(CapturedChanges::default()))?,
+                now_ms
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The Worktree that holds exactly the accepted result of `task`, with its Attempt.
+    pub(crate) fn result_directory_in(
+        conn: &Connection,
+        task: &TaskId,
+    ) -> Result<Option<(AttemptId, PathBuf)>, AttemptsError> {
+        Ok(conn
+            .query_row(
+                "SELECT kept.attempt_id, kept.directory FROM bot_kept_worktrees kept
+                 JOIN bot_attempts attempt ON attempt.id = kept.attempt_id
+                 WHERE attempt.task_id = ?1 AND kept.holds_result = 1",
+                [task.as_str()],
+                |row| {
+                    let attempt = AttemptId::new(row.get::<_, String>(0)?);
+                    Ok((attempt, row.get::<_, String>(1)?.into()))
+                },
+            )
+            .optional()?)
     }
 
     pub(super) fn forget_worktree(

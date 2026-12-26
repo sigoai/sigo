@@ -875,6 +875,10 @@ message LocalTask {
   repeated TaskDeliveryRevision revisions = 10;
   repeated OpenTaskDecision open_decisions = 11;
   repeated KeptWorktree kept_worktrees = 12;
+  // Where the accepted result is: a Worktree that Sigo made and kept because it holds exactly that
+  // result, which is on no branch. Nothing is left to decide about it. Unset when the result is on
+  // a branch, and when `kept_worktrees` has the Worktree.
+  optional string result_directory = 14;
 }
 
 message ListLocalTasksRequest {

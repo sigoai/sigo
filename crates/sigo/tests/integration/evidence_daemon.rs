@@ -16,7 +16,7 @@ use sigo_protocol::bots::v1::{
 use sigo_rpc::RpcCallOptions;
 
 use crate::foreman_daemon::{ATTEMPT, SIGO, TASK, connect, create_bot, say, task};
-use crate::test_bench::{Reply, Script, Step, eventually, isolated, token_in};
+use crate::test_bench::{Reply, Script, Step, isolated, token_in};
 
 fn creates(place: &Path, named: bool) -> Reply {
     let mut arguments = json!({
@@ -303,11 +303,14 @@ fn a_result_is_checked_sent_back_twice_and_changed_on_request() {
                 )
                 .await
                 .unwrap();
-            eventually("the Worktree to go", async || {
-                (!worktree.exists()).then_some(())
+            // The result is on no branch: the owner finds it in the Worktree, with nothing to decide.
+            let done = task(&local, &bot, "the place of the result", |task| {
+                task.result_directory.is_some()
             })
             .await;
-            let done = task(&local, &bot, "the end", |_| true).await;
+            assert_eq!(Path::new(done.result_directory()), worktree);
+            let there = std::fs::read_to_string(worktree.join("login.txt")).unwrap();
+            assert_eq!(there, "fixed for Safari too\n");
             assert_eq!(done.kept_worktrees, []);
             // The accepted change can still be read, and the owner's checkout never moved.
             let shown = patch(&local, &r2.id, &last.id, "login.txt").await;
