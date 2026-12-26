@@ -6,7 +6,6 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::time::Duration;
 
 use crate::daemon_rpc::CliDaemonClient;
-use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};

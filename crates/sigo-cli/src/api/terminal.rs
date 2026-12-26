@@ -1,4 +1,12 @@
-use super::*;
+use super::{
+    ApiResultRecord, ApiTerminalRef, BASE64_STD, CliDaemonClient, CliError, Deserialize, Duration,
+    ExecProgramRequest, ExitCode, LOCAL_CONNECT_TIMEOUT, MAX_TERMINAL_INPUT_CHUNK_BYTES,
+    OutputWriter, SendInputRequest, TerminalRef, UNARY_CALL_TIMEOUT, Value, cli_state_dir,
+    contract_usage_error, exec_remote_terminal_program, is_valid_computer_selector, json,
+    map_api_connect_error, resolve_remote_api_target, send_remote_terminal_input,
+    terminal_write_error,
+};
+use base64::Engine as _;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]

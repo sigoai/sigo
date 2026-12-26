@@ -1,4 +1,14 @@
-use super::*;
+use super::{
+    AgentState, ApiResultRecord, ApiTerminalRef, CatalogEntry, CliDaemonClient, CliError,
+    ComputerCatalog, Deserialize, Duration, ErrorCode, ExitCode, InboxEntry, LOCAL_CONNECT_TIMEOUT,
+    MAX_AGENT_WAIT_MS, OutputWriter, PeerEnvironmentOutcome, ProtoAgentRequest, ReplyAgentRequest,
+    ReplyInputKind, StopAgentRequest, TerminalRef, UNARY_CALL_TIMEOUT, Value, WaitAgentEventKind,
+    WaitAgentRequest, agent_failure, agent_write_failure, cli_state_dir, confirm_mutating,
+    contract_usage_error, entry_from_proto, is_valid_computer_selector, is_valid_quick_reply_key,
+    is_valid_quick_reply_text, json, list_remote_agents, map_api_connect_error,
+    open_remote_agent_wait, pending_remote_approval_error, reply_remote_agent,
+    report_remote_failure, resolve_remote_api_target, stop_remote_agent,
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -227,11 +237,11 @@ pub(super) async fn run_scoped_agent_command(
 
 type RemoteTarget = Option<(ComputerCatalog, CatalogEntry)>;
 
-fn emit(output: &mut OutputWriter<'_>, result: Value) {
+fn emit(output: &mut OutputWriter<'_>, result: &Value) {
     output.record(&ApiResultRecord {
         record_type: "api_result",
         procedure: "agentCommand",
-        result: &result,
+        result,
     });
 }
 
@@ -278,10 +288,10 @@ async fn list(
         }
         emit(
             output,
-            json!({ "kind": "agent", "entry": api_agent_entry_json(&entry) }),
+            &json!({ "kind": "agent", "entry": api_agent_entry_json(&entry) }),
         );
     }
-    emit(output, json!({ "kind": "listed" }));
+    emit(output, &json!({ "kind": "listed" }));
     Ok(())
 }
 
@@ -324,7 +334,7 @@ async fn wait(
                         if let Some(entry) = resp.entry.and_then(entry_from_proto) {
                             emit(
                                 output,
-                                json!({ "kind": "agent", "entry": api_agent_entry_json(&entry) }),
+                                &json!({ "kind": "agent", "entry": api_agent_entry_json(&entry) }),
                             );
                         }
                     }
@@ -332,7 +342,7 @@ async fn wait(
                         if let Some(entry) = resp.entry.and_then(entry_from_proto) {
                             emit(
                                 output,
-                                json!({ "kind": "done", "entry": api_agent_entry_json(&entry) }),
+                                &json!({ "kind": "done", "entry": api_agent_entry_json(&entry) }),
                             );
                         }
                         finished = true;
@@ -380,7 +390,7 @@ async fn wait(
                                     }
                                     emit(
                                         output,
-                                        json!({ "kind": "agent", "entry": api_agent_entry_json(&e) }),
+                                        &json!({ "kind": "agent", "entry": api_agent_entry_json(&e) }),
                                     );
                                 }
                             }
@@ -396,7 +406,7 @@ async fn wait(
                                     }
                                     emit(
                                         output,
-                                        json!({ "kind": "done", "entry": api_agent_entry_json(&e) }),
+                                        &json!({ "kind": "done", "entry": api_agent_entry_json(&e) }),
                                     );
                                 }
                                 finished = true;
@@ -496,7 +506,7 @@ async fn reply(
         .map(|e| api_agent_entry_json(&e));
     emit(
         output,
-        json!({ "kind": "reply", "result": { "status": "sent", "agent": agent_val } }),
+        &json!({ "kind": "reply", "result": { "status": "sent", "agent": agent_val } }),
     );
     Ok(())
 }
@@ -548,6 +558,6 @@ async fn stop(
     if !resp.stopped {
         return Err(agent_failure("not_stopped"));
     }
-    emit(output, json!({ "kind": "stopped" }));
+    emit(output, &json!({ "kind": "stopped" }));
     Ok(())
 }

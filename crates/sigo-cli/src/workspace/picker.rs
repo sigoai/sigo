@@ -1,4 +1,4 @@
-use super::*;
+use super::{CliError, ErrorCode, IsTerminal, RawMode, RawTerminalGuard, Read, Write};
 
 // ---- Interactive TTY fuzzy picker (with RAII termios restore) ----
 

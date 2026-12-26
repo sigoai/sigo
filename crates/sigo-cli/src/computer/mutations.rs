@@ -1,4 +1,12 @@
-use super::*;
+use super::{
+    AcquireOutcome, CatalogEntry, CliDaemonClient, CliError, ComputerCatalog, Duration,
+    EnvironmentId, EnvironmentMutationAction, EnvironmentMutationOutcome, ErrorCode,
+    FailureContext, InstanceLock, LOCAL_RPC_TIMEOUT, LocalClientError, MAX_COMPUTER_NAME_CHARS,
+    MutateEnvironmentRequest, OutputWriter, Path, Serialize, ServiceClient, cli_state_dir,
+    confirm_change, current_app_version, is_control_char, load_computer_catalog,
+    local_client_failure, reported_failure, require_generation, sanitize_computer_name,
+    select_computer, service_failure, write_catalog_completion_cache,
+};
 
 #[derive(Serialize)]
 struct ComputerRenameRecord<'a> {

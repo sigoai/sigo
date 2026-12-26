@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    CatalogData, CliError, ErrorCode, PickerOption, Workspace, WorkspaceId, can_choose_reference,
+    choose_reference, sanitize_display,
+};
 
 pub fn preferred_workspace_selector<'a>(
     catalog: &'a CatalogData,
