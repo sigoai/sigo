@@ -1,6 +1,9 @@
 //! Files entry points validate the Environment and core before any read.
 
-use super::*;
+use super::{
+    Arc, CoreId, EnvironmentId, FileViewId, FilesProjection, FilesTarget,
+    build_direct_chat_patch_peek, build_failed_file_slice,
+};
 use sigo_environment_client::{FilesTerminalSource, FilesTerminalTarget, FilesTerminalTargetKind};
 
 impl FilesProjection {
@@ -18,10 +21,10 @@ impl FilesProjection {
         ) {
             (Ok(target), _) => self.open_file_from_chat(target, path, diff_patch),
             (Err(_), Some(patch)) => {
-                self.apply_direct_file_peek(build_direct_chat_patch_peek(path, patch, false))
+                self.apply_direct_file_peek(build_direct_chat_patch_peek(path, patch, false));
             }
             (Err(err), None) => {
-                self.apply_direct_file_peek(build_failed_file_slice("chat", path, &err))
+                self.apply_direct_file_peek(build_failed_file_slice("chat", path, &err));
             }
         }
     }

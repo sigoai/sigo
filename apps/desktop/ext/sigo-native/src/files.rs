@@ -252,7 +252,7 @@ impl FilesController {
                 Arc::new(connector),
                 snapshots,
                 Arc::new(SystemClock),
-                shutdown.clone(),
+                shutdown,
             )),
             runtime,
             workbench,

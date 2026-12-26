@@ -1,6 +1,12 @@
 //! Map domain file operations to a connected Environment.
 
-use super::*;
+use super::{
+    Arc, BoxFuture, ChannelError, EnvironmentClientError, FilesReadDiffResult, FilesReadFileResult,
+    FilesReadPurpose, FilesRootInfo, FilesSearchStreamPort, FilesSessionId, FilesTarget,
+    FilesTerminalResolveModeInfo, FilesTerminalSource, FilesTerminalTarget,
+    FilesWatchChangesStreamPort, FilesWatchStreamPort, ListDirInfo, OpenRootForFileInfo,
+    OperationId, ResolveTerminalPathInfo, SpaceId,
+};
 use sigo_environment_client::{ConnectedCoreHandle, CoreLocation, EnvironmentClient};
 
 /// An open connection to the computer of one [`FilesTarget`].

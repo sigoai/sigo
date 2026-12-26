@@ -410,7 +410,7 @@ impl FilesProjection {
                 root.wake.notify_one();
             }
             this.publish_rail(guard);
-        })
+        });
     }
 
     /// Keeps everything shown and says that it may be out of date.
@@ -434,7 +434,7 @@ impl FilesProjection {
             }
             this.publish_rail(guard);
             this.tree_changed.notify_one();
-        })
+        });
     }
 
     /// Host forgot the handle, for example because it restarted. Every user opens its folder or
@@ -451,7 +451,7 @@ impl FilesProjection {
                 guard.rail_root = None;
                 this.start_rail(guard);
             }
-        })
+        });
     }
 
     fn apply_watch_event(self: &Arc<Self>, id: LiveRootId, event: FilesWatchEvent) {
@@ -519,7 +519,7 @@ impl FilesProjection {
             }
             guard.wake_root(id);
             this.publish_rail(guard);
-        })
+        });
     }
 
     /// Follows `WatchChanges` of the rail's root until the rail closes or the root is gone.

@@ -192,19 +192,15 @@ impl FilesProjection {
                 this.replace_peek(guard, None, failed, None);
                 return;
             };
-            guard.selected_path = Some(path.to_owned());
+            guard.selected_path = Some(path.clone());
             this.publish_rail(guard);
             slice.enter_root(&root, &path, guard.is_local);
             mode.as_deref()
                 .unwrap_or("file")
                 .clone_into(&mut slice.view_mode);
-            let request = FileRequest::Rail {
-                target,
-                root,
-                path: path.to_owned(),
-            };
+            let request = FileRequest::Rail { target, root, path };
             this.replace_peek(guard, Some(request), slice, mode.as_deref());
-        })
+        });
     }
 
     /// Reads the diff of one file under the root of the rail, as a unified patch for the Changes
@@ -239,7 +235,7 @@ impl FilesProjection {
         };
         let request = FileRequest::Terminal { source, link };
         self.transition(move |this, guard| {
-            this.replace_peek(guard, Some(request), slice, Some("file"))
+            this.replace_peek(guard, Some(request), slice, Some("file"));
         });
     }
 
@@ -262,7 +258,7 @@ impl FilesProjection {
             diff_patch: diff_patch.map(ToOwned::to_owned),
         };
         self.transition(move |this, guard| {
-            this.replace_peek(guard, Some(request), slice, Some(mode))
+            this.replace_peek(guard, Some(request), slice, Some(mode));
         });
     }
 
@@ -319,7 +315,7 @@ impl FilesProjection {
                 file.publish();
                 this.start_load(guard, id);
             }
-        })
+        });
     }
 
     /// Switches `FilePeek` view mode between `"file"`, `"diff"`, and `"preview"`.
@@ -336,7 +332,7 @@ impl FilesProjection {
                 normalized.clone_into(&mut file.slice.view_mode);
                 file.publish();
             }
-        })
+        });
     }
 
     pub fn close_file_peek(self: &Arc<Self>) {
@@ -345,7 +341,7 @@ impl FilesProjection {
                 close_view(guard, id);
             }
             let _ = this.peek_slot.publish(FilePeekSlice::default());
-        })
+        });
     }
 
     /// Opens a file pane. Its file stays live until [`Self::close_file_pane`].
@@ -391,7 +387,7 @@ impl FilesProjection {
             if guard.peek != Some(id) {
                 close_view(guard, id);
             }
-        })
+        });
     }
 
     fn replace_peek(
@@ -597,9 +593,7 @@ impl FilesProjection {
         port: &dyn ShellFilesPort,
     ) -> bool {
         let Some(plan) = self.transition(move |this, guard| {
-            let Some(file) = guard.files.get(&id) else {
-                return None;
-            };
+            let file = guard.files.get(&id)?;
             Some(ReadPlan {
                 ticket: this.next_id(),
                 root_handle: file.slice.root_handle.clone(),

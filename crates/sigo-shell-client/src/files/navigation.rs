@@ -1,6 +1,6 @@
 //! A restored rail follows its core and scene until it can name a Space.
 
-use super::*;
+use super::{Arc, CancellationToken, Duration, FilesProjection, FilesTarget, SpaceId};
 use sigo_environment_client::ConnectedCoreHandle;
 use sigo_layout_client::{LayoutSceneView, resolve_target_from_scene};
 use tokio::sync::watch;

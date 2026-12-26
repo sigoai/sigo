@@ -45,9 +45,7 @@ use self::live::{LiveRoot, LiveRootId};
 pub use self::slices::{
     build_direct_chat_patch_peek, build_failed_file_slice, build_loading_file_slice,
 };
-use self::slices::{
-    build_rail_slice, is_markdown_path, join_root_and_rel, split_name_and_dir,
-};
+use self::slices::{build_rail_slice, is_markdown_path, join_root_and_rel, split_name_and_dir};
 pub use self::snapshot::{
     FILES_SNAPSHOT_MAX_ROWS, FILES_SNAPSHOT_VERSION, FilesDirSnapshot, FilesSnapshotCache,
     FilesSnapshotQuery, FilesTreeSnapshot,
@@ -631,7 +629,7 @@ impl FilesProjection {
             guard.error = None;
             this.start_rail(guard);
             this.publish_rail(guard);
-        })
+        });
     }
 
     /// Loads the rail's target in the background, in place of any earlier load.
@@ -668,7 +666,7 @@ impl FilesProjection {
                         if !cancel.is_cancelled() {
                             this.delete_environment(guard, &environment);
                         }
-                    })
+                    });
                 } else if is_retryable(&err) && !std::mem::replace(&mut restored, true) {
                     let query = FilesSnapshotQuery {
                         target: Some(target.clone()),
@@ -780,7 +778,7 @@ impl FilesProjection {
             guard.search_ticket = 0;
             guard.loading_dirs.clear();
             this.publish_rail(guard);
-        })
+        });
     }
 
     /// Switches the active right rail tab between `"files"` and `"changes"`.
@@ -790,7 +788,7 @@ impl FilesProjection {
         self.transition(move |this, guard| {
             normalized.clone_into(&mut guard.active_tab);
             this.publish_rail(guard);
-        })
+        });
     }
 
     /// Toggles whether the Files rail stays pinned to its current root when focus moves.
@@ -798,7 +796,7 @@ impl FilesProjection {
         self.transition(move |this, guard| {
             guard.pinned = !guard.pinned;
             this.publish_rail(guard);
-        })
+        });
     }
 
     /// Sets the selected file/directory path in the right rail.
@@ -807,7 +805,7 @@ impl FilesProjection {
         self.transition(move |this, guard| {
             guard.selected_path = path;
             this.publish_rail(guard);
-        })
+        });
     }
 
     /// Opens the rail offline: no Space can be asked, so only the last known tree can be shown,
@@ -855,7 +853,7 @@ impl FilesProjection {
             this.open_rail_without_target(guard);
             guard.phase = RailPhase::Loading;
             this.publish_rail(guard);
-        })
+        });
     }
 
     fn open_rail_without_target(self: &Arc<Self>, guard: &mut FilesState) {
@@ -878,7 +876,7 @@ impl FilesProjection {
                 guard.search_ticket = 0;
             }
             this.publish_rail(guard);
-        })
+        });
     }
 
     /// The computer and root handle the rail shows now.
@@ -999,7 +997,7 @@ impl FilesProjection {
                 }
             }
             this.publish_rail(guard);
-        })
+        });
     }
 
     /// Publishes on the state owner, so an older slice never replaces a newer one.

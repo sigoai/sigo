@@ -319,10 +319,14 @@ fn a_file_pane_on_a_remote_machine_names_its_core_and_never_reads_this_mac() {
         (ENV.into(), REMOTE_CORE.into(), path)
     );
     harness.runtime.handle().block_on(async {
-        tokio::time::timeout(WAIT, pane.changed())
-            .await
-            .unwrap()
-            .unwrap();
+        // The Host can answer before the first subscription. Inspect the current slice first.
+        tokio::time::timeout(WAIT, async {
+            while pane.borrow_and_update_clone().kind == "loading" {
+                pane.changed().await.unwrap();
+            }
+        })
+        .await
+        .unwrap();
     });
     assert_refused(&pane.borrow_clone());
 }

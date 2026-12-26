@@ -318,7 +318,7 @@ impl FilesProjection {
                 this.start_rail(guard);
             }
             this.publish_rail(guard);
-        })
+        });
     }
 
     /// Deletes the snapshots of Computers that left the account while Sigo was not running.
@@ -405,7 +405,7 @@ impl FilesProjection {
                 guard.restore(target, snapshot);
                 this.publish_rail(guard);
             }
-        })
+        });
     }
 
     /// Until the rail closes, writes the tree while it is live and words its age while it is not.
