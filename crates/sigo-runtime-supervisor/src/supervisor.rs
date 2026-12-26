@@ -198,6 +198,7 @@ struct RuntimeSupervisorActor {
     commands_rx: mpsc::Receiver<Command>,
     ops: JoinSet<OperationCompletion>,
     host_requests: TaskTracker,
+    shutdown: CancellationToken,
     state: ActorState,
     drain_timeout: Duration,
     sigterm_grace: Duration,
@@ -231,6 +232,7 @@ impl RuntimeSupervisorActor {
         active_pid: Arc<AtomicU32>,
         activity_tx: watch::Sender<HostActivity>,
         commands_rx: mpsc::Receiver<Command>,
+        shutdown: CancellationToken,
     ) -> Self {
         Self {
             config,
@@ -242,6 +244,7 @@ impl RuntimeSupervisorActor {
             commands_rx,
             ops: JoinSet::new(),
             host_requests: TaskTracker::new(),
+            shutdown,
             drain_timeout: crate::drain_timeout(),
             sigterm_grace: crate::sigterm_grace(),
             state: ActorState {
@@ -669,6 +672,7 @@ impl RuntimeSupervisorActor {
         self.host_requests.spawn(crate::serve_runtime_requests(
             session.clone(),
             self.config.state_dir.clone(),
+            self.shutdown.child_token(),
         ));
         let internal = RuntimeClient::new(RpcClient::for_routed_session(session.clone()));
 
@@ -845,7 +849,7 @@ pub struct RuntimeSupervisor {
 impl RuntimeSupervisor {
     #[cfg(any(test, feature = "test-support"))]
     pub fn new(config: RuntimeSupervisorConfig, supervision: SupervisionRegistry) -> Self {
-        Self::build(config, supervision, None)
+        Self::build(config, supervision, None, CancellationToken::new())
     }
 
     /// Builds a supervisor whose Live Preview broker validates device trust against `access`.
@@ -853,14 +857,16 @@ impl RuntimeSupervisor {
         config: RuntimeSupervisorConfig,
         supervision: SupervisionRegistry,
         access: sigo_access::AccessManager,
+        shutdown: CancellationToken,
     ) -> Self {
-        Self::build(config, supervision, Some(access))
+        Self::build(config, supervision, Some(access), shutdown)
     }
 
     fn build(
         config: RuntimeSupervisorConfig,
         supervision: SupervisionRegistry,
         live_preview_access: Option<sigo_access::AccessManager>,
+        shutdown: CancellationToken,
     ) -> Self {
         let state_dir = config.state_dir.clone();
         // The actor is the sole writer. Subscribers see the latest state, even if
@@ -880,6 +886,7 @@ impl RuntimeSupervisor {
             Arc::clone(&active_pid),
             activity_tx,
             commands_rx,
+            shutdown,
         );
         let inner = Arc::new(SupervisorShared {
             state_dir,

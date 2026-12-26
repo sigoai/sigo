@@ -1,6 +1,7 @@
 //! Verifies owner-authorized jobs and delivers them once into the original conversation or a new local core terminal.
 
 use sigo_types::id::{AccountId, CliSessionId, CoreId, DeviceId};
+use tokio_util::sync::CancellationToken;
 mod delivery;
 use delivery::{advance_waiting_original, deliver};
 mod ledger;
@@ -173,17 +174,13 @@ impl ServiceCache {
     }
 }
 
-pub(crate) fn spawn(
-    tasks: &TaskTracker,
-    state: Arc<ExplainerDeps>,
-    shutdown: watch::Receiver<bool>,
-) {
+pub(crate) fn spawn(tasks: &TaskTracker, state: Arc<ExplainerDeps>, shutdown: CancellationToken) {
     tasks.spawn(run_loop(state, shutdown, None));
 }
 
 async fn run_loop(
     state: Arc<ExplainerDeps>,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: CancellationToken,
     wakeups: Option<Arc<std::sync::atomic::AtomicU64>>,
 ) {
     use std::sync::atomic::Ordering as AtomicOrdering;
@@ -193,7 +190,7 @@ async fn run_loop(
     let mut cache = ServiceCache::default();
     let mut error_delay = ERROR_BACKOFF_MIN;
     loop {
-        if *shutdown.borrow() {
+        if shutdown.is_cancelled() {
             return;
         }
         if let Some(counter) = &wakeups {
@@ -220,7 +217,7 @@ async fn run_loop(
         };
         tokio::select! {
             biased;
-            _ = shutdown.wait_for(|&stop| stop) => return,
+            _ = shutdown.cancelled() => return,
             changed = link_changes.changed() => {
                 if changed.is_err() {
                     return;
@@ -1122,7 +1119,8 @@ mod scheduler_tests {
         let state_dir = base.join("state");
         sigo_store::ensure_private_dir(&state_dir).unwrap();
         let (state, _link) = crate::test_support::state(&state_dir, false);
-        let (stop_tx, stop_rx) = watch::channel(false);
+        let stop_tx = CancellationToken::new();
+        let stop_rx = stop_tx.clone();
         let wakeups = Arc::new(AtomicU64::new(0));
         let handle = tokio::spawn(run_loop(state, stop_rx, Some(Arc::clone(&wakeups))));
         tokio::time::sleep(Duration::from_millis(1)).await;
@@ -1136,7 +1134,7 @@ mod scheduler_tests {
             "unlinked follow-up worker must not poll while idle"
         );
 
-        stop_tx.send(true).unwrap();
+        stop_tx.cancel();
         let _ = tokio::time::timeout(Duration::from_secs(1), handle).await;
         let _ = fs::remove_dir_all(&base);
     }
@@ -1160,7 +1158,8 @@ mod scheduler_tests {
             .await
             .unwrap();
         let (state, _link) = crate::test_support::state(&state_dir, false);
-        let (stop_tx, stop_rx) = watch::channel(false);
+        let stop_tx = CancellationToken::new();
+        let stop_rx = stop_tx.clone();
         let wakeups = Arc::new(AtomicU64::new(0));
         let handle = tokio::spawn(run_loop(state, stop_rx, Some(Arc::clone(&wakeups))));
         tokio::time::sleep(Duration::from_millis(1)).await;
@@ -1170,7 +1169,7 @@ mod scheduler_tests {
         tokio::time::sleep(Duration::from_millis(1)).await;
         assert_eq!(wakeups.load(Ordering::Relaxed), 1);
 
-        stop_tx.send(true).unwrap();
+        stop_tx.cancel();
         let _ = tokio::time::timeout(Duration::from_secs(1), handle).await;
         let _ = fs::remove_dir_all(&base);
     }
@@ -1219,7 +1218,8 @@ mod scheduler_tests {
             .await
             .unwrap();
         let (state, _link) = crate::test_support::state(&state_dir, true);
-        let (stop_tx, stop_rx) = watch::channel(false);
+        let stop_tx = CancellationToken::new();
+        let stop_rx = stop_tx.clone();
         let wakeups = Arc::new(AtomicU64::new(0));
 
         // Keep one task runnable so paused time only moves on explicit `advance` calls while the
@@ -1264,7 +1264,7 @@ mod scheduler_tests {
         }
         assert_eq!(wakeups.load(Ordering::Relaxed), 3);
 
-        stop_tx.send(true).unwrap();
+        stop_tx.cancel();
         let _ = tokio::time::timeout(Duration::from_secs(1), handle).await;
         keep_busy.abort();
         server.abort();

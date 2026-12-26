@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
 
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon};
 use serde::Deserialize;
@@ -693,7 +694,7 @@ async fn real_miniflare_links_a_computer_without_a_readable_platform_id() {
     let client =
         ServiceClient::new(ServiceOrigin::parse(&fixture.service_origin).unwrap()).unwrap();
     let link = async |state_dir: &Path| {
-        let (_shutdown, shutdown) = tokio::sync::watch::channel(false);
+        let shutdown = CancellationToken::new();
         let linker =
             AccountLinker::on_host(state_dir.to_path_buf(), RelayState::new(), shutdown, || {
                 Ok(OriginHost {

@@ -204,7 +204,7 @@ mod tests {
             SupervisionRegistry::new(),
             sigo_inbox::DEFAULT_SNOOZE_MS,
             access_mgr.clone(),
-            watch::channel(false).1,
+            CancellationToken::new(),
             TaskTracker::new(),
             None,
         );
@@ -252,7 +252,11 @@ mod tests {
             layout,
             terminal_directory,
             worktree,
-            workspace_replica: crate::new_workspace_replica_manager(&state_dir, None),
+            workspace_replica: crate::new_workspace_replica_manager(
+                &state_dir,
+                None,
+                &CancellationToken::new(),
+            ),
             runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
                 sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state_dir.clone(),
@@ -427,7 +431,7 @@ mod tests {
             SupervisionRegistry::new(),
             sigo_inbox::DEFAULT_SNOOZE_MS,
             access.clone(),
-            watch::channel(false).1,
+            CancellationToken::new(),
             TaskTracker::new(),
             None,
         );
@@ -470,7 +474,11 @@ mod tests {
             layout,
             terminal_directory,
             worktree,
-            workspace_replica: crate::new_workspace_replica_manager(&state_dir, None),
+            workspace_replica: crate::new_workspace_replica_manager(
+                &state_dir,
+                None,
+                &CancellationToken::new(),
+            ),
             runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
                 sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state_dir.clone(),
@@ -581,7 +589,7 @@ mod tests {
             SupervisionRegistry::new(),
             sigo_inbox::DEFAULT_SNOOZE_MS,
             access.clone(),
-            watch::channel(false).1,
+            CancellationToken::new(),
             TaskTracker::new(),
             None,
         );
@@ -624,7 +632,11 @@ mod tests {
             layout,
             terminal_directory,
             worktree,
-            workspace_replica: crate::new_workspace_replica_manager(&state_dir, None),
+            workspace_replica: crate::new_workspace_replica_manager(
+                &state_dir,
+                None,
+                &CancellationToken::new(),
+            ),
             runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
                 sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state_dir.clone(),
@@ -745,7 +757,7 @@ mod tests {
             SupervisionRegistry::new(),
             sigo_inbox::DEFAULT_SNOOZE_MS,
             access.clone(),
-            watch::channel(false).1,
+            CancellationToken::new(),
             TaskTracker::new(),
             None,
         );
@@ -788,7 +800,11 @@ mod tests {
             layout,
             terminal_directory,
             worktree,
-            workspace_replica: crate::new_workspace_replica_manager(&state_dir, None),
+            workspace_replica: crate::new_workspace_replica_manager(
+                &state_dir,
+                None,
+                &CancellationToken::new(),
+            ),
             runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
                 sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state_dir.clone(),

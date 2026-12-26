@@ -22,6 +22,7 @@ use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
 use tokio::sync::{Notify, watch};
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use zeroize::Zeroizing;
 
@@ -51,12 +52,12 @@ pub(crate) enum CatalogRefreshOutcome {
 }
 
 pub(crate) struct LiveStreamEntry {
-    cancel_tx: watch::Sender<bool>,
+    cancel_tx: CancellationToken,
     caught_up: Arc<AtomicBool>,
 }
 
 pub(crate) struct LiveSession {
-    cancel_tx: watch::Sender<bool>,
+    cancel_tx: CancellationToken,
     streams: HashMap<WorkspaceId, LiveStreamEntry>,
     catalog_synced: bool,
     roster_revision: Arc<AtomicU64>,
@@ -65,16 +66,23 @@ pub(crate) struct LiveSession {
 
 impl LiveSession {
     fn abort_all(&mut self) {
-        let _ = self.cancel_tx.send(true);
+        self.cancel_tx.cancel();
         for (_, stream) in self.streams.drain() {
-            let _ = stream.cancel_tx.send(true);
+            stream.cancel_tx.cancel();
         }
     }
 }
 
 pub(crate) struct OutboxEntryState {
-    cancel_tx: watch::Sender<bool>,
+    cancel_tx: CancellationToken,
+    // Dropping the sender wakes mutation waiters on normal queue completion.
+    finished: watch::Sender<()>,
     wake: Arc<Notify>,
+}
+
+pub(crate) struct OutboxWait {
+    cancel: CancellationToken,
+    finished: watch::Receiver<()>,
 }
 
 pub(crate) struct ActiveScope {
@@ -113,8 +121,7 @@ pub(crate) struct ManagerInner {
     idle_timeout: Duration,
     refresh_interval: Duration,
     service_deadline: Duration,
-    shutdown_tx: watch::Sender<bool>,
-    shutdown_rx: watch::Receiver<bool>,
+    shutdown: CancellationToken,
     state: Mutex<ManagerState>,
     store: tokio::sync::Mutex<Option<WorkspaceReplicaStore>>,
 }
@@ -124,6 +131,7 @@ impl WorkspaceReplicaManager {
         let Config {
             state_dir,
             tasks,
+            shutdown,
             clock,
             credential_port,
             account_link_port,
@@ -131,7 +139,6 @@ impl WorkspaceReplicaManager {
             refresh_interval,
             service_deadline,
         } = config;
-        let (shutdown_tx, shutdown_rx) = watch::channel(false);
         Self {
             inner: Arc::new(ManagerInner {
                 state_dir,
@@ -142,8 +149,7 @@ impl WorkspaceReplicaManager {
                 idle_timeout,
                 refresh_interval,
                 service_deadline,
-                shutdown_tx,
-                shutdown_rx,
+                shutdown,
                 store: tokio::sync::Mutex::new(None),
                 state: Mutex::new(ManagerState {
                     scopes: HashMap::new(),
@@ -165,7 +171,7 @@ impl WorkspaceReplicaManager {
         let tasks = self.inner.tasks.clone();
         tasks.spawn(async move {
             for service in pending_services_if_exists(&manager.inner.state_dir).await {
-                if *manager.inner.shutdown_rx.borrow() {
+                if manager.inner.shutdown.is_cancelled() {
                     return;
                 }
                 let Ok(origin) = ServiceOrigin::parse(&service) else {
@@ -174,7 +180,7 @@ impl WorkspaceReplicaManager {
                 let origin_str = origin.as_str().to_owned();
                 let saved = port.read(&origin_str).await;
                 if let Some(saved) = saved
-                    && !*manager.inner.shutdown_rx.borrow()
+                    && !manager.inner.shutdown.is_cancelled()
                 {
                     let cred = ReplicaCredential {
                         scope: WorkspaceReplicaScope {
@@ -194,7 +200,7 @@ impl WorkspaceReplicaManager {
 
     /// Stops all active live subscriptions, outbox senders, and closes `workspace-replica.sqlite`.
     pub async fn shutdown(&self) {
-        let _ = self.inner.shutdown_tx.send(true);
+        self.inner.shutdown.cancel();
         {
             let mut guard = self.inner.state.lock_unpoisoned();
             for (_, mut scope) in guard.scopes.drain() {
@@ -202,7 +208,7 @@ impl WorkspaceReplicaManager {
                     live.abort_all();
                 }
                 if let Some(outbox) = scope.outbox.take() {
-                    let _ = outbox.cancel_tx.send(true);
+                    outbox.cancel_tx.cancel();
                 }
             }
             guard.tokens.clear();
@@ -217,7 +223,7 @@ impl WorkspaceReplicaManager {
 
     async fn ensure_store(&self) -> Result<WorkspaceReplicaStore, ReplicaError> {
         let mut guard = self.inner.store.lock().await;
-        if *self.inner.shutdown_rx.borrow() {
+        if self.inner.shutdown.is_cancelled() {
             return Err(ReplicaError::failed("Workspace replica is shutting down."));
         }
         if let Some(ref store) = *guard {
@@ -328,10 +334,10 @@ impl WorkspaceReplicaManager {
 
         let client = ServiceClient::with_timeout(origin, self.inner.service_deadline)
             .map_err(|_| ReplicaError::sign_in_required())?;
-        let mut shutdown = self.inner.shutdown_rx.clone();
+        let shutdown = self.inner.shutdown.clone();
         let session = tokio::select! {
             res = client.get_session(token_raw) => res,
-            _ = shutdown.wait_for(|&v| v) => return Err(ReplicaError::sign_in_required()),
+            _ = shutdown.cancelled() => return Err(ReplicaError::sign_in_required()),
         };
         let Ok(Some(session)) = session else {
             return Err(ReplicaError::sign_in_required());
@@ -369,7 +375,7 @@ impl WorkspaceReplicaManager {
                     live.abort_all();
                 }
                 if let Some(outbox) = existing.outbox.take() {
-                    let _ = outbox.cancel_tx.send(true);
+                    outbox.cancel_tx.cancel();
                 }
                 existing.credential = credential.clone();
             }
@@ -412,7 +418,7 @@ impl WorkspaceReplicaManager {
                     live.abort_all();
                 }
                 if let Some(outbox) = existing.outbox.take() {
-                    let _ = outbox.cancel_tx.send(true);
+                    outbox.cancel_tx.cancel();
                 }
             }
             guard.tokens.retain(|_, v| v.scope_key != key);

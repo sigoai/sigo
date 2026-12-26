@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 #[cfg(test)]
 mod tests {
@@ -219,9 +219,9 @@ mod tests {
                 on_quota_exhausted: None,
                 clock: Arc::new(SystemClock),
             },
+            &CancellationToken::new(),
         );
-        let (_tx, rx) = watch::channel(false);
-        reporter.spawn(rx);
+        reporter.spawn();
         tokio::time::sleep(Duration::from_millis(220)).await;
 
         assert!(!reporter.is_enabled());
@@ -287,6 +287,7 @@ mod tests {
                 on_quota_exhausted: Some(hook),
                 clock: Arc::new(SystemClock),
             },
+            &CancellationToken::new(),
         );
 
         let report = reporter.report_heartbeat_now(Some(45)).await;
@@ -296,7 +297,7 @@ mod tests {
         assert!(reporter.is_hibernated());
         assert_eq!(hook_count.load(Ordering::SeqCst), 1);
         // The stop request must reach a subscriber that arrives after it.
-        assert!(*reporter.subscribe_stop().borrow());
+        assert!(reporter.subscribe_stop().is_cancelled());
 
         // Strict ordering proof: heartbeat -> flush -> hibernate!
         assert_eq!(
@@ -379,10 +380,10 @@ mod tests {
                 on_quota_exhausted: None,
                 clock: Arc::<FakeClock>::clone(&clock),
             },
+            &CancellationToken::new(),
         );
 
-        let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        reporter.spawn(shutdown_rx);
+        reporter.spawn();
 
         // Advance virtual clock beyond the 30s idle window so the next tick triggers hibernation.
         clock.advance(Duration::from_secs(35));
@@ -399,7 +400,7 @@ mod tests {
             Some("http:hibernate")
         );
 
-        let _ = shutdown_tx.send(true);
+        reporter.subscribe_stop().cancel();
         let _ = fs::remove_dir_all(&state);
     }
 }

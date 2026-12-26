@@ -1,6 +1,7 @@
 //! Durable explicit Explainer publications scoped to a linked Computer and Account.
 
 use sigo_types::id::{ExplainerConsentId, ExplainerPublishId};
+use tokio_util::sync::CancellationToken;
 mod rpc;
 pub(crate) mod store;
 
@@ -92,7 +93,7 @@ impl ExplainerOutbox {
     pub async fn start(
         environment: EnvironmentStore,
         credential: Option<CredentialReader>,
-        shutdown: watch::Receiver<bool>,
+        shutdown: CancellationToken,
         link_changes: watch::Receiver<u64>,
         announce: AnnounceReady,
     ) -> Result<Self, StoreError> {
@@ -215,11 +216,11 @@ impl ExplainerOutbox {
         Ok(waiting)
     }
 
-    async fn run(self, mut shutdown: watch::Receiver<bool>) {
+    async fn run(self, shutdown: CancellationToken) {
         let mut link_changes = self.0.link_changes.clone();
         // Mark the initial link state as seen so only subsequent link changes wake the loop.
         let _ = link_changes.borrow_and_update();
-        while !*shutdown.borrow() {
+        while !shutdown.is_cancelled() {
             #[cfg(test)]
             self.0.wakeups.fetch_add(1, AtomicOrdering::Relaxed);
             let scope = self.scope().await;
@@ -248,7 +249,7 @@ impl ExplainerOutbox {
             };
             tokio::select! {
                 biased;
-                _ = shutdown.changed() => break,
+                _ = shutdown.cancelled() => break,
                 _ = link_changes.changed() => {}
                 () = self.0.wake.notified() => {}
                 () = wait_future => {}
@@ -462,7 +463,8 @@ mod tests {
     async fn unlinked_outbox_parks_with_zero_periodic_wakeups() {
         let dir = temp_dir("sigo-outbox-park");
         sigo_store::ensure_private_dir(&dir).unwrap();
-        let (stop_tx, stop_rx) = watch::channel(false);
+        let stop_tx = CancellationToken::new();
+        let stop_rx = stop_tx.clone();
         let (_link_tx, link_rx) = watch::channel(0u64);
         let outbox = ExplainerOutbox::start(
             EnvironmentStore::new(&dir),
@@ -486,7 +488,7 @@ mod tests {
             "unlinked outbox must not poll while idle"
         );
 
-        stop_tx.send(true).unwrap();
+        stop_tx.cancel();
         outbox.shutdown().await;
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -530,7 +532,7 @@ mod tests {
         dir: PathBuf,
         outbox: ExplainerOutbox,
         ready: Arc<std::sync::Mutex<Vec<EnvironmentExplainerReady>>>,
-        stop: watch::Sender<bool>,
+        stop: CancellationToken,
         _link: watch::Sender<u64>,
     }
 
@@ -555,7 +557,8 @@ mod tests {
             });
             let ready = Arc::new(std::sync::Mutex::new(Vec::new()));
             let announced = Arc::clone(&ready);
-            let (stop, stop_rx) = watch::channel(false);
+            let stop = CancellationToken::new();
+            let stop_rx = stop.clone();
             let (link, link_rx) = watch::channel(0u64);
             let outbox = ExplainerOutbox::start(
                 environment,
@@ -606,7 +609,7 @@ mod tests {
         }
 
         async fn stop(self) {
-            self.stop.send(true).unwrap();
+            self.stop.cancel();
             self.outbox.shutdown().await;
             let _ = std::fs::remove_dir_all(&self.dir);
         }

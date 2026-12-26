@@ -4,12 +4,12 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use herdr_client::labels::SIGO_PROMPT_LABEL;
 use herdr_client::tab_label::{is_unnamed_session, shown_title};
 use sigo_conversations::{CLAUDE_CODE_APP, TerminalFacts, claude_first_prompt};
 use sigo_inbox::{AgentProjectionManager, TerminalReference};
-use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 
 use crate::streams::TerminalStreamManager;
@@ -22,11 +22,11 @@ pub(crate) fn spawn(
     agents: AgentProjectionManager,
     streams: TerminalStreamManager,
     claude_home: PathBuf,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: CancellationToken,
 ) {
     tasks.spawn(async move {
         tokio::select! {
-            _ = shutdown.wait_for(|stop| *stop) => {}
+            _ = shutdown.cancelled() => {}
             () = keep_prompts(&agents, &streams, &claude_home) => {}
         }
     });
@@ -173,7 +173,8 @@ time.sleep(600)
             },
         );
         let tasks = TaskTracker::new();
-        let (stop, shutdown) = watch::channel(false);
+        let stop = CancellationToken::new();
+        let shutdown = stop.clone();
         let agents = crate::inbox_wiring::wire_inbox_default(
             streams.local_environment_id().await,
             "This computer".to_owned(),
@@ -204,7 +205,7 @@ time.sleep(600)
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        stop.send_replace(true);
+        stop.cancel();
         run(&["server", "stop"]);
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(title, "What changed?");

@@ -4,7 +4,7 @@ use sigo_environment::{CoreConfig, CoreManager};
 use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 use sigo_protocol::environment::v1::CoreSourceKind as WireSourceKind;
 use std::{fs, path::PathBuf, sync::Arc};
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 fn temp_dir(prefix: &str) -> PathBuf {
@@ -39,15 +39,16 @@ async fn core_management_rpcs_enforce_local_owner_and_reject_trusted_devices() {
     };
     let supervision = SupervisionRegistry::new();
     let relay_state = sigo_relay_host::RelayState::new();
-    let (_tx, shutdown_rx) = watch::channel(false);
+    let shutdown_rx = CancellationToken::new();
     let core_manager = CoreManager::new(dir.clone(), &core_config, supervision.clone());
     let account_linker =
-        sigo_environment::AccountLinker::new(dir.clone(), relay_state.clone(), shutdown_rx);
+        sigo_environment::AccountLinker::new(dir.clone(), relay_state.clone(), shutdown_rx.clone());
     let streams = TerminalStreamManager::with_services(
         dir.clone(),
         core_config.clone(),
         core_manager,
         account_linker,
+        &shutdown_rx,
     );
     let access = crate::access_ports::daemon_access(dir.clone());
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
@@ -58,7 +59,7 @@ async fn core_management_rpcs_enforce_local_owner_and_reject_trusted_devices() {
         supervision.clone(),
         sigo_inbox::DEFAULT_SNOOZE_MS,
         access.clone(),
-        watch::channel(false).1,
+        CancellationToken::new(),
         tokio_util::task::TaskTracker::new(),
         None,
     );
@@ -75,7 +76,8 @@ async fn core_management_rpcs_enforce_local_owner_and_reject_trusted_devices() {
     );
     let (layout, terminal_directory, worktree) =
         crate::workbench_wiring::build_managers(wb_config, &streams);
-    let workspace_replica = crate::new_workspace_replica_manager(&dir, None);
+    let workspace_replica =
+        crate::new_workspace_replica_manager(&dir, None, &CancellationToken::new());
     let runtime = sigo_runtime_supervisor::RuntimeSupervisor::new(
         sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
             dir.clone(),

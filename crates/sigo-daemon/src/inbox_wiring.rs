@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 use sigo_conversations::AgentScreen;
 use sigo_inbox::{
@@ -14,7 +15,6 @@ use sigo_inbox::{
 use sigo_types::BoxFuture;
 use sigo_types::id::{DeviceId, EnvironmentId};
 use sigo_types::time::SystemClock;
-use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 
 use crate::peer::PeerCredentials;
@@ -192,7 +192,7 @@ pub(crate) fn build_inbox_stack(
     supervision: SupervisionRegistry,
     snooze_ms: u64,
     access: AccessManager,
-    shutdown_rx: watch::Receiver<bool>,
+    shutdown_rx: CancellationToken,
     tasks: TaskTracker,
     make_notifications: impl FnOnce(
         &AgentProjectionManager,
@@ -269,7 +269,7 @@ pub(crate) fn wire_inbox_default(
     supervision: SupervisionRegistry,
     snooze_ms: u64,
     access: AccessManager,
-    shutdown_rx: watch::Receiver<bool>,
+    shutdown_rx: CancellationToken,
     tasks: TaskTracker,
     bot_push: Option<sigo_notifications::BotPushFeed>,
 ) -> InboxStack {

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use prost::Message as _;
 use sigo_channel::carrier::memory_carrier_pair;
@@ -76,7 +77,7 @@ fn make_rpc_wiring(
         SupervisionRegistry::new(),
         sigo_inbox::DEFAULT_SNOOZE_MS,
         access.clone(),
-        watch::channel(false).1,
+        CancellationToken::new(),
         tokio_util::task::TaskTracker::new(),
         None,
     );
@@ -120,7 +121,11 @@ fn make_rpc_wiring(
         layout,
         terminal_directory,
         worktree,
-        workspace_replica: crate::new_workspace_replica_manager(state_dir, None),
+        workspace_replica: crate::new_workspace_replica_manager(
+            state_dir,
+            None,
+            &CancellationToken::new(),
+        ),
         runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
             sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
                 state_dir.to_path_buf(),
@@ -1519,7 +1524,8 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
         .await
         .unwrap();
 
-    let (stop_tx, stop_rx) = watch::channel(false);
+    let stop_tx = CancellationToken::new();
+    let stop_rx = stop_tx.clone();
     let (_link_tx, link_rx) = watch::channel(0u64);
     let mut state = make_rpc_wiring(&state_dir, &env_id);
     let outbox = sigo_explainers::ExplainerOutbox::start(
@@ -1544,12 +1550,13 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     crate::test_support::trust_device(&state_dir, &state.access, &device_id).await;
 
     let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
+    let (disconnect, disconnected) = watch::channel(false);
     let server_task = tokio::spawn(accept_relay_channel(
         server_carrier,
         Arc::clone(&router),
         env_id.clone(),
         identity,
-        stop_rx,
+        disconnected,
     ));
     let mut config = InitiatorConfig::new(
         EnvironmentKey {
@@ -1602,7 +1609,8 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
             if status == StatusCode::PermissionDenied as i32 && domain_code == "permission_denied"
     ));
 
-    let _ = stop_tx.send(true);
+    stop_tx.cancel();
+    let _ = disconnect.send(true);
     client_session.close("done");
     let _ = tokio::time::timeout(Duration::from_secs(2), server_task).await;
     let _ = std::fs::remove_dir_all(&root);

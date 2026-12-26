@@ -154,6 +154,7 @@ fn test_actor(dir: &Path) -> RuntimeSupervisorActor {
         Arc::new(AtomicU32::new(0)),
         watch::Sender::new(HostActivity::Idle),
         rx,
+        CancellationToken::new(),
     );
     actor.drain_timeout = Duration::from_millis(120);
     actor.sigterm_grace = Duration::from_millis(120);

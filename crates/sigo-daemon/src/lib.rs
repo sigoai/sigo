@@ -417,7 +417,7 @@ mod tests {
             SupervisionRegistry::new(),
             sigo_inbox::DEFAULT_SNOOZE_MS,
             access.clone(),
-            tokio::sync::watch::channel(false).1,
+            tokio_util::sync::CancellationToken::new(),
             tokio_util::task::TaskTracker::new(),
             None,
         );
@@ -460,7 +460,11 @@ mod tests {
             layout,
             terminal_directory,
             worktree,
-            workspace_replica: crate::new_workspace_replica_manager(&state, None),
+            workspace_replica: crate::new_workspace_replica_manager(
+                &state,
+                None,
+                &tokio_util::sync::CancellationToken::new(),
+            ),
             runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
                 sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state.clone(),

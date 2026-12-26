@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 use herdr_client::types::TerminalReadParams;
 use sigo_access::AccessManager;
@@ -187,14 +188,14 @@ impl TerminalPort for DaemonTerminalPort {
 pub(crate) struct DaemonDeviceAccessPort {
     access: AccessManager,
     tasks: TaskTracker,
-    shutdown: watch::Receiver<bool>,
+    shutdown: CancellationToken,
 }
 
 impl DaemonDeviceAccessPort {
     pub(crate) fn new(
         access: AccessManager,
         tasks: TaskTracker,
-        shutdown: watch::Receiver<bool>,
+        shutdown: CancellationToken,
     ) -> Self {
         Self {
             access,
@@ -217,26 +218,16 @@ impl DeviceAccessPort for DaemonDeviceAccessPort {
         // Preserve revocations. When this queue fills, the upstream broadcast
         // reports lag and the next event requests a full trust resync.
         let (tx, rx) = mpsc::channel(64);
-        if *self.shutdown.borrow() {
+        if self.shutdown.is_cancelled() {
             return rx;
         }
         let mut events = self.access.subscribe_events();
-        let mut shutdown = self.shutdown.clone();
+        let shutdown = self.shutdown.clone();
         self.tasks.spawn(async move {
             loop {
                 let event = tokio::select! {
                     biased;
-                    changed = shutdown.changed() => {
-                        match changed {
-                            Ok(()) => {
-                                if *shutdown.borrow() {
-                                    break;
-                                }
-                                continue;
-                            }
-                            Err(_) => break,
-                        }
-                    }
+                    () = shutdown.cancelled() => break,
                     event = events.recv() => event,
                 };
                 let event = match event {
@@ -248,7 +239,7 @@ impl DeviceAccessPort for DaemonDeviceAccessPort {
                 };
                 tokio::select! {
                     biased;
-                    _ = shutdown.wait_for(|&v| v) => break,
+                    _ = shutdown.cancelled() => break,
                     result = tx.send(event) => if result.is_err() { break; },
                 }
             }
@@ -296,7 +287,7 @@ impl LinkedEnvironmentPort for DaemonLinkedEnvironmentPort {
 pub(crate) fn build_notifications_manager(
     state_dir: &std::path::Path,
     tasks: TaskTracker,
-    shutdown: watch::Receiver<bool>,
+    shutdown: CancellationToken,
     agents: AgentProjectionManager,
     marks: InboxMarksStore,
     access: AccessManager,

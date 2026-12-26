@@ -8,6 +8,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -21,7 +22,6 @@ use sigo_notifications::{
 };
 use sigo_types::id::{CoreId, DeviceId, TerminalId};
 use sigo_types::time::{Clock, FakeClock, UnixMs};
-use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 use url::Url;
 use uuid::Uuid;
@@ -109,7 +109,8 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         Arc::<FakeTerminal>::clone(&terminal),
         link,
     );
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let shutdown_tx = CancellationToken::new();
+    let shutdown_rx = shutdown_tx.clone();
     let notif_task = manager.spawn_loop(shutdown_rx);
 
     // Lazy DB: notifications.sqlite must NOT exist before the first push registration.
@@ -412,7 +413,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     assert_eq!(key, "bot:env:b1:c1:v1");
     assert_eq!(target, expected_target);
 
-    let _ = shutdown_tx.send(true);
+    shutdown_tx.cancel();
     let _ = notif_task.await;
     inbox.close();
     http.stop();
@@ -468,7 +469,8 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
         Arc::<FakeTerminal>::clone(&terminal),
         link,
     );
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let shutdown_tx = CancellationToken::new();
+    let shutdown_rx = shutdown_tx.clone();
     let notif_task = manager.spawn_loop(shutdown_rx);
 
     inbox.emit(
@@ -588,7 +590,7 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
     })
     .await;
 
-    let _ = shutdown_tx.send(true);
+    shutdown_tx.cancel();
     let _ = notif_task.await;
     inbox.close();
     http.stop();

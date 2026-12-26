@@ -3,9 +3,10 @@
 use sigo_types::id::DeviceId;
 use std::collections::HashSet;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use sigo_inbox::{InboxEntry, InboxResolution};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 
 use super::NotificationsManager;
 use crate::crypto::PUSH_TTL_SECONDS;
@@ -26,7 +27,7 @@ async fn next_access_event(rx: &mut Option<mpsc::Receiver<AccessEvent>>) -> Opti
 impl NotificationsManager {
     /// Spawns the event-driven, zero-poll push notifications background loop in the owning
     /// `TaskTracker`, reconciling leftovers against current trusted devices on startup.
-    pub fn spawn_loop(&self, mut shutdown: watch::Receiver<bool>) -> tokio::task::JoinHandle<()> {
+    pub fn spawn_loop(&self, shutdown: CancellationToken) -> tokio::task::JoinHandle<()> {
         let mgr = self.clone();
         self.inner.config.tasks.spawn(async move {
             mgr.inner.store.reset_pending_to_unknown();
@@ -42,12 +43,12 @@ impl NotificationsManager {
             let mut access_rx = Some(mgr.inner.access.subscribe_access_events());
 
             loop {
-                if *shutdown.borrow() {
+                if shutdown.is_cancelled() {
                     break;
                 }
 
                 let more = mgr.pass().await;
-                if more && !*shutdown.borrow() {
+                if more && !shutdown.is_cancelled() {
                     continue;
                 }
 
@@ -67,9 +68,7 @@ impl NotificationsManager {
                             res = proj_rx.changed() => { if res.is_err() { break; } }
                             res = marks_rx.changed() => { if res.is_err() { break; } }
                             res = handoff_rx.changed() => { if res.is_err() { break; } }
-                            res = shutdown.changed() => {
-                                if res.is_err() || *shutdown.borrow() { break; }
-                            }
+                            () = shutdown.cancelled() => break,
                         }
                     }
                     None => {
@@ -83,9 +82,7 @@ impl NotificationsManager {
                             res = proj_rx.changed() => { if res.is_err() { break; } }
                             res = marks_rx.changed() => { if res.is_err() { break; } }
                             res = handoff_rx.changed() => { if res.is_err() { break; } }
-                            res = shutdown.changed() => {
-                                if res.is_err() || *shutdown.borrow() { break; }
-                            }
+                            () = shutdown.cancelled() => break,
                         }
                     }
                 }

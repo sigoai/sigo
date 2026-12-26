@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use sigo_types::BoxFuture;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
@@ -126,7 +127,7 @@ pub enum ApprovalExecutionOutcome {
 pub struct ApprovalAuthority {
     pub label: String,
     pub revocation_rx: Option<watch::Receiver<bool>>,
-    pub cancel_token: Option<tokio_util::sync::CancellationToken>,
+    pub cancel_token: Option<CancellationToken>,
     pub is_active: Box<dyn Fn() -> BoxFuture<'static, bool> + Send + Sync>,
 }
 
@@ -150,7 +151,7 @@ impl ApprovalAuthority {
         if self
             .cancel_token
             .as_ref()
-            .is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
+            .is_some_and(CancellationToken::is_cancelled)
         {
             return false;
         }
@@ -223,7 +224,7 @@ pub struct OperationApprovals {
     origin: String,
     classifier: Arc<dyn CallerClassifierPort>,
     scope: ApprovalScope,
-    shutdown_rx: watch::Receiver<bool>,
+    shutdown_rx: CancellationToken,
     request_lifetime: Duration,
     settled_lifetime: Duration,
     max_execution: Duration,
@@ -237,7 +238,7 @@ impl OperationApprovals {
         classifier: Arc<dyn CallerClassifierPort>,
         origin: String,
         scope: ApprovalScope,
-        shutdown_rx: watch::Receiver<bool>,
+        shutdown_rx: CancellationToken,
     ) -> Self {
         Self::with_timings(
             config,
@@ -261,7 +262,7 @@ impl OperationApprovals {
         classifier: Arc<dyn CallerClassifierPort>,
         origin: String,
         scope: ApprovalScope,
-        shutdown_rx: watch::Receiver<bool>,
+        shutdown_rx: CancellationToken,
         request_lifetime: Duration,
         settled_lifetime: Duration,
         max_execution: Duration,
@@ -271,7 +272,7 @@ impl OperationApprovals {
             inner: Arc::new(StdMutex::new(ApprovalsInner {
                 order: Vec::new(),
                 records: HashMap::new(),
-                shutdown: *shutdown_rx.borrow(),
+                shutdown: shutdown_rx.is_cancelled(),
             })),
             version_tx: Arc::new(version_tx),
             config,
@@ -285,11 +286,10 @@ impl OperationApprovals {
         };
         if tokio::runtime::Handle::try_current().is_ok() {
             let mgr = approvals.clone();
-            let mut rx = shutdown_rx;
+            let rx = shutdown_rx;
             approvals.config.tasks.spawn(async move {
-                if rx.wait_for(|&v| v).await.is_ok() {
-                    mgr.shutdown_clear();
-                }
+                rx.cancelled().await;
+                mgr.shutdown_clear();
             });
         }
         approvals
@@ -418,7 +418,7 @@ impl OperationApprovals {
         FD: FnOnce() -> FutD + Send + 'static,
         FutD: Future<Output = ApprovalExecutionOutcome> + Send + 'static,
     {
-        if *self.shutdown_rx.borrow() {
+        if self.shutdown_rx.is_cancelled() {
             return Err(OperationAdmissionError::ApprovalUnavailable);
         }
 
@@ -444,7 +444,7 @@ impl OperationApprovals {
         FD: FnOnce() -> FutD + Send + 'static,
         FutD: Future<Output = ApprovalExecutionOutcome> + Send + 'static,
     {
-        if captured_scope != self.scope.current().await || *self.shutdown_rx.borrow() {
+        if captured_scope != self.scope.current().await || self.shutdown_rx.is_cancelled() {
             return Err(OperationAdmissionError::ApprovalUnavailable);
         }
         match context {
@@ -526,7 +526,7 @@ impl OperationApprovals {
             },
         }
 
-        if !authority.active().await || *self.shutdown_rx.borrow() {
+        if !authority.active().await || self.shutdown_rx.is_cancelled() {
             return None;
         }
         let actor = sanitize_display(&authority.label, "Trusted device");
@@ -579,13 +579,13 @@ impl OperationApprovals {
             } => {
                 self.bump_version();
 
-                let mut shutdown_rx = self.shutdown_rx.clone();
+                let shutdown_rx = self.shutdown_rx.clone();
                 let mut rev_rx = authority.revocation_rx.clone();
                 let max_execution = self.max_execution;
 
                 let final_state = if self.scope.current().await != expected_scope
                     || !authority.active().await
-                    || *shutdown_rx.borrow()
+                    || shutdown_rx.is_cancelled()
                 {
                     OperationApprovalState::Unavailable
                 } else {
@@ -598,7 +598,7 @@ impl OperationApprovals {
                                 Ok(ApprovalExecutionOutcome::OutcomeUnknown) | Err(_) => OperationApprovalState::OutcomeUnknown,
                                 }
                         }
-                        _ = shutdown_rx.wait_for(|&v| v) => OperationApprovalState::Unavailable,
+                        _ = shutdown_rx.cancelled() => OperationApprovalState::Unavailable,
                         () = async {
                             if let Some(ref mut rx) = rev_rx {
                                 let _ = rx.wait_for(|&revoked| revoked).await;
@@ -682,8 +682,9 @@ mod tests {
         scope: watch::Receiver<String>,
         lifetime: Duration,
         settled: Duration,
-    ) -> (OperationApprovals, watch::Sender<bool>) {
-        let (tx, rx) = watch::channel(false);
+    ) -> (OperationApprovals, CancellationToken) {
+        let tx = CancellationToken::new();
+        let rx = tx.clone();
         let config = Config::new("env-1".parse().unwrap(), "/tmp", TaskTracker::new());
         let approvals = OperationApprovals::with_timings(
             config,

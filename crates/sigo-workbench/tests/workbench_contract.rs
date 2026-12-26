@@ -295,7 +295,11 @@ impl Harness {
             sigo_terminal_streams::Config::new(state_dir.clone()),
             Arc::new(FakeHost),
         );
-        let hub = EnvironmentProjectionHub::new(Arc::clone(&core_state), Arc::clone(&scope));
+        let hub = EnvironmentProjectionHub::new(
+            Arc::clone(&core_state),
+            Arc::clone(&scope),
+            &tokio_util::sync::CancellationToken::new(),
+        );
         let layout = LayoutManager::new(config.clone(), streams.clone());
         let directory = TerminalDirectoryManager::new(
             config.clone(),

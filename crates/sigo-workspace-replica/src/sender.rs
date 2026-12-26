@@ -7,7 +7,8 @@ use std::time::Duration;
 use sigo_service_client::WorkspaceMutateInput;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::time::{Clock, SystemClock};
-use tokio::sync::{Notify, watch};
+use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
 
 use crate::error::SyncContractMismatch;
 use crate::mutations::MutationOutcome;
@@ -74,7 +75,7 @@ fn classify_rejection(err: &ServiceError, mutation_type: &str) -> Option<Mutatio
 pub(crate) async fn run_workspace_outbox<F>(
     store: WorkspaceReplicaStore,
     credential: ReplicaCredential,
-    mut cancel: watch::Receiver<bool>,
+    cancel: CancellationToken,
     wake: Arc<Notify>,
     can_send: F,
 ) -> Result<(), SyncContractMismatch>
@@ -89,7 +90,7 @@ where
     };
 
     let mut retry_ms = INITIAL_RETRY_MS;
-    while !*cancel.borrow() && can_send().await {
+    while !cancel.is_cancelled() && can_send().await {
         let Ok(Some(entry)) = store.next_mutation(&credential.scope).await else {
             return Ok(());
         };
@@ -124,7 +125,7 @@ where
 
         let response = tokio::select! {
             res = client.mutate_workspace(credential.bearer.expose_secret(), &entry.workspace_id, &input) => res,
-            _ = cancel.wait_for(|&v| v) => return Ok(()),
+            _ = cancel.cancelled() => return Ok(()),
         };
 
         match response {
@@ -134,12 +135,12 @@ where
                     tokio::select! {
                         () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
                         () = wake.notified() => {}
-                        _ = cancel.wait_for(|&v| v) => return Ok(()),
+                        _ = cancel.cancelled() => return Ok(()),
                     }
                     retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);
                     continue;
                 }
-                if !*cancel.borrow() {
+                if !cancel.is_cancelled() {
                     let _ = store
                         .finish_mutation(
                             &credential.scope,
@@ -154,7 +155,7 @@ where
                 retry_ms = INITIAL_RETRY_MS;
             }
             Err(err) => {
-                if *cancel.borrow() {
+                if cancel.is_cancelled() {
                     return Ok(());
                 }
                 if let ServiceError::SyncContractMismatch { required_version } = err {
@@ -170,7 +171,7 @@ where
                 tokio::select! {
                     () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
                     () = wake.notified() => {}
-                    _ = cancel.wait_for(|&v| v) => return Ok(()),
+                    _ = cancel.cancelled() => return Ok(()),
                 }
                 retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);
             }

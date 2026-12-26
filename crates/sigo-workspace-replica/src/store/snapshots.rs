@@ -2,6 +2,7 @@ use crate::types::WorkspaceScopeKey;
 use rusqlite::{TransactionBehavior, params};
 use sigo_store::StoreError;
 use sigo_types::id::WorkspaceId;
+use tokio_util::sync::CancellationToken;
 
 use super::helpers::{
     apply_replica_change_tx, read_task_checkpoint, read_workspace_tx, update_workspace_metadata,
@@ -21,7 +22,7 @@ impl WorkspaceReplicaStore {
         scope: &WorkspaceReplicaScope,
         workspace_id: &WorkspaceId,
         response: sigo_service_client::StreamedPull,
-        cancel: tokio::sync::watch::Receiver<bool>,
+        cancel: CancellationToken,
     ) -> Result<sigo_service_client::StreamedPullHeader, crate::sync::PullOutcome> {
         use crate::sync::{PullOutcome, parse_snapshot_item};
         use sigo_service_client::{SnapshotItemError, StreamedPullHeader};
@@ -43,7 +44,7 @@ impl WorkspaceReplicaStore {
             )?;
                 let mut failure = PullOutcome::Offline;
                 let parsed = response.parse(|collection, item| {
-                    if *cancel.borrow() {
+                    if cancel.is_cancelled() {
                         return Err("pull cancelled".into());
                     }
                     if !crate::types::is_replica_collection(collection) {
@@ -63,7 +64,7 @@ impl WorkspaceReplicaStore {
                 let Ok(header) = parsed else {
                     return Ok(Err(failure));
                 };
-                if matches!(header, StreamedPullHeader::Snapshot { .. }) && !*cancel.borrow() {
+                if matches!(header, StreamedPullHeader::Snapshot { .. }) && !cancel.is_cancelled() {
                     tx.commit()?;
                 }
                 Ok(Ok(header))

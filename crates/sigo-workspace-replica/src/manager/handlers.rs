@@ -290,7 +290,7 @@ impl WorkspaceReplicaManager {
         }
 
         let mut outbox_cancel = self.ensure_outbox(&store, &credential).await;
-        let mut shutdown = self.inner.shutdown_rx.clone();
+        let shutdown = self.inner.shutdown.clone();
 
         if wait {
             let deadline = Instant::now() + Duration::from_millis(MUTATION_WAIT_MS);
@@ -325,10 +325,13 @@ impl WorkspaceReplicaManager {
                     None => return Err(ReplicaError::unavailable_workspace()),
                     Some(MutationOutcome::Pending) => {}
                 }
-                if *shutdown.borrow() {
+                if shutdown.is_cancelled() {
                     return Err(ReplicaError::sign_in_required());
                 }
-                if outbox_cancel.as_ref().is_some_and(|rx| *rx.borrow()) {
+                if outbox_cancel
+                    .as_ref()
+                    .is_some_and(|wait| wait.cancel.is_cancelled())
+                {
                     return Err(ReplicaError::sign_in_required());
                 }
                 let remaining = deadline.saturating_duration_since(Instant::now());
@@ -339,21 +342,22 @@ impl WorkspaceReplicaManager {
                 let mut outbox_finished = false;
                 tokio::select! {
                     () = tokio::time::sleep(step) => {}
-                    _ = shutdown.wait_for(|&v| v) => return Err(ReplicaError::sign_in_required()),
-                    res = async {
-                        if let Some(ref mut rx) = outbox_cancel {
-                            rx.wait_for(|&v| v).await
+                    _ = shutdown.cancelled() => return Err(ReplicaError::sign_in_required()),
+                    () = async {
+                        if let Some(wait) = &mut outbox_cancel {
+                            tokio::select! {
+                                biased;
+                                () = wait.cancel.cancelled() => {}
+                                _ = wait.finished.changed() => {}
+                            }
                         } else {
                             std::future::pending().await
                         }
                     } => {
-                        match res {
-                            Ok(_) => return Err(ReplicaError::sign_in_required()),
-                            // Sender dropped on normal completion (queue drained): re-check store outcome immediately!
-                            Err(_) => {
-                                outbox_finished = true;
-                            }
+                        if outbox_cancel.as_ref().is_some_and(|wait| wait.cancel.is_cancelled()) {
+                            return Err(ReplicaError::sign_in_required());
                         }
+                        outbox_finished = true;
                     }
                 }
                 if outbox_finished {
@@ -371,7 +375,11 @@ impl WorkspaceReplicaManager {
             }
         }
 
-        if *shutdown.borrow() || outbox_cancel.as_ref().is_some_and(|rx| *rx.borrow()) {
+        if shutdown.is_cancelled()
+            || outbox_cancel
+                .as_ref()
+                .is_some_and(|wait| wait.cancel.is_cancelled())
+        {
             return Err(ReplicaError::sign_in_required());
         }
         Ok(None)

@@ -13,7 +13,7 @@ use sigo_service_client::{
     WorkspaceSyncEvent,
 };
 use sigo_types::secret::SecretString;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 use crate::error::SyncContractMismatch;
 use crate::model::SyncResult;
@@ -125,7 +125,7 @@ pub(crate) async fn pull_workspace_replica(
     credential: &ReplicaCredential,
     workspace_id: &WorkspaceId,
     deadline: Duration,
-    mut cancel: watch::Receiver<bool>,
+    cancel: CancellationToken,
 ) -> PullOutcome {
     let Ok(origin) = ServiceOrigin::parse(&credential.scope.service) else {
         return PullOutcome::Offline;
@@ -136,7 +136,7 @@ pub(crate) async fn pull_workspace_replica(
 
     let mut require_snapshot = false;
     for _attempt in 0..2 {
-        if *cancel.borrow() {
+        if cancel.is_cancelled() {
             return PullOutcome::Offline;
         }
         let since_seq = if require_snapshot {
@@ -156,7 +156,7 @@ pub(crate) async fn pull_workspace_replica(
                 workspace_id,
                 since_seq,
             ) => res,
-            _ = cancel.wait_for(|&v| v) => return PullOutcome::Offline,
+            _ = cancel.cancelled() => return PullOutcome::Offline,
         };
         let response = match response {
             Ok(response) => response,
@@ -176,7 +176,7 @@ pub(crate) async fn pull_workspace_replica(
             Ok(pulled) => pulled,
             Err(outcome) => return outcome,
         };
-        if *cancel.borrow() {
+        if cancel.is_cancelled() {
             let _ = store
                 .abort_snapshot_staging(&credential.scope, workspace_id)
                 .await;
@@ -291,7 +291,7 @@ pub(crate) async fn sync_workspace_replica<F1, F2, F3>(
     store: WorkspaceReplicaStore,
     credential: ReplicaCredential,
     workspace_id: WorkspaceId,
-    mut cancel: watch::Receiver<bool>,
+    cancel: CancellationToken,
     on_roster_changed: F1,
     on_caught_up: F2,
     on_revoked: F3,
@@ -311,7 +311,7 @@ where
     let mut retry_ms = INITIAL_RETRY_MS;
     let mut require_snapshot = false;
 
-    while !*cancel.borrow() {
+    while !cancel.is_cancelled() {
         let since_seq = if require_snapshot {
             0
         } else {
@@ -329,7 +329,7 @@ where
             &credential,
             &workspace_id,
             since_seq,
-            &mut cancel,
+            &cancel,
             &on_roster_changed,
             || {
                 require_snapshot = false;
@@ -339,7 +339,7 @@ where
         )
         .await;
 
-        if *cancel.borrow() {
+        if cancel.is_cancelled() {
             return Ok(());
         }
 
@@ -358,7 +358,7 @@ where
 
         tokio::select! {
             () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
-            _ = cancel.wait_for(|&v| v) => return Ok(()),
+            _ = cancel.cancelled() => return Ok(()),
         }
         retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);
     }
@@ -375,7 +375,7 @@ async fn stream_once<F1, F2>(
     credential: &ReplicaCredential,
     workspace_id: &WorkspaceId,
     since_seq: i64,
-    cancel: &mut watch::Receiver<bool>,
+    cancel: &CancellationToken,
     on_roster_changed: &F1,
     mut on_caught_up: F2,
 ) -> StreamOutcome
@@ -397,7 +397,7 @@ where
             }
             _ => return StreamOutcome::Closed,
         },
-        _ = cancel.wait_for(|&v| v) => return StreamOutcome::Closed,
+        _ = cancel.cancelled() => return StreamOutcome::Closed,
     };
 
     let mut caught_up_once = false;
@@ -406,7 +406,7 @@ where
         let next_res = if caught_up_once {
             tokio::select! {
                 res = stream.next_event() => res,
-                _ = cancel.wait_for(|&v| v) => break StreamOutcome::Closed,
+                _ = cancel.cancelled() => break StreamOutcome::Closed,
             }
         } else {
             tokio::select! {
@@ -414,7 +414,7 @@ where
                     Ok(inner) => inner,
                     Err(_) => break StreamOutcome::Closed,
                 },
-                _ = cancel.wait_for(|&v| v) => break StreamOutcome::Closed,
+                _ = cancel.cancelled() => break StreamOutcome::Closed,
             }
         };
 

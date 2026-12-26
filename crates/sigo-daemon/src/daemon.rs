@@ -14,7 +14,7 @@ use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, SchemaPlan};
 #[cfg(test)]
 use sigo_types::error::DomainError;
 use sigo_types::time::{Clock, SystemClock};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -161,7 +161,7 @@ pub struct RunningDaemon {
     relay: RelaySupervisor,
     tracker: TaskTracker,
     router: Arc<DaemonRouter>,
-    shutdown_tx: watch::Sender<bool>,
+    background: CancellationToken,
     rpc_listener: Option<LocalRpcListener>,
     instance_lock: Option<InstanceLock>,
     restart_rx: mpsc::Receiver<RestartRequest>,
@@ -249,7 +249,7 @@ impl RunningDaemon {
             .admission()
             .drain_non_restart_until(deadline.phase2_deadline())
             .await;
-        let _ = self.shutdown_tx.send(true);
+        self.background.cancel();
 
         // Freeze core streams at frame boundaries, drain queued frames into 256 KiB rings, and
         // export live core fds.
@@ -429,7 +429,7 @@ impl RunningDaemon {
             .admission()
             .drain_until(deadline.phase2_deadline())
             .await;
-        let _ = self.shutdown_tx.send(true);
+        self.background.cancel();
 
         self.streams.close_all().await;
         self.router.close_peer_environment().await;
@@ -548,7 +548,8 @@ pub async fn start_daemon_speaking(
     let supervision = SupervisionRegistry::new();
     let access = daemon_access(options.state_dir.clone());
     let relay_state = RelayState::new();
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let daemon_token = CancellationToken::new();
+    let background = daemon_token.child_token();
     // The daemon can perform only one restart. Reject concurrent requests
     // while the first request is waiting for the supervisor.
     let (restart_tx, restart_rx) = mpsc::channel(1);
@@ -561,13 +562,14 @@ pub async fn start_daemon_speaking(
     let account_linker = AccountLinker::new(
         options.state_dir.clone(),
         relay_state.clone(),
-        shutdown_rx.clone(),
+        background.clone(),
     );
     let streams = TerminalStreamManager::with_services(
         options.state_dir.clone(),
         options.core_config.clone(),
         core_manager,
         account_linker,
+        &background,
     );
     let workspace_replica = crate::new_workspace_replica_manager(
         &options.state_dir,
@@ -575,6 +577,7 @@ pub async fn start_daemon_speaking(
             .replica_credential_reader
             .clone()
             .map(|provider| -> Arc<dyn ReplicaCredentialPort> { Arc::new(provider) }),
+        &background,
     );
     let tracker = TaskTracker::new();
     let explainer_outbox = start_outbox(
@@ -582,7 +585,7 @@ pub async fn start_daemon_speaking(
         options.replica_credential_reader,
         &streams,
         &relay_state,
-        &shutdown_rx,
+        &background,
     )
     .await;
     let environment_id = streams.local_environment_id().await;
@@ -590,6 +593,7 @@ pub async fn start_daemon_speaking(
         RuntimeSupervisorConfig::from_env(options.state_dir.clone(), environment_id.clone()),
         supervision.clone(),
         access.clone(),
+        daemon_token.child_token(),
     );
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
         environment_id.clone(),
@@ -599,7 +603,7 @@ pub async fn start_daemon_speaking(
         supervision.clone(),
         options.inbox_snooze_ms,
         access.clone(),
-        shutdown_rx.clone(),
+        background.clone(),
         tracker.clone(),
         Some(runtime.bot_push()),
     );
@@ -621,6 +625,7 @@ pub async fn start_daemon_speaking(
     let cloud_host = CloudHostReporter::from_env(
         sigo_environment_store::EnvironmentStore::new(&options.state_dir),
         runtime.clone(),
+        &background,
     );
 
     // 2. Adopt live `herdr-core` connections + 256 KiB resume rings BEFORE starting listener accept
@@ -673,7 +678,6 @@ pub async fn start_daemon_speaking(
         claude_home: resolve_claude_home(),
         explainer_outbox,
     });
-    let daemon_token = CancellationToken::new();
     let router = DaemonRouter::with_tasks(&rpc_state, tracker.clone(), daemon_token.child_token());
     let unix_listener_token = daemon_token.child_token();
 
@@ -686,7 +690,6 @@ pub async fn start_daemon_speaking(
         Ok(listener) => listener,
         Err(err) => {
             daemon_token.cancel();
-            let _ = shutdown_tx.send(true);
             tracker.close();
             tracker.wait().await;
             let lock = instance_lock;
@@ -714,31 +717,33 @@ pub async fn start_daemon_speaking(
     //    and spawn Agent projection, Inbox marks loop, pending Workspace outboxes, and Relay connector OFF the `hello` critical path.
     supervise_non_core_stores(&options.state_dir, &supervision).await;
     rpc_state.access.migrate_legacy_if_existing();
-    agents.spawn(shutdown_rx.clone());
+    agents.spawn(background.clone());
     if crate::relay::has_linked_devices(&options.state_dir).await
         || sigo_runtime_supervisor::has_configured_work(&options.state_dir)
     {
         agents.ensure_started();
     }
-    let _marks_loop = inbox_marks.spawn_loop(agents.clone(), shutdown_rx.clone());
-    let _notifications_loop = notifications.spawn_loop(shutdown_rx.clone());
+    let _marks_loop = inbox_marks.spawn_loop(agents.clone(), background.clone());
+    let _notifications_loop = notifications.spawn_loop(background.clone());
     workspace_replica.resume_pending_outboxes_at_boot();
     runtime.reconcile_startup_demand().await;
     tracker.spawn(sigo_runtime_supervisor::rotate_snapshot_keys(
         rpc_state.access.clone(),
         runtime.clone(),
         options.state_dir.clone(),
-        shutdown_rx.clone(),
+        background.clone(),
     ));
-    cloud_host.spawn(shutdown_rx.clone());
+    cloud_host.spawn();
     crate::session_prompts::spawn(
         &tracker,
         agents.clone(),
         rpc_state.streams.clone(),
         rpc_state.claude_home.clone(),
-        shutdown_rx.clone(),
+        background.clone(),
     );
-    router.explainers.spawn_follow_ups(&tracker, shutdown_rx);
+    router
+        .explainers
+        .spawn_follow_ups(&tracker, background.clone());
     let relay = crate::relay::host(Arc::clone(&router)).start(&daemon_token);
     tracker.spawn(relay.drained());
 
@@ -769,7 +774,7 @@ pub async fn start_daemon_speaking(
         relay,
         tracker,
         router,
-        shutdown_tx,
+        background,
         rpc_listener: Some(rpc_listener),
         instance_lock: Some(instance_lock),
         restart_rx,
@@ -813,7 +818,7 @@ async fn start_outbox(
     credential: Option<ReplicaCredentialProvider>,
     streams: &TerminalStreamManager,
     relay_state: &RelayState,
-    shutdown_rx: &watch::Receiver<bool>,
+    shutdown_rx: &CancellationToken,
 ) -> Option<sigo_explainers::ExplainerOutbox> {
     let projection = streams.environment_projection().clone();
     let credential = credential.map(|reader| -> sigo_explainers::CredentialReader {
