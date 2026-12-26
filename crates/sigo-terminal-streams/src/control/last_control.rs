@@ -19,7 +19,7 @@ use sigo_records::records::{ClientInstanceId, TerminalReference};
 use sigo_types::sync::MutexExt;
 
 use super::{Client, LastControl, PtyInstance};
-use crate::handoff::HandoffController;
+use crate::handoff::{HandoffController, HandoffControllerExt};
 
 const FILE: &str = "terminal-control.pb";
 /// Version 2 adds the client instance and the ended paste.
@@ -81,7 +81,7 @@ impl LastControlEntry {
     fn last_control(&self) -> Option<LastControl> {
         Some(LastControl {
             client: Client {
-                caller: self.controller.as_ref()?.to_id(),
+                caller: self.controller.as_ref()?.to_id()?,
                 instance: ClientInstanceId(self.client_instance.as_slice().try_into().ok()?),
             },
             pty: (self.pty_pid != 0).then_some(PtyInstance {
@@ -303,7 +303,7 @@ mod tests {
 
     fn phone() -> ControllerId {
         ControllerId::Device {
-            device_id: "phone".into(),
+            device_id: "a".repeat(64).parse().unwrap(),
             enrollment: 2,
         }
     }

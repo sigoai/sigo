@@ -259,6 +259,23 @@ pub(crate) struct ChannelState {
 }
 
 impl TerminalStreams {
+    fn record_device_observation(
+        &self,
+        holder: &ControlHolder,
+        reference: &sigo_records::records::TerminalReference,
+    ) {
+        if !matches!(holder, ControlHolder::Device { .. }) {
+            return;
+        }
+        let callback = self.inner.on_device_observe.lock_unpoisoned().clone();
+        if let Some(callback) = callback
+            && let (Ok(core_id), Ok(address)) =
+                (reference.core_id.try_id(), reference.address.try_id())
+        {
+            callback(&core_id, &address);
+        }
+    }
+
     #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub async fn handle_records_stream_scoped_with_control(
         &self,
@@ -516,16 +533,7 @@ impl TerminalStreams {
                             )
                             .await;
                         let _ = mount_control.set(Arc::clone(&control));
-                        if matches!(holder, ControlHolder::Device { .. }) {
-                            let cb = self.inner.on_device_observe.lock_unpoisoned().clone();
-                            if let Some(callback) = cb {
-                                if let (Ok(core_id), Ok(address)) =
-                                    (reference.core_id.try_id(), reference.address.try_id())
-                                {
-                                    callback(&core_id, &address);
-                                }
-                            }
-                        }
+                        self.record_device_observation(&holder, &reference);
 
                         // Send `mounted`, optional `resume_started`, initial `size`, and `control`.
                         send_record(

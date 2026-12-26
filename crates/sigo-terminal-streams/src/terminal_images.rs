@@ -89,7 +89,7 @@ struct LocalCoreFileTransfer {
     expected_pid: u32,
     expected_created_ms: u64,
     total_bytes: u32,
-    transfer_id: String,
+    transfer_id: sigo_types::id::TransferId,
     begun: bool,
 }
 
@@ -114,7 +114,11 @@ impl LocalCoreFileTransfer {
             expected_pid: route.pid,
             expected_created_ms: route.created_ms,
             total_bytes: total,
-            transfer_id: uuid::Uuid::new_v4().simple().to_string(),
+            transfer_id: uuid::Uuid::new_v4()
+                .simple()
+                .to_string()
+                .parse()
+                .map_err(|_| FileLandingError::Rejected("Invalid transfer identity"))?,
             begun: false,
         };
         transfer.verify_instance().await?;

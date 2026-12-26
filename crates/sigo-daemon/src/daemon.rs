@@ -612,9 +612,7 @@ pub async fn start_daemon_speaking(
     let environment_id = streams.local_environment_id().await;
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
         environment_id.clone(),
-        sigo_host_core::EnvironmentStore::new(&options.state_dir)
-            .computer_name()
-            .await,
+        inbox_origin(&options.state_dir).await,
         &options.state_dir,
         &streams,
         supervision.clone(),
@@ -837,6 +835,12 @@ pub async fn start_daemon_speaking(
         instance_lock: Some(instance_lock),
         restart_rx,
     }))
+}
+
+async fn inbox_origin(state_dir: &Path) -> String {
+    sigo_host_core::EnvironmentStore::new(state_dir)
+        .computer_name()
+        .await
 }
 
 async fn start_outbox(

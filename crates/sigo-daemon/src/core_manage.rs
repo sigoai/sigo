@@ -1375,7 +1375,7 @@ mod tests {
             files: crate::files_wiring::new_files_manager(
                 &streams,
                 &agents,
-                "env-test",
+                "env-test".parse().unwrap(),
                 tokio_util::task::TaskTracker::new(),
             ),
             streams: streams.clone(),

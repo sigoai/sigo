@@ -371,7 +371,7 @@ mod tests {
             files: crate::files_wiring::new_files_manager(
                 &streams,
                 &agents,
-                "env-test",
+                "env-test".parse().unwrap(),
                 tokio_util::task::TaskTracker::new(),
             ),
             streams,
@@ -386,7 +386,7 @@ mod tests {
             runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
                 crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state.clone(),
-                    "env-test".to_owned(),
+                    "env-test".parse().unwrap(),
                 ),
                 SupervisionRegistry::new(),
             ),

@@ -27,31 +27,23 @@ impl TerminalStreams {
             payload = %sigo_host_core::RedactedTerminalPayload(req.data.len()),
             "forwarding terminal input RPC"
         );
+        let rejected = |code: &str| SendInputResponse {
+            accepted: false,
+            error_code: code.to_owned(),
+        };
         let Some(reference) = req.reference else {
-            return SendInputResponse {
-                accepted: false,
-                error_code: "terminal_unavailable".to_owned(),
-            };
+            return rejected("terminal_unavailable");
         };
         if reference.environment_id != self.local_environment_id().await.as_str()
             || reference.terminal_id.contains('/')
         {
-            return SendInputResponse {
-                accepted: false,
-                error_code: "terminal_unavailable".to_owned(),
-            };
+            return rejected("terminal_unavailable");
         }
         let Ok(core_id) = reference.core_id.parse() else {
-            return SendInputResponse {
-                accepted: false,
-                error_code: "core_unavailable".to_owned(),
-            };
+            return rejected("core_unavailable");
         };
         let Some((_, session)) = self.find_core(&core_id).await else {
-            return SendInputResponse {
-                accepted: false,
-                error_code: "core_unavailable".to_owned(),
-            };
+            return rejected("core_unavailable");
         };
         let term = match session.terminal_get(&reference.terminal_id).await {
             Ok(t) => t,
@@ -61,23 +53,14 @@ impl TerminalStreams {
                 } else {
                     "core_unavailable"
                 };
-                return SendInputResponse {
-                    accepted: false,
-                    error_code: code.to_owned(),
-                };
+                return rejected(code);
             }
         };
         if term.state != TerminalState::Live {
-            return SendInputResponse {
-                accepted: false,
-                error_code: "terminal_unavailable".to_owned(),
-            };
+            return rejected("terminal_unavailable");
         }
         if term.cols == 0 || term.rows == 0 {
-            return SendInputResponse {
-                accepted: false,
-                error_code: "unsupported".to_owned(),
-            };
+            return rejected("unsupported");
         }
 
         let attach_params = TerminalAttachParams {
@@ -103,18 +86,12 @@ impl TerminalStreams {
                 } else {
                     "core_unavailable"
                 };
-                return SendInputResponse {
-                    accepted: false,
-                    error_code: code.to_owned(),
-                };
+                return rejected(code);
             }
         };
         if channel.send_input(&req.data).is_err() {
             channel.close();
-            return SendInputResponse {
-                accepted: false,
-                error_code: "outcome_unknown".to_owned(),
-            };
+            return rejected("outcome_unknown");
         }
         // Issue a fast round-trip `terminal.get` on the same framed socket so all queued outbound
         // `DATA` frames are guaranteed written and processed by `herdr-core` before closing.

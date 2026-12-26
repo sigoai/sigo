@@ -270,7 +270,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
                     |(device_id, enrollment)| format!("device:{device_id}:{enrollment}"),
                 ),
                 controller: device.map(|(device_id, enrollment)| ControllerId::Device {
-                    device_id: device_id.to_string(),
+                    device_id,
                     enrollment,
                 }),
                 allow_control: state.allow_remote_writes,

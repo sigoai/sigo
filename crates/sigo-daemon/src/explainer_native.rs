@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use sigo_conversations::ChatTerminal;
 use sigo_protocol::conversations::v1::{
     NativeExplainerAction, NativeExplainerService, NativeExplainerServiceExecuteRequest,
     NativeExplainerServiceExecuteResponse,
 };
-use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
@@ -156,10 +156,10 @@ async fn execute(
         if let Some(pane) = pane {
             let mut identity = actor(pane);
             set_json_field(&mut identity, "kind", json!("native"));
-            let terminal = TerminalRef {
-                environment_id: pane.terminal.environment_id.to_string(),
-                core_id: pane.terminal.core_id.to_string(),
-                terminal_id: pane.terminal.address.to_string(),
+            let terminal = ChatTerminal {
+                environment_id: pane.terminal.environment_id.clone(),
+                core_id: pane.terminal.core_id.clone(),
+                terminal_id: pane.terminal.address.clone(),
             };
             if let Some(conversation) = state
                 .conversations()

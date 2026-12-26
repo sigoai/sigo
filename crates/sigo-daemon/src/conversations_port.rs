@@ -1,7 +1,6 @@
 //! What the Conversations domain needs from this computer: terminals, the Inbox, and who calls (ADR-0102).
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 
 use herdr_client::error::CoreError;
@@ -12,8 +11,8 @@ use herdr_client::types::{
     TerminalKeysParams, TerminalSendParams, TerminalState,
 };
 use herdr_client::viewer::{TerminalViewer, ViewerEvent, ViewerOptions};
+use sigo_conversations::ChatTerminal;
 use sigo_protocol::conversations::v1::{CallerConversation, GetCallerContextResponse};
-use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_types::BoxFuture;
 use sigo_types::id::EnvironmentId;
 use tokio::sync::mpsc;
@@ -84,9 +83,9 @@ impl ConversationsPort {
     pub(crate) async fn caller_conversation(
         &self,
         pane: &CallerPane,
-        terminal: &TerminalRef,
+        terminal: &ChatTerminal,
     ) -> Option<CallerConversation> {
-        let pane = pane_snapshot(pane.terminal.environment_id.as_str(), pane)?;
+        let pane = pane_snapshot(&pane.terminal.environment_id, pane);
         sigo_conversations::caller_conversation(self, &self.paths(), &pane, terminal).await
     }
 
@@ -113,15 +112,15 @@ impl ConversationsPort {
         if let AgentContext::Agent(pane) =
             crate::inbox_wiring::classify_caller(peer, &self.streams, &link.environment_id).await
         {
-            input.pane = pane_snapshot(&link.environment_id, &pane);
+            input.pane = Some(pane_snapshot(&link.environment_id, &pane));
         }
         input
     }
 
     /// The core of a live terminal on this computer.
-    async fn live(&self, reference: &TerminalRef) -> Result<CoreSession, InputFailure> {
+    async fn live(&self, reference: &ChatTerminal) -> Result<CoreSession, InputFailure> {
         if reference.environment_id != self.environment_id().await
-            || reference.terminal_id.contains('/')
+            || reference.terminal_id.as_str().contains('/')
         {
             return Err(InputFailure::Unavailable);
         }
@@ -130,34 +129,33 @@ impl ConversationsPort {
             .find_core_session(&reference.core_id)
             .await
             .ok_or(InputFailure::Unavailable)?;
-        match session.terminal_get(&reference.terminal_id).await {
+        match session.terminal_get(reference.terminal_id.as_str()).await {
             Ok(terminal) if terminal.state == TerminalState::Live => Ok(session),
             _ => Err(InputFailure::Unavailable),
         }
     }
 
-    async fn facts_of(&self, reference: &TerminalRef) -> Option<TerminalFacts> {
-        if reference.environment_id != self.environment_id().await
-            || reference.core_id.is_empty()
-            || reference.terminal_id.is_empty()
-        {
+    async fn facts_of(&self, reference: &ChatTerminal) -> Option<TerminalFacts> {
+        if reference.environment_id != self.environment_id().await {
             return None;
         }
-        if reference.terminal_id.contains('/') {
+        if reference.terminal_id.as_str().contains('/') {
             return Some(TerminalFacts::remote(None));
         }
         if let Some((_, session)) = self.streams.find_core_session(&reference.core_id).await {
-            let term = session.terminal_get(&reference.terminal_id).await.ok()?;
+            let term = session
+                .terminal_get(reference.terminal_id.as_str())
+                .await
+                .ok()?;
             return Some(TerminalFacts::from_local_terminal(&term, false));
         }
         for (_, _, session) in self.streams.list_core_sessions().await {
             let Ok(machines) = session.machine_list().await else {
                 continue;
             };
-            let machine = machines
-                .machines
-                .into_iter()
-                .find(|machine| machine.id == reference.core_id && !machine.name.is_empty());
+            let machine = machines.machines.into_iter().find(|machine| {
+                machine.id == reference.core_id.as_str() && !machine.name.is_empty()
+            });
             if let Some(machine) = machine {
                 let routed = format!("{}/{}", machine.name, reference.terminal_id);
                 let term = session.terminal_get(&routed).await.ok()?;
@@ -169,7 +167,7 @@ impl ConversationsPort {
     }
 
     /// What a new viewer gets first: everything that is on the screen.
-    async fn first_paint(&self, reference: &TerminalRef) -> Option<String> {
+    async fn first_paint(&self, reference: &ChatTerminal) -> Option<String> {
         let session = self.live(reference).await.ok()?;
         let mut viewer = TerminalViewer::observe(
             &session,
@@ -189,27 +187,27 @@ impl ConversationsPort {
     }
 }
 
-fn pane_snapshot(environment_id: &str, pane: &CallerPane) -> Option<NativeCallerPane> {
-    Some(NativeCallerPane {
-        environment_id: EnvironmentId::try_from(environment_id.to_owned()).ok()?,
+fn pane_snapshot(environment_id: &EnvironmentId, pane: &CallerPane) -> NativeCallerPane {
+    NativeCallerPane {
+        environment_id: environment_id.clone(),
         core_id: pane.terminal.core_id.clone(),
         terminal_id: pane.terminal.address.clone(),
         agent: pane.agent.clone(),
         foreground_pid: pane.foreground_pid,
         created_at: pane.created_at,
-    })
+    }
 }
 
 impl TerminalPort for ConversationsPort {
-    fn environment_id(&self) -> BoxFuture<'_, String> {
+    fn environment_id(&self) -> BoxFuture<'_, EnvironmentId> {
         Box::pin(self.streams.local_environment_id())
     }
 
-    fn facts<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Option<TerminalFacts>> {
+    fn facts<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Option<TerminalFacts>> {
         Box::pin(self.facts_of(terminal))
     }
 
-    fn paint<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Option<String>> {
+    fn paint<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
             tokio::time::timeout(PAINT_TIMEOUT, self.first_paint(terminal))
                 .await
@@ -219,7 +217,7 @@ impl TerminalPort for ConversationsPort {
 
     fn keys<'a>(
         &'a self,
-        terminal: &'a TerminalRef,
+        terminal: &'a ChatTerminal,
         keys: Vec<String>,
     ) -> BoxFuture<'a, Result<(), InputFailure>> {
         Box::pin(async move {
@@ -230,7 +228,7 @@ impl TerminalPort for ConversationsPort {
                     &TerminalKeysParams {
                         caller: None,
                         keys,
-                        terminal: terminal.terminal_id.clone(),
+                        terminal: terminal.terminal_id.to_string(),
                     },
                     write_options(),
                 )
@@ -242,7 +240,7 @@ impl TerminalPort for ConversationsPort {
 
     fn send<'a>(
         &'a self,
-        terminal: &'a TerminalRef,
+        terminal: &'a ChatTerminal,
         text: String,
         force: bool,
     ) -> BoxFuture<'a, Result<Option<bool>, InputFailure>> {
@@ -255,7 +253,7 @@ impl TerminalPort for ConversationsPort {
                         caller: None,
                         condition: None,
                         force: Some(force),
-                        terminal: terminal.terminal_id.clone(),
+                        terminal: terminal.terminal_id.to_string(),
                         text,
                         timeout: None,
                         wait: Some(false),
@@ -268,14 +266,14 @@ impl TerminalPort for ConversationsPort {
         })
     }
 
-    fn stop<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Result<bool, InputFailure>> {
+    fn stop<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Result<bool, InputFailure>> {
         Box::pin(async move {
             self.live(terminal)
                 .await?
                 .call_typed::<_, InterruptResult>(
                     METHOD_TERMINAL_INTERRUPT,
                     &TerminalInterruptParams {
-                        terminal: terminal.terminal_id.clone(),
+                        terminal: terminal.terminal_id.to_string(),
                         timeout: Some(INTERRUPT_WATCH_SECONDS),
                     },
                     write_options(),
@@ -288,7 +286,7 @@ impl TerminalPort for ConversationsPort {
 
     fn changes<'a>(
         &'a self,
-        terminal: &'a TerminalRef,
+        terminal: &'a ChatTerminal,
     ) -> BoxFuture<'a, mpsc::UnboundedReceiver<()>> {
         Box::pin(async move {
             self.streams
@@ -299,7 +297,7 @@ impl TerminalPort for ConversationsPort {
 
     fn save_image<'a>(
         &'a self,
-        terminal: &'a TerminalRef,
+        terminal: &'a ChatTerminal,
         media_type: &'a str,
         data: &'a [u8],
     ) -> BoxFuture<'a, Result<String, InputFailure>> {
@@ -309,7 +307,7 @@ impl TerminalPort for ConversationsPort {
                 .ok_or(InputFailure::Unavailable)?;
             let name = format!("sigo-chat.{extension}");
             let (path, foreground) =
-                put_terminal_file(&session, &terminal.terminal_id, &name, data)
+                put_terminal_file(&session, terminal.terminal_id.as_str(), &name, data)
                     .await
                     .ok_or(InputFailure::Unavailable)?;
             sigo_conversations::terminal_image_path_argument(&path, foreground.as_deref())
@@ -321,7 +319,7 @@ impl TerminalPort for ConversationsPort {
 impl InboxPort for ConversationsPort {
     fn answering<'a>(
         &'a self,
-        terminal: &'a TerminalRef,
+        terminal: &'a ChatTerminal,
         session_id: &'a sigo_types::id::WorkbenchSession,
     ) -> BoxFuture<'a, Box<dyn Send + 'a>> {
         Box::pin(async move {
@@ -336,7 +334,7 @@ impl InboxPort for ConversationsPort {
 
     fn typed<'a>(
         &'a self,
-        terminal: &'a TerminalRef,
+        terminal: &'a ChatTerminal,
         session_id: &'a sigo_types::id::WorkbenchSession,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
@@ -348,7 +346,7 @@ impl InboxPort for ConversationsPort {
 
     fn answered<'a>(
         &'a self,
-        terminal: &'a TerminalRef,
+        terminal: &'a ChatTerminal,
         turn: u64,
         blocked_at: u64,
         session_id: &'a sigo_types::id::WorkbenchSession,
@@ -401,10 +399,7 @@ impl AccessPort for ConversationsPort {
 }
 
 impl CallerContextPort for ConversationsPort {
-    fn native_caller_input(
-        &self,
-        peer: sigo_types::peer::PeerCredentials,
-    ) -> BoxFuture<'_, NativeCallerInput> {
+    fn native_caller_input(&self, peer: PeerCredentials) -> BoxFuture<'_, NativeCallerInput> {
         Box::pin(async move { self.native_caller_input_for_peer(&peer).await })
     }
 }

@@ -1794,13 +1794,10 @@ impl RuntimeSupervisor {
         caller_kind: &'static str,
         call_token: CancellationToken,
     ) {
-        let trace_id = if header.trace_id.is_empty() {
-            let trace = new_trace_id();
-            header.trace_id = trace.to_string();
-            trace
-        } else {
-            sigo_rpc::TraceId::from(header.trace_id.as_str())
-        };
+        if header.trace_id.is_empty() {
+            header.trace_id = new_trace_id().to_string();
+        }
+        let trace_id = sigo_rpc::TraceId::from(header.trace_id.as_str());
         let method = header.method.clone();
         let stream_id = incoming.id();
         let call = async {

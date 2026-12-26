@@ -7,12 +7,12 @@ use std::io::Write as _;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use crate::ChatTerminal;
 use herdr_client::types::{AgentStatusState, BlockedKind};
 use sigo_protocol::chat::v1::{
     ChatQuestionAnswer, ChatRefusalCode, ChatRequest, ChatRequestKind, ChatRow, ChatStatus,
     chat_row::Kind, chat_service_press_request::Input, chat_status::Phase,
 };
-use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_types::BoxFuture;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -466,11 +466,11 @@ impl State {
 }
 
 impl TerminalPort for Claude {
-    fn environment_id(&self) -> BoxFuture<'_, String> {
-        Box::pin(std::future::ready("env".to_owned()))
+    fn environment_id(&self) -> BoxFuture<'_, sigo_types::id::EnvironmentId> {
+        Box::pin(std::future::ready("env".parse().unwrap()))
     }
 
-    fn facts<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, Option<TerminalFacts>> {
+    fn facts<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, Option<TerminalFacts>> {
         let state = self.state();
         let facts = TerminalFacts {
             live: true,
@@ -485,7 +485,7 @@ impl TerminalPort for Claude {
         Box::pin(std::future::ready(Some(facts)))
     }
 
-    fn paint<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, Option<String>> {
+    fn paint<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, Option<String>> {
         Box::pin(std::future::ready(Some(
             self.state().screen().replace('\n', "\r\n"),
         )))
@@ -493,7 +493,7 @@ impl TerminalPort for Claude {
 
     fn keys<'a>(
         &'a self,
-        _: &'a TerminalRef,
+        _: &'a ChatTerminal,
         keys: Vec<String>,
     ) -> BoxFuture<'a, Result<(), InputFailure>> {
         let mut state = self.state();
@@ -505,7 +505,7 @@ impl TerminalPort for Claude {
 
     fn send<'a>(
         &'a self,
-        _: &'a TerminalRef,
+        _: &'a ChatTerminal,
         text: String,
         force: bool,
     ) -> BoxFuture<'a, Result<Option<bool>, InputFailure>> {
@@ -525,7 +525,7 @@ impl TerminalPort for Claude {
         })
     }
 
-    fn stop<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, Result<bool, InputFailure>> {
+    fn stop<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, Result<bool, InputFailure>> {
         let mut state = self.state();
         if !state.stubborn {
             state.reports = AgentStatusState::Idle;
@@ -534,7 +534,7 @@ impl TerminalPort for Claude {
         Box::pin(std::future::ready(Ok(!state.stubborn)))
     }
 
-    fn changes<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, mpsc::UnboundedReceiver<()>> {
+    fn changes<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, mpsc::UnboundedReceiver<()>> {
         let (told, receiver) = mpsc::unbounded_channel();
         self.told.lock().unwrap().push(told);
         Box::pin(std::future::ready(receiver))
@@ -542,7 +542,7 @@ impl TerminalPort for Claude {
 
     fn save_image<'a>(
         &'a self,
-        _: &'a TerminalRef,
+        _: &'a ChatTerminal,
         _: &'a str,
         _: &'a [u8],
     ) -> BoxFuture<'a, Result<String, InputFailure>> {
@@ -555,27 +555,37 @@ struct Nobody;
 impl InboxPort for Nobody {
     fn answering<'a>(
         &'a self,
-        _: &'a TerminalRef,
-        _: &'a str,
+        _: &'a ChatTerminal,
+        _: &'a sigo_types::id::WorkbenchSession,
     ) -> BoxFuture<'a, Box<dyn Send + 'a>> {
         Box::pin(async {
             let nothing: Box<dyn Send> = Box::new(());
             nothing
         })
     }
-    fn typed<'a>(&'a self, _: &'a TerminalRef, _: &'a str) -> BoxFuture<'a, ()> {
+    fn typed<'a>(
+        &'a self,
+        _: &'a ChatTerminal,
+        _: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, ()> {
         Box::pin(std::future::ready(()))
     }
-    fn answered<'a>(&'a self, _: &'a TerminalRef, _: u64, _: u64, _: &'a str) -> BoxFuture<'a, ()> {
+    fn answered<'a>(
+        &'a self,
+        _: &'a ChatTerminal,
+        _: u64,
+        _: u64,
+        _: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, ()> {
         Box::pin(std::future::ready(()))
     }
 }
 
 impl AccessPort for Nobody {
-    fn may_type<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {
+    fn may_type<'a>(&'a self, _: &'a sigo_types::id::WorkbenchSession) -> BoxFuture<'a, bool> {
         Box::pin(std::future::ready(true))
     }
-    fn device_name<'a>(&'a self, _: &'a str) -> BoxFuture<'a, String> {
+    fn device_name<'a>(&'a self, _: &'a sigo_types::id::WorkbenchSession) -> BoxFuture<'a, String> {
         Box::pin(std::future::ready("MacBook Pro".to_owned()))
     }
 }
@@ -583,7 +593,7 @@ impl AccessPort for Nobody {
 impl CallerContextPort for Nobody {
     fn native_caller_input(
         &self,
-        _: Arc<dyn std::any::Any + Send + Sync>,
+        _: sigo_types::peer::PeerCredentials,
     ) -> BoxFuture<'_, NativeCallerInput> {
         Box::pin(std::future::ready(NativeCallerInput::default()))
     }
@@ -595,11 +605,11 @@ struct View {
     tasks: TaskTracker,
 }
 
-fn terminal() -> TerminalRef {
-    TerminalRef {
-        environment_id: "env".to_owned(),
-        core_id: "core".to_owned(),
-        terminal_id: "t1".to_owned(),
+fn terminal() -> ChatTerminal {
+    ChatTerminal {
+        environment_id: "env".parse().unwrap(),
+        core_id: "core".parse().unwrap(),
+        terminal_id: "t1".parse().unwrap(),
     }
 }
 

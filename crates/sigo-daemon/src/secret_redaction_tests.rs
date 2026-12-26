@@ -24,13 +24,13 @@ fn credential_carriers() -> Vec<Box<dyn std::fmt::Debug>> {
             receipt_id: "receipt".parse().unwrap(),
         }),
         Box::new(PushRegistrationInput {
-            registration: "reg".to_owned(),
+            registration: "a4500000-1111-4222-8333-444444444444".parse().unwrap(),
             encryption_key: sentinel(),
             token: sentinel(),
             platform: PushPlatform::Ios,
             done_only_when_away: false,
             live_activity: Some(LiveActivityKeyInput {
-                installation: "install".to_owned(),
+                installation: "a4500000-1111-4222-8333-555555555555".parse().unwrap(),
                 display_key: sentinel(),
             }),
             gateway_credential: Some(GatewayCredentialInput {
@@ -40,7 +40,7 @@ fn credential_carriers() -> Vec<Box<dyn std::fmt::Debug>> {
         }),
         Box::new(Recipient {
             device: DeviceId::try_from("a".repeat(64)).unwrap(),
-            registration: "reg".to_owned(),
+            registration: "a4500000-1111-4222-8333-444444444444".parse().unwrap(),
             encryption_key: sentinel(),
             token: sentinel(),
             platform: PushPlatform::Android,

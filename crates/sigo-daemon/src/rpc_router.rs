@@ -405,7 +405,7 @@ impl DaemonRouter {
                             RecordsCaller {
                                 holder: ControlHolder::Device { name: device_name },
                                 controller: Some(ControllerId::Device {
-                                    device_id: relay.device_id.to_string(),
+                                    device_id: relay.device_id.clone(),
                                     enrollment,
                                 }),
                                 resume_scope: format!("device:{}:{enrollment}", relay.device_id),

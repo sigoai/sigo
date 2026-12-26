@@ -96,8 +96,8 @@ pub enum LocalClientError {
     Rpc(String),
 }
 
-mod identity;
-pub use identity::{
+mod conversions;
+pub use conversions::{
     IssuedAddDeviceCode, LocalAccountLink, LocalComputerIdentity, OwnerAddDeviceStatus,
 };
 

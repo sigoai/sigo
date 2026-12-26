@@ -65,7 +65,7 @@ async fn resolve_local_working_agents(
     }
     let local_core_ids: std::collections::HashSet<sigo_types::id::CoreId> =
         core_sessions.iter().map(|(id, _, _)| id.clone()).collect();
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut seen = std::collections::HashSet::new();
     let mut active = Vec::new();
 
     if let Some(projected) = agents.current() {
@@ -76,7 +76,10 @@ async fn resolve_local_working_agents(
             if entry.reference.address.as_str().contains('/') {
                 continue;
             }
-            let key = format!("{}:{}", entry.reference.core_id, entry.reference.address);
+            let key = sigo_types::id::TerminalRef {
+                core_id: entry.reference.core_id.clone(),
+                terminal_id: entry.reference.address.clone(),
+            };
             seen.insert(key.clone());
             if entry.state != Some(AgentState::Working) {
                 continue;
@@ -110,7 +113,13 @@ async fn resolve_local_working_agents(
             if term.address.contains('/') || term.state != TerminalState::Live {
                 continue;
             }
-            let key = format!("{core_id}:{}", term.address);
+            let Ok(terminal_id) = term.address.parse() else {
+                continue;
+            };
+            let key = sigo_types::id::TerminalRef {
+                core_id: core_id.clone(),
+                terminal_id,
+            };
             if seen.contains(&key) {
                 continue;
             }

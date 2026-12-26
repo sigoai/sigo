@@ -1,166 +1,35 @@
-//! Protobuf messages persisted across daemon restarts in handoff.pb.
+//! Conversion between persisted handoff messages and live state.
 
 use super::*;
 
-#[derive(Clone, PartialEq, Eq, Message)]
-pub struct HandoffCredit {
-    #[prost(uint32, tag = "1")]
-    pub channel: u32,
-    #[prost(uint32, tag = "2")]
-    pub owed_bytes: u32,
+pub use sigo_protocol::handoff::v1::{
+    HandoffControl, HandoffCore, HandoffCredit, HandoffDevice, HandoffEnvelope, HandoffLocal,
+    HandoffSizeEvent, HandoffStream, handoff_control::Controller as HandoffController,
+};
+
+pub(crate) trait HandoffControllerExt: Sized {
+    fn from_id(id: &ControllerId) -> Option<Self>;
+    fn to_id(&self) -> Option<ControllerId>;
 }
 
-#[derive(Clone, PartialEq, Eq, Message)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "prost message persisted in handoff.pb across daemon restarts; reshaping needs HANDOFF_FORMAT_VERSION bump (P4)"
-)]
-pub struct HandoffCore {
-    #[prost(string, tag = "1")]
-    pub socket_path: String,
-    #[prost(string, tag = "2")]
-    pub core_id: String,
-    #[prost(bool, tag = "3")]
-    pub has_core_name: bool,
-    #[prost(string, tag = "4")]
-    pub core_name: String,
-    #[prost(bool, tag = "5")]
-    pub has_core_version: bool,
-    #[prost(string, tag = "6")]
-    pub core_version: String,
-    #[prost(bool, tag = "7")]
-    pub framed: bool,
-    #[prost(bool, tag = "8")]
-    pub size_control: bool,
-    #[prost(string, repeated, tag = "9")]
-    pub features: Vec<String>,
-    #[prost(string, repeated, tag = "10")]
-    pub methods: Vec<String>,
-    #[prost(uint64, tag = "11")]
-    pub next_rpc_id: u64,
-    #[prost(bytes = "vec", tag = "12")]
-    pub unparsed_inbound: Vec<u8>,
-    #[prost(message, repeated, tag = "13")]
-    pub outstanding_credit: Vec<HandoffCredit>,
-    /// Inherited raw file descriptor number (`-1` when unavailable).
-    #[prost(int32, tag = "14")]
-    pub fd: i32,
+pub(crate) trait HandoffControlExt: Sized {
+    fn from_handed(handed: &HandedOverControl) -> Option<Self>;
+    fn to_handed(&self) -> Option<HandedOverControl>;
 }
 
-#[derive(Clone, PartialEq, Eq, Message)]
-pub struct HandoffSizeEvent {
-    #[prost(uint64, tag = "1")]
-    pub offset: u64,
-    #[prost(uint32, tag = "2")]
-    pub cols: u32,
-    #[prost(uint32, tag = "3")]
-    pub rows: u32,
+pub trait HandoffStreamExt {
+    fn grids(&self) -> Result<HandoffGrids, HandoffGridError>;
 }
 
-#[derive(Clone, PartialEq, Eq, Message)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "prost message persisted in handoff.pb across daemon restarts; reshaping needs HANDOFF_FORMAT_VERSION bump (P4)"
-)]
-pub struct HandoffStream {
-    #[prost(string, tag = "1")]
-    pub stream_id: String,
-    #[prost(string, tag = "2")]
-    pub environment_id: String,
-    #[prost(string, tag = "3")]
-    pub core_id: String,
-    #[prost(string, tag = "4")]
-    pub address: String,
-    #[prost(uint32, tag = "5")]
-    pub observe_channel: u32,
-    #[prost(uint32, tag = "6")]
-    pub pty_pid: u32,
-    #[prost(uint64, tag = "7")]
-    pub pty_created_ms: u64,
-    #[prost(uint32, tag = "8")]
-    pub cols: u32,
-    #[prost(uint32, tag = "9")]
-    pub rows: u32,
-    #[prost(bool, tag = "10")]
-    pub resize_notifications: bool,
-    #[prost(bool, tag = "11")]
-    pub size_control: bool,
-    #[prost(bool, tag = "12")]
-    pub automatic_input: bool,
-    #[prost(uint64, tag = "13")]
-    pub start_offset: u64,
-    #[prost(uint64, tag = "14")]
-    pub end_offset: u64,
-    #[prost(bytes = "vec", tag = "15")]
-    pub ring_bytes: Vec<u8>,
-    #[prost(message, repeated, tag = "16")]
-    pub size_events: Vec<HandoffSizeEvent>,
-    #[prost(bool, tag = "17")]
-    pub has_last_evicted_grid: bool,
-    #[prost(uint32, tag = "18")]
-    pub last_evicted_cols: u32,
-    #[prost(uint32, tag = "19")]
-    pub last_evicted_rows: u32,
-    /// Who held control when the restart began; absent when nobody did.
-    #[prost(message, optional, tag = "20")]
-    pub control: Option<HandoffControl>,
-    /// Whose resume cursors this stream serves.
-    #[prost(string, tag = "21")]
-    pub resume_scope: String,
-}
-
-/// The client that held a terminal's control across a planned restart.
-#[derive(Clone, PartialEq, Eq, Message)]
-pub struct HandoffControl {
-    #[prost(oneof = "HandoffController", tags = "1, 2")]
-    pub controller: Option<HandoffController>,
-    /// The holder's device name when it held control as a Trusted device.
-    #[prost(string, optional, tag = "3")]
-    pub device_name: Option<String>,
-    /// Whether the holder appeared to other viewers as a Trusted device rather than the computer.
-    #[prost(bool, tag = "4")]
-    pub holder_is_device: bool,
-    /// The holder's `ClientInstanceId`, in the file since version 3. Without a whole one the holder
-    /// has no claim to return to.
-    #[prost(bytes = "vec", tag = "5")]
-    pub client_instance: Vec<u8>,
-}
-
-/// The authenticated caller behind a client that can hold control. Also stored in `terminal-control.pb`, so a change here
-/// needs a version bump of both files.
-#[derive(Clone, PartialEq, Eq, prost::Oneof)]
-pub enum HandoffController {
-    #[prost(message, tag = "1")]
-    Device(HandoffDevice),
-    #[prost(message, tag = "2")]
-    Local(HandoffLocal),
-}
-
-#[derive(Clone, PartialEq, Eq, Message)]
-pub struct HandoffDevice {
-    #[prost(string, tag = "1")]
-    pub device_id: String,
-    #[prost(int64, tag = "2")]
-    pub enrollment: i64,
-}
-
-#[derive(Clone, PartialEq, Eq, Message)]
-pub struct HandoffLocal {
-    #[prost(uint32, tag = "1")]
-    pub pid: u32,
-    #[prost(uint64, tag = "2")]
-    pub start_time_us: u64,
-}
-
-impl HandoffController {
+impl HandoffControllerExt for HandoffController {
     /// `None` for a caller without an identity to recognize later.
-    pub(crate) fn from_id(id: &ControllerId) -> Option<Self> {
+    fn from_id(id: &ControllerId) -> Option<Self> {
         match id {
             ControllerId::Device {
                 device_id,
                 enrollment,
             } => Some(Self::Device(HandoffDevice {
-                device_id: device_id.clone(),
+                device_id: device_id.to_string(),
                 enrollment: *enrollment,
             })),
             ControllerId::Local { pid, start_time_us } => Some(Self::Local(HandoffLocal {
@@ -171,22 +40,22 @@ impl HandoffController {
         }
     }
 
-    pub(crate) fn to_id(&self) -> ControllerId {
-        match self {
+    fn to_id(&self) -> Option<ControllerId> {
+        Some(match self {
             Self::Device(device) => ControllerId::Device {
-                device_id: device.device_id.clone(),
+                device_id: device.device_id.parse().ok()?,
                 enrollment: device.enrollment,
             },
             Self::Local(local) => ControllerId::Local {
                 pid: local.pid,
                 start_time_us: local.start_time_us,
             },
-        }
+        })
     }
 }
 
-impl HandoffControl {
-    pub(crate) fn from_handed(handed: &HandedOverControl) -> Option<Self> {
+impl HandoffControlExt for HandoffControl {
+    fn from_handed(handed: &HandedOverControl) -> Option<Self> {
         let controller = HandoffController::from_id(&handed.client.caller)?;
         let (holder_is_device, device_name) = match &handed.holder {
             ControlHolder::Computer => (false, None),
@@ -200,9 +69,9 @@ impl HandoffControl {
         })
     }
 
-    pub(crate) fn to_handed(&self) -> Option<HandedOverControl> {
+    fn to_handed(&self) -> Option<HandedOverControl> {
         let client = Client {
-            caller: self.controller.as_ref()?.to_id(),
+            caller: self.controller.as_ref()?.to_id()?,
             instance: ClientInstanceId(self.client_instance.as_slice().try_into().ok()?),
         };
         let holder = if self.holder_is_device {
@@ -239,9 +108,9 @@ fn handoff_grid(cols: u32, rows: u32) -> Result<TerminalGrid, HandoffGridError> 
     }
 }
 
-impl HandoffStream {
+impl HandoffStreamExt for HandoffStream {
     /// Parses every grid of this stream; one out-of-range dimension rejects the stream.
-    pub fn grids(&self) -> Result<HandoffGrids, HandoffGridError> {
+    fn grids(&self) -> Result<HandoffGrids, HandoffGridError> {
         let size_events = self
             .size_events
             .iter()
@@ -266,23 +135,4 @@ impl HandoffStream {
             last_evicted_grid,
         })
     }
-}
-
-#[derive(Clone, PartialEq, Eq, Message)]
-pub struct HandoffEnvelope {
-    #[prost(uint32, tag = "1")]
-    pub version: u32,
-    #[prost(string, tag = "2")]
-    pub daemon_id: String,
-    #[prost(uint64, tag = "3")]
-    pub generation: u64,
-    /// Inherited local RPC Unix listener fd (`-1` when atomic socket rename fallback is used).
-    #[prost(int32, tag = "4")]
-    pub listener_fd: i32,
-    #[prost(string, tag = "5")]
-    pub socket_path: String,
-    #[prost(message, repeated, tag = "6")]
-    pub cores: Vec<HandoffCore>,
-    #[prost(message, repeated, tag = "7")]
-    pub streams: Vec<HandoffStream>,
 }

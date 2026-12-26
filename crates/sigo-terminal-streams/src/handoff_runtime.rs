@@ -16,7 +16,8 @@ use crate::connection_pool::{core_handoff_from_fd, handoff_metadata, handoff_ses
 use crate::control::PtyInstance;
 use crate::events::CoreStreamEvent;
 use crate::handoff::{
-    HandoffControl, HandoffCore, HandoffEnvelope, HandoffGrids, HandoffSizeEvent, HandoffStream,
+    HandoffControl, HandoffControlExt, HandoffCore, HandoffEnvelope, HandoffGrids,
+    HandoffSizeEvent, HandoffStream, HandoffStreamExt,
 };
 use crate::manager::TerminalStreams;
 use crate::resume_ring::{RESUME_RING_CAPACITY, ResumeRing, ResumeRingSnapshot};

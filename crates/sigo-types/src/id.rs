@@ -252,6 +252,8 @@ define_ids! {
     ReceiptId: 256, is_opaque;
     /// A Workspace replica partition identified by service and account.
     WorkspaceScopeId: 4096, is_opaque;
+    /// A file transfer to a terminal.
+    TransferId: 128, is_opaque;
     /// An Explainer published by a Workspace participant.
     ExplainerId: 128, is_opaque;
     /// One idempotent Explainer publication.

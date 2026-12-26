@@ -67,7 +67,7 @@ async fn keep_prompt(
     reference: &TerminalReference,
 ) {
     // Only this computer's own sessions: the files of another machine are not here.
-    let Some((_, session)) = streams.find_core_session(reference.core_id.as_str()).await else {
+    let Some((_, session)) = streams.find_core_session(&reference.core_id).await else {
         return;
     };
     let address = reference.address.as_str();

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::ChatTerminal;
 use herdr_client::types::AgentStatusState;
 use sigo_protocol::chat::v1::{
     ChatAnswered, ChatAsking, ChatChoice, ChatDetail, ChatIdle, ChatNotStarted, ChatPanel,
@@ -14,7 +15,6 @@ use sigo_protocol::chat::v1::{
     ChatStatus, ChatUnavailable, ChatUnavailableReason, ChatWorking, chat_row::Kind,
     chat_service_press_request::Input, chat_status::Phase as StatusPhase,
 };
-use sigo_protocol::terminals::v1::TerminalRef;
 use tokio::time::{Instant, sleep};
 
 use crate::adapter::{Adapter, AdapterPaths, Change, Choices, Setting, TerminalFacts, adapter};
@@ -110,7 +110,7 @@ pub(crate) struct Ended {
 
 pub(crate) struct Session {
     host: Arc<Host>,
-    terminal: TerminalRef,
+    terminal: ChatTerminal,
     facts: TerminalFacts,
     adapter: Option<&'static Adapter>,
     files: Option<Files>,
@@ -196,7 +196,7 @@ impl From<Miss> for ChatRefusal {
 }
 
 impl Session {
-    pub(crate) fn new(host: Arc<Host>, terminal: TerminalRef, sends: Sends) -> Self {
+    pub(crate) fn new(host: Arc<Host>, terminal: ChatTerminal, sends: Sends) -> Self {
         Self {
             host,
             terminal,
@@ -764,7 +764,7 @@ impl Session {
 
     // --- Acting ---
 
-    fn seat(&self) -> Result<(Arc<Host>, TerminalRef, &'static Adapter), ChatRefusal> {
+    fn seat(&self) -> Result<(Arc<Host>, ChatTerminal, &'static Adapter), ChatRefusal> {
         let adapter = self
             .adapter
             .filter(|_| self.nothing.is_none())
@@ -1106,7 +1106,7 @@ impl Session {
     }
 }
 
-fn seat<'a>(host: &'a Host, terminal: &'a TerminalRef, adapter: &'static Adapter) -> Seat<'a> {
+fn seat<'a>(host: &'a Host, terminal: &'a ChatTerminal, adapter: &'static Adapter) -> Seat<'a> {
     Seat {
         port: &*host.port,
         terminal,

@@ -201,7 +201,7 @@ impl TerminalStreamManager {
 
     pub async fn live_core_sessions(
         &self,
-    ) -> Vec<(String, PathBuf, herdr_client::session::CoreSession)> {
+    ) -> Vec<(CoreId, PathBuf, herdr_client::session::CoreSession)> {
         self.inner.live_core_sessions().await
     }
 
@@ -214,7 +214,7 @@ impl TerminalStreamManager {
 
     pub(crate) async fn list_core_sessions(
         &self,
-    ) -> Vec<(String, PathBuf, herdr_client::session::CoreSession)> {
+    ) -> Vec<(CoreId, PathBuf, herdr_client::session::CoreSession)> {
         self.inner.live_core_sessions().await
     }
 

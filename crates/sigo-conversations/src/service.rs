@@ -1,5 +1,6 @@
 //! `ChatService`, and what is left of `ConversationsService` (ADR-0102).
 
+use crate::ChatTerminal;
 use sigo_protocol::chat::v1::{
     ChatDetail, ChatRefusal, ChatRefusalCode, ChatService, ChatServiceAnswerRequest,
     ChatServiceAnswerResponse, ChatServicePressRequest, ChatServicePressResponse,
@@ -13,7 +14,7 @@ use sigo_protocol::chat::v1::{
 use sigo_protocol::conversations::v1::{
     CallerConversation, ConversationsService, GetCallerContextRequest, GetCallerContextResponse,
 };
-use sigo_protocol::terminals::v1::TerminalRef;
+use sigo_protocol::terminals::v1::TerminalRef as WireTerminal;
 use sigo_rpc::{
     ResponseSink, RpcAuthorizer, StatusCode, TerminalOwnerCall, Trailer, WorkbenchCall,
     run_to_completion,
@@ -30,9 +31,9 @@ use crate::words::now_ms;
 /// Older rows come in pages of at most this many.
 const MOST_ROWS: u32 = 500;
 
-fn terminal(terminal: Option<TerminalRef>) -> Result<TerminalRef, Trailer> {
+fn terminal(terminal: Option<WireTerminal>) -> Result<ChatTerminal, Trailer> {
     terminal
-        .filter(|terminal| !terminal.core_id.is_empty() && !terminal.terminal_id.is_empty())
+        .and_then(|terminal| ChatTerminal::try_from(terminal).ok())
         .ok_or_else(|| {
             Trailer::error(
                 StatusCode::InvalidArgument,
@@ -73,7 +74,7 @@ impl Chats {
     async fn send_message(
         &self,
         session_id: &sigo_types::id::WorkbenchSession,
-        terminal: &TerminalRef,
+        terminal: &ChatTerminal,
         request: &ChatServiceSendRequest,
     ) -> Result<(), ChatRefusal> {
         self.may_type(session_id).await?;
@@ -96,7 +97,7 @@ impl Chats {
     async fn answer_request(
         &self,
         session_id: &sigo_types::id::WorkbenchSession,
-        terminal: &TerminalRef,
+        terminal: &ChatTerminal,
         request: &ChatServiceAnswerRequest,
     ) -> Result<(), ChatRefusal> {
         self.may_type(session_id).await?;
@@ -129,22 +130,22 @@ pub async fn caller_context(
         return (GetCallerContextResponse::default(), None);
     };
     let mut response = GetCallerContextResponse {
-        environment_id: environment_id.clone(),
+        environment_id: environment_id.to_string(),
         terminal: None,
         conversation: None,
-        account_id: input.account_id,
+        account_id: input.account_id.map(|id| id.into_inner()),
         service_origin: input.service_origin,
     };
     let Some(pane) = input.pane else {
         return (response, None);
     };
-    let terminal = TerminalRef {
+    let terminal = ChatTerminal {
         environment_id,
-        core_id: pane.core_id.as_str().to_owned(),
-        terminal_id: pane.terminal_id.as_str().to_owned(),
+        core_id: pane.core_id.clone(),
+        terminal_id: pane.terminal_id.clone(),
     };
     response.conversation = caller_conversation(port, paths, &pane, &terminal).await;
-    response.terminal = Some(terminal);
+    response.terminal = Some(terminal.into());
     (response, pane.created_at)
 }
 
@@ -153,7 +154,7 @@ pub async fn caller_conversation(
     port: &dyn TerminalPort,
     paths: &AdapterPaths,
     pane: &NativeCallerPane,
-    terminal: &TerminalRef,
+    terminal: &ChatTerminal,
 ) -> Option<CallerConversation> {
     let facts = port.facts(terminal).await?;
     let agent = facts.app.clone()?;

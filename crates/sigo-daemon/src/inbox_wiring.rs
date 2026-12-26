@@ -13,7 +13,7 @@ use sigo_inbox::{
     TerminalCorePort,
 };
 use sigo_types::BoxFuture;
-use sigo_types::id::DeviceId;
+use sigo_types::id::{CoreId, DeviceId, EnvironmentId, TerminalId};
 use sigo_types::time::SystemClock;
 use tokio::sync::{mpsc, watch};
 use tokio_util::task::TaskTracker;
@@ -82,7 +82,7 @@ fn map_feed_event(event: sigo_workbench::SharedCoreFeedEvent) -> CoreFeedEvent {
 }
 
 impl TerminalCorePort for DaemonTerminalCorePort {
-    fn local_environment_id(&self) -> BoxFuture<'_, String> {
+    fn local_environment_id(&self) -> BoxFuture<'_, EnvironmentId> {
         Box::pin(async move { self.streams.local_environment_id().await })
     }
 
@@ -108,13 +108,16 @@ impl TerminalCorePort for DaemonTerminalCorePort {
         })
     }
 
-    fn find_core_session<'a>(&'a self, core_id: &'a str) -> BoxFuture<'a, Option<CoreSessionRef>> {
+    fn find_core_session<'a>(
+        &'a self,
+        core_id: &'a CoreId,
+    ) -> BoxFuture<'a, Option<CoreSessionRef>> {
         Box::pin(async move {
             self.streams
                 .find_core_session(core_id)
                 .await
                 .map(|(_, session)| CoreSessionRef {
-                    core_id: core_id.to_owned(),
+                    core_id: core_id.clone(),
                     session,
                 })
         })
@@ -122,7 +125,7 @@ impl TerminalCorePort for DaemonTerminalCorePort {
 
     fn subscribe_core_feed(
         &self,
-        environment_id: String,
+        environment_id: EnvironmentId,
         shutdown: watch::Receiver<bool>,
     ) -> BoxFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>> {
         let streams = self.streams.clone();
@@ -156,8 +159,8 @@ impl TerminalCorePort for DaemonTerminalCorePort {
 
     fn is_machine_target<'a>(
         &'a self,
-        core_id: &'a str,
-        terminal_id: &'a str,
+        core_id: &'a CoreId,
+        terminal_id: &'a TerminalId,
     ) -> BoxFuture<'a, bool> {
         Box::pin(async move { self.streams.is_machine_target(core_id, terminal_id).await })
     }
@@ -321,7 +324,7 @@ pub(crate) struct InboxStack {
     reason = "parameter struct waits for a second use"
 )]
 pub(crate) fn build_inbox_stack(
-    environment_id: String,
+    environment_id: EnvironmentId,
     origin: String,
     state_dir: &Path,
     streams: &TerminalStreamManager,
@@ -388,7 +391,7 @@ pub(crate) fn agent_rpc_service(
     reason = "parameter struct waits for a second use"
 )]
 pub(crate) fn wire_inbox_default(
-    environment_id: String,
+    environment_id: EnvironmentId,
     origin: String,
     state_dir: &Path,
     streams: &TerminalStreamManager,
@@ -431,7 +434,7 @@ pub(crate) fn wire_inbox_default(
 pub(crate) async fn classify_caller(
     peer: &PeerCredentials,
     streams: &TerminalStreamManager,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
 ) -> AgentContext {
     let core = inbox_core_port(streams, TaskTracker::new());
     sigo_inbox::classify_native_caller(peer, core.as_ref(), environment_id).await

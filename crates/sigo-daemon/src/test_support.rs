@@ -48,8 +48,12 @@ pub(crate) fn make_test_wiring(state_dir: &Path) -> Arc<DaemonWiring> {
     );
     let (layout, terminal_directory, worktree) =
         crate::workbench_wiring::build_managers(wb_config, &streams);
-    let files =
-        crate::files_wiring::new_files_manager(&streams, &agents, "env-test", TaskTracker::new());
+    let files = crate::files_wiring::new_files_manager(
+        &streams,
+        &agents,
+        "env-test".parse().unwrap(),
+        TaskTracker::new(),
+    );
     Arc::new(DaemonWiring {
         state_dir: state_dir.to_path_buf(),
         app_version: "0.1.0-test".to_owned(),

@@ -8,6 +8,8 @@ use sigo_protocol::terminals::v1::{
     OperationApproval as ProtoOperationApproval, TerminalRef,
 };
 
+pub(crate) mod display;
+
 use crate::approvals::OperationApproval;
 use crate::inbox::{
     AgentState, InboxEntry, InboxGroup, InboxMark, InboxRequest, InboxResolution, ProjectedInbox,
