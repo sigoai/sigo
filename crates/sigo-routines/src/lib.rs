@@ -20,7 +20,7 @@ pub use crypto::{
     GeneratedWebhookCrypto, RoutineCryptoError, SealedBoxWire, WebhookPlaintextEnvelope,
     generate_webhook_crypto_material, scrub_webhook_tokens, seal_webhook_payload,
 };
-pub use error::{AutomationError, ConditionSourceError, RoutinesOpenError};
+pub use error::{AutomationError, RoutinesOpenError};
 pub use migration::{
     BotRoutinesMigrationBundle, PreparedWebhookKeys, RepointedWebhookRoute, RoutineMigrationEntry,
     WebhookRouteMigrationRecord,

@@ -32,8 +32,7 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::condition::{
-    ConditionReading, REPOSITORY_CONDITION_TIMEOUT, evaluate_condition_step,
-    read_local_repository_condition,
+    REPOSITORY_CONDITION_TIMEOUT, evaluate_condition_step, read_local_repository_condition,
 };
 use crate::config::{BotDirectoryPort, Config, RoutineActivityPort};
 use crate::crypto::{
@@ -41,7 +40,7 @@ use crate::crypto::{
     extract_webhook_dedup_key, generate_webhook_crypto_material, open_webhook_payload,
     verify_webhook_hmac,
 };
-use crate::error::{AutomationError, ConditionSourceError, RoutinesOpenError};
+use crate::error::{AutomationError, RoutinesOpenError};
 use crate::relay_http::RelayWebhookHttpClient;
 use crate::schedule::{
     DEFAULT_CONDITION_POLL_INTERVAL_MS, DEFAULT_ROUTINE_COOLDOWN_MS,
@@ -50,8 +49,9 @@ use crate::schedule::{
     initial_next_run_at, validate_schedule_trigger,
 };
 use crate::store::{
-    CasFailure, InsertRoutineParams, InsertRoutineProposal, PushableRoutineOutput, RoutineStore,
-    UpdateRoutineParams, UpsertWebhookEndpoint, WebhookEndpointRecord,
+    CONDITION_SOURCE_REMOVED_REASON, CasFailure, InsertRoutineParams, InsertRoutineProposal,
+    PushableRoutineOutput, RoutineStore, UpdateRoutineParams, UpsertWebhookEndpoint,
+    WebhookEndpointRecord,
 };
 
 const MAX_ROUTINE_NAME_CHARS: usize = 120;
@@ -460,6 +460,7 @@ impl RoutinesServiceState {
             .or(existing.trigger.as_ref())
             .ok_or_else(|| internal_err("missing routine trigger"))?;
         let effective_enabled = enabled.unwrap_or(existing.enabled);
+        ensure_can_run(effective_trigger, effective_enabled)?;
         let next_run_at = if next_trigger.is_some() || enabled.is_some() {
             Patch::Set(
                 initial_next_run_at(
@@ -533,6 +534,7 @@ impl RoutinesServiceState {
             .trigger
             .as_ref()
             .ok_or_else(|| internal_err("missing trigger"))?;
+        ensure_can_run(trigger, req.enabled)?;
         let next_run_at =
             initial_next_run_at(&existing.id, trigger, req.enabled, UnixMs(now_ms)).map(|t| t.0);
         let res = self
@@ -692,36 +694,36 @@ fn validate_and_normalize_condition(
     let Some(ref mut src) = cond.source else {
         return Err(invalid_request("Condition source is required."));
     };
-    match src.source_kind.as_str() {
-        "repository" => {
-            src.repo_path = src.repo_path.trim().to_owned();
-            if src.repo_path.is_empty() || src.repo_path.len() > 4096 {
-                return Err(invalid_request("Invalid repository repoPath."));
-            }
-            if !matches!(
-                src.metric.as_str(),
-                "behind_count" | "dirty_files" | "branch_changed" | "ci_failed" | "open_prs"
-            ) {
-                return Err(invalid_request("Invalid repository condition metric."));
-            }
-        }
-        "connector" => {
-            src.connection_id = src.connection_id.trim().to_owned();
-            src.tool_name = src.tool_name.trim().to_owned();
-            src.metric = src.metric.trim().to_owned();
-            if src.connection_id.is_empty()
-                || src.connection_id.len() > 128
-                || src.tool_name.is_empty()
-                || src.tool_name.len() > 128
-                || src.metric.is_empty()
-                || src.metric.len() > 120
-            {
-                return Err(invalid_request("Invalid connector condition source."));
-            }
-        }
-        _ => return Err(invalid_request("Invalid condition sourceKind.")),
+    if src.source_kind != "repository" {
+        return Err(invalid_request(
+            "A condition can only watch a repository. To follow a service, use a Schedule or \
+             Webhook trigger.",
+        ));
+    }
+    src.repo_path = src.repo_path.trim().to_owned();
+    if src.repo_path.is_empty() || src.repo_path.len() > 4096 {
+        return Err(invalid_request("Invalid repository repoPath."));
+    }
+    if !matches!(
+        src.metric.as_str(),
+        "behind_count" | "dirty_files" | "branch_changed" | "ci_failed" | "open_prs"
+    ) {
+        return Err(invalid_request("Invalid repository condition metric."));
     }
     Ok(cond)
+}
+
+/// Whether this is a condition with nothing it can watch.
+pub(crate) fn lacks_condition_source(trigger: &RoutineTrigger) -> bool {
+    matches!(&trigger.trigger, Some(TriggerOneof::Condition(condition)) if condition.source.is_none())
+}
+
+/// A condition without a source stays off until it gets another trigger.
+fn ensure_can_run(trigger: &RoutineTrigger, enabled: bool) -> Result<(), Trailer> {
+    if enabled && lacks_condition_source(trigger) {
+        return Err(invalid_request(CONDITION_SOURCE_REMOVED_REASON));
+    }
+    Ok(())
 }
 
 fn validate_webhook_input(wh: &WebhookTriggerInput) -> Result<(), Trailer> {

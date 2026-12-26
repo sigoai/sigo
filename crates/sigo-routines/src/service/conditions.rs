@@ -1,9 +1,9 @@
 use super::{
-    CheckConditionsRequest, CheckConditionsResponse, ConditionCheckOutcome, ConditionReading,
-    ConditionSourceError, ConditionTrigger, DEFAULT_CONDITION_POLL_INTERVAL_MS,
-    MIN_ROUTINE_INTERVAL_MS, REPOSITORY_CONDITION_TIMEOUT, RoutineSummary, RoutineTrigger,
-    RoutinesServiceState, Trailer, TriggerOneof, evaluate_condition_step, internal_err,
-    invalid_request, is_valid_bot_id, is_valid_routine_id, read_local_repository_condition,
+    CheckConditionsRequest, CheckConditionsResponse, ConditionCheckOutcome,
+    DEFAULT_CONDITION_POLL_INTERVAL_MS, MIN_ROUTINE_INTERVAL_MS, REPOSITORY_CONDITION_TIMEOUT,
+    RoutineSummary, RoutineTrigger, RoutinesServiceState, Trailer, TriggerOneof,
+    evaluate_condition_step, internal_err, invalid_request, is_valid_bot_id, is_valid_routine_id,
+    read_local_repository_condition,
 };
 use sigo_types::patch::Patch;
 
@@ -39,6 +39,16 @@ impl RoutinesServiceState {
             else {
                 continue;
             };
+            let Some(source) = cond.source.as_ref() else {
+                let store = self.store.clone();
+                let rid = routine.id.clone();
+                tokio::task::spawn_blocking(move || store.turn_off_without_source(&rid, now_ms))
+                    .await
+                    .map_err(internal_err)?
+                    .map_err(internal_err)?;
+                self.notify_changed();
+                continue;
+            };
             let poll_ms = if cond.poll_interval_ms >= MIN_ROUTINE_INTERVAL_MS {
                 cond.poll_interval_ms
             } else {
@@ -53,42 +63,13 @@ impl RoutinesServiceState {
                 .map_err(internal_err)?
                 .map_err(internal_err)?;
 
-            let reading_res = self.read_condition_for_routine(cond, now_ms).await;
-            let reading = match reading_res {
-                Ok(r) => r,
-                Err(err) => {
-                    let mut failed_state = previous.clone();
-                    failed_state.has_last_checked_at = true;
-                    failed_state.last_checked_at = now_ms;
-                    failed_state.consecutive_errors =
-                        failed_state.consecutive_errors.saturating_add(1);
-                    failed_state.has_last_error = true;
-                    failed_state.last_error = err.to_string().chars().take(1000).collect();
-
-                    let store = self.store.clone();
-                    let rid = routine.id.clone();
-                    tokio::task::spawn_blocking(move || {
-                        store.save_condition_state(&rid, failed_state, now_ms)?;
-                        store.set_next_run_at(&rid, Some(next_check_at), now_ms)
-                    })
-                    .await
-                    .map_err(internal_err)?
-                    .map_err(internal_err)?;
-
-                    checked.push(ConditionCheckOutcome {
-                        routine_id: routine.id.clone(),
-                        state: previous.state,
-                        fired: false,
-                        rearmed: false,
-                        has_value: previous.has_last_value,
-                        value: previous.last_value,
-                        has_fingerprint: previous.has_last_fingerprint,
-                        fingerprint: previous.last_fingerprint,
-                        error: err.to_string(),
-                    });
-                    continue;
-                }
-            };
+            let reading = read_local_repository_condition(
+                &source.repo_path,
+                &source.metric,
+                REPOSITORY_CONDITION_TIMEOUT,
+                now_ms,
+            )
+            .await;
 
             let evaluation = evaluate_condition_step(cond, &previous, &reading, now_ms);
             let next_state = evaluation.next_state.clone();
@@ -226,24 +207,5 @@ impl RoutinesServiceState {
             }
         }
         Ok(active)
-    }
-
-    async fn read_condition_for_routine(
-        &self,
-        cond: &ConditionTrigger,
-        now_ms: i64,
-    ) -> Result<ConditionReading, ConditionSourceError> {
-        let source = cond.source.as_ref().ok_or(ConditionSourceError::Missing)?;
-        if source.source_kind == "repository" {
-            Ok(read_local_repository_condition(
-                &source.repo_path,
-                &source.metric,
-                REPOSITORY_CONDITION_TIMEOUT,
-                now_ms,
-            )
-            .await)
-        } else {
-            Err(ConditionSourceError::ConnectorUnavailable)
-        }
     }
 }

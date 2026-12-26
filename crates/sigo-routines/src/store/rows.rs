@@ -46,14 +46,25 @@ pub(super) enum StoredTrigger {
 pub(super) enum StoredConditionSource {
     #[serde(rename = "repository", rename_all = "camelCase")]
     Repository { repo_path: String, metric: String },
-    #[serde(rename = "connector", rename_all = "camelCase")]
-    Connector {
-        connection_id: String,
-        tool_name: String,
-        #[serde(default)]
-        args: serde_json::Value,
-        metric: String,
-    },
+    /// Something a condition no longer watches; the Routine is off.
+    #[serde(other)]
+    Removed,
+}
+
+impl StoredConditionSource {
+    /// `None` also for a blank repository, which is how a Bot bundle writes a missing source.
+    fn into_source(self) -> Option<ConditionSource> {
+        match self {
+            Self::Repository { repo_path, metric } if !repo_path.is_empty() => {
+                Some(ConditionSource {
+                    source_kind: "repository".to_owned(),
+                    repo_path,
+                    metric,
+                })
+            }
+            Self::Repository { .. } | Self::Removed => None,
+        }
+    }
 }
 
 pub(super) fn trigger_kind_str(trigger: &RoutineTrigger) -> &'static str {
@@ -77,26 +88,11 @@ pub(super) fn encode_trigger_json(trigger: &RoutineTrigger) -> Result<String, St
                 .source
                 .as_ref()
                 .ok_or_else(|| StoreError::Io(std::io::Error::other("missing condition source")))?;
-            let stored_src = if src.source_kind == "connector" {
-                let args: serde_json::Value = if src.args_json.is_empty() {
-                    serde_json::json!({})
-                } else {
-                    serde_json::from_str(&src.args_json).unwrap_or_else(|_| serde_json::json!({}))
-                };
-                StoredConditionSource::Connector {
-                    connection_id: src.connection_id.clone(),
-                    tool_name: src.tool_name.clone(),
-                    args,
-                    metric: src.metric.clone(),
-                }
-            } else {
-                StoredConditionSource::Repository {
+            StoredTrigger::Condition {
+                source: StoredConditionSource::Repository {
                     repo_path: src.repo_path.clone(),
                     metric: src.metric.clone(),
-                }
-            };
-            StoredTrigger::Condition {
-                source: stored_src,
+                },
                 operator: c.operator.clone(),
                 threshold: c.has_threshold.then_some(c.threshold),
                 rearm_threshold: c.has_rearm_threshold.then_some(c.rearm_threshold),
@@ -145,40 +141,15 @@ pub(super) fn decode_trigger_json(raw: &str) -> Result<RoutineTrigger, rusqlite:
             threshold,
             rearm_threshold,
             poll_interval_ms,
-        } => {
-            let proto_source = match source {
-                StoredConditionSource::Repository { repo_path, metric } => ConditionSource {
-                    source_kind: "repository".to_owned(),
-                    repo_path,
-                    metric,
-                    connection_id: String::new(),
-                    tool_name: String::new(),
-                    args_json: String::new(),
-                },
-                StoredConditionSource::Connector {
-                    connection_id,
-                    tool_name,
-                    args,
-                    metric,
-                } => ConditionSource {
-                    source_kind: "connector".to_owned(),
-                    repo_path: String::new(),
-                    metric,
-                    connection_id,
-                    tool_name,
-                    args_json: serde_json::to_string(&args).unwrap_or_else(|_| "{}".to_owned()),
-                },
-            };
-            TriggerOneof::Condition(ConditionTrigger {
-                source: Some(proto_source),
-                operator,
-                has_threshold: threshold.is_some(),
-                threshold: threshold.unwrap_or(0.0),
-                has_rearm_threshold: rearm_threshold.is_some(),
-                rearm_threshold: rearm_threshold.unwrap_or(0.0),
-                poll_interval_ms,
-            })
-        }
+        } => TriggerOneof::Condition(ConditionTrigger {
+            source: source.into_source(),
+            operator,
+            has_threshold: threshold.is_some(),
+            threshold: threshold.unwrap_or(0.0),
+            has_rearm_threshold: rearm_threshold.is_some(),
+            rearm_threshold: rearm_threshold.unwrap_or(0.0),
+            poll_interval_ms,
+        }),
         StoredTrigger::Webhook {
             route_id,
             masked_url,
@@ -259,7 +230,7 @@ pub(super) fn query_routine_by_id(
         .query_row(
             "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
                     trigger_json, model_slot, enabled, cooldown_ms, last_notified_at,
-                    last_fired_at, next_run_at, version, created_at, updated_at
+                    last_fired_at, next_run_at, version, created_at, updated_at, disabled_reason
              FROM routine_routines
              WHERE id = ?1",
             params![routine_id],
@@ -278,7 +249,7 @@ pub(super) fn attach_condition_state_if_needed(
 ) -> Result<(), StoreError> {
     if matches!(
         routine.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
-        Some(TriggerOneof::Condition(_))
+        Some(TriggerOneof::Condition(condition)) if condition.source.is_some()
     ) {
         let state = query_condition_state(conn, &routine.id)?
             .unwrap_or_else(create_uninitialized_condition_state);
@@ -389,6 +360,7 @@ pub(super) fn map_routine_row(row: &Row<'_>) -> rusqlite::Result<RoutineSummary>
     let last_notified_at: Option<i64> = row.get(10)?;
     let last_fired_at: Option<i64> = row.get(11)?;
     let next_run_at: Option<i64> = row.get(12)?;
+    let disabled_reason: Option<String> = row.get(16)?;
     Ok(RoutineSummary {
         id: row.get(0)?,
         environment_id: row.get(1)?,
@@ -409,6 +381,8 @@ pub(super) fn map_routine_row(row: &Row<'_>) -> rusqlite::Result<RoutineSummary>
         condition_state: None,
         created_at: row.get(14)?,
         updated_at: row.get(15)?,
+        has_disabled_reason: disabled_reason.is_some(),
+        disabled_reason: disabled_reason.unwrap_or_default(),
     })
 }
 

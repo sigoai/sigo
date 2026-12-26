@@ -420,8 +420,7 @@ pub fn format_trigger_summary(trigger: &RoutineTrigger) -> String {
                 _ => "changed",
             };
             let source_label = match cond.source.as_ref() {
-                Some(src) if src.source_kind == "repository" => format!("repo {}", src.metric),
-                Some(src) => format!("{} ({})", src.tool_name, src.metric),
+                Some(src) => format!("repo {}", src.metric),
                 None => "condition".to_owned(),
             };
             if cond.operator == "changed" {

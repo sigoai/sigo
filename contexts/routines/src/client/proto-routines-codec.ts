@@ -12,7 +12,6 @@ import {
   type RoutineTriggerInput as ProtoRoutineTriggerInput,
   type SealedWebhookDelivery,
 } from "@sigo/daemon-protocol";
-import { z } from "zod";
 
 import {
   conditionOperatorSchema,
@@ -27,18 +26,6 @@ import {
   type RoutineTriggerInput,
   type IngestSealedWebhookRequest,
 } from "../contract.ts";
-
-const jsonObjectSchema = z.record(z.string(), z.unknown());
-
-function parseConnectorArgsJson(raw: string): Record<string, unknown> {
-  if (!raw.trim()) return {};
-  try {
-    const parsed = jsonObjectSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : {};
-  } catch {
-    return {};
-  }
-}
 
 export function encodeProtoTriggerInput(
   input: RoutineTriggerInput,
@@ -62,26 +49,11 @@ export function encodeProtoTriggerInput(
       trigger: {
         case: "condition",
         value: createProto(ConditionTriggerSchema, {
-          source: createProto(
-            ConditionSourceSchema,
-            input.source.sourceKind === "repository"
-              ? {
-                  sourceKind: "repository",
-                  repoPath: input.source.repoPath.trim(),
-                  metric: input.source.metric,
-                  connectionId: "",
-                  toolName: "",
-                  argsJson: "",
-                }
-              : {
-                  sourceKind: "connector",
-                  repoPath: "",
-                  metric: input.source.metric.trim(),
-                  connectionId: input.source.connectionId.trim(),
-                  toolName: input.source.toolName.trim(),
-                  argsJson: JSON.stringify(input.source.args),
-                },
-          ),
+          source: createProto(ConditionSourceSchema, {
+            sourceKind: input.source.sourceKind,
+            repoPath: input.source.repoPath.trim(),
+            metric: input.source.metric,
+          }),
           operator: input.operator,
           hasThreshold: input.threshold !== undefined,
           threshold: input.threshold ?? 0,
@@ -121,7 +93,8 @@ export function encodeProtoSealedDelivery(
   };
 }
 
-function decodeProtoTrigger(proto: ProtoRoutineTrigger | undefined): RoutineTrigger {
+/** `null` for a condition without a repository to watch: the Routine is off and needs a trigger. */
+function decodeProtoTrigger(proto: ProtoRoutineTrigger | undefined): RoutineTrigger | null {
   const inner = proto?.trigger;
   if (!inner || inner.case === undefined) {
     throw new Error("Missing routine trigger in protobuf response.");
@@ -139,26 +112,14 @@ function decodeProtoTrigger(proto: ProtoRoutineTrigger | undefined): RoutineTrig
   if (inner.case === "condition") {
     const c = inner.value;
     const src = c.source;
-    if (!src) {
-      throw new Error("Missing condition source in protobuf response.");
-    }
-    const source =
-      src.sourceKind === "connector"
-        ? {
-            sourceKind: "connector" as const,
-            connectionId: src.connectionId,
-            toolName: src.toolName,
-            args: parseConnectorArgsJson(src.argsJson),
-            metric: src.metric,
-          }
-        : {
-            sourceKind: "repository" as const,
-            repoPath: src.repoPath,
-            metric: repositoryConditionMetricSchema.parse(src.metric),
-          };
+    if (src?.sourceKind !== "repository") return null;
     return {
       kind: "condition",
-      source,
+      source: {
+        sourceKind: "repository",
+        repoPath: src.repoPath,
+        metric: repositoryConditionMetricSchema.parse(src.metric),
+      },
       operator: conditionOperatorSchema.parse(c.operator),
       ...(c.hasThreshold && { threshold: c.threshold }),
       ...(c.hasRearmThreshold && { rearmThreshold: c.rearmThreshold }),
@@ -213,6 +174,7 @@ export function decodeProtoRoutineSummary(proto: ProtoRoutineSummary): RoutineSu
     }),
     createdAt: proto.createdAt,
     updatedAt: proto.updatedAt,
+    disabledReason: proto.hasDisabledReason ? proto.disabledReason : null,
   });
 }
 
