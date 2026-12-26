@@ -464,7 +464,7 @@ pub(super) fn build_tool_result_entry(
         if agent_status == "async_launched" {
             let mut entry = make(String::new(), 0);
             entry.background = true;
-            entry.task_id = Some(truncate_chars(agent_id, 256));
+            entry.task_id = truncate_chars(agent_id, 256).parse().ok();
             return Entry::ToolResult(entry);
         }
         if agent_status == "completed" {
@@ -517,7 +517,7 @@ pub(super) fn build_tool_result_entry(
         if let Some(task_id) = bg_task_id {
             let mut entry = make(String::new(), 0);
             entry.background = true;
-            entry.task_id = Some(task_id.to_owned());
+            entry.task_id = task_id.parse().ok();
             return Entry::ToolResult(entry);
         }
     }

@@ -1,7 +1,7 @@
 //! What an adapter reads out of an agent's transcript, before it becomes a Chat state (ADR-0102).
 //! It never leaves the Host daemon.
 
-use sigo_types::id::ProviderToolId;
+use sigo_types::id::{ProviderTaskId, ProviderToolId};
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Entry {
     Message(MessageEntry),
@@ -183,7 +183,7 @@ pub(crate) struct ToolResultEntry {
     pub removed: u32,
     /// The call only started something that goes on by itself.
     pub background: bool,
-    pub task_id: Option<String>,
+    pub task_id: Option<ProviderTaskId>,
     pub tool_count: Option<u32>,
     pub duration_ms: Option<u64>,
     pub parent: Option<String>,

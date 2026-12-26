@@ -39,6 +39,8 @@ pub enum PreviewError {
     Unavailable(#[from] RuntimeUnavailable),
     #[error(transparent)]
     Rpc(#[from] RpcError),
+    #[error("Runtime returned an invalid Live Preview identifier: {0}")]
+    InvalidId(#[from] sigo_types::id::IdError),
 }
 
 impl From<PreviewError> for Trailer {
@@ -56,6 +58,11 @@ impl From<PreviewError> for Trailer {
                 message,
                 details,
             },
+            PreviewError::InvalidId(error) => Self::error(
+                StatusCode::Unavailable,
+                codes::RUNTIME_UNAVAILABLE,
+                format!("Runtime returned an invalid Live Preview identifier: {error}"),
+            ),
             PreviewError::Rpc(other) => Self::error(
                 StatusCode::Unavailable,
                 codes::RUNTIME_UNAVAILABLE,
@@ -148,11 +155,17 @@ impl RuntimeClient {
             ok: response.ok,
             reason: response.reason,
             note: response.note,
-            proof_id: response.proof_id,
+            proof_id: response.proof_id.map(TryInto::try_into).transpose()?,
             title: response.title,
             target_url: response.target_url,
-            terminal_core_id: response.terminal_core_id,
-            terminal_address: response.terminal_address,
+            terminal_core_id: response
+                .terminal_core_id
+                .map(TryInto::try_into)
+                .transpose()?,
+            terminal_address: response
+                .terminal_address
+                .map(TryInto::try_into)
+                .transpose()?,
         })
     }
 

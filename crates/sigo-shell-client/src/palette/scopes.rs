@@ -4,7 +4,7 @@ use super::{
     PaletteTargetId, SpaceId, SpaceKey, TerminalId, bot_candidate, bot_conversation_candidate,
     command_candidate, computer_candidate, inbox_candidate, plain_span, score_candidate,
     space_candidate, space_key, split_highlight, status_dot_for_agent_state, terminal_candidate,
-    terminal_copy_id, terminal_row_id, tile_initial, tile_tone_for_key, web_result_candidate,
+    terminal_copy_text, terminal_row_id, tile_initial, tile_tone_for_key, web_result_candidate,
     workspace_candidate,
 };
 
@@ -190,7 +190,7 @@ pub(super) fn project_inside_space(
                         target_route: String::new(),
                         inbox_target: None,
                         pane_id: None,
-                        copy_id: None,
+                        copy_text: None,
                         environment_id: request.active_environment_id.clone(),
                         core_id: request.active_core_id.clone(),
                         space_id: Some(space_id.to_owned()),
@@ -245,7 +245,7 @@ pub(super) fn project_inside_space(
                         target_route: String::new(),
                         inbox_target: None,
                         pane_id: pane.pane_id.clone(),
-                        copy_id: Some(
+                        copy_text: Some(
                             index
                                 .terminals
                                 .iter()
@@ -256,7 +256,7 @@ pub(super) fn project_inside_space(
                                             == Some(&terminal.environment_id)
                                         && terminal.terminal_id == pane.terminal_id
                                 })
-                                .map_or_else(|| pane.terminal_id.to_string(), terminal_copy_id),
+                                .map_or_else(|| pane.terminal_id.to_string(), terminal_copy_text),
                         ),
                         environment_id: request.active_environment_id.clone(),
                         core_id: request.active_core_id.clone(),

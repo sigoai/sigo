@@ -290,6 +290,8 @@ define_ids! {
     WorkspaceScopeId: 4096, is_opaque;
     /// A tool invocation in a provider transcript.
     ProviderToolId: 4096, is_opaque;
+    /// An external transcript task, independent of a durable Sigo Bot task.
+    ProviderTaskId: 1024, is_opaque;
     /// A row or detail in a Chat conversation.
     ChatRowId: 4096, is_opaque;
     /// One question in an answerable Chat request.

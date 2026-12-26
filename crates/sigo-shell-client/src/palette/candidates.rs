@@ -100,7 +100,7 @@ pub(super) fn space_candidate(
             target_route: String::new(),
             inbox_target: None,
             pane_id: None,
-            copy_id: None,
+            copy_text: None,
             environment_id: Some(space.environment_id.clone()),
             core_id: Some(space.core_id.clone()),
             space_id: Some(space.space_id.clone()),
@@ -128,7 +128,7 @@ pub(super) fn terminal_row_id(
         .ok()
 }
 
-pub(super) fn terminal_copy_id(terminal: &PaletteTerminalItem) -> String {
+pub(super) fn terminal_copy_text(terminal: &PaletteTerminalItem) -> String {
     match terminal.machine_name.as_deref().map(str::trim) {
         Some(machine) if terminal.is_remote_machine && !machine.is_empty() => {
             format!("{machine}/{}", terminal.terminal_id)
@@ -223,7 +223,7 @@ pub(super) fn terminal_candidate(terminal: &PaletteTerminalItem) -> Option<Candi
             target_route: String::new(),
             inbox_target: None,
             pane_id: terminal.pane_id.clone(),
-            copy_id: Some(terminal_copy_id(terminal)),
+            copy_text: Some(terminal_copy_text(terminal)),
             environment_id: Some(terminal.environment_id.clone()),
             core_id: Some(terminal.core_id.clone()),
             space_id: terminal.space_id.clone(),
@@ -287,7 +287,7 @@ pub(super) fn computer_candidate(computer: &PaletteComputerItem) -> Option<Candi
             target_route: String::new(),
             inbox_target: None,
             pane_id: None,
-            copy_id: None,
+            copy_text: None,
             environment_id: Some(computer.environment_id.clone()),
             core_id: None,
             space_id: None,
@@ -385,8 +385,8 @@ pub(super) fn inbox_candidate(
             target_route: String::new(),
             inbox_target: Some(entry.target.clone()),
             pane_id: indexed.and_then(|terminal| terminal.pane_id.clone()),
-            copy_id: entry.target.as_terminal().map(|target| {
-                indexed.map_or_else(|| target.terminal_id.to_string(), terminal_copy_id)
+            copy_text: entry.target.as_terminal().map(|target| {
+                indexed.map_or_else(|| target.terminal_id.to_string(), terminal_copy_text)
             }),
             environment_id: Some(entry.target.environment_id().to_owned()),
             core_id: entry
@@ -455,7 +455,7 @@ pub(super) fn bot_candidate(bot: &PaletteBotItem) -> Option<Candidate> {
             target_route: bot.route.clone(),
             inbox_target: None,
             pane_id: None,
-            copy_id: None,
+            copy_text: None,
             environment_id: Some(bot.environment_id.clone()),
             core_id: None,
             space_id: None,
@@ -527,7 +527,7 @@ pub(super) fn workspace_candidate(ws: &PaletteWorkspaceItem) -> Option<Candidate
             target_route: ws.route.clone(),
             inbox_target: None,
             pane_id: None,
-            copy_id: None,
+            copy_text: None,
             environment_id: None,
             core_id: None,
             space_id: None,
@@ -626,7 +626,7 @@ pub(super) fn web_result_candidate(item: &PaletteWebResultItem) -> Option<Candid
             target_route: item.route.clone(),
             inbox_target: None,
             pane_id: None,
-            copy_id: None,
+            copy_text: None,
             environment_id: None,
             core_id: None,
             space_id: None,
@@ -684,7 +684,7 @@ pub(super) fn command_candidate(cmd: &PaletteCommandInput) -> Candidate {
             target_route: String::new(),
             inbox_target: None,
             pane_id: None,
-            copy_id: None,
+            copy_text: None,
             environment_id: None,
             core_id: None,
             space_id: None,

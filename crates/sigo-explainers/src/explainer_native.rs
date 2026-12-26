@@ -1,4 +1,4 @@
-use sigo_types::id::EnvironmentId;
+use sigo_types::id::{AccountId, EnvironmentId, WorkspaceId};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -42,8 +42,8 @@ enum Action {
 struct Request {
     id: Option<String>,
     version: Option<u32>,
-    workspace_id: Option<String>,
-    account_id: String,
+    workspace_id: Option<WorkspaceId>,
+    account_id: AccountId,
     service_origin: String,
     confirmed: bool,
 }
@@ -67,7 +67,7 @@ impl NativeExplainerClient {
             .flatten()
             .filter(|link| {
                 link.ended.is_none()
-                    && link.account_id.as_str() == request.account_id
+                    && link.account_id == request.account_id
                     && link.service_origin == request.service_origin
             })
             .ok_or_else(link_unavailable)?;
@@ -154,11 +154,9 @@ async fn execute(
     }
 
     let mut inspect = json!({ "action": "inspect", "id": id });
-    let workspace_id = request.workspace_id.as_deref();
+    let workspace_id = request.workspace_id.as_ref().map(WorkspaceId::as_str);
     if action == Action::Share {
-        let workspace = workspace_id
-            .filter(|id| !id.is_empty() && id.len() <= 256)
-            .ok_or_else(|| invalid("A Workspace ID is required."))?;
+        let workspace = workspace_id.ok_or_else(|| invalid("A Workspace ID is required."))?;
         set_json_field(&mut inspect, "workspaceId", json!(workspace));
     }
     let summary = service.send(inspect).await?;

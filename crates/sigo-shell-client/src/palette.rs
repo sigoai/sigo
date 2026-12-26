@@ -11,7 +11,7 @@ mod scopes;
 use candidates::{
     SpaceKey, bot_candidate, bot_conversation_candidate, command_candidate, computer_candidate,
     inbox_candidate, space_candidate, space_key, status_dot_for_agent_state, terminal_candidate,
-    terminal_copy_id, terminal_row_id, web_result_candidate, workspace_candidate,
+    terminal_copy_text, terminal_row_id, web_result_candidate, workspace_candidate,
 };
 use hints::{build_chips, compute_hints};
 pub use ranking::split_highlight;
@@ -788,19 +788,19 @@ mod tests {
         };
         let row = terminal_candidate(&index.terminals[0]).unwrap().row;
         assert_eq!(row.pane_id.as_ref().map(PaneId::as_str), Some("p-1"));
-        assert_eq!(row.copy_id.as_deref(), Some("vps-tokyo/t7"));
+        assert_eq!(row.copy_text.as_deref(), Some("vps-tokyo/t7"));
         assert_eq!(row.core_id.as_ref().map(CoreId::as_str), Some("core-1"));
         let same = inbox_candidate(&inbox("core-1"), &index.terminals)
             .unwrap()
             .row;
         assert_eq!(same.pane_id.as_ref().map(PaneId::as_str), Some("p-1"));
-        assert_eq!(same.copy_id.as_deref(), Some("vps-tokyo/t7"));
+        assert_eq!(same.copy_text.as_deref(), Some("vps-tokyo/t7"));
         // The same ID on another core is another terminal.
         let other = inbox_candidate(&inbox("core-2"), &index.terminals)
             .unwrap()
             .row;
         assert_eq!(other.pane_id, None);
-        assert_eq!(other.copy_id.as_deref(), Some("t7"));
+        assert_eq!(other.copy_text.as_deref(), Some("t7"));
     }
 
     #[test]
