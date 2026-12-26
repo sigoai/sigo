@@ -66,7 +66,7 @@ function entryProblem(entry) {
   return null;
 }
 
-function readCatalog(root) {
+export function readCatalog(root) {
   const { connectors } = JSON.parse(readFileSync(join(root, CATALOG_JSON), "utf8"));
   if (!Array.isArray(connectors)) return { violations: [`${CATALOG_JSON}: needs "connectors"`] };
   const violations = [];
