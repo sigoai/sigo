@@ -1,5 +1,6 @@
 //! Live verification and non-destructive delivery to the original publishing conversation.
 
+use sigo_types::id::CoreId;
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
@@ -62,17 +63,13 @@ pub(super) fn is_bot_lineage(address: &str, terminals: &[Terminal]) -> bool {
 
 pub(super) async fn verify_live_original_conversation(
     state: &ExplainerDeps,
-    core_id: &str,
+    core_id: &CoreId,
     address: &str,
     expected_created_at: Option<u64>,
     expected_agent: &str,
     expected_conversation_id: &str,
 ) -> LiveOriginalLookup {
-    if core_id.is_empty()
-        || address.is_empty()
-        || address.contains('/')
-        || expected_conversation_id.is_empty()
-    {
+    if address.is_empty() || address.contains('/') || expected_conversation_id.is_empty() {
         return LiveOriginalLookup::Unavailable;
     }
     let Some((_, session)) = state.streams.find_core_session(core_id).await else {
@@ -128,7 +125,7 @@ pub(super) async fn verify_live_original_conversation(
 
 pub(super) async fn inspect_original_delivery(
     state: &ExplainerDeps,
-    core_id: &str,
+    core_id: &CoreId,
     address: &str,
     expected_created_at: Option<u64>,
     expected_agent: &str,

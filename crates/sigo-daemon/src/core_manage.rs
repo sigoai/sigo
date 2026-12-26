@@ -893,7 +893,7 @@ async fn probe_single_candidate(socket: &Path) -> CoreCandidate {
             terminals: None,
         };
     };
-    let core_id = session.core_id().to_owned();
+    let core_id = session.core_id().to_string();
     let terminals = match tokio::time::timeout(
         CORE_CONNECT_TIMEOUT,
         session.terminal_list(TerminalListParams {

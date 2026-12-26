@@ -139,7 +139,11 @@ fn signing_bytes(account: &str, intent: &FollowUpIntent) -> Vec<u8> {
     .into_bytes()
 }
 
-pub(super) fn verify_job(job: &FollowUpJob, account: &str, environment: &str) -> Option<String> {
+pub(super) fn verify_job(
+    job: &FollowUpJob,
+    account: &str,
+    environment: &str,
+) -> Option<sigo_types::id::DeviceId> {
     let intent = &job.intent;
     let valid_id = |value: &str| uuid::Uuid::parse_str(value).is_ok();
     let valid_number = |value| (1..=(1u64 << 53) - 1).contains(&value);
@@ -202,7 +206,7 @@ pub(super) fn verify_job(job: &FollowUpJob, account: &str, environment: &str) ->
     UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &point)
         .verify(&signing_bytes(account, intent), &signature)
         .ok()?;
-    Some(identify_channel_device(&point))
+    identify_channel_device(&point).ok()
 }
 
 #[cfg(test)]
@@ -215,7 +219,7 @@ mod tests {
             serde_json::from_str(include_str!("proof-fixture.json")).unwrap();
         let device = verify_job(&job, "test-account", "test-environment").unwrap();
         assert_eq!(
-            device,
+            device.as_str(),
             "4aeaf9fe42474cdb5156b5348603d7952e924906b7d49536d5c87405ae740b80"
         );
         assert!(verify_job(&job, "another-account", "test-environment").is_none());
@@ -255,9 +259,11 @@ mod tests {
         normalize_p256_low_s(&mut sig);
         job.intent.signature = URL_SAFE_NO_PAD.encode(sig);
 
-        let expected_device = identify_channel_device(pub_bytes.try_into().unwrap());
+        let expected_device = identify_channel_device(pub_bytes.try_into().unwrap()).unwrap();
         assert_eq!(
-            verify_job(&job, "test-account", "test-environment").as_deref(),
+            verify_job(&job, "test-account", "test-environment")
+                .as_ref()
+                .map(|id| id.as_str()),
             Some(expected_device.as_str())
         );
 
@@ -292,7 +298,7 @@ mod tests {
         let key_pair =
             EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref()).unwrap();
         let pub_bytes = key_pair.public_key().as_ref();
-        let expected_device = identify_channel_device(pub_bytes.try_into().unwrap());
+        let expected_device = identify_channel_device(pub_bytes.try_into().unwrap()).unwrap();
 
         let sign_job = |job: &mut FollowUpJob| {
             job.intent.public_key.x = URL_SAFE_NO_PAD.encode(&pub_bytes[1..33]);
@@ -319,7 +325,9 @@ mod tests {
         }];
         sign_job(&mut job);
         assert_eq!(
-            verify_job(&job, "test-account", "test-environment").as_deref(),
+            verify_job(&job, "test-account", "test-environment")
+                .as_ref()
+                .map(|id| id.as_str()),
             Some(expected_device.as_str())
         );
 
@@ -338,7 +346,9 @@ mod tests {
         check_job.intent.kind = Some("code-check".into());
         sign_job(&mut check_job);
         assert_eq!(
-            verify_job(&check_job, "test-account", "test-environment").as_deref(),
+            verify_job(&check_job, "test-account", "test-environment")
+                .as_ref()
+                .map(|id| id.as_str()),
             Some(expected_device.as_str())
         );
         check_job.intent.kind = None;

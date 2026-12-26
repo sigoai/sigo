@@ -1,3 +1,4 @@
+use sigo_types::id::{ExplainerId, ExplainerPublishId};
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -29,8 +30,8 @@ impl ExplainerFollowUps {
 }
 
 pub(crate) struct ExplainerAssignment {
-    pub(crate) explainer_id: String,
-    pub(crate) publish_id: String,
+    pub(crate) explainer_id: ExplainerId,
+    pub(crate) publish_id: ExplainerPublishId,
 }
 
 pub(crate) async fn assignment_for_caller(
@@ -54,8 +55,8 @@ fn assignment_from_attempt(
         ledger::Phase::Active | ledger::Phase::SendingToOriginal
     ) {
         return Ok(Some(ExplainerAssignment {
-            explainer_id: attempt.claim.id,
-            publish_id: attempt.claim.attempt,
+            explainer_id: attempt.claim.id.parse().map_err(|_| unavailable())?,
+            publish_id: attempt.claim.attempt.parse().map_err(|_| unavailable())?,
         }));
     }
     // Original conversation terminals return to normal publishing once the active follow-up settles
@@ -67,8 +68,8 @@ fn assignment_from_attempt(
     }
     if matches!(attempt.outcome, Some(FollowUpOutcome::Answered { .. })) {
         return Ok(Some(ExplainerAssignment {
-            explainer_id: attempt.claim.id,
-            publish_id: attempt.claim.attempt,
+            explainer_id: attempt.claim.id.parse().map_err(|_| unavailable())?,
+            publish_id: attempt.claim.attempt.parse().map_err(|_| unavailable())?,
         }));
     }
     Err(permission_denied())
@@ -113,7 +114,7 @@ async fn find_assignment(
     // Refuse an unbound publication until that assignment is visible.
     let (_, core) = state
         .streams
-        .find_core_session(pane.terminal.core_id.as_str())
+        .find_core_session(&pane.terminal.core_id)
         .await
         .ok_or_else(unavailable)?;
     let terminal = tokio::time::timeout(
@@ -320,7 +321,7 @@ mod tests {
                 attempt: "attempt-1".into(),
             },
             phase,
-            core_id: Some("local".into()),
+            core_id: Some("local".parse().unwrap()),
             pane_created_at: Some(99),
             terminal: None,
             outcome: None,

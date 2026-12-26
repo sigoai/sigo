@@ -251,6 +251,12 @@ define_ids! {
     ReceiptId: 256, is_opaque;
     /// A Workspace replica partition identified by service and account.
     WorkspaceScopeId: 4096, is_opaque;
+    /// An Explainer published by a Workspace participant.
+    ExplainerId: 128, is_opaque;
+    /// One idempotent Explainer publication.
+    ExplainerPublishId: 128, is_opaque;
+    /// The local owner's pending consent for queued publications.
+    ExplainerConsentId: 128, is_opaque;
     /// A **Document**.
     DocumentId: 128, is_opaque;
 }

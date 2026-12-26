@@ -1,3 +1,6 @@
+use sigo_types::id::{
+    AccountId, CoreId, EnvironmentId, ExplainerConsentId, ExplainerId, ExplainerPublishId,
+};
 use std::path::Path;
 
 use rusqlite::{OptionalExtension, params};
@@ -34,8 +37,8 @@ pub(crate) const SCHEMA_PLAN: SchemaPlan = SchemaPlan {
 #[derive(Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Scope {
     pub service: String,
-    pub account: String,
-    pub environment: String,
+    pub account: AccountId,
+    pub environment: EnvironmentId,
 }
 
 impl Scope {
@@ -46,7 +49,7 @@ impl Scope {
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub(crate) struct Publication {
-    pub explainer_id: Option<String>,
+    pub explainer_id: Option<ExplainerId>,
     pub title: String,
     pub html: String,
     pub source_note: String,
@@ -57,10 +60,13 @@ pub(crate) struct Publication {
 }
 
 impl Publication {
-    pub(crate) fn as_request<'a>(&'a self, publish_id: &'a str) -> PublishExplainer<'a> {
+    pub(crate) fn as_request<'a>(
+        &'a self,
+        publish_id: &'a ExplainerPublishId,
+    ) -> PublishExplainer<'a> {
         PublishExplainer {
-            publish_id,
-            id: self.explainer_id.as_deref(),
+            publish_id: publish_id.as_str(),
+            id: self.explainer_id.as_ref().map(ExplainerId::as_str),
             title: &self.title,
             html: &self.html,
             source_note: &self.source_note,
@@ -85,15 +91,15 @@ pub(crate) enum Stage {
 }
 
 pub(crate) struct Entry {
-    pub id: String,
+    pub id: ExplainerPublishId,
     pub input: Publication,
     pub stage: Stage,
 }
 
 pub(crate) struct Pending {
-    pub id: String,
+    pub id: ExplainerConsentId,
     pub title: String,
-    pub terminal_core_id: Option<String>,
+    pub terminal_core_id: Option<CoreId>,
     pub terminal_address: Option<String>,
 }
 
@@ -124,11 +130,11 @@ impl Outbox {
     pub(crate) async fn submit(
         &self,
         scope: &Scope,
-        id: &str,
+        id: &ExplainerPublishId,
         input: &Publication,
     ) -> Result<SubmitOutcome, StoreError> {
         let scope = scope.key()?;
-        let id = id.to_owned();
+        let id = id.to_string();
         let payload = serialize(input)?;
         self.0
             .write_async(move |conn| {
@@ -189,9 +195,9 @@ impl Outbox {
                         [scope],
                         |row| {
                             Ok(Pending {
-                                id: row.get(0)?,
+                                id: sigo_store::row_id(row, 0)?,
                                 title: row.get(1)?,
-                                terminal_core_id: row.get(2)?,
+                                terminal_core_id: sigo_store::row_optional_id(row, 2)?,
                                 terminal_address: row.get(3)?,
                             })
                         },
@@ -205,11 +211,11 @@ impl Outbox {
     pub(crate) async fn decide(
         &self,
         scope: &Scope,
-        request: &str,
+        request: &ExplainerConsentId,
         approve: bool,
     ) -> Result<bool, StoreError> {
         let scope = scope.key()?;
-        let request = request.to_owned();
+        let request = request.to_string();
         self.0.write_async(move |conn| {
             let tx = conn.transaction()?;
             let rows = if approve {
@@ -240,13 +246,20 @@ impl Outbox {
         let scope = scope.key()?;
         self.0
             .read_async(move |conn| {
-                let row: Option<(String, String, i32, i64)> = conn
+                let row: Option<(ExplainerPublishId, String, i32, i64)> = conn
                     .query_row(
                         "SELECT q.id, q.payload, q.stage, q.offered_at FROM queued_publications q
                  JOIN publication_consent c USING (scope)
                  WHERE q.scope = ?1 AND c.approved = 1 AND q.stage < 2 ORDER BY q.seq LIMIT 1",
                         [scope],
-                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                        |row| {
+                            Ok((
+                                sigo_store::row_id(row, 0)?,
+                                row.get(1)?,
+                                row.get(2)?,
+                                row.get(3)?,
+                            ))
+                        },
                     )
                     .optional()?;
                 let Some((id, payload, stage, _)) = row.filter(|row| row.3 <= now_ms) else {
@@ -287,11 +300,11 @@ impl Outbox {
     pub(crate) async fn seal(
         &self,
         scope: &Scope,
-        id: &str,
+        id: &ExplainerPublishId,
         html: &str,
     ) -> Result<bool, StoreError> {
         let scope = scope.key()?;
-        let id = id.to_owned();
+        let id = id.to_string();
         let html = html.to_owned();
         self.0
             .write_async(move |conn| {
@@ -307,11 +320,11 @@ impl Outbox {
     pub(crate) async fn defer(
         &self,
         scope: &Scope,
-        id: &str,
+        id: &ExplainerPublishId,
         until_ms: i64,
     ) -> Result<(), StoreError> {
         let scope = scope.key()?;
-        let id = id.to_owned();
+        let id = id.to_string();
         self.0
             .write_async(move |conn| {
                 conn.execute(
@@ -326,15 +339,19 @@ impl Outbox {
     pub(crate) async fn complete(
         &self,
         scope: &Scope,
-        id: &str,
+        id: &ExplainerPublishId,
         _receipt: &ExplainerPublication,
     ) -> Result<(), StoreError> {
         self.remove(scope, id).await
     }
 
-    pub(crate) async fn fail(&self, scope: &Scope, id: &str) -> Result<(), StoreError> {
+    pub(crate) async fn fail(
+        &self,
+        scope: &Scope,
+        id: &ExplainerPublishId,
+    ) -> Result<(), StoreError> {
         let scope = scope.key()?;
-        let id = id.to_owned();
+        let id = id.to_string();
         self.0
             .write_async(move |conn| {
                 conn.execute(
@@ -346,9 +363,13 @@ impl Outbox {
             .await
     }
 
-    pub(crate) async fn remove(&self, scope: &Scope, id: &str) -> Result<(), StoreError> {
+    pub(crate) async fn remove(
+        &self,
+        scope: &Scope,
+        id: &ExplainerPublishId,
+    ) -> Result<(), StoreError> {
         let scope = scope.key()?;
-        let id = id.to_owned();
+        let id = id.to_string();
         self.0
             .write_async(move |conn| {
                 conn.execute(
@@ -378,11 +399,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sigo-explainer-test-{}", Uuid::new_v4()));
         let scope = Scope {
             service: "https://service.example".into(),
-            account: "account-1".into(),
-            environment: "computer-1".into(),
+            account: "account-1".parse().unwrap(),
+            environment: "computer-1".parse().unwrap(),
         };
-        let first = Uuid::new_v4().to_string();
-        let second = Uuid::new_v4().to_string();
+        let first = Uuid::new_v4().to_string().parse().unwrap();
+        let second = Uuid::new_v4().to_string().parse().unwrap();
         let input = Publication {
             html: "<h1>私有</h1>".into(),
             title: "Example".into(),
@@ -402,7 +423,7 @@ mod tests {
         assert!(store.next(&scope, 100).await.unwrap().is_none());
         let request = store.pending(&scope).await.unwrap().unwrap();
         let different = Scope {
-            account: "different-account".into(),
+            account: "different-account".parse().unwrap(),
             ..scope.clone()
         };
         assert!(!store.decide(&different, &request.id, true).await.unwrap());
@@ -450,8 +471,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sigo-outbox-due-{}", Uuid::new_v4()));
         let scope = Scope {
             service: "https://service.example".into(),
-            account: "account-1".into(),
-            environment: "computer-1".into(),
+            account: "account-1".parse().unwrap(),
+            environment: "computer-1".parse().unwrap(),
         };
         let input = Publication {
             html: "<p>Due fixture</p>".into(),
@@ -461,8 +482,8 @@ mod tests {
         };
         let store = Outbox::open(&dir).await.unwrap();
         assert_eq!(store.next_due_ms(&scope).await.unwrap(), None);
-        let first = Uuid::new_v4().to_string();
-        let second = Uuid::new_v4().to_string();
+        let first = Uuid::new_v4().to_string().parse().unwrap();
+        let second = Uuid::new_v4().to_string().parse().unwrap();
         assert_eq!(
             store.submit(&scope, &first, &input).await.unwrap(),
             SubmitOutcome::WaitingForOwner

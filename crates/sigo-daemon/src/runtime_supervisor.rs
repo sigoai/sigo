@@ -38,6 +38,7 @@ use sigo_rpc::{
 };
 use sigo_store::StoreError;
 use sigo_types::error::{DomainError, codes};
+use sigo_types::id::{BotId, EnvironmentId, ProofId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::net::UnixStream;
@@ -200,7 +201,7 @@ impl RuntimeUnavailable {
 #[derive(Debug, Clone)]
 pub(crate) struct RuntimeSupervisorConfig {
     pub state_dir: PathBuf,
-    pub fallback_environment_id: String,
+    pub fallback_environment_id: EnvironmentId,
     pub executable: Option<PathBuf>,
     pub idle_timeout: Duration,
     pub retry_base_ms: u64,
@@ -208,7 +209,7 @@ pub(crate) struct RuntimeSupervisorConfig {
 }
 
 impl RuntimeSupervisorConfig {
-    pub(crate) fn from_env(state_dir: PathBuf, fallback_environment_id: String) -> Self {
+    pub(crate) fn from_env(state_dir: PathBuf, fallback_environment_id: EnvironmentId) -> Self {
         let idle_ms = std::env::var(ENV_RUNTIME_IDLE_MS)
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
@@ -392,8 +393,8 @@ enum Command {
         reply: oneshot::Sender<Result<RelaySyncResponse, RuntimeUnavailable>>,
     },
     PrepareLivePreview {
-        bot_id: String,
-        proof_id: String,
+        bot_id: BotId,
+        proof_id: ProofId,
         wake: bool,
         reply: oneshot::Sender<Result<PrepareLivePreviewResponse, Trailer>>,
     },
@@ -742,8 +743,8 @@ impl RuntimeSupervisorActor {
                         .internal
                         .prepare_live_preview(
                             &PrepareLivePreviewRequest {
-                                bot_id,
-                                proof_id,
+                                bot_id: bot_id.into_inner(),
+                                proof_id: proof_id.into_inner(),
                                 wake,
                             },
                             options,
@@ -1221,7 +1222,7 @@ impl RuntimeSupervisorActor {
             .arg("--state-dir")
             .arg(&self.config.state_dir)
             .arg("--environment-id")
-            .arg(&environment_id)
+            .arg(environment_id.as_str())
             .arg("--fd")
             .arg(inherited_fd.number().to_string())
             .stdin(Stdio::null())
@@ -1771,12 +1772,12 @@ impl RuntimeSupervisor {
     /// Wakes Runtime (if stopped) to validate a Delivery Proof before a Live Preview grant.
     pub(crate) async fn prepare_live_preview(
         &self,
-        bot_id: &str,
-        proof_id: &str,
+        bot_id: &BotId,
+        proof_id: &ProofId,
         wake: bool,
     ) -> Result<PrepareLivePreviewResponse, Trailer> {
-        let bot_id = bot_id.to_owned();
-        let proof_id = proof_id.to_owned();
+        let bot_id = bot_id.clone();
+        let proof_id = proof_id.clone();
         self.send_command(|reply| Command::PrepareLivePreview {
             bot_id,
             proof_id,
@@ -1920,7 +1921,7 @@ mod tests {
         let sup = RuntimeSupervisor::new(
             RuntimeSupervisorConfig {
                 state_dir: dir.clone(),
-                fallback_environment_id: "env-test".to_owned(),
+                fallback_environment_id: "env-test".parse().unwrap(),
                 executable: Some(dir.join("missing-sigo-runtime-bin")),
                 idle_timeout: Duration::from_secs(60),
                 retry_base_ms: 500,
@@ -1970,7 +1971,7 @@ mod tests {
         let mut actor = RuntimeSupervisorActor::new(
             RuntimeSupervisorConfig {
                 state_dir: dir.to_path_buf(),
-                fallback_environment_id: "env-test".to_owned(),
+                fallback_environment_id: "env-test".parse().unwrap(),
                 executable: None,
                 idle_timeout: Duration::from_secs(60),
                 retry_base_ms: 100,
@@ -2119,7 +2120,7 @@ mod tests {
         let sup = RuntimeSupervisor::new(
             RuntimeSupervisorConfig {
                 state_dir: dir.clone(),
-                fallback_environment_id: "env-test".to_owned(),
+                fallback_environment_id: "env-test".parse().unwrap(),
                 executable: Some(missing_exe.clone()),
                 idle_timeout: Duration::from_secs(60),
                 retry_base_ms: 500,

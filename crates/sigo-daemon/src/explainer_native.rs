@@ -1,3 +1,4 @@
+use sigo_types::id::EnvironmentId;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -69,7 +70,7 @@ impl NativeExplainerService<DaemonAuthorizer> for NativeExplainer {
 #[derive(Clone)]
 struct NativeExplainerClient {
     state_dir: PathBuf,
-    environment_id: String,
+    environment_id: EnvironmentId,
     scope: String,
     client: ServiceClient,
     signer: Arc<EnvironmentSigner>,
@@ -87,7 +88,7 @@ impl NativeExplainerClient {
             .flatten()
             .filter(|link| {
                 link.ended.is_none()
-                    && link.account_id == request.account_id
+                    && link.account_id.as_str() == request.account_id
                     && link.service_origin == request.service_origin
             })
             .ok_or_else(link_unavailable)?;
@@ -110,7 +111,7 @@ impl NativeExplainerClient {
             return Err(link_unavailable());
         }
         self.client
-            .native_explainer_command(&self.signer, &self.environment_id, &input)
+            .native_explainer_command(&self.signer, self.environment_id.as_str(), &input)
             .await
             .map_err(|err| service_error(&err))
     }

@@ -1,5 +1,6 @@
 //! Verifies owner-authorized jobs and delivers them once into the original conversation or a new local core terminal.
 
+use sigo_types::id::{AccountId, CoreId};
 mod ledger;
 mod original;
 mod proof;
@@ -232,7 +233,7 @@ async fn current_link(state_dir: &Path) -> Option<LinkedEnvironmentSnapshot> {
 
 pub(crate) async fn probe_responder(
     state: &ExplainerDeps,
-    core_id: &str,
+    core_id: &CoreId,
     address: &str,
     agent: &str,
     conversation_id: &str,
@@ -269,19 +270,19 @@ pub(crate) async fn probe_responder(
 )]
 pub(crate) async fn save_authorization(
     state_dir: &Path,
-    account_id: &str,
-    device_id: &str,
+    account_id: &AccountId,
+    device_id: &DeviceId,
     intent_digest: &str,
     repository_identity: &str,
     commit: &str,
     agent: &str,
     repo: PathBuf,
-    core: String,
+    core: CoreId,
 ) -> io::Result<Option<String>> {
     let Some(link) = current_link(state_dir).await else {
         return Ok(None);
     };
-    if link.account_id != account_id {
+    if &link.account_id != account_id {
         return Ok(None);
     }
     let scope = ledger::scope(&link);
@@ -296,7 +297,7 @@ pub(crate) async fn save_authorization(
         conversation_id: None,
     };
     let key = capability.clone();
-    let device = device_id.to_owned();
+    let device = device_id.to_string();
     let digest = intent_digest.to_owned();
     let identity = repository_identity.to_owned();
     ledger::with_db(state_dir, move |db| {
@@ -367,7 +368,7 @@ async fn tick(
         }
         let result = client
             .report_explainer_follow_up(
-                &link.environment_id,
+                link.environment_id.as_str(),
                 signer,
                 &claim,
                 &FollowUpOutcome::Revision { version },
@@ -385,7 +386,7 @@ async fn tick(
     }
     if state.allow_remote_writes
         && let Some(job) = client
-            .pull_explainer_follow_up(&link.environment_id, signer)
+            .pull_explainer_follow_up(link.environment_id.as_str(), signer)
             .await?
     {
         Box::pin(deliver(state, client, signer, &link, &scope, job)).await?;
@@ -412,7 +413,7 @@ fn should_fast_poll(remaining: &[Attempt], allow_remote_writes: bool) -> bool {
 async fn has_active_attempt_on_terminal(
     state_dir: &Path,
     scope: &str,
-    core_id: &str,
+    core_id: &CoreId,
     address: &str,
 ) -> io::Result<bool> {
     let attempts = ledger::outstanding_async(state_dir, scope).await?;
@@ -421,7 +422,7 @@ async fn has_active_attempt_on_terminal(
             && attempt
                 .terminal
                 .as_ref()
-                .is_some_and(|t| t.core_id == core_id && t.address == address)
+                .is_some_and(|t| t.core_id == core_id.as_str() && t.address == address)
     }))
 }
 
@@ -456,14 +457,14 @@ async fn deliver(
         return Ok(());
     }
     let intent = &job.intent;
-    if intent.environment_id != link.environment_id
+    if intent.environment_id != link.environment_id.as_str()
         || Uuid::parse_str(&intent.id).is_err()
         || Uuid::parse_str(&intent.follow_up_id).is_err()
         || !(1..=(1u64 << 53) - 1).contains(&intent.revision)
     {
         return Ok(());
     }
-    let device = proof::verify_job(&job, &link.account_id, &link.environment_id);
+    let device = proof::verify_job(&job, link.account_id.as_str(), link.environment_id.as_str());
     let attempt = Attempt {
         claim: FollowUpClaim {
             id: intent.id.clone(),
@@ -514,17 +515,7 @@ async fn deliver(
         .await
         .map_err(Into::into);
     };
-    let Ok(device_id) = sigo_types::id::DeviceId::try_from(device.clone()) else {
-        return fail(
-            &state.state_dir,
-            scope,
-            &attempt,
-            FollowUpFailure::UntrustedDevice,
-        )
-        .await
-        .map_err(Into::into);
-    };
-    if !state.access.is_trusted_async(&device_id).await {
+    if !state.access.is_trusted_async(&device).await {
         return fail(
             &state.state_dir,
             scope,
@@ -535,14 +526,14 @@ async fn deliver(
         .map_err(Into::into);
     }
     let source = if let Some(launch) = &intent.launch {
-        let intent_digest = proof::authorization_digest(&link.account_id, intent);
+        let intent_digest = proof::authorization_digest(link.account_id.as_str(), intent);
         let (key, proof, owner) = (scope.to_owned(), launch.clone(), device.clone());
         let Some(source) = ledger::with_db(&state.state_dir, move |db| {
             ledger::consume_authorization(
                 db,
                 &key,
                 &proof.capability,
-                &owner,
+                owner.as_str(),
                 &intent_digest,
                 &proof.repository_identity,
                 &proof.commit,
@@ -684,7 +675,7 @@ async fn advance_waiting_original(
     {
         return Ok(());
     }
-    let Some(device) = attempt.device_id.as_deref() else {
+    let Some(device) = attempt.device_id.as_ref() else {
         return fail(
             &state.state_dir,
             scope,
@@ -694,17 +685,7 @@ async fn advance_waiting_original(
         .await
         .map_err(Into::into);
     };
-    let Ok(device_id) = sigo_types::id::DeviceId::try_from(device.to_owned()) else {
-        return fail(
-            &state.state_dir,
-            scope,
-            attempt,
-            FollowUpFailure::UntrustedDevice,
-        )
-        .await
-        .map_err(Into::into);
-    };
-    if !state.access.is_trusted_async(&device_id).await {
+    if !state.access.is_trusted_async(device).await {
         return fail(
             &state.state_dir,
             scope,
@@ -795,20 +776,16 @@ async fn deliver_to_original_terminal(
     scope: &str,
     prior: &Attempt,
     source: &Provenance,
-    device: &str,
+    device: &DeviceId,
     session: &CoreSession,
     created_ms: u64,
     status_state: AgentStatusState,
     bundle: &Path,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let device_id = sigo_types::id::DeviceId::try_from(device.to_owned()).ok();
     if current_link(&state.state_dir)
         .await
         .is_none_or(|current| ledger::scope(&current) != scope)
-        || match device_id.as_ref() {
-            Some(id) => !state.access.is_trusted_async(id).await,
-            None => true,
-        }
+        || !state.access.is_trusted_async(device).await
     {
         return fail(
             &state.state_dir,
@@ -823,7 +800,7 @@ async fn deliver_to_original_terminal(
         return launch_new_agent(state, scope, prior, source, device, bundle).await;
     };
     let terminal = FollowUpTerminal {
-        core_id: source.core.clone(),
+        core_id: source.core.to_string(),
         address: address.clone(),
     };
     let wait_started_ms = prior.wait_started_ms.or_else(|| Some(now_ms_u64()));
@@ -836,7 +813,7 @@ async fn deliver_to_original_terminal(
     sending.original_conversation_id = source.conversation_id.clone();
     sending.original_agent = Some(source.agent.clone());
     sending.wait_started_ms = wait_started_ms;
-    sending.device_id = Some(device.to_owned());
+    sending.device_id = Some(device.clone());
     sending.source = Some(source.clone());
     sending.outcome = None;
     sending.reported = false;
@@ -883,7 +860,7 @@ async fn launch_new_agent(
     scope: &str,
     prior: &Attempt,
     source: &Provenance,
-    device: &str,
+    device: &DeviceId,
     bundle: &Path,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let program = match source.agent.as_str() {
@@ -925,20 +902,10 @@ async fn launch_new_agent(
     if !ledger::save_async(&state.state_dir, scope, prior, &launching).await? {
         return Ok(());
     }
-    let Ok(device_id) = sigo_types::id::DeviceId::try_from(device.to_owned()) else {
-        return fail(
-            &state.state_dir,
-            scope,
-            &launching,
-            FollowUpFailure::UntrustedDevice,
-        )
-        .await
-        .map_err(Into::into);
-    };
     if current_link(&state.state_dir)
         .await
         .is_none_or(|current| ledger::scope(&current) != scope)
-        || !state.access.is_trusted_async(&device_id).await
+        || !state.access.is_trusted_async(device).await
     {
         return fail(
             &state.state_dir,
@@ -951,7 +918,7 @@ async fn launch_new_agent(
     }
     let mut watcher = state
         .access
-        .watch_device_async(&device_id)
+        .watch_device_async(device)
         .await
         .map_err(io::Error::other)?;
     let prompt = follow_up_prompt(bundle, prior.kind);
@@ -1011,7 +978,12 @@ async fn reconcile(
         && let Some(outcome) = &attempt.outcome
     {
         let report = client
-            .report_explainer_follow_up(&link.environment_id, signer, &attempt.claim, outcome)
+            .report_explainer_follow_up(
+                link.environment_id.as_str(),
+                signer,
+                &attempt.claim,
+                outcome,
+            )
             .await;
         if report.is_ok() || matches!(report, Err(ServiceError::Status { status: 409, .. })) {
             let mut next = attempt.clone();
@@ -1031,7 +1003,7 @@ async fn claim(
     attempt: &Attempt,
 ) -> Result<bool, ServiceError> {
     match client
-        .claim_explainer_follow_up(&link.environment_id, signer, &attempt.claim)
+        .claim_explainer_follow_up(link.environment_id.as_str(), signer, &attempt.claim)
         .await
     {
         Err(ServiceError::Status { status: 409, .. }) => Ok(false),
@@ -1058,7 +1030,7 @@ async fn observe_terminal(state: &ExplainerDeps, scope: &str, attempt: &Attempt)
         };
         match verify_live_original_conversation(
             state,
-            &terminal.core_id,
+            &terminal.core_id.parse().map_err(io::Error::other)?,
             &terminal.address,
             attempt.pane_created_at,
             agent,
@@ -1115,7 +1087,7 @@ async fn observe_terminal(state: &ExplainerDeps, scope: &str, attempt: &Attempt)
                 next.phase = Phase::Active;
                 next.pane_created_at = Some(term.created_ms);
                 let terminal = FollowUpTerminal {
-                    core_id: core_id.clone(),
+                    core_id: core_id.to_string(),
                     address: term.address,
                 };
                 next.terminal = Some(terminal.clone());
@@ -1296,8 +1268,8 @@ mod tests {
         )
         .unwrap();
         let link = LinkedEnvironmentSnapshot {
-            environment_id: "test-environment".into(),
-            account_id: "test-account".into(),
+            environment_id: "test-environment".parse().unwrap(),
+            account_id: "test-account".parse().unwrap(),
             service_origin: "http://127.0.0.1:1".into(),
             linked_at: 1000,
             ended: None,
@@ -1310,7 +1282,7 @@ mod tests {
         let capability = Uuid::new_v4().to_string();
         let repo_id = "a".repeat(64);
         let commit = "b".repeat(40);
-        let intent_digest = proof::authorization_digest(&link.account_id, &job.intent);
+        let intent_digest = proof::authorization_digest(link.account_id.as_str(), &job.intent);
         job.intent.launch = Some(FollowUpLaunch {
             capability: capability.clone(),
             repository_identity: repo_id.clone(),
@@ -1332,7 +1304,7 @@ mod tests {
                     repo: PathBuf::from("/tmp/repo-b"),
                     commit: commit.clone(),
                     agent: "codex".into(),
-                    core: "core-b".into(),
+                    core: "core-b".parse().unwrap(),
                     terminal_address: None,
                     pane_created_at: None,
                     conversation_id: None,
@@ -1380,8 +1352,8 @@ mod tests {
                 .unwrap();
         crate::test_support::trust_device(&state_dir, &state.access, &device_id).await;
         let link = LinkedEnvironmentSnapshot {
-            environment_id: "test-env".into(),
-            account_id: "test-account".into(),
+            environment_id: "test-env".parse().unwrap(),
+            account_id: "test-account".parse().unwrap(),
             service_origin: "http://127.0.0.1:1".into(),
             linked_at: 1000,
             ended: None,
@@ -1390,7 +1362,10 @@ mod tests {
         };
         {
             let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
-            env_store.set_environment_id("test-env").await.unwrap();
+            env_store
+                .set_environment_id(&"test-env".parse().unwrap())
+                .await
+                .unwrap();
             env_store
                 .save_account_link_at("http://127.0.0.1:1", "test-account", 1000, None, None)
                 .await
@@ -1407,7 +1382,7 @@ mod tests {
                 attempt: Uuid::new_v4().to_string(),
             },
             phase: Phase::Active,
-            core_id: Some("disconnected-core".into()),
+            core_id: Some("disconnected-core".parse().unwrap()),
             pane_created_at: Some(42),
             terminal: Some(FollowUpTerminal {
                 core_id: "disconnected-core".into(),
@@ -1426,7 +1401,7 @@ mod tests {
             original_conversation_id: Some("conv-1".into()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: Some(now_ms_u64()),
-            device_id: Some(device_id.to_string()),
+            device_id: Some(device_id.clone()),
             source: None,
             kind: FollowUpKind::Question,
         };
@@ -1458,7 +1433,7 @@ mod tests {
                 attempt: waiting_attempt_id,
             },
             phase: Phase::WaitingForOriginal,
-            core_id: Some("disconnected-core".into()),
+            core_id: Some("disconnected-core".parse().unwrap()),
             pane_created_at: None,
             terminal: None,
             outcome: None,
@@ -1468,12 +1443,12 @@ mod tests {
             original_conversation_id: Some("conv-1".into()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: Some(now_ms_u64()),
-            device_id: Some(device_id.to_string()),
+            device_id: Some(device_id.clone()),
             source: Some(Provenance {
                 repo: base.clone(),
                 commit: "b".repeat(40),
                 agent: "claude-code".into(),
-                core: "disconnected-core".into(),
+                core: "disconnected-core".parse().unwrap(),
                 terminal_address: Some("t1".into()),
                 pane_created_at: Some(42),
                 conversation_id: Some("conv-1".into()),
@@ -1557,7 +1532,7 @@ mod tests {
             repo: PathBuf::from("/tmp/repo"),
             commit: "b".repeat(40),
             agent: "claude-code".into(),
-            core: "local".into(),
+            core: "local".parse().unwrap(),
             terminal_address: None,
             pane_created_at: None,
             conversation_id: None,
