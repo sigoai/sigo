@@ -416,11 +416,11 @@ function Changes({
       <ChevronRight aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
     </button>
   );
-  if (!changes.missing) return row;
   return (
     <>
       {row}
-      <CardMissing lines={changes.missing} />
+      {changes.note && <p className="m-0 mt-1 wrap-anywhere text-fg-muted">{changes.note}</p>}
+      {changes.missing && <CardMissing lines={changes.missing} />}
     </>
   );
 }

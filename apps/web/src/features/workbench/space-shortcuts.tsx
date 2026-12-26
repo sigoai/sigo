@@ -5,7 +5,8 @@ import { flushSync } from "react-dom";
 import { useShortcut } from "../keyboard/shortcuts.ts";
 import type { CoreLayout, PaneDirection, PanePlace } from "./core-layout.ts";
 import { typeInTab } from "./pane-keyboard.ts";
-import { paneNodes, type PaneActions } from "./tab-stage.tsx";
+import type { PaneActions } from "./pane-menu.tsx";
+import { paneNodes } from "./tab-stage.tsx";
 
 const NUMBERED = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 const DIRECTIONS = ["left", "right", "up", "down"] as const satisfies readonly PaneDirection[];

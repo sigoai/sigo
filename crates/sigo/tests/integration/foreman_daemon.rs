@@ -6,20 +6,26 @@ use std::time::Duration;
 use serde_json::json;
 use sigo_host_core::LocalDaemonClient;
 use sigo_protocol::bots::v1::{
-    AcceptDeliveryRequest, AcceptDeliveryResponse, BotAvatar, CreateBotRequest, CreateBotResponse,
-    ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState,
-    SendBotMessageRequest, SendBotMessageResponse, bots_service::methods as bots_methods,
+    AcceptDeliveryRequest, AcceptDeliveryResponse, BotAvatar, CheckLendableRequest,
+    CheckLendableResponse, CreateBotRequest, CreateBotResponse, LendTerminalRequest,
+    LendTerminalResponse, LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse,
+    LocalTask, LocalTaskState, RequirementsGiving, SendBotMessageRequest, SendBotMessageResponse,
+    TakeBackTerminalRequest, TakeBackTerminalResponse, bots_service::methods as bots_methods,
 };
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{
     ChatQuestionAnswer, ChatRefusalCode, ChatRequest, ChatRequestKind, ChatStatus,
+};
+use sigo_protocol::model_access::v1::{
+    DetectCliAgentsRequest, DetectCliAgentsResponse, model_access_service::methods as model_methods,
 };
 use sigo_protocol::runtime::v1::{
     AnswerAttemptRequest, AttemptTerminal, AttemptTerminalServiceClient, LookAtAttemptRequest,
     SendToAttemptRequest, WatchAttemptRequest, WatchAttemptResponse,
 };
 use sigo_protocol::terminals::v1::{
-    AgentRequest, InboxControlHolderKind, PreviewInboxRequest, PreviewInboxResponse, TerminalRef,
+    AgentRequest, AgentState, GetInboxRequest, GetInboxResponse, InboxControlHolderKind,
+    InboxEntry, PreviewInboxRequest, PreviewInboxResponse, TerminalRef,
     inbox_service::methods as inbox_methods,
 };
 use sigo_rpc::{RpcCallOptions, RpcError, ServerResponseStream, StatusCode};
@@ -388,6 +394,7 @@ pub(crate) async fn dispatch(
         bot_id: bot,
         bot_name: "Iris".to_owned(),
         attempt_id: task.attempts[0].id.clone(),
+        lent: None,
     };
     (agent, terminal)
 }
@@ -502,6 +509,179 @@ fn only_the_runtime_reaches_the_terminals_of_attempts() {
             let refused = look(&runtime, &other).await.unwrap_err();
             assert_eq!(status_code(&refused), StatusCode::NotFound as i32);
             runtime.close();
+            local.close();
+            daemon.stop();
+        },
+    );
+}
+
+/// The only agent in `Agents`, once it `fits`.
+async fn listed(
+    local: &LocalDaemonClient,
+    what: &str,
+    fits: impl Fn(&InboxEntry) -> bool,
+) -> InboxEntry {
+    eventually(what, async || {
+        let got: GetInboxResponse = local
+            .rpc()
+            .unary(
+                inbox_methods::GET_INBOX,
+                &GetInboxRequest {},
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        got.inbox?.entries.into_iter().find(&fits)
+    })
+    .await
+}
+
+/// A person started this agent. Its Bot answers it and takes its result, and it runs on afterwards.
+#[test]
+fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
+    isolated(
+        a_lent_agent_works_for_its_bot_until_it_is_taken_back,
+        async |bench| {
+            let daemon = bench.start_daemon(Path::new(SIGO));
+            let local = connect(&bench.state_dir()).await;
+            // Without this nobody has looked for the brain yet, and the Bot could write no Task.
+            let _: DetectCliAgentsResponse = local
+                .rpc()
+                .unary(
+                    model_methods::DETECT_CLI_AGENTS,
+                    &DetectCliAgentsRequest {},
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+            let bot = create_bot(&local).await;
+            let lend = bench.root().join("lend.json");
+            let lend_by_agent = format!(
+                "'{SIGO}' --json api --yes sigo.bots.v1.BotsService/LendTerminal < '{}'",
+                lend.display()
+            );
+            let agent = bench.next_agent([
+                Step::Quiet,
+                Step::run(&lend_by_agent),
+                Step::Stop,
+                Step::ask("Which browser?", &["Firefox", "Safari"]),
+                Step::Stop,
+                Step::Stop,
+            ]);
+            let repository = bench.repo("app");
+            let address = bench.start_agent_by_hand(&repository, "Test it on every browser");
+            agent.event("quiet").await;
+            let entry = listed(&local, "the agent", |entry| entry.reference.is_some()).await;
+            let reference = entry.reference.unwrap();
+            assert_eq!(reference.terminal_id, address);
+            let terminal = LentTerminalRef {
+                core_id: reference.core_id,
+                terminal_id: reference.terminal_id,
+            };
+
+            // The agent is not a person, so it cannot lend itself.
+            let click = LendTerminalRequest {
+                terminal: Some(terminal.clone()),
+                bot_id: bot.clone(),
+                task_id: None,
+                proposal_id: None,
+                device_label: "Bench Mac".to_owned(),
+                operation_id: "click".to_owned(),
+            };
+            let by_agent = json!({
+                "terminal": { "coreId": terminal.core_id, "terminalId": terminal.terminal_id },
+                "botId": bot,
+                "operationId": "by-agent",
+            });
+            std::fs::write(&lend, by_agent.to_string()).unwrap();
+            agent.wake();
+            let refused = agent.event("ran").await;
+            let output = refused["output"].as_str().unwrap();
+            assert!(output.contains("Only a person can do this."), "{output}");
+            agent.event("stopped").await;
+
+            let checked: CheckLendableResponse = local
+                .rpc()
+                .unary(
+                    bots_methods::CHECK_LENDABLE,
+                    &CheckLendableRequest {
+                        terminal: Some(terminal.clone()),
+                    },
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(checked.reason, None, "{checked:?}");
+            assert_eq!(checked.agent_name, "Claude Code");
+            assert!(checked.bots[0].model_ready, "{checked:?}");
+
+            bench.brain_replies(
+                &Reply::when("The owner lent you the terminal")
+                    .call(
+                        "bot_write_task",
+                        json!({
+                            "taskId": { "copy": r"for Task ([^:\s]+):" },
+                            "title": "Test every browser",
+                            "checklist": ["Safari is tested"],
+                        }),
+                    )
+                    .say("I look after it."),
+            );
+            bench.brain_replies(
+                &Reply::when("Which browser?")
+                    .call(
+                        "bot_answer_request",
+                        json!({
+                            "taskId": { "copy": r"on Task (\S+) waits for an answer" },
+                            "requestId": { "copy": r"for the request ID (\S+)\." },
+                            "option": 2,
+                        }),
+                    )
+                    .say("Decided."),
+            );
+            let lent: LendTerminalResponse = local
+                .rpc()
+                .unary(
+                    bots_methods::LEND_TERMINAL,
+                    &click,
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+            let lent = lent.task.unwrap();
+            // The first message of the loan wakes the agent, which asks, and the Bot answers.
+            let told = agent.event("message").await["text"].to_string();
+            assert!(told.contains("Safari is tested"), "{told}");
+            assert_eq!(agent.event("answered").await["label"], "Safari");
+            let given = |task: &LocalTask| {
+                task.lent
+                    .as_ref()
+                    .is_some_and(|loan| loan.giving() == RequirementsGiving::Given)
+            };
+            task(&local, &bot, "the Task with its agent", given).await;
+            let entry = listed(&local, "the loan in Agents", |entry| entry.loan.is_some()).await;
+            assert_eq!(entry.loan.unwrap().bot_name, "Iris");
+
+            let back: TakeBackTerminalResponse = local
+                .rpc()
+                .unary(
+                    bots_methods::TAKE_BACK_TERMINAL,
+                    &TakeBackTerminalRequest {
+                        terminal: Some(terminal),
+                        operation_id: "back".to_owned(),
+                    },
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(back.task.unwrap().id, lent.id);
+            let entry = listed(&local, "the end of the loan", |entry| entry.loan.is_none()).await;
+            assert_ne!(entry.state(), AgentState::NeedsYou);
+            // The terminal, its agent and the repository are as they were.
+            assert_eq!(bench.terminal(&address)["state"], "live");
+            assert!(repository.join("README.md").exists());
+            bench.hc(&["send", &address, "Go on"]);
+            assert_eq!(agent.nth_event("message", 2).await["text"], "Go on");
             local.close();
             daemon.stop();
         },

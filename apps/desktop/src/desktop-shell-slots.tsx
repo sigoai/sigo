@@ -21,7 +21,9 @@ import {
 } from "sigo-native";
 
 import { FilePeekOverlay, FilesRail, focusTerminal, insertTargetName } from "./files/index.ts";
+import { botRoute, LendDialogHost } from "./lending/index.ts";
 import { CommandPaletteOverlay } from "./palette/index.ts";
+import { openSettings } from "./settings/index.ts";
 import {
   type CoreLostPhase,
   type DeskShellMainStageSlots,
@@ -32,6 +34,7 @@ import {
   type EmptyWorkKind,
 } from "./shell/index.ts";
 import type { RightPanelInFront } from "./shortcuts/index.ts";
+import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
 import { QuestionDialog } from "./ui/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { stageKind, WebSurfaceView } from "./web-surface/index.ts";
@@ -258,6 +261,24 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
       {props.updaterSnapshot ? (
         <UpdatePrompts snapshot={props.updaterSnapshot} theme={props.resolvedTheme} />
       ) : null}
+      <LendDialogHost
+        inbox={() => props.sidebarInbox?.()}
+        isThisComputer={(id) =>
+          props.sidebarSpaces?.().computers.some((one) => one.isSelf && one.environmentId === id) ??
+          false
+        }
+        onStep={(step, { target }) => {
+          if (step === "openTerminal") nativeSidebarActions.openTarget(target);
+          else if (step === "newTerminal") props.onNewTerminalOpenChange(true);
+          else if (step === "updateSigo") openSettings("general");
+          else
+            nativeSidebarActions.openPage(
+              "bot:new",
+              botRoute("new", target.environmentId),
+              "New Bot",
+            );
+        }}
+      />
       <QuestionDialog />
     </View>
   );

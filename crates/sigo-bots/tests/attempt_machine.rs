@@ -108,6 +108,7 @@ fn lend(id: &str, terminal: &str) -> Owner {
         attempt: attempt(id),
         terminal: lent_terminal(terminal),
         lendable: Ok(()),
+        needs_draft: false,
     }
 }
 
@@ -847,6 +848,28 @@ fn a_loan_takes_effect_at_once() {
     );
 }
 
+/// A Task that a person wrote needs no words of the Bot.
+#[test]
+fn the_bot_writes_the_task_of_a_loan_before_the_agent_gets_it() {
+    let mut driver = Driver::default();
+    let effects = driver.owner(Owner::Lend {
+        attempt: attempt("a1"),
+        terminal: lent_terminal("t1"),
+        lendable: Ok(()),
+        needs_draft: true,
+    });
+    assert_eq!(
+        effects,
+        [
+            Effect::WakeBot(Wake::Lent(attempt("a1"))),
+            Effect::GiveRequirements {
+                attempt: attempt("a1")
+            }
+        ]
+    );
+    assert_eq!(driver.status("a1"), &Status::Running);
+}
+
 #[test]
 fn a_terminal_that_cannot_be_lent_says_why() {
     for reason in [
@@ -854,11 +877,13 @@ fn a_terminal_that_cannot_be_lent_says_why() {
         CannotLend::ConversationUnresolved,
         CannotLend::NotOnThisComputer,
         CannotLend::AlreadyLent,
+        CannotLend::NoAgent,
     ] {
         let refused = Driver::default().refuse_owner(Owner::Lend {
             attempt: attempt("a1"),
             terminal: lent_terminal("t1"),
             lendable: Err(reason),
+            needs_draft: false,
         });
         assert_eq!(refused, Refused::CannotLend(reason));
     }
@@ -934,6 +959,21 @@ fn only_the_latest_unpresented_result_is_sent_back_or_presented() {
         Refused::AlreadyPresented
     );
     assert_eq!(driver.refuse_bot(dispatch("a3")), Refused::ResultWaiting);
+}
+
+#[test]
+fn accepting_returns_a_lent_terminal_and_never_stops_it() {
+    let mut driver = Driver::lent();
+    driver.system(done("a1"));
+    driver.bot(present("a1"));
+    let effects = driver.owner(accept(1));
+    assert!(effects.contains(&Effect::ReturnTerminal(lent_terminal("t1"))));
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::StopTerminal(_))),
+        "{effects:?}"
+    );
 }
 
 #[test]

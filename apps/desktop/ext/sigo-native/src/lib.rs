@@ -41,6 +41,7 @@ pub mod keychain;
 #[cfg(target_os = "macos")]
 mod launch;
 pub mod layout;
+mod lending;
 #[cfg_attr(
     not(target_os = "macos"),
     expect(dead_code, reason = "the preview view is a macOS view")
@@ -117,6 +118,9 @@ pub use crate::layout::{
     PEEK_PANE_ID, PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm,
     UndoToastVm, WorktreeEntryVm, WorktreePickerVm, WorktreeStateVm,
 };
+pub use crate::lending::{
+    CannotLendReasonVm, LendableVm, LendingBotVm, PermissionModeVm, TerminalLoanVm,
+};
 use crate::live_preview::controller::LivePreviewController;
 pub use crate::live_preview::controller::{LivePreviewSnapshot, LivePreviewWindowVm};
 use crate::live_preview::port::DesktopPreviewPort;
@@ -138,13 +142,14 @@ pub use crate::presence::PresenceSources;
 pub use crate::projection::{
     BotAvatarSliceVm, ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm,
     InboxAgentRequestSliceVm, InboxEntrySliceVm, InboxFallbackSliceVm, InboxGroupSliceVm,
-    InboxHandoffSliceVm, InboxPermissionOptionSliceVm, InboxPermissionPromptSliceVm, InboxTargetVm,
-    OperationApprovalSliceVm, PaletteBotItemVm, PaletteComputerItemVm, PaletteInboxItemVm,
-    PaletteIndexSliceVm, PaletteSpaceItemVm, PaletteTerminalItemVm, PaletteWebResultItemVm,
-    PaletteWorkspaceItemVm, PaneChromeSliceVm, RemoteMachineGroupSliceVm,
-    ShellProjectionController, SidebarBotItemSliceVm, SidebarBotsSliceVm, SidebarInboxSliceVm,
-    SidebarSpaceSliceVm, SidebarSpacesSliceVm, SidebarTerminalSliceVm, SidebarWorkspaceItemSliceVm,
-    TabBarSliceVm, TabItemSliceVm, TerminalTargetVm, WindowChromeSliceVm,
+    InboxHandoffSliceVm, InboxLoanSliceVm, InboxPermissionOptionSliceVm,
+    InboxPermissionPromptSliceVm, InboxTargetVm, OperationApprovalSliceVm, PaletteBotItemVm,
+    PaletteComputerItemVm, PaletteInboxItemVm, PaletteIndexSliceVm, PaletteSpaceItemVm,
+    PaletteTerminalItemVm, PaletteWebResultItemVm, PaletteWorkspaceItemVm, PaneChromeSliceVm,
+    RemoteMachineGroupSliceVm, ShellProjectionController, SidebarBotItemSliceVm,
+    SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm,
+    SidebarTerminalSliceVm, SidebarWorkspaceItemSliceVm, TabBarSliceVm, TabItemSliceVm,
+    TerminalTargetVm, WindowChromeSliceVm,
 };
 pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{
@@ -2589,6 +2594,48 @@ impl SigoInbox {
         active
             .runtime
             .run_tracked(async move { inbox.end_terminal_async(&target.into()).await })
+            .await?
+    }
+
+    /// Says whether a terminal can be lent, and to which Bots. It changes nothing.
+    pub async fn check_lendable(target: TerminalTargetVm) -> Result<LendableVm, ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active
+            .runtime
+            .run_tracked(async move { lending::check(inbox.layout(), &target.into()).await })
+            .await?
+    }
+
+    /// Lends a terminal and gives `lent`, `refused` or `unconfirmed`. The same operation can be sent
+    /// again after `unconfirmed`.
+    pub async fn lend_terminal(
+        target: TerminalTargetVm,
+        bot_id: String,
+        operation_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                lending::lend(inbox.layout(), &target.into(), &bot_id, &operation_id).await
+            })
+            .await
+    }
+
+    /// Takes a Lent terminal back. Rejects with what to do when the Computer did not confirm it.
+    pub async fn take_back_terminal(
+        target: TerminalTargetVm,
+        operation_id: String,
+    ) -> Result<(), ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                lending::take_back(inbox.layout(), &target.into(), &operation_id).await
+            })
             .await?
     }
 

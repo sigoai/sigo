@@ -15,7 +15,7 @@ One Delivery revision of a Local Task, put before the owner: in the Bot conversa
 - A capsule that counts what is not proven, such as `1 of 3 not verified`. It is there only when something is not met or not verified.
 - `What you asked for`: each checklist item whole, with its result in words and what shows it. Not met first, then not verified, then met. Only met items fold, from the seventh on.
 - Pictures and `Open preview`, when the agent left some.
-- The changes as one row, which opens the whole diff: a page of its own. Without a repository: `No repository: changes not captured`.
+- The changes as one row, which opens the whole diff: a page of its own. Without a repository: `No repository: changes not captured`. Under the row of work in a Lent terminal: `Counted from when you lent the terminal. Your own edits since then may be among them.`
 - What `Accept` does, with what is not proven once more. Then `Accept` (filled) and `Request changes…`, and as plain text `Open terminal` in the chat, `Open chat` elsewhere, `Later` on Home.
 
 ## Variants
@@ -29,6 +29,7 @@ One Delivery revision of a Local Task, put before the owner: in the Bot conversa
 - `state`: open / note / sending / notSent / offline / superseded / resolved / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard / loading / changesLoading / changesFailed
 - `checks`: met / unverified / notMet / many / none
 - `repository`: true / false
+- `lent`: true / false
 - `pictures`: true / false
 - `focused`: true / false
 
@@ -47,6 +48,7 @@ A Review whose Task was canceled is the line `No longer needed`, which the board
 | `state`      | `review.review`, and which component is shown | `note` is state of the card. `loading` is `ReviewCardLoading`, `changes*` is `ReviewChanges`, `leftover` and `discard` are `LeftoverChangesCard` |
 | `checks`     | `review.checklist`                            | `met` and `not_met` cannot be made without what shows it                                                                                         |
 | `repository` | `review.changes.kind`                         | `no_repository`; the code also has `none` and `not_captured`, each with its own sentence                                                         |
+| `lent`       | `review.changes.note`                         | From `lentChangesNote`; only where files changed (decision 0209)                                                                                 |
 | `pictures`   | `review.pictures`                             | `Open preview` stands at an unproven item with `inPreview`                                                                                       |
 | `focused`    | -                                             | Desktop and Web only                                                                                                                             |
 | `when`       | `when` of the settled state                   | -                                                                                                                                                |

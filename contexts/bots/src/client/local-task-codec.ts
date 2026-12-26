@@ -44,6 +44,7 @@ import type {
   TaskDeliveryRevision,
 } from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
+import { decodeLentWork } from "./lending-codec.ts";
 
 const TASK_STATES: ReadonlyMap<ProtoTaskState, LocalTaskState> = new Map([
   [ProtoTaskState.NEEDS_YOU, "needs_you"],
@@ -295,6 +296,7 @@ export function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
     keptWorktrees: proto.keptWorktrees.map(decodeKeptWorktree),
     ...(proto.resultDirectory !== undefined && { resultDirectory: proto.resultDirectory }),
     agentRequests: proto.agentRequests.map(decodeRequest),
+    ...(proto.lent && { lent: decodeLentWork(proto.lent) }),
   };
 }
 

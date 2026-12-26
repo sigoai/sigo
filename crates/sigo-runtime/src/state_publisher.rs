@@ -260,6 +260,9 @@ impl RuntimeStatePublisher {
                 .bots
                 .as_ref()
                 .is_some_and(|bots| *bots.turns.watch_running().borrow()),
+            loans: bots_state
+                .and_then(|state| state.terminal_loans().ok())
+                .unwrap_or_default(),
         }
     }
 }

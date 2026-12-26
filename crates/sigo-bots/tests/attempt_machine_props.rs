@@ -225,6 +225,7 @@ impl Walk {
                 } else {
                     Ok(())
                 },
+                needs_draft: detail % 2 == 0,
             }),
             Op::AnswerQuestion => Input::Owner(Owner::AnswerQuestion {
                 request: request(),

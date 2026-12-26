@@ -1,6 +1,6 @@
 //! What Sigo tells an agent: the work, what must change in it, and how to report.
 
-use sigo_tasks::TaskRequirements;
+use sigo_tasks::{RequirementsVersion, TaskRequirements};
 use sigo_types::report_command::{ReportCommand, ReportOutcome};
 
 /// Chat types at most 32,000 characters. This leaves room for the report commands.
@@ -11,6 +11,16 @@ pub(crate) const FEEDBACK_OPENING: &str =
 pub(crate) const NUDGE_OPENING: &str =
     "Message from Sigo: you stopped without a report, so Sigo does not know where the task stands.";
 pub(crate) const CONTINUE_OPENING: &str = "Message from Sigo: your usage limit has reset.";
+
+/// The first words of the message that gives a lent agent `version` of its Task. An agent can get
+/// more than one, so each has its own.
+pub(crate) fn lent_opening(version: RequirementsVersion) -> String {
+    format!(
+        "Message from Sigo: the owner lent this terminal to a Bot, which looks after your work now \
+         (task version {}).",
+        version.0
+    )
+}
 
 const CORRECTION_OPENING: &str = "Message from Sigo: the owner corrected an answer that you got.";
 
@@ -47,6 +57,35 @@ open.
 {how}",
         title = task.title.as_str(),
         description = task.description.as_str(),
+        how = how_to_report(check, report),
+    )
+}
+
+/// Tells an agent that a person started what its Bot takes the work to be. It has worked already, and
+/// may be finished.
+pub(crate) fn lent_text(task: &TaskRequirements, report: &ReportCommand) -> String {
+    let words = typed(&format!(
+        "Task: {}\n\n{}",
+        task.title.as_str(),
+        task.description.as_str()
+    ));
+    let check = if task.description.checklist().is_empty() {
+        "check your work against the task above"
+    } else {
+        "check your work against every `- [ ]` item above"
+    };
+    format!(
+        "{opening}
+
+{words}
+
+---
+
+This is how the Bot understands what you were asked to do. Go on from where you are. If you are \
+finished already, {check} and report now. Earlier report commands do not work any more.
+
+{how}",
+        opening = lent_opening(task.version),
         how = how_to_report(check, report),
     )
 }

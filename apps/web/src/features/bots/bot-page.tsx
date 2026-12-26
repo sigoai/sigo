@@ -22,11 +22,11 @@ import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { useBotDraft } from "./bot-draft-storage.ts";
 import { BotHomeSkeleton } from "./bot-home-card.tsx";
 import { BotReplyAnnouncement } from "./bot-live-reply.tsx";
-import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
 import { BotReadinessStatus } from "./bot-model-fix-card.tsx";
 import { BotPageLayout } from "./bot-page-layout.tsx";
 import type { BotPanelHost } from "./bot-panel-host.ts";
 import { botPlace } from "./bot-place.ts";
+import { BotTaskCards } from "./bot-task-cards.tsx";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import { useBotComputer, useBotConversation, useBotLocalTasks } from "./bots-api.ts";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
@@ -312,8 +312,8 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
           timelineRef={timelineRef}
           items={items}
           taskCards={
-            <BotLocalTaskCards
-              botName={bot.name}
+            <BotTaskCards
+              bot={bot}
               tasks={localTasks}
               onOpenTerminal={(terminal) => openTerminal({ environmentId, ...terminal })}
             />

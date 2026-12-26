@@ -204,6 +204,17 @@ export function decodeProtoInboxEntry(entry: ProtoInboxEntry): InboxEntry {
       ...(mark?.pinned ? { pinned: true as const } : {}),
     },
     ...(permission && { permission }),
+    ...(entry.loan && {
+      loan: {
+        botId: entry.loan.botId,
+        botName: entry.loan.botName,
+        avatar: {
+          seed: entry.loan.avatarSeed,
+          tone: Math.min(Math.max(entry.loan.avatarTone, 1), 5),
+        },
+        answering: entry.loan.answering,
+      },
+    }),
   });
 }
 

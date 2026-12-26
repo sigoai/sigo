@@ -19,6 +19,7 @@ mod evidence;
 mod files;
 mod foreman;
 mod leftovers;
+mod lending;
 mod local_task_inbox;
 mod local_tasks;
 mod presets;

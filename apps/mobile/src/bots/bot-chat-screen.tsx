@@ -348,6 +348,7 @@ export function BotChatScreen({
               onShowLocalTask: (fromEnd) => timeline.scrollToFooter(fromEnd, barInset),
             }}
             active={active}
+            place={{ service, computer: environmentName, live: online }}
           />
         )}
 

@@ -207,6 +207,31 @@ describe("proto-inbox client", () => {
     }
   });
 
+  it("carries the Bot that looks after a Lent terminal, and nothing for the others", async () => {
+    const loan = { botId: "bot", botName: "Iris", avatarSeed: 7, avatarTone: 9, answering: true };
+    const endpoint = createTestProtoEndpoint((server) => {
+      server.handleUnary(InboxService.method.getInbox, () => ({
+        inbox: { entries: [{ ...sampleProtoEntry, loan }, sampleProtoEntry] },
+      }));
+    });
+    const session = await openLocalSession(endpoint.carrier, "initiator");
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      const inbox = await getProtoInbox(rpc, AbortSignal.timeout(5_000));
+      // A tone that this client does not have still shows the row.
+      expect(inbox.entries[0]?.loan).toEqual({
+        botId: "bot",
+        botName: "Iris",
+        avatar: { seed: 7, tone: 5 },
+        answering: true,
+      });
+      expect(inbox.entries[1]).not.toHaveProperty("loan");
+    } finally {
+      session.close();
+      await endpoint.close();
+    }
+  });
+
   it("omits mark.pinned when false and sends pin, unpin, unread, and read marks", async () => {
     const actions: InboxMarkAction[] = [];
     const endpoint = createTestProtoEndpoint((server) => {

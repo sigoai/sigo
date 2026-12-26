@@ -51,6 +51,7 @@ function entry(over: Partial<InboxEntrySliceVm>): InboxEntrySliceVm {
     turn: 1,
     request: null,
     permission: null,
+    loan: null,
     ...over,
   };
 }

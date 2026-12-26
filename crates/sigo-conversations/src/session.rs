@@ -283,6 +283,9 @@ pub(crate) struct Session {
     stop_failed: Option<i64>,
     /// A stopped message that came back to the agent's message field.
     handed_back: Option<String>,
+    /// A message was refused because the message field holds text. Core does not report when somebody deletes it, so the
+    /// reader looks until then.
+    waits_for_field: bool,
     sends: Sends,
     rows: Arc<Vec<ChatRow>>,
     rows_of: Option<Arc<Folded>>,
@@ -368,6 +371,7 @@ impl Session {
             stuck: None,
             stop_failed: None,
             handed_back: None,
+            waits_for_field: false,
             sends,
             rows: Arc::default(),
             rows_of: None,
@@ -497,6 +501,9 @@ impl Session {
                 .push(Work::Seed(seen.conversation.clone(), before));
         }
         let working = seen.phase == Phase::Working;
+        if !matches!(seen.look, Look::Ready { draft: Some(_), .. }) {
+            self.waits_for_field = false;
+        }
         if self.stop_failed != Some(self.facts.state_ms) || !working {
             self.stop_failed = None;
         }
@@ -704,6 +711,7 @@ impl Session {
             }
             Phase::Idle { suggestion, .. } => StatusPhase::Idle(ChatIdle {
                 suggestion: suggestion.clone(),
+                unsent_text: matches!(seen.look, Look::Ready { draft: Some(_), .. }),
             }),
             _ => StatusPhase::Working(ChatWorking {
                 // The record of a turn that has just begun still ends with the one before.
@@ -756,6 +764,7 @@ impl Session {
             || !matches!(seen.phase, Phase::Idle { .. })
             || self.facts.state.is_none()
             || self.has_waiting()
+            || self.waits_for_field
             || seen.limits_due
             || settles
         {
@@ -991,6 +1000,7 @@ impl Session {
                 draft: Some(draft), ..
             }) => {
                 if !replace_draft && self.handed_back.as_ref() != Some(&draft) {
+                    self.waits_for_field = true;
                     return Err(ChatRefusal {
                         draft,
                         ..refuse(

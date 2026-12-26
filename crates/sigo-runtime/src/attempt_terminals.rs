@@ -5,10 +5,13 @@ use std::time::Duration;
 
 use sigo_bots::{AttemptTerminalsPort, TerminalCallError, TerminalCallFuture};
 use sigo_host_core::LocalDaemonClient;
+use sigo_protocol::bots::v1::LentTerminalRef;
 use sigo_protocol::chat::v1::{ChatQuestionAnswer, ChatRefusal, ChatStatus};
 use sigo_protocol::runtime::v1::{
-    AnswerAttemptRequest, AttemptRecord, AttemptTerminal, AttemptTerminalServiceClient,
-    LookAtAttemptRequest, ReadAttemptRecordRequest, SendToAttemptRequest, WatchAttemptRequest,
+    AgentTerminal, AnswerAttemptRequest, AttemptRecord, AttemptTerminal,
+    AttemptTerminalServiceClient, ExamineTerminalRequest, ExamineTerminalResponse,
+    ListAgentTerminalsRequest, LookAtAttemptRequest, ReadAttemptRecordRequest,
+    SendToAttemptRequest, WatchAttemptRequest,
     read_attempt_record_response::Result as RecordResult,
 };
 use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
@@ -201,6 +204,36 @@ impl AttemptTerminalsPort for DaemonAttemptTerminals {
                 .await;
             daemon.close();
             typed(answered.map_err(write_failure)?.refusal)
+        })
+    }
+
+    fn examine(
+        &self,
+        terminal: LentTerminalRef,
+    ) -> TerminalCallFuture<'_, ExamineTerminalResponse> {
+        Box::pin(async move {
+            let daemon = self.connect().await?;
+            let service = AttemptTerminalServiceClient::new(daemon.rpc().clone());
+            let request = ExamineTerminalRequest {
+                terminal: Some(terminal),
+            };
+            let examined = service
+                .examine_terminal(&request, within(RECORD_TIMEOUT_MS))
+                .await;
+            daemon.close();
+            examined.map_err(read_failure)
+        })
+    }
+
+    fn agents(&self) -> TerminalCallFuture<'_, Vec<AgentTerminal>> {
+        Box::pin(async move {
+            let daemon = self.connect().await?;
+            let service = AttemptTerminalServiceClient::new(daemon.rpc().clone());
+            let listed = service
+                .list_agent_terminals(&ListAgentTerminalsRequest {}, within(RECORD_TIMEOUT_MS))
+                .await;
+            daemon.close();
+            Ok(listed.map_err(read_failure)?.terminals)
         })
     }
 }

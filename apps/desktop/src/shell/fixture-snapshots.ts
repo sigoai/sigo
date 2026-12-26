@@ -289,6 +289,7 @@ export function makeFixtureSidebarInbox({
 export {
   makeFixtureApproval,
   makeFixtureInboxEntry,
+  makeFixtureLentEntry,
   makeFixtureQuestion,
 } from "./inbox-fixtures.ts";
 

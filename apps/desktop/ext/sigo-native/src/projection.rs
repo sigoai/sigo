@@ -516,6 +516,17 @@ pub struct InboxEntrySliceVm {
     pub turn: u64,
     pub request: Option<InboxAgentRequestSliceVm>,
     pub permission: Option<InboxPermissionPromptSliceVm>,
+    pub loan: Option<InboxLoanSliceVm>,
+}
+
+/// The Bot that looks after a Lent terminal (ADR-0104).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxLoanSliceVm {
+    pub bot_id: String,
+    pub bot_name: String,
+    pub avatar: BotAvatarSliceVm,
+    pub answering: bool,
 }
 
 impl From<sigo_shell_client::InboxEntrySlice> for InboxEntrySliceVm {
@@ -548,6 +559,15 @@ impl From<sigo_shell_client::InboxEntrySlice> for InboxEntrySliceVm {
             turn: s.turn,
             request: s.request.map(Into::into),
             permission: s.permission.map(Into::into),
+            loan: s.loan.map(|loan| InboxLoanSliceVm {
+                bot_id: loan.bot_id,
+                bot_name: loan.bot_name,
+                avatar: BotAvatarSliceVm {
+                    seed: loan.avatar.seed,
+                    tone: loan.avatar.tone,
+                },
+                answering: loan.answering,
+            }),
         }
     }
 }

@@ -1,4 +1,5 @@
 import type { CapturedChanges, DeliveryEvidence } from "./delivery-evidence.ts";
+import type { LentWork } from "./lending.ts";
 
 /** Limits of `sigo-tasks`, which refuses longer text with `invalid_request`. */
 export const MAX_LOCAL_TASK_TITLE_CHARS = 200;
@@ -174,6 +175,8 @@ export interface LocalTask {
   readonly resultDirectory?: string;
   /** What waits for an answer, and every answer of the Bot, oldest first. */
   readonly agentRequests: readonly AgentRequest[];
+  /** The last loan of a terminal for this Task, also after it ended. */
+  readonly lent?: LentWork;
 }
 
 export interface EditLocalTaskRequest {

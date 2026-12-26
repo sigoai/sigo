@@ -31,8 +31,24 @@ export function makeFixtureInboxEntry({
     turn: 1,
     request: null,
     permission: null,
+    loan: null,
     ...over,
   };
+}
+
+/** An agent that works while a Bot looks after its terminal. */
+export function makeFixtureLentEntry({
+  environmentId,
+  coreId,
+  terminalId,
+}: TerminalTargetVm): InboxEntrySliceVm {
+  const loan = {
+    botId: "pr",
+    botName: "PR acceptance",
+    avatar: { seed: 4111, tone: 1 },
+    answering: false,
+  };
+  return makeFixtureInboxEntry({ environmentId, coreId, terminalId, state: "Working", loan });
 }
 
 /** An agent that waits for one of `options`, numbered from 1. */

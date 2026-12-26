@@ -318,6 +318,7 @@ mod tests {
             turn: 0,
             request: None,
             permission: None,
+            loan: None,
         }
     }
 

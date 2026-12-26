@@ -19,8 +19,8 @@ use sigo_bots::{
 use sigo_protocol::bots::v1::{
     AgentRequestAnswer, AgentRequestState, AnswerAgentRequestRequest, AttemptRequest, BotAvatar,
     BotsServiceClient, CorrectAgentAnswerRequest, CreateBotRequest, DecideAgentGuardrailRequest,
-    GetBotRequest, ListLocalTasksRequest, LocalTask, LocalTaskInboxEntry, LocalTaskState,
-    LocalTaskWait, SendBotMessageRequest, StreamBotsRequest, TaskAttemptState,
+    GetBotRequest, LentTerminalRef, ListLocalTasksRequest, LocalTask, LocalTaskInboxEntry,
+    LocalTaskState, LocalTaskWait, SendBotMessageRequest, StreamBotsRequest, TaskAttemptState,
     UpdateBotPolicyRequest,
 };
 use sigo_protocol::chat::v1::chat_status::Phase;
@@ -29,7 +29,9 @@ use sigo_protocol::chat::v1::{
     ChatPanel, ChatQuestion, ChatQuestionAnswer, ChatRefusal, ChatRefusalCode, ChatRequest,
     ChatRequestKind, ChatStatus, ChatWorking,
 };
-use sigo_protocol::runtime::v1::{AttemptRecord, AttemptTerminal};
+use sigo_protocol::runtime::v1::{
+    AgentTerminal, AttemptRecord, AttemptTerminal, ExamineTerminalResponse,
+};
 use sigo_rpc::RpcCallOptions;
 use sigo_types::time::{Clock, FakeClock};
 use test_bench::{Reply, Script, Step, TestBench, eventually, isolated};
@@ -171,6 +173,14 @@ impl AttemptTerminalsPort for Desk {
             self.answered_by(&request, &terminal.bot_name);
             Ok(())
         })
+    }
+
+    fn examine(&self, _: LentTerminalRef) -> TerminalCallFuture<'_, ExamineTerminalResponse> {
+        Box::pin(async { Ok(ExamineTerminalResponse::default()) })
+    }
+
+    fn agents(&self) -> TerminalCallFuture<'_, Vec<AgentTerminal>> {
+        Box::pin(async { Ok(Vec::new()) })
     }
 }
 

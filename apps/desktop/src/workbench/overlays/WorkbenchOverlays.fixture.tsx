@@ -76,6 +76,7 @@ const inbox: SidebarInboxSliceVm = {
       turn: 1,
       request: null,
       permission: null,
+      loan: null,
     },
   ],
 };

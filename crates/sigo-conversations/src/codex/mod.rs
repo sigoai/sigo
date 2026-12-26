@@ -12,12 +12,12 @@ use serde_json::Value;
 use sigo_protocol::chat::v1::ChatChoice;
 
 use self::transcript::{
-    CodexLineParser, codex_base_history, codex_permission_entry, codex_session_meta,
-    read_first_line,
+    CodexLineParser, codex_base_history, codex_permission_entry, codex_permission_mode,
+    codex_session_meta, read_first_line,
 };
 use crate::adapter::{
-    Adapter, AdapterPaths, Change, Choices, Conversation, Found, NEWER_THAN_KNOWN,
-    PermissionReport, Setting, Settings, TerminalFacts, VersionRange,
+    Adapter, AdapterPaths, Change, Choices, Conversation, Found, PermissionReport, Setting,
+    Settings, TerminalFacts, Unreadable, VersionRange,
 };
 use crate::claude::transcript::read_permission_report;
 use crate::hooks::codex_permission_path;
@@ -62,6 +62,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     },
     limits,
     limits_every: None,
+    permission_mode: codex_permission_mode,
     asks_silently: false,
 };
 
@@ -82,9 +83,9 @@ fn find(terminal: &TerminalFacts, paths: &AdapterPaths) -> Found {
         return if terminal.pid.is_none() || runs_without_daemon(&terminal.argv) {
             Found::NotStarted
         } else {
-            Found::Unreadable(
+            Found::Unreadable(Unreadable::Because(
                 "Codex runs in its daemon mode, where Sigo cannot tell which conversation this is. Start it from Sigo, or run codex --no-daemon.",
-            )
+            ))
         };
     };
     let head = read_first_line(&path).unwrap_or_default();
@@ -92,14 +93,16 @@ fn find(terminal: &TerminalFacts, paths: &AdapterPaths) -> Found {
         return Found::NotStarted;
     }
     let Some(meta) = codex_session_meta(&head) else {
-        return Found::Unreadable("Sigo could not read this conversation of Codex.");
+        return Found::Unreadable(Unreadable::Because(
+            "Sigo could not read this conversation of Codex.",
+        ));
     };
     if meta
         .version
         .as_deref()
         .is_some_and(|version| !ADAPTER.versions.contains(version))
     {
-        return Found::Unreadable(NEWER_THAN_KNOWN);
+        return Found::Unreadable(Unreadable::NewerThanKnown);
     }
     let mut watch = vec![path.clone()];
     watch.extend(permission.clone());

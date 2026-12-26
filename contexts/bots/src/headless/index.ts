@@ -59,4 +59,15 @@ export type { LocalTaskAnswer, LocalTaskCard, ReviewChangesRef } from "./local-t
 export { useRequestSteps, type RequestSteps } from "./use-request-steps.ts";
 export type { DecideLocalTask } from "./local-task-answers.ts";
 export { useOneLocalTask, type OneLocalTask } from "./use-one-local-task.ts";
+export {
+  lendProposalsQueryOptions,
+  useLendCards,
+  useLendDialog,
+  useTakeBack,
+  type LendCard,
+  type LendCards,
+  type LendDialogState,
+  type LendingTarget,
+  type SaveTaskResult,
+} from "./use-lending.ts";
 export { useApprovalReview, type CardApprovalReview } from "./use-approval-review.ts";

@@ -1,3 +1,4 @@
+import { loanLabel } from "@sigo/commands/lending";
 import {
   sameTerminalReference,
   type InboxEntry,
@@ -56,6 +57,8 @@ export interface RowContext {
   onMark: (entry: InboxEntry, action: InboxMarkAction) => void;
   /** Long-press a Needs you request: opens Quick reply to view the terminal tail. */
   onQuickReply: (entry: InboxEntry) => void;
+  /** Long-press a row that waits for nothing: marks, and lending its terminal. */
+  onMenu: (entry: InboxEntry) => void;
 }
 
 /** Non-destructive mark actions for an entry: unread entries can be marked read; unsnoozed Needs you entries can be snoozed for 1 hour. */
@@ -109,16 +112,20 @@ function EntryRow({
   const ask = !offline && entry.group === "attention" ? rowAskSummary(entry) : null;
   const meta = offline
     ? offlineEntryMeta(entry, helpers, computer?.name, STATUS_LABEL[entry.group])
-    : entryMeta(entry, helpers, computer);
+    : [entry.loan && loanLabel(entry.loan), entryMeta(entry, helpers, computer)]
+        .filter(Boolean)
+        .join(" · ");
   const time = offline ? "" : elapsed(entry.since, context.now);
   const selected =
     context.selected !== undefined && sameTerminalReference(context.selected, entry.reference);
   const actions = offline || context.disabled ? [] : markActions(entry, context);
   const canReply =
     entry.state === "needs_you" && entry.request !== null && !offline && !context.disabled;
+  const hasMenu = !canReply && !offline && !context.disabled;
   const waiting = useWaitingChat(context.service, entry.reference, canReply && context.live);
   const a11yActions = [
     ...(canReply ? [{ name: "reply", label: "Quick reply" }] : []),
+    ...(hasMenu ? [{ name: "menu", label: "More actions" }] : []),
     ...actions.map(({ key, label }) => ({ name: key, label })),
   ];
   return (
@@ -173,10 +180,13 @@ function EntryRow({
         onAccessibilityAction={({ nativeEvent }) =>
           canReply && nativeEvent.actionName === "reply"
             ? context.onQuickReply(entry)
-            : actions.find(({ key }) => key === nativeEvent.actionName)?.onPress()
+            : hasMenu && nativeEvent.actionName === "menu"
+              ? context.onMenu(entry)
+              : actions.find(({ key }) => key === nativeEvent.actionName)?.onPress()
         }
         onPress={() => context.onOpen(entry)}
         {...(canReply && { onLongPress: () => context.onQuickReply(entry) })}
+        {...(hasMenu && { onLongPress: () => context.onMenu(entry) })}
         {...(canReply && {
           answer: (
             <WaitingAnswer

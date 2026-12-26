@@ -20,6 +20,7 @@ import type {
   FailureCauseView,
   FailureStateView,
 } from "./failed-question-view.ts";
+import { lentChangesNote } from "./lending-view.ts";
 import type {
   AgentRequest,
   KeptWorktree,
@@ -105,7 +106,10 @@ export function reviewView(
     waiting: formatBotRelativeTime(revision.presentedAt, context.now),
     agentSummary: revision.summary,
     checklist: checklistItems(task, attempt, evidence?.checks ?? []),
-    changes: evidence ? changesView(evidence.changes) : { kind: "not_captured" },
+    changes:
+      attempt && evidence
+        ? changesView(evidence.changes, lentChangesNote(attempt))
+        : { kind: "not_captured" },
     pictures: [],
     review: reviewState(task, revision, context, screen),
     ...(holdsResult(task, revision) && { resultFolder: task.resultDirectory }),
@@ -149,7 +153,7 @@ function checkView({
   return { text: item, verdict: finding, basis: words || "The Bot gave no reason." };
 }
 
-function changesView(changes: DeliveryChanges): ReviewChangesView {
+function changesView(changes: DeliveryChanges, note: string | undefined): ReviewChangesView {
   if (changes.kind === "no_repository") return changes;
   if (changes.kind === "not_captured") return { kind: "not_captured", why: changes.why };
   const missing = missingChanges(changes);
@@ -165,6 +169,7 @@ function changesView(changes: DeliveryChanges): ReviewChangesView {
     removed: changes.removedLines,
     paths: changes.files.map(({ path }) => path),
     ...(missing.length > 0 && { missing }),
+    ...(note && { note }),
   };
 }
 

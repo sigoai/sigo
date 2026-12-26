@@ -12,9 +12,10 @@ use uuid::Uuid;
 
 use super::requests::{BadAnswer, ToBot, Took, answer_of_bot};
 use super::state;
+use super::terminals::TerminalCallError;
 use crate::attempt_machine::{
-    AttemptId, AttemptInput, AttemptTerminal, BotCommand, EventId, Feedback, MAX_SEND_BACKS,
-    RequestId, TaskWork, WorkDirectory,
+    AttemptId, AttemptInput, AttemptTerminal, BotCommand, CannotLend, EventId, Feedback,
+    MAX_SEND_BACKS, RequestId, TaskWork, WorkDirectory,
 };
 use crate::attempts::{Attempts, AttemptsError, MAX_PLACES, check_directory};
 use crate::evidence::{CheckRefused, Finding, GivenCheck, ItemCheck, judge};
@@ -23,6 +24,9 @@ use crate::turns::provider::BrainToolSpec;
 
 /// Names the Decision card that asks the owner where a Task belongs.
 pub(crate) const PLACE_QUESTION: &str = "task_place";
+
+/// More than this is no choice any more.
+pub(super) const MAX_OFFERED: usize = 6;
 
 const REPOSITORY: &str = "Full path of the Git repository to work on. The agent gets a new Worktree of it, and nothing in the owner's checkout changes. Give this one unless the owner asked for a certain directory.";
 const DIRECTORY: &str = "Full path of a directory the owner named. The agent works right in it. Do not give it together with repository.";
@@ -91,6 +95,16 @@ pub(crate) enum ForemanError {
          it to the owner."
     )]
     NoReply,
+    #[error(
+        "The Task {0} waits for no words of yours: the owner has written it, or took the terminal back."
+    )]
+    NothingToWrite(String),
+    #[error("Sigo cannot look at the terminals now: {0}")]
+    Terminals(#[from] TerminalCallError),
+    #[error("There is no agent in a terminal {0}. Read the terminals with bot_read_terminals.")]
+    UnknownTerminal(String),
+    #[error("{0} cannot be lent. {1}")]
+    CannotOffer(String, CannotLend),
     #[error("No such tool.")]
     UnknownTool,
 }
@@ -105,6 +119,17 @@ struct Create {
     checklist: Vec<String>,
     repository: Option<PathBuf>,
     directory: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WriteTask {
+    task_id: String,
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    checklist: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -266,6 +291,41 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
             }),
             &["taskId", "requestId"],
         ),
+        spec(
+            "bot_write_task",
+            "Write down the Task of an agent whose terminal the owner just lent you. You can do this once, when Sigo asks for it. The owner can change it afterwards.",
+            json!({
+                "taskId": text("The Task."),
+                "title": { "type": "string", "minLength": 1, "maxLength": 200, "description": "One line that names the work." },
+                "description": { "type": "string", "maxLength": 20000, "description": "What the agent was asked to do and why, in Markdown." },
+                "checklist": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 },
+                    "maxItems": 30,
+                    "description": "What must be true when the work is done, one line each."
+                },
+            }),
+            &["taskId", "title", "checklist"],
+        ),
+        spec(
+            "bot_read_terminals",
+            "Read the agents that run in the owner's terminals on this computer, as when the owner asks you to look after one of them. You cannot type there: only the owner can lend you a terminal.",
+            json!({}),
+            &[],
+        ),
+        spec(
+            "bot_propose_terminals",
+            "Show the owner a card with terminals to lend you. Give the ones that fit what the owner asked for, best first, or none when none fits. Nothing is lent until the owner chooses.",
+            json!({
+                "terminals": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 },
+                    "maxItems": MAX_OFFERED,
+                    "description": "The IDs from bot_read_terminals."
+                },
+            }),
+            &["terminals"],
+        ),
     ]
 }
 
@@ -321,6 +381,7 @@ pub(crate) fn run_tool(
         "bot_send_back" => foreman.send_back(parse(args)?),
         "bot_stop_task" => foreman.stop(&parse(args)?),
         "bot_answer_request" => foreman.answer(parse(args)?),
+        "bot_write_task" => foreman.write(parse(args)?),
         _ => Err(ForemanError::UnknownTool),
     }
 }
@@ -346,6 +407,8 @@ fn place(
 
 /// So that the Bot does not tell the owner that a queued agent works.
 const MAY_WAIT: &str = "Sigo runs 3 agents at once, so it begins when a place is free.";
+/// A lent agent runs anyway, so it needs no place.
+const WHEN_IT_WAITS: &str = "It gets your message when it next waits for one.";
 const _: () = assert!(MAX_PLACES == 3, "MAY_WAIT names the number");
 
 fn new_attempt() -> AttemptId {
@@ -428,6 +491,20 @@ impl Foreman<'_> {
         })
     }
 
+    fn write(&self, write: WriteTask) -> Result<ForemanAnswer, ForemanError> {
+        let task = self.own(&write.task_id)?;
+        let title = TaskTitle::try_from(write.title.as_str())?;
+        let description = TaskDescription::with_checklist(&write.description, &write.checklist)?;
+        if !self.work.write_draft(&task, Some((title, description)))? {
+            return Err(ForemanError::NothingToWrite(write.task_id));
+        }
+        Ok(ForemanAnswer::plain(
+            "The owner sees this Task now, and the agent gets it when it next waits for a message."
+                .to_owned(),
+            json!({ "taskId": task.as_str() }),
+        ))
+    }
+
     fn read(&self, read: &Read) -> Result<ForemanAnswer, ForemanError> {
         let task = read.task_id.as_deref().map(|id| self.own(id)).transpose()?;
         let text = self.work.attempts.snapshot(|conn| match &task {
@@ -508,7 +585,7 @@ impl Foreman<'_> {
         let result = AttemptId::new(back.attempt_id);
         let (_, checks) = self.check(&task, &result, back.checks)?;
         let attempt = new_attempt();
-        self.decide(
+        let work = self.decide(
             &task,
             &result,
             checks,
@@ -518,9 +595,13 @@ impl Foreman<'_> {
                 feedback,
             },
         )?;
+        let lent = work
+            .attempt(&attempt)
+            .is_some_and(|it| matches!(it.terminal, AttemptTerminal::Lent(_)));
+        let when = if lent { WHEN_IT_WAITS } else { MAY_WAIT };
         Ok(ForemanAnswer::plain(
             format!(
-                "Sent the result of Task {task} back to its agent. {MAY_WAIT} Sigo wakes you when \
+                "Sent the result of Task {task} back to its agent. {when} Sigo wakes you when \
                  the agent is finished, so do not wait for it now."
             ),
             json!({ "taskId": task.as_str(), "attemptId": attempt.as_str() }),

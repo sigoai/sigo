@@ -18,6 +18,7 @@ use sigo_protocol::terminals::v1::{
     stream_inbox_display_response, stream_inbox_response,
 };
 
+use crate::bots::BotAvatarInfo;
 use crate::error::{CallError, EnvironmentClientError};
 use crate::transport::BoxFuture;
 use crate::{EnvironmentClient, EnvironmentInbox};
@@ -132,6 +133,17 @@ pub struct InboxEntryDetail {
     pub request: Option<InboxAgentRequestInfo>,
     pub mark: InboxMarkInfo,
     pub permission: Option<InboxPermissionPromptInfo>,
+    pub loan: Option<InboxLoanInfo>,
+}
+
+/// The Bot that looks after a Lent terminal (ADR-0104).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxLoanInfo {
+    pub bot_id: String,
+    pub bot_name: String,
+    pub avatar: BotAvatarInfo,
+    /// The agent asked something and the Bot answers it.
+    pub answering: bool,
 }
 
 /// Fallback terminal listed when no terminal on this computer has reported agent status yet.
@@ -467,6 +479,15 @@ pub(crate) fn map_inbox_entry_detail(entry: InboxEntry) -> InboxEntryDetail {
         request: entry.request.map(map_agent_request),
         mark: map_mark(entry.mark),
         permission: entry.permission.map(map_permission_prompt),
+        loan: entry.loan.map(|loan| InboxLoanInfo {
+            bot_id: loan.bot_id,
+            bot_name: loan.bot_name,
+            avatar: BotAvatarInfo {
+                seed: loan.avatar_seed,
+                tone: loan.avatar_tone,
+            },
+            answering: loan.answering,
+        }),
     }
 }
 
@@ -788,6 +809,7 @@ mod tests {
     fn translates_inbox_snapshot_marks_parent_and_handoff() {
         let proto = InboxSnapshot {
             entries: vec![InboxEntry {
+                loan: None,
                 reference: Some(TerminalRef {
                     environment_id: String::from("env-1"),
                     core_id: String::from("core-1"),
@@ -877,6 +899,7 @@ mod tests {
     fn translates_request_permission_approvals_decide_and_display_stream() {
         let proto = InboxSnapshot {
             entries: vec![InboxEntry {
+                loan: None,
                 reference: Some(TerminalRef {
                     environment_id: String::from("env-1"),
                     core_id: String::from("core-1"),

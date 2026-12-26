@@ -363,6 +363,7 @@ async fn only_a_worktree_that_sigo_made_can_be_discarded() {
         attempt: AttemptId::new("b1"),
         terminal: LentTerminal(terminal),
         lendable: Ok(()),
+        needs_draft: false,
     });
     work.attempts
         .apply(&lent, EventId::new("lend"), lend)

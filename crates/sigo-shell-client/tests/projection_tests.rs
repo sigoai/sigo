@@ -129,6 +129,7 @@ fn make_inbox_entry(
         request: None,
         mark: InboxMarkInfo::default(),
         permission: None,
+        loan: None,
     }
 }
 

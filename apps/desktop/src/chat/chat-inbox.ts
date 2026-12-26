@@ -1,8 +1,9 @@
-import { type Accessor, computed, signal } from "nsh";
-import { type SidebarInboxSliceVm, SigoProjection, type TerminalTargetVm } from "sigo-native";
+import { type Accessor, computed } from "nsh";
+import type { SidebarInboxSliceVm, TerminalTargetVm } from "sigo-native";
 
 import { isPending, mapOperationApprovalSlice, type OperationApprovalVm } from "../inbox/index.ts";
 import { inFront, nextWaiting } from "../inbox/needs-you.ts";
+import { watchInbox } from "../inbox/watch-inbox.ts";
 import { sameTerminal } from "../shell/terminal-ref.ts";
 
 export interface ChatInbox {
@@ -17,15 +18,7 @@ export function createChatInbox(
   terminal: Accessor<TerminalTargetVm>,
   fixture?: Accessor<SidebarInboxSliceVm | undefined>,
 ): ChatInbox {
-  const live = signal<Accessor<SidebarInboxSliceVm> | undefined>(undefined);
-  if (!fixture) {
-    void SigoProjection.sidebarInbox()
-      .then((accessor) => live.set(accessor))
-      .catch(() => {
-        // Without the projection there are no approvals and nothing comes next.
-      });
-  }
-  const inbox = computed(() => (fixture ? fixture() : live()?.()));
+  const inbox = watchInbox(fixture);
 
   return {
     approval: computed(() => {

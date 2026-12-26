@@ -25,7 +25,8 @@ import {
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
 import { readFocusedPane, readPeekedTerminal } from "../environment/terminal-place.ts";
 import { useTrustedComputers } from "../environment/trusted-computers.ts";
-import { AccountInboxContext, useCreateAccountInbox } from "../inbox/account-inbox.ts";
+import { useCreateAccountInbox } from "../inbox/account-inbox.ts";
+import { ShellInbox } from "../lending/lending-host.tsx";
 import { PeekProvider } from "../peek/peek-slot.tsx";
 import { useWebAccessState } from "../security/access-scopes.ts";
 import { SettingsDialog } from "../settings/settings-dialog.tsx";
@@ -216,7 +217,7 @@ function ShellFrame({
   const needsYou = workspaceItems + inbox.needsYou + bots.localTasks.length > 0;
 
   return (
-    <AccountInboxContext value={inbox}>
+    <ShellInbox inbox={inbox} onNewBot={bots.onNewBotOn}>
       <BrowserPaletteContext value={paletteController}>
         <RightRailHostContext value={rail.hostElement}>
           <FilesRailContext value={rail.controller}>
@@ -311,7 +312,7 @@ function ShellFrame({
           </FilesRailContext>
         </RightRailHostContext>
       </BrowserPaletteContext>
-    </AccountInboxContext>
+    </ShellInbox>
   );
 }
 
@@ -348,13 +349,15 @@ function useBotsOfAccount(
   const navigate = useNavigate();
   const context = useRouteContext({ from: "__root__" });
   const [open, setOpen] = useState(true);
-  const [creating, setCreating] = useState(false);
+  /** The dialog is open, for one computer when that is asked for. */
+  const [creating, setCreating] = useState<{ readonly on: string | undefined }>();
   const { hidden, hide } = useBotsSidebarHidden();
   const { computers } = directory;
   const maker =
+    computers?.find(({ id }) => id === creating?.on) ??
     computers?.find(({ id }) => id === opened) ??
     computers?.find(({ id, online }) => online && trusted.includes(id));
-  const makerId = opened ?? maker?.id;
+  const makerId = creating?.on ?? opened ?? maker?.id;
   const anyId = makerId ?? computers?.[0]?.id;
   const reach = useWebAccessState(() =>
     anyId ? environmentSessionForRoute(context, service, anyId) : undefined,
@@ -364,11 +367,12 @@ function useBotsOfAccount(
     opened,
     directory,
   );
-  const onNewBot = makerId ? () => setCreating(true) : undefined;
+  const onNewBot = makerId ? () => setCreating({ on: undefined }) : undefined;
   return {
     list: bots,
     localTasks,
     onNewBot,
+    onNewBotOn: (on: string) => setCreating({ on }),
     section: hidden
       ? undefined
       : buildBotsSidebarSection({
@@ -387,13 +391,13 @@ function useBotsOfAccount(
       <EnvironmentContext value={reach}>
         <NewBotDialog
           key={makerId}
-          open={creating}
-          onOpenChange={setCreating}
+          open={creating !== undefined}
+          onOpenChange={(open) => setCreating(open ? { on: undefined } : undefined)}
           environmentId={makerId}
           computerName={maker?.name ?? "This computer"}
           localOnline={maker?.online ?? true}
           onCreated={(bot) => {
-            setCreating(false);
+            setCreating(undefined);
             void navigate(botLink(bot.environmentId, bot.id));
           }}
         />

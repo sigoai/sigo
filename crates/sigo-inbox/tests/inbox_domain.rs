@@ -2,8 +2,9 @@
 
 use herdr_client::types::Terminal as CoreTerminal;
 use sigo_inbox::{
-    AgentState, CoreTerminals, InboxGroup, effective_agent_state_label, entry_from_proto,
-    entry_to_proto, project_inbox,
+    AgentState, CoreTerminals, HeldTerminal, InboxEntry, InboxGroup, InboxLoan,
+    effective_agent_state_label, entry_from_proto, entry_to_proto, project_inbox,
+    project_lent_inbox,
 };
 
 fn sample_core_terminal(
@@ -199,4 +200,70 @@ fn scratch_terminal_is_excluded_from_inbox_rows() {
             .iter()
             .any(|e| e.reference.address.as_str() == "agent-term")
     );
+}
+
+/// The entry of an agent in `state` whose terminal is lent.
+fn lent_entry(state: &str, bot_answers: bool, asks_person: bool) -> InboxEntry {
+    let core = CoreTerminals {
+        core_id: "core-1".to_owned(),
+        core_name: None,
+        terminals: vec![sample_core_terminal(
+            "agent-term",
+            "live",
+            state,
+            1,
+            &serde_json::json!({}),
+        )],
+        placed: None,
+        machine: None,
+    };
+    let held = HeldTerminal {
+        core_id: "core-1".to_owned(),
+        address: "agent-term".to_owned(),
+        loan: InboxLoan {
+            bot_id: "bot-1".to_owned(),
+            bot_name: "Iris".to_owned(),
+            avatar_seed: 1,
+            avatar_tone: 1,
+            task_id: "t1".to_owned(),
+            since: 1,
+            answering: false,
+        },
+        bot_answers,
+        asks_person,
+    };
+    let mut entries = project_lent_inbox("env-1", &[core], &[held]).inbox.entries;
+    assert_eq!(entries.len(), 1);
+    entries.remove(0)
+}
+
+#[test]
+fn a_request_in_a_lent_terminal_needs_the_person_only_when_the_bot_passes_it_on() {
+    let judged = lent_entry("blocked", true, false);
+    assert_eq!(judged.state, Some(AgentState::Working));
+    assert_eq!(judged.group, InboxGroup::Active);
+    assert_eq!(judged.request, None, "nobody can answer it from the row");
+    assert!(judged.loan.unwrap().answering);
+
+    // Passed on, or no Bot is there to answer.
+    for (bot_answers, asks_person) in [(true, true), (false, false)] {
+        let passed_on = lent_entry("blocked", bot_answers, asks_person);
+        assert_eq!(passed_on.state, Some(AgentState::Blocked));
+        assert_eq!(passed_on.group, InboxGroup::Attention);
+        let loan = passed_on.loan.unwrap();
+        assert_eq!((loan.bot_name.as_str(), loan.answering), ("Iris", false));
+    }
+}
+
+#[test]
+fn a_finished_turn_in_a_lent_terminal_is_the_bots_to_read() {
+    for state in ["done", "idle"] {
+        let ended = lent_entry(state, true, false);
+        assert_eq!(ended.state, Some(AgentState::Idle));
+        assert_eq!(ended.group, InboxGroup::Idle);
+        assert!(ended.mark.read && ended.loan.is_some());
+    }
+    let working = lent_entry("working", true, false);
+    assert_eq!(working.state, Some(AgentState::Working));
+    assert!(!working.loan.unwrap().answering);
 }

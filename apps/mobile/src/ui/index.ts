@@ -177,6 +177,12 @@ export {
   BotDecisionCard,
   type BotDecisionCardProps,
 } from "./patterns/bot-decision-card/BotDecisionCard.tsx";
+export {
+  LendProposalCard,
+  LendTaskCard,
+  type LendTaskCardProps,
+} from "./patterns/bot-lend-card/BotLendCard.tsx";
+export { LendSheet, type LendSheetProps } from "./patterns/lend-sheet/LendSheet.tsx";
 export type { DecisionCardPlace } from "./patterns/review-card/cardParts.tsx";
 export {
   AgentRequestCard,

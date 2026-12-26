@@ -104,6 +104,8 @@ body{margin:0}
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="m9 6 6 6-6 6"></path></svg>
       </button>
     </sc-if>
+    <!-- Work in a Lent terminal: Sigo cannot tell whose edits these are (decision 0209) -->
+    <sc-if value="{{lentNote}}" hint-placeholder-val="{{ false }}"><p style="{{s.lentNote}}">{{lentNote}}</p></sc-if>
     <sc-if value="{{noRepository}}" hint-placeholder-val="{{ false }}"><p style="{{s.none}}">No repository: changes not captured</p></sc-if>
 
     <sc-if value="{{note}}" hint-placeholder-val="{{ false }}">
@@ -163,7 +165,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"place":{"editor":"enum","options":["chat","needsYou","home"],"default":"chat"},"state":{"editor":"enum","options":["open","note","sending","notSent","offline","superseded","resolved","resolvedInFolder","changesRequested","resolvedElsewhere","supersededLine","changes","leftover","discard","loading","changesLoading","changesFailed"],"default":"open"},"checks":{"editor":"enum","options":["met","unverified","notMet","many","none"],"default":"unverified"},"repository":{"editor":"boolean","default":true},"pictures":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"when":{"editor":null},"revision":{"editor":null},"$preview":{"width":680,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"place":{"editor":"enum","options":["chat","needsYou","home"],"default":"chat"},"state":{"editor":"enum","options":["open","note","sending","notSent","offline","superseded","resolved","resolvedInFolder","changesRequested","resolvedElsewhere","supersededLine","changes","leftover","discard","loading","changesLoading","changesFailed"],"default":"open"},"checks":{"editor":"enum","options":["met","unverified","notMet","many","none"],"default":"unverified"},"repository":{"editor":"boolean","default":true},"lent":{"editor":"boolean","default":false},"pictures":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"when":{"editor":null},"revision":{"editor":null},"$preview":{"width":680,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -181,6 +183,8 @@ class Component extends DCLogic {
     // met: all are; unverified: one has no proof; notMet: one failed as well; many: a long list; none: the Task has no checklist
     const list = this.props.checks ?? 'unverified';
     const repository = !(this.props.repository === false || this.props.repository === 'false');
+    // The agent worked in a terminal that the person lent
+    const lent = this.props.lent === true || this.props.lent === 'true';
     // Pictures and a preview, when the agent left some; a card without them is complete
     const pictures = this.props.pictures === true || this.props.pictures === 'true';
     const settled = ['resolved', 'resolvedInFolder', 'changesRequested', 'resolvedElsewhere', 'supersededLine'].includes(state);
@@ -226,6 +230,7 @@ class Component extends DCLogic {
       checkMark: 'flex: none; margin-top: ' + (phone ? 2 : 1) + 'px;', checkBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column;',
       how: z.mid + ' color: var(--fg-muted); overflow-wrap: anywhere;',
       more: 'align-self: flex-start; min-height: ' + (phone ? tap : 32) + 'px; display: flex; align-items: center; gap: 6px; margin-left: ' + (phone ? 30 : 20) + 'px; padding: 0 8px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg-muted); font: inherit; ' + z.body,
+      lentNote: 'margin: 4px 0 0; ' + z.mid + ' color: var(--fg-muted);',
       none: 'margin: 16px 0 0; ' + z.body + ' color: var(--fg-muted);',
       small: 'flex: none; height: ' + (ios ? 44 : phone ? 48 : 28) + 'px; padding: 0 ' + (phone ? 18 : 12) + 'px; border: 0; border-radius: var(--radius-capsule, 999px); background: ' + (phone ? 'var(--fill-strong)' : 'var(--fill-regular)') + '; color: var(--fg); font: inherit; font-size: ' + (phone ? 15 : 12) + 'px; font-weight: ' + (phone ? strong : 500) + '; white-space: nowrap;',
       shots: 'display: flex; gap: ' + (phone ? 10 : 12) + 'px; margin: 14px ' + (phone ? '-18px 0 0' : '0 0') + ';' + (phone ? ' overflow: hidden;' : ''),
@@ -309,6 +314,7 @@ class Component extends DCLogic {
       mark: gray ? '' : mark, markOpen: list === 'unverified', markFailed: list === 'notMet' || list === 'many', checks: gray ? null : checks, more: !gray && list === 'many' ? '24 more are met' : '', noList: !gray && list === 'none' ? 'This Task has no checklist, so nothing was checked against one.' : '',
       shots: pictures && !gray ? [{ label: 'Safari', video: false }, { label: 'Chrome', video: false }, { label: 'Recording, 0:42', video: true }] : null,
       changes: repository ? (offline ? 'Shown when it is back' : 'pay-button.tsx, use-pay-click.ts, pay-safari.spec.ts and 3 more') : '', noRepository: !repository,
+      lentNote: lent && repository ? 'Counted from when you lent the terminal. Your own edits since then may be among them.' : '',
       note: noting ? 'Show the total on the button too, so VoiceOver reads it.' : '',
       problem: state === 'notSent' ? 'Not sent. The Cloud computer did not reply.' : '',
       effect: noting ? 'Iris goes on in the same terminal and brings you ' + next + '.' : gray || offline ? '' : 'Accept finishes the Task' + short + '. It does not merge anything.',

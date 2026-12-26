@@ -118,6 +118,7 @@ describe("Home's card", () => {
       onOpenTerminal: vi.fn(),
       onMark: vi.fn(),
       onQuickReply: vi.fn(),
+      onMenu: vi.fn(),
       ...over,
     };
     return { context, node: <InboxRows rows={[{ entry, helpers: [] }]} context={context} /> };
