@@ -3200,6 +3200,7 @@ dependencies = [
  "sigo-service-client",
  "sigo-skills",
  "sigo-store",
+ "sigo-tasks",
  "sigo-types",
  "thiserror",
  "tokio",
@@ -3784,6 +3785,7 @@ dependencies = [
  "sigo-rpc",
  "sigo-skills",
  "sigo-store",
+ "sigo-tasks",
  "sigo-types",
  "thiserror",
  "tokio",
@@ -3858,6 +3860,18 @@ dependencies = [
  "serde",
  "sha2",
  "sigo-platform",
+ "sigo-types",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
+name = "sigo-tasks"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "sigo-store",
  "sigo-types",
  "thiserror",
  "uuid",

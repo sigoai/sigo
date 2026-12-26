@@ -29,6 +29,7 @@ pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
         sigo_connectors::schema_plan(),
         sigo_routines::schema_plan(),
         sigo_skills::schema_plan(),
+        sigo_tasks::schema_plan(),
     ]
 }
 

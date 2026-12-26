@@ -1,6 +1,11 @@
+//! The types with serde derives are stored in `bots.sqlite`: renaming a variant or a field of one
+//! needs a migration. `attempts::rows` pins the stored text in a test.
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
+pub use sigo_tasks::{RevisionNumber, TaskOutcome};
 use sigo_types::id::TerminalRef;
 use thiserror::Error;
 
@@ -10,7 +15,9 @@ pub const MAX_SEND_BACKS: usize = 2;
 macro_rules! text_ids {
     ($($(#[$doc:meta])* $name:ident;)+) => {$(
         $(#[$doc])*
-        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        #[derive(
+            Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+        )]
         pub struct $name(String);
 
         impl $name {
@@ -37,7 +44,8 @@ text_ids! {
 }
 
 /// What the agent must change. Never blank.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct Feedback(String);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -47,6 +55,12 @@ pub struct BlankFeedback;
 impl Feedback {
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+impl From<Feedback> for String {
+    fn from(value: Feedback) -> Self {
+        value.0
     }
 }
 
@@ -63,7 +77,8 @@ impl TryFrom<String> for Feedback {
 
 /// Where a dispatched agent works. There is no "nowhere", so an Attempt cannot fall back to the
 /// owner's checkout or the home directory.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorkDirectory {
     /// A new Worktree of this repository.
     NewWorktree { repository: PathBuf },
@@ -82,7 +97,7 @@ pub enum WorkDirectory {
 ///     BotCommand::Stop { terminal }
 /// }
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct BotTerminal(AttemptId);
 
 impl BotTerminal {
@@ -96,17 +111,19 @@ impl BotTerminal {
 }
 
 /// A **Lent terminal**. No command or effect stops one.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct LentTerminal(pub TerminalRef);
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum AttemptTerminal {
     Bot(BotTerminal),
     Lent(LentTerminal),
 }
 
 /// Whether the Bot may still use a terminal. Not whether it is alive, which core knows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TerminalHold {
     Held,
     /// Stopped, gone, returned or taken back.
@@ -114,7 +131,8 @@ pub enum TerminalHold {
 }
 
 /// What started an Attempt.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum AttemptOrigin {
     Dispatched,
     Lent,
@@ -125,7 +143,8 @@ pub enum AttemptOrigin {
     Restarted,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum LossReason {
     /// The Worktree, the terminal or the agent could not be started; says why.
     StartFailed(String),
@@ -133,7 +152,8 @@ pub enum LossReason {
 }
 
 /// How an Attempt ended. Never changes afterwards.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum AttemptEnd {
     Delivered(EvidenceId),
     GaveUp { summary: String },
@@ -157,7 +177,8 @@ pub struct Attempt {
 }
 
 /// Who an agent's Request waits for, or who answered it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum AskedOf {
     Bot,
     /// A `Question` for the owner.
@@ -166,7 +187,8 @@ pub enum AskedOf {
     OwnerGuardrail,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum AnswerStatus {
     Open,
     Answered,
@@ -188,11 +210,8 @@ pub struct FailureQuestion {
     pub status: AnswerStatus,
 }
 
-/// The number of a **Delivery revision**, shown as `r1`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct RevisionNumber(pub usize);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ReviewStatus {
     Open,
     Accepted,
@@ -214,14 +233,6 @@ pub struct DeliveryRevision {
     pub review: ReviewStatus,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TaskOutcome {
-    #[default]
-    Open,
-    Accepted(RevisionNumber),
-    Canceled,
-}
-
 /// The work done on one Task: everything a transition depends on, and nothing else.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TaskWork {
@@ -236,7 +247,8 @@ pub struct TaskWork {
 }
 
 /// An answer to an agent: one of the options it showed, or typed text.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum AgentReply {
     Option(usize),
     Text(String),
@@ -291,7 +303,8 @@ pub enum CannotLend {
     AlreadyLent,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum GuardrailDecision {
     Approve,
     Decline,
@@ -398,7 +411,8 @@ pub enum AttemptInput {
 }
 
 /// Why the Bot is woken.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum BotWake {
     Asked(RequestId),
     WentQuiet(AttemptId),
@@ -412,7 +426,8 @@ pub enum BotWake {
 }
 
 /// A decision only the owner can make.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OwnerDecision {
     Question(RequestId),
     /// A `Question` that names a failure and the next steps.
@@ -434,7 +449,8 @@ pub enum TaskDisplay {
 
 /// Something to carry out after the transition is stored. Each can be checked before it is
 /// repeated.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum AttemptEffect {
     /// Start an agent with the Task's requirements, once the computer has room for another
     /// dispatched Attempt. The Attempt is `Queued` until then.

@@ -29,6 +29,21 @@ export {
   type SubmitDeliveryProofRequest,
 } from "./contract/delivery.ts";
 export {
+  MAX_LOCAL_TASK_DESCRIPTION_CHARS,
+  MAX_LOCAL_TASK_TITLE_CHARS,
+  type AcceptDeliveryRequest,
+  type CancelLocalTaskRequest,
+  type DeliveryReviewState,
+  type EditLocalTaskRequest,
+  type LocalTask,
+  type LocalTaskState,
+  type OpenTaskDecision,
+  type RequestDeliveryChangesRequest,
+  type TaskAttempt,
+  type TaskAttemptState,
+  type TaskDeliveryRevision,
+} from "./contract/local-tasks.ts";
+export {
   BOT_CONVERSATION_STARTERS,
   BOT_PRESET_IDS,
   BOT_PRESETS,

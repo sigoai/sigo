@@ -1,0 +1,293 @@
+//! What a person reads and decides about Local Tasks through `BotsService`.
+
+mod common;
+
+use std::sync::Arc;
+
+use common::{FakeActivity, clock, open_state, start_rpc};
+use sigo_bots::{
+    AttemptId, AttemptInput as Input, BotCommand as Bot, BotsServiceState, EventId, EvidenceId,
+    SystemEvent as System, WorkDirectory,
+};
+use sigo_protocol::bots::v1::{
+    AcceptDeliveryRequest, BotAvatar, BotsServiceClient, CancelLocalTaskRequest, CreateBotRequest,
+    DeleteBotRequest, DeliveryReviewState as Review, EditLocalTaskRequest, ListLocalTasksRequest,
+    LocalTask, LocalTaskState as State, RequestDeliveryChangesRequest, TaskAttemptState,
+    open_task_decision::Decision,
+};
+use sigo_rpc::{RpcCallOptions, RpcError};
+use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
+use sigo_types::id::{BotId, TaskId};
+use uuid::Uuid;
+
+struct Bench {
+    state: Arc<BotsServiceState>,
+    client: BotsServiceClient,
+    bot: BotId,
+    _session: sigo_channel::session::MuxSession,
+    _revocation: tokio::sync::watch::Sender<bool>,
+}
+
+fn task() -> TaskId {
+    "t1".parse().unwrap()
+}
+
+impl Bench {
+    /// A Bot with one Local Task whose first result `r1` waits for the owner.
+    async fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("sigo-local-tasks-{}", Uuid::new_v4()));
+        let state = open_state(&dir, "env", None, &FakeActivity::new(), Some(clock()));
+        let (client, session, revocation, _dispatch) = start_rpc(&state);
+        let bot = client
+            .create_bot(
+                &CreateBotRequest {
+                    name: "Foreman".to_owned(),
+                    preset: "blank".to_owned(),
+                    avatar: Some(BotAvatar { seed: 5, tone: 2 }),
+                    ..CreateBotRequest::default()
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap()
+            .bot
+            .unwrap();
+        let bot: BotId = bot.id.parse().unwrap();
+        let work = state.local_tasks().unwrap().clone();
+        let new = NewLocalTask {
+            id: task(),
+            title: TaskTitle::try_from("Fix the login page").unwrap(),
+            description: TaskDescription::try_from("- [ ] Safari works").unwrap(),
+            created_by: TaskAuthor::Bot(bot.clone()),
+        };
+        let tasks = work.tasks;
+        work.attempts
+            .take_on(&bot, &task(), move |conn, now| {
+                Ok(tasks.create(conn, &new, now)?)
+            })
+            .unwrap();
+        let bench = Self {
+            state,
+            client,
+            bot,
+            _session: session,
+            _revocation: revocation,
+        };
+        bench.apply(Input::Bot(Bot::Dispatch {
+            attempt: AttemptId::new("a1"),
+            directory: WorkDirectory::Named("/repo".into()),
+        }));
+        bench.apply(Input::System(System::Started {
+            attempt: AttemptId::new("a1"),
+        }));
+        bench.deliver("a1");
+        bench
+    }
+
+    fn apply(&self, input: Input) {
+        let event = EventId::new(Uuid::new_v4().to_string());
+        let work = self.state.local_tasks().unwrap();
+        work.attempts.apply(&task(), event, input).unwrap();
+    }
+
+    fn deliver(&self, attempt: &str) {
+        self.apply(Input::System(System::ReportedDone {
+            attempt: AttemptId::new(attempt),
+            evidence: EvidenceId::new(attempt),
+        }));
+        self.apply(Input::Bot(Bot::Present {
+            result: AttemptId::new(attempt),
+        }));
+    }
+
+    async fn show(&self) -> LocalTask {
+        let request = ListLocalTasksRequest {
+            bot_id: self.bot.to_string(),
+        };
+        let mut tasks = self
+            .client
+            .list_local_tasks(&request, RpcCallOptions::default())
+            .await
+            .unwrap()
+            .tasks;
+        assert_eq!(tasks.len(), 1);
+        tasks.remove(0)
+    }
+
+    async fn accept(&self, revision: u32, operation: &str) -> Result<LocalTask, RpcError> {
+        let request = AcceptDeliveryRequest {
+            task_id: task().to_string(),
+            revision,
+            operation_id: operation.to_owned(),
+        };
+        self.client
+            .accept_delivery(&request, RpcCallOptions::default())
+            .await
+            .map(|response| response.task.unwrap())
+    }
+
+    async fn request_changes(&self, operation: &str) -> Result<LocalTask, RpcError> {
+        let request = RequestDeliveryChangesRequest {
+            task_id: task().to_string(),
+            revision: 1,
+            feedback: "Add a test.".to_owned(),
+            operation_id: operation.to_owned(),
+        };
+        self.client
+            .request_delivery_changes(&request, RpcCallOptions::default())
+            .await
+            .map(|response| response.task.unwrap())
+    }
+}
+
+fn code(error: RpcError) -> String {
+    match error {
+        RpcError::Status { domain_code, .. } => domain_code,
+        other => panic!("expected a status, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_waiting_result_reads_as_needs_you_with_its_review() {
+    let bench = Bench::new().await;
+    let shown = bench.show().await;
+    assert_eq!(shown.title, "Fix the login page");
+    assert_eq!(shown.checklist, ["Safari works"]);
+    assert_eq!(shown.bot_id, bench.bot.as_str());
+    assert_eq!(shown.state(), State::NeedsYou);
+    assert_eq!(shown.attempts[0].state(), TaskAttemptState::Delivered);
+    assert_eq!(shown.attempts[0].requirements_version, 1);
+    assert_eq!(shown.revisions[0].review(), Review::Open);
+    assert_eq!(
+        shown.open_decisions[0].decision,
+        Some(Decision::ReviewRevision(1))
+    );
+}
+
+#[tokio::test]
+async fn a_person_accepts_once_and_the_task_is_done() {
+    let bench = Bench::new().await;
+    let done = bench.accept(1, "click").await.unwrap();
+    assert_eq!(done.state(), State::Done);
+    assert_eq!(done.accepted_revision, Some(1));
+    assert_eq!(done.open_decisions, []);
+    // The answer got lost and the client sent the same click again.
+    assert_eq!(bench.accept(1, "click").await.unwrap(), done);
+    assert_eq!(
+        code(bench.accept(1, "another").await.unwrap_err()),
+        "task_closed"
+    );
+    assert_eq!(bench.show().await, done);
+}
+
+#[tokio::test]
+async fn changes_start_one_attempt_and_make_the_old_revision_stale() {
+    let bench = Bench::new().await;
+    let working = bench.request_changes("click").await.unwrap();
+    assert_eq!(working.state(), State::Working);
+    assert_eq!(working.revisions[0].review(), Review::ChangesRequested);
+    let again = bench.request_changes("click").await.unwrap();
+    assert_eq!(again, working, "a repeated click started another Attempt");
+
+    bench.deliver(&working.attempts[1].id);
+    assert_eq!(
+        code(bench.accept(1, "stale").await.unwrap_err()),
+        "version_conflict"
+    );
+    assert_eq!(bench.show().await.state(), State::NeedsYou);
+    let done = bench.accept(2, "fresh").await.unwrap();
+    assert_eq!(done.accepted_revision, Some(2));
+}
+
+#[tokio::test]
+async fn a_canceled_task_has_no_open_decision() {
+    let bench = Bench::new().await;
+    let request = CancelLocalTaskRequest {
+        task_id: task().to_string(),
+        operation_id: "click".to_owned(),
+    };
+    let canceled = bench
+        .client
+        .cancel_local_task(&request, RpcCallOptions::default())
+        .await
+        .unwrap()
+        .task
+        .unwrap();
+    assert_eq!(canceled.state(), State::Canceled);
+    assert_eq!(canceled.accepted_revision, None);
+    assert_eq!(canceled.open_decisions, []);
+}
+
+#[tokio::test]
+async fn deleting_a_bot_deletes_its_local_tasks() {
+    let bench = Bench::new().await;
+    let request = DeleteBotRequest {
+        bot_id: bench.bot.to_string(),
+    };
+    bench
+        .client
+        .delete_bot(&request, RpcCallOptions::default())
+        .await
+        .unwrap();
+    let work = bench.state.local_tasks().unwrap();
+    let kept: i64 = work
+        .attempts
+        .sqlite()
+        .read(|conn| {
+            Ok(conn.query_row(
+                "SELECT (SELECT count(*) FROM task_tasks) + (SELECT count(*) FROM bot_attempts)",
+                [],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(kept, 0);
+}
+
+#[tokio::test]
+async fn an_edit_names_the_version_it_was_made_on() {
+    let bench = Bench::new().await;
+    let edit = async |version, title: &str| {
+        let request = EditLocalTaskRequest {
+            task_id: task().to_string(),
+            requirements_version: version,
+            title: title.to_owned(),
+            description: "- [ ] Safari works\n- [ ] Chrome works".to_owned(),
+        };
+        bench
+            .client
+            .edit_local_task(&request, RpcCallOptions::default())
+            .await
+            .map(|response| response.task.unwrap())
+    };
+    let edited = edit(1, "Fix every login page").await.unwrap();
+    assert_eq!(edited.requirements_version, 2);
+    assert_eq!(edited.checklist.len(), 2);
+    assert_eq!(edited.attempts[0].requirements_version, 1);
+    assert_eq!(
+        code(edit(1, "Something else").await.unwrap_err()),
+        "version_conflict"
+    );
+    assert_eq!(code(edit(2, " ").await.unwrap_err()), "invalid_request");
+    assert_eq!(bench.show().await, edited);
+}
+
+#[tokio::test]
+async fn unusable_requests_are_refused() {
+    let bench = Bench::new().await;
+    assert_eq!(
+        code(bench.accept(1, " ").await.unwrap_err()),
+        "invalid_request"
+    );
+    let missing = AcceptDeliveryRequest {
+        task_id: "t9".to_owned(),
+        revision: 1,
+        operation_id: "click".to_owned(),
+    };
+    let error = bench
+        .client
+        .accept_delivery(&missing, RpcCallOptions::default())
+        .await
+        .unwrap_err();
+    assert_eq!(code(error), "task_not_found");
+}

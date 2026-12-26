@@ -7,12 +7,14 @@
 
 mod approval_text;
 mod attempt_machine;
+mod attempts;
 mod bots_rpc;
 mod bots_service;
 mod config;
 mod core;
 mod error;
 mod files;
+mod local_tasks;
 mod presets;
 mod proofs;
 mod skills_sink;
@@ -31,6 +33,9 @@ pub use attempt_machine::{
     OwnerCommand, OwnerDecision, RequestClass, RequestId, ReviewStatus, RevisionNumber,
     SystemEvent, TaskDisplay, TaskOutcome, TaskWork, TerminalHold, WorkDirectory, step_attempt,
 };
+pub use attempts::{
+    AttemptExecutor, AttemptRecord, Attempts, AttemptsError, EffectOutcome, PendingEffect, TaskPort,
+};
 pub use bots_rpc::BotsRpc;
 pub use bots_service::BotsServiceState;
 pub use config::{
@@ -38,6 +43,7 @@ pub use config::{
     RoutinesPort, SkillsPort,
 };
 pub use error::BotsOpenError;
+pub use local_tasks::LocalTaskWork;
 pub use presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 pub use proofs::{
     BotDeliveryProof, BotLivePreviewSpec, BotProofFileChange, BotProofMedia, ProofCoordinator,

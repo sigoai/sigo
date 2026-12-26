@@ -54,6 +54,27 @@ service BotsService {
   }
   rpc ListDeliveryProofs(ListDeliveryProofsRequest) returns (ListDeliveryProofsResponse);
   rpc GetProofDiff(GetProofDiffRequest) returns (GetProofDiffResponse);
+  // The Local Tasks a Bot works, newest first, with the work on each (ADR-0103, ADR-0104).
+  rpc ListLocalTasks(ListLocalTasksRequest) returns (ListLocalTasksResponse);
+  rpc EditLocalTask(EditLocalTaskRequest) returns (EditLocalTaskResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Accepts one Delivery revision, which closes the Task. Fails when a newer one was presented.
+  rpc AcceptDelivery(AcceptDeliveryRequest) returns (AcceptDeliveryResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Starts a new Attempt in the terminal that delivered the revision.
+  rpc RequestDeliveryChanges(RequestDeliveryChangesRequest) returns (RequestDeliveryChangesResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Closes the Task without a result and ends the work on it.
+  rpc CancelLocalTask(CancelLocalTaskRequest) returns (CancelLocalTaskResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
 }
 
 // Host daemon-owned Live Preview grant broker service (ADR-0081).
@@ -504,3 +525,151 @@ message EndLivePreviewRequest {
 }
 
 message EndLivePreviewResponse {}
+
+// How a Local Task reads to its owner. Derived from the work on it, never stored.
+enum LocalTaskState {
+  LOCAL_TASK_STATE_UNSPECIFIED = 0;
+  // At least one of `open_decisions` waits for the owner.
+  LOCAL_TASK_STATE_NEEDS_YOU = 1;
+  LOCAL_TASK_STATE_WORKING = 2;
+  // Open, with nobody working and nothing to decide.
+  LOCAL_TASK_STATE_NOBODY_WORKING = 3;
+  LOCAL_TASK_STATE_DONE = 4;
+  LOCAL_TASK_STATE_CANCELED = 5;
+}
+
+enum TaskAttemptState {
+  TASK_ATTEMPT_STATE_UNSPECIFIED = 0;
+  TASK_ATTEMPT_STATE_QUEUED = 1;
+  TASK_ATTEMPT_STATE_RUNNING = 2;
+  TASK_ATTEMPT_STATE_DELIVERED = 3;
+  TASK_ATTEMPT_STATE_GAVE_UP = 4;
+  TASK_ATTEMPT_STATE_LOST = 5;
+  TASK_ATTEMPT_STATE_CANCELED = 6;
+}
+
+enum DeliveryReviewState {
+  DELIVERY_REVIEW_STATE_UNSPECIFIED = 0;
+  DELIVERY_REVIEW_STATE_OPEN = 1;
+  DELIVERY_REVIEW_STATE_ACCEPTED = 2;
+  DELIVERY_REVIEW_STATE_CHANGES_REQUESTED = 3;
+  // A newer revision was presented.
+  DELIVERY_REVIEW_STATE_SUPERSEDED = 4;
+  // The Task was canceled.
+  DELIVERY_REVIEW_STATE_EXPIRED = 5;
+}
+
+// A terminal a person lent to the Bot.
+message LentTerminalRef {
+  string core_id = 1;
+  string terminal_id = 2;
+}
+
+message TaskAttempt {
+  string id = 1;
+  TaskAttemptState state = 2;
+  // What the agent said when it gave up, or why it could not start. Written by an agent or a tool:
+  // show it as plain text.
+  string ending_note = 3;
+  // Set when the Attempt works in a Lent terminal instead of one the Bot started.
+  optional LentTerminalRef lent_terminal = 4;
+  // The version of the title and description this Attempt was given.
+  uint32 requirements_version = 5;
+  int64 created_at = 6 [jstype = JS_NUMBER];
+  // Unset while the Attempt is queued.
+  optional int64 started_at = 7 [jstype = JS_NUMBER];
+  optional int64 ended_at = 8 [jstype = JS_NUMBER];
+}
+
+message TaskDeliveryRevision {
+  // Shown as r1, r2 and so on.
+  uint32 number = 1;
+  string attempt_id = 2;
+  DeliveryReviewState review = 3;
+}
+
+// Something only the owner can decide.
+message OpenTaskDecision {
+  oneof decision {
+    // The request of an agent that asks a question.
+    string question_request_id = 1;
+    // The Attempt that failed after the Bot used its restart.
+    string failed_attempt_id = 2;
+    // The request of an agent that a guardrail stopped.
+    string guardrail_request_id = 3;
+    // The Delivery revision that waits for a Review.
+    uint32 review_revision = 4;
+  }
+}
+
+message LocalTask {
+  string id = 1;
+  string bot_id = 2;
+  string title = 3;
+  string description = 4;
+  // The unfenced `- [ ]` items of `description`, for display. Edit the description to change them.
+  repeated string checklist = 5;
+  // Send it with an edit.
+  uint32 requirements_version = 6;
+  LocalTaskState state = 7;
+  // Set when `state` is done.
+  optional uint32 accepted_revision = 8;
+  // Oldest first.
+  repeated TaskAttempt attempts = 9;
+  // Oldest first.
+  repeated TaskDeliveryRevision revisions = 10;
+  repeated OpenTaskDecision open_decisions = 11;
+}
+
+message ListLocalTasksRequest {
+  string bot_id = 1;
+}
+
+message ListLocalTasksResponse {
+  repeated LocalTask tasks = 1;
+}
+
+message EditLocalTaskRequest {
+  string task_id = 1;
+  // The version the person edited. An edit of an older one fails with "version_conflict".
+  uint32 requirements_version = 2;
+  string title = 3;
+  string description = 4;
+}
+
+message EditLocalTaskResponse {
+  LocalTask task = 1;
+}
+
+message AcceptDeliveryRequest {
+  string task_id = 1;
+  uint32 revision = 2;
+  // Made up once per click. A repeated ID changes nothing.
+  string operation_id = 3;
+}
+
+message AcceptDeliveryResponse {
+  LocalTask task = 1;
+}
+
+message RequestDeliveryChangesRequest {
+  string task_id = 1;
+  uint32 revision = 2;
+  string feedback = 3;
+  // Made up once per click. A repeated ID changes nothing.
+  string operation_id = 4;
+}
+
+message RequestDeliveryChangesResponse {
+  LocalTask task = 1;
+}
+
+message CancelLocalTaskRequest {
+  string task_id = 1;
+  // Made up once per click. A repeated ID changes nothing.
+  string operation_id = 2;
+}
+
+message CancelLocalTaskResponse {
+  LocalTask task = 1;
+}

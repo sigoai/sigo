@@ -1,0 +1,461 @@
+//! The shell around the Attempt state machine (ADR-0104): it stores what the machine decides and
+//! hands out the effects.
+//!
+//! An input, the transition it causes, the effects and the change of the Task commit in one
+//! transaction. Effects are carried out afterwards, so a crash at any point leaves either nothing or
+//! a stored effect that is handed out again.
+
+mod port;
+mod rows;
+
+use std::collections::HashMap;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+
+use rusqlite::{Connection, Transaction};
+use sigo_store::{SqliteStore, StoreError};
+use sigo_tasks::{RequirementsVersion, TaskRequirements};
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
+use sigo_types::id::{BotId, TaskId};
+use sigo_types::sync::MutexExt;
+use sigo_types::time::Clock;
+use thiserror::Error;
+
+pub use self::port::TaskPort;
+pub(crate) use self::rows::CREATE_ATTEMPTS;
+use self::rows::Rows;
+use crate::attempt_machine::{
+    AttemptEffect, AttemptId, AttemptInput, AttemptRefused, EventId, SystemEvent, TaskWork,
+    step_attempt,
+};
+
+/// Why an input was not applied. Nothing changed.
+#[derive(Debug, Error)]
+pub enum AttemptsError {
+    #[error("No Bot works this Task.")]
+    NotFound,
+    #[error(transparent)]
+    Refused(#[from] AttemptRefused),
+    /// Another Task's unfinished Attempt works in it.
+    #[error("Another Task is being worked on in this terminal. Finish or cancel that work first.")]
+    TerminalBusy,
+    /// The place that keeps the Task refused.
+    #[error("{}", .0.message)]
+    Task(DomainError),
+    #[error("The work on Task {task} cannot be read: {detail}")]
+    Unreadable { task: TaskId, detail: String },
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error(transparent)]
+    Stopped(#[from] tokio::task::JoinError),
+}
+
+impl From<DomainError> for AttemptsError {
+    fn from(error: DomainError) -> Self {
+        Self::Task(error)
+    }
+}
+
+impl From<rusqlite::Error> for AttemptsError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Store(error.into())
+    }
+}
+
+impl IntoDomainError for AttemptsError {
+    fn into_domain_error(self) -> DomainError {
+        let (kind, code) = match self {
+            Self::Task(error) => return error,
+            Self::Store(error) => return error.into_domain_error(),
+            Self::NotFound => (ErrorKind::NotFound, codes::TASK_NOT_FOUND),
+            Self::TerminalBusy => (ErrorKind::FailedPrecondition, codes::TERMINAL_UNAVAILABLE),
+            Self::Unreadable { .. } | Self::Stopped(_) => {
+                (ErrorKind::Internal, codes::INTERNAL_ERROR)
+            }
+            Self::Refused(ref refused) => match refused {
+                AttemptRefused::TaskClosed => (ErrorKind::FailedPrecondition, codes::TASK_CLOSED),
+                AttemptRefused::NotFound { .. } => (ErrorKind::NotFound, codes::DECISION_NOT_FOUND),
+                AttemptRefused::DecisionClosed | AttemptRefused::NotLatestResult { .. } => {
+                    (ErrorKind::Conflict, codes::VERSION_CONFLICT)
+                }
+                _ => (ErrorKind::FailedPrecondition, codes::INVALID_REQUEST),
+            },
+        };
+        DomainError::new(kind, code, self.to_string())
+    }
+}
+
+/// What the store knows of an Attempt beside its state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttemptRecord {
+    pub id: AttemptId,
+    /// The version of the Task's requirements this Attempt was given.
+    pub requirements: RequirementsVersion,
+    pub created_at_ms: i64,
+    /// When the agent started. `None` while the Attempt is `Queued`.
+    pub started_at_ms: Option<i64>,
+    pub ended_at_ms: Option<i64>,
+}
+
+/// An effect to carry out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingEffect {
+    /// Stays the same when the effect is handed out again.
+    pub id: i64,
+    pub task: TaskId,
+    pub bot: BotId,
+    pub effect: AttemptEffect,
+}
+
+/// What came of an effect.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EffectOutcome {
+    Done,
+    /// It is done, and this is what Sigo saw: `Started` or `StartFailed` of a terminal. The event
+    /// is stored in the transaction that removes the effect.
+    Saw(SystemEvent),
+    /// It cannot happen yet, as while core cannot be reached or the agent's input holds text. The
+    /// effect stays and does not hold up the ones after it.
+    NotYet,
+}
+
+/// Carries out effects in the world.
+///
+/// An effect may be handed out again after a crash, so look before acting: a started terminal
+/// carries the Attempt's ID as a label, keys are pressed only after a look, and a message shows in
+/// the Conversation. There is no outcome for "it may have happened".
+pub trait AttemptExecutor: Send + Sync {
+    fn carry_out<'a>(
+        &'a self,
+        effect: &'a PendingEffect,
+    ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>>;
+}
+
+/// The Attempts of every Bot on this computer.
+#[derive(Clone)]
+pub struct Attempts {
+    sqlite: SqliteStore,
+    tasks: Arc<dyn TaskPort>,
+    clock: Arc<dyn Clock>,
+    /// Effects of one Task are carried out one at a time and in order: a terminal must not be
+    /// stopped while it is being started.
+    lanes: Arc<Mutex<HashMap<TaskId, Arc<tokio::sync::Mutex<()>>>>>,
+}
+
+impl Attempts {
+    pub fn new(sqlite: SqliteStore, tasks: Arc<dyn TaskPort>, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            sqlite,
+            tasks,
+            clock,
+            lanes: Arc::default(),
+        }
+    }
+
+    /// The database that holds the Attempts and the Local Tasks.
+    pub fn sqlite(&self) -> &SqliteStore {
+        &self.sqlite
+    }
+
+    /// Runs `change` in one write transaction. An error rolls all of it back.
+    pub(crate) fn transaction<T: Send + 'static>(
+        &self,
+        change: impl FnOnce(&Self, &Transaction<'_>, i64) -> Result<T, AttemptsError> + Send + 'static,
+    ) -> Result<T, AttemptsError> {
+        let this = self.clone();
+        self.sqlite.write(move |conn| {
+            let tx = conn.transaction()?;
+            let now_ms = this.clock.now().0;
+            let changed = change(&this, &tx, now_ms);
+            if changed.is_ok() {
+                tx.commit()?;
+            }
+            Ok(changed)
+        })?
+    }
+
+    /// Runs `read` on one snapshot of the database.
+    pub(crate) fn snapshot<T>(
+        &self,
+        read: impl FnOnce(&Connection) -> Result<T, AttemptsError>,
+    ) -> Result<T, AttemptsError> {
+        self.sqlite.read(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            Ok(read(&tx))
+        })?
+    }
+
+    /// Makes `bot` the one that works `task`, which `create` writes in the same transaction.
+    pub fn take_on(
+        &self,
+        bot: &BotId,
+        task: &TaskId,
+        create: impl FnOnce(&Connection, i64) -> Result<(), DomainError> + Send + 'static,
+    ) -> Result<(), AttemptsError> {
+        let (bot, task) = (bot.clone(), task.clone());
+        self.transaction(move |_, tx, now_ms| {
+            create(tx, now_ms)?;
+            Self::take_on_in(tx, &bot, &task, now_ms)
+        })
+    }
+
+    pub(crate) fn take_on_in(
+        conn: &Connection,
+        bot: &BotId,
+        task: &TaskId,
+        now_ms: i64,
+    ) -> Result<(), AttemptsError> {
+        conn.execute(
+            "INSERT INTO bot_task_work (task_id, bot_id, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?3)",
+            (task.as_str(), bot.as_str(), now_ms),
+        )?;
+        Ok(())
+    }
+
+    /// The Tasks `bot` works, newest first.
+    pub(crate) fn tasks_of(conn: &Connection, bot: &BotId) -> Result<Vec<TaskId>, AttemptsError> {
+        let ids: Vec<String> = conn
+            .prepare_cached(
+                "SELECT task_id FROM bot_task_work WHERE bot_id = ?1
+                 ORDER BY created_at DESC, task_id",
+            )?
+            .query_map([bot.as_str()], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        parse_tasks(ids)
+    }
+
+    pub(crate) fn bot_of(conn: &Connection, task: &TaskId) -> Result<BotId, AttemptsError> {
+        Rows { conn, task }.bot()
+    }
+
+    /// Everything stored about the work on `task`.
+    pub(crate) fn read_in(
+        &self,
+        conn: &Connection,
+        task: &TaskId,
+    ) -> Result<(TaskWork, Vec<AttemptRecord>), AttemptsError> {
+        let rows = Rows { conn, task };
+        rows.bot()?;
+        rows.load(self.tasks.decision(conn, task)?)
+    }
+
+    /// The work on `task` as it is stored now.
+    pub fn read(&self, task: &TaskId) -> Result<(TaskWork, Vec<AttemptRecord>), AttemptsError> {
+        self.snapshot(|conn| self.read_in(conn, task))
+    }
+
+    /// What the agent working `attempt` was asked to do, also after the Task was edited.
+    pub fn requirements_of(
+        &self,
+        task: &TaskId,
+        attempt: &AttemptId,
+    ) -> Result<TaskRequirements, AttemptsError> {
+        self.snapshot(|conn| {
+            let (_, records) = self.read_in(conn, task)?;
+            let given = records
+                .iter()
+                .find(|record| record.id == *attempt)
+                .ok_or_else(|| AttemptRefused::NotFound {
+                    id: attempt.as_str().to_owned(),
+                })?;
+            Ok(self.tasks.requirements_at(conn, task, given.requirements)?)
+        })
+    }
+
+    /// Applies `input` once: a repeated `id` changes nothing. Call [`Self::carry_out`] afterwards.
+    pub fn apply(
+        &self,
+        task: &TaskId,
+        id: EventId,
+        input: AttemptInput,
+    ) -> Result<TaskWork, AttemptsError> {
+        let task = task.clone();
+        self.transaction(move |this, tx, now_ms| this.apply_in(tx, &task, id, input, now_ms))
+    }
+
+    pub(crate) fn apply_in(
+        &self,
+        conn: &Transaction<'_>,
+        task: &TaskId,
+        id: EventId,
+        input: AttemptInput,
+        now_ms: i64,
+    ) -> Result<TaskWork, AttemptsError> {
+        let rows = Rows { conn, task };
+        let (before, _) = self.read_in(conn, task)?;
+        let (after, effects) = step_attempt(&before, id, input)?;
+        if after == before {
+            return Ok(after);
+        }
+        for revision in after.revisions.iter().skip(before.revisions.len()) {
+            self.tasks.present(conn, task, revision.number, now_ms)?;
+        }
+        if after.outcome != before.outcome {
+            self.tasks.close(conn, task, after.outcome, now_ms)?;
+        }
+        rows.save(
+            &before,
+            &after,
+            || Ok(self.tasks.requirements(conn, task)?.version),
+            now_ms,
+        )?;
+        for (effect, pending) in rows.effects()? {
+            if is_moot(&pending, &after) {
+                rows.remove_effect(effect)?;
+            }
+        }
+        rows.add_effects(&effects, now_ms)?;
+        Ok(after)
+    }
+
+    /// Whether an unfinished Attempt or a pending effect still needs the Runtime.
+    pub fn has_unfinished_work(&self) -> Result<bool, StoreError> {
+        self.sqlite.read(|conn| {
+            Ok(conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM bot_attempts WHERE ended_at IS NULL)
+                     OR EXISTS (SELECT 1 FROM bot_attempt_effects)",
+                [],
+                |row| row.get(0),
+            )?)
+        })
+    }
+
+    /// The Tasks with effects to carry out: at start, the ones a crash left behind.
+    pub fn tasks_with_effects(&self) -> Result<Vec<TaskId>, AttemptsError> {
+        let ids: Vec<String> = self.sqlite.read(|conn| {
+            let mut statement =
+                conn.prepare_cached("SELECT DISTINCT task_id FROM bot_attempt_effects")?;
+            let ids = statement
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            Ok(ids)
+        })?;
+        parse_tasks(ids)
+    }
+
+    /// Hands every pending effect of `task` to `executor` once, also the ones that come up on the
+    /// way. Returns how many are left for a later call.
+    pub async fn carry_out(
+        &self,
+        task: &TaskId,
+        executor: &dyn AttemptExecutor,
+    ) -> Result<usize, AttemptsError> {
+        let lane = Arc::clone(
+            self.lanes
+                .lock_unpoisoned()
+                .entry(task.clone())
+                .or_default(),
+        );
+        let left = {
+            let _turn = lane.lock().await;
+            self.carry_out_in_order(task, executor).await
+        };
+        drop(lane);
+        self.lanes
+            .lock_unpoisoned()
+            .retain(|_, lane| Arc::strong_count(lane) > 1);
+        left
+    }
+
+    async fn carry_out_in_order(
+        &self,
+        task: &TaskId,
+        executor: &dyn AttemptExecutor,
+    ) -> Result<usize, AttemptsError> {
+        let mut tried = i64::MIN;
+        let mut left = 0;
+        while let Some(effect) = self.next_effect(task, tried).await? {
+            tried = effect.id;
+            match executor.carry_out(&effect).await {
+                EffectOutcome::Done => self.settle_effect(&effect, None).await?,
+                EffectOutcome::Saw(event) => self.settle_effect(&effect, Some(event)).await?,
+                EffectOutcome::NotYet => left += 1,
+            }
+        }
+        Ok(left)
+    }
+
+    async fn next_effect(
+        &self,
+        task: &TaskId,
+        after: i64,
+    ) -> Result<Option<PendingEffect>, AttemptsError> {
+        let this = self.clone();
+        let task = task.clone();
+        tokio::task::spawn_blocking(move || {
+            this.snapshot(|conn| {
+                let rows = Rows { conn, task: &task };
+                let next = rows.effects()?.into_iter().find(|(id, _)| *id > after);
+                let Some((id, effect)) = next else {
+                    return Ok(None);
+                };
+                Ok(Some(PendingEffect {
+                    id,
+                    bot: rows.bot()?,
+                    task: task.clone(),
+                    effect,
+                }))
+            })
+        })
+        .await?
+    }
+
+    async fn settle_effect(
+        &self,
+        effect: &PendingEffect,
+        saw: Option<SystemEvent>,
+    ) -> Result<(), AttemptsError> {
+        let this = self.clone();
+        let (id, task) = (effect.id, effect.task.clone());
+        tokio::task::spawn_blocking(move || {
+            this.transaction(move |this, tx, now_ms| {
+                let rows = Rows {
+                    conn: tx,
+                    task: &task,
+                };
+                rows.remove_effect(id)?;
+                let Some(event) = saw else {
+                    return Ok(());
+                };
+                let event_id = EventId::new(format!("effect:{id}"));
+                match this.apply_in(tx, &task, event_id, AttemptInput::System(event), now_ms) {
+                    Ok(_) => Ok(()),
+                    // The Attempt ended while its effect was being carried out. The transition that
+                    // ended it stored what cleans up.
+                    Err(AttemptsError::Refused(refused)) => {
+                        tracing::debug!(%task, %refused, "An effect finished after its Attempt");
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                }
+            })
+        })
+        .await?
+    }
+}
+
+fn parse_tasks(ids: Vec<String>) -> Result<Vec<TaskId>, AttemptsError> {
+    ids.into_iter()
+        .map(|id| TaskId::try_from(id).map_err(|error| AttemptsError::Task(error.into())))
+        .collect()
+}
+
+/// Whether `effect` starts or types something for an Attempt that has ended. Stopping, returning
+/// and telling the Bot or the owner still have to happen.
+fn is_moot(effect: &AttemptEffect, work: &TaskWork) -> bool {
+    let attempt = match effect {
+        AttemptEffect::StartTerminal { terminal, .. } => terminal.label(),
+        AttemptEffect::GiveRequirements { attempt }
+        | AttemptEffect::SendFeedback { attempt, .. }
+        | AttemptEffect::AllowReport { attempt, .. }
+        | AttemptEffect::SendReply { attempt, .. }
+        | AttemptEffect::SendGuardrailDecision { attempt, .. } => attempt,
+        AttemptEffect::StopTerminal(_)
+        | AttemptEffect::ReturnTerminal(_)
+        | AttemptEffect::WakeBot(_)
+        | AttemptEffect::AskOwner(_) => return false,
+    };
+    work.attempt(attempt)
+        .is_none_or(|attempt| !attempt.is_unfinished())
+}

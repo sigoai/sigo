@@ -10,12 +10,14 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
-use sigo_types::error::codes;
+use sigo_types::error::{DomainError, codes};
+use sigo_types::id::BotId;
 use uuid::Uuid;
 
 use crate::config::{ActivityPort, Config, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
 use crate::error::BotsOpenError;
+use crate::local_tasks::LocalTaskWork;
 use crate::presets::{
     BOT_CONVERSATION_PROTOCOL_VERSION, MAX_BOT_DOCUMENT_CHARS, MAX_BOT_IMPORT_CHARS,
     MAX_BOT_NAME_CHARS, MAX_BOT_RESPONSIBILITY_CHARS, build_initial_memory_markdown,
@@ -38,13 +40,16 @@ pub struct BotsServiceState {
     pub turns: TurnEngine,
     pub tasks: Arc<TaskCoordinator>,
     pub proofs: Arc<ProofCoordinator>,
+    /// The Local Tasks and the Attempts on them, or the migration drift that keeps them closed.
+    local_tasks: Result<LocalTaskWork, DomainError>,
     pub(crate) skills: Option<Arc<dyn SkillsPort>>,
     pub(crate) routines: Option<Arc<dyn RoutinesPort>>,
-    pub(crate) migration_blocked: Option<sigo_types::error::DomainError>,
+    pub(crate) migration_blocked: Option<DomainError>,
 }
 
 impl BotsServiceState {
     pub fn open(config: Config) -> Result<Self, BotsOpenError> {
+        let local_tasks = LocalTaskWork::open(config.store.sqlite(), Arc::clone(&config.clock))?;
         let core = BotCore::new(
             config.environment_id.clone(),
             config.environment_name.clone(),
@@ -87,6 +92,7 @@ impl BotsServiceState {
             turns,
             tasks,
             proofs,
+            local_tasks,
             skills: config.skills,
             routines: config.routines,
             migration_blocked: config.migration_blocked,
@@ -107,7 +113,19 @@ impl BotsServiceState {
     }
 
     pub fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
-        self.core.store.has_pending_durable_work()
+        if self.core.store.has_pending_durable_work()? {
+            return Ok(true);
+        }
+        match &self.local_tasks {
+            Ok(work) => work.attempts.has_unfinished_work(),
+            // Nothing can carry it on, so the Runtime need not wait for it.
+            Err(_) => Ok(false),
+        }
+    }
+
+    /// The Local Tasks of this computer with the work on them.
+    pub fn local_tasks(&self) -> Result<&LocalTaskWork, DomainError> {
+        self.local_tasks.as_ref().map_err(Clone::clone)
     }
 
     /// Exposes the read-only Task store handle to Runtime command adapters.
@@ -450,11 +468,16 @@ impl BotsServiceState {
         if !is_valid_bot_id(&req.bot_id) {
             return Err(invalid_request("Invalid botId."));
         }
-        let deleted = self
-            .core
-            .bot_store
-            .delete_bot(&req.bot_id)
-            .map_err(internal_err)?;
+        let bot =
+            BotId::try_from(req.bot_id.clone()).map_err(|_| invalid_request("Invalid botId."))?;
+        let deleted = match &self.local_tasks {
+            Ok(work) => work.delete_bot(&bot)?,
+            Err(_) => self
+                .core
+                .bot_store
+                .delete_bot(&req.bot_id)
+                .map_err(internal_err)?,
+        };
         if !deleted {
             return Err(bot_not_found());
         }

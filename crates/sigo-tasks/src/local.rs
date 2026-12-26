@@ -1,0 +1,359 @@
+use std::fmt::Display;
+
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError, rehearse_and_apply};
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
+use sigo_types::id::{BotId, TaskId};
+use thiserror::Error;
+
+use crate::task::{
+    Kept, RequirementsVersion, RevisionNumber, Task, TaskAuthor, TaskDescription, TaskOutcome,
+    TaskRequirements, TaskTextError, TaskTitle,
+};
+
+const CREATE_LOCAL_TASKS: &str = "
+CREATE TABLE task_tasks (
+    id TEXT PRIMARY KEY,
+    created_by_bot TEXT,
+    requirements_version INTEGER NOT NULL,
+    presented_revision INTEGER,
+    outcome TEXT NOT NULL CHECK (outcome IN ('open', 'accepted', 'canceled')),
+    accepted_revision INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    closed_at INTEGER,
+    CHECK ((outcome = 'accepted') = (accepted_revision IS NOT NULL)),
+    CHECK ((outcome = 'open') = (closed_at IS NULL))
+);
+
+CREATE TABLE task_requirements (
+    task_id TEXT NOT NULL REFERENCES task_tasks(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (task_id, version)
+);
+";
+
+const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    name: "create_local_tasks",
+    sql: CREATE_LOCAL_TASKS,
+}];
+
+const PLAN: SchemaPlan = SchemaPlan {
+    namespace: "tasks",
+    migrations: MIGRATIONS,
+};
+
+/// Copy-rehearsed schema migration plan for the `tasks` namespace inside `bots.sqlite`.
+pub const fn schema_plan() -> SchemaPlan {
+    PLAN
+}
+
+/// Why a Local Task was not read or changed. Nothing changed in either case.
+#[derive(Debug, Error)]
+pub enum LocalTaskError {
+    #[error("This Task no longer exists.")]
+    NotFound,
+    #[error("This Task is closed.")]
+    Closed,
+    #[error("This Task was edited meanwhile. Read it again, then repeat your change.")]
+    StaleRequirements { current: RequirementsVersion },
+    /// Only the latest presented revision can be accepted.
+    #[error("r{} is not the current result of this Task. Review the current one.", .asked.0)]
+    StaleRevision {
+        asked: RevisionNumber,
+        current: Option<RevisionNumber>,
+    },
+    #[error(transparent)]
+    Text(#[from] TaskTextError),
+    /// Never read as a default: the caller must not act on a Task it cannot read.
+    #[error("Task {task} cannot be read: {detail}")]
+    Unreadable { task: TaskId, detail: String },
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+impl From<rusqlite::Error> for LocalTaskError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Store(error.into())
+    }
+}
+
+impl IntoDomainError for LocalTaskError {
+    fn into_domain_error(self) -> DomainError {
+        let (kind, code) = match self {
+            Self::NotFound => (ErrorKind::NotFound, codes::TASK_NOT_FOUND),
+            Self::Closed => (ErrorKind::FailedPrecondition, codes::TASK_CLOSED),
+            Self::StaleRequirements { .. } | Self::StaleRevision { .. } => {
+                (ErrorKind::Conflict, codes::VERSION_CONFLICT)
+            }
+            Self::Text(_) => (ErrorKind::InvalidArgument, codes::INVALID_REQUEST),
+            Self::Unreadable { .. } => (ErrorKind::Internal, codes::INTERNAL_ERROR),
+            Self::Store(error) => return error.into_domain_error(),
+        };
+        DomainError::new(kind, code, self.to_string())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct NewLocalTask {
+    pub id: TaskId,
+    pub title: TaskTitle,
+    pub description: TaskDescription,
+    pub created_by: TaskAuthor,
+}
+
+/// The **Local Tasks** of this computer. A value exists only when their tables do.
+///
+/// Every call takes the caller's connection, so a change can commit in one transaction with what
+/// belongs to it elsewhere in `bots.sqlite`. Call the ones that write inside a transaction.
+#[derive(Debug, Clone, Copy)]
+pub struct LocalTasks(());
+
+struct TaskRow {
+    created_by_bot: Option<String>,
+    version: u32,
+    presented: Option<u32>,
+    outcome: String,
+    accepted: Option<u32>,
+}
+
+impl TaskRow {
+    fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            created_by_bot: row.get(0)?,
+            version: row.get(1)?,
+            presented: row.get(2)?,
+            outcome: row.get(3)?,
+            accepted: row.get(4)?,
+        })
+    }
+
+    fn outcome(&self, id: &TaskId) -> Result<TaskOutcome, LocalTaskError> {
+        match (self.outcome.as_str(), self.accepted) {
+            ("open", None) => Ok(TaskOutcome::Open),
+            ("canceled", None) => Ok(TaskOutcome::Canceled),
+            ("accepted", Some(revision)) => Ok(TaskOutcome::Accepted(RevisionNumber(revision))),
+            (outcome, revision) => Err(unreadable(
+                id,
+                &format!("outcome {outcome:?} with accepted revision {revision:?}"),
+            )),
+        }
+    }
+}
+
+fn unreadable(task: &TaskId, detail: &dyn Display) -> LocalTaskError {
+    LocalTaskError::Unreadable {
+        task: task.clone(),
+        detail: detail.to_string(),
+    }
+}
+
+impl LocalTasks {
+    /// Brings the `task_` tables of `store` to this build.
+    pub fn open(store: &SqliteStore) -> Result<Self, StoreError> {
+        let path = store.path().to_path_buf();
+        store.write(move |conn| rehearse_and_apply(&path, conn, &PLAN))?;
+        Ok(Self(()))
+    }
+
+    pub fn create(
+        &self,
+        conn: &Connection,
+        new: &NewLocalTask,
+        now_ms: i64,
+    ) -> Result<(), LocalTaskError> {
+        let created_by_bot = match &new.created_by {
+            TaskAuthor::Person => None,
+            TaskAuthor::Bot(bot) => Some(bot.as_str()),
+        };
+        conn.execute(
+            "INSERT INTO task_tasks (id, created_by_bot, requirements_version, outcome,
+                created_at, updated_at)
+             VALUES (?1, ?2, 1, 'open', ?3, ?3)",
+            params![new.id.as_str(), created_by_bot, now_ms],
+        )?;
+        let first = TaskRequirements {
+            version: RequirementsVersion(1),
+            title: new.title.clone(),
+            description: new.description.clone(),
+        };
+        insert_requirements(conn, &new.id, &first, now_ms)
+    }
+
+    pub fn read(&self, conn: &Connection, id: &TaskId) -> Result<Task, LocalTaskError> {
+        let row = row(conn, id)?;
+        let created_by = match &row.created_by_bot {
+            None => TaskAuthor::Person,
+            Some(bot) => TaskAuthor::Bot(
+                BotId::try_from(bot.clone()).map_err(|error| unreadable(id, &error))?,
+            ),
+        };
+        Ok(Task {
+            id: id.clone(),
+            kept: Kept::OnComputer,
+            requirements: self.requirements(conn, id, RequirementsVersion(row.version))?,
+            outcome: row.outcome(id)?,
+            created_by,
+        })
+    }
+
+    /// What the Task asked for at `version`, also after later edits.
+    pub fn requirements(
+        &self,
+        conn: &Connection,
+        id: &TaskId,
+        version: RequirementsVersion,
+    ) -> Result<TaskRequirements, LocalTaskError> {
+        let (title, description): (String, String) = conn
+            .query_row(
+                "SELECT title, description FROM task_requirements
+                 WHERE task_id = ?1 AND version = ?2",
+                params![id.as_str(), version.0],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| unreadable(id, &format!("version {} is missing", version.0)))?;
+        Ok(TaskRequirements {
+            version,
+            title: TaskTitle::try_from(title.as_str()).map_err(|error| unreadable(id, &error))?,
+            description: TaskDescription::try_from(description.as_str())
+                .map_err(|error| unreadable(id, &error))?,
+        })
+    }
+
+    /// Replaces the title and description that the caller read as version `edited`. The same text
+    /// makes no version, so a repeated edit changes nothing.
+    pub fn edit(
+        &self,
+        conn: &Connection,
+        id: &TaskId,
+        edited: RequirementsVersion,
+        title: &TaskTitle,
+        description: &TaskDescription,
+        now_ms: i64,
+    ) -> Result<TaskRequirements, LocalTaskError> {
+        let current = RequirementsVersion(open_row(conn, id)?.version);
+        let before = self.requirements(conn, id, current)?;
+        if before.title == *title && before.description == *description {
+            return Ok(before);
+        }
+        if current != edited {
+            return Err(LocalTaskError::StaleRequirements { current });
+        }
+        let next = TaskRequirements {
+            version: RequirementsVersion(current.0 + 1),
+            title: title.clone(),
+            description: description.clone(),
+        };
+        insert_requirements(conn, id, &next, now_ms)?;
+        conn.execute(
+            "UPDATE task_tasks SET requirements_version = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id.as_str(), next.version.0, now_ms],
+        )?;
+        Ok(next)
+    }
+
+    /// Makes `revision` the current result, with an open **Review request** to the owner. An
+    /// earlier revision can no longer be accepted.
+    pub fn present(
+        &self,
+        conn: &Connection,
+        id: &TaskId,
+        revision: RevisionNumber,
+        now_ms: i64,
+    ) -> Result<(), LocalTaskError> {
+        let current = open_row(conn, id)?.presented;
+        if current.is_some_and(|current| current >= revision.0) {
+            return Err(LocalTaskError::StaleRevision {
+                asked: revision,
+                current: current.map(RevisionNumber),
+            });
+        }
+        conn.execute(
+            "UPDATE task_tasks SET presented_revision = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id.as_str(), revision.0, now_ms],
+        )?;
+        Ok(())
+    }
+
+    /// Removes the Task and every version of its requirements.
+    pub fn delete(&self, conn: &Connection, id: &TaskId) -> Result<(), LocalTaskError> {
+        conn.execute("DELETE FROM task_tasks WHERE id = ?1", [id.as_str()])?;
+        Ok(())
+    }
+
+    /// Closes the Task for good. `Open` changes nothing.
+    pub fn settle(
+        &self,
+        conn: &Connection,
+        id: &TaskId,
+        outcome: TaskOutcome,
+        now_ms: i64,
+    ) -> Result<(), LocalTaskError> {
+        let row = open_row(conn, id)?;
+        let (outcome, accepted) = match outcome {
+            TaskOutcome::Open => return Ok(()),
+            TaskOutcome::Canceled => ("canceled", None),
+            TaskOutcome::Accepted(revision) => {
+                if row.presented != Some(revision.0) {
+                    return Err(LocalTaskError::StaleRevision {
+                        asked: revision,
+                        current: row.presented.map(RevisionNumber),
+                    });
+                }
+                ("accepted", Some(revision.0))
+            }
+        };
+        conn.execute(
+            "UPDATE task_tasks SET outcome = ?2, accepted_revision = ?3, closed_at = ?4,
+                updated_at = ?4
+             WHERE id = ?1",
+            params![id.as_str(), outcome, accepted, now_ms],
+        )?;
+        Ok(())
+    }
+}
+
+fn row(conn: &Connection, id: &TaskId) -> Result<TaskRow, LocalTaskError> {
+    conn.query_row(
+        "SELECT created_by_bot, requirements_version, presented_revision, outcome,
+            accepted_revision
+         FROM task_tasks WHERE id = ?1",
+        [id.as_str()],
+        TaskRow::read,
+    )
+    .optional()?
+    .ok_or(LocalTaskError::NotFound)
+}
+
+fn open_row(conn: &Connection, id: &TaskId) -> Result<TaskRow, LocalTaskError> {
+    let row = row(conn, id)?;
+    match row.outcome(id)? {
+        TaskOutcome::Open => Ok(row),
+        TaskOutcome::Accepted(_) | TaskOutcome::Canceled => Err(LocalTaskError::Closed),
+    }
+}
+
+fn insert_requirements(
+    conn: &Connection,
+    id: &TaskId,
+    requirements: &TaskRequirements,
+    now_ms: i64,
+) -> Result<(), LocalTaskError> {
+    conn.execute(
+        "INSERT INTO task_requirements (task_id, version, title, description, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            id.as_str(),
+            requirements.version.0,
+            requirements.title.as_str(),
+            requirements.description.as_str(),
+            now_ms
+        ],
+    )?;
+    Ok(())
+}

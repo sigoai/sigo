@@ -493,10 +493,14 @@ fn check_state(before: &TaskWork, after: &TaskWork, input: &Input) {
         .iter()
         .any(|question| question.status == AnswerStatus::Open);
 
-    for (index, revision) in after.revisions.iter().enumerate() {
-        assert_eq!(revision.number, RevisionNumber(index + 1));
+    for (number, revision) in (1..).zip(&after.revisions) {
+        assert_eq!(revision.number, RevisionNumber(number));
         if revision.review == ReviewStatus::Open {
-            assert_eq!(index + 1, after.revisions.len(), "an old Review is open");
+            assert_eq!(
+                Some(revision),
+                after.revisions.last(),
+                "an old Review is open"
+            );
             asks_owner = true;
         }
         let delivered = after.attempt(&revision.attempt).map(|a| &a.status);

@@ -48,6 +48,7 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     ("sigo-connectors", 3),
     ("sigo-routines", 3),
     ("sigo-skills", 3),
+    ("sigo-tasks", 3),
     ("sigo-bots", 3),
     ("sigo-account-client", 3),
     ("sigo-environment-client", 3),
@@ -71,6 +72,7 @@ const RUNTIME_DOMAIN_CRATES: &[&str] = &[
     "sigo-connectors",
     "sigo-routines",
     "sigo-skills",
+    "sigo-tasks",
     "sigo-bots",
 ];
 
@@ -110,6 +112,7 @@ const DAEMON_BRANCH_CRATES: &[&str] = &[
     "sigo-connectors",
     "sigo-routines",
     "sigo-skills",
+    "sigo-tasks",
     "sigo-bots",
     "sigo-daemon",
     "sigo-runtime",
@@ -136,7 +139,8 @@ const FORBIDDEN_EDGES: &[(&str, &str)] = &[
     ("sigo-native", "sigo-web-bindings"),
 ];
 
-/// Unidirectional same-layer edges that an ADR allows (ADR-0082 sections 1 and 5, ADR-0087 section 3).
+/// Unidirectional same-layer edges that an ADR allows (ADR-0082 sections 1 and 5, ADR-0087 section 3,
+/// ADR-0103).
 const ALLOWED_SAME_LAYER_EDGES: &[(&str, &str)] = &[
     ("sigo-platform", "sigo-types"),
     ("sigo-rpc", "sigo-channel"),
@@ -149,6 +153,7 @@ const ALLOWED_SAME_LAYER_EDGES: &[(&str, &str)] = &[
     ("sigo-bots", "sigo-connectors"),
     ("sigo-bots", "sigo-routines"),
     ("sigo-bots", "sigo-skills"),
+    ("sigo-bots", "sigo-tasks"),
     ("sigo-terminal-client", "sigo-environment-client"),
     ("sigo-layout-client", "sigo-environment-client"),
     ("sigo-chat-client", "sigo-environment-client"),

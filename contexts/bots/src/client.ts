@@ -10,6 +10,13 @@ export {
   type BotInboxChange,
 } from "./client/bot-tasks-rpc.ts";
 export {
+  acceptDelivery,
+  cancelLocalTask,
+  editLocalTask,
+  listLocalTasks,
+  requestDeliveryChanges,
+} from "./client/local-tasks-rpc.ts";
+export {
   getProofDiff,
   listDeliveryProofs,
   openLivePreview,
