@@ -17,7 +17,7 @@ use sigo_account_client::{
     HttpServiceAccountPort, LinkedAccountNotice, SensitiveAction, SensitiveActionResult,
     ServiceAccountPort, SignInFailure, SignOutEvent, SignOutListenerPort, server_host_from_origin,
 };
-use sigo_environment_store::EnvironmentStore;
+use sigo_daemon_client::{LocalAccountLink, LocalHost};
 use sigo_service_client::account::{AccountProvider, DeleteUserOutcome};
 use sigo_service_client::environment_origin::ReportedEnvironmentOrigin;
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
@@ -700,14 +700,11 @@ impl AccountController {
         self.sign_out_listener.snapshot()
     }
 
-    /// Re-reads `<SIGO_STATE_DIR>/environment.sqlite` for any active CLI `sigo computer link` notice (`DP-046`).
+    /// Asks the running Host daemon for an active CLI `sigo computer link` notice (`DP-046`).
     pub async fn refresh_linked_notice(&self) -> AccountSnapshot {
         let origin = self.client.service_origin();
         let notice = read_cli_linked_notice(self.state_dir.as_deref(), &origin).await;
-        if self.client.service_origin() != origin {
-            return self.snapshot();
-        }
-        let view = self.client.set_linked_notice(notice).await;
+        let view = self.client.set_linked_notice(&origin, notice).await;
         self.publish_now(&view)
     }
 
@@ -1083,9 +1080,14 @@ async fn read_cli_linked_notice(
     state_dir: Option<&std::path::Path>,
     active_origin: &ServiceOrigin,
 ) -> Option<LinkedAccountNotice> {
-    let dir = state_dir?;
-    let store = EnvironmentStore::new(dir.to_path_buf());
-    let link = store.read_active_account_link().await.ok().flatten()?;
+    let link = LocalHost::account_link(state_dir?).await?;
+    linked_notice(link, active_origin)
+}
+
+fn linked_notice(
+    link: LocalAccountLink,
+    active_origin: &ServiceOrigin,
+) -> Option<LinkedAccountNotice> {
     if link.service != active_origin.as_str() {
         return None;
     }
@@ -1111,6 +1113,59 @@ fn map_account_error(err: AccountError) -> ShellError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn offline_link_notice_leaves_the_state_directory_empty() {
+        let dir = std::env::temp_dir().join(format!("sigo-account-{}", uuid::Uuid::new_v4()));
+        sigo_host_state::ensure_private_socket_dir(&dir).unwrap();
+        let origin = ServiceOrigin::parse("https://api.sigo.test").unwrap();
+        assert!(read_cli_linked_notice(Some(&dir), &origin).await.is_none());
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unresponsive_daemon_does_not_hold_the_link_notice_open() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("sigo-account-{}", uuid::Uuid::new_v4()));
+        sigo_host_state::ensure_private_socket_dir(&dir).unwrap();
+        let socket = dir.join(sigo_host_state::DAEMON_SOCKET_FILE);
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let origin = ServiceOrigin::parse("https://api.sigo.test").unwrap();
+        let notice = tokio::time::timeout(
+            std::time::Duration::from_secs(4),
+            read_cli_linked_notice(Some(&dir), &origin),
+        )
+        .await
+        .unwrap();
+        assert!(notice.is_none());
+        drop(listener);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn linked_notice_is_scoped_to_the_active_service() {
+        let origin = ServiceOrigin::parse("http://127.0.0.1:8080").unwrap();
+        let link = |account_name| LocalAccountLink {
+            service: origin.as_str().to_owned(),
+            account_id: "acct-1".parse().unwrap(),
+            account_name,
+        };
+        let notice = linked_notice(link(None), &origin).unwrap();
+        assert_eq!(notice.server, "127.0.0.1:8080");
+        assert_eq!(notice.account_name, None);
+        assert_eq!(
+            linked_notice(link(Some("Ada".into())), &origin)
+                .unwrap()
+                .account_name
+                .as_deref(),
+            Some("Ada")
+        );
+        let other = ServiceOrigin::parse("https://api.sigo.test").unwrap();
+        assert!(linked_notice(link(None), &other).is_none());
+    }
 
     #[test]
     fn sign_in_opens_web_pages_only() {

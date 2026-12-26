@@ -319,11 +319,10 @@ impl AccountClient {
             self.publish(&guard);
             return Err(error);
         }
-        let restored = Self::restore_account_state(
-            self.keychain.as_ref(),
-            &new_origin,
-            guard.linked_notice.clone(),
-        );
+        let notice = (self.service_origin() == new_origin)
+            .then(|| guard.linked_notice.clone())
+            .flatten();
+        let restored = Self::restore_account_state(self.keychain.as_ref(), &new_origin, notice);
         let restored = match restored {
             Ok(restored) => restored,
             Err(error) => {
@@ -368,8 +367,16 @@ impl AccountClient {
     }
 
     /// Sets or clears the CLI-linked notice (`DP-046`) surfaced when Desktop itself is signed out.
-    pub async fn set_linked_notice(&self, notice: Option<LinkedAccountNotice>) -> AccountViewModel {
+    /// Check the origin under the same lock as a Service switch so late replies cannot leak.
+    pub async fn set_linked_notice(
+        &self,
+        origin: &ServiceOrigin,
+        notice: Option<LinkedAccountNotice>,
+    ) -> AccountViewModel {
         let mut guard = self.state.lock().await;
+        if &self.service_origin() != origin {
+            return self.view_model();
+        }
         guard.linked_notice.clone_from(&notice);
         match &mut guard.lifecycle {
             AccountLifecycle::SignedOut { linked_notice }

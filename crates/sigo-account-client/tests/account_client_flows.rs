@@ -560,6 +560,31 @@ impl TestHarness {
 }
 
 #[tokio::test]
+async fn switching_service_clears_the_notice_and_discards_late_refreshes() {
+    let h = TestHarness::new();
+    let original = h.client.service_origin();
+    let notice = LinkedAccountNotice {
+        server: original.host().to_owned(),
+        account_name: None,
+    };
+    h.client
+        .set_linked_notice(&original, Some(notice.clone()))
+        .await;
+    let target = ServiceOrigin::parse("https://other.sigo.test").unwrap();
+    let service = Arc::new(FakeService::new(Arc::clone(&h.clock), target.as_str()));
+    let switched = h
+        .client
+        .switch_service_origin(target, service, false, || Ok(()))
+        .await
+        .unwrap();
+    assert!(switched.linked_notice.is_none());
+
+    let late = h.client.set_linked_notice(&original, Some(notice)).await;
+    assert!(late.linked_notice.is_none());
+    assert!(h.client.view_model().linked_notice.is_none());
+}
+
+#[tokio::test]
 async fn signed_out_startup_and_cli_linked_notice_lifecycle() {
     let h = TestHarness::new();
     let initial = h.client.view_model();
@@ -570,10 +595,13 @@ async fn signed_out_startup_and_cli_linked_notice_lifecycle() {
     // CLI-linked notice appears while signed out and clears once Desktop signs in (DP-046).
     let with_notice = h
         .client
-        .set_linked_notice(Some(LinkedAccountNotice {
-            server: "api.sigo.test".into(),
-            account_name: Some("Ada Lovelace".into()),
-        }))
+        .set_linked_notice(
+            &h.client.service_origin(),
+            Some(LinkedAccountNotice {
+                server: "api.sigo.test".into(),
+                account_name: Some("Ada Lovelace".into()),
+            }),
+        )
         .await;
     assert_eq!(with_notice.phase, AccountPhase::SignedOut);
     assert_eq!(

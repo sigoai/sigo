@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use nsh_core::prelude::JsObject;
 use qrcodegen::{QrCode, QrCodeEcc};
-use sigo_daemon_client::{IssuedAddDeviceCode, LocalDaemonClient, OwnerAddDeviceStatus};
+use sigo_daemon_client::{HOST_TIMEOUT, IssuedAddDeviceCode, LocalHost, OwnerAddDeviceStatus};
 use sigo_service_client::account::AddDeviceLogin;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::secret::SecretString;
@@ -19,7 +19,6 @@ use unicode_general_category::{GeneralCategory, get_general_category};
 
 use crate::{AccountController, ShellRuntime, WorkbenchManager};
 
-const HOST_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_AUTOMATIC_STATUS_FAILURES: u8 = 3;
 const OWNER_TICKET_RETENTION_MS: i64 = 60 * 60 * 1_000;
 
@@ -132,32 +131,7 @@ struct PairingContext {
     scope: Scope,
     target: PhonePairingTarget,
     session: AccountSession,
-    host: PairingHost,
-}
-
-// This flow owns its socket. Even a cancelled prerequisite check must retire the session.
-pub(crate) struct PairingHost {
-    pub client: LocalDaemonClient,
-}
-
-impl PairingHost {
-    pub(crate) async fn connect(
-        state_dir: &std::path::Path,
-    ) -> Result<Self, sigo_daemon_client::LocalClientError> {
-        let host = Self {
-            client: LocalDaemonClient::connect(state_dir, HOST_TIMEOUT).await?,
-        };
-        host.client
-            .hello(env!("CARGO_PKG_VERSION"), Vec::new(), HOST_TIMEOUT)
-            .await?;
-        Ok(host)
-    }
-}
-
-impl Drop for PairingHost {
-    fn drop(&mut self) {
-        self.client.close();
-    }
+    host: LocalHost,
 }
 
 struct Active {
@@ -425,7 +399,7 @@ impl PhonePairing {
     async fn context(&self, link: bool) -> Result<PairingContext, PairingFailure> {
         let session = self.session().await?;
         let state_dir = self.workbench.state_dir();
-        let host = PairingHost::connect(&state_dir)
+        let host = LocalHost::connect(&state_dir)
             .await
             .map_err(|_| PairingFailure::HostUnavailable)?;
         let local = host
@@ -744,8 +718,8 @@ impl PhonePairing {
     }
 }
 
-async fn reconnect_host(scope: &Scope) -> Option<PairingHost> {
-    let host = PairingHost::connect(&scope.state_dir).await.ok()?;
+async fn reconnect_host(scope: &Scope) -> Option<LocalHost> {
+    let host = LocalHost::connect(&scope.state_dir).await.ok()?;
     let local = host
         .client
         .local_computer_identity(HOST_TIMEOUT)

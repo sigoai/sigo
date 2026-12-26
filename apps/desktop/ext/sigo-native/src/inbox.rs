@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
+use sigo_daemon_client::LocalHost;
 use sigo_environment_client::{InboxEntryDetail, InboxMarkActionKind, InboxMarkTarget};
 use sigo_layout_client::AgentState as LayoutAgentState;
 use sigo_shell_client::{
@@ -19,7 +20,6 @@ use sigo_shell_client::{
 };
 use tokio::sync::watch;
 
-use crate::add_phone::PairingHost;
 use crate::computers::ComputersManager;
 use crate::handoff::HandoffStateVm;
 use crate::layout::{
@@ -131,7 +131,7 @@ impl InboxController {
         expires_at_ms: i64,
     ) -> Result<bool, ShellError> {
         let state_dir = self.inner.workbench.state_dir();
-        let host = PairingHost::connect(&state_dir)
+        let host = LocalHost::connect(&state_dir)
             .await
             .map_err(|error| ShellError::Workbench(error.to_string()))?;
         let timeout = Duration::from_secs(3);
@@ -143,8 +143,7 @@ impl InboxController {
         if environment.id != environment_id || self.inner.workbench.state_dir() != state_dir {
             return Ok(false);
         }
-        host
-            .client
+        host.client
             .approve_reviewed_device(&device_id, code, expires_at_ms, timeout)
             .await
             .map_err(|error| ShellError::Workbench(error.to_string()))

@@ -3,6 +3,6 @@
 mod client;
 
 pub use client::{
-    IssuedAddDeviceCode, LocalAccountLink, LocalClientError, LocalComputerIdentity,
-    LocalDaemonClient, OwnerAddDeviceStatus, PendingDeviceApproval,
+    HOST_TIMEOUT, IssuedAddDeviceCode, LocalAccountLink, LocalClientError, LocalComputerIdentity,
+    LocalDaemonClient, LocalHost, OwnerAddDeviceStatus, PendingDeviceApproval,
 };

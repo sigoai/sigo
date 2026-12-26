@@ -576,6 +576,7 @@ async fn migrated_core_stream_workbench_terminal_and_agent_services_reject_befor
     let cases: &[(&str, &str)] = &[
         (core_m::GET_LOCAL_ENVIRONMENT, "LocalOwner"),
         (core_m::GET_ACCOUNT_LINK_STATUS, "LocalOwner"),
+        (core_m::GET_REPORTED_ENVIRONMENT_ORIGIN, "LocalOwner"),
         (core_m::LINK_ACCOUNT, "LocalOwner"),
         (core_m::GET_CORE_STATE, "LocalOwner"),
         (core_m::SELECT_CORE, "LocalOwner"),

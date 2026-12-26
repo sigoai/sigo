@@ -18,13 +18,13 @@ use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD};
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
+use sigo_daemon_client::LocalHost;
 use sigo_environment_client::{
     ChannelError, CreateTerminalSpec, EnvironmentCatalog, EnvironmentClient,
     EnvironmentClientOptions, EnvironmentConnectionSnapshot, EnvironmentDevicesInfo,
     EnvironmentInbox, LayoutEditOutcome, RelayAccessInfo, RelayCredentialPort, RelayTarget,
     TerminalStreamPriority,
 };
-use sigo_environment_store::{EnvironmentStore, resolve_environment_origin};
 use sigo_relay_initiator::sanitize_computer_label;
 use sigo_service_client::environments::{
     AccountEnvironment, AccountEnvironments, EnvironmentLinkStatusRequest,
@@ -1184,10 +1184,9 @@ impl ComputersManager {
             }
         };
         if replaced {
-            let store = EnvironmentStore::new(self.inner.workbench.state_dir());
-            let origin = resolve_environment_origin(&store, service_origin.as_str(), account)
-                .await
-                .ok();
+            let dir = self.inner.workbench.state_dir();
+            let origin =
+                LocalHost::reported_environment_origin(&dir, &service_origin, account).await;
             if self.inner.account.service_origin() != service_origin
                 || self.inner.account.snapshot().account_id != account_id
             {
