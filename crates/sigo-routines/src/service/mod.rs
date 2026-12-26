@@ -87,7 +87,7 @@ pub struct RoutinesServiceState {
 }
 
 impl RoutinesServiceState {
-    pub fn open(config: Config) -> Result<Self, RoutinesOpenError> {
+    pub async fn open(config: Config) -> Result<Self, RoutinesOpenError> {
         let vault = RoutineVault::load_or_create(&config.state_dir)?;
         let store = RoutineStore::open(config.sqlite.clone(), vault);
         let relay = RelayWebhookHttpClient::new(config.state_dir.clone());
@@ -101,7 +101,7 @@ impl RoutinesServiceState {
             pending_proposal_urls: Arc::new(Mutex::new(HashMap::new())),
             on_change: Arc::new(Mutex::new(None)),
         };
-        state.refresh_next_wake();
+        state.refresh_next_wake().await;
         Ok(state)
     }
 
@@ -113,7 +113,10 @@ impl RoutinesServiceState {
         &self.environment_id
     }
 
-    pub fn list_routines_for_bot(&self, bot_id: &str) -> Result<Vec<RoutineSummary>, DomainError> {
+    pub async fn list_routines_for_bot(
+        &self,
+        bot_id: &str,
+    ) -> Result<Vec<RoutineSummary>, DomainError> {
         let bot_id = BotId::try_from(bot_id.to_owned()).map_err(|err| {
             DomainError::new(
                 ErrorKind::InvalidArgument,
@@ -123,19 +126,24 @@ impl RoutinesServiceState {
         })?;
         self.store
             .list_routines(Some(bot_id.as_str()))
+            .await
             .map_err(store_domain_error)
     }
 
-    pub fn is_bot_routine_muted(&self, bot_id: &str) -> Result<bool, DomainError> {
-        self.store.is_bot_muted(bot_id).map_err(store_domain_error)
+    pub async fn is_bot_routine_muted(&self, bot_id: &str) -> Result<bool, DomainError> {
+        self.store
+            .is_bot_muted(bot_id)
+            .await
+            .map_err(store_domain_error)
     }
 
-    pub fn webhook_endpoint_for_routine(
+    pub async fn webhook_endpoint_for_routine(
         &self,
         routine_id: &str,
     ) -> Result<Option<WebhookEndpointRecord>, DomainError> {
         self.store
             .get_webhook_endpoint_by_routine_id(routine_id)
+            .await
             .map_err(store_domain_error)
     }
 
@@ -168,36 +176,35 @@ impl RoutinesServiceState {
     }
 
     /// Computes and publishes the earliest scheduled future wake timestamp to the activity tracker.
-    pub fn refresh_next_wake(&self) -> Option<i64> {
-        let next = self.store.list_scheduled_wakes().ok().and_then(|rows| {
-            rows.into_iter()
-                .filter(|(bot_id, _)| match BotId::try_from(bot_id.clone()) {
-                    Ok(id) => self.bots.is_bot_active(&id).unwrap_or(true),
-                    Err(_) => true,
-                })
-                .map(|(_, wake_at)| wake_at)
-                .min()
-        });
+    pub async fn refresh_next_wake(&self) -> Option<i64> {
+        let mut next = None;
+        for (bot_id, wake_at) in self.store.list_scheduled_wakes().await.unwrap_or_default() {
+            if self.is_bot_active(&bot_id).await.unwrap_or(true) {
+                next = Some(next.map_or(wake_at, |current: i64| current.min(wake_at)));
+            }
+        }
         self.activity.set_next_wake_at_ms(next.map(UnixMs));
         next
     }
 
-    pub fn has_pending_durable_work(&self) -> bool {
-        let Ok(bot_ids) = self.store.queued_delivery_bot_ids() else {
+    pub async fn has_pending_durable_work(&self) -> bool {
+        let Ok(bot_ids) = self.store.queued_delivery_bot_ids().await else {
             return false;
         };
-        bot_ids.into_iter().any(|bot_id| {
-            BotId::try_from(bot_id)
-                .ok()
-                .and_then(|id| self.bots.is_bot_active(&id).ok())
-                .unwrap_or(false)
-        })
+        for bot_id in bot_ids {
+            if let Ok(id) = BotId::try_from(bot_id)
+                && self.bots.is_bot_active(&id).await.unwrap_or(false)
+            {
+                return true;
+            }
+        }
+        false
     }
 
     /// Projects all Routine demand, webhook endpoints, mute preferences, and pushable outputs
     /// for the Runtime state snapshot.
-    pub fn runtime_snapshot(&self, now_ms: i64) -> RoutineRuntimeSnapshot {
-        let routines = self.store.list_routines(None).unwrap_or_default();
+    pub async fn runtime_snapshot(&self, now_ms: i64) -> RoutineRuntimeSnapshot {
+        let routines = self.store.list_routines(None).await.unwrap_or_default();
         let mut due_now = false;
         let mut next_wake_at_ms: Option<i64> = None;
         for routine in &routines {
@@ -208,10 +215,7 @@ impl RoutinesServiceState {
             if !matches!(trigger_kind, "schedule" | "condition") {
                 continue;
             }
-            let active = BotId::try_from(routine.bot_id.clone())
-                .ok()
-                .and_then(|id| self.bots.is_bot_active(&id).ok())
-                .unwrap_or(true);
+            let active = self.is_bot_active(&routine.bot_id).await.unwrap_or(true);
             if !active {
                 continue;
             }
@@ -230,11 +234,12 @@ impl RoutinesServiceState {
             routines,
             due_now,
             next_wake_at_ms,
-            has_webhook_endpoints: self.store.has_webhook_endpoints().unwrap_or(false),
-            muted_bot_ids: self.store.list_muted_bot_ids().unwrap_or_default(),
+            has_webhook_endpoints: self.store.has_webhook_endpoints().await.unwrap_or(false),
+            muted_bot_ids: self.store.list_muted_bot_ids().await.unwrap_or_default(),
             pushable_outputs: self
                 .store
                 .list_pushable_outputs(MAX_PUSHABLE_ROUTINE_OUTPUTS)
+                .await
                 .unwrap_or_default(),
         }
     }
@@ -245,7 +250,7 @@ impl RoutinesServiceState {
             .insert(card_id, (url, routine_id));
     }
 
-    pub fn list_routines(
+    pub async fn list_routines(
         &self,
         req: &ListRoutinesRequest,
     ) -> Result<ListRoutinesResponse, Trailer> {
@@ -255,12 +260,16 @@ impl RoutinesServiceState {
         {
             return Err(invalid_request("Invalid botId."));
         }
-        let routines = self.store.list_routines(bot_id).map_err(internal_err)?;
+        let routines = self
+            .store
+            .list_routines(bot_id)
+            .await
+            .map_err(internal_err)?;
         let notifications_muted = match bot_id {
-            Some(bid) => self.store.is_bot_muted(bid).map_err(internal_err)?,
+            Some(bid) => self.store.is_bot_muted(bid).await.map_err(internal_err)?,
             None => false,
         };
-        let next = self.refresh_next_wake();
+        let next = self.refresh_next_wake().await;
         Ok(ListRoutinesResponse {
             routines,
             notifications_muted,
@@ -269,13 +278,17 @@ impl RoutinesServiceState {
         })
     }
 
-    pub fn get_routine(&self, req: &GetRoutineRequest) -> Result<GetRoutineResponse, Trailer> {
+    pub async fn get_routine(
+        &self,
+        req: &GetRoutineRequest,
+    ) -> Result<GetRoutineResponse, Trailer> {
         if !is_valid_routine_id(&req.routine_id) {
             return Err(invalid_request("Invalid routineId."));
         }
         let Some(routine) = self
             .store
             .get_routine(&req.routine_id)
+            .await
             .map_err(internal_err)?
         else {
             return Err(routine_not_found());
@@ -283,6 +296,7 @@ impl RoutinesServiceState {
         let outputs = self
             .store
             .list_recent_outputs(&routine.id, 10)
+            .await
             .map_err(internal_err)?;
         Ok(GetRoutineResponse {
             routine: Some(routine),
@@ -354,12 +368,13 @@ impl RoutinesServiceState {
             webhook: webhook_upsert,
             now_ms,
         };
-        let store = self.store.clone();
-        let routine = tokio::task::spawn_blocking(move || store.insert_routine(params))
+
+        let routine = self
+            .store
+            .insert_routine(params)
             .await
-            .map_err(internal_err)?
             .map_err(internal_err)?;
-        self.refresh_next_wake();
+        self.refresh_next_wake().await;
         self.notify_changed();
 
         Ok(CreateRoutineResponse {
@@ -378,11 +393,11 @@ impl RoutinesServiceState {
         if req.has_expected_version && req.expected_version == 0 {
             return Err(invalid_request("expectedVersion must be positive."));
         }
-        let store_read = self.store.clone();
-        let rid = req.routine_id.clone();
-        let existing = tokio::task::spawn_blocking(move || store_read.get_routine(&rid))
+
+        let existing = self
+            .store
+            .get_routine(&req.routine_id)
             .await
-            .map_err(internal_err)?
             .map_err(internal_err)?
             .ok_or_else(routine_not_found)?;
 
@@ -492,17 +507,18 @@ impl RoutinesServiceState {
             delete_webhook,
             now_ms,
         };
-        let store = self.store.clone();
-        let result = tokio::task::spawn_blocking(move || store.update_routine(params))
+
+        let result = self
+            .store
+            .update_routine(params)
             .await
-            .map_err(internal_err)?
             .map_err(internal_err)?;
         let updated = match result {
             Ok(routine) => routine,
             Err(CasFailure::NotFound) => return Err(routine_not_found()),
             Err(CasFailure::VersionConflict) => return Err(version_conflict()),
         };
-        self.refresh_next_wake();
+        self.refresh_next_wake().await;
         self.notify_changed();
 
         Ok(UpdateRoutineResponse {
@@ -511,7 +527,7 @@ impl RoutinesServiceState {
         })
     }
 
-    pub fn toggle_routine(
+    pub async fn toggle_routine(
         &self,
         req: &ToggleRoutineRequest,
     ) -> Result<ToggleRoutineResponse, Trailer> {
@@ -525,6 +541,7 @@ impl RoutinesServiceState {
         let Some(existing) = self
             .store
             .get_routine(&req.routine_id)
+            .await
             .map_err(internal_err)?
         else {
             return Err(routine_not_found());
@@ -551,20 +568,21 @@ impl RoutinesServiceState {
                 delete_webhook: false,
                 now_ms,
             })
+            .await
             .map_err(internal_err)?;
         let routine = match res {
             Ok(r) => r,
             Err(CasFailure::NotFound) => return Err(routine_not_found()),
             Err(CasFailure::VersionConflict) => return Err(version_conflict()),
         };
-        self.refresh_next_wake();
+        self.refresh_next_wake().await;
         self.notify_changed();
         Ok(ToggleRoutineResponse {
             routine: Some(routine),
         })
     }
 
-    pub fn delete_routine(
+    pub async fn delete_routine(
         &self,
         req: DeleteRoutineRequest,
     ) -> Result<DeleteRoutineResponse, Trailer> {
@@ -581,10 +599,11 @@ impl RoutinesServiceState {
                 req.has_expected_version.then_some(req.expected_version),
                 self.now_ms(),
             )
+            .await
             .map_err(internal_err)?;
         match res {
             Ok(()) => {
-                self.refresh_next_wake();
+                self.refresh_next_wake().await;
                 self.notify_changed();
                 Ok(DeleteRoutineResponse {
                     deleted: true,
@@ -613,11 +632,11 @@ impl RoutinesServiceState {
             }
             Some(trimmed.to_owned())
         };
-        let store = self.store.clone();
-        let rid = req.routine_id.clone();
-        let routine = tokio::task::spawn_blocking(move || store.get_routine(&rid))
+
+        let routine = self
+            .store
+            .get_routine(&req.routine_id)
             .await
-            .map_err(internal_err)?
             .map_err(internal_err)?
             .ok_or_else(routine_not_found)?;
 

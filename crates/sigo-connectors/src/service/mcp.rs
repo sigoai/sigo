@@ -142,9 +142,10 @@ impl ConnectorsServiceState {
             }),
             now_ms,
         };
-        let store = self.store.clone();
-        let (connection, manifest, grant) = tokio::task::spawn_blocking(move || {
-            store.save_mcp_connection_and_manifest(
+
+        let (connection, manifest, grant) = self
+            .store
+            .save_mcp_connection_and_manifest(
                 upsert_in,
                 move |connection_id| {
                     freeze_mcp_manifest(
@@ -158,10 +159,8 @@ impl ConnectorsServiceState {
                 },
                 grant_spec,
             )
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
+            .await
+            .map_err(internal_err)?;
 
         self.notify_changed();
         Ok(SaveMcpServerResponse {
@@ -178,23 +177,24 @@ impl ConnectorsServiceState {
         if !is_valid_id(&req.connection_id) {
             return Err(invalid_request("Invalid connectionId."));
         }
-        let store = self.store.clone();
-        let conn_id = req.connection_id.clone();
+
         let clock_now = self.clock.now().0;
-        let (connection, secret) = tokio::task::spawn_blocking(move || {
-            let conn = store.get_connection(&conn_id)?;
-            let sec = match store.get_decrypted_secret(&conn_id) {
+        let (connection, secret) = async {
+            let conn = self.store.get_connection(&req.connection_id).await?;
+            let sec = match self.store.get_decrypted_secret(&req.connection_id).await {
                 Ok(s) => Ok(s),
                 Err(ConnectorStoreError::CorruptedCredential) => {
-                    let _ = store.mark_reauth_required(&conn_id, UNREADABLE_CREDENTIAL, clock_now);
+                    let _ = self
+                        .store
+                        .mark_reauth_required(&req.connection_id, UNREADABLE_CREDENTIAL, clock_now)
+                        .await;
                     Err(ConnectorStoreError::CorruptedCredential)
                 }
                 Err(other) => Err(other),
             };
             Ok::<_, sigo_store::StoreError>((conn, sec))
-        })
+        }
         .await
-        .map_err(internal_err)?
         .map_err(internal_err)?;
 
         let Some(connection) = connection else {
@@ -223,14 +223,11 @@ impl ConnectorsServiceState {
         let (_name, live_tools) = match live_res {
             Ok(v) => v,
             Err(ConnectorHttpError::AuthFailed { message, .. }) => {
-                let store = self.store.clone();
-                let cid = req.connection_id.clone();
-                let msg = message.clone();
                 let now_ms = self.clock.now().0;
-                let _ = tokio::task::spawn_blocking(move || {
-                    store.mark_reauth_required(&cid, &msg, now_ms)
-                })
-                .await;
+                let _ = self
+                    .store
+                    .mark_reauth_required(&connection.id, &message, now_ms)
+                    .await;
                 return Err(auth_failed(message));
             }
             Err(err) => return Err(map_http_err(err)),
@@ -238,14 +235,14 @@ impl ConnectorsServiceState {
 
         let now_ms = self.clock.now().0;
         let (next_manifest, diff) = diff_mcp_manifest(&existing_manifest, &live_tools, now_ms);
-        let store = self.store.clone();
+
         let manifest_to_save = next_manifest.clone();
-        let updated =
-            tokio::task::spawn_blocking(move || store.save_mcp_manifest(manifest_to_save, now_ms))
-                .await
-                .map_err(internal_err)?
-                .map_err(internal_err)?
-                .ok_or_else(|| connection_not_found(&req.connection_id))?;
+        let updated = self
+            .store
+            .save_mcp_manifest(manifest_to_save, now_ms)
+            .await
+            .map_err(internal_err)?
+            .ok_or_else(|| connection_not_found(&req.connection_id))?;
 
         self.notify_changed();
         Ok(RefreshMcpServerResponse {
@@ -267,23 +264,24 @@ impl ConnectorsServiceState {
                 "Approving changed MCP tools needs the hash of the changes you reviewed. Update Sigo on this device, then review them again.",
             ));
         };
-        let store = self.store.clone();
-        let conn_id = req.connection_id.clone();
+
         let clock_now = self.clock.now().0;
-        let (connection, secret) = tokio::task::spawn_blocking(move || {
-            let conn = store.get_connection(&conn_id)?;
-            let sec = match store.get_decrypted_secret(&conn_id) {
+        let (connection, secret) = async {
+            let conn = self.store.get_connection(&req.connection_id).await?;
+            let sec = match self.store.get_decrypted_secret(&req.connection_id).await {
                 Ok(s) => Ok(s),
                 Err(ConnectorStoreError::CorruptedCredential) => {
-                    let _ = store.mark_reauth_required(&conn_id, UNREADABLE_CREDENTIAL, clock_now);
+                    let _ = self
+                        .store
+                        .mark_reauth_required(&req.connection_id, UNREADABLE_CREDENTIAL, clock_now)
+                        .await;
                     Err(ConnectorStoreError::CorruptedCredential)
                 }
                 Err(other) => Err(other),
             };
             Ok::<_, sigo_store::StoreError>((conn, sec))
-        })
+        }
         .await
-        .map_err(internal_err)?
         .map_err(internal_err)?;
 
         let Some(connection) = connection else {
@@ -325,14 +323,14 @@ impl ConnectorsServiceState {
             .unwrap_or_else(|| "local-owner".to_owned());
         let reapproved =
             reapprove_mcp_manifest(&existing_manifest, &live_tools, &approved_by, now_ms);
-        let store = self.store.clone();
+
         let manifest_to_save = reapproved.clone();
-        let updated =
-            tokio::task::spawn_blocking(move || store.save_mcp_manifest(manifest_to_save, now_ms))
-                .await
-                .map_err(internal_err)?
-                .map_err(internal_err)?
-                .ok_or_else(|| connection_not_found(&req.connection_id))?;
+        let updated = self
+            .store
+            .save_mcp_manifest(manifest_to_save, now_ms)
+            .await
+            .map_err(internal_err)?
+            .ok_or_else(|| connection_not_found(&req.connection_id))?;
 
         self.notify_changed();
         Ok(ApproveMcpDriftResponse {
@@ -341,7 +339,7 @@ impl ConnectorsServiceState {
         })
     }
 
-    pub fn remove_mcp_server(
+    pub async fn remove_mcp_server(
         &self,
         req: RemoveMcpServerRequest,
     ) -> Result<RemoveMcpServerResponse, Trailer> {
@@ -351,6 +349,7 @@ impl ConnectorsServiceState {
         let existing = self
             .store
             .get_connection(&req.connection_id)
+            .await
             .map_err(internal_err)?;
         let Some(existing) = existing else {
             return Err(connection_not_found(&req.connection_id));
@@ -361,6 +360,7 @@ impl ConnectorsServiceState {
         let deleted = self
             .store
             .delete_connection(&req.connection_id)
+            .await
             .map_err(internal_err)?;
         if !deleted {
             return Err(connection_not_found(&req.connection_id));

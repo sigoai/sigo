@@ -1,4 +1,4 @@
-//! Overview, CLI discovery, model slots, quota, and coding-plan sign-in handlers.
+//! Overview, CLI discovery, model slots, quota, and coding-coding_plan sign-in handlers.
 
 use super::{
     Arc, BASE_PROBE_INTERVAL_MS, ClearQuotaRequest, ClearQuotaResponse, DetectCliAgentsRequest,
@@ -6,35 +6,35 @@ use super::{
     MAX_PROBE_INTERVAL_MS, ModelAccessServiceState, NormalizedModelError, ReportQuotaRequest,
     ReportQuotaResponse, SignInError, StartCodingPlanSignInRequest, StartCodingPlanSignInResponse,
     StatusCode, Trailer, UnixMs, UpdateSlotsRequest, UpdateSlotsResponse, UpsertQuotaWindowInput,
-    bot_model_readiness, codes, coding_plan_readiness, get_coding_plan_setup, internal_err,
-    invalid_request, model_error_trailer, pick_recommended_coding_cli, read_coding_plan_choices,
+    bot_model_readiness, codes, coding_plan_readiness, get_coding_plan_setup, invalid_request,
+    model_error_trailer, pick_recommended_coding_cli, read_coding_plan_choices,
     start_coding_plan_sign_in, store_err, subscription_key_for_cli, undiscovered_host_runtimes,
     validate_slot_target,
 };
 
 impl ModelAccessServiceState {
-    pub(super) fn get_overview_sync(
+    pub(super) async fn get_overview(
         &self,
         req: &GetOverviewRequest,
     ) -> Result<GetOverviewResponse, Trailer> {
         let now = self.clock.now().0;
-        let _ = self.store.flush_due_quota_windows(now);
-        let raw_discovery = self.store.list_cli_detections().map_err(store_err)?;
+        let _ = self.store.flush_due_quota_windows(now).await;
+        let raw_discovery = self.store.list_cli_detections().await.map_err(store_err)?;
         let detected_clis = if raw_discovery.is_empty() {
             undiscovered_host_runtimes(now)
         } else {
             raw_discovery.clone()
         };
-        let credentials = self.store.list_credentials().map_err(store_err)?;
-        let quota_windows = self.store.list_quota_windows().map_err(store_err)?;
-        let bot_models = self.store.list_bot_models().map_err(store_err)?;
+        let credentials = self.store.list_credentials().await.map_err(store_err)?;
+        let quota_windows = self.store.list_quota_windows().await.map_err(store_err)?;
+        let bot_models = self.store.list_bot_models().await.map_err(store_err)?;
         let coding_plans = coding_plan_readiness(&raw_discovery, &credentials, &quota_windows);
 
         let bot_id = req.bot_id.trim();
         let (bot_model, readiness) = if bot_id.is_empty() {
             (None, None)
         } else {
-            let selection = self.store.get_bot_model(bot_id).map_err(store_err)?;
+            let selection = self.store.get_bot_model(bot_id).await.map_err(store_err)?;
             let r = bot_model_readiness(
                 selection.as_ref(),
                 &raw_discovery,
@@ -64,11 +64,7 @@ impl ModelAccessServiceState {
         let detected = if let Some(agents) = self.refresh_host_runtimes(false).await {
             agents
         } else {
-            let store = self.store.clone();
-            let stored = tokio::task::spawn_blocking(move || store.list_cli_detections())
-                .await
-                .map_err(internal_err)?
-                .map_err(store_err)?;
+            let stored = self.store.list_cli_detections().await.map_err(store_err)?;
             if stored.is_empty() {
                 undiscovered_host_runtimes(self.clock.now().0)
             } else {
@@ -83,7 +79,7 @@ impl ModelAccessServiceState {
         })
     }
 
-    pub(super) fn update_slots_sync(
+    pub(super) async fn update_slots(
         &self,
         req: UpdateSlotsRequest,
     ) -> Result<UpdateSlotsResponse, Trailer> {
@@ -91,7 +87,7 @@ impl ModelAccessServiceState {
         if bot_id.is_empty() || bot_id.len() > 128 {
             return Err(invalid_request("Invalid botId."));
         }
-        self.check_bot_exists(bot_id)?;
+        self.check_bot_exists(bot_id).await?;
 
         if let Some(ref b) = req.brain {
             validate_slot_target(b)?;
@@ -100,7 +96,7 @@ impl ModelAccessServiceState {
             validate_slot_target(r)?;
         }
 
-        let existing = self.store.get_bot_model(bot_id).map_err(store_err)?;
+        let existing = self.store.get_bot_model(bot_id).await.map_err(store_err)?;
         let brain = req
             .brain
             .or_else(|| existing.and_then(|e| e.brain))
@@ -121,14 +117,16 @@ impl ModelAccessServiceState {
             None => self
                 .store
                 .get_routine_model_override(bot_id)
+                .await
                 .map_err(store_err)?,
         };
 
         let slots = self
             .store
             .upsert_bot_model(bot_id, &brain, routine_cheap.as_ref(), self.clock.now().0)
+            .await
             .map_err(store_err)?;
-        let readiness = self.readiness_of_sync(bot_id)?;
+        let readiness = self.readiness_of(bot_id).await?;
         self.notify_readiness_changed();
 
         Ok(UpdateSlotsResponse {
@@ -137,14 +135,14 @@ impl ModelAccessServiceState {
         })
     }
 
-    pub(super) fn readiness_of_sync(
+    pub(super) async fn readiness_of(
         &self,
         bot_id: &str,
     ) -> Result<sigo_protocol::model_access::v1::ModelReadiness, Trailer> {
-        let selection = self.store.get_bot_model(bot_id).map_err(store_err)?;
-        let discovery = self.store.list_cli_detections().map_err(store_err)?;
-        let credentials = self.store.list_credentials().map_err(store_err)?;
-        let quota_windows = self.store.list_quota_windows().map_err(store_err)?;
+        let selection = self.store.get_bot_model(bot_id).await.map_err(store_err)?;
+        let discovery = self.store.list_cli_detections().await.map_err(store_err)?;
+        let credentials = self.store.list_credentials().await.map_err(store_err)?;
+        let quota_windows = self.store.list_quota_windows().await.map_err(store_err)?;
         Ok(bot_model_readiness(
             selection.as_ref(),
             &discovery,
@@ -153,12 +151,16 @@ impl ModelAccessServiceState {
         ))
     }
 
-    pub(super) fn get_quota_sync(&self) -> Result<GetQuotaResponse, Trailer> {
+    pub(super) async fn get_quota(&self) -> Result<GetQuotaResponse, Trailer> {
         let now = self.clock.now().0;
-        let _ = self.store.flush_due_quota_windows(now);
-        let windows = self.store.list_quota_windows().map_err(store_err)?;
-        let queued_events = self.store.list_queued_events().map_err(store_err)?;
-        let earliest = self.store.earliest_quota_wake_at().map_err(store_err)?;
+        let _ = self.store.flush_due_quota_windows(now).await;
+        let windows = self.store.list_quota_windows().await.map_err(store_err)?;
+        let queued_events = self.store.list_queued_events().await.map_err(store_err)?;
+        let earliest = self
+            .store
+            .earliest_quota_wake_at()
+            .await
+            .map_err(store_err)?;
         Ok(GetQuotaResponse {
             windows,
             queued_events,
@@ -167,9 +169,9 @@ impl ModelAccessServiceState {
         })
     }
 
-    /// Records an exhausted Coding plan quota window from the live turn runtime, scheduling the
+    /// Records an exhausted Coding coding_plan quota window from the live turn runtime, scheduling the
     /// reset wake timer and broadcasting updated readiness to open clients.
-    pub fn report_cli_quota_exhausted(
+    pub async fn report_cli_quota_exhausted(
         &self,
         cli_kind: &str,
         reason: &str,
@@ -181,7 +183,7 @@ impl ModelAccessServiceState {
         let req = ReportQuotaRequest {
             subscription_key,
             reason: if trimmed_reason.is_empty() {
-                "Coding plan usage limit reached.".to_owned()
+                "Coding coding_plan usage limit reached.".to_owned()
             } else {
                 trimmed_reason
             },
@@ -189,10 +191,10 @@ impl ModelAccessServiceState {
             resets_at: resets_at.map_or(0, |time| time.0),
             affected_bot_ids,
         };
-        let _ = self.report_quota_sync(req);
+        let _ = self.report_quota(req).await;
     }
 
-    pub(super) fn report_quota_sync(
+    pub(super) async fn report_quota(
         &self,
         req: ReportQuotaRequest,
     ) -> Result<ReportQuotaResponse, Trailer> {
@@ -211,6 +213,7 @@ impl ModelAccessServiceState {
         let existing = self
             .store
             .get_quota_window(subscription_key)
+            .await
             .map_err(store_err)?;
 
         let mut merged_bots = Vec::new();
@@ -252,16 +255,17 @@ impl ModelAccessServiceState {
                 affected_bot_ids: merged_bots,
                 now_ms: now,
             })
+            .await
             .map_err(store_err)?;
 
-        self.sync_quota_wake_timer();
+        self.sync_quota_wake_timer().await;
         self.notify_readiness_changed();
         Ok(ReportQuotaResponse {
             window: Some(window),
         })
     }
 
-    pub(super) fn clear_quota_sync(
+    pub(super) async fn clear_quota(
         &self,
         req: &ClearQuotaRequest,
     ) -> Result<ClearQuotaResponse, Trailer> {
@@ -272,8 +276,9 @@ impl ModelAccessServiceState {
         let (window, flushed_batches) = self
             .store
             .clear_quota_window(subscription_key, self.clock.now().0)
+            .await
             .map_err(store_err)?;
-        self.sync_quota_wake_timer();
+        self.sync_quota_wake_timer().await;
         self.notify_readiness_changed();
         Ok(ClearQuotaResponse {
             window: Some(window),
@@ -291,19 +296,16 @@ impl ModelAccessServiceState {
         }
 
         let executable_path = {
-            let store = self.store.clone();
-            let plan = coding_plan.to_owned();
-            tokio::task::spawn_blocking(move || {
-                store.list_cli_detections().ok().and_then(|agents| {
+            self.store
+                .list_cli_detections()
+                .await
+                .ok()
+                .and_then(|agents| {
                     agents
                         .into_iter()
-                        .find(|a| a.id == plan && !a.executable_path.is_empty())
+                        .find(|a| a.id == coding_plan && !a.executable_path.is_empty())
                         .map(|a| a.executable_path)
                 })
-            })
-            .await
-            .ok()
-            .flatten()
         };
 
         let refresh_state = self.clone();

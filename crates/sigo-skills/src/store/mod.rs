@@ -199,109 +199,120 @@ impl SkillStore {
         Self { sqlite }
     }
 
-    pub(crate) fn list_skills(&self) -> Result<Vec<StoredSkillRow>, StoreError> {
+    pub(crate) async fn list_skills(&self) -> Result<Vec<StoredSkillRow>, StoreError> {
         self.sqlite
-            .read(|conn| list_skills_conn(conn).map_err(StoreError::from))
+            .read_async(move |conn| list_skills_conn(conn).map_err(StoreError::from))
+            .await
     }
 
-    pub(crate) fn get_skill_by_id(
+    pub(crate) async fn get_skill_by_id(
         &self,
         skill_id: &str,
     ) -> Result<Option<StoredSkillRow>, StoreError> {
         let id = skill_id.to_owned();
         self.sqlite
-            .read(move |conn| get_skill_by_id_conn(conn, &id).map_err(StoreError::from))
+            .read_async(move |conn| get_skill_by_id_conn(conn, &id).map_err(StoreError::from))
+            .await
     }
 
-    pub(crate) fn get_skill_by_slug(
+    pub(crate) async fn get_skill_by_slug(
         &self,
         slug: &str,
     ) -> Result<Option<StoredSkillRow>, StoreError> {
         let slug = slug.to_owned();
         self.sqlite
-            .read(move |conn| get_skill_by_slug_conn(conn, &slug).map_err(StoreError::from))
+            .read_async(move |conn| get_skill_by_slug_conn(conn, &slug).map_err(StoreError::from))
+            .await
     }
 
-    pub(crate) fn get_version_by_id(
+    pub(crate) async fn get_version_by_id(
         &self,
         version_id: &str,
     ) -> Result<Option<SkillVersionRecord>, StoreError> {
         let id = version_id.to_owned();
         self.sqlite
-            .read(move |conn| get_version_by_id_conn(conn, &id).map_err(StoreError::from))
+            .read_async(move |conn| get_version_by_id_conn(conn, &id).map_err(StoreError::from))
+            .await
     }
 
-    pub(crate) fn list_versions(
+    pub(crate) async fn list_versions(
         &self,
         skill_id: &str,
     ) -> Result<Vec<SkillVersionRecord>, StoreError> {
         let id = skill_id.to_owned();
         self.sqlite
-            .read(move |conn| list_versions_conn(conn, &id).map_err(StoreError::from))
+            .read_async(move |conn| list_versions_conn(conn, &id).map_err(StoreError::from))
+            .await
     }
 
-    pub(crate) fn commit_skill_version_with_bindings(
+    pub(crate) async fn commit_skill_version_with_bindings(
         &self,
         input: CommitSkillVersionInput,
         bindings: &[(String, String, bool)],
     ) -> Result<CommitSkillVersionResult, StoreError> {
         let bindings = bindings.to_vec();
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            let committed = commit_skill_version_conn(&tx, &input)?;
-            for (bot_id, ref_template, enabled) in &bindings {
-                let skill_ref = if ref_template == "__SELF__" {
-                    format!("skill:{}", committed.skill.id)
-                } else {
-                    ref_template.clone()
-                };
-                set_bot_binding_conn(&tx, bot_id, &skill_ref, *enabled, input.now_ms)?;
-            }
-            tx.commit()?;
-            Ok(committed)
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                let committed = commit_skill_version_conn(&tx, &input)?;
+                for (bot_id, ref_template, enabled) in &bindings {
+                    let skill_ref = if ref_template == "__SELF__" {
+                        format!("skill:{}", committed.skill.id)
+                    } else {
+                        ref_template.clone()
+                    };
+                    set_bot_binding_conn(&tx, bot_id, &skill_ref, *enabled, input.now_ms)?;
+                }
+                tx.commit()?;
+                Ok(committed)
+            })
+            .await
     }
 
-    pub(crate) fn set_skill_enabled(
+    pub(crate) async fn set_skill_enabled(
         &self,
         skill_id: &str,
         enabled: bool,
         now_ms: i64,
     ) -> Result<Option<StoredSkillRow>, StoreError> {
         let id = skill_id.to_owned();
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            if get_skill_by_id_conn(&tx, &id)?.is_none() {
-                return Ok(None);
-            }
-            tx.execute(
-                "UPDATE skill_skills SET enabled = ?1, updated_at = ?2 WHERE id = ?3",
-                params![i64::from(enabled), now_ms, id],
-            )?;
-            let updated = get_skill_by_id_conn(&tx, &id)?;
-            tx.commit()?;
-            Ok(updated)
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                if get_skill_by_id_conn(&tx, &id)?.is_none() {
+                    return Ok(None);
+                }
+                tx.execute(
+                    "UPDATE skill_skills SET enabled = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![i64::from(enabled), now_ms, id],
+                )?;
+                let updated = get_skill_by_id_conn(&tx, &id)?;
+                tx.commit()?;
+                Ok(updated)
+            })
+            .await
     }
 
-    pub(crate) fn delete_skill(&self, skill_id: &str) -> Result<bool, StoreError> {
+    pub(crate) async fn delete_skill(&self, skill_id: &str) -> Result<bool, StoreError> {
         let id = skill_id.to_owned();
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            if get_skill_by_id_conn(&tx, &id)?.is_none() {
-                return Ok(false);
-            }
-            tx.execute(
-                "DELETE FROM skill_bot_bindings WHERE skill_ref = ?1",
-                params![format!("skill:{id}")],
-            )?;
-            let changed = tx.execute("DELETE FROM skill_skills WHERE id = ?1", params![id])?;
-            tx.commit()?;
-            Ok(changed > 0)
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                if get_skill_by_id_conn(&tx, &id)?.is_none() {
+                    return Ok(false);
+                }
+                tx.execute(
+                    "DELETE FROM skill_bot_bindings WHERE skill_ref = ?1",
+                    params![format!("skill:{id}")],
+                )?;
+                let changed = tx.execute("DELETE FROM skill_skills WHERE id = ?1", params![id])?;
+                tx.commit()?;
+                Ok(changed > 0)
+            })
+            .await
     }
 
-    pub(crate) fn set_bot_binding(
+    pub(crate) async fn set_bot_binding(
         &self,
         bot_id: &str,
         skill_ref: &str,
@@ -310,30 +321,35 @@ impl SkillStore {
     ) -> Result<(), StoreError> {
         let bot_id = bot_id.to_owned();
         let skill_ref = skill_ref.to_owned();
-        self.sqlite.write(move |conn| {
-            set_bot_binding_conn(conn, &bot_id, &skill_ref, enabled, now_ms)
-                .map_err(StoreError::from)
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                set_bot_binding_conn(conn, &bot_id, &skill_ref, enabled, now_ms)
+                    .map_err(StoreError::from)
+            })
+            .await
     }
 
-    pub(crate) fn list_bot_bindings(
+    pub(crate) async fn list_bot_bindings(
         &self,
         bot_id: &str,
     ) -> Result<Vec<BotSkillBindingRow>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
-            .read(move |conn| list_bot_bindings_conn(conn, &bot_id).map_err(StoreError::from))
+            .read_async(move |conn| list_bot_bindings_conn(conn, &bot_id).map_err(StoreError::from))
+            .await
     }
 
-    pub(crate) fn delete_bot_bindings(&self, bot_id: &str) -> Result<(), StoreError> {
+    pub(crate) async fn delete_bot_bindings(&self, bot_id: &str) -> Result<(), StoreError> {
         let bot_id = bot_id.to_owned();
-        self.sqlite.write(move |conn| {
-            conn.execute(
-                "DELETE FROM skill_bot_bindings WHERE bot_id = ?1",
-                params![bot_id],
-            )?;
-            Ok(())
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                conn.execute(
+                    "DELETE FROM skill_bot_bindings WHERE bot_id = ?1",
+                    params![bot_id],
+                )?;
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -746,8 +762,8 @@ mod tests {
     use super::*;
     use std::fs;
 
-    #[test]
-    fn sticky_taint_and_cascade_revocation_work_atomically() {
+    #[tokio::test]
+    async fn sticky_taint_and_cascade_revocation_work_atomically() {
         let dir = std::env::temp_dir().join(format!("sigo-skills-store-{}", Uuid::new_v4()));
         sigo_store::ensure_private_dir(&dir).unwrap();
         let sqlite = SqliteStore::open(
@@ -781,6 +797,7 @@ mod tests {
                 },
                 &[],
             )
+            .await
             .unwrap();
         assert!(imported.skill.tainted);
 
@@ -807,6 +824,7 @@ mod tests {
                 },
                 &[],
             )
+            .await
             .unwrap();
         assert!(derived.skill.tainted);
 
@@ -833,6 +851,7 @@ mod tests {
                 },
                 &[],
             )
+            .await
             .unwrap();
         assert!(!mixed_v1.skill.tainted);
 
@@ -858,11 +877,13 @@ mod tests {
                 },
                 &[],
             )
+            .await
             .unwrap();
 
         // 4. Preview & execute cascade revocation from root `vendor-playbook`.
         let preview = store
             .preview_cascade_revocation(&imported.skill.id, None)
+            .await
             .unwrap()
             .expect("preview");
         assert_eq!(preview.total_affected, 3);
@@ -877,6 +898,7 @@ mod tests {
 
         let result = store
             .execute_cascade_revocation(&imported.skill.id, None, "test revoke", 4000)
+            .await
             .unwrap()
             .expect("result");
         assert_eq!(result.disabled_count, 2);
@@ -885,6 +907,7 @@ mod tests {
         assert!(
             !store
                 .get_skill_by_id(&imported.skill.id)
+                .await
                 .unwrap()
                 .unwrap()
                 .enabled
@@ -892,11 +915,16 @@ mod tests {
         assert!(
             !store
                 .get_skill_by_id(&derived.skill.id)
+                .await
                 .unwrap()
                 .unwrap()
                 .enabled
         );
-        let reverted = store.get_skill_by_slug("mixed-skill").unwrap().unwrap();
+        let reverted = store
+            .get_skill_by_slug("mixed-skill")
+            .await
+            .unwrap()
+            .unwrap();
         assert!(reverted.enabled);
         assert!(!reverted.tainted);
         assert_eq!(reverted.active_version_number, 1);

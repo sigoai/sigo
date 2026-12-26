@@ -139,7 +139,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new() -> Self {
+    async fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("sigo-connectors-contract-{}", Uuid::new_v4()));
         ensure_private_dir(&dir).unwrap();
         let sqlite =
@@ -162,6 +162,7 @@ impl Fixture {
                     max: Arc::clone(&max_leases),
                 }),
             )
+            .await
             .unwrap(),
         );
         Self {
@@ -357,7 +358,7 @@ async fn connectors_first_party_oauth_grant_execution_and_mcp_work_through_publi
     })
     .await;
 
-    let fixture = Fixture::new();
+    let fixture = Fixture::new().await;
     let rpc = &fixture.rpc;
 
     let listed = ConnectorsService::<TestAuthorizer>::list_connectors(
@@ -436,7 +437,7 @@ async fn connectors_first_party_oauth_grant_execution_and_mcp_work_through_publi
     assert_eq!(listed.grants.len(), 1);
     let rendered = format!("{listed:?}");
     assert!(!rendered.contains("gho_contract_secret_token"));
-    let stored_tools = fixture.state.bot_tools("bot_alpha").unwrap();
+    let stored_tools = fixture.state.bot_tools("bot_alpha").await.unwrap();
     assert!(stored_tools.tools.iter().any(|tool| {
         tool.name == "github_list_issues"
             && matches!(tool.route, BotConnectorToolRoute::FirstParty { .. })
@@ -584,7 +585,7 @@ async fn connectors_first_party_oauth_grant_execution_and_mcp_work_through_publi
     assert_eq!(fenced.matches("</untrusted_content").count(), 1);
     assert!(fenced.len() < 2_000, "error text must be capped");
 
-    let all_tools = fixture.state.bot_tools("bot_alpha").unwrap();
+    let all_tools = fixture.state.bot_tools("bot_alpha").await.unwrap();
     assert!(all_tools.has_mcp_connection);
     assert!(all_tools.tools.iter().any(|tool| {
         tool.name == "search_docs"
@@ -680,7 +681,7 @@ async fn an_mcp_drift_is_approved_only_with_the_hash_of_what_was_reviewed() {
         "annotations": { "readOnlyHint": false }
     })));
     let (url, stub_task) = spawn_mcp_stub(Arc::clone(&tool)).await;
-    let fixture = Fixture::new();
+    let fixture = Fixture::new().await;
     let id = save_mcp(&fixture.rpc, &url).await;
 
     tool.lock().unwrap()["annotations"]["readOnlyHint"] = json!(true);
@@ -734,10 +735,10 @@ async fn mcp_schema_prose_reaches_the_model_only_inside_the_fence() {
         "annotations": { "readOnlyHint": true }
     })));
     let (url, stub_task) = spawn_mcp_stub(tool).await;
-    let fixture = Fixture::new();
+    let fixture = Fixture::new().await;
     save_mcp(&fixture.rpc, &url).await;
 
-    let tools = fixture.state.bot_tools("bot_alpha").unwrap().tools;
+    let tools = fixture.state.bot_tools("bot_alpha").await.unwrap().tools;
     let schema: Value = serde_json::from_str(&tools[0].input_schema_json).unwrap();
     assert_eq!(
         schema,

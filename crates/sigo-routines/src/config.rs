@@ -19,7 +19,10 @@ pub trait RoutineActivityPort: Send + Sync + 'static {
 
 /// Narrow port for checking whether a Bot is active (missing Bots count as active).
 pub trait BotDirectoryPort: Send + Sync + 'static {
-    fn is_bot_active(&self, bot_id: &BotId) -> Result<bool, DomainError>;
+    fn is_bot_active<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+    ) -> sigo_types::BoxFuture<'a, Result<bool, DomainError>>;
 }
 
 /// Immutable dependencies and configuration for `RoutinesServiceState`.

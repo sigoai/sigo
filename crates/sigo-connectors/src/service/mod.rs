@@ -89,14 +89,16 @@ pub struct ConnectorsServiceState {
 }
 
 impl ConnectorsServiceState {
-    pub fn open(
+    pub async fn open(
         config: Config,
         sqlite: SqliteStore,
         activity: Arc<dyn ActivityPort>,
     ) -> Result<Self, ConnectorsError> {
         let environment_id = config.environment_id.as_str().to_owned();
-        let store = ConnectorStore::open(sqlite, &config.state_dir, environment_id)?;
-        let _ = store.quarantine_unreadable_connections(config.clock.now().0);
+        let store = ConnectorStore::open(sqlite, &config.state_dir, environment_id).await?;
+        let _ = store
+            .quarantine_unreadable_connections(config.clock.now().0)
+            .await;
         let http = ConnectorHttpClient::new()?;
         Ok(Self {
             store,
@@ -145,12 +147,19 @@ impl ConnectorsServiceState {
         crate::inspect::inspect_connector_degradations(state_dir)
     }
 
+    /// Reads connector health for the live Runtime state publisher.
+    pub async fn inspect_connector_degradations_async(
+        state_dir: &std::path::Path,
+    ) -> Vec<crate::ConnectorDegradation> {
+        crate::inspect::inspect_connector_degradations_async(state_dir).await
+    }
+
     /// Returns the active first-party and approved remote MCP tools granted to `bot_id`.
-    pub fn bot_tools(&self, bot_id: &str) -> Result<BotConnectorTools, ConnectorsError> {
-        let Ok(connections) = self.store.list_connections() else {
+    pub async fn bot_tools(&self, bot_id: &str) -> Result<BotConnectorTools, ConnectorsError> {
+        let Ok(connections) = self.store.list_connections().await else {
             return Ok(BotConnectorTools::default());
         };
-        let Ok(grants) = self.store.list_grants(Some(bot_id)) else {
+        let Ok(grants) = self.store.list_grants(Some(bot_id)).await else {
             return Ok(BotConnectorTools::default());
         };
         let active_grants: std::collections::HashSet<String> = grants

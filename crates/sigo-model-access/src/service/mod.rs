@@ -99,14 +99,14 @@ pub struct ModelAccessServiceState {
 }
 
 impl ModelAccessServiceState {
-    pub fn open(
+    pub async fn open(
         config: Config,
         sqlite: SqliteStore,
         bots: Arc<dyn BotExistsPort>,
         activity: Arc<dyn ActivityPort>,
     ) -> Result<Self, ModelAccessError> {
         let environment_id = config.environment_id.as_str().to_owned();
-        let store = ModelAccessStore::open(sqlite, &config.state_dir, environment_id)?;
+        let store = ModelAccessStore::open(sqlite, &config.state_dir, environment_id).await?;
         let state = Self {
             store,
             bots,
@@ -122,7 +122,7 @@ impl ModelAccessServiceState {
             })),
             on_readiness_changed: Arc::new(Mutex::new(None)),
         };
-        state.sync_quota_wake_timer();
+        state.sync_quota_wake_timer().await;
         Ok(state)
     }
 
@@ -131,32 +131,47 @@ impl ModelAccessServiceState {
         super::probe::build_http_client().map_err(|err| ModelAccessHttpError::new(err.to_string()))
     }
 
-    /// Returns the clean login-shell environment used for CLI discovery and Coding plan turns.
+    /// Returns the clean login-shell environment used for CLI discovery and Coding coding_plan turns.
     pub fn login_shell_environment() -> HashMap<String, String> {
         super::discovery::login_shell_environment()
     }
 
     /// Returns the persisted model readiness for `bot_id`.
-    pub fn model_readiness(
+    pub async fn model_readiness(
         &self,
         bot_id: &BotId,
     ) -> sigo_protocol::model_access::v1::ModelReadiness {
-        let selection = self.store.get_bot_model(bot_id.as_str()).ok().flatten();
-        let discovery = self.store.list_cli_detections().ok().unwrap_or_default();
-        let credentials = self.store.list_credentials().ok().unwrap_or_default();
-        let quota_windows = self.store.list_quota_windows().ok().unwrap_or_default();
+        let selection = self
+            .store
+            .get_bot_model(bot_id.as_str())
+            .await
+            .ok()
+            .flatten();
+        let discovery = self
+            .store
+            .list_cli_detections()
+            .await
+            .ok()
+            .unwrap_or_default();
+        let credentials = self.store.list_credentials().await.ok().unwrap_or_default();
+        let quota_windows = self
+            .store
+            .list_quota_windows()
+            .await
+            .ok()
+            .unwrap_or_default();
         bot_model_readiness(selection.as_ref(), &discovery, &credentials, &quota_windows)
     }
 
-    /// Auto-assigns the first ready Coding plan to a newly created Bot (ADR-0057 / SIGO-638).
-    pub fn auto_assign_ready_coding_plan(&self, bot_id: &BotId) {
-        let Ok(discovery) = self.store.list_cli_detections() else {
+    /// Auto-assigns the first ready Coding coding_plan to a newly created Bot (ADR-0057 / SIGO-638).
+    pub async fn auto_assign_ready_coding_plan(&self, bot_id: &BotId) {
+        let Ok(discovery) = self.store.list_cli_detections().await else {
             return;
         };
-        let Ok(credentials) = self.store.list_credentials() else {
+        let Ok(credentials) = self.store.list_credentials().await else {
             return;
         };
-        let Ok(quota_windows) = self.store.list_quota_windows() else {
+        let Ok(quota_windows) = self.store.list_quota_windows().await else {
             return;
         };
         for &cli_kind in CLI_SUBSCRIPTION_KINDS {
@@ -177,22 +192,24 @@ impl ModelAccessServiceState {
             let readiness =
                 bot_model_readiness(Some(&synthetic), &discovery, &credentials, &quota_windows);
             if readiness.state == "ready" {
-                let _ =
-                    self.store
-                        .upsert_bot_model(bot_id.as_str(), &brain, None, self.clock.now().0);
+                let _ = self
+                    .store
+                    .upsert_bot_model(bot_id.as_str(), &brain, None, self.clock.now().0)
+                    .await;
                 return;
             }
         }
     }
 
     /// Resolves a Bot's configured model target into credentials and provider details.
-    pub fn resolve_model_target(
+    pub async fn resolve_model_target(
         &self,
         bot_id: &BotId,
     ) -> Result<ResolvedModelTarget, ModelTargetError> {
         let selection = self
             .store
-            .get_bot_model(bot_id.as_str())?
+            .get_bot_model(bot_id.as_str())
+            .await?
             .ok_or(ModelTargetError::NoModel)?;
         let brain = selection.brain.ok_or(ModelTargetError::NoBrainSlot)?;
         match brain.mode.as_str() {
@@ -207,7 +224,7 @@ impl ModelAccessServiceState {
                 } else {
                     brain.provider.clone()
                 };
-                let discovery = self.store.list_cli_detections()?;
+                let discovery = self.store.list_cli_detections().await?;
                 let agent = discovery
                     .iter()
                     .find(|a| a.id == cli_kind)
@@ -226,14 +243,15 @@ impl ModelAccessServiceState {
             "byok_api" | "custom_https" => {
                 let cred = if brain.credential_id.is_empty() {
                     self.store
-                        .list_credentials()?
+                        .list_credentials()
+                        .await?
                         .into_iter()
                         .find(|c| c.mode == brain.mode && c.provider == brain.provider)
                 } else {
-                    self.store.get_credential(&brain.credential_id)?
+                    self.store.get_credential(&brain.credential_id).await?
                 }
                 .ok_or(ModelTargetError::CredentialNotFound)?;
-                let api_key = match self.store.read_decrypted_secret(&cred.id)? {
+                let api_key = match self.store.read_decrypted_secret(&cred.id).await? {
                     Some(secret) => secret,
                     None if cred.mode == "custom_https" && cred.key_last4.is_empty() => {
                         SecretString::new(String::new())
@@ -301,7 +319,7 @@ impl ModelAccessServiceState {
 
     /// Marks an API credential unhealthy (`invalid_key` or `out_of_credit`) after a live turn
     /// receives an authentication or billing failure, then notifies open clients immediately.
-    pub fn report_credential_runtime_failure(&self, credential_id: &str, status: &str) {
+    pub async fn report_credential_runtime_failure(&self, credential_id: &str, status: &str) {
         if credential_id.is_empty() || !matches!(status, "invalid_key" | "out_of_credit") {
             return;
         }
@@ -314,7 +332,8 @@ impl ModelAccessServiceState {
                 checked_at: now,
                 region: None,
                 now_ms: now,
-            });
+            })
+            .await;
         self.notify_readiness_changed();
     }
 
@@ -343,15 +362,12 @@ impl ModelAccessServiceState {
 
         if let Some(notify) = waiter {
             notify.notified().await;
-            return self.store.list_cli_detections().ok();
+            return self.store.list_cli_detections().await.ok();
         }
 
         let result = probe_host_runtimes().await;
         if let Some(ref agents) = result {
-            let store = self.store.clone();
-            let agents_clone = agents.clone();
-            let _ =
-                tokio::task::spawn_blocking(move || store.save_cli_detections(&agents_clone)).await;
+            let _ = self.store.save_cli_detections(agents).await;
         }
 
         let notify = {
@@ -364,8 +380,12 @@ impl ModelAccessServiceState {
         result
     }
 
-    fn sync_quota_wake_timer(&self) {
-        let earliest = self.store.earliest_quota_wake_at().ok().flatten();
+    async fn sync_quota_wake_timer(&self) {
+        let earliest = self.store.earliest_quota_wake_at().await.ok().flatten();
+        self.schedule_quota_wake(earliest);
+    }
+
+    fn schedule_quota_wake(&self, earliest: Option<i64>) {
         self.activity.set_next_wake_at_ms(earliest.map(UnixMs));
 
         let mut guard = self.quota_timer.lock_unpoisoned();
@@ -387,14 +407,14 @@ impl ModelAccessServiceState {
         let state = self.clone();
         guard.handle = Some(self.tasks.spawn(async move {
             tokio::time::sleep(Duration::from_millis(delay_ms)).await;
-            let store = state.store.clone();
+            let store = &state.store;
             let now = state.clock.now().0;
-            let _ = tokio::task::spawn_blocking(move || store.flush_due_quota_windows(now)).await;
-            state.sync_quota_wake_timer();
+            let _ = store.flush_due_quota_windows(now).await;
+            state.sync_quota_wake_timer().await;
         }));
     }
 
-    fn check_bot_exists(&self, bot_id: &str) -> Result<(), Trailer> {
+    async fn check_bot_exists(&self, bot_id: &str) -> Result<(), Trailer> {
         let Ok(bot_id) = BotId::try_from(bot_id.to_owned()) else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
@@ -405,6 +425,7 @@ impl ModelAccessServiceState {
         let exists = self
             .bots
             .bot_exists(&bot_id)
+            .await
             .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?;
         if !exists {
             return Err(Trailer::error(
@@ -417,11 +438,11 @@ impl ModelAccessServiceState {
     }
 }
 
-fn find_slot_model_id_for_credential(
+async fn find_slot_model_id_for_credential(
     store: &ModelAccessStore,
     credential_id: &str,
 ) -> Option<String> {
-    let models = store.list_bot_models().ok()?;
+    let models = store.list_bot_models().await.ok()?;
     for config in models {
         if let Some(ref b) = config.brain
             && b.credential_id == credential_id
@@ -507,10 +528,6 @@ fn invalid_request(message: impl Into<String>) -> Trailer {
 }
 
 fn store_err(err: ModelStoreError) -> Trailer {
-    internal_err(err)
-}
-
-fn internal_err(err: impl std::fmt::Display) -> Trailer {
     Trailer::error(StatusCode::Internal, "", err.to_string())
 }
 

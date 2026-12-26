@@ -6,7 +6,7 @@ use super::{
     ListRoutinesResponse, RoutinesService, RoutinesServiceState, RpcAuthorizer,
     RunRoutineNowRequest, RunRoutineNowResponse, SetBotRoutineMuteRequest,
     SetBotRoutineMuteResponse, ToggleRoutineRequest, ToggleRoutineResponse, Trailer,
-    UpdateRoutineRequest, UpdateRoutineResponse, WorkbenchCall, internal_err,
+    UpdateRoutineRequest, UpdateRoutineResponse, WorkbenchCall,
 };
 
 pub struct RoutinesRpc {
@@ -28,11 +28,8 @@ where
         _caller: A::WorkbenchCtx,
         request: ListRoutinesRequest,
     ) -> Result<ListRoutinesResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.list_routines(&request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.list_routines(&request).await
     }
 
     async fn get_routine(
@@ -40,11 +37,8 @@ where
         _caller: A::WorkbenchCtx,
         request: GetRoutineRequest,
     ) -> Result<GetRoutineResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.get_routine(&request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.get_routine(&request).await
     }
 
     async fn create_routine(
@@ -70,11 +64,8 @@ where
         _caller: A::WorkbenchCtx,
         request: ToggleRoutineRequest,
     ) -> Result<ToggleRoutineResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.toggle_routine(&request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.toggle_routine(&request).await
     }
 
     async fn delete_routine(
@@ -82,11 +73,8 @@ where
         _caller: A::WorkbenchCtx,
         request: DeleteRoutineRequest,
     ) -> Result<DeleteRoutineResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.delete_routine(request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.delete_routine(request).await
     }
 
     async fn run_routine_now(
@@ -118,11 +106,8 @@ where
         _caller: A::WorkbenchCtx,
         request: SetBotRoutineMuteRequest,
     ) -> Result<SetBotRoutineMuteResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.set_bot_routine_mute(request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.set_bot_routine_mute(request).await
     }
 
     async fn claim_proposal_webhook_url(
@@ -130,10 +115,7 @@ where
         _caller: A::WorkbenchCtx,
         request: ClaimProposalWebhookUrlRequest,
     ) -> Result<ClaimProposalWebhookUrlResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.claim_proposal_webhook_url(&request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.claim_proposal_webhook_url(&request).await
     }
 }

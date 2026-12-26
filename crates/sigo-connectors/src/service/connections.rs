@@ -13,7 +13,7 @@ use super::{
 };
 
 impl ConnectorsServiceState {
-    pub fn list_connectors(
+    pub async fn list_connectors(
         &self,
         req: &ListConnectorsRequest,
     ) -> Result<ListConnectorsResponse, Trailer> {
@@ -26,11 +26,13 @@ impl ConnectorsServiceState {
         // `reauth_required` without affecting healthy connectors.
         let _ = self
             .store
-            .quarantine_unreadable_connections(self.clock.now().0);
-        let connections = self.store.list_connections().map_err(internal_err)?;
+            .quarantine_unreadable_connections(self.clock.now().0)
+            .await;
+        let connections = self.store.list_connections().await.map_err(internal_err)?;
         let grants = self
             .store
             .list_grants(req.bot_id.as_deref())
+            .await
             .map_err(internal_err)?;
         Ok(ListConnectorsResponse {
             environment_id: self.store.environment_id().to_owned(),
@@ -40,7 +42,7 @@ impl ConnectorsServiceState {
         })
     }
 
-    pub fn start_oauth(
+    pub async fn start_oauth(
         &self,
         req: StartConnectorOAuthRequest,
     ) -> Result<StartConnectorOAuthResponse, Trailer> {
@@ -118,6 +120,7 @@ impl ConnectorsServiceState {
                 expires_at,
                 created_at: now_ms,
             })
+            .await
             .map_err(internal_err)?;
 
         let mut authorize_url =
@@ -149,13 +152,13 @@ impl ConnectorsServiceState {
             return Err(invalid_request("Invalid OAuth state or code."));
         }
         let now_ms = self.clock.now().0;
-        let store = self.store.clone();
+
         let state_key = req.state.clone();
-        let oauth_state =
-            tokio::task::spawn_blocking(move || store.consume_oauth_state(&state_key, now_ms))
-                .await
-                .map_err(internal_err)?
-                .map_err(internal_err)?;
+        let oauth_state = self
+            .store
+            .consume_oauth_state(&state_key, now_ms)
+            .await
+            .map_err(internal_err)?;
 
         let Some(oauth_state) = oauth_state else {
             return Err(Trailer::error(
@@ -226,13 +229,12 @@ impl ConnectorsServiceState {
             secret: Some(secret),
             now_ms: completed_at,
         };
-        let store = self.store.clone();
-        let (connection, grant, updated_existing) = tokio::task::spawn_blocking(move || {
-            store.upsert_connection_with_optional_grant(upsert_in, grant_spec)
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
+
+        let (connection, grant, updated_existing) = self
+            .store
+            .upsert_connection_with_optional_grant(upsert_in, grant_spec)
+            .await
+            .map_err(internal_err)?;
 
         self.notify_changed();
         Ok(CompleteConnectorOAuthResponse {
@@ -314,13 +316,12 @@ impl ConnectorsServiceState {
             }),
             now_ms: self.clock.now().0,
         };
-        let store = self.store.clone();
-        let (connection, grant, updated_existing) = tokio::task::spawn_blocking(move || {
-            store.upsert_connection_with_optional_grant(upsert_in, grant_spec)
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
+
+        let (connection, grant, updated_existing) = self
+            .store
+            .upsert_connection_with_optional_grant(upsert_in, grant_spec)
+            .await
+            .map_err(internal_err)?;
 
         self.notify_changed();
         Ok(ConnectConnectorTokenResponse {
@@ -330,7 +331,7 @@ impl ConnectorsServiceState {
         })
     }
 
-    pub fn disconnect(
+    pub async fn disconnect(
         &self,
         req: &DisconnectConnectorRequest,
     ) -> Result<DisconnectConnectorResponse, Trailer> {
@@ -340,6 +341,7 @@ impl ConnectorsServiceState {
         let updated = self
             .store
             .disconnect_connection(&req.connection_id, self.clock.now().0)
+            .await
             .map_err(internal_err)?;
         let Some(connection) = updated else {
             return Err(connection_not_found(&req.connection_id));
@@ -350,7 +352,7 @@ impl ConnectorsServiceState {
         })
     }
 
-    pub fn set_grant(
+    pub async fn set_grant(
         &self,
         req: SetConnectionGrantRequest,
     ) -> Result<SetConnectionGrantResponse, Trailer> {
@@ -363,6 +365,7 @@ impl ConnectorsServiceState {
         if self
             .store
             .get_connection(&req.connection_id)
+            .await
             .map_err(internal_err)?
             .is_none()
         {
@@ -371,6 +374,7 @@ impl ConnectorsServiceState {
         let previous = self
             .store
             .get_grant(&req.bot_id, &req.connection_id)
+            .await
             .map_err(internal_err)?;
         let own_write_auto = req
             .own_write_auto
@@ -384,6 +388,7 @@ impl ConnectorsServiceState {
                 own_write_auto,
                 now_ms: self.clock.now().0,
             })
+            .await
             .map_err(internal_err)?;
         Ok(SetConnectionGrantResponse { grant: Some(grant) })
     }

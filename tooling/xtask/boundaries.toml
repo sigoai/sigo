@@ -18,13 +18,6 @@ ticket = "SIGO-1237"
 ticket = "SIGO-1238"
 "src/update.rs" = 1
 
-[blocking.sigo-connectors]
-ticket = "SIGO-1237"
-"src/service/connections.rs" = 3
-"src/service/execute.rs" = 10
-"src/service/mcp.rs" = 6
-"src/service/rpc.rs" = 5
-
 [blocking.sigo-conversations]
 ticket = "SIGO-1238"
 "src/chats.rs" = 1
@@ -55,13 +48,6 @@ ticket = "SIGO-1238"
 "src/files_root.rs" = 3
 "src/updater.rs" = 2
 
-[blocking.sigo-model-access]
-ticket = "SIGO-1237"
-"src/service/credentials.rs" = 10
-"src/service/mod.rs" = 2
-"src/service/overview.rs" = 2
-"src/service/rpc.rs" = 6
-
 [blocking.sigo-native]
 ticket = "SIGO-1238"
 "src/appkit/webview/scheme_handler.rs" = 1
@@ -74,23 +60,9 @@ ticket = "SIGO-1238"
 "src/updater.rs" = 2
 "src/web_surface.rs" = 1
 
-[blocking.sigo-routines]
-ticket = "SIGO-1237"
-"src/relay_http.rs" = 3
-"src/service/automation.rs" = 1
-"src/service/conditions.rs" = 5
-"src/service/execution.rs" = 6
-"src/service/mod.rs" = 4
-"src/service/rpc.rs" = 6
-"src/service/webhooks.rs" = 12
-
 [blocking.sigo-runtime]
 ticket = "SIGO-1237"
 "src/server.rs" = 2
-
-[blocking.sigo-skills]
-ticket = "SIGO-1237"
-"src/service/rpc.rs" = 1
 
 [blocking.sigo-terminal-streams]
 ticket = "SIGO-1238"

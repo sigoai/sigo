@@ -54,50 +54,60 @@ impl ActivityPort for NoActivity {
 struct SignedWebhookRoutine;
 
 impl RoutinesPort for SignedWebhookRoutine {
-    fn list_routines_for_bot(&self, bot_id: &str) -> Result<Vec<RoutineSummary>, DomainError> {
-        Ok(vec![RoutineSummary {
-            id: "rtn_deploy".to_owned(),
-            bot_id: bot_id.to_owned(),
-            name: "Deploy Hook".to_owned(),
-            instructions: "Check the deploy.".to_owned(),
-            trigger: Some(RoutineTrigger {
-                trigger: Some(Trigger::Webhook(WebhookTrigger {
-                    route_id: "route-1".to_owned(),
-                    masked_url: "https://hooks.example.test/wh/masked".to_owned(),
-                    hmac_header: String::new(),
-                    hmac_algorithm: "sha256".to_owned(),
-                    has_hmac_secret: true,
-                    relay_registered: true,
-                })),
-            }),
-            model_slot: "routineCheap".to_owned(),
-            enabled: true,
-            ..Default::default()
-        }])
+    fn list_routines_for_bot<'a>(
+        &'a self,
+        bot_id: &'a str,
+    ) -> sigo_types::BoxFuture<'a, Result<Vec<RoutineSummary>, DomainError>> {
+        Box::pin(async move {
+            Ok(vec![RoutineSummary {
+                id: "rtn_deploy".to_owned(),
+                bot_id: bot_id.to_owned(),
+                name: "Deploy Hook".to_owned(),
+                instructions: "Check the deploy.".to_owned(),
+                trigger: Some(RoutineTrigger {
+                    trigger: Some(Trigger::Webhook(WebhookTrigger {
+                        route_id: "route-1".to_owned(),
+                        masked_url: "https://hooks.example.test/wh/masked".to_owned(),
+                        hmac_header: String::new(),
+                        hmac_algorithm: "sha256".to_owned(),
+                        has_hmac_secret: true,
+                        relay_registered: true,
+                    })),
+                }),
+                model_slot: "routineCheap".to_owned(),
+                enabled: true,
+                ..Default::default()
+            }])
+        })
     }
 
-    fn is_bot_routine_muted(&self, _bot_id: &str) -> Result<bool, DomainError> {
-        Ok(false)
+    fn is_bot_routine_muted<'a>(
+        &'a self,
+        _bot_id: &'a str,
+    ) -> sigo_types::BoxFuture<'a, Result<bool, DomainError>> {
+        Box::pin(async move { Ok(false) })
     }
 
-    fn webhook_endpoint_for_routine(
-        &self,
-        routine_id: &str,
-    ) -> Result<Option<WebhookEndpointRecord>, DomainError> {
-        Ok(Some(WebhookEndpointRecord {
-            route_id: "route-1".to_owned(),
-            routine_id: routine_id.to_owned(),
-            bot_id: "bot".to_owned(),
-            environment_id: "env".to_owned(),
-            token_hash: "hash".to_owned(),
-            url_origin: "https://hooks.example.test".to_owned(),
-            ingress_public_key: "public".to_owned(),
-            ingress_private_key_pkcs8_b64: "private".to_owned().into(),
-            hmac_secret: Some(HMAC_SECRET.to_owned().into()),
-            hmac_header: None,
-            hmac_algorithm: "sha256".to_owned(),
-            relay_registered: true,
-        }))
+    fn webhook_endpoint_for_routine<'a>(
+        &'a self,
+        routine_id: &'a str,
+    ) -> sigo_types::BoxFuture<'a, Result<Option<WebhookEndpointRecord>, DomainError>> {
+        Box::pin(async move {
+            Ok(Some(WebhookEndpointRecord {
+                route_id: "route-1".to_owned(),
+                routine_id: routine_id.to_owned(),
+                bot_id: "bot".to_owned(),
+                environment_id: "env".to_owned(),
+                token_hash: "hash".to_owned(),
+                url_origin: "https://hooks.example.test".to_owned(),
+                ingress_public_key: "public".to_owned(),
+                ingress_private_key_pkcs8_b64: "private".to_owned().into(),
+                hmac_secret: Some(HMAC_SECRET.to_owned().into()),
+                hmac_header: None,
+                hmac_algorithm: "sha256".to_owned(),
+                relay_registered: true,
+            }))
+        })
     }
 
     fn apply_proposal_by_card_id<'a>(
@@ -107,31 +117,36 @@ impl RoutinesPort for SignedWebhookRoutine {
         unreachable!("no proposal is made")
     }
 
-    fn reject_proposal_by_card_id(&self, _card_id: &str) {}
-
-    fn propose_create_from_tool(
-        &self,
-        _bot_id: &str,
-        _args: &Value,
-        _open_card: &ProposalCardOpener<'_>,
-    ) -> Result<(String, Option<String>), AutomationError> {
-        unreachable!("no proposal is made")
+    fn reject_proposal_by_card_id<'a>(
+        &'a self,
+        _card_id: &'a str,
+    ) -> sigo_types::BoxFuture<'a, ()> {
+        Box::pin(async move {})
     }
 
-    fn propose_update_from_tool(
-        &self,
-        _args: &Value,
-        _open_card: &ProposalCardOpener<'_>,
-    ) -> Result<(String, Option<String>), AutomationError> {
-        unreachable!("no proposal is made")
+    fn propose_create_from_tool<'a>(
+        &'a self,
+        _bot_id: &'a str,
+        _args: &'a Value,
+        _open_card: &'a ProposalCardOpener<'_>,
+    ) -> sigo_types::BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+        Box::pin(async move { unreachable!("no proposal is made") })
     }
 
-    fn propose_delete_from_tool(
-        &self,
-        _args: &Value,
-        _open_card: &ProposalCardOpener<'_>,
-    ) -> Result<(String, Option<String>), AutomationError> {
-        unreachable!("no proposal is made")
+    fn propose_update_from_tool<'a>(
+        &'a self,
+        _args: &'a Value,
+        _open_card: &'a ProposalCardOpener<'_>,
+    ) -> sigo_types::BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+        Box::pin(async move { unreachable!("no proposal is made") })
+    }
+
+    fn propose_delete_from_tool<'a>(
+        &'a self,
+        _args: &'a Value,
+        _open_card: &'a ProposalCardOpener<'_>,
+    ) -> sigo_types::BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+        Box::pin(async move { unreachable!("no proposal is made") })
     }
 
     fn import_migration_routines_tx(
@@ -146,7 +161,9 @@ impl RoutinesPort for SignedWebhookRoutine {
         Ok(Vec::new())
     }
 
-    fn refresh_next_wake(&self) {}
+    fn refresh_next_wake(&self) -> sigo_types::BoxFuture<'_, ()> {
+        Box::pin(async move {})
+    }
 }
 
 struct Computer {
@@ -289,8 +306,8 @@ impl Drop for Computer {
 struct Revocations(Arc<AtomicI64>);
 
 impl RevocationEpochPort for Revocations {
-    fn revocation_epoch(&self) -> Result<i64, DomainError> {
-        Ok(self.0.load(Ordering::SeqCst))
+    fn revocation_epoch(&self) -> sigo_types::BoxFuture<'_, Result<i64, DomainError>> {
+        Box::pin(async move { Ok(self.0.load(Ordering::SeqCst)) })
     }
 }
 
@@ -362,7 +379,7 @@ fn link(state_dir: &Path, origin: &str) -> String {
     environment_id
 }
 
-fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSnapshotPublisher {
+async fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSnapshotPublisher {
     BotSnapshotPublisher::open(
         computer.dir.clone(),
         Arc::clone(&computer.bots),
@@ -373,6 +390,7 @@ fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSnapshot
         },
         Arc::new(revocations.clone()),
     )
+    .await
     .unwrap()
 }
 
@@ -383,7 +401,7 @@ async fn a_revocation_uploads_every_snapshot_again_under_a_new_key() {
     let env = link(&computer.dir, &service.start().await);
     let bot = computer.create_bot();
     let revocations = Revocations::default();
-    let publisher = open_publisher(&computer, &revocations);
+    let publisher = open_publisher(&computer, &revocations).await;
 
     assert_eq!(publisher.publish_all_now().await.bots_published, 1);
     let revoked = publisher.key();
@@ -439,14 +457,14 @@ async fn a_revocation_uploads_every_snapshot_again_under_a_new_key() {
 async fn a_revocation_while_the_runtime_was_stopped_replaces_the_key_at_the_next_start() {
     let computer = Computer::new("env-source");
     let revocations = Revocations::default();
-    let first = open_publisher(&computer, &revocations).key();
+    let first = open_publisher(&computer, &revocations).await.key();
     assert_eq!(
-        open_publisher(&computer, &revocations).key().key_id,
+        open_publisher(&computer, &revocations).await.key().key_id,
         first.key_id
     );
     revocations.0.fetch_add(1, Ordering::SeqCst);
     assert_ne!(
-        open_publisher(&computer, &revocations).key().key_id,
+        open_publisher(&computer, &revocations).await.key().key_id,
         first.key_id
     );
 }
@@ -461,7 +479,7 @@ async fn a_new_key_counts_as_published_only_after_every_upload() {
     let service = Service::default();
     link(&computer.dir, &service.start().await);
     computer.create_bot();
-    let publisher = open_publisher(&computer, &Revocations::default());
+    let publisher = open_publisher(&computer, &Revocations::default().await);
 
     *service.reject.lock_unpoisoned() = Some("migration-snapshot");
     publisher.publish_all_now().await;

@@ -46,11 +46,10 @@ impl RoutinesServiceState {
             };
             let next_check_at = now_ms + poll_ms;
 
-            let store = self.store.clone();
-            let rid = routine.id.clone();
-            let previous = tokio::task::spawn_blocking(move || store.get_condition_state(&rid))
+            let previous = self
+                .store
+                .get_condition_state(&routine.id)
                 .await
-                .map_err(internal_err)?
                 .map_err(internal_err)?;
 
             let reading_res = self.read_condition_for_routine(cond, now_ms).await;
@@ -65,15 +64,14 @@ impl RoutinesServiceState {
                     failed_state.has_last_error = true;
                     failed_state.last_error = err.to_string().chars().take(1000).collect();
 
-                    let store = self.store.clone();
-                    let rid = routine.id.clone();
-                    tokio::task::spawn_blocking(move || {
-                        store.save_condition_state(&rid, failed_state, now_ms)?;
-                        store.set_next_run_at(&rid, Some(next_check_at), now_ms)
-                    })
-                    .await
-                    .map_err(internal_err)?
-                    .map_err(internal_err)?;
+                    self.store
+                        .save_condition_state(&routine.id, failed_state, now_ms)
+                        .await
+                        .map_err(internal_err)?;
+                    self.store
+                        .set_next_run_at(&routine.id, Some(next_check_at), now_ms)
+                        .await
+                        .map_err(internal_err)?;
 
                     checked.push(ConditionCheckOutcome {
                         routine_id: routine.id.clone(),
@@ -92,14 +90,11 @@ impl RoutinesServiceState {
 
             let evaluation = evaluate_condition_step(cond, &previous, &reading, now_ms);
             let next_state = evaluation.next_state.clone();
-            let store = self.store.clone();
-            let rid = routine.id.clone();
-            tokio::task::spawn_blocking(move || {
-                store.save_condition_state(&rid, next_state, now_ms)
-            })
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?;
+
+            self.store
+                .save_condition_state(&routine.id, next_state, now_ms)
+                .await
+                .map_err(internal_err)?;
 
             if evaluation.fired {
                 let reason = evaluation
@@ -133,14 +128,10 @@ impl RoutinesServiceState {
                     )
                     .await?;
             } else {
-                let store = self.store.clone();
-                let rid = routine.id.clone();
-                tokio::task::spawn_blocking(move || {
-                    store.set_next_run_at(&rid, Some(next_check_at), now_ms)
-                })
-                .await
-                .map_err(internal_err)?
-                .map_err(internal_err)?;
+                self.store
+                    .set_next_run_at(&routine.id, Some(next_check_at), now_ms)
+                    .await
+                    .map_err(internal_err)?;
             }
 
             checked.push(ConditionCheckOutcome {
@@ -156,7 +147,7 @@ impl RoutinesServiceState {
             });
         }
 
-        self.refresh_next_wake();
+        self.refresh_next_wake().await;
         Ok(CheckConditionsResponse { checked })
     }
 
@@ -167,54 +158,49 @@ impl RoutinesServiceState {
         force: bool,
         now_ms: i64,
     ) -> Result<Vec<RoutineSummary>, Trailer> {
-        let store = self.store.clone();
-        let bot_id_owned = bot_id.map(str::to_owned);
-        let routine_id_owned = routine_id.map(str::to_owned);
-        let (targets, due_filter) = tokio::task::spawn_blocking(
-            move || -> Result<(Vec<RoutineSummary>, bool), sigo_store::StoreError> {
-                if let Some(ref rid) = routine_id_owned {
-                    let one = store.get_routine(rid)?;
-                    return Ok((
-                        one.into_iter()
-                            .filter(|r| {
-                                r.enabled
-                                    && matches!(
-                                        r.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
-                                        Some(TriggerOneof::Condition(_))
-                                    )
-                            })
-                            .collect(),
-                        false,
-                    ));
-                }
-                if force {
-                    return Ok((
-                        store
-                            .list_routines(bot_id_owned.as_deref())?
-                            .into_iter()
-                            .filter(|r| {
-                                r.enabled
-                                    && matches!(
-                                        r.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
-                                        Some(TriggerOneof::Condition(_))
-                                    )
-                            })
-                            .collect(),
-                        false,
-                    ));
-                }
-                let due = store.list_due_routines("condition", now_ms)?;
-                Ok((
-                    match bot_id_owned {
-                        Some(ref bid) => due.into_iter().filter(|r| &r.bot_id == bid).collect(),
-                        None => due,
-                    },
-                    true,
-                ))
-            },
-        )
+        let (targets, due_filter) = async {
+            if let Some(rid) = routine_id {
+                let one = self.store.get_routine(rid).await?;
+                return Ok::<_, sigo_store::StoreError>((
+                    one.into_iter()
+                        .filter(|r| {
+                            r.enabled
+                                && matches!(
+                                    r.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
+                                    Some(TriggerOneof::Condition(_))
+                                )
+                        })
+                        .collect(),
+                    false,
+                ));
+            }
+            if force {
+                return Ok((
+                    self.store
+                        .list_routines(bot_id)
+                        .await?
+                        .into_iter()
+                        .filter(|r| {
+                            r.enabled
+                                && matches!(
+                                    r.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
+                                    Some(TriggerOneof::Condition(_))
+                                )
+                        })
+                        .collect(),
+                    false,
+                ));
+            }
+            let due = self.store.list_due_routines("condition", now_ms).await?;
+            Ok((
+                match bot_id {
+                    Some(bid) => due.into_iter().filter(|r| r.bot_id == bid).collect(),
+                    None => due,
+                },
+                true,
+            ))
+        }
         .await
-        .map_err(internal_err)?
         .map_err(internal_err)?;
         if !due_filter {
             return Ok(targets);

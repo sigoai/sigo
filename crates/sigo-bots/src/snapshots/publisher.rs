@@ -48,7 +48,7 @@ const UNPUBLISHED_RETRY: Duration = Duration::from_secs(60);
 /// Narrow port over Access: tells when a device lost its trust, so a key it holds is replaced.
 pub trait RevocationEpochPort: Send + Sync + 'static {
     /// Changes with every revocation, also one made while the Runtime was not running.
-    fn revocation_epoch(&self) -> Result<i64, DomainError>;
+    fn revocation_epoch(&self) -> sigo_types::BoxFuture<'_, Result<i64, DomainError>>;
 }
 
 /// Why the current snapshot key could not be determined. Nothing is published then.
@@ -215,13 +215,13 @@ pub struct BotSnapshotPublisher {
 }
 
 impl BotSnapshotPublisher {
-    pub fn open(
+    pub async fn open(
         state_dir: PathBuf,
         bots: Arc<BotsServiceState>,
         config: SnapshotPublisherConfig,
         revocations: Arc<dyn RevocationEpochPort>,
     ) -> Result<Self, DomainError> {
-        let key = load_or_create_snapshot_key(&state_dir, revocations.revocation_epoch()?)
+        let key = load_or_create_snapshot_key(&state_dir, revocations.revocation_epoch().await?)
             .map_err(IntoDomainError::into_domain_error)?;
         Ok(Self {
             inner: Arc::new(PublisherInner {
@@ -249,9 +249,9 @@ impl BotSnapshotPublisher {
 
     /// Schedules a publish when a revocation made the key stale, or its snapshots are not all
     /// uploaded yet.
-    pub fn schedule_publish_if_key_changed(&self) {
+    pub async fn schedule_publish_if_key_changed(&self) {
         let epoch = self.inner.key.lock_unpoisoned().revocation_epoch;
-        let current = self.inner.revocations.revocation_epoch();
+        let current = self.inner.revocations.revocation_epoch().await;
         if self.is_unpublished() || current.is_ok_and(|current| current != epoch) {
             self.schedule_publish();
         }
@@ -265,6 +265,7 @@ impl BotSnapshotPublisher {
             let epoch = inner
                 .revocations
                 .revocation_epoch()
+                .await
                 .map_err(SnapshotKeyError::Epoch)?;
             let mut key = inner.key.lock_unpoisoned();
             if key.revocation_epoch == epoch {
@@ -330,7 +331,7 @@ impl BotSnapshotPublisher {
         let debounce = Duration::from_millis(self.inner.config.debounce_ms);
 
         tracker.spawn(async move {
-            publisher.schedule_publish_if_key_changed();
+            publisher.schedule_publish_if_key_changed().await;
             loop {
                 let triggered = tokio::select! {
                     biased;
