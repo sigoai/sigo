@@ -253,6 +253,8 @@ define_ids! {
     DaemonId: 256, is_opaque;
     /// A terminal stream within a daemon.
     StreamId: 256, is_opaque;
+    /// A composite Command palette result key, including its source namespace.
+    PaletteItemId: 16384, is_opaque;
     /// A live preview lease issued by an Environment.
     PreviewSessionId: 256, is_opaque;
     /// A Files view session under a Workbench caller.
