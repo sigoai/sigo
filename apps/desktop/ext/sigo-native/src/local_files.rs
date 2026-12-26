@@ -20,16 +20,11 @@ pub(crate) fn run(
             .with_hooks_mut(|hooks| hooks.local_file_opens.push(command.args()))
             .map_err(|_| LocalFileError::Failed);
     }
-    let status = std::process::Command::new("/usr/bin/open")
-        .args(command.args())
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
-    match status {
-        Ok(status) if status.success() => Ok(()),
-        _ => Err(LocalFileError::Failed),
+    #[cfg(target_os = "macos")]
+    if crate::appkit::open_local_file(&command.args()) {
+        return Ok(());
     }
+    Err(LocalFileError::Failed)
 }
 
 /// Whether Finder treats this folder as one item, such as an app, whose default action is to
