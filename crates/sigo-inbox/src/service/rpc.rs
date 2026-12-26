@@ -116,7 +116,8 @@ where
         let authority = self
             .inbox
             .access
-            .approval_authority(&session_id, caller.rpc_context());
+            .approval_authority(&session_id, caller.rpc_context())
+            .await;
         let Some(approval) = self
             .inbox
             .approvals

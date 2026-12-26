@@ -149,7 +149,7 @@ pub struct ApprovalAuthority {
     pub label: String,
     pub revocation_rx: Option<watch::Receiver<bool>>,
     pub cancel_token: Option<tokio_util::sync::CancellationToken>,
-    pub is_active: Box<dyn Fn() -> bool + Send + Sync>,
+    pub is_active: Box<dyn Fn() -> BoxFuture<'static, bool> + Send + Sync>,
 }
 
 impl ApprovalAuthority {
@@ -158,11 +158,14 @@ impl ApprovalAuthority {
             label: "This computer".to_owned(),
             revocation_rx: None,
             cancel_token: None,
-            is_active: Box::new(|| true),
+            is_active: Box::new(|| Box::pin(std::future::ready(true))),
         }
     }
 
-    pub fn active(&self) -> bool {
+    pub async fn active(&self) -> bool {
+        if !(self.is_active)().await {
+            return false;
+        }
         if self.revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
             return false;
         }
@@ -173,7 +176,7 @@ impl ApprovalAuthority {
         {
             return false;
         }
-        (self.is_active)()
+        true
     }
 }
 
@@ -540,7 +543,7 @@ impl OperationApprovals {
             },
         }
 
-        if !authority.active() || *self.shutdown_rx.borrow() {
+        if !authority.active().await || *self.shutdown_rx.borrow() {
             return None;
         }
         let actor = sanitize_display(&authority.label, "Trusted device");
@@ -598,7 +601,7 @@ impl OperationApprovals {
                 let max_execution = self.max_execution;
 
                 let final_state = if self.scope.scope().await != expected_scope
-                    || !authority.active()
+                    || !authority.active().await
                     || *shutdown_rx.borrow()
                 {
                     OperationApprovalState::Unavailable

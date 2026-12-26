@@ -217,7 +217,7 @@ async fn add_device_code_issue_redeem_replay_revocation_and_events() {
     );
     assert!(access.is_trusted(&first));
     assert_eq!(access.check_device_trust(&first), DeviceTrust::Trusted);
-    assert_eq!(access.trusted_device_ids(), vec![first.clone()]);
+    assert_eq!(access.trusted_device_ids().await, vec![first.clone()]);
     assert_eq!(
         access.device_enrollment(&first).await,
         Some(Some(UnixMs(1_000_000)))

@@ -25,7 +25,7 @@ use sigo_conversations::{
     NativeCallerPane, TerminalFacts, TerminalPort,
 };
 use sigo_host_core::EnvironmentStore;
-use sigo_inbox::{AgentContext, CallerPane, HandlerHolder, InboxService};
+use sigo_inbox::{AgentContext, CallerPane, InboxService};
 
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
@@ -66,27 +66,11 @@ fn input_failure(error: &CoreError) -> InputFailure {
     }
 }
 
-fn device_of(session_id: &str) -> Option<&str> {
-    session_id.strip_prefix("relay:")
-}
+use crate::inbox_wiring::{holder, session_device_id};
 
 impl ConversationsPort {
     pub(crate) fn paths(&self) -> AdapterPaths {
         AdapterPaths::new(self.claude_home.clone(), self.state_dir.join(REPORTS))
-    }
-
-    /// Who is behind a session: a device, or this computer itself.
-    fn holder(&self, session_id: &str) -> HandlerHolder {
-        let Some(id) = device_of(session_id) else {
-            return HandlerHolder::Computer;
-        };
-        let name = self
-            .access
-            .list_trusted_devices()
-            .into_iter()
-            .find(|device| device.id.as_str() == id)
-            .and_then(|device| device.name);
-        HandlerHolder::Device { name }
     }
 
     /// Who called, and when the caller's pane was made.
@@ -351,39 +335,52 @@ impl InboxPort for ConversationsPort {
         })
     }
 
-    fn typed(&self, terminal: &TerminalRef, session_id: &str) {
-        self.inbox.credit_chat_handler(
-            &terminal.core_id,
-            &terminal.terminal_id,
-            self.holder(session_id),
-        );
+    fn typed<'a>(&'a self, terminal: &'a TerminalRef, session_id: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let holder = holder(&self.access, session_device_id(session_id)).await;
+            self.inbox
+                .credit_chat_handler(&terminal.core_id, &terminal.terminal_id, holder);
+        })
     }
 
-    fn answered(&self, terminal: &TerminalRef, turn: u64, blocked_at: u64, session_id: &str) {
-        self.typed(terminal, session_id);
-        self.inbox.record_answered_request(
-            &terminal.core_id,
-            &terminal.terminal_id,
-            (turn, blocked_at),
-            self.holder(session_id),
-            None,
-        );
+    fn answered<'a>(
+        &'a self,
+        terminal: &'a TerminalRef,
+        turn: u64,
+        blocked_at: u64,
+        session_id: &'a str,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let holder = holder(&self.access, session_device_id(session_id)).await;
+            self.inbox.credit_chat_handler(
+                &terminal.core_id,
+                &terminal.terminal_id,
+                holder.clone(),
+            );
+            self.inbox.record_answered_request(
+                &terminal.core_id,
+                &terminal.terminal_id,
+                (turn, blocked_at),
+                holder,
+                None,
+            );
+        })
     }
 }
 
 impl AccessPort for ConversationsPort {
-    fn may_type(&self, session_id: &str) -> bool {
-        if session_id == "local" {
-            return true;
-        }
-        device_of(session_id)
-            .and_then(|id| sigo_types::id::DeviceId::try_from(id.to_owned()).ok())
-            .is_some_and(|id| self.allow_remote_writes && self.access.is_trusted(&id))
+    fn may_type<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            match session_device_id(session_id) {
+                Some(id) => self.allow_remote_writes && self.access.is_trusted_async(&id).await,
+                None => session_id == "local",
+            }
+        })
     }
 
     fn device_name<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, String> {
         Box::pin(async move {
-            let Some(device_id) = device_of(session_id).and_then(|id| id.parse().ok()) else {
+            let Some(device_id) = session_device_id(session_id) else {
                 return EnvironmentStore::new(&self.state_dir).computer_name().await;
             };
             self.access

@@ -563,13 +563,17 @@ impl InboxPort for Nobody {
             nothing
         })
     }
-    fn typed(&self, _: &TerminalRef, _: &str) {}
-    fn answered(&self, _: &TerminalRef, _: u64, _: u64, _: &str) {}
+    fn typed<'a>(&'a self, _: &'a TerminalRef, _: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(std::future::ready(()))
+    }
+    fn answered<'a>(&'a self, _: &'a TerminalRef, _: u64, _: u64, _: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(std::future::ready(()))
+    }
 }
 
 impl AccessPort for Nobody {
-    fn may_type(&self, _: &str) -> bool {
-        true
+    fn may_type<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(std::future::ready(true))
     }
     fn device_name<'a>(&'a self, _: &'a str) -> BoxFuture<'a, String> {
         Box::pin(std::future::ready("MacBook Pro".to_owned()))

@@ -126,12 +126,13 @@ impl AccessManager {
     }
 
     /// Returns currently trusted device IDs from `access.sqlite` without creating the database.
-    pub fn trusted_device_ids(&self) -> Vec<DeviceId> {
-        self.store
-            .list_devices()
-            .into_iter()
-            .map(|device| device.id)
-            .collect()
+    pub async fn trusted_device_ids(&self) -> Vec<DeviceId> {
+        let store = self.store.clone();
+        sigo_store::store::run_sqlite_async(move || {
+            store.list_devices().into_iter().map(|d| d.id).collect()
+        })
+        .await
+        .unwrap_or_default()
     }
 
     /// Returns currently trusted devices from `access.sqlite` without creating the database.

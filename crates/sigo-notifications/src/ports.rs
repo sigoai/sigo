@@ -30,9 +30,9 @@ pub enum AccessEvent {
 
 /// Narrow port over trusted-device facts and `DeviceRevoked` events.
 pub trait DeviceAccessPort: Send + Sync + 'static {
-    fn trusted_device_ids(&self) -> Vec<DeviceId>;
+    fn trusted_device_ids(&self) -> BoxFuture<'_, Vec<DeviceId>>;
 
-    fn is_trusted(&self, device_id: &DeviceId) -> bool;
+    fn is_trusted<'a>(&'a self, device_id: &'a DeviceId) -> BoxFuture<'a, bool>;
 
     fn subscribe_access_events(&self) -> mpsc::UnboundedReceiver<AccessEvent>;
 }
