@@ -110,9 +110,20 @@ pub(super) fn validate_path(value: &str, field: &str) -> Result<(), Trailer> {
     Ok(())
 }
 
-pub(super) fn validate_scratch_ref(reference: &TerminalRef) -> Result<(), Trailer> {
+pub(super) fn validate_scratch_ref(
+    reference: &TerminalRef,
+) -> Result<sigo_types::id::TerminalRef, Trailer> {
     validate_id(&reference.environment_id, "reference.environment_id")?;
     validate_id(&reference.core_id, "reference.core_id")?;
     validate_id(&reference.terminal_id, "reference.terminal_id")?;
-    Ok(())
+    Ok(sigo_types::id::TerminalRef {
+        core_id: reference
+            .core_id
+            .parse()
+            .map_err(|_| invalid_req("Invalid core_id."))?,
+        terminal_id: reference
+            .terminal_id
+            .parse()
+            .map_err(|_| invalid_req("Invalid terminal_id."))?,
+    })
 }

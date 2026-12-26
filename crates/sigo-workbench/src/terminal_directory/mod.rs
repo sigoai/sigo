@@ -2,7 +2,7 @@
 //! live read-only terminal previews, and owner-only Desktop screenshot staging
 //! (`sigo.terminals.v1.TerminalDirectoryService`, ADR-0072 / SIGO-842).
 
-use sigo_types::id::EnvironmentId;
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
@@ -95,7 +95,7 @@ impl RerunError {
     }
 }
 
-type RerunSlot = watch::Receiver<Option<Result<String, RerunError>>>;
+type RerunSlot = watch::Receiver<Option<Result<TerminalId, RerunError>>>;
 
 struct PreviewCheckpoint {
     seq: u64,
@@ -153,14 +153,21 @@ impl PreviewTopicReplay {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct DirectoryTarget {
+    environment: EnvironmentId,
+    core_id: CoreId,
+    terminal_id: TerminalId,
+}
+
 fn preview_replay_key(
-    targets: &[TerminalRef],
+    targets: &[DirectoryTarget],
     environment_id: &EnvironmentId,
     max_lines: usize,
 ) -> String {
     let mut pairs: Vec<(&str, &str)> = targets
         .iter()
-        .filter(|r| r.environment_id == environment_id.as_str())
+        .filter(|r| r.environment == *environment_id)
         .map(|r| (r.core_id.as_str(), r.terminal_id.as_str()))
         .collect();
     pairs.sort_unstable();
@@ -199,7 +206,7 @@ pub struct TerminalDirectoryManager {
     streams: TerminalStreams,
     hub: EnvironmentProjectionHub,
     layout: LayoutManager,
-    pending_reruns: Arc<Mutex<HashMap<String, RerunSlot>>>,
+    pending_reruns: Arc<Mutex<HashMap<DirectoryTarget, RerunSlot>>>,
     preview_replays: Arc<StdMutex<HashMap<String, PreviewTopicReplay>>>,
 }
 

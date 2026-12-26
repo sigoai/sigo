@@ -388,7 +388,7 @@ async fn real_hc_contract_list_attach_resize_events_doc_cas_and_handoff() {
         Some(&doc1.value),
         1,
         &LayoutIntent::Rename {
-            space_id: "sp1".into(),
+            space_id: "sp1".parse().unwrap(),
             tab_id: None,
             name: "Renamed".into(),
         },

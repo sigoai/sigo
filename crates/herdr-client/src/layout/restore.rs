@@ -4,7 +4,7 @@
 //! keeps every original ID, weight, title, and unknown field. It never shows a terminal twice unless
 //! that was already so at the close, and never brings back a terminal that has exited.
 
-use sigo_types::id::{LayoutIntentId, PaneId, SpaceId, TabId};
+use sigo_types::id::{LayoutIntentId, PaneId, SpaceId, TabId, TerminalId};
 use std::collections::HashSet;
 
 use serde_json::Value;
@@ -24,9 +24,9 @@ pub struct RestoreClosed<'a> {
     pub space_index: usize,
     pub tab_index: usize,
     /// Closed terminals that other panes were already showing.
-    pub shared_terminals: &'a [String],
+    pub shared_terminals: &'a [TerminalId],
     /// Closed terminals that are no longer live.
-    pub exited: &'a HashSet<String>,
+    pub exited: &'a HashSet<TerminalId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,7 +44,7 @@ pub enum RestoreOutcome {
         /// The original position was gone, so the pane went into a new Tab.
         moved: bool,
         exited: usize,
-        terminals: Vec<String>,
+        terminals: Vec<TerminalId>,
     },
     /// The content is already shown here; nothing to write.
     AlreadyOpen { place: RestoredPlace, exited: usize },
@@ -73,13 +73,13 @@ pub fn restore_closed(
     let shared: HashSet<&str> = request
         .shared_terminals
         .iter()
-        .map(String::as_str)
+        .map(TerminalId::as_str)
         .collect();
     let mut shown = Vec::new();
     for space in children_of(&document, "spaces")? {
         collect_space_terminals(space, &mut shown);
     }
-    let shown: HashSet<String> = shown
+    let shown: HashSet<TerminalId> = shown
         .into_iter()
         .filter(|address| !shared.contains(address.as_str()))
         .collect();
@@ -130,9 +130,9 @@ pub fn restore_closed(
     if let Some(tab) = find_tab_mut(&mut document, &place.space_id, &place.tab_id) {
         // Only a closed pane gets here: a Tab that still exists was answered above.
         let root = tab.get_mut("root")?;
-        if !graft(root, closed_root, place.pane_id.as_str()) {
-            let tab_id = layout_ids(request.id).tab_id;
-            let tab = new_tab(tab_id.as_str(), find_node(&kept, place.pane_id.as_str())?);
+        if !graft(root, closed_root, &place.pane_id) {
+            let tab_id = layout_ids(request.id)?.tab_id;
+            let tab = new_tab(&tab_id, find_node(&kept, place.pane_id.as_str())?);
             let space = find_by_id_mut(
                 children_of_mut(&mut document, "spaces")?,
                 place.space_id.as_str(),
@@ -262,9 +262,9 @@ fn tab_place(document: &Value, space_id: &SpaceId, tab_id: &TabId) -> Option<Res
 }
 
 /// Splits from the root down to the pane, ending with the pane itself.
-fn path_to<'a>(node: &'a Value, pane_id: &str, path: &mut Vec<&'a Value>) -> bool {
+fn path_to<'a>(node: &'a Value, pane_id: &PaneId, path: &mut Vec<&'a Value>) -> bool {
     path.push(node);
-    if node_id(node) == Some(pane_id) && !is_split_type(node_type(node)) {
+    if node_id(node) == Some(pane_id.as_str()) && !is_split_type(node_type(node)) {
         return true;
     }
     let found = children_of(node, "children")
@@ -277,7 +277,7 @@ fn path_to<'a>(node: &'a Value, pane_id: &str, path: &mut Vec<&'a Value>) -> boo
 
 /// Put the pane back under its deepest surviving split, beside the neighbours it had. Splits that
 /// closed with the pane come back with it. Returns false when none of its splits survives.
-fn graft(root: &mut Value, closed_root: &Value, pane_id: &str) -> bool {
+fn graft(root: &mut Value, closed_root: &Value, pane_id: &PaneId) -> bool {
     let mut path = Vec::new();
     if !path_to(closed_root, pane_id, &mut path) {
         return false;
@@ -292,7 +292,9 @@ fn graft(root: &mut Value, closed_root: &Value, pane_id: &str) -> bool {
         else {
             continue;
         };
-        let Some(restored) = filter_tree(child, &mut |node| node_id(node) == Some(pane_id)) else {
+        let Some(restored) =
+            filter_tree(child, &mut |node| node_id(node) == Some(pane_id.as_str()))
+        else {
             return false;
         };
         let before: Vec<Option<&str>> = children_of(split, "children")
@@ -317,7 +319,7 @@ fn graft(root: &mut Value, closed_root: &Value, pane_id: &str) -> bool {
     false
 }
 
-fn new_tab(tab_id: &str, pane: &Value) -> Value {
+fn new_tab(tab_id: &TabId, pane: &Value) -> Value {
     let mut pane = pane.clone();
     if let Some(pane) = pane.as_object_mut() {
         pane.shift_remove("size");
@@ -402,8 +404,8 @@ mod tests {
     }
 
     fn undo(closed: &Closed, current: &Value, exited: &[&str], shared: &[&str]) -> RestoreOutcome {
-        let exited = exited.iter().map(|s| (*s).to_owned()).collect();
-        let shared: Vec<String> = shared.iter().map(|s| (*s).to_owned()).collect();
+        let exited = exited.iter().map(|s| s.parse().unwrap()).collect();
+        let shared: Vec<TerminalId> = shared.iter().map(|s| s.parse().unwrap()).collect();
         restore_closed(
             Some(current),
             &RestoreClosed {
@@ -481,7 +483,7 @@ mod tests {
         };
         assert!(moved);
         assert_eq!(place.pane_id.as_str(), "p3");
-        assert_eq!(terminals, ["t3"]);
+        assert_eq!(terminals, ["t3".parse::<TerminalId>().unwrap()]);
         let tabs = document["spaces"][0]["tabs"].as_array().unwrap();
         assert_eq!(tabs.len(), 3);
         assert_eq!(tabs[0], current["spaces"][0]["tabs"][0]);
@@ -558,7 +560,7 @@ mod tests {
                 space_id: "sp1".parse().unwrap(),
                 tab_id: "tb1".parse().unwrap(),
                 pane_id: "p2".parse().unwrap(),
-                terminal: "new".into(),
+                terminal: "new".parse().unwrap(),
                 direction,
                 title: None,
             };

@@ -10,7 +10,7 @@
 //!   permanent identity verification (`identity_mismatch`) that refuses to bind a new core at the
 //!   same address.
 
-use sigo_types::id::{CoreId, EnvironmentId};
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -23,12 +23,11 @@ use herdr_client::types::{
 use sigo_protocol::environment::v1::{
     EnvironmentCaughtUp, EnvironmentDelta, EnvironmentExplainerReady, EnvironmentSnapshot,
     EnvironmentSnapshotReason, EnvironmentStatusUpdate, EnvironmentTopicCursor,
-    MachineTargetConnectionState, MachineTargetStatus, StreamEnvironmentResponse,
-    stream_environment_response,
+    MachineTargetConnectionState, StreamEnvironmentResponse, stream_environment_response,
 };
 use sigo_protocol::terminals::v1::{
     DirectoryFreshness, EnvironmentDirectory, ListDirectoryResponse, LocalCoreConnectionState,
-    LocalCoreStatus, ProjectedCoreDirectory, ProjectedMachineTarget, ProjectedTerminal,
+    LocalCoreStatus, ProjectedCoreDirectory, ProjectedTerminal,
 };
 use sigo_terminal_streams::TerminalStreams;
 use sigo_types::sync::MutexExt;
@@ -80,7 +79,7 @@ pub enum SharedCoreFeedEvent {
 /// Somebody who follows one terminal.
 struct TerminalListener {
     core_id: CoreId,
-    terminal: String,
+    terminal: TerminalId,
     tx: mpsc::UnboundedSender<()>,
 }
 
@@ -90,7 +89,7 @@ impl TerminalListener {
         match event {
             SharedCoreFeedEvent::Event {
                 core_id, terminal, ..
-            } => *core_id == self.core_id && *terminal == self.terminal,
+            } => *core_id == self.core_id && terminal == self.terminal.as_str(),
             SharedCoreFeedEvent::Snapshot { core_id, .. }
             | SharedCoreFeedEvent::Removed { core_id } => *core_id == self.core_id,
         }
@@ -121,49 +120,6 @@ struct TrackedMachine {
     actual_id: Option<CoreId>,
 }
 
-impl TrackedMachine {
-    fn to_projected_machine(&self) -> ProjectedMachineTarget {
-        let state_str = if self.identity_locked {
-            "identity_mismatch".to_owned()
-        } else {
-            self.raw_state.clone()
-        };
-        ProjectedMachineTarget {
-            id: self.id.to_string(),
-            name: self.name.clone(),
-            state: state_str,
-            raw_state: Some(self.raw_state.clone()),
-            since_ms: self.since_ms,
-            why: self.why.clone(),
-            host: self.host.clone(),
-            version: self.version.clone(),
-            generation: Some(self.generation),
-            last_synced_at_ms: self.last_synced_at_ms,
-            expected_id: self.expected_id.as_ref().map(ToString::to_string),
-            actual_id: self.actual_id.as_ref().map(ToString::to_string),
-        }
-    }
-
-    fn to_machine_status(&self, source_core_id: &CoreId) -> MachineTargetStatus {
-        MachineTargetStatus {
-            id: self.id.to_string(),
-            name: self.name.clone(),
-            source_core_id: source_core_id.to_string(),
-            state: self.state as i32,
-            raw_state: Some(self.raw_state.clone()),
-            freshness: self.freshness as i32,
-            since_ms: self.since_ms,
-            why: self.why.clone(),
-            host: self.host.clone(),
-            version: self.version.clone(),
-            generation: Some(self.generation),
-            last_synced_at_ms: self.last_synced_at_ms,
-            expected_id: self.expected_id.as_ref().map(ToString::to_string),
-            actual_id: self.actual_id.as_ref().map(ToString::to_string),
-        }
-    }
-}
-
 struct CachedHostFeedSnapshot {
     core_id: CoreId,
     core_name: Option<String>,
@@ -183,8 +139,8 @@ struct HostProjectionState {
     blocked_names: HashSet<String>,
     tracked_machines: BTreeMap<CoreId, TrackedMachine>,
     machine_terminals: HashMap<CoreId, Vec<ProjectedTerminal>>,
-    terminal_event_seqs: HashMap<String, u64>,
-    removed_event_seqs: HashMap<String, u64>,
+    terminal_event_seqs: HashMap<TerminalId, u64>,
+    removed_event_seqs: HashMap<TerminalId, u64>,
     last_feed_snapshot: Option<CachedHostFeedSnapshot>,
 }
 impl HostProjectionState {
@@ -193,14 +149,14 @@ impl HostProjectionState {
             core_id,
             core_name,
             freshness: DirectoryFreshness::Fresh,
-            local_terminals: Default::default(),
-            name_bindings: Default::default(),
-            blocked_names: Default::default(),
-            tracked_machines: Default::default(),
-            machine_terminals: Default::default(),
-            terminal_event_seqs: Default::default(),
-            removed_event_seqs: Default::default(),
-            last_feed_snapshot: Default::default(),
+            local_terminals: Vec::default(),
+            name_bindings: HashMap::default(),
+            blocked_names: HashSet::default(),
+            tracked_machines: BTreeMap::default(),
+            machine_terminals: HashMap::default(),
+            terminal_event_seqs: HashMap::default(),
+            removed_event_seqs: HashMap::default(),
+            last_feed_snapshot: Option::default(),
         }
     }
 }
@@ -332,6 +288,7 @@ struct EnvironmentProjectionHubInner {
     ready_rx: watch::Receiver<bool>,
 }
 
+mod conversion;
 mod hub;
 mod machines;
 mod watch_core;

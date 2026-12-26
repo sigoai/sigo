@@ -10,7 +10,7 @@ use super::{
     TerminalStreams, Uuid, VecDeque, broadcast, mpsc, project_core_terminal,
     stream_environment_response, watch,
 };
-use sigo_types::id::{CoreId, EnvironmentId};
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 
 impl EnvironmentProjectionHub {
     pub fn new(
@@ -127,7 +127,7 @@ impl EnvironmentProjectionHub {
     pub fn terminal_changes(
         &self,
         core_id: &CoreId,
-        terminal: &str,
+        terminal: &TerminalId,
     ) -> mpsc::UnboundedReceiver<()> {
         let (tx, rx) = mpsc::unbounded_channel();
         self.inner
@@ -489,14 +489,14 @@ impl EnvironmentProjectionHub {
             for term in terminals {
                 if host
                     .removed_event_seqs
-                    .get(&term.address)
+                    .get(term.address.as_str())
                     .is_some_and(|&removed_seq| removed_seq > backfill_seq)
                 {
                     continue;
                 }
                 if host
                     .terminal_event_seqs
-                    .get(&term.address)
+                    .get(term.address.as_str())
                     .is_some_and(|&event_seq| event_seq > backfill_seq)
                 {
                     continue;

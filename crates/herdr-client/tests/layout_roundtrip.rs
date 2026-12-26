@@ -45,7 +45,7 @@ fn all_layout_intent_golden_vectors_match_byte_for_byte_with_key_order() {
     );
 
     let started = StartedTerminal {
-        address: fixture.started.address,
+        address: fixture.started.address.parse().unwrap(),
         cwd: fixture.started.cwd,
     };
 

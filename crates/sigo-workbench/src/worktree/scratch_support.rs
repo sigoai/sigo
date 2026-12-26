@@ -5,14 +5,15 @@ use super::{
     TerminalRunParams, TerminalState, Trailer, Value, VersionedSnapshot, codes, fs,
     is_valid_absolute_file_path, login_shell, validate_layout_document,
 };
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 
 // ---------------------------------------------------------------------------
 // Scratch helpers (Decision 0113)
 // ---------------------------------------------------------------------------
 
 pub(super) async fn summon_resolved_scratch(
-    environment_id: &str,
-    core_id: &str,
+    environment_id: &EnvironmentId,
+    core_id: &CoreId,
     session: &CoreSession,
     root_path: &str,
     name: &str,
@@ -49,8 +50,8 @@ pub(super) async fn summon_resolved_scratch(
     if let Some(live) = matches.iter().find(|t| t.state == TerminalState::Live) {
         return Ok(SummonScratchResponse {
             reference: Some(TerminalRef {
-                environment_id: environment_id.to_owned(),
-                core_id: core_id.to_owned(),
+                environment_id: environment_id.to_string(),
+                core_id: core_id.to_string(),
                 terminal_id: live.address.clone(),
             }),
             root: root_path.to_owned(),
@@ -107,8 +108,8 @@ pub(super) async fn summon_resolved_scratch(
 
     Ok(SummonScratchResponse {
         reference: Some(TerminalRef {
-            environment_id: environment_id.to_owned(),
-            core_id: core_id.to_owned(),
+            environment_id: environment_id.to_string(),
+            core_id: core_id.to_string(),
             terminal_id: run_res.address,
         }),
         root: root_path.to_owned(),
@@ -246,7 +247,7 @@ pub(super) fn collect_node_files(node: &Value, out: &mut Vec<String>) {
     }
 }
 
-pub(super) fn collect_space_terminals(space: &Value) -> Vec<String> {
+pub(super) fn collect_space_terminals(space: &Value) -> Vec<TerminalId> {
     let mut out = Vec::new();
     let Some(tabs) = space.get("tabs").and_then(Value::as_array) else {
         return out;
@@ -259,13 +260,14 @@ pub(super) fn collect_space_terminals(space: &Value) -> Vec<String> {
     out
 }
 
-pub(super) fn collect_node_terminals(node: &Value, out: &mut Vec<String>) {
+pub(super) fn collect_node_terminals(node: &Value, out: &mut Vec<TerminalId>) {
     if let Some(addr) = node
         .get("content")
         .and_then(|c| c.get("terminal"))
         .and_then(Value::as_str)
+        .and_then(|value| value.parse().ok())
     {
-        out.push(addr.to_owned());
+        out.push(addr);
     }
     if let Some(children) = node.get("children").and_then(Value::as_array) {
         for child in children {
@@ -274,8 +276,11 @@ pub(super) fn collect_node_terminals(node: &Value, out: &mut Vec<String>) {
     }
 }
 
-pub(super) async fn resolve_terminal_cwd(session: &CoreSession, address: &str) -> Option<String> {
-    if let Ok(term) = session.terminal_get(address).await
+pub(super) async fn resolve_terminal_cwd(
+    session: &CoreSession,
+    address: &TerminalId,
+) -> Option<String> {
+    if let Ok(term) = session.terminal_get(address.as_str()).await
         && let Some(cwd) = terminal_effective_cwd(&term)
     {
         return Some(cwd);
@@ -289,7 +294,7 @@ pub(super) async fn resolve_terminal_cwd(session: &CoreSession, address: &str) -
         .ok()?;
     list.terminals
         .iter()
-        .find(|t| t.address == address)
+        .find(|t| t.address == address.as_str())
         .and_then(terminal_effective_cwd)
 }
 
@@ -334,10 +339,10 @@ pub(super) async fn kill_and_rm_terminal(
     }
 }
 
-pub(super) async fn reclaim_terminal(session: &CoreSession, address: &str) {
+pub(super) async fn reclaim_terminal(session: &CoreSession, address: &TerminalId) {
     let _ = tokio::time::timeout(
         SCRATCH_CLEANUP_TIMEOUT,
-        kill_and_rm_terminal(session, address),
+        kill_and_rm_terminal(session, address.as_str()),
     )
     .await;
 }

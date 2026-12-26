@@ -1,7 +1,7 @@
 use super::{
-    DEFAULT_PREVIEW_LINES, HashSet, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE, MAX_PREVIEW_BATCH,
-    MAX_PREVIEW_LINES, MAX_REF_PART_LEN, OnceLock, Path, StatusCode, TerminalImageType,
-    TerminalRef, Trailer, codes,
+    DEFAULT_PREVIEW_LINES, DirectoryTarget, HashSet, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE,
+    MAX_PREVIEW_BATCH, MAX_PREVIEW_LINES, MAX_REF_PART_LEN, OnceLock, Path, StatusCode,
+    TerminalImageType, TerminalRef, Trailer, codes,
 };
 
 // --- Validation helpers ---
@@ -14,7 +14,7 @@ pub(super) fn is_valid_ref_part(part: &str) -> bool {
 
 pub(super) fn validate_terminal_ref(
     reference: Option<&TerminalRef>,
-) -> Result<TerminalRef, Trailer> {
+) -> Result<DirectoryTarget, Trailer> {
     let Some(r) = reference else {
         return Err(invalid_request_trailer("Missing terminal reference."));
     };
@@ -24,13 +24,18 @@ pub(super) fn validate_terminal_ref(
     {
         return Err(invalid_request_trailer("Invalid terminal reference."));
     }
-    Ok(r.clone())
+    let invalid = || invalid_request_trailer("Invalid terminal reference.");
+    Ok(DirectoryTarget {
+        environment: r.environment_id.parse().map_err(|_| invalid())?,
+        core_id: r.core_id.parse().map_err(|_| invalid())?,
+        terminal_id: r.terminal_id.parse().map_err(|_| invalid())?,
+    })
 }
 
 pub(super) fn validate_preview_request(
     references: &[TerminalRef],
     lines: Option<u32>,
-) -> Result<(Vec<TerminalRef>, usize), Trailer> {
+) -> Result<(Vec<DirectoryTarget>, usize), Trailer> {
     if references.is_empty() || references.len() > MAX_PREVIEW_BATCH {
         return Err(invalid_request_trailer(
             "Preview batch must contain 1..=16 references.",
@@ -49,11 +54,7 @@ pub(super) fn validate_preview_request(
     let mut unique = Vec::with_capacity(references.len());
     for raw in references {
         let valid = validate_terminal_ref(Some(raw))?;
-        let key = format!(
-            "{}\0{}\0{}",
-            valid.environment_id, valid.core_id, valid.terminal_id
-        );
-        if seen.insert(key) {
+        if seen.insert(valid.clone()) {
             unique.push(valid);
         }
     }

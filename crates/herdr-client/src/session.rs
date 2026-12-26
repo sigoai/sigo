@@ -128,16 +128,21 @@ pub async fn probe_core_alive(
     let mut stream = connect_unix_with_timeout(path, timeout).await?;
     let remaining = timeout.saturating_sub(started.elapsed());
     let (identity, _) = perform_handshake(&mut stream, false, false, remaining).await?;
-    if let Some(expected) = expected_core_id
-        && &identity.id != expected
+    verify_core_id(expected_core_id, &identity.id)?;
+    Ok(identity)
+}
+
+fn verify_core_id(expected: Option<&CoreId>, actual: &CoreId) -> Result<(), CoreError> {
+    if let Some(expected) = expected
+        && actual != expected
     {
         return Err(CoreIdentityChangedError {
-            expected_core_id: expected.to_owned(),
-            actual_core_id: identity.id,
+            expected_core_id: expected.clone(),
+            actual_core_id: actual.clone(),
         }
         .into());
     }
-    Ok(identity)
+    Ok(())
 }
 
 async fn connect_unix_with_timeout(
@@ -656,14 +661,7 @@ impl CoreSession {
         )
         .await?;
 
-        if let Some(expected) = options.expected_core_id.as_ref()
-            && &identity.id != expected
-        {
-            return Err(CoreError::identity_changed(CoreIdentityChangedError {
-                expected_core_id: expected.to_owned(),
-                actual_core_id: identity.id,
-            }));
-        }
+        verify_core_id(options.expected_core_id.as_ref(), &identity.id)?;
 
         Ok(Self::spawn_from_stream(
             path,

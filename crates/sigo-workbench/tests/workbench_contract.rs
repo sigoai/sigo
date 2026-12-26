@@ -105,7 +105,7 @@ impl EnvironmentScopePort for FakeEnvironmentScope {
     fn local_environment(&self) -> BoxFuture<'_, LocalEnvironment> {
         Box::pin(async move { self.environment.clone() })
     }
-    fn environment_id(&self) -> BoxFuture<'_, String> {
+    fn environment_id(&self) -> BoxFuture<'_, sigo_types::id::EnvironmentId> {
         Box::pin(async move { self.environment.id.clone() })
     }
 }
@@ -125,7 +125,7 @@ impl AgentProjectionPort for FakeAgents {
     fn subscribe_doc_invalidations(&self) -> broadcast::Receiver<DocInvalidatedEvent> {
         self.doc_tx.subscribe()
     }
-    fn terminal_cwds(&self, _core_id: &str) -> HashMap<String, String> {
+    fn terminal_cwds(&self, _core_id: &sigo_types::id::CoreId) -> HashMap<String, String> {
         HashMap::new()
     }
 }
@@ -327,7 +327,7 @@ impl Harness {
         let dispatch = router.spawn_dispatch(server_session, Arc::new(TestCaller { local_owner }));
         Self {
             state_dir,
-            environment_id,
+            environment_id: environment_id.into_inner(),
             streams,
             hub,
             tasks,
@@ -443,7 +443,7 @@ async fn layout_and_directory_services_reject_missing_core_and_invalid_requests(
 
     let hub_subscribe = harness
         .hub
-        .subscribe_with_resume(&harness.streams, "env-test", None)
+        .subscribe_with_resume(&harness.streams, &"env-test".parse().unwrap(), None)
         .await;
     assert!(hub_subscribe.is_none());
     harness.finish().await;
@@ -645,7 +645,7 @@ fn herdr_app_layout_roundtrip_preserves_unknown_fields_and_keys() {
         Some(&document),
         1,
         &LayoutIntent::Rename {
-            space_id: "sp1".to_owned(),
+            space_id: "sp1".parse().unwrap(),
             tab_id: None,
             name: "renamed".to_owned(),
         },

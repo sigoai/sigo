@@ -6,9 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
-use sigo_types::id::{GroupId, LayoutIntentId, PaneId, SpaceId, SplitId, TabId};
+use sigo_types::id::{GroupId, LayoutIntentId, PaneId, SpaceId, SplitId, TabId, TerminalId};
 use std::collections::{HashMap, HashSet};
-use thiserror::Error;
 
 /// Core document name for the shared `herdr-app` layout.
 pub const HERDR_APP_DOC_NAME: &str = "herdr-app";
@@ -27,190 +26,18 @@ pub struct LayoutIds {
     pub group_id: GroupId,
 }
 
-pub fn layout_ids(intent_id: &LayoutIntentId) -> LayoutIds {
+pub fn layout_ids(intent_id: &LayoutIntentId) -> Option<LayoutIds> {
     let suffix = intent_id.as_str().replace('-', "");
-    LayoutIds {
-        space_id: format!("sp{suffix}")
-            .parse()
-            .expect("valid derived layout ID"),
-        tab_id: format!("tb{suffix}")
-            .parse()
-            .expect("valid derived layout ID"),
-        pane_id: format!("p{suffix}")
-            .parse()
-            .expect("valid derived layout ID"),
-        group_id: format!("g{suffix}")
-            .parse()
-            .expect("valid derived layout ID"),
-    }
+    Some(LayoutIds {
+        space_id: format!("sp{suffix}").parse().ok()?,
+        tab_id: format!("tb{suffix}").parse().ok()?,
+        pane_id: format!("p{suffix}").parse().ok()?,
+        group_id: format!("g{suffix}").parse().ok()?,
+    })
 }
 
-/// Validation failure when checking known fields of a `herdr-app` layout document.
-#[derive(Clone, Debug, Error, PartialEq, Eq)]
-#[error("invalid layout document at {path}: {reason}")]
-pub struct LayoutValidationError {
-    pub path: String,
-    pub reason: String,
-}
-
-/// Validate only the known structural fields of a `herdr-app` document while tolerating all
-/// unknown top-level, space, tab, node, size, and content properties and unknown node types.
-pub fn validate_layout_document(doc: &Value) -> Result<(), LayoutValidationError> {
-    let obj = doc.as_object().ok_or_else(|| LayoutValidationError {
-        path: "$".into(),
-        reason: "document must be a JSON object".into(),
-    })?;
-    let spaces =
-        obj.get("spaces")
-            .and_then(Value::as_array)
-            .ok_or_else(|| LayoutValidationError {
-                path: "$.spaces".into(),
-                reason: "missing spaces array".into(),
-            })?;
-    for (si, space) in spaces.iter().enumerate() {
-        let sp_path = format!("$.spaces[{si}]");
-        let sp = space.as_object().ok_or_else(|| LayoutValidationError {
-            path: sp_path.clone(),
-            reason: "space must be an object".into(),
-        })?;
-        require_non_empty_string(sp.get("id"), &format!("{sp_path}.id"))?;
-        check_optional_nullable_string(sp.get("name"), &format!("{sp_path}.name"))?;
-        check_optional_nullable_string(sp.get("folder"), &format!("{sp_path}.folder"))?;
-        let tabs =
-            sp.get("tabs")
-                .and_then(Value::as_array)
-                .ok_or_else(|| LayoutValidationError {
-                    path: format!("{sp_path}.tabs"),
-                    reason: "missing tabs array".into(),
-                })?;
-        for (ti, tab) in tabs.iter().enumerate() {
-            let tb_path = format!("{sp_path}.tabs[{ti}]");
-            let tb = tab.as_object().ok_or_else(|| LayoutValidationError {
-                path: tb_path.clone(),
-                reason: "tab must be an object".into(),
-            })?;
-            require_non_empty_string(tb.get("id"), &format!("{tb_path}.id"))?;
-            check_optional_nullable_string(tb.get("name"), &format!("{tb_path}.name"))?;
-            let root = tb.get("root").ok_or_else(|| LayoutValidationError {
-                path: format!("{tb_path}.root"),
-                reason: "missing root node".into(),
-            })?;
-            validate_node(root, &format!("{tb_path}.root"))?;
-        }
-    }
-    Ok(())
-}
-
-fn validate_node(node: &Value, path: &str) -> Result<(), LayoutValidationError> {
-    let obj = node.as_object().ok_or_else(|| LayoutValidationError {
-        path: path.into(),
-        reason: "node must be an object".into(),
-    })?;
-    require_non_empty_string(obj.get("id"), &format!("{path}.id"))?;
-    let node_type =
-        obj.get("type")
-            .and_then(Value::as_str)
-            .ok_or_else(|| LayoutValidationError {
-                path: format!("{path}.type"),
-                reason: "missing string type".into(),
-            })?;
-    if matches!(node_type, "block" | "row" | "column") {
-        check_optional_nullable_string(obj.get("title"), &format!("{path}.title"))?;
-        if let Some(size) = obj.get("size")
-            && !size.is_null()
-        {
-            let size_obj = size.as_object().ok_or_else(|| LayoutValidationError {
-                path: format!("{path}.size"),
-                reason: "size must be an object or null".into(),
-            })?;
-            if let Some(weight) = size_obj.get("weight") {
-                let w = weight.as_f64().ok_or_else(|| LayoutValidationError {
-                    path: format!("{path}.size.weight"),
-                    reason: "weight must be a positive number".into(),
-                })?;
-                if !(w.is_finite() && w > 0.0) {
-                    return Err(LayoutValidationError {
-                        path: format!("{path}.size.weight"),
-                        reason: "weight must be positive".into(),
-                    });
-                }
-            }
-        }
-    }
-    match node_type {
-        "block" => {
-            if let Some(content) = obj.get("content")
-                && !content.is_null()
-            {
-                let cobj = content.as_object().ok_or_else(|| LayoutValidationError {
-                    path: format!("{path}.content"),
-                    reason: "content must be an object or null".into(),
-                })?;
-                if let Some(term) = cobj.get("terminal") {
-                    require_non_empty_string(Some(term), &format!("{path}.content.terminal"))?;
-                }
-                if let Some(file) = cobj.get("file") {
-                    let fobj = file.as_object().ok_or_else(|| LayoutValidationError {
-                        path: format!("{path}.content.file"),
-                        reason: "file must be an object".into(),
-                    })?;
-                    require_non_empty_string(
-                        fobj.get("path"),
-                        &format!("{path}.content.file.path"),
-                    )?;
-                }
-            }
-        }
-        "row" | "column" => {
-            let children = obj
-                .get("children")
-                .and_then(Value::as_array)
-                .ok_or_else(|| LayoutValidationError {
-                    path: format!("{path}.children"),
-                    reason: "split node missing children array".into(),
-                })?;
-            for (ci, child) in children.iter().enumerate() {
-                validate_node(child, &format!("{path}.children[{ci}]"))?;
-            }
-        }
-        _ => {
-            // Unknown node types (e.g. `webview`, `stack`, future herdr-app nodes) are preserved untouched.
-        }
-    }
-    Ok(())
-}
-
-fn require_non_empty_string(val: Option<&Value>, path: &str) -> Result<(), LayoutValidationError> {
-    let s = val
-        .and_then(Value::as_str)
-        .ok_or_else(|| LayoutValidationError {
-            path: path.into(),
-            reason: "expected non-empty string".into(),
-        })?;
-    if s.is_empty() {
-        return Err(LayoutValidationError {
-            path: path.into(),
-            reason: "expected non-empty string".into(),
-        });
-    }
-    Ok(())
-}
-
-fn check_optional_nullable_string(
-    val: Option<&Value>,
-    path: &str,
-) -> Result<(), LayoutValidationError> {
-    if let Some(v) = val
-        && !v.is_null()
-        && !v.is_string()
-    {
-        return Err(LayoutValidationError {
-            path: path.into(),
-            reason: "expected string or null".into(),
-        });
-    }
-    Ok(())
-}
+mod validation;
+pub use validation::{LayoutValidationError, validate_layout_document};
 
 /// Split direction for `split-pane`, `open-file-pane`, and `create-terminal`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -242,7 +69,7 @@ pub struct MovePaneTarget {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SplitChildSize {
-    pub id: String,
+    pub id: SplitId,
     pub weight: f64,
 }
 
@@ -263,7 +90,7 @@ pub enum CreateTerminalPlacement {
         #[serde(rename = "spaceId")]
         space_id: SpaceId,
         #[serde(default)]
-        terminal: Option<String>,
+        terminal: Option<TerminalId>,
     },
     Split {
         #[serde(rename = "spaceId")]
@@ -283,7 +110,7 @@ pub enum CreateTerminalPlacement {
         pane_id: PaneId,
         direction: SplitDirection,
         #[serde(default)]
-        terminal: Option<String>,
+        terminal: Option<TerminalId>,
     },
 }
 
@@ -297,7 +124,7 @@ pub enum LayoutIntent {
         space_id: SpaceId,
         tab_id: TabId,
         pane_id: PaneId,
-        terminal: String,
+        terminal: TerminalId,
         direction: SplitDirection,
         #[serde(default)]
         title: Option<String>,
@@ -376,7 +203,7 @@ pub enum LayoutIntent {
 /// Started terminal metadata supplied when applying a `CreateTerminal` intent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartedTerminal {
-    pub address: String,
+    pub address: TerminalId,
     pub cwd: Option<String>,
 }
 
@@ -458,7 +285,10 @@ pub fn edit_layout_document(
             if let Some(existing_id) = find_file_pane_id(tab_root, path) {
                 return settled(false, None, None, Some(existing_id), None);
             }
-            let created_pane_id = layout_ids(id).pane_id;
+            let Some(ids) = layout_ids(id) else {
+                return settled(true, None, None, None, None);
+            };
+            let created_pane_id = ids.pane_id;
             if find_block_by_id(tab_root, &created_pane_id).is_some() {
                 return settled(false, None, Some(created_pane_id), None, None);
             }
@@ -692,7 +522,7 @@ fn find_file_pane_id(node: &Value, path: &str) -> Option<PaneId> {
     }
 }
 
-fn collect_space_terminals(space: &Value, out: &mut Vec<String>) {
+fn collect_space_terminals(space: &Value, out: &mut Vec<TerminalId>) {
     if let Some(tabs) = space
         .as_object()
         .and_then(|o| o.get("tabs"))
@@ -707,7 +537,7 @@ fn collect_space_terminals(space: &Value, out: &mut Vec<String>) {
 }
 
 /// Collect all terminal addresses in a layout subtree in layout order (matching `nodeTerminals`).
-pub fn collect_node_terminals(node: &Value, out: &mut Vec<String>) {
+pub fn collect_node_terminals(node: &Value, out: &mut Vec<TerminalId>) {
     match node_type(node) {
         Some("block") => {
             if let Some(addr) = node
@@ -716,8 +546,9 @@ pub fn collect_node_terminals(node: &Value, out: &mut Vec<String>) {
                 .and_then(Value::as_object)
                 .and_then(|c| c.get("terminal"))
                 .and_then(Value::as_str)
+                .and_then(|value| value.parse().ok())
             {
-                out.push(addr.to_owned());
+                out.push(addr);
             }
         }
         t if is_split_type(t) => {
@@ -736,7 +567,9 @@ pub fn collect_node_terminals(node: &Value, out: &mut Vec<String>) {
 }
 
 pub fn already_placed(doc: &Value, intent_id: &LayoutIntentId) -> bool {
-    let ids = layout_ids(intent_id);
+    let Some(ids) = layout_ids(intent_id) else {
+        return false;
+    };
     let Some(spaces) = doc
         .as_object()
         .and_then(|o| o.get("spaces"))
@@ -801,7 +634,7 @@ fn placement_target_exists(doc: &Value, placement: &CreateTerminalPlacement) -> 
                 .and_then(Value::as_object)
                 .and_then(|c| c.get("terminal"))
                 .and_then(Value::as_str);
-            source_terminal == terminal.as_deref()
+            source_terminal == terminal.as_ref().map(TerminalId::as_str)
         }
     }
 }
@@ -813,7 +646,9 @@ fn place_terminal_in_place(
     name: Option<&str>,
     started: &StartedTerminal,
 ) -> bool {
-    let ids = layout_ids(intent_id);
+    let Some(ids) = layout_ids(intent_id) else {
+        return false;
+    };
     match placement {
         CreateTerminalPlacement::Space {
             name: space_name, ..
@@ -842,7 +677,7 @@ fn place_terminal_in_place(
                 Value::Array(vec![make_tab(
                     &ids.tab_id,
                     &ids.pane_id,
-                    &started.address,
+                    started.address.as_str(),
                     None,
                     name,
                 )]),
@@ -875,7 +710,7 @@ fn place_terminal_in_place(
             tabs.push(make_tab(
                 &ids.tab_id,
                 &ids.pane_id,
-                &started.address,
+                started.address.as_str(),
                 name,
                 name,
             ));
@@ -927,7 +762,9 @@ fn apply_open_file_pane_in_place(
     path: &str,
     direction: SplitDirection,
 ) -> EditState {
-    let ids = layout_ids(intent_id);
+    let Some(ids) = layout_ids(intent_id) else {
+        return EditState::Obsolete;
+    };
     let next_pane = make_file_pane(&ids.pane_id, path);
     edit_tab_root_pane(
         doc,
@@ -1126,13 +963,15 @@ fn apply_non_create_intent_in_place(doc: &mut Value, intent: &LayoutIntent) -> E
             direction,
             title,
         } => {
-            let ids = layout_ids(id);
+            let Some(ids) = layout_ids(id) else {
+                return EditState::Obsolete;
+            };
             split_tab_pane(
                 doc,
                 (space_id, tab_id, pane_id),
                 ids.group_id,
                 *direction,
-                make_pane(&ids.pane_id, terminal, title.as_deref()),
+                make_pane(&ids.pane_id, terminal.as_str(), title.as_deref()),
             )
         }
         LayoutIntent::ClosePane {
@@ -1167,7 +1006,7 @@ pub fn preview_terminal_split(
     if !placement_target_exists(document, placement) {
         return None;
     }
-    let ids = layout_ids(id);
+    let ids = layout_ids(id)?;
     let mut projected = document.clone();
     let waiting = serde_json::json!({ "id": ids.pane_id, "type": "block" });
     let outcome = split_tab_pane(
@@ -1506,9 +1345,9 @@ fn resolve_group_id(
     root: &Value,
     intent_id: Option<&LayoutIntentId>,
     fallback_base: &str,
-) -> GroupId {
+) -> Option<GroupId> {
     if let Some(id) = intent_id {
-        return layout_ids(id).group_id;
+        return Some(layout_ids(id)?.group_id);
     }
     let mut existing = HashSet::new();
     collect_ids(root, &mut existing);
@@ -1517,13 +1356,13 @@ fn resolve_group_id(
         .take(MAX_NODE_ID_LENGTH - 12)
         .collect();
     if !existing.contains(&base) {
-        return base.parse().expect("valid group ID");
+        return base.parse().ok();
     }
     let mut suffix = 2u64;
     loop {
         let candidate = format!("{base}-{suffix}");
         if !existing.contains(&candidate) {
-            return candidate.parse().expect("valid group ID");
+            return candidate.parse().ok();
         }
         suffix += 1;
     }
@@ -1812,7 +1651,11 @@ fn apply_outer_move(
         return MovePaneOutcome::Updated(updated);
     }
 
-    let group_id = resolve_group_id(root, intent_id, &format!("g-{split_type}-root-{src_id}"));
+    let Some(group_id) =
+        resolve_group_id(root, intent_id, &format!("g-{split_type}-root-{src_id}"))
+    else {
+        return MovePaneOutcome::Obsolete;
+    };
     let next_source = with_weight(source_block.clone(), 1.0);
     let next_reduced = with_weight(reduced, 1.0);
     let children = if insert_before {
@@ -1869,11 +1712,13 @@ fn apply_move_pane(
             return MovePaneOutcome::Obsolete;
         }
     };
-    let group_id = resolve_group_id(
+    let Some(group_id) = resolve_group_id(
         root,
         intent_id,
         &format!("g-{split_type}-{}-{pane_id}", target.pane_id),
-    );
+    ) else {
+        return MovePaneOutcome::Obsolete;
+    };
     match insert_beside_target(
         &reduced,
         &source_block,
@@ -1891,7 +1736,7 @@ fn apply_move_pane(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlacementTargetInfo {
     pub space_folder: Option<String>,
-    pub source_terminal: Option<String>,
+    pub source_terminal: Option<TerminalId>,
 }
 
 /// Resolve the target Space and optional source Terminal for a `create-terminal` placement.
@@ -1955,7 +1800,7 @@ pub fn resolve_placement_target(
                 .and_then(Value::as_object)
                 .and_then(|c| c.get("terminal"))
                 .and_then(Value::as_str)
-                .map(ToOwned::to_owned);
+                .and_then(|value| value.parse().ok());
             Some(PlacementTargetInfo {
                 space_folder,
                 source_terminal,
@@ -1975,8 +1820,10 @@ pub fn resolve_placement_target(
                 .and_then(Value::as_object)
                 .and_then(|c| c.get("terminal"))
                 .and_then(Value::as_str)
-                .map(ToOwned::to_owned);
-            if source_terminal.as_deref() != terminal.as_deref() {
+                .and_then(|value| value.parse().ok());
+            if source_terminal.as_ref().map(TerminalId::as_str)
+                != terminal.as_ref().map(TerminalId::as_str)
+            {
                 return None;
             }
             Some(PlacementTargetInfo {
@@ -1989,7 +1836,7 @@ pub fn resolve_placement_target(
 
 /// Collect deduplicated terminal addresses affected by `ClosePane` or `CloseTab` (matching
 /// `contexts/layout/src/server/terminal-replacement.ts`).
-pub fn closing_terminals(doc: &Value, intent: &LayoutIntent) -> Vec<String> {
+pub fn closing_terminals(doc: &Value, intent: &LayoutIntent) -> Vec<TerminalId> {
     let mut raw = Vec::new();
     match intent {
         LayoutIntent::CloseTab {
@@ -2032,7 +1879,7 @@ pub fn created_terminal_position(
     intent_id: &LayoutIntentId,
     expected_address: Option<&str>,
 ) -> Option<TerminalPosition> {
-    let pane_id = layout_ids(intent_id).pane_id;
+    let pane_id = layout_ids(intent_id)?.pane_id;
     terminal_position(doc, |root| {
         let pane = find_block_by_id(root, &pane_id)?;
         let address = pane.get("content")?.get("terminal")?.as_str()?;
@@ -2117,7 +1964,7 @@ pub fn space_places<S: std::hash::BuildHasher>(
             .iter()
             .find_map(|addr| {
                 terminal_cwds
-                    .get(addr)
+                    .get(addr.as_str())
                     .filter(|c| !c.trim().is_empty())
                     .cloned()
             })
@@ -2150,7 +1997,7 @@ pub fn layout_shows_terminal(doc: &Value, address: &str) -> bool {
     for space in spaces {
         collect_space_terminals(space, &mut terminals);
     }
-    terminals.iter().any(|t| t == address)
+    terminals.iter().any(|t| t.as_str() == address)
 }
 
 fn is_terminal_pane_node(node: &Value) -> bool {
