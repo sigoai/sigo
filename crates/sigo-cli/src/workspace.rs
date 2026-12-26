@@ -14,7 +14,6 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use sigo_daemon_client::LocalClientError;
 use sigo_host_state::SocketPermissionError;
 #[cfg(unix)]
@@ -249,13 +248,9 @@ fn pad_width(value: &str, width: usize) -> String {
 
 fn workspace_default_path(state_dir: &Path, service: &str, account_id: &AccountId) -> PathBuf {
     let key_json = serde_json::to_string(&[service, account_id.as_str()]).unwrap_or_default();
-    let digest = Sha256::digest(key_json.as_bytes());
-    let mut hex = String::with_capacity(64);
-    for b in digest {
-        use std::fmt::Write as _;
-        let _ = write!(&mut hex, "{b:02x}");
-    }
-    state_dir.join("workspace-defaults").join(hex)
+    state_dir
+        .join("workspace-defaults")
+        .join(sigo_platform::digest::sha256_hex(key_json.as_bytes()))
 }
 
 pub fn read_workspace_default(

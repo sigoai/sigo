@@ -17,10 +17,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::daemon_rpc::CliDaemonClient;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::{Deserialize, Serialize};
-use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard, read_timeout, terminal_size};
 use sigo_protocol::terminals::v1::EnvironmentCatalog;
@@ -143,18 +144,6 @@ fn cloud_quota_error() -> CliError {
         "The account has used its daily Cloud runtime.",
         "Check your Cloud plan or retry attach after the daily allowance resets.",
     )
-}
-
-fn report_cloud_progress(output: &mut OutputWriter<'_>, state: &'static str, message: &str) {
-    output.progress(message);
-    if output.is_json() {
-        output.record(&AttachStatusRecord {
-            record_type: "terminal_attach_status",
-            state,
-            request_id: None,
-            message: Some(message),
-        });
-    }
 }
 
 fn resolve_remote_pane_ref(
@@ -439,7 +428,7 @@ async fn prepare_attach_target(
 
     // 5. Wake if Hibernated!
     if status.state == CloudEnvironmentState::Hibernated {
-        report_cloud_progress(output, "waking", "Waking Cloud Computer...");
+        AttachState::report(output, "waking", Some("Waking Cloud Computer..."));
         let wake_client = ServiceClient::with_timeout(
             catalog.service.clone(),
             CLOUD_READINESS_WAIT,
@@ -488,10 +477,10 @@ async fn prepare_attach_target(
     }
 
     // 6. Wait for the woken Cloud Computer and requested Terminal to become ready.
-    report_cloud_progress(
+    AttachState::report(
         output,
         "waiting_for_terminal",
-        "Waiting for the selected Terminal...",
+        Some("Waiting for the selected Terminal..."),
     );
 
     loop {
@@ -1074,7 +1063,7 @@ async fn run_single_connection(
     };
     let (client, raw_stream, writable) = match target {
         AttachTarget::Local => {
-            let Ok(c) = LocalDaemonClient::connect(state_dir, CONNECT_TIMEOUT).await else {
+            let Ok(c) = CliDaemonClient::connect(state_dir, CONNECT_TIMEOUT).await else {
                 return AttemptOutcome::Disconnected;
             };
             let Ok(raw_stream) = c.open_terminal_records_stream() else {

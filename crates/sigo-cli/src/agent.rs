@@ -20,8 +20,8 @@ use sigo_protocol::terminals::v1::{
     TerminalRef, WaitAgentEventKind, WaitAgentRequest,
 };
 use sigo_records::reference::{
-    ReferenceComputer, ReferenceLocation, ReferenceResolution, ResourceKind,
-    is_reference_control_char, parse_reference, resolve_reference,
+    ReferenceComputer, ReferenceLocation, ReferenceResolution, ResourceKind, parse_reference,
+    resolve_reference,
 };
 
 use crate::codes::{ErrorCode, ExitCode};
@@ -117,19 +117,7 @@ struct LoadedAgents {
     selected_order: Vec<SelectedAgent>,
 }
 
-/// Replaces control characters with spaces for safe terminal display.
-pub fn sanitize_display(value: &str) -> String {
-    value
-        .chars()
-        .map(|ch| {
-            if is_reference_control_char(ch) {
-                ' '
-            } else {
-                ch
-            }
-        })
-        .collect()
-}
+pub use crate::workspace::sanitize_display;
 
 /// Maps daemon `AgentService` error codes to ADR-0063 `CliError`s (`apps/cli/src/agent-transport.ts`).
 pub fn agent_failure(code: &str) -> CliError {
