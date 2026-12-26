@@ -14,6 +14,7 @@ base64 = { workspace = true }
 imara-diff = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 sigo-environment-client = { workspace = true }
 sigo-layout-client = { workspace = true }
 sigo-platform = { workspace = true, features = ["private-file", "worker"] }

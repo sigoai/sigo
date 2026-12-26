@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
 use sigo_types::time::FakeClock;
 
 use super::*;
+use std::sync::Mutex;
 
 mod snapshots;
 
@@ -172,6 +173,7 @@ struct FakeFilesPort {
     read_gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
     /// Query and limit of every search.
     search_calls: Mutex<Vec<(String, Option<u32>)>>,
+    search_gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
     /// What Host says about all matches of a search: how many, and whether it left some out.
     search_total: Mutex<(u64, bool)>,
     root_kind: Mutex<FilesRootKindInfo>,
@@ -198,6 +200,7 @@ impl FakeFilesPort {
             extra_file: Mutex::default(),
             read_gate: Mutex::default(),
             search_calls: Mutex::default(),
+            search_gate: Mutex::default(),
             search_total: Mutex::new((1, false)),
             root_kind: Mutex::new(FilesRootKindInfo::Git),
             on_remote_machine: AtomicBool::new(false),
@@ -503,6 +506,10 @@ impl ShellFilesPort for FakeFilesPort {
         Box::pin(async move {
             let call = (query.to_owned(), limit);
             self.search_calls.lock().unwrap().push(call);
+            let gate = self.search_gate.lock().unwrap().take();
+            if let Some(gate) = gate {
+                gate.notified().await;
+            }
             let (total_matches, truncated) = *self.search_total.lock().unwrap();
             Ok::<Box<dyn FilesSearchStreamPort>, _>(Box::new(FakeSearchStream {
                 batches: vec![FilesSearchBatchInfo {
@@ -730,6 +737,27 @@ async fn the_rail_is_lazy_and_leaves_no_subscription_when_it_closes() {
     settle().await;
     assert_eq!(port.watches(), (1, 0));
     assert_eq!(port.active_changes_streams.load(Ordering::Acquire), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_old_search_cannot_publish_into_a_new_space_with_the_same_query() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    proj.set_filter_open(true);
+    let gate = Arc::new(tokio::sync::Notify::new());
+    *port.search_gate.lock().unwrap() = Some(Arc::clone(&gate));
+    let pending = Arc::clone(&proj);
+    let query = tokio::spawn(async move { pending.set_filter_query("rail").await.unwrap() });
+    until("old search is pending", || {
+        port.search_gate.lock().unwrap().is_none()
+    })
+    .await;
+    proj.open_rail(&target(), &SpaceId::from_static("space-2"));
+    settle().await;
+    gate.notify_one();
+    query.await.unwrap();
+    assert_eq!(proj.files_rail_snapshot().filter_total_matches, None);
 }
 
 #[tokio::test(start_paused = true)]
