@@ -3274,6 +3274,7 @@ dependencies = [
  "sha2",
  "sigo-access",
  "sigo-channel",
+ "sigo-explainer-capture",
  "sigo-git",
  "sigo-host-core",
  "sigo-inbox",
@@ -3424,10 +3425,14 @@ dependencies = [
  "html5ever 0.40.1",
  "reqwest",
  "rustls",
+ "serde",
  "sha2",
+ "sigo-git",
+ "sigo-platform",
  "thiserror",
  "tokio",
  "url",
+ "uuid",
  "webpki-roots",
 ]
 
@@ -3443,7 +3448,6 @@ dependencies = [
  "sha2",
  "sigo-channel",
  "sigo-git",
- "sigo-host-core",
  "sigo-platform",
  "sigo-protocol",
  "sigo-rpc",
@@ -3488,6 +3492,14 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "sigo-host-state"
+version = "0.1.0"
+dependencies = [
+ "sigo-platform",
+ "sigo-types",
 ]
 
 [[package]]
@@ -3678,9 +3690,11 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "secret-service",
+ "sha2",
  "sigo-platform",
  "sigo-types",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

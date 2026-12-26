@@ -10,10 +10,11 @@ use herdr_client::types::{TerminalListParams, TerminalState};
 use prost::Message;
 use sigo_protocol::files::v1::{
     AuthorizeFollowUpRequest, AuthorizeFollowUpResponse, CompareSourcesRequest,
-    CompareSourcesResponse, FilesDiffStatus, FilesFileDiffMeta, FollowUpResponderKind,
-    ProbeFollowUpResponderRequest, ProbeFollowUpResponderResponse, ReadSourceDiffRequest,
-    ReadSourceDiffResponse, SourceChange as ProtoSourceChange,
-    SourceChangeKind as ProtoSourceChangeKind, SourceComparisonOrigin, SourceComparisonService,
+    CompareSourcesResponse, FilesDiffHunk, FilesDiffHunkLine, FilesDiffLineKind, FilesDiffStatus,
+    FilesFileDiffMeta, FollowUpResponderKind, ProbeFollowUpResponderRequest,
+    ProbeFollowUpResponderResponse, ReadSourceDiffRequest, ReadSourceDiffResponse,
+    SourceChange as ProtoSourceChange, SourceChangeKind as ProtoSourceChangeKind,
+    SourceComparisonOrigin, SourceComparisonService,
 };
 use sigo_rpc::Trailer;
 use sigo_service_client::explainer_delivery::FollowUpResponder;
@@ -25,12 +26,13 @@ use crate::explainer_follow_ups::ExplainerDeps;
 use crate::explainer_follow_ups::{probe_responder, save_authorization};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_auth::{DaemonAuthorizer, TrustedRelayCtx, WorkbenchCtx};
+use crate::source_registry::{registered_checkout, registered_checkouts};
 use sigo_access::SessionCaller;
-use sigo_files::{FilesError, is_sensitive_file_path};
-use sigo_host_core::explainer_sources::{
-    SourceChangeKind, SourceError, SourceOrigin, compare_sources, read_source_diff,
-    registered_checkout, registered_checkouts, validate_origin, verify_repository_checkout,
+use sigo_explainer_capture::explainer_sources::{
+    DiffHunk, DiffLineKind, SourceChangeKind, SourceError, SourceOrigin, compare_sources,
+    read_source_diff, validate_origin, verify_repository_checkout,
 };
+use sigo_files::{FilesError, is_sensitive_file_path};
 use sigo_types::error::ErrorKind;
 
 const FILES_MAX_FRAME_BYTES: u32 = 1024 * 1024;
@@ -395,7 +397,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                                 };
                                 let response = ReadSourceDiffResponse {
                                     meta: Some(meta),
-                                    hunks: diff.hunks,
+                                    hunks: diff.hunks.into_iter().map(wire_hunk).collect(),
                                 };
                                 if response.encoded_len() > FILES_MAX_FRAME_BYTES as usize {
                                     return Err(files_error(SourceError::TooLarge));
@@ -542,6 +544,33 @@ fn checked_origin(origin: Option<SourceComparisonOrigin>) -> Result<SourceOrigin
     };
     validate_origin(&origin).map_err(|err| files_error(err).into_trailer())?;
     Ok(origin)
+}
+
+fn wire_hunk(hunk: DiffHunk) -> FilesDiffHunk {
+    FilesDiffHunk {
+        header: hunk.header,
+        old_start: hunk.old_start,
+        old_lines: hunk.old_lines,
+        new_start: hunk.new_start,
+        new_lines: hunk.new_lines,
+        lines: hunk
+            .lines
+            .into_iter()
+            .map(|line| FilesDiffHunkLine {
+                kind: match line.kind {
+                    DiffLineKind::Add => FilesDiffLineKind::Add,
+                    DiffLineKind::Remove => FilesDiffLineKind::Remove,
+                    DiffLineKind::Context => FilesDiffLineKind::Context,
+                }
+                .into(),
+                old_line: line.old_line.unwrap_or_default(),
+                has_old_line: line.old_line.is_some(),
+                new_line: line.new_line.unwrap_or_default(),
+                has_new_line: line.new_line.is_some(),
+                text: line.text,
+            })
+            .collect(),
+    }
 }
 
 fn files_error(err: SourceError) -> FilesError {

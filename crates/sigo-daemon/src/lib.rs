@@ -32,6 +32,7 @@ mod runtime_supervisor;
 mod session_prompts;
 mod snapshot_key_rotation;
 mod source_comparison_rpc;
+mod source_registry;
 mod streams;
 #[cfg(test)]
 mod test_support;

@@ -552,7 +552,7 @@ async fn deliver(
             .map_err(Into::into);
         };
         let (_cancel, mut receiver) = watch::channel(false);
-        if sigo_host_core::explainer_sources::verify_repository_checkout(
+        if sigo_explainer_capture::explainer_sources::verify_repository_checkout(
             &source.repo,
             &launch.repository_identity,
             &launch.commit,
