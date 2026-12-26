@@ -121,10 +121,10 @@ impl ConnectorsPort for FakeConnectors {
         })
     }
 
-    fn execute_tool<'a>(
-        &'a self,
+    fn execute_tool(
+        &self,
         request: ExecuteConnectorToolRequest,
-    ) -> BoxFuture<'a, Result<ExecuteConnectorToolResponse, Trailer>> {
+    ) -> BoxFuture<'_, Result<ExecuteConnectorToolResponse, Trailer>> {
         Box::pin(async move {
             if request.tool_name == WRITE_TOOL && request.guardrail_approved != Some(true) {
                 return Ok(ExecuteConnectorToolResponse {
