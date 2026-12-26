@@ -831,23 +831,18 @@ pub async fn maybe_update_older_local_daemon_if_running(
     res.map(|_| true).map_err(update_failure)
 }
 
-/// Registers the signed remote updater with `sigo-host-core` when this build has a feed config.
-pub fn maybe_register_remote_updater(
-    state_dir: &Path,
-) -> Option<sigo_host_core::RemoteUpdaterGuard> {
+/// Build a host-scoped callback only when this build has a signed feed.
+pub fn remote_updater(state_dir: &Path) -> Option<sigo_types::RemoteUpdateCallback> {
     resolve_release_feed_config()?;
-    let update_state_dir = state_dir.to_path_buf();
-    Some(sigo_host_core::register_remote_updater(
-        state_dir,
-        Arc::new(move |listening_port| {
-            let dir = update_state_dir.clone();
-            Box::pin(async move {
-                trigger_remote_signed_update(dir, listening_port)
-                    .await
-                    .map_err(Into::into)
-            })
-        }),
-    ))
+    let state_dir = state_dir.to_path_buf();
+    Some(Arc::new(move |listening_port| {
+        let dir = state_dir.clone();
+        Box::pin(async move {
+            trigger_remote_signed_update(dir, listening_port)
+                .await
+                .map_err(Into::into)
+        })
+    }))
 }
 
 /// Hidden internal command: `sigo --internal-runtime-cutover <version> [previousTarget]`.

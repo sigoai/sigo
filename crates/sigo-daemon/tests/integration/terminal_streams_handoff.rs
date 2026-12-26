@@ -206,6 +206,7 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
         handoff_path: Some(handoff_path.clone()),
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     {
@@ -283,6 +284,7 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     {
@@ -519,6 +521,7 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     {

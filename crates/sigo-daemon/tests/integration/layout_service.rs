@@ -178,6 +178,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     {

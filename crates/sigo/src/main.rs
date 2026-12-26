@@ -77,11 +77,8 @@ impl ForegroundOutput for ForegroundAdapter<'_, '_> {
         Some(ReplicaCredentialProvider(Arc::new(reader)))
     }
 
-    fn register_remote_updater(
-        &self,
-        state_dir: &Path,
-    ) -> Option<sigo_host_core::RemoteUpdaterGuard> {
-        sigo_cli::update::maybe_register_remote_updater(state_dir)
+    fn remote_updater(&self, state_dir: &Path) -> Option<sigo_types::RemoteUpdateCallback> {
+        sigo_cli::update::remote_updater(state_dir)
     }
 
     fn degraded_probe(&self) -> sigo_daemon::DegradedProbe {

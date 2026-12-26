@@ -19,6 +19,8 @@ mod target;
 mod writes;
 
 pub use config::Config;
+pub use remote_update::{REMOTE_RUNTIME_UPDATE_FEATURE, RemoteUpdater};
+mod remote_update;
 pub use error::PeerEnvironmentError;
 pub use initiator::PeerEnvironmentRpc;
 pub use pool::PeerEnvironmentPool;

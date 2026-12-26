@@ -47,3 +47,10 @@ pub fn hex_lower(bytes: &[u8]) -> String {
 
 /// Sendable future returned by object-safe async ports (ADR-0103 section 7).
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Runs a signed update for one Host, optionally using its verified listening port.
+pub type RemoteUpdateCallback = std::sync::Arc<
+    dyn Fn(Option<u16>) -> BoxFuture<'static, Result<(), Box<dyn std::error::Error + Send + Sync>>>
+        + Send
+        + Sync,
+>;

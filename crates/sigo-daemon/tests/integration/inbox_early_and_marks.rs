@@ -150,6 +150,7 @@ for line in sys.stdin:
         // Short enough to verify end to end that Remind later fires.
         inbox_snooze_ms: 400,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
@@ -527,6 +528,7 @@ for line in sys.stdin:
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
@@ -851,6 +853,7 @@ with open(sys.argv[1], 'ab', buffering=0) as typed:
         handoff_path: None,
         inbox_snooze_ms: 60_000,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {

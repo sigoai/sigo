@@ -952,23 +952,27 @@ async fn apply_remote_update_enforces_link_validation_and_single_flight() {
         .with_workbench_origin("http://127.0.0.1:9")
         .with_allow_remote_writes(true)
         .with_clock(clock);
-    let identity: Arc<dyn PeerIdentityPort> = Arc::new(StoreIdentity {
-        state_dir: state_dir.clone(),
-    });
-    let bridge = Arc::new(FakeBridge::default());
-    let target = PeerEnvironmentTargetRpc::new(config, identity, bridge);
-    let (client_session, server_session) = open_sessions();
-    let router = Arc::new(
-        RpcRouter::new(TestAuthorizer::with_relay(
-            "d".repeat(64).parse().unwrap(),
-            source_pub_bytes,
-        ))
-        .with_service(
-            sigo_protocol::environment::v1::PeerEnvironmentTargetServiceServer::new(target),
-        ),
-    );
-    let dispatch = router.spawn_dispatch(server_session, Arc::new(TestCaller));
-    let client = PeerEnvironmentTargetServiceClient::new(RpcClient::new(client_session));
+    let spawn_target = |config: Config| {
+        let identity: Arc<dyn PeerIdentityPort> = Arc::new(StoreIdentity {
+            state_dir: state_dir.clone(),
+        });
+        let bridge = Arc::new(FakeBridge::default());
+        let target = PeerEnvironmentTargetRpc::new(config, identity, bridge);
+        let (client_session, server_session) = open_sessions();
+        let router = Arc::new(
+            RpcRouter::new(TestAuthorizer::with_relay(
+                "d".repeat(64).parse().unwrap(),
+                source_pub_bytes,
+            ))
+            .with_service(
+                sigo_protocol::environment::v1::PeerEnvironmentTargetServiceServer::new(target),
+            ),
+        );
+        let dispatch = router.spawn_dispatch(server_session, Arc::new(TestCaller));
+        let client = PeerEnvironmentTargetServiceClient::new(RpcClient::new(client_session));
+        (client, dispatch)
+    };
+    let (client, dispatch) = spawn_target(config.clone());
     let opts = RpcCallOptions::default();
 
     let bad_admission = client
@@ -1000,18 +1004,18 @@ async fn apply_remote_update_enforces_link_validation_and_single_flight() {
     let runs = Arc::new(AtomicUsize::new(0));
     let (gate_tx, gate_rx) = watch::channel(false);
     let runs_cb = Arc::clone(&runs);
-    let _guard = sigo_host_core::register_remote_updater(
-        &state_dir,
-        Arc::new(move |_port| {
-            let runs_cb = Arc::clone(&runs_cb);
-            let mut gate_rx = gate_rx.clone();
-            Box::pin(async move {
-                runs_cb.fetch_add(1, Ordering::SeqCst);
-                let _ = gate_rx.wait_for(|&done| done).await;
-                Ok(())
-            })
-        }),
-    );
+    dispatch.abort();
+    let updater = sigo_peer_environment::RemoteUpdater::new(Arc::new(move |port| {
+        let runs_cb = Arc::clone(&runs_cb);
+        let mut gate_rx = gate_rx.clone();
+        Box::pin(async move {
+            assert_eq!(port, Some(9));
+            runs_cb.fetch_add(1, Ordering::SeqCst);
+            let _ = gate_rx.wait_for(|&done| done).await;
+            Ok(())
+        })
+    }));
+    let (client, dispatch) = spawn_target(config.with_remote_updater(Some(updater)));
 
     let stale_gen = client
         .apply_remote_update(

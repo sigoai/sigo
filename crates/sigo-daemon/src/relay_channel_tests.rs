@@ -217,6 +217,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
@@ -500,6 +501,7 @@ impl Checkout {
             handoff_path: None,
             inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
+            remote_updater: None,
         })
         .await;
         let DaemonRestartOutcome::Started(daemon) = outcome else {

@@ -132,6 +132,7 @@ pub struct DaemonOptions {
     pub inbox_snooze_ms: u64,
     /// Optional callback reading stored account credentials for Workspace replica requests.
     pub replica_credential_reader: Option<ReplicaCredentialProvider>,
+    pub remote_updater: Option<sigo_peer_environment::RemoteUpdater>,
 }
 
 /// Live handle to a started in-process or foreground Host daemon.
@@ -669,7 +670,7 @@ pub async fn start_daemon_speaking(
     let listener_mode = ListenerStartMode::Fresh;
 
     // 3. Bind or adopt local Unix socket RPC + terminal-records listener immediately.
-    let features = daemon_features(&options.state_dir);
+    let features = daemon_features(options.remote_updater.is_some());
     let files =
         crate::files_wiring::new_files_manager(&streams, &agents, environment_id, tracker.clone());
     let follow_ups_wake = Arc::new(tokio::sync::Notify::new());
@@ -681,6 +682,7 @@ pub async fn start_daemon_speaking(
         started_at_ms: holder.started_at,
         protocol_versions,
         features,
+        remote_updater: options.remote_updater,
         workbench_origin: String::new(),
         relay_state: relay_state.clone(),
         supervision: supervision.clone(),
@@ -816,7 +818,7 @@ pub async fn start_daemon_speaking(
     }))
 }
 
-fn daemon_features(state_dir: &Path) -> Vec<String> {
+fn daemon_features(has_remote_updater: bool) -> Vec<String> {
     let mut features = vec![
         "access".to_owned(),
         "bots".to_owned(),
@@ -836,8 +838,8 @@ fn daemon_features(state_dir: &Path) -> Vec<String> {
         "workspace-replica".to_owned(),
         "worktree".to_owned(),
     ];
-    if sigo_host_core::has_remote_updater(state_dir) {
-        features.push(sigo_host_core::REMOTE_RUNTIME_UPDATE_FEATURE.to_owned());
+    if has_remote_updater {
+        features.push(sigo_peer_environment::REMOTE_RUNTIME_UPDATE_FEATURE.to_owned());
     }
     features
 }

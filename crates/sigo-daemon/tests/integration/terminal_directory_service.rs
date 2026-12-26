@@ -223,6 +223,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
@@ -598,6 +599,7 @@ async fn ends_a_program_and_reconnects_and_forgets_a_machine_on_real_cores() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {

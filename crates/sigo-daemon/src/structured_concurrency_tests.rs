@@ -55,6 +55,7 @@ async fn start_test_daemon(prefix: &str) -> (PathBuf, RunningDaemon) {
         handoff_path: None,
         inbox_snooze_ms: 60_000,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await;
     let DaemonRestartOutcome::Started(daemon) = outcome else {

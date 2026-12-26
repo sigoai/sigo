@@ -58,10 +58,7 @@ pub trait ForegroundOutput {
     fn is_json(&self) -> bool;
     fn app_version(&self) -> String;
     fn replica_credential_provider(&self, state_dir: &Path) -> Option<ReplicaCredentialProvider>;
-    fn register_remote_updater(
-        &self,
-        state_dir: &Path,
-    ) -> Option<sigo_host_core::RemoteUpdaterGuard>;
+    fn remote_updater(&self, state_dir: &Path) -> Option<sigo_types::RemoteUpdateCallback>;
     fn degraded_probe(&self) -> DegradedProbe;
     fn write_stdout_line(&mut self, line: &str);
     fn progress(&mut self, message: &str);
@@ -197,7 +194,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
             Ok("service") => "service".to_owned(),
             _ => "cli".to_owned(),
         };
-        let _remote_updater_guard = output.register_remote_updater(&state_dir);
+        let remote_updater = output.remote_updater(&state_dir).map(sigo_peer_environment::RemoteUpdater::new);
         match start_daemon(DaemonOptions {
             state_dir: state_dir.clone(),
             app_version: app_version.clone(),
@@ -207,6 +204,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
             handoff_path,
             inbox_snooze_ms: sigo_inbox::snooze_ms_from_env(),
             replica_credential_reader,
+            remote_updater,
         })
         .await
         {

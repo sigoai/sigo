@@ -141,6 +141,7 @@ mod tests {
             handoff_path: None,
             inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
+            remote_updater: None,
         })
         .await;
 
@@ -220,6 +221,7 @@ mod tests {
                 handoff_path: None,
                 inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
                 replica_credential_reader: None,
+                remote_updater: None,
             },
             &[1],
         )
@@ -280,6 +282,7 @@ mod tests {
             handoff_path: None,
             inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
+            remote_updater: None,
         })
         .await
         else {
@@ -393,6 +396,7 @@ mod tests {
             ),
             restart_tx: None,
             allow_remote_writes: false,
+            remote_updater: None,
             claude_home: sigo_conversations::resolve_claude_home(),
             explainer_outbox: Arc::new(std::sync::OnceLock::new()),
             follow_ups_wake: Arc::new(tokio::sync::Notify::new()),

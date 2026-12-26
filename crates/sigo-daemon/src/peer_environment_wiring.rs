@@ -29,6 +29,7 @@ pub(crate) struct PeerEnvironmentDeps {
     pub state_dir: PathBuf,
     pub app_version: String,
     pub features: Vec<String>,
+    pub remote_updater: Option<sigo_peer_environment::RemoteUpdater>,
     pub workbench_origin: String,
     pub access: AccessManager,
     pub streams: TerminalStreamManager,
@@ -296,6 +297,7 @@ pub(crate) fn new_peer_environment(
     let config = sigo_peer_environment::Config::new(state.state_dir.clone(), tasks)
         .with_app_version(state.app_version.clone())
         .with_features(state.features.clone())
+        .with_remote_updater(state.remote_updater.clone())
         .with_workbench_origin(state.workbench_origin.clone())
         .with_allow_remote_writes(state.allow_remote_writes)
         .with_shutdown(shutdown);

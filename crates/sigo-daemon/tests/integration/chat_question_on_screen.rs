@@ -117,6 +117,7 @@ impl Fixture {
             handoff_path: None,
             inbox_snooze_ms: 60_000,
             replica_credential_reader: None,
+            remote_updater: None,
         })
         .await
         else {
