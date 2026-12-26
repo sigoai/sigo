@@ -369,6 +369,9 @@ impl LocalTaskWork {
                 })
                 .collect(),
             agent_requests: show_requests(conn, id, &work)?,
+            core_unreachable: work
+                .unfinished_attempt()
+                .is_some_and(|it| self.attempts.waits_for_core(&it.id)),
             // The owner may have removed it since.
             result_directory: Attempts::result_directory_in(conn, id)?
                 .filter(|(_, directory)| directory.is_dir())

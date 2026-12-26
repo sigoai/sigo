@@ -16,10 +16,11 @@ use serde_json::Value;
 use sigo_bots::{
     AttemptId, AttemptInput as Input, BotCommand as Bot, BotsServiceState, EventId, WorkDirectory,
 };
+use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AttemptReportOutcome, BotAvatar, BotsServiceClient,
     CancelLocalTaskRequest, CreateBotRequest, DeleteBotRequest, ListLocalTasksRequest, LocalTask,
-    LocalTaskState, ReportAttemptRequest, TaskAttemptState, UpdateBotRequest,
+    LocalTaskState, ReportAttemptRequest, TaskAttemptFailure, TaskAttemptState, UpdateBotRequest,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
@@ -151,6 +152,34 @@ impl Foreman {
             reached.then_some(shown)
         })
         .await
+    }
+
+    /// The Task once its Attempt `count`, the last one, is lost with its terminal.
+    async fn until_lost(&self, count: usize) -> LocalTask {
+        let shown = self.until(TaskAttemptState::Lost).await;
+        assert_eq!(shown.attempts.len(), count);
+        let last = &shown.attempts[count - 1];
+        assert_eq!(last.failure(), TaskAttemptFailure::TerminalGone);
+        shown
+    }
+
+    /// The Task once it shows whether its core is reached.
+    async fn until_core(&self, reached: bool) -> LocalTask {
+        eventually(&format!("a core reached: {reached}"), async || {
+            let shown = self.show().await;
+            (shown.core_unreachable != reached).then_some(shown)
+        })
+        .await
+    }
+
+    /// The Bot starts the lost work again in the same directory.
+    fn restart_work(&self, attempt: &str) {
+        let work = self.state.local_tasks().unwrap();
+        let (_, records) = work.attempts.read(&task()).unwrap();
+        self.apply(Input::Bot(Bot::Restart {
+            attempt: AttemptId::new(attempt),
+            directory: records.last().unwrap().directory.clone().unwrap(),
+        }));
     }
 
     async fn report(
@@ -481,12 +510,12 @@ fn a_bot_with_another_agent_is_told_which_ones_work() {
 }
 
 #[test]
-fn an_agent_that_stops_or_exits_does_not_end_its_attempt() {
+fn an_agent_that_stops_does_not_end_its_attempt() {
     isolated(
-        an_agent_that_stops_or_exits_does_not_end_its_attempt,
+        an_agent_that_stops_does_not_end_its_attempt,
         async |bench| {
             let foreman = Foreman::new(&bench).await;
-            let agent = bench.next_agent([Step::Idle, Step::Stop, Step::Exit(0)]);
+            let agent = bench.next_agent([Step::Idle, Step::Stop]);
             foreman.dispatch("a1", WorkDirectory::Named(bench.repo("app")));
             agent.event("stopped").await;
             foreman.until(TaskAttemptState::Running).await;
@@ -512,10 +541,56 @@ fn an_agent_that_stops_or_exits_does_not_end_its_attempt() {
             agent.nth_event("stopped", 2).await;
             until_agent("done").await;
             unchanged(&foreman).await;
+            foreman.stop();
+        },
+    );
+}
 
-            bench.hc(&["send", address.as_str().unwrap(), "Leave now"]);
-            until_finished(&bench, "a1").await;
-            unchanged(&foreman).await;
+/// The terminal of a Bot ends with its program, and nobody can go on in it.
+#[test]
+fn an_attempt_is_lost_when_its_terminal_ends() {
+    isolated(an_attempt_is_lost_when_its_terminal_ends, async |bench| {
+        let foreman = Foreman::new(&bench).await;
+        let leaves = bench.next_agent([Step::Exit(0)]);
+        foreman.dispatch("a1", WorkDirectory::Named(bench.repo("app")));
+        leaves.event("exited").await;
+        foreman.until_lost(1).await;
+
+        // One that is killed gets no empty shell in its place.
+        let killed = bench.next_agent([Step::Stop]);
+        foreman.restart_work("a2");
+        let pid = killed.event("started").await["pid"].as_u64().unwrap();
+        foreman.until(TaskAttemptState::Running).await;
+        signal_process(u32::try_from(pid).unwrap(), Signal::Kill).unwrap();
+        let shown = foreman.until_lost(2).await;
+        assert_eq!(terminal_of(&bench, "a2")["state"], "finished");
+        // The Bot had its restart, so the owner is asked.
+        assert_eq!(shown.open_decisions.len(), 1);
+        assert_eq!(shown.revisions, []);
+        foreman.stop();
+    });
+}
+
+#[test]
+fn a_terminal_that_ended_while_sigo_was_away_is_noticed() {
+    isolated(
+        a_terminal_that_ended_while_sigo_was_away_is_noticed,
+        async |bench| {
+            let foreman = Foreman::new(&bench).await;
+            let agent = bench.next_agent([Step::Stop]);
+            foreman.dispatch("a1", WorkDirectory::Named(bench.repo("app")));
+            agent.event("stopped").await;
+            foreman.until(TaskAttemptState::Running).await;
+            let address = terminal_of(&bench, "a1")["address"].clone();
+            let foreman = foreman
+                .restart(&bench, || {
+                    // Core forgets it, so there is nothing left to find.
+                    let address = address.as_str().unwrap();
+                    bench.hc(&["kill", address]);
+                    bench.hc(&["rm", address]);
+                })
+                .await;
+            foreman.until_lost(1).await;
             foreman.stop();
         },
     );
@@ -659,13 +734,66 @@ fn a_dispatch_waits_for_a_core_that_is_away() {
                 repository: bench.repo("app"),
             },
         );
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        let shown = foreman.show().await;
+        let shown = foreman.until_core(false).await;
         assert_eq!(shown.attempts[0].state(), TaskAttemptState::Queued);
 
         drop(away);
         agent.event("started").await;
         foreman.until(TaskAttemptState::Running).await;
+        foreman.until_core(true).await;
         foreman.stop();
     });
+}
+
+#[test]
+fn an_attempt_goes_on_when_its_core_comes_back() {
+    isolated(an_attempt_goes_on_when_its_core_comes_back, async |bench| {
+        let foreman = Foreman::new(&bench).await;
+        let agent = bench.next_agent([Step::Stop]);
+        foreman.dispatch("a1", WorkDirectory::Named(bench.repo("app")));
+        let token = agent.report_token().await;
+        foreman.until(TaskAttemptState::Running).await;
+
+        let mut away = None;
+        let foreman = foreman
+            .restart(&bench, || away = Some(CoreAway::new()))
+            .await;
+        // Out of reach proves nothing about the agent.
+        let shown = foreman.until_core(false).await;
+        assert_eq!(shown.attempts[0].state(), TaskAttemptState::Running);
+        drop(away);
+        let shown = foreman.until_core(true).await;
+        assert_eq!(shown.attempts[0].state(), TaskAttemptState::Running);
+
+        // An update of core keeps the programs, and Sigo follows them on the new connection.
+        bench.hc(&["server", "restart"]);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let shown = foreman.until_core(true).await;
+        assert_eq!(shown.attempts[0].state(), TaskAttemptState::Running);
+        foreman
+            .report(&token, AttemptReportOutcome::GaveUp, "No access")
+            .await
+            .unwrap();
+        foreman.until(TaskAttemptState::GaveUp).await;
+        foreman.stop();
+    });
+}
+
+/// Core ends every program when it is stopped.
+#[test]
+fn an_attempt_is_lost_when_its_core_was_stopped() {
+    isolated(
+        an_attempt_is_lost_when_its_core_was_stopped,
+        async |bench| {
+            let foreman = Foreman::new(&bench).await;
+            let agent = bench.next_agent([Step::Stop]);
+            foreman.dispatch("a1", WorkDirectory::Named(bench.repo("app")));
+            agent.event("stopped").await;
+            foreman.until(TaskAttemptState::Running).await;
+            bench.hc(&["server", "stop"]);
+            bench.hc(&["server", "start"]);
+            foreman.until_lost(1).await;
+            foreman.stop();
+        },
+    );
 }

@@ -984,6 +984,9 @@ message LocalTask {
   // result, which is on no branch. Nothing is left to decide about it. Unset when the result is on
   // a branch, and when `kept_worktrees` has the Worktree.
   optional string result_directory = 14;
+  // The core that the unfinished Attempt needs cannot be reached, so what its agent does is not
+  // known. Sigo keeps trying. Not stored: it says something about now.
+  bool core_unreachable = 30;
 }
 
 message ListLocalTasksRequest {

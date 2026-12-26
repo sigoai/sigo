@@ -9,16 +9,14 @@ use std::time::Duration;
 use herdr_client::error::CoreError;
 use herdr_client::labels::{HERDR_SEEN_LABEL, SIGO_BOT_ATTEMPT_LABEL, SIGO_BOT_LABEL};
 use herdr_client::session::CoreSession;
-use herdr_client::types::{
-    CoreErrorKind, Terminal, TerminalListParams, TerminalRunParams, TerminalState,
-};
-use rusqlite::{OptionalExtension, params};
+use herdr_client::types::{CoreErrorKind, Terminal, TerminalRunParams, TerminalState};
+use rusqlite::params;
 use sigo_tasks::TaskRequirements;
 use sigo_types::id::TaskId;
 use sigo_types::report_command::{ReportCommand, shell_quote};
-use thiserror::Error;
 use tokio::time::Instant;
 
+use super::bot_terminals::{Launch, Unknown, find_terminals, runs};
 use super::chat_hook::prepare_chat_hook;
 use super::cleanup::clean_up;
 use super::report::ReportToken;
@@ -47,7 +45,7 @@ const MAX_TERMINAL_NAME_CHARS: usize = 100;
 pub(crate) struct AttemptLauncher {
     pub(crate) attempts: Attempts,
     pub(crate) bots: BotStore,
-    pub(crate) cores: CoreSessions,
+    pub(crate) cores: Arc<CoreSessions>,
     pub(crate) state_dir: PathBuf,
     /// The `sigo` that agents report with.
     pub(crate) sigo_program: PathBuf,
@@ -117,28 +115,6 @@ fn wait_for(error: impl std::fmt::Display) -> NotStarted {
     NotStarted::NotYet(error.to_string())
 }
 
-/// Where a Bot terminal was started. Stored before core is asked, so that a second hand-out of the
-/// effect looks for the terminal in the right place.
-struct Launch {
-    core_id: String,
-    directory: PathBuf,
-}
-
-/// Why it is not known what became of a terminal. Another look can tell.
-#[derive(Debug, Error)]
-enum Unknown {
-    #[error("the core of the terminal cannot be reached")]
-    NoCore,
-    #[error("herdr-core did not answer")]
-    NoAnswer,
-    #[error("the terminal does not end")]
-    StillRuns,
-    #[error(transparent)]
-    Core(#[from] CoreError),
-    #[error(transparent)]
-    Store(#[from] AttemptsError),
-}
-
 impl AttemptLauncher {
     async fn start(
         &self,
@@ -146,12 +122,13 @@ impl AttemptLauncher {
         attempt: &AttemptId,
         directory: &WorkDirectory,
     ) -> Result<(), NotStarted> {
-        let earlier = self.launch_of(attempt).await.map_err(wait_for)?;
+        let earlier = self.attempts.launch_of(attempt).await.map_err(wait_for)?;
         let core = match &earlier {
             Some(launch) => self.cores.with_id(&launch.core_id).await,
             None => self.cores.first().await,
-        }
-        .ok_or_else(|| wait_for(Unknown::NoCore))?;
+        };
+        self.attempts.note_core(attempt, core.is_some());
+        let core = core.ok_or_else(|| wait_for(Unknown::NoCore))?;
         if earlier.is_some()
             && let Some(found) = find_terminals(&core, attempt)
                 .await
@@ -230,7 +207,8 @@ impl AttemptLauncher {
             // Core refuses a second live terminal with this name.
             name: Some(terminal_name(attempt)),
             labels: Some(labels),
-            keep: Some(true),
+            // A kept terminal comes back as an empty shell when its agent is lost, which hides the loss.
+            keep: Some(false),
             no_parent: Some(true),
             no_notify: Some(true),
             ..Default::default()
@@ -257,7 +235,7 @@ impl AttemptLauncher {
 
     async fn stop(&self, terminal: &BotTerminal) -> Result<(), Unknown> {
         let attempt = terminal.label();
-        let launch = self.launch_of(attempt).await?;
+        let launch = self.attempts.launch_of(attempt).await?;
         let Some(launch) = launch else {
             return Ok(());
         };
@@ -270,7 +248,7 @@ impl AttemptLauncher {
         // Core answers a kill before the agent has ended, and until then it can still write.
         loop {
             let mut live = find_terminals(&core, attempt).await?;
-            live.retain(|terminal| terminal.state != TerminalState::Finished);
+            live.retain(runs);
             if live.is_empty() {
                 return Ok(());
             }
@@ -343,27 +321,6 @@ impl AttemptLauncher {
         .await?
     }
 
-    async fn launch_of(&self, attempt: &AttemptId) -> Result<Option<Launch>, AttemptsError> {
-        let (attempts, attempt) = (self.attempts.clone(), attempt.clone());
-        tokio::task::spawn_blocking(move || {
-            attempts.snapshot(|conn| {
-                Ok(conn
-                    .query_row(
-                        "SELECT core_id, directory FROM bot_attempt_launches WHERE attempt_id = ?1",
-                        [attempt.as_str()],
-                        |row| {
-                            Ok(Launch {
-                                core_id: row.get(0)?,
-                                directory: row.get::<_, String>(1)?.into(),
-                            })
-                        },
-                    )
-                    .optional()?)
-            })
-        })
-        .await?
-    }
-
     async fn store_terminal(
         &self,
         attempt: &AttemptId,
@@ -417,23 +374,6 @@ fn utf8(path: &Path) -> Result<String, NotStarted> {
     path.to_str()
         .map(ToOwned::to_owned)
         .ok_or_else(|| NotStarted::Failed(DirectoryError::NotUtf8(path.to_owned()).to_string()))
-}
-
-/// The terminals started for `attempt`, also finished ones.
-async fn find_terminals(core: &CoreSession, attempt: &AttemptId) -> Result<Vec<Terminal>, Unknown> {
-    let label = (
-        SIGO_BOT_ATTEMPT_LABEL.to_owned(),
-        attempt.as_str().to_owned(),
-    );
-    let list = core.terminal_list(TerminalListParams {
-        all: Some(true),
-        labels: Some(BTreeMap::from([label])),
-    });
-    match tokio::time::timeout(CORE_RPC_TIMEOUT, list).await {
-        Ok(Ok(found)) => Ok(found.terminals),
-        Ok(Err(error)) => Err(error.into()),
-        Err(_) => Err(Unknown::NoAnswer),
-    }
 }
 
 /// Tells an agent that runs from one that never got there. What happens to it later is not a start.
