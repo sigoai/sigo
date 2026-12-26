@@ -195,6 +195,32 @@ define_ids! {
     SkillId: 128, is_opaque;
     /// A **Bot turn**.
     TurnId: 128, is_opaque;
+    DecisionCardId: 128, is_opaque;
+    ToolCallId: 1024, is_opaque;
+    TurnMessageId: 128, is_opaque;
+    ConversationItemId: 128, is_opaque;
+    OperationId: 128, is_opaque;
+    CliSessionId: 1024, is_opaque;
+    RunId: 128, is_opaque;
+    DelegatedAnswerId: 128, is_opaque;
+    TaskCriterionId: 128, is_opaque;
+    ProofId: 128, is_opaque;
+    ProofMediaId: 128, is_opaque;
+    GuardrailRuleId: 128, is_opaque;
+    ReplyPartId: 128, is_opaque;
+    RoutineProposalId: 128, is_opaque;
+    WebhookRouteId: 128, is_opaque;
+    WebhookDeliveryId: 128, is_opaque;
+    RoutineOutputId: 128, is_opaque;
+    SkillVersionId: 128, is_opaque;
+    SnapshotKeyId: 128, is_opaque;
+    ArchivePageId: 128, is_opaque;
+    MigrationId: 128, is_opaque;
+    CredentialId: 128, is_opaque;
+    ModelId: 200, is_opaque;
+    ConnectorId: 128, is_opaque;
+    ExternalAccountId: 1024, is_opaque;
+    OAuthClientId: 1024, is_opaque;
     /// A **Document**.
     DocumentId: 128, is_opaque;
 }
