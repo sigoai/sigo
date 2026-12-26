@@ -34,7 +34,7 @@ fn scope(service: &str, account: &str, receipt: &str) -> WorkspaceReplicaScope {
     WorkspaceReplicaScope {
         service: service.to_owned(),
         account_id: AccountId::try_from(account.to_owned()).unwrap(),
-        receipt_id: Some(receipt.to_owned()),
+        receipt_id: Some(receipt.parse().unwrap()),
     }
 }
 
@@ -306,7 +306,7 @@ enum ModelOutcome {
 
 #[derive(Debug, Clone)]
 struct ModelEntry {
-    scope_key: String,
+    scope_key: WorkspaceScopeKey,
     workspace_id: String,
     mutation: ReplicaMutation,
     queued_at: i64,
@@ -341,7 +341,7 @@ struct Model {
     checkpoints: HashMap<String, i64>,
     outbox: Vec<ModelEntry>,
     staged: HashMap<String, Vec<ReplicaEntity>>,
-    revoked: HashSet<String>,
+    revoked: HashSet<WorkspaceScopeKey>,
     account_by_ws: HashMap<String, String>,
 }
 
@@ -671,7 +671,11 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
             assert!(store.receipt_revoked(&scope).await.unwrap());
             assert_eq!(store.catalog(&scope).await.unwrap(), None);
             let result = store
-                .read_task_list(&scope, workspace_id, &TaskFilters::default())
+                .read_task_list(
+                    &scope,
+                    &workspace_id.parse().unwrap(),
+                    &TaskFilters::default(),
+                )
                 .await
                 .unwrap();
             assert_eq!(result, Err(ReadContentError::WorkspaceUnavailable));
@@ -681,7 +685,11 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
             continue;
         }
         let task_list = store
-            .read_task_list(&scope, workspace_id, &TaskFilters::default())
+            .read_task_list(
+                &scope,
+                &workspace_id.parse().unwrap(),
+                &TaskFilters::default(),
+            )
             .await
             .unwrap()
             .expect("synced workspace");
@@ -694,7 +702,7 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
         for task_id in overlay_tasks.keys() {
             let expected_task = overlay_tasks.get(task_id);
             let actual = store
-                .read_task_view(&scope, workspace_id, None, Some(task_id))
+                .read_task_view(&scope, &workspace_id.parse().unwrap(), None, Some(task_id))
                 .await
                 .unwrap();
             match expected_task {
@@ -732,7 +740,7 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
 
         let expected_docs = model.expected_document_overlay(workspace_id);
         let actual_docs = store
-            .read_document_list(&scope, workspace_id)
+            .read_document_list(&scope, &workspace_id.parse().unwrap())
             .await
             .unwrap()
             .expect("synced workspace");
@@ -772,7 +780,7 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
                 overlay.map(|doc| (doc.title.clone(), doc.short_id.clone()))
             };
             let actual = store
-                .read_document_view(&scope, workspace_id, doc_id)
+                .read_document_view(&scope, &workspace_id.parse().unwrap(), doc_id)
                 .await
                 .unwrap();
             match expected {
@@ -795,7 +803,7 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
             .collect();
         sort_workspace_projects(&mut expected_projects);
         let actual_projects = store
-            .read_project_list(&scope, workspace_id)
+            .read_project_list(&scope, &workspace_id.parse().unwrap())
             .await
             .unwrap()
             .expect("synced workspace");
@@ -805,7 +813,7 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
         );
         for base in model.workspaces[workspace_id].projects.values() {
             let view = store
-                .read_project_view(&scope, workspace_id, &base.id)
+                .read_project_view(&scope, &workspace_id.parse().unwrap(), &base.id)
                 .await
                 .unwrap()
                 .expect("project view");
@@ -895,7 +903,7 @@ async fn setup() -> (WorkspaceReplicaStore, Model, Arc<FakeClock>) {
             store
                 .apply_snapshot(
                     &scope,
-                    id,
+                    &id.parse().unwrap(),
                     0,
                     entries.clone(),
                     WorkspaceSyncMetadata {
@@ -1141,7 +1149,7 @@ fn build_mutation(mid: u8, kind: u8, variant: u8) -> ReplicaMutation {
     let mutation_id = mutation_id(mid);
     match kind % 4 {
         0 => ReplicaMutation {
-            mutation_id: mutation_id.clone(),
+            mutation_id: mutation_id.clone().parse().unwrap(),
             mutation_type: CREATE_TASK_MUTATION.to_owned(),
             payload: json!({
                 "id": format!("task-{mutation_id}"),
@@ -1149,7 +1157,7 @@ fn build_mutation(mid: u8, kind: u8, variant: u8) -> ReplicaMutation {
             }),
         },
         1 => ReplicaMutation {
-            mutation_id,
+            mutation_id: mutation_id.parse().unwrap(),
             mutation_type: UPDATE_TASK_MUTATION.to_owned(),
             payload: json!({
                 "id": TASK_IDS[variant as usize % TASK_IDS.len()],
@@ -1157,7 +1165,7 @@ fn build_mutation(mid: u8, kind: u8, variant: u8) -> ReplicaMutation {
             }),
         },
         2 => ReplicaMutation {
-            mutation_id: mutation_id.clone(),
+            mutation_id: mutation_id.clone().parse().unwrap(),
             mutation_type: COMMENT_TASK_MUTATION.to_owned(),
             payload: json!({
                 "id": mutation_id,
@@ -1166,7 +1174,7 @@ fn build_mutation(mid: u8, kind: u8, variant: u8) -> ReplicaMutation {
             }),
         },
         _ => ReplicaMutation {
-            mutation_id,
+            mutation_id: mutation_id.parse().unwrap(),
             mutation_type: CREATE_DOCUMENT_MUTATION.to_owned(),
             payload: json!({
                 "id": DOC_IDS[variant as usize % DOC_IDS.len()],
@@ -1195,7 +1203,7 @@ proptest! {
                     let scope = Model::scope_for(target.workspace_id);
                     let (store_change, _entity, _collection) = build_change(change);
                     let actual = store
-                        .apply_delta(&scope, target.workspace_id, seq, store_change).await
+                        .apply_delta(&scope, &target.workspace_id.parse().unwrap(), seq, store_change).await
                         .unwrap();
                     let expected = if model.is_revoked(target.workspace_id) {
                         SyncResult::Unavailable
@@ -1218,7 +1226,7 @@ proptest! {
                     let scope = Model::scope_for(target.workspace_id);
                     let entries = snapshot_entries(variant);
                     let begin = store
-                        .begin_snapshot_staging(&scope, target.workspace_id).await
+                        .begin_snapshot_staging(&scope, &target.workspace_id.parse().unwrap()).await
                         .unwrap();
                     if model.is_revoked(target.workspace_id) {
                         prop_assert_eq!(begin, SyncResult::Unavailable);
@@ -1227,7 +1235,7 @@ proptest! {
                         for chunk in entries.chunks(3) {
                             prop_assert_eq!(
                                 store
-                                    .stage_snapshot_chunk(&scope, target.workspace_id, chunk.to_vec()).await
+                                    .stage_snapshot_chunk(&scope, &target.workspace_id.parse().unwrap(), chunk.to_vec()).await
                                     .unwrap(),
                                 SyncResult::Ok
                             );
@@ -1248,7 +1256,7 @@ proptest! {
                                     store
                                         .commit_staged_snapshot(
                                             &scope,
-                                            target.workspace_id,
+                                            &target.workspace_id.parse().unwrap(),
                                             commit_seq,
                                             metadata
                                         ).await
@@ -1264,7 +1272,7 @@ proptest! {
                             }
                             1 => {
                                 store
-                                    .abort_snapshot_staging(&scope, target.workspace_id).await
+                                    .abort_snapshot_staging(&scope, &target.workspace_id.parse().unwrap()).await
                                     .unwrap();
                                 model.staged.remove(target.workspace_id);
                             }
@@ -1277,7 +1285,7 @@ proptest! {
                     let scope = Model::scope_for(target.workspace_id);
                     let mutation = build_mutation(mid, kind, variant);
                     let actual = store
-                        .enqueue(&scope, target.workspace_id, mutation.clone()).await
+                        .enqueue(&scope, &target.workspace_id.parse().unwrap(), mutation.clone()).await
                         .unwrap();
                     let expected = if model.is_revoked(target.workspace_id) {
                         EnqueueResult::Unavailable
@@ -1328,7 +1336,7 @@ proptest! {
                                     expected_entry.mutation.mutation_id.clone()
                                 );
                                 prop_assert_eq!(
-                                    store_entry.workspace_id.clone(),
+                                    store_entry.workspace_id.to_string(),
                                     expected_entry.workspace_id.clone()
                                 );
                                 prop_assert_eq!(

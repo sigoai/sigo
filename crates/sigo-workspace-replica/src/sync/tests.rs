@@ -113,7 +113,7 @@ fn credential(service: String) -> ReplicaCredential {
         scope: WorkspaceReplicaScope {
             service,
             account_id: AccountId::try_from("acct-1".to_owned()).unwrap(),
-            receipt_id: Some("receipt-1".to_owned()),
+            receipt_id: Some("receipt-1".parse().unwrap()),
         },
         bearer: SecretString::new("fixture-bearer".to_owned()),
     }
@@ -145,7 +145,13 @@ async fn seeded_store(scope: &WorkspaceReplicaScope) -> WorkspaceReplicaStore {
         role: WorkspaceRole::Owner,
     };
     store
-        .apply_snapshot(scope, WORKSPACE_ID, 1, vec![task], metadata)
+        .apply_snapshot(
+            scope,
+            &WORKSPACE_ID.parse().unwrap(),
+            1,
+            vec![task],
+            metadata,
+        )
         .await
         .unwrap();
     store
@@ -181,7 +187,7 @@ async fn pull(store: &WorkspaceReplicaStore, credential: &ReplicaCredential) -> 
     pull_workspace_replica(
         store,
         credential,
-        WORKSPACE_ID,
+        &WORKSPACE_ID.parse().unwrap(),
         Duration::from_secs(5),
         cancelled,
     )
@@ -212,7 +218,7 @@ async fn an_unreadable_pull_fails_and_keeps_the_last_valid_rows() {
         server.await.unwrap();
         assert_eq!(
             store
-                .checkpoint(&credential.scope, WORKSPACE_ID)
+                .checkpoint(&credential.scope, &WORKSPACE_ID.parse().unwrap())
                 .await
                 .unwrap(),
             Some(1),
@@ -276,7 +282,7 @@ async fn a_refused_contract_version_ends_the_sync_loop_without_retrying() {
             sync_workspace_replica(
                 store.clone(),
                 credential.clone(),
-                WORKSPACE_ID.to_owned(),
+                WORKSPACE_ID.parse().unwrap(),
                 cancelled,
                 || {},
                 || panic!("never caught up"),
@@ -289,7 +295,7 @@ async fn a_refused_contract_version_ends_the_sync_loop_without_retrying() {
         assert_eq!(attempts.load(Ordering::SeqCst), 1);
         assert_eq!(
             store
-                .checkpoint(&credential.scope, WORKSPACE_ID)
+                .checkpoint(&credential.scope, &WORKSPACE_ID.parse().unwrap())
                 .await
                 .unwrap(),
             Some(1),
@@ -321,12 +327,16 @@ async fn a_refused_rpc_reports_the_required_version_and_keeps_the_outbox() {
     let sending = credential(origin);
     let store = seeded_store(&sending.scope).await;
     let mutation = ReplicaMutation {
-        mutation_id: uuid::Uuid::new_v4().to_string(),
+        mutation_id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
         mutation_type: "tasks.update".to_owned(),
         payload: json!({ "id": "task-1", "title": "Queued" }),
     };
     store
-        .enqueue(&sending.scope, WORKSPACE_ID, mutation.clone())
+        .enqueue(
+            &sending.scope,
+            &WORKSPACE_ID.parse().unwrap(),
+            mutation.clone(),
+        )
         .await
         .unwrap();
     let (_cancel, cancelled) = watch::channel(false);
@@ -423,7 +433,7 @@ async fn the_manager_reports_the_mismatch_and_refuses_writes_without_spinning() 
     let mutate = |wait| MutateRequest {
         credential: credential.clone(),
         workspace_id: WORKSPACE_ID.to_owned(),
-        mutation_id: uuid::Uuid::new_v4().to_string(),
+        mutation_id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
         mutation_type: "tasks.create".to_owned(),
         payload_json: json!({ "id": "task-9", "title": "Refused" }).to_string(),
         wait,

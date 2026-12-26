@@ -4,6 +4,7 @@
 use crate::sort_key::{document_short_id_from_id, generate_trailing_sort_key};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::AccountId;
+use sigo_types::id::ReceiptId;
 use unicode_normalization::UnicodeNormalization;
 
 pub const REPLICA_DATABASE_FILE: &str = "workspace-replica.sqlite";
@@ -30,18 +31,28 @@ pub const WORKSPACE_MUTATION_RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 pub struct WorkspaceReplicaScope {
     pub service: String,
     pub account_id: AccountId,
-    pub receipt_id: Option<String>,
+    pub receipt_id: Option<ReceiptId>,
 }
 
 impl WorkspaceReplicaScope {
-    pub fn scope_key(&self) -> String {
-        workspace_scope_key(&self.service, self.account_id.as_str())
+    pub fn scope_key(&self) -> WorkspaceScopeKey {
+        workspace_scope_key(&self.service, &self.account_id)
+    }
+}
+
+/// A composite key serialized exactly as the service and account tuple on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct WorkspaceScopeKey(String);
+
+impl rusqlite::ToSql for WorkspaceScopeKey {
+    fn to_sql(&self, assign: rusqlite::types::Assign<'_>) -> rusqlite::Result<()> {
+        self.0.to_sql(assign)
     }
 }
 
 /// Canonical SQLite scope key matching `crates/sigo-cli/src/completion.rs` and TS `workspaceScopeKey`.
-pub fn workspace_scope_key(service: &str, account_id: &str) -> String {
-    serde_json::json!([service, account_id]).to_string()
+pub fn workspace_scope_key(service: &str, account_id: &AccountId) -> WorkspaceScopeKey {
+    WorkspaceScopeKey(serde_json::json!([service, account_id]).to_string())
 }
 
 pub fn is_replica_collection(collection: &str) -> bool {

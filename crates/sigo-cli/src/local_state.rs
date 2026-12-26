@@ -119,13 +119,14 @@ pub async fn forget_local_replica_best_effort(
     if !tokio::fs::try_exists(replica_path).await.unwrap_or(false) {
         return;
     }
-    let Ok(account_id) = AccountId::try_from(account_id.to_owned()) else {
+    let (Ok(account_id), Ok(receipt_id)) = (AccountId::try_from(account_id), receipt_id.parse())
+    else {
         return;
     };
     let scope = WorkspaceReplicaScope {
         service: service_origin.to_owned(),
         account_id,
-        receipt_id: Some(receipt_id.to_owned()),
+        receipt_id: Some(receipt_id),
     };
     let _ = forget_stopped_workspace_replica(state_dir, &scope).await;
 }

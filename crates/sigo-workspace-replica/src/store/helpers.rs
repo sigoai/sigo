@@ -1,5 +1,6 @@
 use crate::mutations::{ReplicaChange, WorkspaceSyncMetadata};
 use crate::store::invalid_data;
+use crate::types::WorkspaceScopeKey;
 use crate::types::{
     TASK_COMMENTS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskRow,
     TaskStatusRow, format_task_identifier,
@@ -7,17 +8,18 @@ use crate::types::{
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
 use sigo_store::StoreError;
+use sigo_types::id::WorkspaceId;
 use std::collections::HashMap;
 
 pub(super) fn read_workspace_tx(
     conn: &Connection,
-    scope_id: &str,
-    workspace_id: &str,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
 ) -> Result<Option<Workspace>, StoreError> {
     let raw: Option<String> = conn
         .query_row(
             "SELECT data FROM replica_workspaces WHERE scope_id = ?1 AND id = ?2",
-            params![scope_id, workspace_id],
+            params![scope_id, workspace_id.as_str()],
             |r| r.get(0),
         )
         .optional()?;
@@ -33,23 +35,23 @@ pub(super) fn read_workspace_tx(
 
 pub(super) fn remove_workspace_tx(
     conn: &Connection,
-    scope_id: &str,
-    workspace_id: &str,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
 ) -> Result<bool, StoreError> {
     let removed = conn.execute(
         "DELETE FROM replica_workspaces WHERE scope_id = ?1 AND id = ?2",
-        params![scope_id, workspace_id],
+        params![scope_id, workspace_id.as_str()],
     )?;
     conn.execute(
         "UPDATE replica_scopes SET default_id = NULL WHERE id = ?1 AND default_id = ?2",
-        params![scope_id, workspace_id],
+        params![scope_id, workspace_id.as_str()],
     )?;
     Ok(removed > 0)
 }
 
 pub(super) fn update_workspace_metadata(
     conn: &Connection,
-    scope_id: &str,
+    scope_id: &WorkspaceScopeKey,
     workspace: &Workspace,
     metadata: &WorkspaceSyncMetadata,
 ) -> Result<(), StoreError> {
@@ -69,12 +71,12 @@ pub(super) fn update_workspace_metadata(
 
 pub(super) fn read_task_checkpoint(
     conn: &Connection,
-    scope_id: &str,
-    workspace_id: &str,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
 ) -> Result<Option<(i64, i64)>, StoreError> {
     conn.query_row(
         "SELECT seq, synced_at FROM replica_sync WHERE scope_id = ?1 AND workspace_id = ?2",
-        params![scope_id, workspace_id],
+        params![scope_id, workspace_id.as_str()],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )
     .optional()
@@ -83,8 +85,8 @@ pub(super) fn read_task_checkpoint(
 
 pub(super) fn write_task_checkpoint(
     conn: &Connection,
-    scope_id: &str,
-    workspace_id: &str,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
     seq: i64,
     now_ms: i64,
 ) -> Result<(), StoreError> {
@@ -92,15 +94,15 @@ pub(super) fn write_task_checkpoint(
         "INSERT INTO replica_sync (scope_id, workspace_id, seq, synced_at) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (scope_id, workspace_id) DO UPDATE
            SET seq = excluded.seq, synced_at = excluded.synced_at",
-        params![scope_id, workspace_id, seq, now_ms],
+        params![scope_id, workspace_id.as_str(), seq, now_ms],
     )?;
     Ok(())
 }
 
 pub(super) fn apply_replica_change_tx(
     conn: &Connection,
-    scope_id: &str,
-    workspace_id: &str,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
     change: &ReplicaChange,
 ) -> Result<(), StoreError> {
     match change {
@@ -112,7 +114,7 @@ pub(super) fn apply_replica_change_tx(
                    SET number = excluded.number, data = excluded.data",
                 params![
                     scope_id,
-                    workspace_id,
+                    workspace_id.as_str(),
                     entity.collection,
                     entity.id,
                     entity.number,
@@ -124,7 +126,7 @@ pub(super) fn apply_replica_change_tx(
             conn.execute(
                 "DELETE FROM replica_entities
                  WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-                params![scope_id, workspace_id, collection, id],
+                params![scope_id, workspace_id.as_str(), collection, id],
             )?;
         }
     }
@@ -142,15 +144,15 @@ pub(super) fn parse_replica_task(workspace: &Workspace, raw: &str) -> Result<Tas
 
 pub(super) fn read_task_statuses(
     conn: &Connection,
-    scope_id: &str,
-    workspace_id: &str,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
 ) -> Result<Vec<TaskStatusRow>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT data FROM replica_entities
          WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
     )?;
     let rows = stmt.query_map(
-        params![scope_id, workspace_id, TASK_STATUSES_COLLECTION],
+        params![scope_id, workspace_id.as_str(), TASK_STATUSES_COLLECTION],
         |r| r.get::<_, String>(0),
     )?;
     let mut statuses = Vec::new();
@@ -165,7 +167,7 @@ pub(super) fn read_task_statuses(
 
 pub(super) fn read_all_tasks(
     conn: &Connection,
-    scope_id: &str,
+    scope_id: &WorkspaceScopeKey,
     workspace: &Workspace,
 ) -> Result<Vec<TaskRow>, StoreError> {
     let mut stmt = conn.prepare(
@@ -185,8 +187,8 @@ pub(super) fn read_all_tasks(
 
 pub(super) fn read_task_comments(
     conn: &Connection,
-    scope_id: &str,
-    workspace_id: &str,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
     task_id: &str,
 ) -> Result<Vec<TaskComment>, StoreError> {
     let mut stmt = conn.prepare(
@@ -196,7 +198,12 @@ pub(super) fn read_task_comments(
          ORDER BY json_extract(data, '$.createdAt'), id",
     )?;
     let rows = stmt.query_map(
-        params![scope_id, workspace_id, TASK_COMMENTS_COLLECTION, task_id],
+        params![
+            scope_id,
+            workspace_id.as_str(),
+            TASK_COMMENTS_COLLECTION,
+            task_id
+        ],
         |r| r.get::<_, String>(0),
     )?;
     let mut comments = Vec::new();
@@ -211,7 +218,7 @@ pub(super) fn read_task_comments(
 
 pub(super) fn load_cached_task(
     conn: &Connection,
-    scope_id: &str,
+    scope_id: &WorkspaceScopeKey,
     workspace: &Workspace,
     cache: &mut HashMap<String, Option<TaskRow>>,
     task_id: &str,

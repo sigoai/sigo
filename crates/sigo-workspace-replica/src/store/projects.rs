@@ -1,3 +1,5 @@
+use crate::types::WorkspaceScopeKey;
+use sigo_types::id::WorkspaceId;
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -35,7 +37,7 @@ impl WorkspaceReplicaStore {
     pub async fn read_project_list(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
     ) -> Result<Result<ProjectListSnapshot, ReadContentError>, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
@@ -44,13 +46,13 @@ impl WorkspaceReplicaStore {
         let now_ms = self.now_ms();
         self.backend
             .read(move |conn| {
-                if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 }
                 let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 };
-                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace_id)?
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
@@ -81,7 +83,7 @@ impl WorkspaceReplicaStore {
     pub async fn read_project_view(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         reference: &str,
     ) -> Result<Result<ProjectViewSnapshot, ReadContentError>, StoreError> {
         let scope_id = scope.scope_key();
@@ -92,13 +94,13 @@ impl WorkspaceReplicaStore {
         let now_ms = self.now_ms();
         self.backend
             .read(move |conn| {
-                if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 }
                 let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 };
-                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace_id)?
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
@@ -123,9 +125,9 @@ impl WorkspaceReplicaStore {
                 let overlay = if workspace.role == WorkspaceRole::Guest {
                     Vec::new()
                 } else {
-                    read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
+                    read_mutation_overlay(conn, &scope_id, &workspace_id, seq)?
                 };
-                let statuses = read_task_statuses(conn, &scope_id, &workspace.id)?;
+                let statuses = read_task_statuses(conn, &scope_id, &workspace_id)?;
                 let raw_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
                 let projected_tasks =
                     optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id);
@@ -162,7 +164,7 @@ impl WorkspaceReplicaStore {
 
 pub(super) fn read_projected_project_rows(
     conn: &Connection,
-    scope_id: &str,
+    scope_id: &WorkspaceScopeKey,
     account_id: &str,
     workspace: &Workspace,
     seq: i64,
@@ -205,7 +207,11 @@ pub(super) fn read_projected_project_rows(
         return Ok(projected.into_values().collect());
     }
 
-    let overlay = read_mutation_overlay(conn, scope_id, &workspace.id, seq)?;
+    let workspace_id: WorkspaceId = workspace
+        .id
+        .parse()
+        .map_err(|err| invalid_data(format!("invalid workspace ID: {err}")))?;
+    let overlay = read_mutation_overlay(conn, scope_id, &workspace_id, seq)?;
     if overlay.is_empty() {
         return Ok(projected.into_values().collect());
     }
@@ -217,7 +223,7 @@ pub(super) fn read_projected_project_rows(
         let mtype = entry.mutation.mutation_type.as_str();
         if mtype == CREATE_TASK_MUTATION || mtype == UPDATE_TASK_MUTATION {
             if statuses.is_none() {
-                statuses = Some(read_task_statuses(conn, scope_id, &workspace.id)?);
+                statuses = Some(read_task_statuses(conn, scope_id, &workspace_id)?);
             }
             let status_list = statuses.as_deref().unwrap_or(&[]);
             let Some(tid) = entry.mutation.payload.get("id").and_then(Value::as_str) else {

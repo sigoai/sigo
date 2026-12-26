@@ -1,5 +1,6 @@
 //! RPC handler implementations over the Workspace replica manager.
 
+use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
 use std::time::{Duration, Instant};
 
 use sigo_protocol::workspaces::v1::{
@@ -28,7 +29,7 @@ use crate::proto::{
 };
 use crate::types::{
     CREATE_DOCUMENT_MUTATION, GET_DOCUMENT_QUERY, TaskPriority, WorkspaceDocument,
-    WorkspaceReplicaScope, workspace_scope_key,
+    WorkspaceReplicaScope,
 };
 
 impl WorkspaceReplicaManager {
@@ -57,12 +58,16 @@ impl WorkspaceReplicaManager {
         &self,
         req: SelectWorkspaceRequest,
     ) -> Result<SelectWorkspaceResponse, ReplicaError> {
+        let workspace_id: WorkspaceId = req
+            .workspace_id
+            .parse()
+            .map_err(|_| ReplicaError::unavailable_workspace())?;
         let cred = req.credential.unwrap_or_default();
         let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
         self.ensure_catalog_fresh(&store, &credential, &guard.key)
             .await?;
         let selected = store
-            .select(&credential.scope, &req.workspace_id)
+            .select(&credential.scope, &workspace_id)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
         if !selected {
@@ -75,9 +80,13 @@ impl WorkspaceReplicaManager {
         &self,
         req: ListTasksRequest,
     ) -> Result<ListTasksResponse, ReplicaError> {
+        let workspace_id: WorkspaceId = req
+            .workspace_id
+            .parse()
+            .map_err(|_| ReplicaError::unavailable_workspace())?;
         let cred = req.credential.unwrap_or_default();
         let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let proto_filters = req.filters.unwrap_or_default();
         let priority = if proto_filters.priority.is_empty() {
@@ -95,7 +104,7 @@ impl WorkspaceReplicaManager {
             search: (!proto_filters.search.is_empty()).then_some(proto_filters.search),
         };
         let read = store
-            .read_task_list(&credential.scope, &req.workspace_id, &filters)
+            .read_task_list(&credential.scope, &workspace_id, &filters)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
         let snapshot = read.map_err(|err| map_read_content_error(&err))?;
@@ -111,9 +120,13 @@ impl WorkspaceReplicaManager {
         &self,
         req: GetTaskRequest,
     ) -> Result<GetTaskResponse, ReplicaError> {
+        let workspace_id: WorkspaceId = req
+            .workspace_id
+            .parse()
+            .map_err(|_| ReplicaError::unavailable_workspace())?;
         let cred = req.credential.unwrap_or_default();
         let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let number = req.has_number.then_some(req.number);
         let task_id = (!req.task_id.is_empty()).then_some(req.task_id.as_str());
@@ -123,7 +136,7 @@ impl WorkspaceReplicaManager {
             ));
         }
         let read = store
-            .read_task_view(&credential.scope, &req.workspace_id, number, task_id)
+            .read_task_view(&credential.scope, &workspace_id, number, task_id)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
         let snapshot = read.map_err(|err| map_read_content_error(&err))?;
@@ -142,12 +155,16 @@ impl WorkspaceReplicaManager {
         &self,
         req: ListDocumentsRequest,
     ) -> Result<ListDocumentsResponse, ReplicaError> {
+        let workspace_id: WorkspaceId = req
+            .workspace_id
+            .parse()
+            .map_err(|_| ReplicaError::unavailable_workspace())?;
         let cred = req.credential.unwrap_or_default();
         let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let read = store
-            .read_document_list(&credential.scope, &req.workspace_id)
+            .read_document_list(&credential.scope, &workspace_id)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
         let snapshot = read.map_err(|err| map_read_content_error(&err))?;
@@ -166,15 +183,19 @@ impl WorkspaceReplicaManager {
         &self,
         req: GetDocumentRequest,
     ) -> Result<GetDocumentResponse, ReplicaError> {
+        let workspace_id: WorkspaceId = req
+            .workspace_id
+            .parse()
+            .map_err(|_| ReplicaError::unavailable_workspace())?;
         let cred = req.credential.unwrap_or_default();
         let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
         if uuid::Uuid::parse_str(&req.document_id).is_err() {
             return Err(ReplicaError::usage("No Document matches that reference."));
         }
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let read = store
-            .read_document_view(&credential.scope, &req.workspace_id, &req.document_id)
+            .read_document_view(&credential.scope, &workspace_id, &req.document_id)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
         let mut snapshot = read.map_err(|err| map_read_content_error(&err))?;
@@ -185,7 +206,7 @@ impl WorkspaceReplicaManager {
             && let Ok(output) = client
                 .query_workspace(
                     credential.bearer.expose_secret(),
-                    &req.workspace_id,
+                    workspace_id.as_str(),
                     &WorkspaceQueryInput {
                         query_type: GET_DOCUMENT_QUERY.to_owned(),
                         payload: serde_json::Value::String(req.document_id.clone()),
@@ -212,12 +233,16 @@ impl WorkspaceReplicaManager {
         &self,
         req: ListProjectsRequest,
     ) -> Result<ListProjectsResponse, ReplicaError> {
+        let workspace_id: WorkspaceId = req
+            .workspace_id
+            .parse()
+            .map_err(|_| ReplicaError::unavailable_workspace())?;
         let cred = req.credential.unwrap_or_default();
         let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let read = store
-            .read_project_list(&credential.scope, &req.workspace_id)
+            .read_project_list(&credential.scope, &workspace_id)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
         let snapshot = read.map_err(|err| map_read_content_error(&err))?;
@@ -232,6 +257,10 @@ impl WorkspaceReplicaManager {
         &self,
         req: GetProjectRequest,
     ) -> Result<GetProjectResponse, ReplicaError> {
+        let workspace_id: WorkspaceId = req
+            .workspace_id
+            .parse()
+            .map_err(|_| ReplicaError::unavailable_workspace())?;
         let cred = req.credential.unwrap_or_default();
         let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
         let reference = req.reference.trim();
@@ -240,10 +269,10 @@ impl WorkspaceReplicaManager {
                 "Enter a Project name, ID, or short reference.",
             ));
         }
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let read = store
-            .read_project_view(&credential.scope, &req.workspace_id, reference)
+            .read_project_view(&credential.scope, &workspace_id, reference)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
         let snapshot = read.map_err(|err| map_read_content_error(&err))?;
@@ -259,12 +288,20 @@ impl WorkspaceReplicaManager {
         &self,
         req: MutateRequest,
     ) -> Result<MutateResponse, ReplicaError> {
+        let workspace_id: WorkspaceId = req
+            .workspace_id
+            .parse()
+            .map_err(|_| ReplicaError::unavailable_workspace())?;
         let cred = req.credential.unwrap_or_default();
         let (store, credential, _guard) = self.prepare_request(&cred.service, &cred.token).await?;
         let payload: serde_json::Value = serde_json::from_str(&req.payload_json)
             .map_err(|_| ReplicaError::usage("Invalid mutation payload JSON."))?;
+        let mutation_id: WorkspaceMutationId = req
+            .mutation_id
+            .parse()
+            .map_err(|_| ReplicaError::usage("Invalid mutation ID."))?;
         let mutation = ReplicaMutation {
-            mutation_id: req.mutation_id.clone(),
+            mutation_id: mutation_id.clone(),
             mutation_type: req.mutation_type,
             payload,
         };
@@ -282,7 +319,7 @@ impl WorkspaceReplicaManager {
             return Err(mismatch.into());
         }
         match store
-            .enqueue(&credential.scope, &req.workspace_id, mutation)
+            .enqueue(&credential.scope, &workspace_id, mutation)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?
         {
@@ -305,12 +342,12 @@ impl WorkspaceReplicaManager {
             let deadline = Instant::now() + Duration::from_millis(MUTATION_WAIT_MS);
             loop {
                 let outcome = store
-                    .outcome(&credential.scope, &req.workspace_id, &req.mutation_id)
+                    .outcome(&credential.scope, &workspace_id, &mutation_id)
                     .await
                     .map_err(|err| ReplicaError::failed(err.to_string()))?;
                 match outcome {
                     Some(MutationOutcome::Confirmed { result, .. }) => {
-                        self.ensure_workspace_stream(&store, &credential, &req.workspace_id)
+                        self.ensure_workspace_stream(&store, &credential, &workspace_id)
                             .await;
                         let result_json =
                             serde_json::to_string(&result).unwrap_or_else(|_| "null".to_owned());
@@ -377,7 +414,7 @@ impl WorkspaceReplicaManager {
                         // The Service refused it before applying anything. Reporting a failure while
                         // keeping it queued would let it apply later without the caller knowing.
                         store
-                            .discard_pending(&credential.scope, &req.workspace_id, &req.mutation_id)
+                            .discard_pending(&credential.scope, &workspace_id, &mutation_id)
                             .await
                             .map_err(|err| ReplicaError::failed(err.to_string()))?;
                         return Err(mismatch.into());
@@ -410,7 +447,11 @@ impl WorkspaceReplicaManager {
         let scope = WorkspaceReplicaScope {
             service: origin.as_str().to_owned(),
             account_id,
-            receipt_id: Some(req.receipt_id),
+            receipt_id: Some(
+                req.receipt_id
+                    .parse()
+                    .map_err(|_| ReplicaError::usage("Invalid forget scope."))?,
+            ),
         };
         let db_exists = self
             .inner
@@ -422,7 +463,7 @@ impl WorkspaceReplicaManager {
             self.forget_scope(&store, &scope).await;
         } else {
             // Still fence any in-memory tokens/generations even if DB wasn't created yet.
-            let key = workspace_scope_key(&scope.service, scope.account_id.as_str());
+            let key = scope.scope_key();
             let mut guard = self.inner.state.lock_unpoisoned();
             let next_gen = guard.generations.get(&key).copied().unwrap_or(0) + 1;
             guard.generations.insert(key.clone(), next_gen);

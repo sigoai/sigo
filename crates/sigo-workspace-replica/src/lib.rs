@@ -91,7 +91,7 @@ pub use types::{
     TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskListRow, TaskPriority,
     TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow,
     UPDATE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS, WorkspaceDocument,
-    WorkspaceDocumentListItem, WorkspaceReplicaScope, default_task_statuses,
+    WorkspaceDocumentListItem, WorkspaceReplicaScope, WorkspaceScopeKey, default_task_statuses,
     find_task_status_by_name, format_task_identifier, is_replica_collection, is_valid_iso_date,
     is_valid_workspace_key, parse_task_identifier, resolve_task_status, suggest_task_statuses,
     task_status_for_role, task_status_name_key, task_status_names_similar, workspace_scope_key,

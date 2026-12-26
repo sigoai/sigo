@@ -59,8 +59,8 @@ struct TargetRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompletionScope {
     pub service: String,
-    pub account_id: String,
-    pub receipt_id: String,
+    pub account_id: sigo_types::id::AccountId,
+    pub receipt_id: sigo_types::id::ReceiptId,
     pub local_link_at: Option<i64>,
 }
 
@@ -406,8 +406,8 @@ fn read_completion_scope_snapshot(
     }
     let scope = CompletionScope {
         service: service.to_owned(),
-        account_id: saved.account_id,
-        receipt_id: saved.receipt_id,
+        account_id: saved.account_id.parse().ok()?,
+        receipt_id: saved.receipt_id.parse().ok()?,
         local_link_at: None,
     };
     Some((scope, CompletionScopeStamp { path, meta }))
@@ -478,7 +478,11 @@ fn read_local_agents(state: &Path) -> Vec<String> {
 fn read_completion_computers(state: &Path, scope: &CompletionScope) -> Vec<CachedComputer> {
     let file = hashed_cache_file(
         "computers",
-        &[&scope.service, &scope.account_id, &scope.receipt_id],
+        &[
+            &scope.service,
+            scope.account_id.as_str(),
+            scope.receipt_id.as_str(),
+        ],
     );
     let Some(parsed): Option<ComputersFile> = read_cli_cache_json(state, &file) else {
         return Vec::new();
@@ -516,8 +520,8 @@ fn read_remote_agents(
         "remote-agents",
         &[
             &scope.service,
-            &scope.account_id,
-            &scope.receipt_id,
+            scope.account_id.as_str(),
+            scope.receipt_id.as_str(),
             &link_at_str,
             &computer.id,
             generation,
@@ -541,7 +545,10 @@ fn read_remote_agents(
 fn completion_receipt_revoked(state: &Path, scope: &CompletionScope) -> bool {
     sigo_workspace_replica::completion_receipt_revoked(
         state,
-        workspace_scope_key(scope),
+        Some(sigo_workspace_replica::workspace_scope_key(
+            &scope.service,
+            &scope.account_id,
+        )),
         &scope.receipt_id,
     )
 }
@@ -552,9 +559,7 @@ fn read_task_completion(
     prefix_lower: &str,
     workspace: Option<&str>,
 ) -> Vec<Candidate> {
-    let Some(scope_id) = workspace_scope_key(scope) else {
-        return Vec::new();
-    };
+    let scope_id = sigo_workspace_replica::workspace_scope_key(&scope.service, &scope.account_id);
     sigo_workspace_replica::completion_task_candidates(
         state,
         &scope_id,
@@ -607,7 +612,11 @@ pub fn save_completion_computers(
     }
     let file = hashed_cache_file(
         "computers",
-        &[&scope.service, &scope.account_id, &scope.receipt_id],
+        &[
+            &scope.service,
+            scope.account_id.as_str(),
+            scope.receipt_id.as_str(),
+        ],
     );
     let trimmed: Vec<CachedComputer> = computers
         .iter()
@@ -645,8 +654,8 @@ pub fn save_remote_agent_names(
         "remote-agents",
         &[
             &scope.service,
-            &scope.account_id,
-            &scope.receipt_id,
+            scope.account_id.as_str(),
+            scope.receipt_id.as_str(),
             computer_id,
             generation,
         ],
@@ -831,10 +840,6 @@ fn hashed_cache_file(prefix: &str, key: &[&str]) -> String {
         let _ = write!(&mut hex, "{byte:02x}");
     }
     format!("{prefix}-{hex}.json")
-}
-
-fn workspace_scope_key(scope: &CompletionScope) -> Option<String> {
-    serde_json::to_string(&[scope.service.as_str(), scope.account_id.as_str()]).ok()
 }
 
 fn is_valid_cached_name(value: &str) -> bool {

@@ -1,3 +1,4 @@
+use sigo_types::id::WorkspaceId;
 use std::collections::HashSet;
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
@@ -22,7 +23,7 @@ impl WorkspaceReplicaStore {
         let now_ms = self.now_ms();
         self.backend
             .read(move |conn| {
-                if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
                     return Ok(None);
                 }
                 let row: Option<(i64, Option<String>)> = conn
@@ -72,7 +73,7 @@ impl WorkspaceReplicaStore {
                 let mut removed = false;
                 let saved = {
                     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                    if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                    if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
                         false
                     } else {
                         tx.execute(
@@ -81,11 +82,11 @@ impl WorkspaceReplicaStore {
                         params![scope_id, service, now_ms],
                     )?;
                         let retained: HashSet<&str> = rows.iter().map(|r| r.id.as_str()).collect();
-                        let existing_ids: Vec<String> = {
+                        let existing_ids: Vec<WorkspaceId> = {
                             let mut stmt = tx
                                 .prepare("SELECT id FROM replica_workspaces WHERE scope_id = ?1")?;
                             let mapped =
-                                stmt.query_map(params![scope_id], |r| r.get::<_, String>(0))?;
+                                stmt.query_map(params![scope_id], |r| sigo_store::row_id(r, 0))?;
                             let mut ids = Vec::new();
                             for id in mapped {
                                 ids.push(id?);
@@ -124,7 +125,7 @@ impl WorkspaceReplicaStore {
     pub async fn select(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
     ) -> Result<bool, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
@@ -132,13 +133,13 @@ impl WorkspaceReplicaStore {
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
                     return Ok(false);
                 }
                 let changed = tx.execute(
                     "UPDATE replica_scopes SET default_id = ?1 WHERE id = ?2
                  AND EXISTS (SELECT 1 FROM replica_workspaces WHERE scope_id = ?2 AND id = ?1)",
-                    params![workspace_id, scope_id],
+                    params![workspace_id.as_str(), scope_id],
                 )?;
                 tx.commit()?;
                 Ok(changed == 1)
@@ -148,7 +149,7 @@ impl WorkspaceReplicaStore {
     pub async fn remove_workspace(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
     ) -> Result<(), StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
@@ -157,7 +158,7 @@ impl WorkspaceReplicaStore {
             .write(move |conn| {
                 let removed = {
                     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                    if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                    if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
                         false
                     } else {
                         let changed = remove_workspace_tx(&tx, &scope_id, &workspace_id)?;
@@ -175,21 +176,21 @@ impl WorkspaceReplicaStore {
     pub async fn checkpoint(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
     ) -> Result<Option<i64>, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
         let workspace_id = workspace_id.to_owned();
         self.backend
             .read(move |conn| {
-                if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
                     return Ok(None);
                 }
                 let seq: Option<i64> = conn
                     .query_row(
                         "SELECT seq FROM replica_sync
                      WHERE scope_id = ?1 AND workspace_id = ?2 AND needs_content_snapshot = 0",
-                        params![scope_id, workspace_id],
+                        params![scope_id, workspace_id.as_str()],
                         |r| r.get(0),
                     )
                     .optional()?;

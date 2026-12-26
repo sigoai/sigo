@@ -1,3 +1,4 @@
+use sigo_types::id::WorkspaceId;
 use std::collections::HashMap;
 
 use rusqlite::{OptionalExtension, params};
@@ -28,7 +29,7 @@ impl WorkspaceReplicaStore {
     pub async fn read_task_list(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         filters: &TaskFilters,
     ) -> Result<Result<TaskListSnapshot, ReadContentError>, StoreError> {
         let scope_id = scope.scope_key();
@@ -39,13 +40,13 @@ impl WorkspaceReplicaStore {
         let now_ms = self.now_ms();
         self.backend
             .read(move |conn| {
-                if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 }
                 let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 };
-                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace_id)?
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
@@ -56,9 +57,9 @@ impl WorkspaceReplicaStore {
                 let overlay = if workspace.role == WorkspaceRole::Guest {
                     Vec::new()
                 } else {
-                    read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
+                    read_mutation_overlay(conn, &scope_id, &workspace_id, seq)?
                 };
-                let statuses = read_task_statuses(conn, &scope_id, &workspace.id)?;
+                let statuses = read_task_statuses(conn, &scope_id, &workspace_id)?;
                 let raw_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
                 let projected = optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id);
                 let effective_rows = if projected.iter().any(|t| t.parent_task_id.is_some()) {
@@ -91,7 +92,7 @@ impl WorkspaceReplicaStore {
     pub async fn read_task_view(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         number: Option<i64>,
         task_id: Option<&str>,
     ) -> Result<Result<TaskViewSnapshot, ReadContentError>, StoreError> {
@@ -103,13 +104,13 @@ impl WorkspaceReplicaStore {
         let now_ms = self.now_ms();
         self.backend
             .read(move |conn| {
-                if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 }
                 let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 };
-                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace_id)?
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
@@ -120,9 +121,9 @@ impl WorkspaceReplicaStore {
                 let overlay = if workspace.role == WorkspaceRole::Guest {
                     Vec::new()
                 } else {
-                    read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
+                    read_mutation_overlay(conn, &scope_id, &workspace_id, seq)?
                 };
-                let statuses = read_task_statuses(conn, &scope_id, &workspace.id)?;
+                let statuses = read_task_statuses(conn, &scope_id, &workspace_id)?;
 
                 let base_raw: Option<String> = if let Some(ref id) = task_id {
                     conn.query_row(
@@ -241,7 +242,7 @@ impl WorkspaceReplicaStore {
                     None => None,
                 };
 
-                let base_comments = read_task_comments(conn, &scope_id, &workspace.id, &task.id)?;
+                let base_comments = read_task_comments(conn, &scope_id, &workspace_id, &task.id)?;
                 let comments =
                     optimistic_task_comments(base_comments, &overlay, &task.id, &account_id);
                 let status = resolve_task_status(&task.status_id, &statuses).cloned();
