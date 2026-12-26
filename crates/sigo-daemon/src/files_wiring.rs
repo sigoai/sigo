@@ -83,7 +83,7 @@ async fn resolve_local_working_agents(
             }
             let cwd = entry.cwd.or_else(|| {
                 agents
-                    .terminal_cwds(entry.reference.core_id.as_str())
+                    .terminal_cwds(&entry.reference.core_id)
                     .remove(entry.reference.address.as_str())
             });
             let Some(cwd) = cwd.filter(|c| !c.is_empty()) else {

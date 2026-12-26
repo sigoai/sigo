@@ -79,7 +79,7 @@ pub(crate) async fn handle_get_catalog_for_caller(
 
         let Ok(list) = list_res else {
             targets.push(CatalogTarget {
-                id: core_id,
+                id: core_id.into_inner(),
                 name: String::new(),
                 socket_path: socket_str,
                 status: "offline".to_owned(),
@@ -119,7 +119,7 @@ pub(crate) async fn handle_get_catalog_for_caller(
         .await;
 
         targets.push(CatalogTarget {
-            id: core_id,
+            id: core_id.into_inner(),
             name: String::new(),
             socket_path: socket_str,
             status: local_status.to_owned(),
@@ -171,7 +171,7 @@ pub(crate) async fn handle_get_catalog_for_caller(
     }
 
     EnvironmentCatalog {
-        environment_id,
+        environment_id: environment_id.into_inner(),
         name: streams.account_linker().local_environment().await.name,
         targets,
     }

@@ -764,7 +764,7 @@ mod tests {
         );
 
         // Linking again on the same Service address states the same origin.
-        let linked = resolve_environment_origin(&store, &origin, "acct-1")
+        let linked = resolve_environment_origin(&store, &origin, &"acct-1".parse().unwrap())
             .await
             .unwrap();
         assert_eq!(serde_json::to_value(&linked).unwrap(), reported);

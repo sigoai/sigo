@@ -94,7 +94,7 @@ impl AgentProjectionPort for DaemonAgentProjectionPort {
     }
 
     fn terminal_cwds(&self, core_id: &sigo_types::id::CoreId) -> HashMap<String, String> {
-        self.agents.terminal_cwds(core_id.as_str())
+        self.agents.terminal_cwds(core_id)
     }
 }
 

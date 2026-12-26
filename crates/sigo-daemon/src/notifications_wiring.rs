@@ -94,7 +94,7 @@ impl InboxPort for DaemonInboxPort {
     }
 
     fn handoff_opened(&self, core_id: &CoreId, terminal_id: &TerminalId) {
-        self.handoff.opened(core_id.as_str(), terminal_id.as_str());
+        self.handoff.opened(core_id, terminal_id);
     }
 
     fn handoff_focus(&self, target: Option<HandoffTarget>, since: sigo_types::time::UnixMs) {
@@ -169,15 +169,12 @@ impl TerminalPort for DaemonTerminalPort {
         reference: &'a TerminalReference,
     ) -> BoxFuture<'a, bool> {
         Box::pin(async move {
-            let (Ok(environment_id), Ok(core_id), Ok(address)) = (
-                reference.environment_id.try_id(),
-                reference.core_id.try_id(),
-                reference.address.try_id(),
-            ) else {
-                return false;
-            };
             self.streams
-                .is_observed_by_device(&environment_id, &core_id, &address)
+                .is_observed_by_device(
+                    &reference.environment_id,
+                    &reference.core_id,
+                    &reference.address,
+                )
                 .await
         })
     }

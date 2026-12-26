@@ -386,7 +386,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
         let Some((initial_frames, mut last_revision, mut last_generation, mut event_rx)) = hub
             .subscribe_with_resume(
                 &self.state.streams.stream_handle(),
-                environment_id.as_str(),
+                &environment_id,
                 request.resume_cursor.as_ref(),
             )
             .await
@@ -461,7 +461,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
                         }
                         Err(broadcast::error::RecvError::Lagged(_)) => {
                             if let Some(snap) = hub.current_snapshot(
-                                environment_id.as_str(),
+                                &environment_id,
                                 EnvironmentSnapshotReason::Lagged,
                             ).await {
                                 last_revision = snap.revision;

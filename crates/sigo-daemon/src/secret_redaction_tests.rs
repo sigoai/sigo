@@ -80,9 +80,9 @@ fn environment_identity_key_debug_is_redacted() {
     let rendered = format!(
         "{:?}",
         LinkedEnvironmentSnapshot {
-            environment_id: "env".to_owned(),
+            environment_id: "env".parse().unwrap(),
             service_origin: "http://127.0.0.1".to_owned(),
-            account_id: "acc".to_owned(),
+            account_id: "acc".parse().unwrap(),
             linked_at: 1,
             ended: None,
             identity_pkcs8: Some(vec![0xA7; 4].into()),

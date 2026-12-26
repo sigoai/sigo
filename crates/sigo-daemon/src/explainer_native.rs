@@ -215,7 +215,10 @@ async fn execute(
                 .and_then(|id| Uuid::parse_str(id).ok())
                 .ok_or_else(|| invalid("The public Request identifier is unavailable."))?;
             return Err(OperationAdmissionError::ApprovalRequired {
-                request_id: request_id.to_string(),
+                request_id: request_id
+                    .to_string()
+                    .parse()
+                    .map_err(|_| invalid("The public Request identifier is unavailable."))?,
             }
             .into_trailer());
         }
