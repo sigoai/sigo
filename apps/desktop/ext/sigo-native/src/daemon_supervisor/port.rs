@@ -2,7 +2,7 @@ use super::{
     AccountController, AccountStatus, EnvironmentClient, ExplainerReadyController, HostService,
     LayoutController, LoginItemStore, MenuBarController, RuntimeSpawner, WorkbenchManager,
 };
-use sigo_desktop_supervisor::supervisor::{StreamPort, SupervisorPort, Surface};
+use sigo_desktop_supervisor::supervisor::{StreamPort, SupervisorError, SupervisorPort, Surface};
 use sigo_environment_client::EnvironmentStreamEvent;
 use sigo_types::BoxFuture;
 
@@ -32,7 +32,7 @@ impl SupervisorPort for ShellPort {
         self.workbench.set_all_pane_input_gated(gated);
     }
 
-    fn open_workbench(&self) -> BoxFuture<'_, Result<(), String>> {
+    fn open_workbench(&self) -> BoxFuture<'_, Result<(), SupervisorError>> {
         Box::pin(async {
             self.workbench.allow_local_connection(true);
             if let Some(env) = self.workbench.active_environment() {
@@ -45,7 +45,7 @@ impl SupervisorPort for ShellPort {
                 .dispatch_intent_async(crate::state::ShellIntent::ConnectLocal { state_dir: None })
                 .await
                 .map(drop)
-                .map_err(|error| error.to_string())
+                .map_err(|error| SupervisorError::Workbench(Box::new(error)))
         })
     }
 
@@ -63,14 +63,14 @@ impl SupervisorPort for ShellPort {
         })
     }
 
-    fn recover_terminals(&self, remount: bool) -> BoxFuture<'_, Result<(), String>> {
+    fn recover_terminals(&self, remount: bool) -> BoxFuture<'_, Result<(), SupervisorError>> {
         Box::pin(async move {
             let result = if remount {
                 self.workbench.remount_terminal_session().await
             } else {
                 self.workbench.recover_terminal_session().await
             };
-            result.map_err(|error| error.to_string())
+            result.map_err(|error| SupervisorError::Workbench(Box::new(error)))
         })
     }
 

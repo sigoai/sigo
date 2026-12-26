@@ -2,7 +2,7 @@
 # when the code meets its limit. SIGO-1259 removes the ratchet after the last cleanup.
 [files]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs" = { lines = 1045, ticket = "SIGO-1257" }
-"apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2614, ticket = "SIGO-1257" }
+"apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2599, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/computers.rs" = { lines = 2177, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/layout.rs" = { lines = 3127, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/scratch.rs" = { lines = 3142, ticket = "SIGO-1255" }
@@ -36,7 +36,7 @@ sigo-native = { lines = 41182, ticket = "SIGO-1257" }
 
 [functions]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs#render_loop" = { lines = 577, ticket = "SIGO-1257" }
-"apps/desktop/ext/sigo-native/src/automation.rs#dispatch_method" = { lines = 1529, ticket = "SIGO-1257" }
+"apps/desktop/ext/sigo-native/src/automation.rs#dispatch_method" = { lines = 1501, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/layout.rs#LayoutController::apply_layout_intent" = { lines = 792, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/web_surface.rs#WebSurfaceController::dispatch_bridge_frame" = { lines = 289, ticket = "SIGO-1255" }
 "crates/sigo-bots/src/proofs/git_diff.rs#capture_worktree_diff" = { lines = 253, ticket = "SIGO-1258" }

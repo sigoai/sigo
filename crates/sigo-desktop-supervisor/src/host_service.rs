@@ -110,9 +110,11 @@ pub struct StartFailure {
     pub details: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UpdateFailure {
+    #[error("{} {}", sigo_os_service::ServiceError::Blocked, sigo_os_service::ServiceError::Blocked.next())]
     Blocked,
+    #[error("{details}")]
     Failed { details: String },
 }
 

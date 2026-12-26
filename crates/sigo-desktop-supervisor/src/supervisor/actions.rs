@@ -1,14 +1,12 @@
-use super::{Action, Completed, Pending, ReadReply, SupervisorPort, SupervisorTask};
-use crate::host_service::{HostServiceStore, UpdateFailure};
-use crate::host_service_port::ServiceError;
+use super::{
+    Action, Completed, Pending, ReadReply, SupervisorError, SupervisorPort, SupervisorTask,
+};
+use crate::host_service::HostServiceStore;
 use sigo_environment_client::{
     CoreHealthEvent, CoreStateSnapshot, EnvironmentClient, PrepareRestartInfo,
 };
 use std::{sync::Arc, time::Duration};
 use tokio::sync::oneshot;
-
-const NO_ENVIRONMENT: &str =
-    "Local environment not connected. Reconnect this computer and try again.";
 
 impl SupervisorTask {
     pub(super) fn action(&mut self, action: Action, reply: oneshot::Sender<()>) {
@@ -32,16 +30,14 @@ impl SupervisorTask {
     pub(super) fn restart(
         &mut self,
         executable: Option<String>,
-        reply: oneshot::Sender<Result<PrepareRestartInfo, String>>,
+        reply: oneshot::Sender<Result<PrepareRestartInfo, SupervisorError>>,
     ) {
         if self.pending.is_some() {
-            let _ = reply.send(Err(String::from(
-                "The computer is busy. Try again when the current action finishes.",
-            )));
+            let _ = reply.send(Err(SupervisorError::Busy));
             return;
         }
         let Some(env) = self.current_env() else {
-            let _ = reply.send(Err(NO_ENVIRONMENT.to_owned()));
+            let _ = reply.send(Err(SupervisorError::NoEnvironment));
             return;
         };
         self.pending = Some(Pending::Restart);
@@ -56,7 +52,7 @@ impl SupervisorTask {
     pub(super) fn read(&mut self, reply: ReadReply) {
         let Some(env) = self.current_env().filter(|env| env.snapshot().connected) else {
             self.publish();
-            reply.finish(Err(NO_ENVIRONMENT.to_owned()));
+            reply.finish(Err(SupervisorError::NoEnvironment));
             return;
         };
         self.read_version = self.read_version.wrapping_add(1);
@@ -69,10 +65,7 @@ impl SupervisorTask {
             } else {
                 env.status().await.ok().map(|status| status.degraded)
             };
-            let core = env
-                .get_core_state()
-                .await
-                .map_err(|error| error.to_string());
+            let core = env.get_core_state().await.map_err(SupervisorError::from);
             Completed::Read {
                 version,
                 phase_version,
@@ -90,7 +83,10 @@ impl SupervisorTask {
             Completed::Action(result, reply) => {
                 self.pending = None;
                 self.state.action_in_flight = false;
-                self.state.action_error = result.err().unwrap_or_default();
+                self.state.action_error = result
+                    .err()
+                    .map(|error| error.to_string())
+                    .unwrap_or_default();
                 self.publish();
                 self.resume_deferred();
                 self.read(ReadReply::Sync(reply));
@@ -152,7 +148,7 @@ impl SupervisorTask {
 }
 
 impl ReadReply {
-    fn finish(self, result: Result<CoreStateSnapshot, String>) {
+    fn finish(self, result: Result<CoreStateSnapshot, SupervisorError>) {
         match self {
             Self::Automatic => {}
             Self::Sync(reply) => {
@@ -170,7 +166,7 @@ async fn run_action(
     service: HostServiceStore,
     port: Arc<dyn SupervisorPort>,
     env: Option<EnvironmentClient>,
-) -> Result<(), String> {
+) -> Result<(), SupervisorError> {
     let result = match action {
         Action::TurnOff => service.turn_off().await,
         Action::TurnOn => service.turn_on().await,
@@ -194,24 +190,14 @@ async fn run_action(
             env.apply_core_health_event(CoreHealthEvent::RetryRequested)
                 .await;
             env.request_reconnect();
-            let state = env
-                .get_core_state()
-                .await
-                .map_err(|error| error.to_string())?;
+            let state = env.get_core_state().await?;
             if !matches!(state.current.state.as_str(), "reachable" | "connected") {
-                return Err(String::from(
-                    "Local core is not responding. Choose a core or try again.",
-                ));
+                return Err(SupervisorError::CoreUnavailable);
             }
             return port.recover_terminals(true).await;
         }
     };
-    result.map_err(|failure| match failure {
-        UpdateFailure::Blocked => {
-            format!("{} {}", ServiceError::Blocked, ServiceError::Blocked.next())
-        }
-        UpdateFailure::Failed { details } => details,
-    })?;
+    result?;
     if matches!(action, Action::TurnOff | Action::Remove) {
         port.disconnect().await;
     }
@@ -222,11 +208,8 @@ async fn restart(
     env: EnvironmentClient,
     executable: Option<String>,
     port: Arc<dyn SupervisorPort>,
-) -> Result<PrepareRestartInfo, String> {
-    let handoff = env
-        .prepare_restart(executable)
-        .await
-        .map_err(|error| error.to_string())?;
+) -> Result<PrepareRestartInfo, SupervisorError> {
+    let handoff = env.prepare_restart(executable).await?;
     let mut connection = env.subscribe();
     let connected =
         connection.wait_for(|state| state.connected && state.daemon_pid == handoff.new_pid);

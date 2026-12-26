@@ -1331,45 +1331,9 @@ async fn dispatch_method(
             ),
         },
         "test.motion.setReduced" => handle_set_reduced_motion(id, &params, store),
-        "updater.snapshot" => match updater.snapshot() {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_updater_error(id, &err),
-        },
-        "updater.check" => {
-            let manual = params
-                .get("manual")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
-            updater_response(id, updater.start_check(manual).await)
+        method if method.starts_with("updater.") => {
+            dispatch_updater(id, method, &params, updater).await
         }
-        "updater.download" => updater_response(id, updater.start_download().await),
-        "updater.install" => handle_updater_install(id, &params, updater).await,
-        "updater.dismiss" => handle_updater_dismiss(id, &params, updater).await,
-        "updater.setAutoCheck" => set_auto_check(id, &params, updater).await,
-        "updater.clearComplete" => match updater.clear_update_complete().await {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_updater_error(id, &err),
-        },
-        "updater.openReleaseNotes" => match updater.open_release_notes().await {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_updater_error(id, &err),
-        },
-        "updater.openDownloadUrl" => match updater.open_download_url().await {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_updater_error(id, &err),
-        },
-        "updater.recordWindowContext" => handle_updater_record_context(id, &params, updater).await,
-        "updater.restoredHandoff" => match updater.restored_handoff() {
-            Ok(handoff) => RpcResponse::ok(id, json!({ "handoff": handoff })),
-            Err(err) => rpc_updater_error(id, &err),
-        },
-        "updater.setInstallBehavior" => {
-            handle_updater_set_install_behavior(id, &params, updater).await
-        }
-        "updater.installAttempts" => match updater.test_install_attempts() {
-            Ok(attempts) => RpcResponse::ok(id, json!({ "attempts": attempts })),
-            Err(err) => rpc_updater_error(id, &err),
-        },
         "shortcuts.snapshot" => RpcResponse::ok(id, json!(shortcuts.snapshot())),
         "shortcuts.savePreferences" => {
             let raw = match params.get("preferencesJson").and_then(Value::as_str) {
@@ -2518,6 +2482,56 @@ async fn handle_tray_click(
     }
 }
 
+async fn dispatch_updater(
+    id: Value,
+    method: &str,
+    params: &Value,
+    updater: &UpdaterStore,
+) -> RpcResponse {
+    match method {
+        "updater.snapshot" => match updater.snapshot() {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_updater_error(id, &err),
+        },
+        "updater.check" => {
+            let manual = params
+                .get("manual")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            updater_response(id, updater.start_check(manual).await)
+        }
+        "updater.download" => updater_response(id, updater.start_download().await),
+        "updater.install" => handle_updater_install(id, params, updater).await,
+        "updater.dismiss" => handle_updater_dismiss(id, params, updater).await,
+        "updater.setAutoCheck" => set_auto_check(id, params, updater).await,
+        "updater.clearComplete" => match updater.clear_update_complete().await {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_updater_error(id, &err),
+        },
+        "updater.openReleaseNotes" => match updater.open_release_notes().await {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_updater_error(id, &err),
+        },
+        "updater.openDownloadUrl" => match updater.open_download_url().await {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_updater_error(id, &err),
+        },
+        "updater.recordWindowContext" => handle_updater_record_context(id, params, updater).await,
+        "updater.restoredHandoff" => match updater.restored_handoff() {
+            Ok(handoff) => RpcResponse::ok(id, json!({ "handoff": handoff })),
+            Err(err) => rpc_updater_error(id, &err),
+        },
+        "updater.setInstallBehavior" => {
+            handle_updater_set_install_behavior(id, params, updater).await
+        }
+        "updater.installAttempts" => match updater.test_install_attempts() {
+            Ok(attempts) => RpcResponse::ok(id, json!({ "attempts": attempts })),
+            Err(err) => rpc_updater_error(id, &err),
+        },
+        other => RpcResponse::err(id, -32601, format!("unknown method: {other}"), None),
+    }
+}
+
 fn updater_response(id: Value, result: Result<UpdaterSnapshot, UpdaterError>) -> RpcResponse {
     match result {
         Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
@@ -2657,9 +2671,10 @@ fn rpc_shell_error(id: Value, err: &ShellError) -> RpcResponse {
         ShellError::ActionCancelled => (-32006, "action_cancelled"),
         ShellError::Unauthenticated(_) => (-32007, "unauthenticated"),
         ShellError::Account(_) => (-32008, "account_error"),
-        ShellError::Workbench(_) | ShellError::Notice(_) | ShellError::SplitPlacement { .. } => {
-            (-32009, "workbench_error")
-        }
+        ShellError::Workbench(_)
+        | ShellError::Notice(_)
+        | ShellError::SplitPlacement { .. }
+        | ShellError::Supervisor(_) => (-32009, "workbench_error"),
         ShellError::RuntimeInit(_) | ShellError::StatePoisoned => (-32000, "internal_error"),
     };
     RpcResponse::err(id, code, err.to_string(), Some(json!({ "code": kind })))
