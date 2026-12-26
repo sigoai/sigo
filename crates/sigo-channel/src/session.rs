@@ -1,3 +1,6 @@
+mod close;
+pub use close::CloseReceipt;
+
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1364,37 +1367,6 @@ impl MuxStream {
         let outcome = pending_rx.await.map_err(|_| MuxError::StreamReset)?;
         guard.armed = false;
         outcome
-    }
-
-    /// Half-closes the sending direction after any queued write finishes.
-    pub fn close(&self) {
-        let should_wake = {
-            let mut state = self.session.state.lock_unpoisoned();
-            if let Some(stream) = state.streams.get_mut(&self.id)
-                && stream.send_half == SendHalf::Open
-                && stream.failure.is_none()
-            {
-                stream.send_half = SendHalf::Closing;
-                true
-            } else {
-                false
-            }
-        };
-        if should_wake {
-            self.session.write_notify.notify_one();
-        }
-    }
-
-    /// Half-closes the sending direction and waits until the `CLOSE` frame is flushed on the wire
-    /// (or the stream/session fails), so a trailer written immediately before is never raced by
-    /// session shutdown or a subsequent `RESET`.
-    pub async fn close_and_flush(&self) {
-        self.close();
-        let mut rx = self.close_sent_rx.clone();
-        if *rx.borrow() {
-            return;
-        }
-        let _ = rx.wait_for(|&sent| sent).await;
     }
 
     /// Aborts both sending and receiving halves and transmits `RESET` if `OPEN` was already sent.

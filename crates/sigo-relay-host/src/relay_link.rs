@@ -5,10 +5,9 @@
 //! stays off the daemon start-to-`hello` hot path. Completely dormant (zero timers, zero wakeups)
 //! when the computer is not linked to an account.
 
-use sigo_types::id::{AccountId, EnvironmentId};
-use sigo_types::secret::SecretBytes;
+use sigo_types::id::EnvironmentId;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -30,17 +29,16 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::live_preview::{
-    PreviewProxyRequest, PreviewProxyResponse, RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE,
-};
+use crate::RelayHost;
 use crate::relay_channel_keys::load_or_rotate_channel_keys;
 use crate::relay_responder::{accept_relay_channel_with_token, relay_data_channel_to_carrier};
-use crate::rpc_router::DaemonRouter;
 use sigo_environment_store::{
-    EndedLink, EnvironmentStore, EnvironmentStoreError, LinkEnd, resolve_environment_origin,
+    EndedLink, EnvironmentLinkSnapshot, EnvironmentStore, LinkEnd, resolve_environment_origin,
 };
 use sigo_host_state::DegradedCode;
-use sigo_runtime_supervisor::has_webhook_endpoints;
+use sigo_live_preview::{
+    PreviewProxyRequest, PreviewProxyResponse, RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE,
+};
 
 const CHANNEL_KEY_PUBLISH_INTERVAL: Duration = Duration::from_hours(1);
 const CHANNEL_KEY_RETRY_INTERVAL: Duration = Duration::from_secs(60);
@@ -52,23 +50,11 @@ const CLOCK_JUMP_THRESHOLD: Duration = Duration::from_secs(2);
 const MAX_ACTIVE_TUNNELS: usize = MAX_RELAY_CHANNELS + RELAY_V2_POOL_SIZE + RELAY_V2_DIAL_LIMIT;
 
 mod timing;
-pub(crate) use timing::RelayTimingConfig;
-
-/// Local account link + identity snapshot read from `environment.sqlite` (read-only).
-#[derive(Debug, Clone)]
-pub(crate) struct LinkedEnvironmentSnapshot {
-    pub environment_id: EnvironmentId,
-    pub service_origin: String,
-    pub account_id: AccountId,
-    pub linked_at: i64,
-    pub ended: Option<EndedLink>,
-    pub identity_pkcs8: Option<SecretBytes>,
-    pub trusted_devices: u32,
-}
+use timing::RelayTimingConfig;
 
 /// Shared observable state and wake/relink control handle of the Relay module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RelayHealth {
+pub enum RelayHealth {
     Unconfigured,
     Disconnected,
     Connected,
@@ -104,11 +90,11 @@ impl RelayState {
         }
     }
 
-    pub(crate) fn set(&self, state: RelayHealth) {
+    fn set(&self, state: RelayHealth) {
         self.health.send_replace(state);
     }
 
-    pub(crate) fn get(&self) -> RelayHealth {
+    pub fn get(&self) -> RelayHealth {
         *self.health.borrow()
     }
 
@@ -162,91 +148,123 @@ impl RelayState {
     }
 }
 
-/// Reads environment link metadata from `environment.sqlite` (and trusted device count from
-/// `access.sqlite` if present) without creating or mutating any database files.
-///
-/// Uses ADR-0068 read-write + `PRAGMA query_only = ON` so closed WAL databases without sidecar
-/// files are readable without mutating the database.
-pub(crate) async fn read_environment_snapshot(
-    state_dir: &Path,
-) -> Result<Option<LinkedEnvironmentSnapshot>, EnvironmentStoreError> {
-    let Some(snapshot) = EnvironmentStore::new(state_dir)
-        .read_link_snapshot()
-        .await?
-    else {
-        return Ok(None);
-    };
-    let trusted_devices = sigo_access::OfflineAccess::new(sigo_access::Config::new(state_dir))
-        .trusted_device_count()
-        .await;
-
-    Ok(Some(LinkedEnvironmentSnapshot {
-        environment_id: snapshot.environment_id,
-        service_origin: snapshot.service_origin,
-        account_id: snapshot.account_id,
-        linked_at: snapshot.linked_at,
-        ended: snapshot.ended,
-        identity_pkcs8: snapshot.identity_pkcs8,
-        trusted_devices,
-    }))
+/// The control link owns its child cancellation token and waits for all sessions on shutdown.
+pub struct RelaySupervisor {
+    token: CancellationToken,
+    tasks: TaskTracker,
 }
 
-/// Spawns the supervised Relay host connector under `relay_token` (`daemon_token ->
-/// relay_subsystem_token -> session_token -> rpc_call_token`) tracked in `tracker`.
-pub(crate) fn spawn_relay_supervisor_tracked(
-    router: Arc<DaemonRouter>,
+impl RelaySupervisor {
+    pub fn stop(&self) {
+        self.token.cancel();
+    }
+
+    pub fn drained(&self) -> impl Future<Output = ()> + Send + 'static {
+        let tasks = self.tasks.clone();
+        async move { tasks.wait().await }
+    }
+}
+
+impl Drop for RelaySupervisor {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl RelayHost {
+    pub fn start(self: Arc<Self>, parent: &CancellationToken) -> RelaySupervisor {
+        let token = parent.child_token();
+        let tasks = TaskTracker::new();
+        tasks.spawn(supervise(self, RelayTimingConfig::default(), token.clone()));
+        tasks.close();
+        RelaySupervisor { token, tasks }
+    }
+}
+
+async fn supervise(
+    router: Arc<RelayHost>,
     timing: RelayTimingConfig,
     relay_token: CancellationToken,
-    tracker: &TaskTracker,
 ) {
-    let rpc_state = Arc::clone(router.host());
-    tracker.spawn(async move {
-        loop {
-            if relay_token.is_cancelled() {
-                break;
-            }
+    let rpc_state = &router;
+    loop {
+        if relay_token.is_cancelled() {
+            break;
+        }
 
-            let snapshot = match read_environment_snapshot(&rpc_state.state_dir).await {
-                Ok(Some(snap)) if snap.ended.is_none() => snap,
-                Ok(_) => {
-                    rpc_state.relay_state.set(RelayHealth::Unconfigured);
-                    rpc_state.supervision.recover("relay");
-                    rpc_state.supervision.recover("environment_store");
-                    // Completely dormant while unlinked: wait only for explicit link refresh or shutdown.
-                    rpc_state
-                        .relay_state
-                        .wait_for_link_change(&relay_token)
-                        .await;
-                    continue;
-                }
-                Err(err) => {
-                    let recovery = err.migration_drift().map_or_else(
-                        || "sigo doctor".to_owned(),
-                        sigo_store::MigrationDrift::recovery_action,
-                    );
-                    rpc_state.relay_state.set(RelayHealth::Unknown);
-                    rpc_state.supervision.degrade(
-                        "environment_store",
-                        DegradedCode::StoreDegraded,
-                        format!("Could not read environment.sqlite: {err}"),
-                        recovery,
-                    );
-                    rpc_state
-                        .relay_state
-                        .wait_for_link_change(&relay_token)
-                        .await;
-                    continue;
-                }
-            };
-
-            rpc_state.supervision.recover("environment_store");
-
-            let Some(pkcs8) = snapshot.identity_pkcs8.clone() else {
+        let snapshot = match rpc_state.store.read_link_snapshot().await {
+            Ok(Some(snap)) if snap.ended.is_none() => snap,
+            Ok(_) => {
                 rpc_state.relay_state.set(RelayHealth::Unconfigured);
+                rpc_state.supervision.recover("relay");
+                rpc_state.supervision.recover("environment_store");
+                // Completely dormant while unlinked: wait only for explicit link refresh or shutdown.
+                rpc_state
+                    .relay_state
+                    .wait_for_link_change(&relay_token)
+                    .await;
+                continue;
+            }
+            Err(err) => {
+                let recovery = match err.migration_drift() {
+                    Some(drift) => drift.recovery_action(),
+                    None => "sigo doctor".to_owned(),
+                };
+                rpc_state.relay_state.set(RelayHealth::Unknown);
+                rpc_state.supervision.degrade(
+                    "environment_store",
+                    DegradedCode::StoreDegraded,
+                    format!("Could not read environment.sqlite: {err}"),
+                    recovery,
+                );
+                rpc_state
+                    .relay_state
+                    .wait_for_link_change(&relay_token)
+                    .await;
+                continue;
+            }
+        };
+
+        rpc_state.supervision.recover("environment_store");
+
+        let Some(pkcs8) = snapshot.identity_pkcs8.clone() else {
+            rpc_state.relay_state.set(RelayHealth::Unconfigured);
+            rpc_state.supervision.degrade(
+                "relay",
+                DegradedCode::CredentialUnavailable,
+                "Missing Environment identity key for Relay.",
+                "sigo computer link",
+            );
+            rpc_state
+                .relay_state
+                .wait_for_link_change(&relay_token)
+                .await;
+            continue;
+        };
+
+        let Ok(service_origin) = ServiceOrigin::parse(&snapshot.service_origin) else {
+            rpc_state.relay_state.set(RelayHealth::Unconfigured);
+            rpc_state.supervision.degrade(
+                "relay",
+                DegradedCode::RelayDisconnected,
+                "Invalid Service origin recorded for this Computer.",
+                "sigo computer link",
+            );
+            rpc_state
+                .relay_state
+                .wait_for_link_change(&relay_token)
+                .await;
+            continue;
+        };
+
+        let signer = match EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()) {
+            Ok(signer) => Arc::new(signer),
+            Err(err) => {
+                rpc_state.relay_state.set(RelayHealth::Disconnected);
                 rpc_state.supervision.degrade(
                     "relay",
                     DegradedCode::CredentialUnavailable,
-                    "Missing Environment identity key for Relay.",
+                    format!("Could not load Relay signing key: {err}"),
                     "sigo computer link",
                 );
                 rpc_state
@@ -254,52 +272,19 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                     .wait_for_link_change(&relay_token)
                     .await;
                 continue;
-            };
+            }
+        };
 
-            let Ok(service_origin) = ServiceOrigin::parse(&snapshot.service_origin) else {
-                rpc_state.relay_state.set(RelayHealth::Unconfigured);
-                rpc_state.supervision.degrade(
-                    "relay",
-                    DegradedCode::RelayDisconnected,
-                    "Invalid Service origin recorded for this Computer.",
-                    "sigo computer link",
-                );
-                rpc_state
-                    .relay_state
-                    .wait_for_link_change(&relay_token)
-                    .await;
-                continue;
-            };
-
-            let signer = match EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()) {
-                Ok(signer) => Arc::new(signer),
-                Err(err) => {
-                    rpc_state.relay_state.set(RelayHealth::Disconnected);
-                    rpc_state.supervision.degrade(
-                        "relay",
-                        DegradedCode::CredentialUnavailable,
-                        format!("Could not load Relay signing key: {err}"),
-                        "sigo computer link",
-                    );
-                    rpc_state
-                        .relay_state
-                        .wait_for_link_change(&relay_token)
-                        .await;
-                    continue;
-                }
-            };
-
-            run_linked_relay_loop(
-                &router,
-                snapshot,
-                service_origin,
-                signer,
-                &timing,
-                &relay_token,
-            )
-            .await;
-        }
-    });
+        run_linked_relay_loop(
+            &router,
+            snapshot,
+            service_origin,
+            signer,
+            &timing,
+            &relay_token,
+        )
+        .await;
+    }
 }
 
 /// Runs while a valid active `account_link` is present:
@@ -311,14 +296,14 @@ pub(crate) fn spawn_relay_supervisor_tracked(
 /// - Maintains the authenticated `sigo-v2` Relay control socket with fast wake/network-change reconnect
 ///   and Noise NK + mux data tunnel termination.
 async fn run_linked_relay_loop(
-    router: &Arc<DaemonRouter>,
-    snapshot: LinkedEnvironmentSnapshot,
+    router: &Arc<RelayHost>,
+    snapshot: EnvironmentLinkSnapshot,
     service_origin: ServiceOrigin,
     signer: Arc<EnvironmentSigner>,
     timing: &RelayTimingConfig,
     relay_token: &CancellationToken,
 ) {
-    let rpc_state = router.host();
+    let rpc_state = router;
     let client = match ServiceClient::with_timeout(service_origin.clone(), timing.connect_timeout) {
         Ok(c) => c,
         Err(err) => {
@@ -340,7 +325,7 @@ async fn run_linked_relay_loop(
     };
 
     // Confirm the Account link is still live on the Service before connecting to Relay.
-    if verify_link_removed(&rpc_state.state_dir, &client, &snapshot, relay_token).await {
+    if verify_link_removed(&rpc_state.store, &client, &snapshot, relay_token).await {
         rpc_state.relay_state.set(RelayHealth::Unconfigured);
         rpc_state.supervision.recover("relay");
         return;
@@ -353,14 +338,14 @@ async fn run_linked_relay_loop(
     let link_token = relay_token.child_token();
     let link_tracker = TaskTracker::new();
     link_tracker.spawn(publish_channel_keys_loop(
-        rpc_state.state_dir.clone(),
+        rpc_state.store.clone(),
         snapshot.environment_id.clone(),
         Arc::clone(&signer),
         client.clone(),
         link_token.clone(),
     ));
     link_tracker.spawn(report_origin(
-        rpc_state.state_dir.clone(),
+        rpc_state.store.clone(),
         service_origin,
         snapshot.clone(),
         Arc::clone(&signer),
@@ -369,7 +354,7 @@ async fn run_linked_relay_loop(
     ));
 
     link_tracker.spawn(follow_listed_name(
-        rpc_state.state_dir.clone(),
+        rpc_state.store.clone(),
         snapshot.clone(),
         Arc::clone(&signer),
         client.clone(),
@@ -386,7 +371,7 @@ async fn run_linked_relay_loop(
             break;
         }
         // Re-check local sqlite link state before each connect attempt.
-        if !link_still_matches(&rpc_state.state_dir, &snapshot).await {
+        if !link_still_matches(&rpc_state.store, &snapshot).await {
             break;
         }
 
@@ -436,14 +421,13 @@ async fn run_linked_relay_loop(
                 );
 
                 // Check whether the disconnect happened because the Computer was unlinked remotely.
-                if verify_link_removed(&rpc_state.state_dir, &client, &snapshot, &link_token).await
-                {
+                if verify_link_removed(&rpc_state.store, &client, &snapshot, &link_token).await {
                     rpc_state.relay_state.set(RelayHealth::Unconfigured);
                     rpc_state.supervision.recover("relay");
                     break;
                 }
                 if link_token.is_cancelled()
-                    || !link_still_matches(&rpc_state.state_dir, &snapshot).await
+                    || !link_still_matches(&rpc_state.store, &snapshot).await
                 {
                     break;
                 }
@@ -460,7 +444,7 @@ async fn run_linked_relay_loop(
                         continue;
                     }
                     () = rpc_state.relay_state.link_notify.notified() => {
-                        if !link_still_matches(&rpc_state.state_dir, &snapshot).await {
+                        if !link_still_matches(&rpc_state.store, &snapshot).await {
                             break;
                         }
                         backoff = timing.initial_reconnect_delay;
@@ -489,8 +473,8 @@ enum HoldOutcome {
 /// Ignores `linked_at`: linking again to the same account raises it, and must not drop a Relay
 /// connection that stays valid. The unlink CAS still uses it, so a late "unlinked" answer cannot
 /// undo a newer link.
-async fn link_still_matches(state_dir: &Path, expected: &LinkedEnvironmentSnapshot) -> bool {
-    let Ok(Some(current)) = read_environment_snapshot(state_dir).await else {
+async fn link_still_matches(store: &EnvironmentStore, expected: &EnvironmentLinkSnapshot) -> bool {
+    let Ok(Some(current)) = store.read_link_snapshot().await else {
         return false;
     };
     current.ended.is_none()
@@ -501,13 +485,13 @@ async fn link_still_matches(state_dir: &Path, expected: &LinkedEnvironmentSnapsh
 
 /// Resolves once the link no longer matches `expected`, skipping notifications that changed nothing.
 async fn link_changed(
-    state_dir: &Path,
+    store: &EnvironmentStore,
     relay_state: &RelayState,
-    expected: &LinkedEnvironmentSnapshot,
+    expected: &EnvironmentLinkSnapshot,
 ) {
     loop {
         relay_state.link_notify.notified().await;
-        if !link_still_matches(state_dir, expected).await {
+        if !link_still_matches(store, expected).await {
             return;
         }
     }
@@ -518,9 +502,9 @@ async fn link_changed(
 /// `environment.sqlite`). Either state is permanent until the user links this computer again, so a
 /// replaced daemon never takes its place back by itself (ADR-0100).
 async fn verify_link_removed(
-    state_dir: &Path,
+    store: &EnvironmentStore,
     client: &ServiceClient,
-    snapshot: &LinkedEnvironmentSnapshot,
+    snapshot: &EnvironmentLinkSnapshot,
     cancel: &CancellationToken,
 ) -> bool {
     let req = EnvironmentLinkStatusRequest {
@@ -546,7 +530,7 @@ async fn verify_link_removed(
                 ?reason,
                 "Service reported that this Computer is no longer linked"
             );
-            let _ = EnvironmentStore::new(state_dir)
+            let _ = store
                 .mark_account_link_ended_cas(
                     &snapshot.service_origin,
                     &snapshot.account_id,
@@ -563,16 +547,15 @@ async fn verify_link_removed(
 /// Tells the Service what this Environment is on its computer (ADR-0100) and retries until the
 /// Service has it. A computer linked before origins has no other way to state one, because the
 /// daemon holds no Account credential.
-pub(crate) async fn report_origin(
-    state_dir: PathBuf,
+pub async fn report_origin(
+    store: EnvironmentStore,
     service_origin: ServiceOrigin,
-    snapshot: LinkedEnvironmentSnapshot,
+    snapshot: EnvironmentLinkSnapshot,
     identity: Arc<EnvironmentSigner>,
     client: ServiceClient,
     link_token: CancellationToken,
 ) {
-    let store = EnvironmentStore::new(state_dir);
-    let LinkedEnvironmentSnapshot {
+    let EnvironmentLinkSnapshot {
         environment_id,
         account_id,
         ..
@@ -620,15 +603,14 @@ pub(crate) async fn report_origin(
 /// Keeps the name that the Service lists this Computer under, so that approvals and the local
 /// catalog use the one that every client shows. The user can rename it from any device, so it is
 /// read again every few minutes, and at once after a change made through this daemon.
-pub(crate) async fn follow_listed_name(
-    state_dir: PathBuf,
-    snapshot: LinkedEnvironmentSnapshot,
+pub async fn follow_listed_name(
+    store: EnvironmentStore,
+    snapshot: EnvironmentLinkSnapshot,
     identity: Arc<EnvironmentSigner>,
     client: ServiceClient,
     mut link_generation: watch::Receiver<u64>,
     link_token: CancellationToken,
 ) {
-    let store = EnvironmentStore::new(state_dir);
     let mut known: Option<String> = None;
     loop {
         let read = tokio::select! {
@@ -659,7 +641,7 @@ pub(crate) async fn follow_listed_name(
 }
 
 async fn publish_channel_keys_loop(
-    state_dir: PathBuf,
+    store: EnvironmentStore,
     environment_id: EnvironmentId,
     identity: Arc<EnvironmentSigner>,
     client: ServiceClient,
@@ -669,8 +651,7 @@ async fn publish_channel_keys_loop(
         if link_token.is_cancelled() {
             break;
         }
-        let next_wait = match load_or_rotate_channel_keys(&state_dir, &environment_id, &identity)
-            .await
+        let next_wait = match load_or_rotate_channel_keys(&store, &environment_id, &identity).await
         {
             Ok(keys) => {
                 let publish_res = tokio::select! {
@@ -700,24 +681,23 @@ async fn publish_channel_keys_loop(
     }
 }
 
-#[expect(clippy::too_many_lines, reason = "split in SIGO-1249")]
 async fn connect_and_hold(
-    router: &Arc<DaemonRouter>,
+    router: &Arc<RelayHost>,
     client: &ServiceClient,
-    snapshot: &LinkedEnvironmentSnapshot,
+    snapshot: &EnvironmentLinkSnapshot,
     signer: Arc<EnvironmentSigner>,
     cached_relay_origin: &mut Option<ServiceOrigin>,
     timing: &RelayTimingConfig,
     link_token: &CancellationToken,
 ) -> HoldOutcome {
-    let rpc_state = router.host();
+    let rpc_state = router;
     // Resolve Relay origin via Service discovery (ADR-0040); fall back to cached origin only if
     // discovery succeeds we refresh it so a moved Relay is always picked up.
     let relay_origin = match tokio::select! {
         biased;
         () = link_token.cancelled() => return HoldOutcome::LinkChanged,
         res = tokio::time::timeout(timing.connect_timeout, client.discover()) => res,
-        () = link_changed(&rpc_state.state_dir, &rpc_state.relay_state, snapshot) => {
+        () = link_changed(&rpc_state.store, &rpc_state.relay_state, snapshot) => {
             return HoldOutcome::LinkChanged;
         }
     } {
@@ -751,14 +731,14 @@ async fn connect_and_hold(
         }
     };
 
-    let mut conn = match tokio::select! {
+    let conn = match tokio::select! {
         biased;
         () = link_token.cancelled() => return HoldOutcome::LinkChanged,
         res = tokio::time::timeout(
             timing.connect_timeout,
             RelayHostConnection::connect(&relay_origin, &snapshot.environment_id, &signer, false),
         ) => res,
-        () = link_changed(&rpc_state.state_dir, &rpc_state.relay_state, snapshot) => {
+        () = link_changed(&rpc_state.store, &rpc_state.relay_state, snapshot) => {
             return HoldOutcome::LinkChanged;
         }
     } {
@@ -789,6 +769,34 @@ async fn connect_and_hold(
         "Host daemon registered with Relay"
     );
 
+    hold_control_link(
+        router,
+        client,
+        snapshot,
+        signer,
+        timing,
+        link_token,
+        relay_origin,
+        conn,
+    )
+    .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the handoff owns the established control socket"
+)]
+async fn hold_control_link(
+    router: &Arc<RelayHost>,
+    client: &ServiceClient,
+    snapshot: &EnvironmentLinkSnapshot,
+    signer: Arc<EnvironmentSigner>,
+    timing: &RelayTimingConfig,
+    link_token: &CancellationToken,
+    relay_origin: ServiceOrigin,
+    mut conn: RelayHostConnection,
+) -> HoldOutcome {
+    let rpc_state = router;
     let conn_token = link_token.child_token();
     let mut conn_tasks: JoinSet<()> = JoinSet::new();
     // Keep acknowledgements and preview responses in order. A slow socket
@@ -798,20 +806,20 @@ async fn connect_and_hold(
 
     // On Relay ready, only drain/sync webhook routes if this Computer has persisted Webhook
     // Routines (preserves ADR-0072 zero-boot on unconfigured Computers).
-    if has_webhook_endpoints(&rpc_state.state_dir) {
+    if rpc_state.runtime.has_webhooks() {
         if conn.send_text(RELAY_WEBHOOK_DRAIN).await.is_err() {
             return HoldOutcome::Disconnected {
                 was_connected: true,
                 reason: "Relay control socket write failed during webhook drain.".to_owned(),
             };
         }
-        let runtime = rpc_state.runtime.clone();
+        let runtime = Arc::clone(&rpc_state.runtime);
         let sync_token = conn_token.clone();
         conn_tasks.spawn(async move {
             tokio::select! {
                 biased;
                 () = sync_token.cancelled() => {}
-                _ = runtime.sync_relay_webhooks() => {}
+                () = runtime.sync_webhooks() => {}
             }
         });
     }
@@ -852,7 +860,7 @@ async fn connect_and_hold(
                 let _ = conn.close().await;
                 break HoldOutcome::LinkChanged;
             }
-            () = link_changed(&rpc_state.state_dir, &rpc_state.relay_state, snapshot) => {
+            () = link_changed(&rpc_state.store, &rpc_state.relay_state, snapshot) => {
                 let _ = conn.close().await;
                 break HoldOutcome::LinkChanged;
             }
@@ -927,7 +935,7 @@ async fn connect_and_hold(
                     Ok(RelayControlEvent::Text(text)) => {
                         if let Some(raw_json) = text.strip_prefix(RELAY_PREVIEW_REQUEST) {
                             if let Ok(req) = serde_json::from_str::<PreviewProxyRequest>(raw_json) {
-                                let broker = rpc_state.runtime.live_preview().clone();
+                                let broker = rpc_state.live_preview.clone();
                                 let ctrl_tx = webhook_ack_tx.clone();
                                 let task_token = conn_token.child_token();
                                 conn_tasks.spawn(async move {
@@ -947,26 +955,16 @@ async fn connect_and_hold(
                             }
                         } else if let Some(raw_json) = text.strip_prefix(RELAY_WEBHOOK_DELIVER) {
                             let payload = raw_json.to_owned();
-                            let runtime = rpc_state.runtime.clone();
+                            let runtime = Arc::clone(&rpc_state.runtime);
                             let ack_tx = webhook_ack_tx.clone();
                             let task_token = conn_token.child_token();
                             conn_tasks.spawn(async move {
                                 tokio::select! {
                                     biased;
                                     () = task_token.cancelled() => {}
-                                    res = runtime.deliver_relay_webhook(&payload) => match res {
-                                        Ok(res) if res.ack && is_relay_id(&res.delivery_id) => {
-                                            let _ = ack_tx.send(format!(
-                                                "{RELAY_WEBHOOK_ACK}{}",
-                                                res.delivery_id
-                                            )).await;
-                                        }
-                                        Ok(_) => {}
-                                        Err(err) => {
-                                            tracing::warn!(
-                                                error = %err,
-                                                "Relay webhook delivery deferred; leaving unacked for retry"
-                                            );
+                                    receipt = runtime.deliver_webhook(&payload) => {
+                                        if let Some(id) = receipt.filter(|id| is_relay_id(id)) {
+                                            let _ = ack_tx.send(format!("{RELAY_WEBHOOK_ACK}{id}")).await;
                                         }
                                     }
                                 }
@@ -1030,7 +1028,7 @@ async fn connect_and_hold(
                 }
             }
             _ = link_poll_tick.tick() => {
-                if verify_link_removed(&rpc_state.state_dir, client, snapshot, &conn_token).await {
+                if verify_link_removed(&rpc_state.store, client, snapshot, &conn_token).await {
                     let _ = conn.close().await;
                     break HoldOutcome::UnlinkedRemotely;
                 }
@@ -1041,6 +1039,7 @@ async fn connect_and_hold(
     // Cancel every open pooled/paired data tunnel and Noise NK session tied to this control socket,
     // then wait for the connection JoinSet to drain cleanly.
     conn_token.cancel();
+    drop(webhook_ack_rx);
     while let Some(res) = conn_tasks.join_next().await {
         let _ = res;
     }
@@ -1058,7 +1057,7 @@ fn spawn_relay_data_tunnel(
     environment_id: EnvironmentId,
     ticket: String,
     pooled: bool,
-    router: Arc<DaemonRouter>,
+    router: Arc<RelayHost>,
     identity: Arc<EnvironmentSigner>,
     session_token: CancellationToken,
 ) {
@@ -1129,10 +1128,11 @@ fn network_addresses() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     const SERVICE: &str = "https://api.sigo.test";
 
-    async fn linked(account: &str) -> (PathBuf, EnvironmentStore, LinkedEnvironmentSnapshot) {
+    async fn linked(account: &str) -> (PathBuf, EnvironmentStore, EnvironmentLinkSnapshot) {
         let dir = PathBuf::from("/tmp").join(format!("sigo-relay-link-{}", uuid::Uuid::new_v4()));
         sigo_host_state::ensure_private_socket_dir(&dir).unwrap();
         let store = EnvironmentStore::new(&dir);
@@ -1141,7 +1141,7 @@ mod tests {
             .save_account_link(SERVICE, &account.parse().unwrap(), None)
             .await
             .unwrap();
-        let snapshot = read_environment_snapshot(&dir).await.unwrap().unwrap();
+        let snapshot = store.read_link_snapshot().await.unwrap().unwrap();
         (dir, store, snapshot)
     }
 
@@ -1153,14 +1153,14 @@ mod tests {
             .save_account_link(SERVICE, &"acct-1".parse().unwrap(), None)
             .await
             .unwrap();
-        let relinked = read_environment_snapshot(&dir).await.unwrap().unwrap();
+        let relinked = store.read_link_snapshot().await.unwrap().unwrap();
         assert!(relinked.linked_at > snapshot.linked_at);
-        assert!(link_still_matches(&dir, &snapshot).await);
+        assert!(link_still_matches(&store, &snapshot).await);
 
         state.notify_link_changed();
         let waited = tokio::time::timeout(
             Duration::from_millis(50),
-            link_changed(&dir, &state, &snapshot),
+            link_changed(&store, &state, &snapshot),
         );
         assert!(
             waited.await.is_err(),
@@ -1174,7 +1174,7 @@ mod tests {
         state.notify_link_changed();
         tokio::time::timeout(
             Duration::from_secs(1),
-            link_changed(&dir, &state, &snapshot),
+            link_changed(&store, &state, &snapshot),
         )
         .await
         .unwrap();
@@ -1199,9 +1199,9 @@ mod tests {
                 },
             )
             .await;
-        assert!(link_still_matches(&dir, &old).await);
+        assert!(link_still_matches(&store, &old).await);
 
-        let current = read_environment_snapshot(&dir).await.unwrap().unwrap();
+        let current = store.read_link_snapshot().await.unwrap().unwrap();
         let _ = store
             .mark_account_link_ended_cas(
                 SERVICE,
@@ -1213,7 +1213,7 @@ mod tests {
                 },
             )
             .await;
-        assert!(!link_still_matches(&dir, &old).await);
+        assert!(!link_still_matches(&store, &old).await);
         let _ = std::fs::remove_dir_all(dir);
     }
 

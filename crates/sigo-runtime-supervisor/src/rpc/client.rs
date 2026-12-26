@@ -31,16 +31,7 @@ pub struct WebhookResult {
     pub next_wake_at_ms: Option<i64>,
 }
 
-pub struct PreviewResult {
-    pub ok: bool,
-    pub reason: Option<String>,
-    pub note: Option<String>,
-    pub proof_id: Option<String>,
-    pub title: Option<String>,
-    pub target_url: Option<String>,
-    pub terminal_core_id: Option<String>,
-    pub terminal_address: Option<String>,
-}
+pub use sigo_live_preview::PreviewResult;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PreviewError {

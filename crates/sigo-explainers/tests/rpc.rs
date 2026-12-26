@@ -108,7 +108,7 @@ async fn authorize_follow_up_rejects_untrusted_relay_before_remote_write_gate_an
                 && domain_code == codes::REMOTE_WRITE_DISABLED
     ));
 
-    assert!(trusted_ctx.logout(&access));
+    assert!(trusted_ctx.logout(&access, None));
     assert!(!trusted_ctx.is_active_trusted(&access));
     let err = client
         .unary::<_, AuthorizeFollowUpResponse>(

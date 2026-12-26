@@ -46,7 +46,7 @@ test("the words of the computer are drawn as they come, and the time counts here
 });
 
 test("a message goes out, and one that did not go in comes back with the reason", async () => {
-  let refusal: unknown = { code: 1, text: "MacBook Pro is offline.", draft: "" };
+  let refusal: unknown = { code: "stale", text: "MacBook Pro is offline.", draft: "" };
   const { app, done } = await openChat([{}], { send: () => refusal });
   await app.type(FIELD, "run the tests");
   await app.press(SEND);
@@ -64,7 +64,7 @@ test("a message goes out, and one that did not go in comes back with the reason"
 });
 
 test("unsent text in the terminal is sent over, or taken into the field", async () => {
-  const draft = { code: 2, text: "", draft: "also run the tests on Android" };
+  const draft = { code: "draft", text: "", draft: "also run the tests on Android" };
   let refusal: unknown = draft;
   const { app, done } = await openChat([{}], { send: () => refusal });
   await app.type(FIELD, "update the changelog");
@@ -95,7 +95,7 @@ test("Stop says what went wrong next to the field", async () => {
 });
 
 test("a picked option leaves at once, and comes back when it did not go in", async () => {
-  let refusal: unknown = { code: 1, text: "The question is no longer open.", draft: "" };
+  let refusal: unknown = { code: "stale", text: "The question is no longer open.", draft: "" };
   const { app, done } = await openChat([{ view: asking("options") }], { answer: () => refusal });
   await app.press("Wait for Android");
   await app.waitFor("The question is no longer open.");
@@ -209,7 +209,7 @@ test("the agent's own screen takes its keys and the words that are typed", async
 
 test("a password is hidden, and is not kept when it did not go in", async () => {
   const { app, done } = await openChat([{ view: view(status(PHASE.panel(PANELS.password))) }], {
-    pressText: () => ({ code: 1, text: "MacBook Pro is offline.", draft: "" }),
+    pressText: () => ({ code: "stale", text: "MacBook Pro is offline.", draft: "" }),
   });
   await app.waitFor("id:chat-composer-secret");
   await app.wait(READ);

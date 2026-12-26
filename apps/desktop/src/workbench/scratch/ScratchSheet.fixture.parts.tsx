@@ -11,7 +11,7 @@ export function makeFixtureSpaces(offline: boolean): SidebarSpacesSliceVm {
     const next = { ...computer };
     return {
       ...next,
-      status: "offline",
+      status: "offline" as const,
       online: false,
       serviceOnline: false,
       statusMessage: "Computer offline",

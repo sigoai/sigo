@@ -18,13 +18,14 @@ fn other() { env::EnvironmentStore::new(root); }
         "sigo-bots",
         "sigo-native",
         "sigo-explainers",
+        "sigo-relay-host",
     ] {
         fixture
             .member(name, "")
             .write(&format!("crates/{name}/src/lib.rs"), source);
     }
     let errors = fixture.violations(&[Rule::SqliteOwnership]);
-    assert_eq!(errors.len(), 6, "{errors:?}");
+    assert_eq!(errors.len(), 8, "{errors:?}");
     assert!(
         errors
             .iter()
@@ -120,6 +121,13 @@ local = { package = "sigo-environment-store", path = "../sigo-environment-store"
     );
     fixture.member(
         "sigo-explainers",
+        r#"
+[dependencies]
+local = { package = "sigo-environment-store", path = "../sigo-environment-store" }
+"#,
+    );
+    fixture.member(
+        "sigo-relay-host",
         r#"
 [dependencies]
 local = { package = "sigo-environment-store", path = "../sigo-environment-store" }

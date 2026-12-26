@@ -35,6 +35,7 @@ sigo-host-state = { version = "0.1.0", path = "crates/sigo-host-state" }
 sigo-inbox = { version = "0.1.0", path = "crates/sigo-inbox" }
 sigo-layout-client = { version = "0.1.0", path = "crates/sigo-layout-client" }
 sigo-layout-machine = { version = "0.1.0", path = "crates/sigo-layout-machine" }
+sigo-live-preview = { version = "0.1.0", path = "crates/sigo-live-preview" }
 sigo-live-preview-client = { version = "0.1.0", path = "crates/sigo-live-preview-client" }
 sigo-logging = { version = "0.1.0", path = "crates/sigo-logging" }
 sigo-model-access = { version = "0.1.0", path = "crates/sigo-model-access" }
@@ -45,6 +46,7 @@ sigo-peer-environment = { version = "0.1.0", path = "crates/sigo-peer-environmen
 sigo-platform = { version = "0.1.0", path = "crates/sigo-platform" }
 sigo-protocol = { version = "0.1.0", path = "crates/sigo-protocol" }
 sigo-records = { version = "0.1.0", path = "crates/sigo-records" }
+sigo-relay-host = { version = "0.1.0", path = "crates/sigo-relay-host" }
 sigo-relay-initiator = { version = "0.1.0", path = "crates/sigo-relay-initiator" }
 sigo-release = { version = "0.1.0", path = "crates/sigo-release" }
 sigo-routines = { version = "0.1.0", path = "crates/sigo-routines" }

@@ -1,6 +1,6 @@
 import { type ChatLine, LINE } from "./chat-state.ts";
 
-const SIGNS: Readonly<Record<number, string>> = { [LINE.added]: "+", [LINE.removed]: "-" };
+const SIGNS: Readonly<Record<string, string>> = { [LINE.added]: "+", [LINE.removed]: "-" };
 
 const without = (lines: readonly string[], sign: string) =>
   lines.filter((line) => !line.startsWith(sign)).length;

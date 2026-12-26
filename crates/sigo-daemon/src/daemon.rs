@@ -24,7 +24,6 @@ use tokio_util::task::TaskTracker;
 
 use crate::access_ports::daemon_access;
 use crate::account_link::AccountLinker;
-use crate::cloud_host::CloudHostReporter;
 use crate::core_manage::CoreManager;
 use crate::core_probe::CoreConfig;
 use crate::drain::{DrainConfig, DrainDeadline};
@@ -32,7 +31,6 @@ use crate::handoff::{
     ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HandoffEnvelope, take_handoff_file,
     write_handoff_file,
 };
-use crate::relay_link::{RelayState, RelayTimingConfig, spawn_relay_supervisor_tracked};
 use crate::rpc_router::{DaemonRouter, DaemonWiring};
 use crate::rpc_server::{
     ListenerStartMode, LocalRpcListener, RestartRequest, start_local_rpc_listener_with_token,
@@ -40,6 +38,8 @@ use crate::rpc_server::{
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
 use sigo_notifications::NotificationsManager;
+use sigo_relay_host::CloudHostReporter;
+use sigo_relay_host::{RelayState, RelaySupervisor};
 use sigo_workspace_replica::{
     ReplicaCredentialPort, StoredReplicaCredential, WorkspaceReplicaManager,
 };
@@ -162,7 +162,7 @@ pub struct RunningDaemon {
     pub(crate) cloud_host: CloudHostReporter,
     state_dir: PathBuf,
     daemon_token: CancellationToken,
-    relay_token: CancellationToken,
+    relay: RelaySupervisor,
     tracker: TaskTracker,
     router: Arc<DaemonRouter>,
     shutdown_tx: watch::Sender<bool>,
@@ -241,7 +241,7 @@ impl RunningDaemon {
 
         // Phase 1 -- stop admission on every transport while keeping accepted sessions alive.
         self.router.close_admission();
-        self.relay_token.cancel();
+        self.relay.stop();
         let (std_listener, clients_drain, socket_path) = listener.stop_and_take_listener().await;
         clients_drain.close_admission();
         self.tracker.close();
@@ -416,7 +416,7 @@ impl RunningDaemon {
 
         // Phase 1 -- stop admission on every transport without unlinking the socket yet.
         self.router.close_admission();
-        self.relay_token.cancel();
+        self.relay.stop();
         let listener_parts = match self.rpc_listener.take() {
             Some(listener) => Some(listener.stop_and_take_listener().await),
             None => None,
@@ -543,7 +543,6 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
 /// Starts a Host daemon that negotiates `protocol_versions` instead of those of this build, to
 /// stand in for a computer that runs another version.
 #[doc(hidden)]
-#[expect(clippy::too_many_lines, reason = "split in SIGO-1253")]
 pub async fn start_daemon_speaking(
     options: DaemonOptions,
     protocol_versions: &'static [u32],
@@ -652,7 +651,10 @@ pub async fn start_daemon_speaking(
             notifications_for_bots.notify_bots_changed();
         }));
     }
-    let cloud_host = CloudHostReporter::from_env(options.state_dir.clone(), runtime.clone());
+    let cloud_host = CloudHostReporter::from_env(
+        sigo_environment_store::EnvironmentStore::new(&options.state_dir),
+        runtime.clone(),
+    );
 
     // 2. Adopt live `herdr-core` connections + 256 KiB resume rings BEFORE starting listener accept
     //    so immediately reconnecting CLIs resume cleanly with 0 gaps and 0 duplicates.
@@ -707,7 +709,6 @@ pub async fn start_daemon_speaking(
     let daemon_token = CancellationToken::new();
     let router = DaemonRouter::with_tasks(&rpc_state, tracker.clone(), daemon_token.child_token());
     let unix_listener_token = daemon_token.child_token();
-    let relay_token = daemon_token.child_token();
 
     let rpc_listener = match start_local_rpc_listener_with_token(
         Arc::clone(&router),
@@ -747,13 +748,7 @@ pub async fn start_daemon_speaking(
     supervise_non_core_stores(&options.state_dir, &supervision).await;
     rpc_state.access.migrate_legacy_if_existing();
     agents.spawn(shutdown_rx.clone());
-    let linked_with_trusted_devices =
-        crate::relay_link::read_environment_snapshot(&options.state_dir)
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|snapshot| snapshot.ended.is_none() && snapshot.trusted_devices > 0);
-    if linked_with_trusted_devices
+    if crate::relay::has_linked_devices(&options.state_dir).await
         || sigo_runtime_supervisor::has_configured_work(&options.state_dir)
     {
         agents.ensure_started();
@@ -777,12 +772,8 @@ pub async fn start_daemon_speaking(
         shutdown_rx.clone(),
     );
     router.explainers.spawn_follow_ups(&tracker, shutdown_rx);
-    spawn_relay_supervisor_tracked(
-        Arc::clone(&router),
-        RelayTimingConfig::default(),
-        relay_token.clone(),
-        &tracker,
-    );
+    let relay = crate::relay::host(Arc::clone(&router)).start(&daemon_token);
+    tracker.spawn(relay.drained());
 
     tracing::info!(
         host = %holder.host,
@@ -808,7 +799,7 @@ pub async fn start_daemon_speaking(
         cloud_host,
         state_dir: options.state_dir,
         daemon_token,
-        relay_token,
+        relay,
         tracker,
         router,
         shutdown_tx,
@@ -967,6 +958,14 @@ mod tests {
             assert!(next.starts_with("sigo daemon stop && "), "{next}");
             assert!(next.contains(&format!("{file}.drift")), "{next}");
         }
+        let relay_error = sigo_environment_store::EnvironmentStore::new(&dir)
+            .read_link_snapshot()
+            .await
+            .unwrap_err();
+        let drift = relay_error
+            .migration_drift()
+            .expect("the Relay must reject an unknown Environment schema");
+        assert!(drift.recovery_action().contains("environment.sqlite.drift"));
         assert_eq!(reported.len(), 6);
         let _ = std::fs::remove_dir_all(&dir);
     }

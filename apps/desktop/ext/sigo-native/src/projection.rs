@@ -5,6 +5,7 @@
 //! equality-checked NSH `signal<T: PartialEq>` (`set`, never `global::<T>()` or `update`).
 
 use crate::bindings::account::snapshot::AccountStatus;
+use crate::bindings::labels::{DisplayDensity, PreferredScheme, ResolvedScheme};
 pub use crate::bindings::projection::snapshot::*;
 use crate::computers::ComputerStatus;
 use nsh_core::prelude::PropEnum;
@@ -46,9 +47,19 @@ impl From<sigo_shell_client::WindowChromeSlice> for WindowChromeSliceVm {
             viewer_presence: s.viewer_presence,
             reduced_motion: s.reduced_motion,
             signed_in: s.signed_in,
-            theme_preference: s.theme_preference.as_str().to_owned(),
-            theme: s.theme.as_str().to_owned(),
-            density: s.density.as_str().to_owned(),
+            theme_preference: match s.theme_preference.as_str() {
+                "dark" => PreferredScheme::Dark,
+                "light" => PreferredScheme::Light,
+                _ => PreferredScheme::System,
+            },
+            theme: match s.theme.as_str() {
+                "light" => ResolvedScheme::Light,
+                _ => ResolvedScheme::Dark,
+            },
+            density: match s.density.as_str() {
+                "compact" => DisplayDensity::Compact,
+                _ => DisplayDensity::Comfortable,
+            },
         }
     }
 }
@@ -103,7 +114,7 @@ impl From<sigo_shell_client::RemoteMachineGroupSlice> for RemoteMachineGroupSlic
             why: s.why,
             host: s.host,
             online: s.online,
-            freshness: s.freshness,
+            freshness: s.freshness.as_str().into(),
             terminal_count: s.terminal_count,
             space_count: s.space_count,
             since_ms: s.since_ms,
@@ -117,7 +128,7 @@ impl From<sigo_shell_client::ComputerGroupSlice> for ComputerGroupSliceVm {
             environment_id: s.environment_id.into(),
             name: s.name,
             is_self: s.is_self,
-            status: s.status,
+            status: s.status.as_str().into(),
             online: s.online,
             service_online: s.service_online,
             last_seen_at_ms: s.last_seen_at_ms,
@@ -125,7 +136,7 @@ impl From<sigo_shell_client::ComputerGroupSlice> for ComputerGroupSliceVm {
             status_message: s.status_message,
             can_create: s.can_create,
             can_remove: s.can_remove,
-            freshness: s.freshness,
+            freshness: s.freshness.as_str().into(),
             spaces: s.spaces.into_iter().map(Into::into).collect(),
             remote_machines: s.remote_machines.into_iter().map(Into::into).collect(),
         }
@@ -453,7 +464,7 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
                     environment_id: c.environment_id.into(),
                     name: c.name,
                     is_self: c.is_self,
-                    status: c.status,
+                    status: c.status.as_str().into(),
                     online: c.online,
                     last_seen_at_ms: c.last_seen_at_ms,
                     latency_ms: c.latency_ms,

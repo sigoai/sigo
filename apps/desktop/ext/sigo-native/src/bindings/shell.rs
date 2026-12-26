@@ -1,4 +1,4 @@
-mod command;
+pub(crate) mod command;
 pub(crate) mod snapshot;
 use command::ShellCommand;
 

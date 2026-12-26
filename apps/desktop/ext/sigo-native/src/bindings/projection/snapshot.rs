@@ -1,7 +1,8 @@
 use crate::binding_id::{JsId, OptionalJsId};
+use crate::bindings::computers::snapshot::ComputerStatus;
 use crate::bindings::labels::{
-    AgentLabel, ApprovalState, ConnectionLabel, ControlLabel, DirectoryStatus, MachineStatus,
-    WorkspaceKind,
+    AgentLabel, ApprovalState, ConnectionLabel, ControlLabel, DirectoryStatus, DisplayDensity,
+    MachineStatus, PreferredScheme, ResolvedScheme, WorkspaceKind,
 };
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
@@ -25,9 +26,9 @@ pub struct WindowChromeSliceVm {
     pub viewer_presence: String,
     pub reduced_motion: bool,
     pub signed_in: bool,
-    pub theme_preference: String,
-    pub theme: String,
-    pub density: String,
+    pub theme_preference: PreferredScheme,
+    pub theme: ResolvedScheme,
+    pub density: DisplayDensity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -80,7 +81,7 @@ pub struct RemoteMachineGroupSliceVm {
     pub why: Option<String>,
     pub host: Option<String>,
     pub online: bool,
-    pub freshness: String,
+    pub freshness: DirectoryStatus,
     pub terminal_count: u32,
     pub space_count: u32,
     pub since_ms: Option<i64>,
@@ -96,7 +97,7 @@ pub struct ComputerGroupSliceVm {
     pub environment_id: JsId<EnvironmentId>,
     pub name: String,
     pub is_self: bool,
-    pub status: String,
+    pub status: ComputerStatus,
     pub online: bool,
     pub service_online: bool,
     pub last_seen_at_ms: Option<i64>,
@@ -104,7 +105,7 @@ pub struct ComputerGroupSliceVm {
     pub status_message: String,
     pub can_create: bool,
     pub can_remove: bool,
-    pub freshness: String,
+    pub freshness: DirectoryStatus,
     pub spaces: Vec<SidebarSpaceSliceVm>,
     pub remote_machines: Vec<RemoteMachineGroupSliceVm>,
 }
@@ -363,7 +364,7 @@ pub struct PaletteComputerItemVm {
     pub environment_id: JsId<EnvironmentId>,
     pub name: String,
     pub is_self: bool,
-    pub status: String,
+    pub status: ComputerStatus,
     pub online: bool,
     pub last_seen_at_ms: Option<i64>,
     pub latency_ms: Option<u64>,

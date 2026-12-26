@@ -1,6 +1,7 @@
 //! One typed request and result per synchronous palette query.
 
 use crate::binding_id::{JsId, OptionalJsId};
+use crate::bindings::labels::AgentLabel;
 use crate::bindings::shortcuts::snapshot::QuickSwitchPhase;
 use crate::{InboxTargetVm, ShellError};
 use nsh_core::prelude::{JsObject, PropEnum};
@@ -45,7 +46,7 @@ pub(crate) struct PalettePaneEntry {
     pane_id: Option<JsId<PaneId>>,
     title: String,
     subtitle: String,
-    agent_state: Option<String>,
+    agent_state: Option<AgentLabel>,
     program_key: Option<String>,
     is_agent: bool,
 }
@@ -144,7 +145,7 @@ impl From<PaletteQuery> for PaletteQueryRequest {
                             pane_id: pane.pane_id.map(JsId::into_inner),
                             title: pane.title,
                             subtitle: pane.subtitle,
-                            agent_state: pane.agent_state,
+                            agent_state: pane.agent_state.map(|state| state.js_name().to_owned()),
                             program_key: pane.program_key,
                             is_agent: pane.is_agent,
                         })

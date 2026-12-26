@@ -6,6 +6,7 @@ import {
   type ChatDetail,
   type ChatFileChange,
   type ChatLine,
+  type ChatNotice,
   type ChatPanel,
   type ChatPhase,
   type ChatRequest,
@@ -40,7 +41,7 @@ export const ran = (id: string, text: string) =>
   row(id, { case: "you", value: { text, images: [], command: true, sendId: "" } }, { opens: true });
 export const reply = (id: string, text: string, end: ChatRow["end"] = null) =>
   row(id, { case: "reply", value: { text } }, { end });
-export const notice = (id: string, text: string, tone = 1, code = "") =>
+export const notice = (id: string, text: string, tone: ChatNotice["tone"] = "plain", code = "") =>
   row(id, { case: "notice", value: { text, code, tone } });
 export const agent = (id: string, value: Partial<ChatAgent>) =>
   row(
@@ -71,7 +72,7 @@ export const single = (id: string, one: ChatStep) =>
     value: { line: "", problem: "", running: one.state === WORK.running, step: one },
   });
 
-export const line = (text: string, number = 0, kind: number = LINE.plain): ChatLine => ({
+export const line = (text: string, number = 0, kind: ChatLine["kind"] = LINE.plain): ChatLine => ({
   text,
   number,
   kind,
@@ -110,7 +111,12 @@ export const command = (
   ...extra,
 });
 
-export const item = (id: string, text: string, state = 0, since = 0): ChatWorkItem => ({
+export const item = (
+  id: string,
+  text: string,
+  state: ChatWorkItem["state"] = "unspecified",
+  since = 0,
+): ChatWorkItem => ({
   id,
   text,
   state,

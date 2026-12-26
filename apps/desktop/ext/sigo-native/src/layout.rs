@@ -4,6 +4,7 @@
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
 use crate::binding_id::{JsId, OptionalJsId};
+use crate::bindings::labels::ResolvedScheme;
 pub use crate::bindings::layout::snapshot::{
     AgentAvailabilityVm, LayoutShellSnapshot, PaneChromeVm, PeekHelperVm, PeekSnapshotVm,
     SpaceSummaryVm, StageDividerRectVm, StagePaneRectVm, TabSummaryVm, UndoToastVm,
@@ -226,7 +227,7 @@ impl Default for LayoutShellSnapshot {
             version: 0,
             revision: 0,
             window_title: String::from("Sigo"),
-            theme: String::from("dark"),
+            theme: ResolvedScheme::Dark,
             full_screen: false,
             sidebar_toggle_x: 84,
             search_icon_x: 12,
@@ -844,10 +845,7 @@ impl LayoutController {
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = theme;
         let mut next = self.snapshot();
-        next.theme = match theme {
-            ThemeMode::Light => String::from("light"),
-            ThemeMode::Dark => String::from("dark"),
-        };
+        next.theme = theme.into();
         next.revision = self.inner.revision.fetch_add(1, Ordering::Relaxed) + 1;
         let _ = self.inner.snapshot_tx.send_replace(next);
     }
@@ -1496,10 +1494,7 @@ impl LayoutController {
                 return Ok(self.reconcile_and_publish().await);
             }
             let mut next = self.snapshot();
-            next.theme = match theme {
-                ThemeMode::Light => String::from("light"),
-                ThemeMode::Dark => String::from("dark"),
-            };
+            next.theme = theme.into();
             next.revision = self.inner.revision.fetch_add(1, Ordering::Relaxed) + 1;
             let _ = self.inner.snapshot_tx.send_replace(next.clone());
             return Ok(next);
@@ -3195,7 +3190,7 @@ impl LayoutController {
             .iter()
             .map(|d| StageDividerRectVm {
                 split_id: d.split_id.clone().into(),
-                axis: d.axis.as_doc_type().to_owned(),
+                axis: d.axis.into(),
                 divider_index: u32::try_from(d.divider_index).unwrap_or(u32::MAX),
                 x: d.rect.x,
                 y: d.rect.y,
@@ -3212,7 +3207,7 @@ impl LayoutController {
             Some(t) => UndoToastVm {
                 visible: true,
                 seq: t.seq,
-                variant: t.variant.clone(),
+                variant: t.variant.as_str().into(),
                 text: t.text.clone(),
                 detail: t.detail.clone().unwrap_or_default(),
                 can_undo: t.can_undo,
@@ -3237,10 +3232,7 @@ impl LayoutController {
             version: view.version,
             revision: next_rev,
             window_title: view.window_title.clone(),
-            theme: match view.theme {
-                ThemeMode::Dark => String::from("dark"),
-                ThemeMode::Light => String::from("light"),
-            },
+            theme: view.theme.into(),
             full_screen: view.chrome.full_screen,
             sidebar_toggle_x: view.chrome.sidebar_toggle_x,
             search_icon_x: view.chrome.search_icon_x,
@@ -3608,7 +3600,7 @@ mod tests {
         let controller = LayoutController::new(wb);
         let snap = controller.snapshot();
         assert_eq!(snap.window_title, "Sigo");
-        assert_eq!(snap.theme, "dark");
+        assert_eq!(snap.theme, ResolvedScheme::Dark);
         assert_eq!(snap.sidebar_toggle_x, 84);
         assert!(!snap.sidebar_toggle_aligned_with_search);
         assert!(!snap.peek.open);
@@ -3622,7 +3614,7 @@ mod tests {
         let before = controller.snapshot().revision;
         controller.apply_persisted_theme(ThemeMode::Light);
         let snap = controller.snapshot();
-        assert_eq!(snap.theme, "light");
+        assert_eq!(snap.theme, ResolvedScheme::Light);
         assert!(snap.revision > before);
         assert!(!snap.connected);
     }

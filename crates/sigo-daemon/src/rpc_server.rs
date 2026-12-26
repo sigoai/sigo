@@ -26,13 +26,13 @@ use crate::daemon::RestartError;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
 use crate::peer::{PeerCredentials, identify_unix_peer};
-use crate::relay_link::RelayState;
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::RuntimeSupervisor;
 use sigo_host_state::{
     SocketPermissionError, SupervisionRegistry, ensure_private_socket_dir, resolve_socket_endpoint,
 };
 use sigo_inbox::InboxService;
+use sigo_relay_host::RelayState;
 
 /// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
 pub(crate) struct RestartRequest {

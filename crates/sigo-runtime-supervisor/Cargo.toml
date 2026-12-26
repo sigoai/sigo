@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 sigo-channel.workspace = true
 sigo-environment-store.workspace = true
+sigo-live-preview.workspace = true
 sigo-host-state.workspace = true
 sigo-notifications.workspace = true
 sigo-protocol.workspace = true

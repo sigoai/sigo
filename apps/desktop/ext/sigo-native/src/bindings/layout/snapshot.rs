@@ -1,4 +1,5 @@
 use crate::binding_id::{JsId, OptionalJsId};
+use crate::bindings::labels::ResolvedScheme;
 use crate::bindings::labels::{
     AgentLabel, CloseTarget, ControlLabel, PeekBoard, PeekControl, PeekFit,
 };
@@ -190,7 +191,7 @@ pub struct UndoToastVm {
     pub visible: bool,
     /// Identity of the shown notice; changes whenever it is shown again or its text changes.
     pub seq: u64,
-    pub variant: String,
+    pub variant: UndoVariant,
     pub text: String,
     pub detail: String,
     pub can_undo: bool,
@@ -214,7 +215,7 @@ pub struct StagePaneRectVm {
 #[serde(rename_all = "camelCase")]
 pub struct StageDividerRectVm {
     pub split_id: JsId<SplitId>,
-    pub axis: String,
+    pub axis: DividerAxis,
     pub divider_index: u32,
     pub x: f64,
     pub y: f64,
@@ -247,7 +248,7 @@ pub struct LayoutShellSnapshot {
     /// Always `"Sigo"`; pane rename never mutates the native window title (`DP-059`).
     pub window_title: String,
     /// `"dark"` or `"light"`.
-    pub theme: String,
+    pub theme: ResolvedScheme,
     pub full_screen: bool,
     pub sidebar_toggle_x: u16,
     pub search_icon_x: u16,
@@ -289,4 +290,50 @@ pub struct LayoutShellSnapshot {
     pub edit_write_count: u64,
     pub live_resize_present_count: u64,
     pub last_copied_terminal_id: OptionalJsId<TerminalId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum DividerAxis {
+    Row,
+    Column,
+}
+
+impl From<sigo_layout_machine::SplitAxis> for DividerAxis {
+    fn from(axis: sigo_layout_machine::SplitAxis) -> Self {
+        match axis {
+            sigo_layout_machine::SplitAxis::Row => Self::Row,
+            sigo_layout_machine::SplitAxis::Column => Self::Column,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum UndoVariant {
+    #[default]
+    #[prop(rename = "")]
+    #[serde(rename = "")]
+    None,
+    Offer,
+    Several,
+    Space,
+    Fallback,
+    Partial,
+    Failed,
+    Stuck,
+}
+
+impl From<&str> for UndoVariant {
+    fn from(value: &str) -> Self {
+        match value {
+            "offer" => Self::Offer,
+            "several" => Self::Several,
+            "space" => Self::Space,
+            "fallback" => Self::Fallback,
+            "partial" => Self::Partial,
+            "stuck" => Self::Stuck,
+            _ => Self::Failed,
+        }
+    }
 }

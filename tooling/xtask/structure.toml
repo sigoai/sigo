@@ -2,18 +2,18 @@
 # when the code meets its limit. SIGO-1259 removes the ratchet after the last cleanup.
 [files]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs" = { lines = 1045, ticket = "SIGO-1257" }
-"apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2657, ticket = "SIGO-1257" }
-"apps/desktop/ext/sigo-native/src/computers.rs" = { lines = 2184, ticket = "SIGO-1256" }
-"apps/desktop/ext/sigo-native/src/daemon_supervisor.rs" = { lines = 1462, ticket = "SIGO-1254" }
-"apps/desktop/ext/sigo-native/src/layout.rs" = { lines = 3219, ticket = "SIGO-1256" }
-"apps/desktop/ext/sigo-native/src/scratch.rs" = { lines = 3181, ticket = "SIGO-1255" }
-"apps/desktop/ext/sigo-native/src/shortcuts.rs" = { lines = 1687, ticket = "SIGO-1255" }
-"apps/desktop/ext/sigo-native/src/updater.rs" = { lines = 1541, ticket = "SIGO-1254" }
-"apps/desktop/ext/sigo-native/src/web_surface.rs" = { lines = 1860, ticket = "SIGO-1255" }
+"apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2614, ticket = "SIGO-1257" }
+"apps/desktop/ext/sigo-native/src/computers.rs" = { lines = 2177, ticket = "SIGO-1256" }
+"apps/desktop/ext/sigo-native/src/daemon_supervisor.rs" = { lines = 1458, ticket = "SIGO-1254" }
+"apps/desktop/ext/sigo-native/src/layout.rs" = { lines = 3135, ticket = "SIGO-1256" }
+"apps/desktop/ext/sigo-native/src/scratch.rs" = { lines = 3142, ticket = "SIGO-1255" }
+"apps/desktop/ext/sigo-native/src/shortcuts.rs" = { lines = 1612, ticket = "SIGO-1255" }
+"apps/desktop/ext/sigo-native/src/updater.rs" = { lines = 1492, ticket = "SIGO-1254" }
+"apps/desktop/ext/sigo-native/src/web_surface.rs" = { lines = 1798, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/workbench.rs" = { lines = 1995, ticket = "SIGO-1256" }
 "crates/herdr-client/src/layout.rs" = { lines = 1936, ticket = "SIGO-1258" }
 "crates/herdr-client/src/session.rs" = { lines = 1881, ticket = "SIGO-1258" }
-"crates/sigo-channel/src/session.rs" = { lines = 1260, ticket = "SIGO-1258" }
+"crates/sigo-channel/src/session.rs" = { lines = 1237, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/agent.rs" = { lines = 1066, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/api.rs" = { lines = 1246, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/computer.rs" = { lines = 1720, ticket = "SIGO-1258" }
@@ -34,14 +34,14 @@
 "crates/sigo-workbench/src/layout/edit.rs" = { lines = 1200, ticket = "SIGO-1258" }
 
 [shells]
-sigo-daemon = { lines = 11465, ticket = "SIGO-1253" }
+sigo-daemon = { lines = 8486, ticket = "SIGO-1253" }
 sigo-native = { lines = 41268, ticket = "SIGO-1257" }
 
 [functions]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs#render_loop" = { lines = 577, ticket = "SIGO-1257" }
-"apps/desktop/ext/sigo-native/src/automation.rs#dispatch_method" = { lines = 1628, ticket = "SIGO-1257" }
+"apps/desktop/ext/sigo-native/src/automation.rs#dispatch_method" = { lines = 1529, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/layout.rs#LayoutController::apply_layout_intent" = { lines = 795, ticket = "SIGO-1256" }
-"apps/desktop/ext/sigo-native/src/web_surface.rs#WebSurfaceController::dispatch_bridge_frame" = { lines = 290, ticket = "SIGO-1255" }
+"apps/desktop/ext/sigo-native/src/web_surface.rs#WebSurfaceController::dispatch_bridge_frame" = { lines = 289, ticket = "SIGO-1255" }
 "crates/sigo-bots/src/proofs/git_diff.rs#capture_worktree_diff" = { lines = 253, ticket = "SIGO-1258" }
 "crates/sigo-bots/src/snapshots/migration_helpers.rs#import_bot_core_tx" = { lines = 345, ticket = "SIGO-1258" }
 "crates/sigo-bots/src/turns/adapters/mod.rs#invoke_coding_plan_cli" = { lines = 542, ticket = "SIGO-1258" }
@@ -54,8 +54,6 @@ sigo-native = { lines = 41268, ticket = "SIGO-1257" }
 "crates/sigo-connectors/src/http.rs#ConnectorHttpClient::execute_first_party_tool" = { lines = 294, ticket = "SIGO-1258" }
 "crates/sigo-connectors/src/service/execute.rs#ConnectorsServiceState::execute_tool" = { lines = 307, ticket = "SIGO-1258" }
 "crates/sigo-conversations/src/codex/transcript.rs#parse_codex_item" = { lines = 268, ticket = "SIGO-1258" }
-"crates/sigo-daemon/src/daemon.rs#start_daemon_speaking" = { lines = 251, ticket = "SIGO-1253" }
-"crates/sigo-daemon/src/relay_link.rs#connect_and_hold" = { lines = 315, ticket = "SIGO-1249" }
 "crates/sigo-files/src/remote_machine/diff.rs#compute_remote_file_diff" = { lines = 331, ticket = "SIGO-1258" }
 "crates/sigo-files/src/remote_machine/mod.rs#list_remote_dir" = { lines = 254, ticket = "SIGO-1258" }
 "crates/sigo-inbox/src/service/quick_reply.rs#InboxService::reply_inbox" = { lines = 320, ticket = "SIGO-1258" }

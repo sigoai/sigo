@@ -82,7 +82,7 @@ async function dispatch(intent: Record<string, unknown>): Promise<void> {
     const next = String(intent["query"]);
     change({ query: next, entries: matching(next) });
   } else if (intent["type"] === "setWorktreePickerMode") {
-    change({ mode: String(intent["mode"]) });
+    change({ mode: intent["mode"] === "new" ? "new" : "open" });
   } else if (intent["type"] === "closeWorktreePicker") {
     change({ open: false });
   } else if (intent["type"] === "enterWorktreeBranch" && boot.mode === "creating") {
