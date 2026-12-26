@@ -11,7 +11,7 @@ use sigo_environment_client::{
     EnvironmentClient, EnvironmentClientError, EnvironmentStream, EnvironmentStreamEvent,
 };
 use sigo_layout_client::LayoutWatchHub;
-use sigo_shell_client::{ShellEnvironmentStream, WorkbenchProjection};
+use sigo_shell_client::{ShellEnvironmentStreamPort, WorkbenchProjection};
 use sigo_types::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
