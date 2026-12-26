@@ -129,8 +129,32 @@ fn layout_action(action: &str, layout: &Layout) -> Option<Action> {
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandOutcome {
+    Stale,
+    Unavailable,
+    Executed,
+}
+
+impl CommandOutcome {
+    #[must_use]
+    pub const fn executed(self) -> bool {
+        matches!(self, Self::Executed)
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Stale => "stale",
+            Self::Unavailable => "unavailable",
+            Self::Executed => "executed",
+        }
+    }
+}
+
 pub struct MenuResult {
-    pub outcome: &'static str,
+    pub item_id: MenuItemId,
+    pub outcome: CommandOutcome,
     pub menu_generation: u64,
     pub target_space_id: Option<SpaceId>,
 }
@@ -198,8 +222,8 @@ impl Controller {
             target.as_ref(),
         );
         let outcome = match availability {
-            MenuAvailability::Stale => "stale",
-            MenuAvailability::Unavailable => "unavailable",
+            MenuAvailability::Stale => CommandOutcome::Stale,
+            MenuAvailability::Unavailable => CommandOutcome::Unavailable,
             MenuAvailability::Enabled => self.execute(item.as_ref(), port).await?,
         };
         let updated = self
@@ -209,6 +233,7 @@ impl Controller {
             })
             .await?;
         Ok(MenuResult {
+            item_id: item.clone(),
             outcome,
             menu_generation: updated.menu_generation,
             target_space_id: target,
@@ -219,7 +244,7 @@ impl Controller {
         &self,
         action: &str,
         port: &dyn DispatchPort,
-    ) -> Result<&'static str, ShortcutError> {
+    ) -> Result<CommandOutcome, ShortcutError> {
         let layout = port.layout();
         match action {
             "command-palette" | "search-commands" | "search-spaces" => {
@@ -262,18 +287,22 @@ impl Controller {
             }
             "new-terminal" => {
                 if layout.active.is_none() {
-                    return Ok("unavailable");
+                    return Ok(CommandOutcome::Unavailable);
                 }
-                self.apply(Command::NewTerminal(layout.active)).await?;
+                self.apply(Command::SetNewTerminalDialog {
+                    open: true,
+                    target: layout.active,
+                })
+                .await?;
             }
             _ => {
                 let Some(effect) = layout_action(action, &layout) else {
-                    return Ok("unavailable");
+                    return Ok(CommandOutcome::Unavailable);
                 };
                 port.dispatch(effect).await?;
             }
         }
-        Ok("executed")
+        Ok(CommandOutcome::Executed)
     }
     pub async fn dispatch_key_event(
         &self,

@@ -1,9 +1,9 @@
 use crate::{
-    DiagnosticStateUpdate, Favorites, KeyboardPreferences, NativeMenuItem, PaletteMemory,
-    PaletteStateUpdate, QuickSwitchPhase, RuntimeSyncPayload, ShortcutError, ShortcutWhen,
-    ShortcutsSnapshot, TerminalCommandQueue, TerminalCommandRequest, TerminalKeyRoute,
-    is_editor_protected_keystroke, is_macos_reserved_keystroke, normalize_keystroke,
-    resolve_terminal_key, storage,
+    CommandOutcome, DiagnosticStateUpdate, Favorites, KeyboardPreferences, NativeMenuItem,
+    PaletteMemory, PaletteStateUpdate, QuickSwitchPhase, RuntimeSyncPayload, ShortcutError,
+    ShortcutWhen, ShortcutsSnapshot, TerminalCommandQueue, TerminalCommandRequest,
+    TerminalKeyRoute, is_editor_protected_keystroke, is_macos_reserved_keystroke,
+    normalize_keystroke, resolve_terminal_key, storage,
 };
 use sigo_platform::worker::OwnedWorker;
 use sigo_types::id::{PaletteItemId, PaneId, SpaceId};
@@ -41,7 +41,10 @@ pub enum Command {
         restore: Option<PaneId>,
     },
     ClosePalette,
-    NewTerminal(Option<SpaceId>),
+    SetNewTerminalDialog {
+        open: bool,
+        target: Option<SpaceId>,
+    },
     Visit(SpaceId),
     ScratchMenu {
         open: bool,
@@ -60,7 +63,7 @@ pub enum Command {
     },
     CommandResult {
         action: String,
-        outcome: &'static str,
+        outcome: CommandOutcome,
     },
 }
 
@@ -248,9 +251,12 @@ impl State {
             Command::Settings { open, section } => self.set_settings_state(open, section),
             Command::OpenPalette { scope, restore } => self.open_palette(&scope, restore),
             Command::ClosePalette => self.close_palette(),
-            Command::NewTerminal(target) => {
-                self.snapshot.dialogs.new_terminal_dialog_open = target.is_some();
-                self.snapshot.new_terminal_target_space_id = target;
+            Command::SetNewTerminalDialog { open, target } => {
+                if open && target.is_none() {
+                    return Ok(());
+                }
+                self.snapshot.dialogs.new_terminal_dialog_open = open;
+                self.snapshot.new_terminal_target_space_id = target.filter(|_| open);
             }
             Command::Visit(id) => {
                 self.visits.send_modify(|visited| {
@@ -297,8 +303,8 @@ impl State {
             }
             Command::CommandResult { action, outcome } => {
                 self.snapshot.last_command_action = action;
-                outcome.clone_into(&mut self.snapshot.last_command_outcome);
-                if outcome == "executed" {
+                self.snapshot.last_command_outcome = Some(outcome);
+                if outcome.executed() {
                     self.snapshot.command_dispatch_count =
                         self.snapshot.command_dispatch_count.saturating_add(1);
                 }
@@ -560,6 +566,43 @@ fn apply_scratch_item_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn missing_dialog_target_preserves_the_existing_dialog() {
+        let (controller, owner) =
+            Controller::new(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        let mut tasks = tokio::task::JoinSet::new();
+        tasks.spawn(owner);
+        let space = SpaceId::from_static("sp-1");
+        let opened = controller
+            .apply(Command::SetNewTerminalDialog {
+                open: true,
+                target: Some(space.clone()),
+            })
+            .await
+            .unwrap();
+        assert!(opened.dialogs.new_terminal_dialog_open);
+        assert_eq!(opened.new_terminal_target_space_id, Some(space.clone()));
+        let unchanged = controller
+            .apply(Command::SetNewTerminalDialog {
+                open: true,
+                target: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(unchanged, opened);
+        let closed = controller
+            .apply(Command::SetNewTerminalDialog {
+                open: false,
+                target: Some(space),
+            })
+            .await
+            .unwrap();
+        assert!(!closed.dialogs.new_terminal_dialog_open);
+        assert_eq!(closed.new_terminal_target_space_id, None);
+        drop(controller);
+        tasks.join_next().await.unwrap().unwrap();
+    }
 
     #[tokio::test]
     async fn acknowledging_one_command_keeps_later_requests() {

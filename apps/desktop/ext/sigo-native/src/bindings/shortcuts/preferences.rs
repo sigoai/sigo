@@ -131,15 +131,7 @@ pub struct KeyboardPreferences {
 
 impl Default for KeyboardPreferences {
     fn default() -> Self {
-        Self {
-            version: 3,
-            host: KeyboardHost::Desktop,
-            platform: KeyboardPlatform::Macos,
-            auto_copy: false,
-            bindings: Vec::new(),
-            option_mode: None,
-            terminal_exit: None,
-        }
+        client::KeyboardPreferences::default().into()
     }
 }
 
