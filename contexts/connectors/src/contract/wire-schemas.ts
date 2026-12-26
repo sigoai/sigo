@@ -136,11 +136,27 @@ export const disconnectConnectorRequestSchema: z.ZodType<DisconnectConnectorRequ
   connectionId: z.string().regex(idPattern),
 });
 
+/** What the owner can do at the service when it did not confirm the end of a sign-in. */
+export interface ManualRevocation {
+  readonly message: string;
+  /** The page of the service that lists its sign-ins, when Sigo knows it. */
+  readonly url?: string | undefined;
+}
+
+/** The connection is gone, with its credential and every grant. */
 export interface DisconnectConnectorResponse {
-  readonly connection: ConnectionView;
+  readonly connectionId: string;
+  /** What the Bots that used it could do. */
+  readonly endedGrants: readonly ConnectionGrant[];
+  /** Set when the service may still take the old sign-in. */
+  readonly manualRevocation?: ManualRevocation | undefined;
 }
 export const disconnectConnectorResponseSchema: z.ZodType<DisconnectConnectorResponse> = z.object({
-  connection: connectionViewSchema,
+  connectionId: z.string().regex(idPattern),
+  endedGrants: z.array(connectionGrantSchema),
+  manualRevocation: z
+    .object({ message: z.string().min(1), url: z.string().url().optional() })
+    .optional(),
 });
 
 export interface SetConnectionGrantRequest {

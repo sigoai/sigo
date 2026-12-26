@@ -1,15 +1,13 @@
 //! Remote MCP inspection, frozen manifest, refresh, drift approval, and removal handlers.
 
 use super::{
-    ApproveMcpDriftRequest, ApproveMcpDriftResponse, ConnectionKind, ConnectorHttpError,
-    ConnectorStoreError, ConnectorsServiceState, ExternalAccount, InspectMcpServerRequest,
-    InspectMcpServerResponse, InspectedMcpTool, McpListing, OWNER_ADDED_EFFECT,
-    RefreshMcpServerRequest, RefreshMcpServerResponse, RemoveMcpServerRequest,
-    RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse, SecretString,
-    SignInGrant, SignedInConnection, StatusCode, StoredConnectionSecret, Trailer,
-    UNREADABLE_CREDENTIAL, VaultError, assert_allowed_connector_url, auth_failed,
-    check_level_of_kind, codes, connection_not_found, diff_mcp_manifest,
-    format_untrusted_mcp_description, freeze_mcp_manifest, hash_live_mcp_tools,
+    ApproveMcpDriftRequest, ApproveMcpDriftResponse, ConnectionKind, ConnectorsServiceState,
+    ExternalAccount, InspectMcpServerRequest, InspectMcpServerResponse, InspectedMcpTool,
+    McpListing, OWNER_ADDED_EFFECT, RefreshMcpServerRequest, RefreshMcpServerResponse,
+    RemoveMcpServerRequest, RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
+    SecretString, SignInGrant, SignedInConnection, StatusCode, StoredConnectionSecret, Trailer,
+    VaultError, assert_allowed_connector_url, check_level_of_kind, codes, connection_not_found,
+    diff_mcp_manifest, format_untrusted_mcp_description, freeze_mcp_manifest, hash_live_mcp_tools,
     hash_mcp_tool_schema, internal_err, invalid_request, is_valid_grant_level, is_valid_id,
     map_http_err, reapprove_mcp_manifest,
 };
@@ -185,56 +183,20 @@ impl ConnectorsServiceState {
         if !is_valid_id(&req.connection_id) {
             return Err(invalid_request("Invalid connectionId."));
         }
-        let store = self.store.clone();
-        let conn_id = req.connection_id.clone();
-        let clock_now = self.clock.now().0;
-        let (connection, secret) = tokio::task::spawn_blocking(move || {
-            let conn = store.get_connection(&conn_id)?;
-            let sec = match store.get_decrypted_secret(&conn_id) {
-                Ok(s) => Ok(s),
-                Err(ConnectorStoreError::CorruptedCredential) => {
-                    let _ = store.mark_reauth_required(&conn_id, UNREADABLE_CREDENTIAL, clock_now);
-                    Err(ConnectorStoreError::CorruptedCredential)
-                }
-                Err(other) => Err(other),
-            };
-            Ok::<_, sigo_store::StoreError>((conn, sec))
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
-
-        let Some(connection) = connection else {
-            return Err(connection_not_found(&req.connection_id));
-        };
+        let connection = self.require_connection(&req.connection_id).await?;
         let Some(existing_manifest) = connection.mcp_manifest.clone() else {
             return Err(connection_not_found(&req.connection_id));
         };
-        let secret = match secret {
-            Ok(s) => s,
-            Err(ConnectorStoreError::CorruptedCredential) => {
-                return Err(auth_failed(UNREADABLE_CREDENTIAL));
-            }
-            Err(err) => return Err(internal_err(err)),
-        };
 
-        let live_res = self
-            .http
-            .list_tools(
-                &existing_manifest.server_url,
-                secret.as_ref().and_then(StoredConnectionSecret::token),
-            )
-            .await;
-
-        let live_tools = match live_res {
-            Ok(listing) => listing.tools,
-            Err(ConnectorHttpError::AuthFailed { message, .. }) => {
-                self.mark_reauth_required(&req.connection_id, &message)
-                    .await;
-                return Err(auth_failed(message));
-            }
-            Err(err) => return Err(map_http_err(err)),
-        };
+        let (http, server_url) = (&self.http, &existing_manifest.server_url);
+        let live_tools = self
+            .signed_in(&connection, |token| async move {
+                http.list_tools(server_url, token.as_ref().map(SecretString::expose_secret))
+                    .await
+            })
+            .await
+            .map_err(|error| error.into_trailer(&req.connection_id))?
+            .tools;
 
         let now_ms = self.clock.now().0;
         let (next_manifest, diff) = diff_mcp_manifest(&existing_manifest, &live_tools, now_ms);
@@ -262,47 +224,19 @@ impl ConnectorsServiceState {
         if !is_valid_id(&req.connection_id) {
             return Err(invalid_request("Invalid connectionId."));
         }
-        let store = self.store.clone();
-        let conn_id = req.connection_id.clone();
-        let clock_now = self.clock.now().0;
-        let (connection, secret) = tokio::task::spawn_blocking(move || {
-            let conn = store.get_connection(&conn_id)?;
-            let sec = match store.get_decrypted_secret(&conn_id) {
-                Ok(s) => Ok(s),
-                Err(ConnectorStoreError::CorruptedCredential) => {
-                    let _ = store.mark_reauth_required(&conn_id, UNREADABLE_CREDENTIAL, clock_now);
-                    Err(ConnectorStoreError::CorruptedCredential)
-                }
-                Err(other) => Err(other),
-            };
-            Ok::<_, sigo_store::StoreError>((conn, sec))
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
-
-        let Some(connection) = connection else {
-            return Err(connection_not_found(&req.connection_id));
-        };
+        let connection = self.require_connection(&req.connection_id).await?;
         let Some(existing_manifest) = connection.mcp_manifest.clone() else {
             return Err(connection_not_found(&req.connection_id));
         };
-        let secret = match secret {
-            Ok(s) => s,
-            Err(ConnectorStoreError::CorruptedCredential) => {
-                return Err(auth_failed(UNREADABLE_CREDENTIAL));
-            }
-            Err(err) => return Err(internal_err(err)),
-        };
 
+        let (http, server_url) = (&self.http, &existing_manifest.server_url);
         let live_tools = self
-            .http
-            .list_tools(
-                &existing_manifest.server_url,
-                secret.as_ref().and_then(StoredConnectionSecret::token),
-            )
+            .signed_in(&connection, |token| async move {
+                http.list_tools(server_url, token.as_ref().map(SecretString::expose_secret))
+                    .await
+            })
             .await
-            .map_err(map_http_err)?
+            .map_err(|error| error.into_trailer(&req.connection_id))?
             .tools;
 
         if hash_live_mcp_tools(&live_tools) != req.expected_manifest_hash {
@@ -336,31 +270,19 @@ impl ConnectorsServiceState {
         })
     }
 
-    pub fn remove_mcp_server(
+    /// Deletes a server that the owner added, as `Disconnect` does.
+    pub async fn remove_mcp_server(
         &self,
         req: RemoveMcpServerRequest,
     ) -> Result<RemoveMcpServerResponse, Trailer> {
         if !is_valid_id(&req.connection_id) {
             return Err(invalid_request("Invalid connectionId."));
         }
-        let existing = self
-            .store
-            .get_connection(&req.connection_id)
-            .map_err(internal_err)?;
-        let Some(existing) = existing else {
-            return Err(connection_not_found(&req.connection_id));
-        };
-        if existing.kind != ConnectionKind::OwnerAdded.as_str() {
+        let connection = self.require_connection(&req.connection_id).await?;
+        if connection.kind != ConnectionKind::OwnerAdded.as_str() {
             return Err(connection_not_found(&req.connection_id));
         }
-        let deleted = self
-            .store
-            .delete_connection(&req.connection_id)
-            .map_err(internal_err)?;
-        if !deleted {
-            return Err(connection_not_found(&req.connection_id));
-        }
-        self.notify_changed();
+        self.end_connection(&connection).await?;
         Ok(RemoveMcpServerResponse {
             removed: true,
             connection_id: req.connection_id,

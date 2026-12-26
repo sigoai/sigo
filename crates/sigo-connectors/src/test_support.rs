@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::catalog::{self, CatalogEntry};
@@ -16,7 +17,7 @@ use crate::catalog::{self, CatalogEntry};
 mod sign_in;
 
 use sign_in::AuthorizationServer;
-pub use sign_in::{FakeReturn, FakeSignIn};
+pub use sign_in::{FakeOutage, FakeReturn, FakeSignIn};
 
 /// What a request gets back: a JSON-RPC result, or the message of a JSON-RPC error.
 #[derive(Debug, Clone)]
@@ -90,6 +91,9 @@ struct State {
     page_size: Option<usize>,
     calls: Vec<FakeCall>,
     sign_in: Option<AuthorizationServer>,
+    /// The status that every tool call gets.
+    refusal: Option<&'static str>,
+    paused: watch::Sender<bool>,
 }
 
 /// A remote MCP service on a loopback port. It stops when dropped.
@@ -193,6 +197,83 @@ impl FakeService {
         self.with_sign_in(AuthorizationServer::forget_clients);
     }
 
+    /// The form of every refresh.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_sign_in`].
+    pub fn refreshes(&self) -> Vec<BTreeMap<String, String>> {
+        let mut requests = self.token_requests();
+        requests.retain(|form| {
+            form.get("grant_type")
+                .is_some_and(|kind| kind == "refresh_token")
+        });
+        requests
+    }
+
+    /// The form of every request to revoke a token.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_sign_in`].
+    pub fn revocations(&self) -> Vec<BTreeMap<String, String>> {
+        self.with_sign_in(|server| server.revocations.clone())
+    }
+
+    /// Ends every access token before its time. A refresh still brings a new one.
+    pub fn end_access_tokens(&self) {
+        self.accept_only(&[]);
+    }
+
+    /// Ends every sign-in: a refresh is answered with `invalid_grant`.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_sign_in`].
+    pub fn end_sign_ins(&self) {
+        self.end_access_tokens();
+        self.with_sign_in(AuthorizationServer::end_sign_ins);
+    }
+
+    /// Makes the token endpoint fail, or work again.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_sign_in`].
+    pub fn break_token_endpoint(&self, outage: Option<FakeOutage>) {
+        self.with_sign_in(|server| server.token_outage = outage);
+    }
+
+    /// Makes the revocation endpoint fail, or work again.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_sign_in`].
+    pub fn break_revocation(&self, outage: Option<FakeOutage>) {
+        self.with_sign_in(|server| server.revocation_outage = outage);
+    }
+
+    /// Answers every tool call with this status, such as `403 Forbidden`.
+    pub fn refuse_calls(&self, status: &'static str) {
+        self.state.lock_unpoisoned().refusal = Some(status);
+    }
+
+    /// Holds every tool call that arrives, before its token is looked at.
+    pub fn pause_calls(&self) {
+        self.state.lock_unpoisoned().paused.send_replace(true);
+    }
+
+    pub fn resume_calls(&self) {
+        self.state.lock_unpoisoned().paused.send_replace(false);
+    }
+
+    /// Waits until `count` tool calls are held.
+    pub async fn held_calls(&self, count: usize) {
+        while self.state.lock_unpoisoned().paused.receiver_count() < count {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }
+
     pub fn set_tools(&self, tools: Vec<FakeTool>) {
         self.state.lock_unpoisoned().tools = tools;
     }
@@ -236,6 +317,7 @@ impl HttpRequest {
 }
 
 struct HttpReply {
+    /// Empty when the connection closes without an answer.
     status: &'static str,
     challenge: Option<String>,
     body: String,
@@ -256,17 +338,28 @@ impl HttpReply {
             ..Self::ok(&json!({ "error": code }))
         }
     }
+
+    fn none() -> Self {
+        Self::error("", "")
+    }
 }
 
 async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
     let Some(request) = read_request(&mut stream).await else {
         return;
     };
+    if is_tool_call(&request) {
+        let mut paused = state.lock_unpoisoned().paused.subscribe();
+        let _ = paused.wait_for(|paused| !paused).await;
+    }
     let HttpReply {
         status,
         challenge,
         body,
     } = answer(&state, &request);
+    if status.is_empty() {
+        return;
+    }
     let challenge = challenge.map_or_else(String::new, |challenge| {
         format!("WWW-Authenticate: {challenge}\r\n")
     });
@@ -316,6 +409,11 @@ async fn read_request(stream: &mut TcpStream) -> Option<HttpRequest> {
     }
 }
 
+fn is_tool_call(request: &HttpRequest) -> bool {
+    serde_json::from_slice::<Value>(&request.body)
+        .is_ok_and(|message| message["method"] == "tools/call")
+}
+
 fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
     let mut state = state.lock_unpoisoned();
     let state = &mut *state;
@@ -334,6 +432,11 @@ fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
             challenge: state.sign_in.as_ref().map(AuthorizationServer::challenge),
             ..HttpReply::error("401 Unauthorized", "unauthorized")
         };
+    }
+    if let Some(status) = state.refusal
+        && is_tool_call(request)
+    {
+        return HttpReply::error(status, "insufficient_scope");
     }
     let request: Value = serde_json::from_slice(&request.body).unwrap_or_default();
     let params = &request["params"];

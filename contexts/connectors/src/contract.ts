@@ -58,6 +58,7 @@ export {
   type InspectMcpServerResponse,
   type ListConnectorsRequest,
   type ListConnectorsResponse,
+  type ManualRevocation,
   type RefreshMcpServerRequest,
   type RefreshMcpServerResponse,
   type RemoveMcpServerRequest,

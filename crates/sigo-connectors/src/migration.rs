@@ -122,9 +122,9 @@ pub(crate) fn import_bot_grants(
             continue;
         }
         // Two sign-ins whose account nobody knows are not known to be the same one.
-        let existing: Option<(String, String)> = conn
+        let existing: Option<String> = conn
             .query_row(
-                "SELECT id, status FROM conn_connections
+                "SELECT id FROM conn_connections
                  WHERE environment_id = ?1 AND connector_id = ?2 AND kind = ?3
                    AND external_account_id = ?4 AND external_account_id != ''
                  ORDER BY status = 'active' DESC, updated_at DESC
@@ -135,23 +135,22 @@ pub(crate) fn import_bot_grants(
                     record.kind.as_str(),
                     record.external_account_id
                 ],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| r.get(0),
             )
             .optional()?;
 
-        // Tokens never move between computers. A connection that has none here waits for the owner
-        // to sign in, and the Bot gets no access until then.
-        let (connection_id, level) = match existing {
-            Some((id, status)) if status == "active" => (id, record.kind.level(&record.level)),
-            Some((id, _)) => (id, "off"),
-            None => (insert_placeholder(conn, env_id, record, timestamp)?, "off"),
+        // Tokens never move between computers. A connection that has none here waits in
+        // `Sign-in expired`, and what the Bot may do there waits with it.
+        let connection_id = match existing {
+            Some(id) => id,
+            None => insert_placeholder(conn, env_id, record, timestamp)?,
         };
         upsert_grant_tx(
             conn,
             SetGrantInput {
                 bot_id: bot_id.to_owned(),
                 connection_id,
-                level: level.to_owned(),
+                level: record.kind.level(&record.level).to_owned(),
                 now_ms: timestamp,
             },
         )?;

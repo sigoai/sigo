@@ -1,13 +1,13 @@
-//! Connection list, pasted tokens, grant, and disconnect handlers.
+//! Connection list, pasted tokens, and grant handlers.
 
 use super::{
     CatalogEntry, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectionGrant,
-    ConnectionKind, ConnectionView, ConnectorsServiceState, DisconnectConnectorRequest,
-    DisconnectConnectorResponse, ExternalAccount, ListConnectorsRequest, ListConnectorsResponse,
-    McpListing, SecretString, SetConnectionGrantRequest, SetConnectionGrantResponse, SetGrantInput,
-    SignInGrant, SignInRequest, SignedInConnection, StatusCode, StoredConnectionSecret, Trailer,
-    Value, check_level_of_kind, codes, connection_not_found, internal_err, invalid_request,
-    is_valid_grant_level, is_valid_id, json, map_http_err,
+    ConnectionKind, ConnectionView, ConnectorsServiceState, ExternalAccount, ListConnectorsRequest,
+    ListConnectorsResponse, McpListing, SecretString, SetConnectionGrantRequest,
+    SetConnectionGrantResponse, SetGrantInput, SignInGrant, SignInRequest, SignedInConnection,
+    StatusCode, StoredConnectionSecret, Trailer, Value, check_level_of_kind, codes,
+    connection_not_found, internal_err, invalid_request, is_valid_grant_level, is_valid_id, json,
+    map_http_err,
 };
 
 pub(super) fn check_sign_in_request(request: &SignInRequest) -> Result<(), Trailer> {
@@ -109,7 +109,10 @@ impl ConnectorsServiceState {
         scopes: Vec<String>,
     ) -> Result<(ConnectionView, Option<ConnectionGrant>), Trailer> {
         // Listing the tools is what proves that the server takes the token.
-        let token = secret.token().unwrap_or_default();
+        let token = secret
+            .token()
+            .map(SecretString::expose_secret)
+            .unwrap_or_default();
         let listing = self
             .http
             .list_tools(&entry.server_url, Some(token))
@@ -231,26 +234,6 @@ impl ConnectorsServiceState {
             }
             _ => Ok(()),
         }
-    }
-
-    pub fn disconnect(
-        &self,
-        req: &DisconnectConnectorRequest,
-    ) -> Result<DisconnectConnectorResponse, Trailer> {
-        if !is_valid_id(&req.connection_id) {
-            return Err(invalid_request("Invalid connectionId."));
-        }
-        let updated = self
-            .store
-            .disconnect_connection(&req.connection_id, self.clock.now().0)
-            .map_err(internal_err)?;
-        let Some(connection) = updated else {
-            return Err(connection_not_found(&req.connection_id));
-        };
-        self.notify_changed();
-        Ok(DisconnectConnectorResponse {
-            connection: Some(connection),
-        })
     }
 
     pub fn set_grant(

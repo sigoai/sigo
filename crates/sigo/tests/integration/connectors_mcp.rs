@@ -378,7 +378,7 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
     assert!(exec_gh.text.contains("Rust connectors ready"));
     assert!(exec_gh.text.contains("<untrusted_content"));
 
-    // 4. Disconnect GitHub -> status becomes disconnected and tool execution is denied.
+    // 4. Disconnect GitHub -> the connection is gone and tool execution is denied.
     let disconnected: DisconnectConnectorResponse = client
         .rpc()
         .unary(
@@ -390,7 +390,10 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
         )
         .await
         .unwrap();
-    assert_eq!(disconnected.connection.unwrap().status, "disconnected");
+    assert_eq!(disconnected.connection_id, gh_conn.id);
+    assert_eq!(disconnected.ended_grants.len(), 1);
+    // The token was pasted, so only the owner can end it.
+    assert!(disconnected.manual_revocation.is_some());
 
     let denied_after_disconnect: ExecuteConnectorToolResponse = client
         .rpc()
@@ -410,7 +413,7 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
         .unwrap();
     assert!(!denied_after_disconnect.ok);
     assert_eq!(denied_after_disconnect.outcome, "denied");
-    assert_eq!(denied_after_disconnect.code, "connection_not_active");
+    assert_eq!(denied_after_disconnect.code, "connection_not_found");
 
     // 5. Inspect remote MCP server (Streamable HTTP SSE), verify mismatch rejection, then freeze.
     let inspected: InspectMcpServerResponse = client

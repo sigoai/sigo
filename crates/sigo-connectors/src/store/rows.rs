@@ -103,16 +103,13 @@ pub(super) fn decrypt_secret_row(
     Ok(Some(parsed))
 }
 
-pub(super) fn encrypt_secret_opt(
+pub(super) fn encrypt_secret(
     vault: &ConnectorVault,
     environment_id: &str,
     connection_id: &str,
     connector_id: &str,
-    secret: Option<&StoredConnectionSecret>,
-) -> Result<Option<EncryptedSecretEnvelope>, StoreError> {
-    let Some(secret) = secret else {
-        return Ok(None);
-    };
+    secret: &StoredConnectionSecret,
+) -> Result<EncryptedSecretEnvelope, StoreError> {
     let payload = ConnectionSecretPayload {
         access_token: secret
             .access_token
@@ -134,10 +131,9 @@ pub(super) fn encrypt_secret_opt(
         .map(Zeroizing::new)
         .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     let aad = build_aad(environment_id, connection_id, connector_id);
-    let envelope = vault
+    vault
         .encrypt(&serialized, &aad)
-        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-    Ok(Some(envelope))
+        .map_err(|e| StoreError::Io(std::io::Error::other(e)))
 }
 
 pub(super) fn save_connection_tx(
@@ -150,13 +146,11 @@ pub(super) fn save_connection_tx(
         .reconnect
         .clone()
         .unwrap_or_else(|| format!("conn_{}", short_hex_12()));
-    let secret = encrypt_secret_opt(
-        vault,
-        environment_id,
-        &id,
-        &input.connector_id,
-        input.secret.as_ref(),
-    )?;
+    let secret = input
+        .secret
+        .as_ref()
+        .map(|secret| encrypt_secret(vault, environment_id, &id, &input.connector_id, secret))
+        .transpose()?;
     let account = input.account.as_ref();
     let scopes_json = serde_json::to_string(&input.scopes)
         .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
@@ -220,6 +214,7 @@ pub(super) fn require_connection(
         .ok_or_else(|| StoreError::Io(std::io::Error::other("Connection missing after save")))
 }
 
+/// Does nothing for a connection that the owner disconnected meanwhile.
 pub(super) fn save_tool_list_tx(
     conn: &Connection,
     connection_id: &str,
@@ -229,7 +224,8 @@ pub(super) fn save_tool_list_tx(
     let tools_json =
         serde_json::to_string(tools).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     conn.execute(
-        "INSERT INTO conn_tool_lists (connection_id, tools_json, listed_at) VALUES (?1, ?2, ?3)
+        "INSERT INTO conn_tool_lists (connection_id, tools_json, listed_at)
+         SELECT id, ?2, ?3 FROM conn_connections WHERE id = ?1
          ON CONFLICT (connection_id) DO UPDATE SET
            tools_json = excluded.tools_json,
            listed_at = excluded.listed_at",
@@ -301,6 +297,7 @@ pub(crate) fn upsert_grant_tx(
     })
 }
 
+/// Does nothing for a connection that the owner disconnected meanwhile.
 pub(super) fn save_mcp_manifest_tx(
     conn: &Connection,
     manifest: &McpFrozenManifest,
@@ -317,7 +314,7 @@ pub(super) fn save_mcp_manifest_tx(
         "INSERT INTO conn_mcp_manifests (
             connection_id, server_url, server_name, manifest_hash, tools_json,
             has_drift, approved_at, approved_by, last_checked_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         ) SELECT id, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10 FROM conn_connections WHERE id = ?1
          ON CONFLICT (connection_id) DO UPDATE SET
             server_url = excluded.server_url,
             server_name = excluded.server_name,
