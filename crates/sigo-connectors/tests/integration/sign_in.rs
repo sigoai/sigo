@@ -7,8 +7,8 @@ use std::time::Duration;
 use serde_json::json;
 use sigo_connectors::test_support::{FakeReturn, FakeService, FakeSignIn, FakeTool, catalog_at};
 use sigo_protocol::connectors::v2::{
-    CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse, ConnectorsService,
-    StartConnectorOAuthRequest, StartConnectorOAuthResponse,
+    CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse, ConnectionView,
+    ConnectorsService, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
@@ -71,6 +71,26 @@ pub(crate) async fn sign_in(
     let started = start(fixture, request()).await.unwrap();
     let back = service.allow(&started.authorize_url);
     complete(fixture, returned(back)).await.unwrap()
+}
+
+/// Signs in to any service of the catalog for a Bot, or signs `reconnect` in again as Settings does,
+/// for none.
+pub(crate) async fn sign_in_to(
+    fixture: &Fixture,
+    service: &FakeService,
+    connector_id: &str,
+    reconnect: Option<&str>,
+) -> ConnectionView {
+    let request = StartConnectorOAuthRequest {
+        connector_id: connector_id.to_owned(),
+        bot_id: reconnect.is_none().then(|| BOT.to_owned()),
+        reconnect_connection_id: reconnect.map(str::to_owned),
+        ..request()
+    };
+    let started = start(fixture, request).await.unwrap();
+    let back = service.allow(&started.authorize_url);
+    let done = complete(fixture, returned(back)).await.unwrap();
+    done.connection.unwrap()
 }
 
 #[tokio::test]

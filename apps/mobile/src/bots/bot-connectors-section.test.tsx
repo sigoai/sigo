@@ -84,7 +84,7 @@ it("lists every connection with its state and changes what this Bot may do", asy
     "Connectors",
     "GitHub",
     "@alice · Connected",
-    "sentry (@alice)",
+    "Sentry",
     "@alice · Sign-in expired",
     "To connect a service or sign in again, use Sigo on the web or desktop.",
   ]);

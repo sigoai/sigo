@@ -49,9 +49,12 @@ const wiki = connection("conn_wiki", "mcp", "https://wiki.acme.example/mcp", {
   serverUrl: "https://wiki.acme.example/mcp",
 });
 
+/** Two services of the catalog, so that a service which is added later changes no test. */
+const CATALOG = CONNECTOR_CATALOG.filter(({ id }) => id === "github" || id === "linear");
+
 const data: ListConnectorsResponse = {
   environmentId: "env",
-  catalog: CONNECTOR_CATALOG,
+  catalog: CATALOG,
   connections: [
     wiki,
     connection("conn_linear", "linear", "Payments", { status: "reauth_required" }),

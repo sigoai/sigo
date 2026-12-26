@@ -49,4 +49,4 @@ Decorative (`aria-hidden="true"`): the name of the service always stands beside 
 
 ## Deviations
 
-None.
+- The catalog gives Cloudflare the plug, because its logo needs written permission ([0209](../../../../docs/design/decisions/0209-connectors.md)). The component still has the mark of the board.

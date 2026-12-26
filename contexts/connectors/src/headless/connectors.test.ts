@@ -6,6 +6,9 @@ import { CONNECTOR_CATALOG, connectorErrorText, grantLevelsOf, listBotServices }
 
 const BOT = "bot_1";
 
+/** Two services of the catalog, so that a service which is added later changes no test. */
+const CATALOG = CONNECTOR_CATALOG.filter(({ id }) => id === "github" || id === "linear");
+
 function connection(id: string, connectorId: string, patch: Partial<ConnectionView> = {}) {
   return {
     id,
@@ -31,7 +34,7 @@ const grant = (connectionId: string, level: ConnectionGrant["level"], botId = BO
 
 const listed = (patch: Partial<ListConnectorsResponse>): ListConnectorsResponse => ({
   environmentId: "env",
-  catalog: CONNECTOR_CATALOG,
+  catalog: CATALOG,
   connections: [],
   grants: [],
   ...patch,

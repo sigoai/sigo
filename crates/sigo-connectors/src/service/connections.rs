@@ -270,15 +270,15 @@ impl ConnectorsServiceState {
 }
 
 /// The account in the answer of the tool that says it. A field of the catalog may be a path, as
-/// `user.id`.
+/// `user.id`. Vercel sends `structuredContent: null` beside the text that holds the answer.
 fn account_in(
     entry: &CatalogEntry,
     account: AccountTool,
     answer: &McpToolResult,
 ) -> Option<ExternalAccount> {
     let fields = match answer.data.get("structuredContent") {
-        Some(structured) => structured.clone(),
-        None => serde_json::from_str(&answer.text).ok()?,
+        Some(structured) if !structured.is_null() => structured.clone(),
+        _ => serde_json::from_str(&answer.text).ok()?,
     };
     let text = |path: &str| match path.split('.').try_fold(&fields, |at, key| at.get(key))? {
         Value::String(text) if !text.is_empty() => {

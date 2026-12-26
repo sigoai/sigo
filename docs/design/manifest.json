@@ -10344,7 +10344,17 @@
         "component": "apps/web/src/features/connectors/dialog/catalog-step.tsx#CatalogStep"
       },
       "fixture": "gallery:connector-catalog",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "catalog|first|kind"
+          },
+          "what": "Cloudflare has the plug instead of its own mark",
+          "reason": "Cloudflare asks for written permission to use its logos, and Sigo does not have it yet (decision 0209)",
+          "ticket": "SIGO-1366"
+        }
+      ]
     },
     {
       "board": "DeskAddConnector",
@@ -10440,7 +10450,17 @@
         "component": "apps/web/src/features/connectors/dialog/catalog-step.tsx#CatalogStep"
       },
       "fixture": "gallery:connector-catalog",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "catalog|first|kind"
+          },
+          "what": "Cloudflare has the plug instead of its own mark",
+          "reason": "Cloudflare asks for written permission to use its logos, and Sigo does not have it yet (decision 0209)",
+          "ticket": "SIGO-1366"
+        }
+      ]
     },
     {
       "board": "DeskAddConnector",
