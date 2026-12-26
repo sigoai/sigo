@@ -1,5 +1,6 @@
 ---
 board: BotLendCard
+component: apps/web/src/ui/bot-lend-card.tsx#LendTaskCard
 ---
 
 # BotLendCard

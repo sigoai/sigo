@@ -1,5 +1,6 @@
 ---
 board: LendDialog
+component: apps/web/src/ui/lend-dialog.tsx#LendDialog
 ---
 
 # LendDialog
