@@ -134,7 +134,7 @@ function ConnectorsPageGallery() {
         </GalleryState>
         <GalleryState title="Loading" code="view=loading">
           <Page>
-            <ConnectorsLoading onTryAgain={noop} />
+            <ConnectorsLoading slow={false} onTryAgain={noop} />
           </Page>
         </GalleryState>
         <GalleryState title="Loading for too long" code="view=slow">
