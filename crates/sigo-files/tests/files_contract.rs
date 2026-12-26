@@ -26,6 +26,7 @@ use sigo_rpc::{
 };
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId, TerminalRef, WorkbenchSession};
 use sigo_types::time::{FakeClock, UnixMs};
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
@@ -64,7 +65,7 @@ fn manager_with_backend(
     activity: Arc<dyn AgentActivityPort>,
 ) -> FilesManager {
     FilesManager::with_watcher_backend(
-        Config::new("env-test", TaskTracker::new()),
+        Config::new(EnvironmentId::from_static("env-test"), TaskTracker::new()),
         terminal_root,
         activity,
         fresh,
@@ -125,8 +126,8 @@ impl sigo_files::WorkbenchCall for Capability {
 
     fn record_activity(&self) {}
 
-    fn session_id(&self) -> sigo_types::id::WorkbenchSession {
-        sigo_types::id::WorkbenchSession::Local
+    fn session_id(&self) -> WorkbenchSession {
+        WorkbenchSession::Local
     }
 }
 
@@ -611,21 +612,30 @@ async fn watch_and_agent_write_tracking_use_injected_backend_ports_and_fake_cloc
     let activity = Arc::new(StaticAgents {
         calls: Arc::clone(&calls),
         terminals: Arc::new(Mutex::new(vec![ActiveAgentTerminal {
-            id: "core-1:terminal-1".to_owned(),
+            id: TerminalRef {
+                core_id: CoreId::from_static("core-1"),
+                terminal_id: TerminalId::from_static("terminal-1"),
+            },
             cwd: canonical.to_string_lossy().into_owned(),
             name: Some("claude".to_owned()),
         }])),
     });
-    let manager = FilesManager::with_watcher_backend(
-        Config::new("env-test", TaskTracker::new()).with_clock(Arc::<FakeClock>::clone(&clock)),
-        Arc::new(NoCore),
-        activity,
-        fake.clone(),
-    );
+    let manager =
+        FilesManager::with_watcher_backend(
+            Config::new(EnvironmentId::from_static("env-test"), TaskTracker::new())
+                .with_clock(Arc::<FakeClock>::clone(&clock)),
+            Arc::new(NoCore),
+            activity,
+            fake.clone(),
+        );
     let handle = register_root(&manager, &repo, FilesRootKind::Directory, None);
     let (_cancel_tx, mut cancel) = watch::channel(false);
     let (_managed, watch_sub, mut agent_sub) = manager
-        .watch_root(&handle, "s1".to_owned(), &mut cancel)
+        .watch_root(
+            &handle.parse().unwrap(),
+            WorkbenchSession::Local.into(),
+            &mut cancel,
+        )
         .await
         .unwrap();
     assert_eq!(fake.active_scopes().len(), 1);
@@ -680,7 +690,7 @@ async fn set_visibility_validates_root_and_updates_session_state() {
     fs::create_dir_all(&repo).unwrap();
     let manager = empty_manager(FakeFsWatcher::default());
     let handle = register_root(&manager, &repo, FilesRootKind::Directory, None);
-    let connection = connect(manager);
+    let connection = connect(manager.clone());
 
     connection
         .client
@@ -693,6 +703,19 @@ async fn set_visibility_validates_root_and_updates_session_state() {
         )
         .await
         .unwrap();
+    assert!(!manager.is_session_visible(&WorkbenchSession::Local.into()));
+    connection
+        .client
+        .set_visibility(
+            &SetVisibilityRequest {
+                session_id: "local".to_owned(),
+                visible: true,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(manager.is_session_visible(&WorkbenchSession::Local.into()));
     let err = connection
         .client
         .set_open_files(

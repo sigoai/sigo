@@ -1,5 +1,6 @@
 //! Remote diffs and working-tree changes.
 
+use crate::RootHandle;
 use sigo_protocol::files::v1::{
     FilesChangeEntry, FilesChangeStatus, FilesChangesSnapshot, FilesChangesSummary,
     FilesChangesUnavailableReason, FilesDiffStatus, FilesFileDiffMeta, FilesFileKind,
@@ -37,7 +38,7 @@ fn map_change_status_to_diff(status: FilesChangeStatus) -> FilesDiffStatus {
 }
 
 struct DiffMetaSpec<'a> {
-    root: &'a str,
+    root: &'a RootHandle,
     path: &'a str,
     status: FilesDiffStatus,
     added: u64,
@@ -50,7 +51,7 @@ struct DiffMetaSpec<'a> {
 
 fn build_diff_meta(spec: &DiffMetaSpec<'_>) -> FilesFileDiffMeta {
     FilesFileDiffMeta {
-        root: spec.root.to_owned(),
+        root: spec.root.as_str().to_owned(),
         path: spec.path.to_owned(),
         status: spec.status as i32,
         added: spec.added,
@@ -67,7 +68,7 @@ fn build_diff_meta(spec: &DiffMetaSpec<'_>) -> FilesFileDiffMeta {
 pub(crate) struct RemoteFileDiffRequest<'a> {
     pub root: &'a ResolvedLocalRoot,
     pub platform: RemotePlatform,
-    pub root_handle: &'a str,
+    pub root_handle: &'a RootHandle,
     pub revision: u64,
     pub relative_path: &'a str,
     pub timeout_secs: u32,
@@ -451,7 +452,7 @@ pub(crate) async fn compute_remote_file_diff(
 /// Computes a remote Git working-tree changes snapshot for `RemoteFilesPoller`.
 pub(crate) async fn compute_remote_working_tree_changes(
     machine: &ConnectedRemoteMachine,
-    root_handle: &str,
+    root_handle: &RootHandle,
     root_path: &str,
     timeout_secs: u32,
     cancel: &mut watch::Receiver<bool>,
@@ -586,7 +587,7 @@ pub(crate) async fn compute_remote_working_tree_changes(
     }
 
     Ok(FilesChangesSnapshot {
-        root: root_handle.to_owned(),
+        root: root_handle.as_str().to_owned(),
         is_git_repo: true,
         entries,
         summary: Some(FilesChangesSummary {

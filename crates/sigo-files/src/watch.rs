@@ -6,6 +6,7 @@
 //! - Ignores `.git/objects`, `.git/logs`, and Git-ignored directories (`git ls-files --others --ignored --exclude-standard --directory`).
 //! - Coalesces bursts over 75 ms into strictly monotonic `seq`-ordered notifications.
 
+use crate::RootHandle;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,7 +41,7 @@ pub(crate) enum GitPathClass {
 
 #[derive(Debug, Clone)]
 pub struct WatchNotification {
-    pub root_handle: String,
+    pub root_handle: RootHandle,
     pub root_path: PathBuf,
     pub seq: u64,
     pub dirs: Vec<String>,
@@ -334,7 +335,7 @@ impl LocalFilesWatcher {
     /// Subscribes to filesystem + Git metadata changes for `root`. Starts the OS watcher if first.
     pub async fn watch(
         &self,
-        root_handle: String,
+        root_handle: RootHandle,
         resolved: &ResolvedLocalRoot,
         cancel: &mut watch::Receiver<bool>,
     ) -> Result<LocalWatchSubscription, FilesError> {
@@ -451,7 +452,7 @@ impl LocalFilesWatcher {
 )]
 async fn run_coalescer_loop(
     inner: Arc<WatcherInner>,
-    root_handle: String,
+    root_handle: RootHandle,
     root_path: PathBuf,
     is_git: bool,
     ignored_dirs: HashSet<String>,
@@ -692,7 +693,7 @@ mod tests {
         let watcher = LocalFilesWatcher::with_backend(backend.clone(), TaskTracker::new());
         let (_tx, mut cancel) = watch::channel(false);
         let mut sub = watcher
-            .watch("h1".to_owned(), &resolved, &mut cancel)
+            .watch("h1".parse().unwrap(), &resolved, &mut cancel)
             .await
             .unwrap();
 
@@ -745,11 +746,11 @@ mod tests {
         let (_tx, mut cancel) = watch::channel(false);
 
         let mut sub1 = watcher
-            .watch("h1".to_owned(), &resolved, &mut cancel)
+            .watch("h1".parse().unwrap(), &resolved, &mut cancel)
             .await
             .unwrap();
         let mut sub2 = watcher
-            .watch("h1".to_owned(), &resolved, &mut cancel)
+            .watch("h1".parse().unwrap(), &resolved, &mut cancel)
             .await
             .unwrap();
         assert_eq!(watcher.active_root_count(), 1);
