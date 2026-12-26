@@ -1,8 +1,8 @@
-import type { ShellCommand } from "sigo-native";
 import { DESKTOP_COMMAND_IDS, type DesktopCommandId } from "@sigo/keymap";
 import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
 import { type Accessor, computed, effect, keymap, untracked } from "nsh";
 import { focusedWindow, Menu } from "nsh/desktop";
+import type { ShellCommand } from "sigo-native";
 import {
   type LayoutShellSnapshot,
   type RuntimeSyncPayload,
@@ -45,6 +45,7 @@ import {
   buildTerminalPassKeystrokes,
   pageZoomForBinding,
   parseDesktopKeyboardPreferences,
+  sameShortcutValues,
   resolveDesktopBindings,
   toRegisteredBindingVm,
 } from "./nsh-keymap.ts";
@@ -294,34 +295,6 @@ const updateMenuActions: UpdateMenuActions = {
   installAndRestart: () => void SigoUpdater.installAndRestart(),
 };
 
-// Snapshot updates can retrigger this effect. Only send changes to the flat menu
-// and keybinding rows, so publishing a new snapshot cannot create a feedback loop.
-function sameRows<T extends object>(a: readonly T[], b: readonly T[]): boolean {
-  return (
-    a.length === b.length &&
-    a.every((row, index) => {
-      const other = b[index];
-      return (
-        other !== undefined &&
-        Object.keys(row).every((key) => row[key as keyof T] === other[key as keyof T])
-      );
-    })
-  );
-}
-
-function sameRuntimeBindings(a: RuntimeSyncPayload, b: RuntimeSyncPayload): boolean {
-  const chords = a.terminalPassChords ?? [];
-  const other = b.terminalPassChords ?? [];
-  return (
-    a.targetPaneId === b.targetPaneId &&
-    a.targetSpaceId === b.targetSpaceId &&
-    sameRows(a.menuItems, b.menuItems) &&
-    sameRows(a.registeredBindings, b.registeredBindings) &&
-    chords.length === other.length &&
-    chords.every((key, index) => key === other[index])
-  );
-}
-
 /**
  * Headless native bootstrap component mounted in `DesktopShell`:
  * - Generates NSH `keymap.bind(...)` registrations from `@sigo/commands` + `@sigo/keymap`
@@ -351,7 +324,9 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     }
   });
 
-  const preferences = computed(() => props.shortcuts().preferences);
+  const preferences = computed(() => props.shortcuts().preferences, {
+    equals: sameShortcutValues,
+  });
   const effective = computed(() =>
     resolveDesktopBindings(parseDesktopKeyboardPreferences(preferences())),
   );
@@ -453,7 +428,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
       targetSpaceId: layoutSnap?.activeSpaceId ?? "",
       targetPaneId: layoutSnap?.focusedPaneId ?? "",
     };
-    if (!lastSync || !sameRuntimeBindings(lastSync, syncPayload)) {
+    if (!lastSync || !sameShortcutValues(lastSync, syncPayload)) {
       lastSync = syncPayload;
       void SigoShortcuts.syncRuntimeBindings(syncPayload);
     }
