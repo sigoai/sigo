@@ -606,10 +606,11 @@ impl BotStore {
         self.sqlite.close();
     }
 
-    pub fn list_bots(&self) -> Result<Vec<BotSummary>, StoreError> {
-        self.sqlite.read(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT id, environment_id, name, preset, avatar_seed, avatar_tone,
+    pub async fn list_bots(&self) -> Result<Vec<BotSummary>, StoreError> {
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT id, environment_id, name, preset, avatar_seed, avatar_tone,
                         responsibility, runtime, agent_driver, status,
                         created_at, updated_at, last_activity_at, last_message_preview,
                         last_message_seq, read_seq, needs_you_count, in_progress_count,
@@ -618,31 +619,36 @@ impl BotStore {
                         autonomy_level, guardrails_json
                  FROM bot_bots
                  ORDER BY last_activity_at DESC, created_at DESC",
-            )?;
-            let rows = stmt.query_map([], map_bot_row)?;
-            let mut out = Vec::new();
-            for row in rows {
-                out.push(row?);
-            }
-            Ok(out)
-        })
+                )?;
+                let rows = stmt.query_map([], map_bot_row)?;
+                let mut out = Vec::new();
+                for row in rows {
+                    out.push(row?);
+                }
+                Ok(out)
+            })
+            .await
     }
 
-    pub fn get_bot(&self, bot_id: &str) -> Result<Option<BotSummary>, StoreError> {
+    pub async fn get_bot(&self, bot_id: &str) -> Result<Option<BotSummary>, StoreError> {
         let bot_id = bot_id.to_owned();
-        self.sqlite.read(|conn| query_bot_by_id(conn, &bot_id))
+        self.sqlite
+            .read_async(move |conn| query_bot_by_id(conn, &bot_id))
+            .await
     }
 
-    pub fn list_items(&self, bot_id: &str) -> Result<Vec<BotConversationItem>, StoreError> {
+    pub async fn list_items(&self, bot_id: &str) -> Result<Vec<BotConversationItem>, StoreError> {
         let bot_id = bot_id.to_owned();
-        self.sqlite.read(|conn| query_items_by_bot(conn, &bot_id))
+        self.sqlite
+            .read_async(move |conn| query_items_by_bot(conn, &bot_id))
+            .await
     }
 
-    pub fn insert_bot_with_opening(
+    pub async fn insert_bot_with_opening(
         &self,
         input: InsertBotRecord,
     ) -> Result<(BotSummary, Vec<BotConversationItem>), StoreError> {
-        self.sqlite.write(move |conn| {
+        self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
             let guardrails: Vec<StoredGuardrailRule> = create_default_bot_guardrails()
                 .iter()
@@ -733,10 +739,10 @@ impl BotStore {
             let items = query_items_by_bot(&tx, &input.id)?;
             tx.commit()?;
             Ok((bot, items))
-        })
+        }).await
     }
 
-    pub fn set_status(
+    pub async fn set_status(
         &self,
         bot_id: &str,
         status: &str,
@@ -745,19 +751,21 @@ impl BotStore {
         let bot_id = bot_id.to_owned();
         let status = status.to_owned();
         let paused_at = (status == "paused").then_some(now_ms);
-        self.sqlite.write(move |conn| {
-            let changed = conn.execute(
+        self.sqlite
+            .write_async(move |conn| {
+                let changed = conn.execute(
                 "UPDATE bot_bots SET status = ?1, paused_at = ?2, updated_at = ?3 WHERE id = ?4",
                 params![status, paused_at, now_ms, bot_id],
             )?;
-            if changed == 0 {
-                return Ok(None);
-            }
-            query_bot_by_id(conn, &bot_id)
-        })
+                if changed == 0 {
+                    return Ok(None);
+                }
+                query_bot_by_id(conn, &bot_id)
+            })
+            .await
     }
 
-    pub fn rename_bot(
+    pub async fn rename_bot(
         &self,
         bot_id: &str,
         name: &str,
@@ -765,19 +773,21 @@ impl BotStore {
     ) -> Result<Option<BotSummary>, StoreError> {
         let bot_id = bot_id.to_owned();
         let name = name.to_owned();
-        self.sqlite.write(move |conn| {
-            let changed = conn.execute(
-                "UPDATE bot_bots SET name = ?1, updated_at = ?2 WHERE id = ?3",
-                params![name, now_ms, bot_id],
-            )?;
-            if changed == 0 {
-                return Ok(None);
-            }
-            query_bot_by_id(conn, &bot_id)
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let changed = conn.execute(
+                    "UPDATE bot_bots SET name = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![name, now_ms, bot_id],
+                )?;
+                if changed == 0 {
+                    return Ok(None);
+                }
+                query_bot_by_id(conn, &bot_id)
+            })
+            .await
     }
 
-    pub fn record_document_saved(
+    pub async fn record_document_saved(
         &self,
         bot_id: &str,
         kind: &str,
@@ -788,63 +798,70 @@ impl BotStore {
         let bot_id = bot_id.to_owned();
         let kind = kind.to_owned();
         let updated_by = updated_by.to_owned();
-        self.sqlite.write(move |conn| {
-            let changed = if kind == "soul" {
-                conn.execute(
-                    "UPDATE bot_bots
+        self.sqlite
+            .write_async(move |conn| {
+                let changed = if kind == "soul" {
+                    conn.execute(
+                        "UPDATE bot_bots
                      SET soul_updated_at = ?1, soul_updated_by = ?2, updated_at = ?1
                      WHERE id = ?3",
-                    params![now_ms, updated_by, bot_id],
-                )?
-            } else {
-                conn.execute(
-                    "UPDATE bot_bots
+                        params![now_ms, updated_by, bot_id],
+                    )?
+                } else {
+                    conn.execute(
+                        "UPDATE bot_bots
                      SET memory_updated_at = ?1,
                          memory_updated_by = ?2,
                          memory_note_count = COALESCE(?3, memory_note_count),
                          updated_at = ?1
                      WHERE id = ?4",
-                    params![now_ms, updated_by, memory_note_count, bot_id],
-                )?
-            };
-            if changed == 0 {
-                return Ok(None);
-            }
-            query_bot_by_id(conn, &bot_id)
-        })
+                        params![now_ms, updated_by, memory_note_count, bot_id],
+                    )?
+                };
+                if changed == 0 {
+                    return Ok(None);
+                }
+                query_bot_by_id(conn, &bot_id)
+            })
+            .await
     }
 
-    pub fn delete_bot(&self, bot_id: &str) -> Result<bool, StoreError> {
+    pub async fn delete_bot(&self, bot_id: &str) -> Result<bool, StoreError> {
         let bot_id = bot_id.to_owned();
-        self.sqlite.write(move |conn| {
-            let changed = conn.execute("DELETE FROM bot_bots WHERE id = ?1", params![bot_id])?;
-            Ok(changed > 0)
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let changed =
+                    conn.execute("DELETE FROM bot_bots WHERE id = ?1", params![bot_id])?;
+                Ok(changed > 0)
+            })
+            .await
     }
 
     /// Checks whether durable active turns or supervised runs prevent idle exit.
     /// Parked decision turns (`parked_decision`) persist in SQLite and do NOT block idle exit.
-    pub fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
-        self.sqlite.read(|conn| {
-            let running_turn: Option<i32> = conn
-                .query_row(
-                    "SELECT 1 FROM bot_turns WHERE status IN ('running', 'compacting') LIMIT 1",
-                    [],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if running_turn.is_some() {
-                return Ok(true);
-            }
-            let active_run: Option<i32> = conn
-                .query_row(
-                    "SELECT 1 FROM bot_runs WHERE status IN ('running', 'blocked') LIMIT 1",
-                    [],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            Ok(active_run.is_some())
-        })
+    pub async fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
+        self.sqlite
+            .read_async(move |conn| {
+                let running_turn: Option<i32> = conn
+                    .query_row(
+                        "SELECT 1 FROM bot_turns WHERE status IN ('running', 'compacting') LIMIT 1",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if running_turn.is_some() {
+                    return Ok(true);
+                }
+                let active_run: Option<i32> = conn
+                    .query_row(
+                        "SELECT 1 FROM bot_runs WHERE status IN ('running', 'blocked') LIMIT 1",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                Ok(active_run.is_some())
+            })
+            .await
     }
 }
 
@@ -876,12 +893,13 @@ impl BotsStore {
         self.inner.close();
     }
 
-    pub fn bot_exists(
+    pub async fn bot_exists(
         &self,
         bot_id: &sigo_types::id::BotId,
     ) -> Result<bool, sigo_types::error::DomainError> {
         self.inner
             .get_bot(bot_id.as_str())
+            .await
             .map(|bot| bot.is_some())
             .map_err(|err| {
                 sigo_types::error::DomainError::new(
@@ -892,11 +910,11 @@ impl BotsStore {
             })
     }
 
-    pub fn is_bot_active(
+    pub async fn is_bot_active(
         &self,
         bot_id: &sigo_types::id::BotId,
     ) -> Result<bool, sigo_types::error::DomainError> {
-        let bot = self.inner.get_bot(bot_id.as_str()).map_err(|err| {
+        let bot = self.inner.get_bot(bot_id.as_str()).await.map_err(|err| {
             sigo_types::error::DomainError::new(
                 sigo_types::error::ErrorKind::Internal,
                 "",
@@ -909,8 +927,8 @@ impl BotsStore {
         })
     }
 
-    pub fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
-        self.inner.has_pending_durable_work()
+    pub async fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
+        self.inner.has_pending_durable_work().await
     }
 
     pub(crate) fn inner(&self) -> &BotStore {

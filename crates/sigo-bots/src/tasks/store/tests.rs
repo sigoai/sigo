@@ -2,7 +2,7 @@ use super::*;
 use crate::store::{BotStore, InsertBotRecord};
 use std::fs;
 
-fn seed_bot(store: &BotStore, bot_id: &str) -> BotSummary {
+async fn seed_bot(store: &BotStore, bot_id: &str) -> BotSummary {
     store
         .insert_bot_with_opening(InsertBotRecord {
             id: bot_id.to_owned(),
@@ -23,15 +23,16 @@ fn seed_bot(store: &BotStore, bot_id: &str) -> BotSummary {
             opening_text: "Hello".to_owned(),
             opening_preview: "Hello".to_owned(),
         })
+        .await
         .unwrap()
         .0
 }
 
-#[test]
-fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
+#[tokio::test]
+async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
     let dir = std::env::temp_dir().join(format!("sigo-task-store-{}", Uuid::new_v4()));
     let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
-    let bot = seed_bot(&bot_store, "bot_alpha00001");
+    let bot = seed_bot(&bot_store, "bot_alpha00001").await;
     let ts = TaskStore::new(bot_store.sqlite().clone(), "env-1".to_owned());
 
     // Create #1 and #2
@@ -50,6 +51,7 @@ fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
             max_retries: 2,
             now_ms: 2_000,
         })
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(t1.number, 1);
@@ -65,6 +67,7 @@ fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
             max_retries: 2,
             now_ms: 3_000,
         })
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(t2.number, 2);
@@ -95,10 +98,11 @@ fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
             },
             term.clone(),
         )
+        .await
         .unwrap();
     assert_eq!(t1_running.attempt_count, 1);
     assert_eq!(run1.status, "running");
-    assert!(bot_store.has_pending_durable_work().unwrap());
+    assert!(bot_store.has_pending_durable_work().await.unwrap());
 
     // Record delegated answer and correct it
     let (del, _item, _) = ts
@@ -115,10 +119,12 @@ fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
             },
             1_500,
         )
+        .await
         .unwrap()
         .unwrap();
     let corrected = ts
         .correct_delegated_answer(&bot.id, &del.id, "Use workspace vitest", 2_700)
+        .await
         .unwrap()
         .unwrap();
     assert!(corrected.delegated_answer.corrected);
@@ -147,13 +153,14 @@ fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
             None,
             2_800,
         )
+        .await
         .unwrap()
         .unwrap();
     assert!(opened.created);
     assert_eq!(opened.bot.needs_you_count, 1);
 
-    let bots = bot_store.list_bots().unwrap();
-    let tasks = ts.list_tasks(None).unwrap();
+    let bots = bot_store.list_bots().await.unwrap();
+    let tasks = ts.list_tasks(None).await.unwrap();
     let inbox = project_bot_tasks_to_inbox(&bots, &tasks, std::slice::from_ref(&opened.card));
     assert_eq!(inbox.len(), 1);
     assert_eq!(inbox[0].inbox_group, "attention");
@@ -161,11 +168,15 @@ fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
     assert!(inbox[0].pending_card.is_some());
 
     // Cancel #1 -> pending card superseded, active run canceled, omitted from Inbox
-    let canceled = ts.cancel_task(&bot.id, &t1.id, 3_500).unwrap().unwrap();
+    let canceled = ts
+        .cancel_task(&bot.id, &t1.id, 3_500)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(canceled.task.status, "canceled");
     assert_eq!(canceled.expired_cards.len(), 1);
     assert_eq!(canceled.expired_cards[0].status, "superseded");
-    assert!(!bot_store.has_pending_durable_work().unwrap());
+    assert!(!bot_store.has_pending_durable_work().await.unwrap());
 
     bot_store.close();
     let _ = fs::remove_dir_all(&dir);

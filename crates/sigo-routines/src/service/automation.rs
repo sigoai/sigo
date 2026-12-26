@@ -8,14 +8,17 @@ use super::{
 };
 
 impl RoutinesServiceState {
-    pub fn propose_create_from_tool<F>(
+    pub async fn propose_create_from_tool<F>(
         &self,
         bot_id: &str,
         args: &serde_json::Value,
         open_card: F,
     ) -> Result<(String, Option<String>), AutomationError>
     where
-        F: FnOnce(&str, &serde_json::Value) -> Result<String, AutomationError>,
+        F: for<'a> FnOnce(
+            &'a str,
+            &'a serde_json::Value,
+        ) -> sigo_types::BoxFuture<'a, Result<String, AutomationError>>,
     {
         let name = args
             .get("name")
@@ -66,16 +69,18 @@ impl RoutinesServiceState {
         })
         .to_string();
 
-        self.store.insert_proposal(InsertRoutineProposal {
-            id: proposal_id.clone(),
-            bot_id: bot_id.to_owned(),
-            card_id: None,
-            action: "create".to_owned(),
-            target_routine_id: None,
-            expected_version: None,
-            proposal_json,
-            now_ms,
-        })?;
+        self.store
+            .insert_proposal(InsertRoutineProposal {
+                id: proposal_id.clone(),
+                bot_id: bot_id.to_owned(),
+                card_id: None,
+                action: "create".to_owned(),
+                target_routine_id: None,
+                expected_version: None,
+                proposal_json,
+                now_ms,
+            })
+            .await?;
 
         let payload = build_automation_setting_payload(
             &proposal_id,
@@ -90,18 +95,23 @@ impl RoutinesServiceState {
             cooldown_ms,
             Some(enabled),
         );
-        let card_id = open_card(&proposal_id, &payload)?;
-        self.store.attach_proposal_card_id(&proposal_id, &card_id)?;
+        let card_id = open_card(&proposal_id, &payload).await?;
+        self.store
+            .attach_proposal_card_id(&proposal_id, &card_id)
+            .await?;
         Ok((proposal_id, Some(card_id)))
     }
 
-    pub fn propose_update_from_tool<F>(
+    pub async fn propose_update_from_tool<F>(
         &self,
         args: &serde_json::Value,
         open_card: F,
     ) -> Result<(String, Option<String>), AutomationError>
     where
-        F: FnOnce(&str, &serde_json::Value) -> Result<String, AutomationError>,
+        F: for<'a> FnOnce(
+            &'a str,
+            &'a serde_json::Value,
+        ) -> sigo_types::BoxFuture<'a, Result<String, AutomationError>>,
     {
         let routine_id = args
             .get("routineId")
@@ -109,7 +119,8 @@ impl RoutinesServiceState {
             .ok_or_else(|| AutomationError::Invalid("routineId is required."))?;
         let existing = self
             .store
-            .get_routine(routine_id)?
+            .get_routine(routine_id)
+            .await?
             .ok_or_else(|| AutomationError::RoutineNotFound(routine_id.to_owned()))?;
         let expected_version = args
             .get("expectedVersion")
@@ -172,16 +183,18 @@ impl RoutinesServiceState {
         })
         .to_string();
 
-        self.store.insert_proposal(InsertRoutineProposal {
-            id: proposal_id.clone(),
-            bot_id: existing.bot_id.clone(),
-            card_id: None,
-            action: "update".to_owned(),
-            target_routine_id: Some(existing.id.clone()),
-            expected_version: Some(expected_version),
-            proposal_json,
-            now_ms,
-        })?;
+        self.store
+            .insert_proposal(InsertRoutineProposal {
+                id: proposal_id.clone(),
+                bot_id: existing.bot_id.clone(),
+                card_id: None,
+                action: "update".to_owned(),
+                target_routine_id: Some(existing.id.clone()),
+                expected_version: Some(expected_version),
+                proposal_json,
+                now_ms,
+            })
+            .await?;
 
         let payload = build_automation_setting_payload(
             &proposal_id,
@@ -196,18 +209,23 @@ impl RoutinesServiceState {
             cooldown_ms,
             Some(enabled),
         );
-        let card_id = open_card(&proposal_id, &payload)?;
-        self.store.attach_proposal_card_id(&proposal_id, &card_id)?;
+        let card_id = open_card(&proposal_id, &payload).await?;
+        self.store
+            .attach_proposal_card_id(&proposal_id, &card_id)
+            .await?;
         Ok((proposal_id, Some(card_id)))
     }
 
-    pub fn propose_delete_from_tool<F>(
+    pub async fn propose_delete_from_tool<F>(
         &self,
         args: &serde_json::Value,
         open_card: F,
     ) -> Result<(String, Option<String>), AutomationError>
     where
-        F: FnOnce(&str, &serde_json::Value) -> Result<String, AutomationError>,
+        F: for<'a> FnOnce(
+            &'a str,
+            &'a serde_json::Value,
+        ) -> sigo_types::BoxFuture<'a, Result<String, AutomationError>>,
     {
         let routine_id = args
             .get("routineId")
@@ -215,7 +233,8 @@ impl RoutinesServiceState {
             .ok_or_else(|| AutomationError::Invalid("routineId is required."))?;
         let existing = self
             .store
-            .get_routine(routine_id)?
+            .get_routine(routine_id)
+            .await?
             .ok_or_else(|| AutomationError::RoutineNotFound(routine_id.to_owned()))?;
         let expected_version = args
             .get("expectedVersion")
@@ -238,16 +257,18 @@ impl RoutinesServiceState {
         })
         .to_string();
 
-        self.store.insert_proposal(InsertRoutineProposal {
-            id: proposal_id.clone(),
-            bot_id: existing.bot_id.clone(),
-            card_id: None,
-            action: "delete".to_owned(),
-            target_routine_id: Some(existing.id.clone()),
-            expected_version: Some(expected_version),
-            proposal_json,
-            now_ms,
-        })?;
+        self.store
+            .insert_proposal(InsertRoutineProposal {
+                id: proposal_id.clone(),
+                bot_id: existing.bot_id.clone(),
+                card_id: None,
+                action: "delete".to_owned(),
+                target_routine_id: Some(existing.id.clone()),
+                expected_version: Some(expected_version),
+                proposal_json,
+                now_ms,
+            })
+            .await?;
 
         let payload = build_automation_setting_payload(
             &proposal_id,
@@ -262,17 +283,17 @@ impl RoutinesServiceState {
             existing.cooldown_ms,
             Some(existing.enabled),
         );
-        let card_id = open_card(&proposal_id, &payload)?;
-        self.store.attach_proposal_card_id(&proposal_id, &card_id)?;
+        let card_id = open_card(&proposal_id, &payload).await?;
+        self.store
+            .attach_proposal_card_id(&proposal_id, &card_id)
+            .await?;
         Ok((proposal_id, Some(card_id)))
     }
 
     pub async fn apply_proposal_by_card_id(&self, card_id: &str) -> Result<(), AutomationError> {
         let now_ms = self.now_ms();
-        let store = self.store.clone();
-        let cid = card_id.to_owned();
-        let proposal =
-            tokio::task::spawn_blocking(move || store.get_proposal_by_card_id(&cid)).await??;
+
+        let proposal = self.store.get_proposal_by_card_id(card_id).await?;
         let Some(proposal) = proposal else {
             return Ok(());
         };
@@ -301,7 +322,8 @@ impl RoutinesServiceState {
                     .map_err(AutomationError::Rejected)?;
                 let _ = self
                     .store
-                    .settle_proposal(&proposal.id, "applied", now_ms, None);
+                    .settle_proposal(&proposal.id, "applied", now_ms, None)
+                    .await;
                 if !created.one_time_webhook_url.is_empty()
                     && let Some(routine) = created.routine
                 {
@@ -322,7 +344,8 @@ impl RoutinesServiceState {
                     Ok(_) => {
                         let _ = self
                             .store
-                            .settle_proposal(&proposal.id, "applied", now_ms, None);
+                            .settle_proposal(&proposal.id, "applied", now_ms, None)
+                            .await;
                         Ok(())
                     }
                     Err(trailer)
@@ -330,9 +353,10 @@ impl RoutinesServiceState {
                             || trailer.domain_code == codes::ROUTINE_NOT_FOUND =>
                     {
                         let reason = "Stale request · already changed in Bot settings";
-                        let _ =
-                            self.store
-                                .settle_proposal(&proposal.id, "stale", now_ms, Some(reason));
+                        let _ = self
+                            .store
+                            .settle_proposal(&proposal.id, "stale", now_ms, Some(reason))
+                            .await;
                         Err(AutomationError::Stale(reason.to_owned()))
                     }
                     Err(trailer) => Err(AutomationError::Rejected(trailer)),
@@ -354,11 +378,12 @@ impl RoutinesServiceState {
                     has_expected_version: expected_version > 0,
                     expected_version,
                 };
-                match self.delete_routine(req) {
+                match self.delete_routine(req).await {
                     Ok(_) => {
                         let _ = self
                             .store
-                            .settle_proposal(&proposal.id, "applied", now_ms, None);
+                            .settle_proposal(&proposal.id, "applied", now_ms, None)
+                            .await;
                         Ok(())
                     }
                     Err(trailer)
@@ -366,9 +391,10 @@ impl RoutinesServiceState {
                             || trailer.domain_code == codes::ROUTINE_NOT_FOUND =>
                     {
                         let reason = "Stale request · already changed in Bot settings";
-                        let _ =
-                            self.store
-                                .settle_proposal(&proposal.id, "stale", now_ms, Some(reason));
+                        let _ = self
+                            .store
+                            .settle_proposal(&proposal.id, "stale", now_ms, Some(reason))
+                            .await;
                         Err(AutomationError::Stale(reason.to_owned()))
                     }
                     Err(trailer) => Err(AutomationError::Rejected(trailer)),
@@ -378,13 +404,14 @@ impl RoutinesServiceState {
         }
     }
 
-    pub fn reject_proposal_by_card_id(&self, card_id: &str) {
-        if let Ok(Some(proposal)) = self.store.get_proposal_by_card_id(card_id)
+    pub async fn reject_proposal_by_card_id(&self, card_id: &str) {
+        if let Ok(Some(proposal)) = self.store.get_proposal_by_card_id(card_id).await
             && proposal.status == "pending"
         {
             let _ = self
                 .store
-                .settle_proposal(&proposal.id, "rejected", self.now_ms(), None);
+                .settle_proposal(&proposal.id, "rejected", self.now_ms(), None)
+                .await;
         }
     }
 }

@@ -763,58 +763,64 @@ fn insert_turn_if_missing_update(conn: &Connection, turn: &TurnState) -> Result<
 
 impl TurnStore {
     /// Loads a Bot's durable state for pure state-machine decisions.
-    pub fn load_bot_durable_state(
+    pub async fn load_bot_durable_state(
         &self,
         bot_id: &str,
     ) -> Result<Option<BotDurableState>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
-            .read(move |conn| load_bot_state_conn(conn, &bot_id, ""))
+            .read_async(move |conn| load_bot_state_conn(conn, &bot_id, ""))
+            .await
     }
 
     /// Runs [`TurnEvent::StartCleanContext`] in one transaction, so no turn can start between the
     /// check and the new checkpoint. Returns `None` for an unknown Bot.
-    pub fn start_clean_context(
+    pub async fn start_clean_context(
         &self,
         bot_id: &str,
         now_ms: i64,
     ) -> Result<Option<Result<CompactionMirrorState, TurnError>>, StoreError> {
         let bot_id = bot_id.to_owned();
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            let Some(state) = load_bot_state_conn(&tx, &bot_id, "")? else {
-                return Ok(None);
-            };
-            let effects = match step(state, TurnEvent::StartCleanContext, UnixMs(now_ms)) {
-                Ok((_, effects)) => effects,
-                Err(err) => return Ok(Some(Err(err))),
-            };
-            for effect in &effects {
-                apply_effect_tx(&tx, effect)?;
-            }
-            let checkpoint = load_mirror(&tx, &bot_id)?;
-            tx.commit()?;
-            Ok(checkpoint.map(Ok))
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                let Some(state) = load_bot_state_conn(&tx, &bot_id, "")? else {
+                    return Ok(None);
+                };
+                let effects = match step(state, TurnEvent::StartCleanContext, UnixMs(now_ms)) {
+                    Ok((_, effects)) => effects,
+                    Err(err) => return Ok(Some(Err(err))),
+                };
+                for effect in &effects {
+                    apply_effect_tx(&tx, effect)?;
+                }
+                let checkpoint = load_mirror(&tx, &bot_id)?;
+                tx.commit()?;
+                Ok(checkpoint.map(Ok))
+            })
+            .await
     }
 
     /// Applies one [`TurnEffect`] atomically to `bots.sqlite`.
-    pub fn apply_turn_effect(&self, effect: &TurnEffect) -> Result<(), StoreError> {
+    pub async fn apply_turn_effect(&self, effect: &TurnEffect) -> Result<(), StoreError> {
         let effect = effect.clone();
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            apply_effect_tx(&tx, &effect)?;
-            tx.commit()?;
-            Ok(())
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                apply_effect_tx(&tx, &effect)?;
+                tx.commit()?;
+                Ok(())
+            })
+            .await
     }
 
     /// Persists a Coding plan CLI session cursor for the durable state machine.
-    pub fn upsert_cli_cursor_state(&self, cursor: &CliCursorState) -> Result<(), StoreError> {
+    pub async fn upsert_cli_cursor_state(&self, cursor: &CliCursorState) -> Result<(), StoreError> {
         let cursor = cursor.clone();
-        self.sqlite.write(move |conn| {
-            conn.execute(
-                "INSERT INTO bot_cli_cursors (
+        self.sqlite
+            .write_async(move |conn| {
+                conn.execute(
+                    "INSERT INTO bot_cli_cursors (
                     bot_id, adapter, compaction_epoch, cli_session_id,
                     synced_message_count, prefix_hash, updated_at
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -823,17 +829,18 @@ impl TurnStore {
                     synced_message_count = excluded.synced_message_count,
                     prefix_hash = excluded.prefix_hash,
                     updated_at = excluded.updated_at",
-                params![
-                    cursor.bot_id,
-                    cursor.adapter,
-                    cursor.compaction_epoch,
-                    cursor.cli_session_id,
-                    cursor.synced_message_count,
-                    cursor.prefix_hash,
-                    cursor.updated_at,
-                ],
-            )?;
-            Ok(())
-        })
+                    params![
+                        cursor.bot_id,
+                        cursor.adapter,
+                        cursor.compaction_epoch,
+                        cursor.cli_session_id,
+                        cursor.synced_message_count,
+                        cursor.prefix_hash,
+                        cursor.updated_at,
+                    ],
+                )?;
+                Ok(())
+            })
+            .await
     }
 }

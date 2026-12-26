@@ -8,6 +8,7 @@ use sigo_access::OfflineAccess;
 use sigo_bots::BotsStore;
 use sigo_connectors::ActivityLease as ConnectorsActivityLease;
 use sigo_model_access::ActivityLease as ModelAccessActivityLease;
+use sigo_types::BoxFuture;
 use sigo_types::error::{DomainError, IntoDomainError};
 use sigo_types::id::BotId;
 use sigo_types::time::UnixMs;
@@ -28,8 +29,8 @@ impl BotStoreExistsPort {
 }
 
 impl sigo_model_access::BotExistsPort for BotStoreExistsPort {
-    fn bot_exists(&self, bot_id: &BotId) -> Result<bool, DomainError> {
-        self.store.require()?.bot_exists(bot_id)
+    fn bot_exists<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, Result<bool, DomainError>> {
+        Box::pin(async move { self.store.require()?.bot_exists(bot_id).await })
     }
 }
 
@@ -87,10 +88,13 @@ impl AccessRevocationEpoch {
 }
 
 impl sigo_bots::RevocationEpochPort for AccessRevocationEpoch {
-    fn revocation_epoch(&self) -> Result<i64, DomainError> {
-        self.access
-            .revocation_epoch()
-            .map_err(IntoDomainError::into_domain_error)
+    fn revocation_epoch(&self) -> BoxFuture<'_, Result<i64, DomainError>> {
+        Box::pin(async move {
+            self.access
+                .revocation_epoch_async()
+                .await
+                .map_err(IntoDomainError::into_domain_error)
+        })
     }
 }
 

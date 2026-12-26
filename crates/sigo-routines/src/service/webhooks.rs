@@ -2,7 +2,6 @@ use super::*;
 use sigo_types::patch::Patch;
 
 impl RoutinesServiceState {
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub async fn ingest_sealed_webhook(
         &self,
         req: IngestSealedWebhookRequest,
@@ -27,13 +26,12 @@ impl RoutinesServiceState {
         }
 
         let now_ms = self.now_ms();
-        let store = self.store.clone();
-        let route_id = delivery.route_id.clone();
-        let endpoint =
-            tokio::task::spawn_blocking(move || store.get_webhook_endpoint_by_route_id(&route_id))
-                .await
-                .map_err(internal_err)?
-                .map_err(internal_err)?;
+
+        let endpoint = self
+            .store
+            .get_webhook_endpoint_by_route_id(&delivery.route_id)
+            .await
+            .map_err(internal_err)?;
 
         let Some(endpoint) = endpoint else {
             return Ok(IngestSealedWebhookResponse {
@@ -46,11 +44,10 @@ impl RoutinesServiceState {
             });
         };
 
-        let store = self.store.clone();
-        let rid = endpoint.routine_id.clone();
-        let routine = tokio::task::spawn_blocking(move || store.get_routine(&rid))
+        let routine = self
+            .store
+            .get_routine(&endpoint.routine_id)
             .await
-            .map_err(internal_err)?
             .map_err(internal_err)?;
 
         let Some(routine) = routine.filter(|r| r.enabled) else {
@@ -66,19 +63,14 @@ impl RoutinesServiceState {
 
         // 1. Expire deliveries older than 5 minutes before triggering work.
         if now_ms - delivery.received_at > WEBHOOK_DELIVERY_MAX_AGE_MS {
-            let store = self.store.clone();
-            let delivery_id = delivery.delivery_id.clone();
-            let routine_id = routine.id.clone();
-            let route_id = delivery.route_id.clone();
-            let bot_id = routine.bot_id.clone();
             let received_at = delivery.received_at;
-            tokio::task::spawn_blocking(move || {
-                store.record_delivery(
-                    &delivery_id,
-                    &routine_id,
-                    &route_id,
-                    &bot_id,
-                    &format!("expired:{delivery_id}"),
+            self.store
+                .record_delivery(
+                    &delivery.delivery_id,
+                    &routine.id,
+                    &delivery.route_id,
+                    &routine.bot_id,
+                    &format!("expired:{}", delivery.delivery_id),
                     "expired",
                     received_at,
                     Some(now_ms),
@@ -86,10 +78,8 @@ impl RoutinesServiceState {
                     None,
                     now_ms,
                 )
-            })
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?;
+                .await
+                .map_err(internal_err)?;
 
             return Ok(IngestSealedWebhookResponse {
                 outcome: "expired".to_owned(),
@@ -141,19 +131,14 @@ impl RoutinesServiceState {
             None => requires_hmac(&routine),
         };
         if rejected {
-            let store = self.store.clone();
-            let delivery_id = delivery.delivery_id.clone();
-            let routine_id = routine.id.clone();
-            let route_id = delivery.route_id.clone();
-            let bot_id = routine.bot_id.clone();
             let received_at = delivery.received_at;
-            tokio::task::spawn_blocking(move || {
-                store.record_delivery(
-                    &delivery_id,
-                    &routine_id,
-                    &route_id,
-                    &bot_id,
-                    &format!("rejected:{delivery_id}"),
+            self.store
+                .record_delivery(
+                    &delivery.delivery_id,
+                    &routine.id,
+                    &delivery.route_id,
+                    &routine.bot_id,
+                    &format!("rejected:{}", delivery.delivery_id),
                     "rejected_hmac",
                     received_at,
                     Some(now_ms),
@@ -161,10 +146,8 @@ impl RoutinesServiceState {
                     None,
                     now_ms,
                 )
-            })
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?;
+                .await
+                .map_err(internal_err)?;
 
             return Ok(IngestSealedWebhookResponse {
                 outcome: "rejected_hmac".to_owned(),
@@ -179,15 +162,12 @@ impl RoutinesServiceState {
         // 4. Deduplicate retries (across idle exits AND full daemon restarts via bots.sqlite WAL).
         let dedup_key =
             extract_webhook_dedup_key(&delivery.delivery_id, &plaintext.headers, &raw_body_bytes);
-        let store = self.store.clone();
-        let rid_check = routine.id.clone();
-        let dk_check = dedup_key.clone();
-        let existing = tokio::task::spawn_blocking(move || {
-            store.find_delivery_by_dedup_key(&rid_check, &dk_check)
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
+
+        let existing = self
+            .store
+            .find_delivery_by_dedup_key(&routine.id, &dedup_key)
+            .await
+            .map_err(internal_err)?;
 
         if existing.is_some() {
             return Ok(IngestSealedWebhookResponse {
@@ -213,30 +193,22 @@ impl RoutinesServiceState {
         // 5. Coalesce if the Bot is paused.
         let bot_active = self.is_bot_active(&routine.bot_id).await?;
         if !bot_active {
-            let store = self.store.clone();
-            let delivery_id = delivery.delivery_id.clone();
-            let routine_id = routine.id.clone();
-            let route_id = delivery.route_id.clone();
-            let bot_id = routine.bot_id.clone();
-            let dk = dedup_key.clone();
-            let ek = entity_key.clone();
             let received_at = delivery.received_at;
-            let count = tokio::task::spawn_blocking(move || {
-                store.coalesce_queued_delivery(
-                    &delivery_id,
-                    &routine_id,
-                    &route_id,
-                    &bot_id,
-                    &dk,
-                    &ek,
+            let count = self
+                .store
+                .coalesce_queued_delivery(
+                    &delivery.delivery_id,
+                    &routine.id,
+                    &delivery.route_id,
+                    &routine.bot_id,
+                    &dedup_key,
+                    &entity_key,
                     received_at,
                     compact_summary,
                     now_ms,
                 )
-            })
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?;
+                .await
+                .map_err(internal_err)?;
 
             return Ok(IngestSealedWebhookResponse {
                 outcome: "coalesced".to_owned(),
@@ -249,33 +221,25 @@ impl RoutinesServiceState {
         }
 
         // 6. Persist as `queued` first, then execute and atomically commit output + `processed`.
-        let store = self.store.clone();
-        let delivery_id = delivery.delivery_id.clone();
-        let routine_id = routine.id.clone();
-        let route_id = delivery.route_id.clone();
-        let bot_id = routine.bot_id.clone();
-        let dk = dedup_key.clone();
-        let ek = entity_key.clone();
+
         let received_at = delivery.received_at;
         let summary_clone = compact_summary.clone();
-        tokio::task::spawn_blocking(move || {
-            store.record_delivery(
-                &delivery_id,
-                &routine_id,
-                &route_id,
-                &bot_id,
-                &dk,
+        self.store
+            .record_delivery(
+                &delivery.delivery_id,
+                &routine.id,
+                &delivery.route_id,
+                &routine.bot_id,
+                &dedup_key,
                 "queued",
                 received_at,
                 None,
                 Some(summary_clone),
-                Some(ek),
+                Some(entity_key),
                 now_ms,
             )
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
+            .await
+            .map_err(internal_err)?;
 
         let run_result = self
             .execute_routine_hit(
@@ -304,7 +268,7 @@ impl RoutinesServiceState {
         })
     }
 
-    pub fn set_bot_routine_mute(
+    pub async fn set_bot_routine_mute(
         &self,
         req: SetBotRoutineMuteRequest,
     ) -> Result<SetBotRoutineMuteResponse, Trailer> {
@@ -314,6 +278,7 @@ impl RoutinesServiceState {
         let notifications_muted = self
             .store
             .set_bot_muted(&req.bot_id, req.muted, self.now_ms())
+            .await
             .map_err(internal_err)?;
         self.notify_changed();
         Ok(SetBotRoutineMuteResponse {
@@ -364,7 +329,7 @@ impl RoutinesServiceState {
                 delivery: Some(delivery_json_to_proto(delivery_json)),
             })
             .await?;
-        let next_wake = self.refresh_next_wake();
+        let next_wake = self.refresh_next_wake().await;
         Ok(WebhookDeliverResponse {
             ack: res.ack,
             outcome: res.outcome,
@@ -380,12 +345,12 @@ impl RoutinesServiceState {
         let now_ms = self.now_ms();
 
         // 1. Register any locally persisted webhook routes not yet registered on Relay/Service.
-        let store = self.store.clone();
-        let unregistered =
-            tokio::task::spawn_blocking(move || store.list_unregistered_webhook_endpoints())
-                .await
-                .map_err(internal_err)?
-                .map_err(internal_err)?;
+
+        let unregistered = self
+            .store
+            .list_unregistered_webhook_endpoints()
+            .await
+            .map_err(internal_err)?;
 
         let mut routes_synced = 0usize;
         for ep in unregistered {
@@ -400,12 +365,11 @@ impl RoutinesServiceState {
                 )
                 .await;
             if ok {
-                let store = self.store.clone();
                 let route_id = ep.route_id.clone();
-                let _ = tokio::task::spawn_blocking(move || {
-                    store.set_webhook_relay_registered(&route_id, true, now_ms)
-                })
-                .await;
+                let _ = self
+                    .store
+                    .set_webhook_relay_registered(&route_id, true, now_ms)
+                    .await;
                 routes_synced += 1;
             }
         }
@@ -428,7 +392,7 @@ impl RoutinesServiceState {
             }
         }
 
-        let next_wake = self.refresh_next_wake();
+        let next_wake = self.refresh_next_wake().await;
         Ok(RelaySyncResponse {
             routes_synced: routes_synced as u64,
             deliveries_processed: deliveries_processed as u64,
@@ -437,27 +401,19 @@ impl RoutinesServiceState {
     }
 
     pub(super) async fn flush_queued_deliveries(&self, now_ms: i64) {
-        let store = self.store.clone();
-        let Ok(Ok(queued)) =
-            tokio::task::spawn_blocking(move || store.list_queued_deliveries(None)).await
-        else {
+        let Ok(queued) = self.store.list_queued_deliveries(None).await else {
             return;
         };
         for item in queued {
             if now_ms - item.received_at > WEBHOOK_DELIVERY_MAX_AGE_MS {
-                let store = self.store.clone();
-                let did = item.delivery_id.clone();
-                let _ = tokio::task::spawn_blocking(move || {
-                    store.mark_delivery_status(&did, "expired", now_ms)
-                })
-                .await;
+                let _ = self
+                    .store
+                    .mark_delivery_status(&item.delivery_id, "expired", now_ms)
+                    .await;
                 continue;
             }
-            let store = self.store.clone();
-            let rid = item.routine_id.clone();
-            let Ok(Ok(Some(routine))) =
-                tokio::task::spawn_blocking(move || store.get_routine(&rid)).await
-            else {
+
+            let Ok(Some(routine)) = self.store.get_routine(&item.routine_id).await else {
                 continue;
             };
             if !routine.enabled {

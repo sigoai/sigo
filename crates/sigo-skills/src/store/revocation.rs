@@ -6,22 +6,24 @@ use super::{
 };
 
 impl SkillStore {
-    pub(crate) fn preview_cascade_revocation(
+    pub(crate) async fn preview_cascade_revocation(
         &self,
         root_skill_id: &str,
         root_version_id: Option<&str>,
     ) -> Result<Option<CascadeRevocationPreview>, StoreError> {
         let root_skill_id = root_skill_id.to_owned();
         let root_version_id = root_version_id.map(ToOwned::to_owned);
-        self.sqlite.read(move |conn| {
-            Ok(
-                compute_revocation_plan(conn, &root_skill_id, root_version_id.as_deref())?
-                    .map(|p| p.preview),
-            )
-        })
+        self.sqlite
+            .read_async(move |conn| {
+                Ok(
+                    compute_revocation_plan(conn, &root_skill_id, root_version_id.as_deref())?
+                        .map(|p| p.preview),
+                )
+            })
+            .await
     }
 
-    pub(crate) fn execute_cascade_revocation(
+    pub(crate) async fn execute_cascade_revocation(
         &self,
         root_skill_id: &str,
         root_version_id: Option<&str>,
@@ -31,7 +33,7 @@ impl SkillStore {
         let root_skill_id = root_skill_id.to_owned();
         let root_version_id = root_version_id.map(ToOwned::to_owned);
         let reason = reason.to_owned();
-        self.sqlite.write(move |conn| {
+        self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
             let Some(plan) =
                 compute_revocation_plan(&tx, &root_skill_id, root_version_id.as_deref())?
@@ -126,7 +128,7 @@ impl SkillStore {
                 affected_skills: plan.preview.affected_skills,
                 executed_at: now_ms,
             }))
-        })
+        }).await
     }
 }
 

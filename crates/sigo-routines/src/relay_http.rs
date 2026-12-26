@@ -12,9 +12,10 @@ use crate::crypto::build_webhook_hooks_origin;
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(8);
 
-fn read_environment_credentials(state_dir: &Path) -> Option<LinkedEnvironmentSigner> {
+async fn read_environment_credentials(state_dir: &Path) -> Option<LinkedEnvironmentSigner> {
     EnvironmentStore::new(state_dir)
-        .read_linked_signer()
+        .read_linked_signer_async()
+        .await
         .ok()
         .flatten()
 }
@@ -32,8 +33,9 @@ impl RelayWebhookHttpClient {
 
     /// Resolves the default `hooks.<service>` origin from the linked Service origin (or
     /// `SIGO_SERVICE_ORIGIN` env fallback).
-    pub(crate) fn default_hooks_origin(&self) -> String {
+    pub(crate) async fn default_hooks_origin(&self) -> String {
         let linked = read_environment_credentials(&self.state_dir)
+            .await
             .map(|c| c.service_origin.as_str().to_owned());
         let env_origin = std::env::var("SIGO_SERVICE_ORIGIN")
             .ok()
@@ -51,11 +53,7 @@ impl RelayWebhookHttpClient {
         ingress_public_key: String,
         token_hash: String,
     ) -> bool {
-        let state_dir = self.state_dir.clone();
-        let creds = tokio::task::spawn_blocking(move || read_environment_credentials(&state_dir))
-            .await
-            .ok()
-            .flatten();
+        let creds = read_environment_credentials(&self.state_dir).await;
         let Some(creds) = creds else {
             return false;
         };
@@ -81,11 +79,7 @@ impl RelayWebhookHttpClient {
 
     /// Lists pending sealed webhook deliveries from the linked Service HTTP fallback mailbox.
     pub(crate) async fn list_pending_mailbox(&self) -> Vec<SealedWebhookDeliveryJson> {
-        let state_dir = self.state_dir.clone();
-        let creds = tokio::task::spawn_blocking(move || read_environment_credentials(&state_dir))
-            .await
-            .ok()
-            .flatten();
+        let creds = read_environment_credentials(&self.state_dir).await;
         let Some(creds) = creds else {
             return Vec::new();
         };
@@ -101,11 +95,7 @@ impl RelayWebhookHttpClient {
 
     /// Acknowledges a sealed webhook delivery via the signed HTTP fallback endpoint.
     pub(crate) async fn ack_delivery(&self, delivery_id: &str) -> bool {
-        let state_dir = self.state_dir.clone();
-        let creds = tokio::task::spawn_blocking(move || read_environment_credentials(&state_dir))
-            .await
-            .ok()
-            .flatten();
+        let creds = read_environment_credentials(&self.state_dir).await;
         let Some(creds) = creds else {
             return false;
         };

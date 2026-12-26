@@ -47,12 +47,12 @@ impl<T> Namespace<T> {
     }
 
     /// Opens the next stage of the owner; a drifted namespace stays drifted.
-    pub(crate) fn try_map<U, E>(
+    pub(crate) async fn try_map<U, E>(
         self,
-        open: impl FnOnce(T) -> Result<U, E>,
+        open: impl AsyncFnOnce(T) -> Result<U, E>,
     ) -> Result<Namespace<U>, E> {
         match self {
-            Self::Ready(owner) => open(owner).map(Namespace::Ready),
+            Self::Ready(owner) => open(owner).await.map(Namespace::Ready),
             Self::Drifted(drift) => Ok(Namespace::Drifted(drift)),
         }
     }

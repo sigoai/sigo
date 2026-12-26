@@ -35,7 +35,8 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         Some("Proof Mac"),
         &activity,
         Some(clock()),
-    );
+    )
+    .await;
     let (revocation, revocation_rx) = watch::channel(false);
     let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
     let client_session = MuxSession::open_local(
@@ -303,6 +304,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
             proof_id: proof_1_id.clone(),
             wake: false,
         })
+        .await
         .unwrap();
     assert!(!asleep.ok);
     assert_eq!(asleep.reason.as_deref(), Some("asleep"));
@@ -313,6 +315,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
             proof_id: proof_1_id.clone(),
             wake: true,
         })
+        .await
         .unwrap();
     assert!(woken.ok);
     assert_eq!(
@@ -353,6 +356,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
             proof_id: proof_2_id,
             wake: false,
         })
+        .await
         .unwrap();
     assert!(!ssrf.ok);
     assert_eq!(ssrf.reason.as_deref(), Some("invalid_target"));

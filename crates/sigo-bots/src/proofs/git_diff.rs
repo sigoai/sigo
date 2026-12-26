@@ -393,8 +393,7 @@ pub(crate) async fn capture_worktree_diff(
 
     for rel_path in untracked_paths {
         let full_path = cwd.join(&rel_path);
-        let Ok(Ok(buf)) = tokio::task::spawn_blocking(move || std::fs::read(full_path)).await
-        else {
+        let Ok(buf) = tokio::fs::read(full_path).await else {
             continue;
         };
         if is_binary_buffer(&buf) {

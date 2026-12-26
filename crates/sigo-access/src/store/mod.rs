@@ -31,6 +31,7 @@ use crate::model::{
 };
 
 pub(crate) const ACCESS_DB_FILE: &str = "access.sqlite";
+const EPOCH_READ_TIMEOUT: Duration = Duration::from_millis(500);
 const APPROVAL_RETENTION_MS: i64 = 60 * 60 * 1000;
 const TICKET_RETENTION_MS: i64 = 60 * 60 * 1000;
 const ACTIVITY_RESOLUTION_MS: i64 = 60 * 1000;
@@ -203,6 +204,24 @@ fn with_immediate_tx<T>(
             Err(err)
         }
     }
+}
+
+fn revocation_epoch_on_conn(conn: &Connection) -> Result<i64, AccessError> {
+    let migrated = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'revocation_epoch'",
+            [],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    // A database that no writer opened since the update reports what its migration will store.
+    let sql = if migrated {
+        "SELECT epoch FROM revocation_epoch WHERE singleton = 1"
+    } else {
+        "SELECT EXISTS (SELECT 1 FROM revoked_devices)"
+    };
+    Ok(conn.query_row(sql, [], |row| row.get(0))?)
 }
 
 fn enrollment_policy_on_conn(conn: &Connection) -> Result<AccessPolicy, AccessError> {
@@ -476,22 +495,19 @@ impl AccessStore {
         if !db_path.exists() {
             return Ok(0);
         }
-        let conn = open_query_only_existing(&db_path, -1024, Duration::from_millis(500))?;
-        let migrated = conn
-            .query_row(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'revocation_epoch'",
-                [],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some();
-        // A database that no writer opened since the update reports what its migration will store.
-        let sql = if migrated {
-            "SELECT epoch FROM revocation_epoch WHERE singleton = 1"
-        } else {
-            "SELECT EXISTS (SELECT 1 FROM revoked_devices)"
-        };
-        Ok(conn.query_row(sql, [], |row| row.get(0))?)
+        let conn = open_query_only_existing(&db_path, -1024, EPOCH_READ_TIMEOUT)?;
+        revocation_epoch_on_conn(&conn)
+    }
+
+    pub(crate) async fn revocation_epoch_async(&self) -> Result<i64, AccessError> {
+        let path = self.state_dir.join(ACCESS_DB_FILE);
+        Ok(sigo_store::store::read_existing_async(
+            path,
+            EPOCH_READ_TIMEOUT,
+            revocation_epoch_on_conn,
+        )
+        .await?
+        .unwrap_or(0))
     }
 
     pub(crate) fn list_devices(&self) -> Vec<TrustedDevice> {
@@ -1032,13 +1048,15 @@ mod tests {
         assert_eq!(access.store.revocation_epoch().unwrap(), 2);
     }
 
-    #[test]
-    fn an_earlier_revocation_counts_before_and_after_the_migration() {
+    #[tokio::test]
+    async fn an_earlier_revocation_counts_before_and_after_the_migration() {
         const BEFORE_EPOCH: SchemaPlan = SchemaPlan {
             namespace: "access",
             migrations: ACCESS_MIGRATIONS.split_at(2).0,
         };
         let access = Fixture::new();
+        assert_eq!(access.store.revocation_epoch_async().await.unwrap(), 0);
+        assert!(!access.dir.exists());
         fs::create_dir_all(&access.dir).unwrap();
         let path = access.dir.join(ACCESS_DB_FILE);
         let mut conn = Connection::open(&path).unwrap();
@@ -1052,7 +1070,9 @@ mod tests {
         drop(conn);
 
         assert_eq!(access.store.revocation_epoch().unwrap(), 1);
+        assert_eq!(access.store.revocation_epoch_async().await.unwrap(), 1);
         drop(open_rw(&access.dir).unwrap());
         assert_eq!(access.store.revocation_epoch().unwrap(), 1);
+        assert_eq!(access.store.revocation_epoch_async().await.unwrap(), 1);
     }
 }

@@ -37,41 +37,61 @@ pub trait ActivityPort: Send + Sync + 'static {
 
 /// Narrow port for Model Access readiness, target resolution, and quota reporting.
 pub trait ModelAccessPort: Send + Sync + 'static {
-    fn auto_assign_ready_coding_plan(&self, bot_id: &BotId);
-    fn model_readiness(&self, bot_id: &BotId) -> ModelReadiness;
-    fn resolve_model_target(&self, bot_id: &BotId)
-    -> Result<ResolvedModelTarget, ModelTargetError>;
-    fn report_cli_quota_exhausted(
-        &self,
-        cli_kind: &str,
-        summary: &str,
+    fn auto_assign_ready_coding_plan<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()>;
+    fn model_readiness<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness>;
+    fn resolve_model_target<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+    ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>>;
+    fn report_cli_quota_exhausted<'a>(
+        &'a self,
+        cli_kind: &'a str,
+        summary: &'a str,
         resets_at: Option<UnixMs>,
         affected_bot_ids: Vec<String>,
-    );
-    fn report_credential_runtime_failure(&self, credential_id: &str, status: &str);
+    ) -> BoxFuture<'a, ()>;
+    fn report_credential_runtime_failure<'a>(
+        &'a self,
+        credential_id: &'a str,
+        status: &'a str,
+    ) -> BoxFuture<'a, ()>;
     fn refresh_host_runtimes(&self, fresh: bool) -> BoxFuture<'_, ()>;
 }
 
 /// Narrow port for Skill bindings, message preprocessing, and skill tool execution.
 pub trait SkillsPort: Send + Sync + 'static {
-    fn bind_preset_official_skill(&self, bot_id: &str, preset: &str);
-    fn delete_bot_bindings(&self, bot_id: &str);
-    fn preprocess_user_message(&self, bot_id: &str, text: &str)
-    -> Option<PreprocessedSkillMessage>;
-    fn prompt_section_for_bot(&self, bot_id: &str) -> Option<String>;
-    fn execute_read_skill(&self, bot_id: &str, args: &Value) -> ExecutedSkillTool;
-    fn execute_save_skill(
-        &self,
-        bot_id: &str,
-        turn_id: &str,
+    fn bind_preset_official_skill<'a>(
+        &'a self,
+        bot_id: &'a str,
+        preset: &'a str,
+    ) -> BoxFuture<'a, ()>;
+    fn delete_bot_bindings<'a>(&'a self, bot_id: &'a str) -> BoxFuture<'a, ()>;
+    fn preprocess_user_message<'a>(
+        &'a self,
+        bot_id: &'a str,
+        text: &'a str,
+    ) -> BoxFuture<'a, Option<PreprocessedSkillMessage>>;
+    fn prompt_section_for_bot<'a>(&'a self, bot_id: &'a str) -> BoxFuture<'a, Option<String>>;
+    fn execute_read_skill<'a>(
+        &'a self,
+        bot_id: &'a str,
+        args: &'a Value,
+    ) -> BoxFuture<'a, ExecutedSkillTool>;
+    fn execute_save_skill<'a>(
+        &'a self,
+        bot_id: &'a str,
+        turn_id: &'a str,
         tainted: bool,
-        args: &Value,
-    ) -> ExecutedSkillTool;
+        args: &'a Value,
+    ) -> BoxFuture<'a, ExecutedSkillTool>;
 }
 
 /// Narrow port for Connector tool discovery and execution on the Bot brain path.
 pub trait ConnectorsPort: Send + Sync + 'static {
-    fn bot_tools(&self, bot_id: &str) -> Result<BotConnectorTools, ConnectorsError>;
+    fn bot_tools<'a>(
+        &'a self,
+        bot_id: &'a str,
+    ) -> BoxFuture<'a, Result<BotConnectorTools, ConnectorsError>>;
     fn execute_tool(
         &self,
         request: ExecuteConnectorToolRequest,
@@ -79,38 +99,46 @@ pub trait ConnectorsPort: Send + Sync + 'static {
 }
 
 /// Callback invoked by Routine proposal tools to open a Settings Decision card.
-pub type ProposalCardOpener<'a> =
-    dyn Fn(&str, &Value) -> Result<String, AutomationError> + Send + Sync + 'a;
+pub type ProposalCardOpener<'a> = dyn for<'b> Fn(&'b str, &'b Value) -> BoxFuture<'b, Result<String, AutomationError>>
+    + Send
+    + Sync
+    + 'a;
 
 /// Narrow port for Routines listing, conversational automation proposals, and migration.
 pub trait RoutinesPort: Send + Sync + 'static {
-    fn list_routines_for_bot(&self, bot_id: &str) -> Result<Vec<RoutineSummary>, DomainError>;
-    fn is_bot_routine_muted(&self, bot_id: &str) -> Result<bool, DomainError>;
-    fn webhook_endpoint_for_routine(
-        &self,
-        routine_id: &str,
-    ) -> Result<Option<WebhookEndpointRecord>, DomainError>;
+    fn list_routines_for_bot<'a>(
+        &'a self,
+        bot_id: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<RoutineSummary>, DomainError>>;
+    fn is_bot_routine_muted<'a>(
+        &'a self,
+        bot_id: &'a str,
+    ) -> BoxFuture<'a, Result<bool, DomainError>>;
+    fn webhook_endpoint_for_routine<'a>(
+        &'a self,
+        routine_id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<WebhookEndpointRecord>, DomainError>>;
     fn apply_proposal_by_card_id<'a>(
         &'a self,
         card_id: &'a str,
     ) -> BoxFuture<'a, Result<(), AutomationError>>;
-    fn reject_proposal_by_card_id(&self, card_id: &str);
-    fn propose_create_from_tool(
-        &self,
-        bot_id: &str,
-        args: &Value,
-        open_card: &ProposalCardOpener<'_>,
-    ) -> Result<(String, Option<String>), AutomationError>;
-    fn propose_update_from_tool(
-        &self,
-        args: &Value,
-        open_card: &ProposalCardOpener<'_>,
-    ) -> Result<(String, Option<String>), AutomationError>;
-    fn propose_delete_from_tool(
-        &self,
-        args: &Value,
-        open_card: &ProposalCardOpener<'_>,
-    ) -> Result<(String, Option<String>), AutomationError>;
+    fn reject_proposal_by_card_id<'a>(&'a self, card_id: &'a str) -> BoxFuture<'a, ()>;
+    fn propose_create_from_tool<'a>(
+        &'a self,
+        bot_id: &'a str,
+        args: &'a Value,
+        open_card: &'a ProposalCardOpener<'_>,
+    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>>;
+    fn propose_update_from_tool<'a>(
+        &'a self,
+        args: &'a Value,
+        open_card: &'a ProposalCardOpener<'_>,
+    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>>;
+    fn propose_delete_from_tool<'a>(
+        &'a self,
+        args: &'a Value,
+        open_card: &'a ProposalCardOpener<'_>,
+    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>>;
     fn import_migration_routines_tx(
         &self,
         tx: &Connection,
@@ -120,7 +148,7 @@ pub trait RoutinesPort: Send + Sync + 'static {
         prepared_keys: &HashMap<String, PreparedWebhookKeys>,
         timestamp: i64,
     ) -> Result<Vec<RepointedWebhookRoute>, StoreError>;
-    fn refresh_next_wake(&self);
+    fn refresh_next_wake(&self) -> BoxFuture<'_, ()>;
 }
 
 /// Immutable dependencies and configuration for the Bots domain aggregate.

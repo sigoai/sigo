@@ -41,6 +41,30 @@ pub(crate) fn inspect_connector_degradations(state_dir: &Path) -> Vec<ConnectorD
     else {
         return Vec::new();
     };
+    inspect(state_dir, &db_path, &conn)
+}
+
+pub(crate) async fn inspect_connector_degradations_async(
+    state_dir: &Path,
+) -> Vec<ConnectorDegradation> {
+    let state_dir = state_dir.to_owned();
+    let db_path = state_dir.join("bots.sqlite");
+    sigo_store::store::read_existing_async(
+        db_path.clone(),
+        Duration::from_millis(500),
+        move |conn| Ok::<_, sigo_store::StoreError>(inspect(&state_dir, &db_path, conn)),
+    )
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_default()
+}
+
+fn inspect(
+    state_dir: &Path,
+    db_path: &Path,
+    conn: &rusqlite::Connection,
+) -> Vec<ConnectorDegradation> {
     let has_table = conn
         .query_row(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'conn_connections'",
@@ -50,7 +74,7 @@ pub(crate) fn inspect_connector_degradations(state_dir: &Path) -> Vec<ConnectorD
         .unwrap_or(false);
     // The query below is only valid for a schema that this build knows.
     if !has_table
-        || sigo_store::verify_migration_ledger(&db_path, &conn, &crate::schema_plan()).is_err()
+        || sigo_store::verify_migration_ledger(db_path, conn, &crate::schema_plan()).is_err()
     {
         return Vec::new();
     }

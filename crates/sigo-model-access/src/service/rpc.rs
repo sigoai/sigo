@@ -10,7 +10,7 @@ use super::{
     ModelAccessServiceState, RecheckCredentialRequest, RecheckCredentialResponse,
     ReplaceCredentialRequest, ReplaceCredentialResponse, ReportQuotaRequest, ReportQuotaResponse,
     RpcAuthorizer, StartCodingPlanSignInRequest, StartCodingPlanSignInResponse, Trailer,
-    UpdateSlotsRequest, UpdateSlotsResponse, WorkbenchCall, internal_err,
+    UpdateSlotsRequest, UpdateSlotsResponse, WorkbenchCall,
 };
 
 /// Generated RPC service adapter for `sigo.model_access.v1.ModelAccessService`.
@@ -33,11 +33,8 @@ where
         _caller: A::WorkbenchCtx,
         request: GetOverviewRequest,
     ) -> Result<GetOverviewResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.get_overview_sync(&request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.get_overview(&request).await
     }
 
     async fn detect_cli_agents(
@@ -54,11 +51,8 @@ where
         _caller: A::WorkbenchCtx,
         request: UpdateSlotsRequest,
     ) -> Result<UpdateSlotsResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.update_slots_sync(request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.update_slots(request).await
     }
 
     async fn connect_credential(
@@ -102,11 +96,8 @@ where
         _caller: A::WorkbenchCtx,
         request: DisconnectCredentialRequest,
     ) -> Result<DisconnectCredentialResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.disconnect_credential_sync(request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.disconnect_credential(request).await
     }
 
     async fn get_credential_balance(
@@ -132,11 +123,8 @@ where
         _caller: A::WorkbenchCtx,
         _request: GetQuotaRequest,
     ) -> Result<GetQuotaResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.get_quota_sync())
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.get_quota().await
     }
 
     async fn report_quota(
@@ -144,11 +132,8 @@ where
         _caller: A::WorkbenchCtx,
         request: ReportQuotaRequest,
     ) -> Result<ReportQuotaResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.report_quota_sync(request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.report_quota(request).await
     }
 
     async fn clear_quota(
@@ -156,11 +141,8 @@ where
         _caller: A::WorkbenchCtx,
         request: ClearQuotaRequest,
     ) -> Result<ClearQuotaResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.clear_quota_sync(&request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.clear_quota(&request).await
     }
 
     async fn start_coding_plan_sign_in(

@@ -32,16 +32,15 @@ impl ConnectorsServiceState {
             parsed
         };
 
-        let store = self.store.clone();
-        let bot_id = req.bot_id.clone();
-        let conn_id = req.connection_id.clone();
-        let (connection, grant) = tokio::task::spawn_blocking(move || {
-            let conn = store.get_connection(&conn_id)?;
-            let grant = store.get_grant(&bot_id, &conn_id)?;
+        let (connection, grant) = async {
+            let conn = self.store.get_connection(&req.connection_id).await?;
+            let grant = self
+                .store
+                .get_grant(&req.bot_id, &req.connection_id)
+                .await?;
             Ok::<_, sigo_store::StoreError>((conn, grant))
-        })
+        }
         .await
-        .map_err(internal_err)?
         .map_err(internal_err)?;
 
         let Some(connection) = connection else {
@@ -89,21 +88,16 @@ impl ConnectorsServiceState {
                     "Remote MCP server has no approved frozen manifest.",
                 ));
             };
-            let store = self.store.clone();
-            let cid = connection.id.clone();
-            let sec_res = tokio::task::spawn_blocking(move || store.get_decrypted_secret(&cid))
-                .await
-                .map_err(internal_err)?;
+
+            let sec_res = self.store.get_decrypted_secret(&connection.id).await;
             let mcp_secret = match sec_res {
                 Ok(s) => s,
                 Err(ConnectorStoreError::CorruptedCredential) => {
-                    let store = self.store.clone();
-                    let cid = connection.id.clone();
                     let now_ms = self.clock.now().0;
-                    let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, UNREADABLE_CREDENTIAL, now_ms)
-                    })
-                    .await;
+                    let _ = self
+                        .store
+                        .mark_reauth_required(&connection.id, UNREADABLE_CREDENTIAL, now_ms)
+                        .await;
                     return Ok(exec_fail(
                         "denied",
                         "connection_reauth_required",
@@ -120,14 +114,11 @@ impl ConnectorsServiceState {
             {
                 Ok((_, tools)) => tools,
                 Err(ConnectorHttpError::AuthFailed { message, .. }) => {
-                    let store = self.store.clone();
-                    let cid = connection.id.clone();
-                    let msg = message.clone();
                     let now_ms = self.clock.now().0;
-                    let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, &msg, now_ms)
-                    })
-                    .await;
+                    let _ = self
+                        .store
+                        .mark_reauth_required(&connection.id, &message, now_ms)
+                        .await;
                     return Ok(after_remote_contact(exec_fail(
                         "denied",
                         "connection_reauth_required",
@@ -147,11 +138,8 @@ impl ConnectorsServiceState {
             let now_ms = self.clock.now().0;
             let (compared_manifest, diff) = diff_mcp_manifest(&manifest, &live, now_ms);
             if diff.has_drift {
-                let store = self.store.clone();
                 let to_save = compared_manifest.clone();
-                let _ =
-                    tokio::task::spawn_blocking(move || store.save_mcp_manifest(to_save, now_ms))
-                        .await;
+                let _ = self.store.save_mcp_manifest(to_save, now_ms).await;
             }
             let tool_entry = compared_manifest
                 .tools
@@ -260,14 +248,11 @@ impl ConnectorsServiceState {
                     })
                 }
                 Err(ConnectorHttpError::AuthFailed { message, .. }) => {
-                    let store = self.store.clone();
-                    let cid = connection.id.clone();
-                    let msg = message.clone();
                     let now_ms = self.clock.now().0;
-                    let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, &msg, now_ms)
-                    })
-                    .await;
+                    let _ = self
+                        .store
+                        .mark_reauth_required(&connection.id, &message, now_ms)
+                        .await;
                     Ok(after_remote_contact(exec_fail(
                         "denied",
                         "connection_reauth_required",
@@ -282,21 +267,14 @@ impl ConnectorsServiceState {
                 ),
             }
         } else {
-            let store = self.store.clone();
-            let cid = connection.id.clone();
-            let secret = match tokio::task::spawn_blocking(move || store.get_decrypted_secret(&cid))
-                .await
-                .map_err(internal_err)?
-            {
+            let secret = match self.store.get_decrypted_secret(&connection.id).await {
                 Ok(s) => s,
                 Err(ConnectorStoreError::CorruptedCredential) => {
-                    let store = self.store.clone();
-                    let cid = connection.id.clone();
                     let now_ms = self.clock.now().0;
-                    let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, UNREADABLE_CREDENTIAL, now_ms)
-                    })
-                    .await;
+                    let _ = self
+                        .store
+                        .mark_reauth_required(&connection.id, UNREADABLE_CREDENTIAL, now_ms)
+                        .await;
                     return Ok(exec_fail(
                         "denied",
                         "connection_reauth_required",
@@ -306,13 +284,15 @@ impl ConnectorsServiceState {
                 Err(err) => return Err(internal_err(err)),
             };
             let Some(access_token) = secret.and_then(|s| s.access_token) else {
-                let store = self.store.clone();
-                let cid = connection.id.clone();
                 let now_ms = self.clock.now().0;
-                let _ = tokio::task::spawn_blocking(move || {
-                    store.mark_reauth_required(&cid, "Stored token missing; re-authorize.", now_ms)
-                })
-                .await;
+                let _ = self
+                    .store
+                    .mark_reauth_required(
+                        &connection.id,
+                        "Stored token missing; re-authorize.",
+                        now_ms,
+                    )
+                    .await;
                 return Ok(exec_fail(
                     "denied",
                     "connection_reauth_required",
@@ -353,14 +333,11 @@ impl ConnectorsServiceState {
                     })
                 }
                 Err(ConnectorHttpError::AuthFailed { message, .. }) => {
-                    let store = self.store.clone();
-                    let cid = connection.id.clone();
-                    let msg = message.clone();
                     let now_ms = self.clock.now().0;
-                    let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, &msg, now_ms)
-                    })
-                    .await;
+                    let _ = self
+                        .store
+                        .mark_reauth_required(&connection.id, &message, now_ms)
+                        .await;
                     Ok(after_remote_contact(exec_fail(
                         "denied",
                         "connection_reauth_required",

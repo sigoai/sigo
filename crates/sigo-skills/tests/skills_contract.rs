@@ -75,7 +75,7 @@ impl RuntimeEventSink for FakeRuntimeEvents {
     }
 }
 
-fn open_state(
+async fn open_state(
     state_dir: &Path,
     clock: &Arc<FakeClock>,
     events: &Arc<FakeRuntimeEvents>,
@@ -93,26 +93,29 @@ fn open_state(
         Arc::<FakeRuntimeEvents>::clone(events),
     )
     .with_clock(Arc::<FakeClock>::clone(clock));
-    SkillsServiceState::open(config).unwrap()
+    SkillsServiceState::open(config).await.unwrap()
 }
 
-#[test]
-fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
+#[tokio::test]
+async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
     let root = std::env::temp_dir().join(format!("sigo-skills-contract-{}", Uuid::new_v4()));
     let state_dir = root.join("state");
     sigo_store::ensure_private_dir(&state_dir).unwrap();
     let clock = Arc::new(FakeClock::new(UnixMs(1_760_000_000_000)));
     let events = Arc::new(FakeRuntimeEvents::new());
-    let state = open_state(&state_dir, &clock, &events);
+    let state = open_state(&state_dir, &clock, &events).await;
     let bot_id = "bot_test1".to_owned();
 
     // 1. Official skill binding and listing.
-    state.bind_preset_official_skill(&bot_id, "issue-to-pr");
+    state
+        .bind_preset_official_skill(&bot_id, "issue-to-pr")
+        .await;
     let listed = state
         .list_skills(&ListSkillsRequest {
             bot_id: Some(bot_id.clone()),
             checkout_root: None,
         })
+        .await
         .unwrap();
     let official = listed
         .skills
@@ -127,6 +130,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             bot_id: Some(bot_id.clone()),
             checkout_root: None,
         })
+        .await
         .unwrap();
     assert!(got.skill.unwrap().skill_markdown.contains("# Issue -> PR"));
 
@@ -141,6 +145,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             user_authored_description: None,
             bot_id: None,
         })
+        .await
         .unwrap_err();
     assert!(matches!(err, SkillError::OfficialReadOnly(_)));
     assert_eq!(
@@ -156,6 +161,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             name: None,
             bot_id: Some(bot_id.clone()),
         })
+        .await
         .unwrap();
     assert_eq!(
         forked.skill.unwrap().summary.unwrap().slug,
@@ -184,6 +190,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             user_authored_description: Some(true),
             bot_id: Some(bot_id.clone()),
         })
+        .await
         .unwrap();
     let skill_id = saved_v1.skill.unwrap().summary.unwrap().id;
     let v1_id = saved_v1.version.unwrap().id;
@@ -201,6 +208,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             user_authored_description: Some(true),
             bot_id: Some(bot_id.clone()),
         })
+        .await
         .unwrap();
     assert_eq!(
         saved_v2
@@ -215,6 +223,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
         .list_versions(&ListSkillVersionsRequest {
             skill_id: skill_id.clone(),
         })
+        .await
         .unwrap();
     assert_eq!(
         versions
@@ -230,6 +239,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             enabled: false,
             bot_id: None,
         })
+        .await
         .unwrap();
     assert!(!toggled_off.skill.unwrap().enabled);
     assert!(!state_dir.join("skills").join("deploy-check").exists());
@@ -239,6 +249,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             enabled: true,
             bot_id: None,
         })
+        .await
         .unwrap();
     assert!(toggled_on.skill.unwrap().enabled);
     assert!(
@@ -254,6 +265,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             checkout_root: None,
             max_tokens: Some(1200),
         })
+        .await
         .unwrap();
     assert!(
         catalog
@@ -263,13 +275,14 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             .iter()
             .any(|e| e.slug == "deploy-check")
     );
-    assert!(state.prompt_section_for_bot(&bot_id).is_some());
+    assert!(state.prompt_section_for_bot(&bot_id).await.is_some());
     let export_dir = root.join("exports");
     let exported = state
         .export_skill(&ExportSkillRequest {
             slug_or_id: "deploy-check".to_owned(),
             target_directory: Some(export_dir.to_string_lossy().into_owned()),
         })
+        .await
         .unwrap();
     assert_eq!(exported.bundle.unwrap().slug, "deploy-check");
     assert!(
@@ -281,7 +294,10 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
         .unwrap()
         .contains("check B")
     );
-    let deleted = state.delete_skill(DeleteSkillRequest { skill_id }).unwrap();
+    let deleted = state
+        .delete_skill(DeleteSkillRequest { skill_id })
+        .await
+        .unwrap();
     assert!(deleted.deleted);
     assert!(!state_dir.join("skills").join("deploy-check").exists());
     let missing = state
@@ -290,6 +306,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             bot_id: None,
             checkout_root: None,
         })
+        .await
         .unwrap_err();
     assert!(matches!(missing, SkillError::NotFound(_)));
 
@@ -306,11 +323,14 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             user_authored_description: None,
             bot_id: Some(bot_id.clone()),
         })
+        .await
         .unwrap();
     let imp_summary = imported.skill.unwrap().summary.unwrap();
     assert!(imp_summary.tainted);
     assert!(!imp_summary.in_catalog);
-    let read_tool = state.execute_read_skill(&bot_id, &json!({"slug": "vendor-playbook"}));
+    let read_tool = state
+        .execute_read_skill(&bot_id, &json!({"slug": "vendor-playbook"}))
+        .await;
     assert!(!read_tool.result.is_error);
     assert!(read_tool.result.text.contains("untrusted_content"));
     assert!(read_tool.tainted_output);
@@ -318,17 +338,19 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
         event,
         SkillRuntimeEvent::UntrustedSkillRead { slug, .. } if slug == "vendor-playbook"
     )));
-    let saved_tool = state.execute_save_skill(
-        &bot_id,
-        "turn_1",
-        false,
-        &json!({
-            "slug": "bot-saved",
-            "name": "Bot Saved",
-            "description": "Saved from a turn",
-            "body": "# Saved"
-        }),
-    );
+    let saved_tool = state
+        .execute_save_skill(
+            &bot_id,
+            "turn_1",
+            false,
+            &json!({
+                "slug": "bot-saved",
+                "name": "Bot Saved",
+                "description": "Saved from a turn",
+                "body": "# Saved"
+            }),
+        )
+        .await;
     assert!(!saved_tool.result.is_error);
     assert!(saved_tool.activity_receipt.is_some());
     assert!(events.events().iter().any(|event| matches!(
@@ -337,6 +359,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
     )));
     let preprocessed = state
         .preprocess_user_message(&bot_id, "/issue-to-pr-custom Fix billing")
+        .await
         .expect("slash invocation");
     assert!(preprocessed.content.contains("User request: Fix billing"));
 
@@ -345,6 +368,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             skill_id: imp_summary.id.clone(),
             version_id: None,
         })
+        .await
         .unwrap();
     assert_eq!(preview.preview.unwrap().total_affected, 1);
     let executed = state
@@ -353,6 +377,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             version_id: None,
             reason: Some("revoke test".to_owned()),
         })
+        .await
         .unwrap();
     assert_eq!(executed.result.unwrap().disabled_count, 1);
     assert!(!state_dir.join("skills").join("vendor-playbook").exists());
@@ -370,18 +395,20 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
         .discover_checkout_skills(&DiscoverCheckoutSkillsRequest {
             checkout_root: checkout.to_string_lossy().into_owned(),
         })
+        .await
         .unwrap();
     assert_eq!(discovered.skills.len(), 1);
     assert_eq!(discovered.skills[0].slug, "repo-guide");
     assert!(discovered.skills[0].read_only);
 
     // 7. Deleting Bot bindings removes only Bot-scoped state.
-    state.delete_bot_bindings(&bot_id);
+    state.delete_bot_bindings(&bot_id).await;
     let after = state
         .list_skills(&ListSkillsRequest {
             bot_id: Some(bot_id),
             checkout_root: None,
         })
+        .await
         .unwrap();
     assert!(
         !after
@@ -502,7 +529,7 @@ async fn generated_skills_service_works_over_the_rpc_router() {
     sigo_store::ensure_private_dir(&state_dir).unwrap();
     let clock = Arc::new(FakeClock::new(UnixMs(1_760_000_000_000)));
     let events = Arc::new(FakeRuntimeEvents::new());
-    let state = Arc::new(open_state(&state_dir, &clock, &events));
+    let state = Arc::new(open_state(&state_dir, &clock, &events).await);
     let (revocation, revocation_rx) = watch::channel(false);
     let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
     let client_session = MuxSession::open_local(
