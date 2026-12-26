@@ -105,8 +105,7 @@ test.describe("native NSH desktop window lifecycle @desktop-native", () => {
       expect.arrayContaining([
         "workbench.terminal-streams",
         "layout.subscription",
-        "projection.core-streams",
-        "projection.coalesce",
+        "projection",
         "handoff.watch",
       ]),
     );
@@ -160,7 +159,7 @@ test.describe("native NSH desktop window lifecycle @desktop-native", () => {
         expect.arrayContaining([
           "workbench.terminal-streams",
           "layout.subscription",
-          "projection.core-streams",
+          "projection",
         ]),
       );
     await expect
