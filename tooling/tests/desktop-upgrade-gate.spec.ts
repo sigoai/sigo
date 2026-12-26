@@ -17,7 +17,7 @@ import {
 } from "./desktop-upgrade-fixture.ts";
 import { rustDaemonSocketPath } from "./host-daemon-fixture.ts";
 import { localOwnerFetch } from "./local-environment.ts";
-import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
+import { connectProtoLocalDaemon, DEFAULT_PROTO_PROTOCOL_VERSIONS } from "./proto-backend/index.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
 // The release gate of ADR-0101: the new Desktop takes over computers that run a published Sigo.
@@ -27,6 +27,8 @@ import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 // `SIGO_GATE_OLDER_RUNTIME` and `SIGO_GATE_NEWER_RUNTIME` are release variants of `sigo` from this
 // tree: SIGO_RUNTIME_PUBLIC_KEY=<any key> SIGO_RUNTIME_RELEASE_VERSION=<version> cargo build -p sigo.
 
+/** The protocol of this tree, and protocol 2 of the published 0.1.30. */
+const ANSWERED_PROTOCOLS = [...DEFAULT_PROTO_PROTOCOL_VERSIONS, 2];
 const UPGRADE_TIMEOUT = 90_000;
 /** Long enough for Desktop to start, look at the daemon and act on it. */
 const SETTLED_MS = 15_000;
@@ -70,7 +72,7 @@ async function answeringVersion(computer: OlderComputer): Promise<string | undef
   try {
     const client = await connectProtoLocalDaemon(computer.state);
     try {
-      return (await client.hello()).daemon?.appVersion;
+      return (await client.hello({ protocolVersions: ANSWERED_PROTOCOLS })).daemon?.appVersion;
     } finally {
       client.close();
     }
