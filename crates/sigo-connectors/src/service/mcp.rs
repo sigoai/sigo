@@ -142,6 +142,7 @@ impl ConnectorsServiceState {
                 label: normalized_url.clone(),
             }),
             server_url: Some(normalized_url.clone()),
+            scopes: Vec::new(),
             secret: bearer.map(|token| StoredConnectionSecret {
                 bearer_token: Some(token),
                 ..Default::default()

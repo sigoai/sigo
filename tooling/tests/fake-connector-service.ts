@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage } from "node:http";
 
 import { z } from "zod";
 
+import { createFakeSignIn, type FakeSignIn } from "./fake-connector-sign-in.ts";
+
 /** One tool of a fake remote MCP service, and what calling it answers. */
 export interface FakeConnectorTool {
   readonly name: string;
@@ -17,6 +19,8 @@ export interface FakeConnectorService {
   tools: readonly FakeConnectorTool[];
   /** Names of the tools that were called, oldest first. */
   readonly calls: readonly string[];
+  /** The sign-in of the service, when it offers one. */
+  readonly signIn: FakeSignIn | undefined;
   close(): Promise<void>;
 }
 
@@ -35,16 +39,19 @@ async function readBody(request: IncomingMessage): Promise<string> {
 
 /**
  * A remote MCP service on a loopback port. With `tokens`, every caller without one of them gets
- * `401`. The Rust twin is `sigo_connectors::test_support::FakeService`.
+ * `401`; with `signIn`, the owner signs in on a page of the service. The Rust twin is `sigo_connectors::test_support::FakeService`.
  */
 export async function startFakeConnectorService(options: {
   readonly tools: readonly FakeConnectorTool[];
   readonly tokens?: readonly string[];
+  readonly signIn?: boolean;
 }): Promise<FakeConnectorService> {
   const calls: string[] = [];
   const service = { tools: options.tools };
+  let signIn: FakeSignIn | undefined;
   const server = createServer((request, response) => {
     void readBody(request).then((body) => {
+      if (signIn?.answer(request, body, response)) return;
       response.setHeader("Content-Type", "application/json");
       const token = request.headers.authorization?.replace(/^Bearer /, "");
       if (options.tokens && !options.tokens.includes(token ?? "")) {
@@ -76,7 +83,9 @@ export async function startFakeConnectorService(options: {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Expected a TCP address.");
+  if (options.signIn) signIn = createFakeSignIn(`http://127.0.0.1:${address.port}`);
   return Object.assign(service, {
+    signIn,
     url: `http://127.0.0.1:${address.port}/mcp`,
     calls,
     close: () =>

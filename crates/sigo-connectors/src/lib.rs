@@ -13,6 +13,7 @@ mod http;
 mod inspect;
 mod mcp_manifest;
 mod migration;
+mod oauth;
 mod policy;
 mod service;
 mod store;
@@ -22,7 +23,9 @@ mod vault;
 pub mod test_support;
 
 pub use catalog::{AccountTool, CatalogEntry, catalog_ids};
-pub use config::{ActivityLease, ActivityPort, Config, WorkbenchCall};
+pub use config::{
+    AccountService, AccountServicePort, ActivityLease, ActivityPort, Config, WorkbenchCall,
+};
 pub use error::ConnectorsError;
 pub use inspect::ConnectorDegradation;
 pub use migration::{ConnectionKind, ConnectorMigrationGrant};

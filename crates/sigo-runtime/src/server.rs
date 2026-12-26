@@ -44,7 +44,8 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::domain_ports::{
-    AccessRevocationEpoch, BotStoreExistsPort, ConnectorsActivityPort, ModelAccessActivityPort,
+    AccessRevocationEpoch, BotStoreExistsPort, ConnectorsActivityPort, LinkedAccountService,
+    ModelAccessActivityPort,
 };
 use crate::namespace::{BOTS_DB_FILE, BotsDatabase, DriftedService, Namespace};
 use crate::rpc_auth::{DaemonPeer, RuntimeAuthorizer, RuntimeInternalCtx};
@@ -438,6 +439,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                     environment_id_value.clone(),
                     config.state_dir.clone(),
                     lifecycle.tracker.clone(),
+                    Arc::new(LinkedAccountService::new(&config.state_dir)),
                 )
                 .with_clock(Arc::new(SystemClock)),
                 sqlite.clone(),

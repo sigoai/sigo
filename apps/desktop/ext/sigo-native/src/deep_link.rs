@@ -9,6 +9,7 @@
 //!
 
 use serde::Serialize;
+use sigo_types::secret::SecretString;
 use url::Url;
 
 use crate::computers::{ComputersManager, OpenComputerTerminalRequest};
@@ -162,6 +163,22 @@ pub fn parse_workbench_deep_link(raw: &str) -> Option<WorkbenchDeepLink> {
     }
 }
 
+/// Longest answer of a sign-in that is passed on. A code and a state are a few hundred bytes.
+const MAX_SIGN_IN_ANSWER_BYTES: usize = 8 * 1024;
+
+/// What the account service sends after the sign-in to a connector, from
+/// `sh.sigo.desktop://oauth/callback#...`. The page that started the sign-in checks the state.
+fn connector_sign_in_answer(raw: &str) -> Option<SecretString> {
+    let parsed = Url::parse(raw.trim()).ok()?;
+    let expected = parsed.scheme() == "sh.sigo.desktop"
+        && parsed.host_str() == Some("oauth")
+        && parsed.path() == "/callback";
+    parsed
+        .fragment()
+        .filter(|answer| expected && (1..=MAX_SIGN_IN_ANSWER_BYTES).contains(&answer.len()))
+        .map(|answer| SecretString::new(answer.to_owned()))
+}
+
 /// Applies a parsed `sigo://` workbench deep link to the native Desktop shell.
 pub async fn handle_workbench_deep_link(
     raw: &str,
@@ -169,6 +186,14 @@ pub async fn handle_workbench_deep_link(
     computers: &ComputersManager,
     web_surface: &WebSurfaceController,
 ) -> Result<WorkbenchDeepLinkOutcome, ShellError> {
+    if let Some(answer) = connector_sign_in_answer(raw) {
+        web_surface.connector_sign_in_returned(&answer);
+        // It names no target: the answer holds a one-time code, and outcomes are logged.
+        return Ok(WorkbenchDeepLinkOutcome {
+            handled: true,
+            target: None,
+        });
+    }
     let Some(target) = parse_workbench_deep_link(raw) else {
         return Ok(WorkbenchDeepLinkOutcome {
             handled: false,
@@ -330,6 +355,26 @@ mod tests {
     }
 
     #[test]
+    fn only_the_callback_of_a_connector_sign_in_carries_an_answer() {
+        let answer = |raw: &str| {
+            connector_sign_in_answer(raw).map(|answer| answer.expose_secret().to_owned())
+        };
+        assert_eq!(
+            answer("sh.sigo.desktop://oauth/callback#code=c-1&state=s-1.aBc").as_deref(),
+            Some("code=c-1&state=s-1.aBc")
+        );
+        for other in [
+            "sh.sigo.desktop://oauth/callback",
+            "sh.sigo.desktop://oauth/other#code=c",
+            "sh.sigo.desktop:/auth/callback#token=retired-fixture",
+            "sigo://oauth/callback#code=c",
+            "https://oauth/callback#code=c",
+        ] {
+            assert_eq!(answer(other), None, "{other}");
+        }
+    }
+
+    #[test]
     fn production_deep_link_dispatch_routes_workbench_and_ignores_unknown_urls() {
         let runtime = crate::runtime::ShellRuntime::new().expect("runtime");
         let store = crate::state::ShellStore::new();
@@ -371,6 +416,24 @@ mod tests {
         assert_eq!(
             web_surface.snapshot().presentation,
             crate::web_surface::WebSurfacePresentation::Workbench
+        );
+
+        // Signing in leaves the page in front that asked for it.
+        let _ = web_surface.open_tab(Some("tab-1".into()), "/workspaces", None);
+        let returned = runtime
+            .handle()
+            .block_on(handle_workbench_deep_link(
+                "sh.sigo.desktop://oauth/callback#code=one-time&state=s",
+                &layout,
+                &computers,
+                &web_surface,
+            ))
+            .expect("dispatch a connector sign-in");
+        assert!(returned.handled);
+        assert_eq!(returned.target, None);
+        assert_eq!(
+            web_surface.snapshot().presentation,
+            crate::web_surface::WebSurfacePresentation::Page
         );
 
         let unknown_outcome = runtime

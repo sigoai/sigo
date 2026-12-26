@@ -3784,6 +3784,7 @@ dependencies = [
  "sigo-protocol",
  "sigo-routines",
  "sigo-rpc",
+ "sigo-service-client",
  "sigo-skills",
  "sigo-store",
  "sigo-types",

@@ -39,6 +39,10 @@ pub struct AccountTool {
 }
 
 impl CatalogEntry {
+    pub(crate) fn signs_in(&self) -> bool {
+        self.sign_in.contains(&"oauth")
+    }
+
     pub(crate) fn accepts_token(&self) -> bool {
         self.sign_in.contains(&"token")
     }

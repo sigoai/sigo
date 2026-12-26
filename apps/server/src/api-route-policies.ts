@@ -56,6 +56,10 @@ export const API_ROUTE_POLICIES = {
     pattern: "GET /oauth/callback",
     policy: PUBLIC,
   },
+  oauth_client_metadata: {
+    pattern: "GET /oauth/client.json",
+    policy: PUBLIC,
+  },
 
   // Public sealed-box webhook ingress
   webhook_ingress: {

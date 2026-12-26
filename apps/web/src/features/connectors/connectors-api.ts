@@ -1,80 +1,40 @@
-import { useBotConnectors as useSharedConnectors } from "@sigo/connectors/headless";
-import { useEffect } from "react";
-import { z } from "zod";
+import {
+  connectorErrorText,
+  useBotConnectors as useSharedConnectors,
+  type BotServiceRow,
+} from "@sigo/connectors/headless";
+import { useMutation } from "@tanstack/react-query";
 
+import { toast } from "../../ui/index.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
-
-const PENDING_OAUTH_STORAGE_KEY = "sigo:connector-oauth-pending";
-const PENDING_OAUTH_RESULT_KEY = "sigo:connector-oauth-result";
-
-const pendingOAuthSchema = z.object({
-  environmentId: z.string().min(1),
-  botId: z.string().min(1).optional(),
-  returnPath: z.string().min(1),
-  state: z.string().min(1),
-});
-
-const pendingOAuthResultSchema = z.object({
-  environmentId: z.string().min(1),
-  state: z.string().min(1),
-  code: z.string().min(1),
-});
-
-export type PendingConnectorOAuth = z.infer<typeof pendingOAuthSchema>;
-export type PendingConnectorOAuthResult = z.infer<typeof pendingOAuthResultSchema>;
-
-export function savePendingConnectorOAuth(record: PendingConnectorOAuth): void {
-  try {
-    sessionStorage.setItem(PENDING_OAUTH_STORAGE_KEY, JSON.stringify(record));
-  } catch {
-    // Session storage may be unavailable in restricted contexts.
-  }
-}
-
-export function takePendingConnectorOAuth(): PendingConnectorOAuth | undefined {
-  try {
-    const raw = sessionStorage.getItem(PENDING_OAUTH_STORAGE_KEY);
-    sessionStorage.removeItem(PENDING_OAUTH_STORAGE_KEY);
-    if (!raw) return undefined;
-    const parsed = pendingOAuthSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export function savePendingConnectorOAuthResult(record: PendingConnectorOAuthResult): void {
-  try {
-    sessionStorage.setItem(PENDING_OAUTH_RESULT_KEY, JSON.stringify(record));
-  } catch {
-    // Session storage may be unavailable in restricted contexts.
-  }
-}
-
-export function takePendingConnectorOAuthResult(
-  environmentId: string,
-): PendingConnectorOAuthResult | undefined {
-  try {
-    const raw = sessionStorage.getItem(PENDING_OAUTH_RESULT_KEY);
-    if (!raw) return undefined;
-    const parsed = pendingOAuthResultSchema.safeParse(JSON.parse(raw));
-    if (!parsed.success || parsed.data.environmentId !== environmentId) return undefined;
-    sessionStorage.removeItem(PENDING_OAUTH_RESULT_KEY);
-    return parsed.data;
-  } catch {
-    return undefined;
-  }
-}
+import { beginConnectorSignIn } from "./connector-sign-in.ts";
 
 /** Query and mutations for environment Connections, per-Bot grants, and owner-added remote MCP servers. */
 export function useBotConnectors(environmentId: string, botId: string) {
-  const client = computerClient(useEnvironmentContext(), environmentId);
-  const result = useSharedConnectors(environmentKey(client.target), client.rpc, botId);
-  const { mutate } = result.completeOAuth;
-  useEffect(() => {
-    const handoff = takePendingConnectorOAuthResult(environmentId);
-    if (handoff) mutate({ code: handoff.code, state: handoff.state });
-  }, [environmentId, mutate]);
-  return result;
+  const session = useEnvironmentContext();
+  const client = computerClient(session, environmentId);
+  const connectors = useSharedConnectors(environmentKey(client.target), client.rpc, botId);
+  /** Leaves for the sign-in page of a service. A connection that is signed in again keeps its grants. */
+  const signIn = useMutation({
+    mutationFn: ({ connectorId, name, connection }: BotServiceRow) =>
+      beginConnectorSignIn(
+        client.rpc,
+        {
+          service: session.service?.origin,
+          environmentId,
+          botId,
+          connectorId,
+          name,
+          reconnectConnectionId: connection?.id,
+        },
+        session.host,
+      ),
+    retry: false,
+    networkMode: "always",
+    onError(error) {
+      toast.error(connectorErrorText(error, "Could not start the sign-in. Try again."));
+    },
+  });
+  return { ...connectors, signIn };
 }

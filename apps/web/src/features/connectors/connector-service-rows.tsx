@@ -10,7 +10,6 @@ import { ChevronRight, Plug } from "lucide-react";
 import { useId, useState } from "react";
 
 import { BrandMark, cn, isBrandMark, toast } from "../../ui/index.ts";
-import { leaveApp, pageOrigin } from "../account/page-location.ts";
 import {
   BOT_SETTINGS_FIELD_LABEL_CLASS,
   BOT_SETTINGS_PILL_ACTION_CLASS,
@@ -21,7 +20,7 @@ import {
   BotSettingsRowText,
 } from "../bots/bot-settings-section.tsx";
 import { ConnectorAuthForm } from "./connector-auth-form.tsx";
-import { savePendingConnectorOAuth, type useBotConnectors } from "./connectors-api.ts";
+import type { useBotConnectors } from "./connectors-api.ts";
 
 type ConnectorApi = ReturnType<typeof useBotConnectors>;
 
@@ -92,17 +91,15 @@ function ServiceMark({ mark }: { readonly mark: string | undefined }) {
 export function ConnectorServiceRows({
   api,
   rows,
-  environmentId,
   botId,
 }: {
   readonly api: ConnectorApi;
   readonly rows: readonly BotServiceRow[];
-  readonly environmentId: string;
   readonly botId: string;
 }) {
   const [signingIn, setSigningIn] = useState<string | null>(null);
   const [detailsOf, setDetailsOf] = useState<string | null>(null);
-  const { startOAuth, connectToken, disconnect, setGrant } = api;
+  const { signIn, connectToken, disconnect, setGrant } = api;
 
   /** A connection that is signed in again keeps the grants of every Bot. */
   const signInRequest = (row: BotServiceRow) => ({
@@ -110,26 +107,6 @@ export function ConnectorServiceRows({
     botId,
     ...(row.connection && { reconnectConnectionId: row.connection.id }),
   });
-
-  function handleOAuth(row: BotServiceRow) {
-    startOAuth.mutate(
-      { ...signInRequest(row), returnTo: `${pageOrigin()}/oauth/callback` },
-      {
-        onSuccess(res) {
-          savePendingConnectorOAuth({
-            environmentId,
-            botId,
-            returnPath: `/computers/${environmentId}/bots/${botId}`,
-            state: res.state,
-          });
-          leaveApp(res.authorizeUrl);
-        },
-        onError(error) {
-          toast.error(connectorErrorText(error, "Could not start the sign-in. Try again."));
-        },
-      },
-    );
-  }
 
   function handleToken(row: BotServiceRow, token: string) {
     if (!token) return;
@@ -270,9 +247,9 @@ export function ConnectorServiceRows({
               <ConnectorAuthForm
                 name={name}
                 signIn={row.entry.signIn}
-                oauthPending={startOAuth.isPending}
+                oauthPending={signIn.isPending}
                 tokenPending={connectToken.isPending}
-                onOAuth={() => handleOAuth(row)}
+                onOAuth={() => signIn.mutate(row)}
                 onSaveToken={(token) => handleToken(row, token)}
                 onCancel={() => setSigningIn(null)}
               />

@@ -7,7 +7,7 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE};
 use reqwest::redirect::Policy;
 use serde_json::{Value, json};
 use thiserror::Error;
@@ -71,6 +71,23 @@ pub(crate) struct McpToolResult {
     pub data: Value,
 }
 
+/// Largest answer read from the endpoints of a sign-in. Metadata and tokens are a few kilobytes.
+const MAX_SIGN_IN_REPLY_BYTES: usize = 256 * 1024;
+
+/// What a server says when it answers `401` (RFC 6750, RFC 9728).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct BearerChallenge {
+    pub resource_metadata: Option<String>,
+    pub scope: Option<String>,
+}
+
+/// An answer of a sign-in endpoint. `body` is null when it is not JSON.
+#[derive(Debug, Clone)]
+pub(crate) struct JsonReply {
+    pub status: u16,
+    pub body: Value,
+}
+
 /// Validates that a remote connector or MCP URL uses HTTPS or loopback HTTP (`127.0.0.1`,
 /// `localhost`, `::1`) and carries no embedded credentials.
 pub(crate) fn assert_allowed_connector_url(raw_url: &str) -> Result<Url, ConnectorHttpError> {
@@ -117,6 +134,80 @@ impl ConnectorHttpClient {
         Ok(Self { http })
     }
 
+    /// What the server says about signing in to a caller without a token, or `None` when it answers
+    /// that caller.
+    pub(crate) async fn sign_in_challenge(
+        &self,
+        url: &Url,
+    ) -> Result<Option<BearerChallenge>, ConnectorHttpError> {
+        let response = self
+            .build_mcp_request(url, None, None)
+            .json(&initialize_request())
+            .send()
+            .await
+            .map_err(unreachable)?;
+        if response.status().as_u16() != 401 {
+            return if response.status().is_success() {
+                Ok(None)
+            } else {
+                Err(ConnectorHttpError::Upstream(format!(
+                    "The service answered with HTTP {}.",
+                    response.status().as_u16()
+                )))
+            };
+        }
+        let header = response
+            .headers()
+            .get_all(WWW_AUTHENTICATE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .collect::<Vec<_>>()
+            .join(", ");
+        Ok(Some(BearerChallenge {
+            resource_metadata: auth_param(&header, "resource_metadata"),
+            scope: auth_param(&header, "scope"),
+        }))
+    }
+
+    pub(crate) async fn get_json(&self, url: &Url) -> Result<JsonReply, ConnectorHttpError> {
+        read_json(self.http.get(url.clone())).await
+    }
+
+    pub(crate) async fn post_json(
+        &self,
+        url: &str,
+        body: &Value,
+    ) -> Result<JsonReply, ConnectorHttpError> {
+        let url = assert_allowed_connector_url(url)?;
+        read_json(self.http.post(url).json(body)).await
+    }
+
+    /// Posts a form, with the client id and secret in the header when they are given. RFC 6749 wants
+    /// both form-encoded there.
+    pub(crate) async fn post_form(
+        &self,
+        url: &str,
+        fields: &[(&str, &str)],
+        basic: Option<(&str, &str)>,
+    ) -> Result<JsonReply, ConnectorHttpError> {
+        let url = assert_allowed_connector_url(url)?;
+        let form = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(fields)
+            .finish();
+        let mut request = self
+            .http
+            .post(url)
+            .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(form);
+        if let Some((id, secret)) = basic {
+            let encoded = |text: &str| {
+                url::form_urlencoded::byte_serialize(text.as_bytes()).collect::<String>()
+            };
+            request = request.basic_auth(encoded(id), Some(encoded(secret)));
+        }
+        read_json(request).await
+    }
+
     /// Reads the server's name and every page of its tool list.
     pub(crate) async fn list_tools(
         &self,
@@ -131,16 +222,9 @@ impl ConnectorHttpClient {
         };
 
         // Best-effort `initialize` handshake (some lightweight MCP endpoints skip initialize).
-        let init_req = self.build_mcp_request(&url, token, None).json(&json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2025-03-26",
-                "capabilities": {},
-                "clientInfo": { "name": "sigo-connectors", "version": "1.0.0" }
-            }
-        }));
+        let init_req = self
+            .build_mcp_request(&url, token, None)
+            .json(&initialize_request());
         if let Ok(init_res) = init_req.send().await {
             listing.session_id = init_res
                 .headers()
@@ -155,6 +239,14 @@ impl ConnectorHttpClient {
                     .filter(|s| !s.is_empty())
             {
                 name.clone_into(&mut listing.server_name);
+            }
+            // A server that keeps sessions may refuse every request until this arrives.
+            if let Some(session_id) = listing.session_id.as_deref() {
+                let _ = self
+                    .build_mcp_request(&url, token, Some(session_id))
+                    .json(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
+                    .send()
+                    .await;
             }
         }
 
@@ -270,6 +362,66 @@ impl ConnectorHttpClient {
     }
 }
 
+fn initialize_request() -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": { "name": "sigo-connectors", "version": "1.0.0" }
+        }
+    })
+}
+
+/// A request that got no answer. The address in the error of `reqwest` may hold a query, so it is
+/// left out.
+fn unreachable(error: reqwest::Error) -> ConnectorHttpError {
+    ConnectorHttpError::Upstream(format!(
+        "The service did not answer: {}",
+        error.without_url()
+    ))
+}
+
+async fn read_json(request: reqwest::RequestBuilder) -> Result<JsonReply, ConnectorHttpError> {
+    let mut response = request
+        .header(ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(unreachable)?;
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
+        body.extend_from_slice(&chunk);
+        if body.len() > MAX_SIGN_IN_REPLY_BYTES {
+            return Err(ConnectorHttpError::Upstream(
+                "The service sent too much for a sign-in.".to_owned(),
+            ));
+        }
+    }
+    Ok(JsonReply {
+        status: response.status().as_u16(),
+        body: serde_json::from_slice(&body).unwrap_or_default(),
+    })
+}
+
+/// One parameter of a `WWW-Authenticate` header, quoted or not.
+fn auth_param(header: &str, name: &str) -> Option<String> {
+    let mut rest = header;
+    while let Some((before, after)) = rest.split_once('=') {
+        let (value, next) = match after.strip_prefix('"') {
+            Some(quoted) => quoted.split_once('"')?,
+            None => after.split_once([',', ' ']).unwrap_or((after, "")),
+        };
+        let key = before.rsplit([',', ' ']).next().unwrap_or(before);
+        if key.eq_ignore_ascii_case(name) {
+            return Some(value.to_owned());
+        }
+        rest = next;
+    }
+    None
+}
+
 fn live_tool(raw: &Value) -> Option<McpLiveTool> {
     let name = raw
         .get("name")
@@ -345,4 +497,28 @@ async fn parse_mcp_json_or_sse(resp: reqwest::Response) -> Result<Value, Connect
     last_rpc.ok_or_else(|| {
         ConnectorHttpError::Upstream("MCP SSE stream contained no JSON-RPC response.".to_owned())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_challenge_is_read_with_and_without_quotes() {
+        // As mcp.linear.app and mcp.vercel.com sent them on 2026-12-26.
+        let linear = r#"Bearer realm="OAuth", resource_metadata="https://mcp.linear.app/.well-known/oauth-protected-resource/mcp", scope="read write""#;
+        assert_eq!(
+            auth_param(linear, "resource_metadata").as_deref(),
+            Some("https://mcp.linear.app/.well-known/oauth-protected-resource/mcp")
+        );
+        assert_eq!(auth_param(linear, "scope").as_deref(), Some("read write"));
+        let vercel = r#"Bearer error="invalid_token", error_description="No authorization provided", resource_metadata="https://mcp.vercel.com/.well-known/oauth-protected-resource""#;
+        assert_eq!(auth_param(vercel, "scope"), None);
+        assert_eq!(
+            auth_param("Bearer scope=read, realm=x", "realm").as_deref(),
+            Some("x")
+        );
+        assert_eq!(auth_param("Bearer realm=\"open", "scope"), None);
+        assert_eq!(auth_param("Basic", "scope"), None);
+    }
 }

@@ -14,7 +14,9 @@ mod lifecycle;
 mod ports;
 mod sensitive;
 
-pub use crate::bridge::{decode_bridge_incoming, encode_bridge_outgoing};
+pub use crate::bridge::{
+    decode_bridge_incoming, encode_bridge_outgoing, encode_connector_sign_in_returned,
+};
 pub use crate::bridge_types::{
     BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeOwnerAccessAction,
     BridgePaletteSearchItemKind, BridgePaletteSearchResultItem, BridgePreferences,

@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::Value;
 use sigo_connectors::{
-    ActivityLease, ActivityPort, BotConnectorTool, CatalogEntry, Config, ConnectorsError,
-    ConnectorsRpc, ConnectorsServiceState, WorkbenchCall,
+    AccountService, AccountServicePort, ActivityLease, ActivityPort, BotConnectorTool,
+    CatalogEntry, Config, ConnectorsError, ConnectorsRpc, ConnectorsServiceState, WorkbenchCall,
 };
 use sigo_protocol::connectors::v2::{
     ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectionGrant,
@@ -128,6 +128,20 @@ impl ActivityPort for FakeActivity {
     }
 }
 
+/// The account service that this computer is linked to.
+struct FakeAccountService {
+    official: bool,
+}
+
+impl AccountServicePort for FakeAccountService {
+    fn current(&self) -> AccountService {
+        AccountService {
+            origin: "https://api.sigo.example".to_owned(),
+            official: self.official,
+        }
+    }
+}
+
 /// A state directory that is deleted when the test ends.
 pub(crate) struct StateDir(PathBuf);
 
@@ -159,21 +173,35 @@ pub(crate) struct Fixture {
     pub(crate) max_leases: Arc<AtomicUsize>,
     state: Arc<ConnectorsServiceState>,
     // Declared last: the connections close before their files are deleted.
-    dir: StateDir,
+    pub(crate) dir: StateDir,
 }
 
 impl Fixture {
+    /// A computer that is linked to Sigo's own account service.
     pub(crate) fn new(catalog: Vec<CatalogEntry>) -> Self {
         Self::open(StateDir::new(), catalog).unwrap()
     }
 
+    pub(crate) fn self_hosted(catalog: Vec<CatalogEntry>) -> Self {
+        Self::linked_to(false, StateDir::new(), catalog).unwrap()
+    }
+
     pub(crate) fn open(dir: StateDir, catalog: Vec<CatalogEntry>) -> Result<Self, ConnectorsError> {
+        Self::linked_to(true, dir, catalog)
+    }
+
+    fn linked_to(
+        official: bool,
+        dir: StateDir,
+        catalog: Vec<CatalogEntry>,
+    ) -> Result<Self, ConnectorsError> {
         let sqlite = SqliteStore::open(dir.database(), None, StoreConfig::default())?;
         let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
         let config = Config::new(
             EnvironmentId::try_from(ENVIRONMENT.to_owned()).unwrap(),
             dir.path().to_path_buf(),
             TaskTracker::new(),
+            Arc::new(FakeAccountService { official }),
         )
         .with_clock(Arc::<FakeClock>::clone(&clock))
         .with_catalog(catalog);

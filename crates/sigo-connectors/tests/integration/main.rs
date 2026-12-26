@@ -4,4 +4,5 @@ mod catalog;
 mod grants;
 mod migration;
 mod owner_added;
+mod sign_in;
 mod support;

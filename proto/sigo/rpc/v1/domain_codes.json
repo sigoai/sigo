@@ -104,6 +104,7 @@
     "service_unavailable",
     "session_ended",
     "session_required",
+    "sign_in_failed",
     "sign_in_required",
     "skill_not_found",
     "slug_conflict",

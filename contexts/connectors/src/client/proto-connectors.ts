@@ -82,7 +82,12 @@ export async function completeConnectorOAuth(
 ): Promise<CompleteConnectorOAuthResponse> {
   const resp = await rpc.unary(
     ConnectorsService.method.completeConnectorOAuth,
-    { state: input.state, code: input.code },
+    {
+      state: input.state,
+      ...(input.code !== undefined && { code: input.code }),
+      ...(input.error !== undefined && { error: input.error }),
+      ...(input.issuer !== undefined && { issuer: input.issuer }),
+    },
     signal && { signal },
   );
   return decodeProtoCompleteOAuthResponse(resp);

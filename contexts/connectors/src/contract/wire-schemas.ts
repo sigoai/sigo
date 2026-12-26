@@ -59,6 +59,9 @@ export const startConnectorOAuthRequestSchema: z.ZodType<StartConnectorOAuthRequ
   reconnectConnectionId: z.string().regex(idPattern).optional(),
 });
 
+/** Holds the address of the app that started the sign-in, so its length varies. */
+const connectorOAuthStateSchema = z.string().min(16).max(2048);
+
 export interface StartConnectorOAuthResponse {
   readonly state: string;
   readonly authorizeUrl: string;
@@ -66,20 +69,26 @@ export interface StartConnectorOAuthResponse {
   readonly expiresAt: number;
 }
 export const startConnectorOAuthResponseSchema: z.ZodType<StartConnectorOAuthResponse> = z.object({
-  state: z.string().min(16).max(256),
+  state: connectorOAuthStateSchema,
   authorizeUrl: z.string().url(),
   redirectUri: z.string().url(),
   expiresAt: z.number().int(),
 });
 
+/** What the browser brought back: a code, or the error that says why there is none. */
 export interface CompleteConnectorOAuthRequest {
   readonly state: string;
-  readonly code: string;
+  readonly code?: string | undefined;
+  readonly error?: string | undefined;
+  /** The authorization server that answered (RFC 9207), when it says. */
+  readonly issuer?: string | undefined;
 }
 export const completeConnectorOAuthRequestSchema: z.ZodType<CompleteConnectorOAuthRequest> =
   z.object({
-    state: z.string().min(16).max(256),
-    code: z.string().min(1).max(2048),
+    state: connectorOAuthStateSchema,
+    code: z.string().min(1).max(4096).optional(),
+    error: z.string().min(1).max(256).optional(),
+    issuer: z.string().min(1).max(1024).optional(),
   });
 
 export interface CompleteConnectorOAuthResponse {

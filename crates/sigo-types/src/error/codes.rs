@@ -107,6 +107,7 @@ pub const SERVICE_UNAUTHORIZED: &str = "service_unauthorized";
 pub const SERVICE_UNAVAILABLE: &str = "service_unavailable";
 pub const SESSION_ENDED: &str = "session_ended";
 pub const SESSION_REQUIRED: &str = "session_required";
+pub const SIGN_IN_FAILED: &str = "sign_in_failed";
 pub const SIGN_IN_REQUIRED: &str = "sign_in_required";
 pub const SKILL_NOT_FOUND: &str = "skill_not_found";
 pub const SLUG_CONFLICT: &str = "slug_conflict";
@@ -257,6 +258,7 @@ pub const ALL: &[&str] = &[
     SERVICE_UNAVAILABLE,
     SESSION_ENDED,
     SESSION_REQUIRED,
+    SIGN_IN_FAILED,
     SIGN_IN_REQUIRED,
     SKILL_NOT_FOUND,
     SLUG_CONFLICT,

@@ -1,28 +1,27 @@
+import {
+  completeConnectorOAuthRequestSchema,
+  type CompleteConnectorOAuthRequest,
+} from "./contract.ts";
+
 export * from "./client/proto-connectors.ts";
 export * from "./contract.ts";
 
-/** Parsed OAuth callback parameters delivered in the URL fragment by Relay's stateless `/oauth/callback`. */
-export interface OAuthCallbackFragment {
-  readonly code?: string | undefined;
-  readonly state?: string | undefined;
-  readonly error?: string | undefined;
-  readonly errorDescription?: string | undefined;
-}
-
-/** Parse `#code=...&state=...` or `#error=...` from a client OAuth return URL fragment. */
-export function parseOAuthCallbackFragment(rawHash: string): OAuthCallbackFragment | undefined {
-  const cleaned = rawHash.startsWith("#") ? rawHash.slice(1) : rawHash;
-  if (!cleaned) return undefined;
-  const params = new URLSearchParams(cleaned);
-  const code = params.get("code") ?? undefined;
-  const state = params.get("state") ?? undefined;
-  const error = params.get("error") ?? undefined;
-  const errorDescription = params.get("error_description") ?? undefined;
-  if (!code && !error) return undefined;
-  return {
+/**
+ * Reads what the account service's stateless `/oauth/callback` wrote into the fragment:
+ * `code` or `error`, with `state` and `iss`. The Host daemon decides what it means.
+ */
+export function parseOAuthCallbackFragment(
+  rawHash: string,
+): CompleteConnectorOAuthRequest | undefined {
+  const params = new URLSearchParams(rawHash.replace(/^#/, ""));
+  const of = (name: string) => params.get(name) || undefined;
+  const [code, error, issuer] = [of("code"), of("error"), of("iss")];
+  if (code === undefined && error === undefined) return undefined;
+  const parsed = completeConnectorOAuthRequestSchema.safeParse({
+    state: of("state"),
     ...(code !== undefined && { code }),
-    ...(state !== undefined && { state }),
     ...(error !== undefined && { error }),
-    ...(errorDescription !== undefined && { errorDescription }),
-  };
+    ...(issuer !== undefined && { issuer }),
+  });
+  return parsed.success ? parsed.data : undefined;
 }

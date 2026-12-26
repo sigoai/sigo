@@ -14,6 +14,7 @@ use thiserror::Error;
 
 use crate::mcp_manifest::{McpLiveTool, drift_kind_of_old_summary};
 use crate::migration::ConnectionKind;
+use crate::oauth::OAuthSession;
 use crate::vault::{ConnectorVault, EncryptedSecretEnvelope, VaultError, build_aad};
 
 pub(crate) const UNREADABLE_CREDENTIAL: &str =
@@ -209,6 +210,31 @@ CREATE TABLE conn_tool_lists (
 );
 ";
 
+/// Signing in by OAuth (ADR-0107): sign-ins that wait for the browser, and Sigo's registrations with
+/// authorization servers. The callback address is part of a registration, and it changes when the
+/// computer is linked to another account service.
+const MIG_V3_SQL: &str = "
+CREATE TABLE conn_oauth_clients (
+    id TEXT PRIMARY KEY,
+    environment_id TEXT NOT NULL,
+    issuer TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    sealed_client TEXT NOT NULL,
+    expires_at INTEGER,
+    created_at INTEGER NOT NULL,
+    UNIQUE (environment_id, issuer, redirect_uri)
+);
+
+CREATE TABLE conn_oauth_states (
+    state TEXT PRIMARY KEY,
+    environment_id TEXT NOT NULL,
+    registration_id TEXT,
+    sealed_sign_in TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+";
+
 /// A Bot uses at most one connection of a connector, and a server that the owner added is on or off
 /// (ADR-0107).
 ///
@@ -279,6 +305,11 @@ const CONNECTORS_MIGRATIONS: &[Migration] = &[
         sql: MIG_V2_SQL,
     },
     Migration {
+        version: 3,
+        name: "connectors_oauth_sign_in",
+        sql: MIG_V3_SQL,
+    },
+    Migration {
         version: 4,
         name: "connectors_one_connection_per_connector",
         sql: MIG_V4_SQL,
@@ -305,6 +336,9 @@ pub(crate) struct StoredConnectionSecret {
     pub expires_at: Option<i64>,
     #[serde(default)]
     pub bearer_token: Option<SecretString>,
+    /// How to refresh and revoke the tokens. Absent for a token that the owner pasted.
+    #[serde(default)]
+    pub oauth: Option<OAuthSession>,
 }
 
 /// Borrowed plaintext payload of [`StoredConnectionSecret`], built only to be encrypted.
@@ -321,6 +355,8 @@ struct ConnectionSecretPayload<'a> {
     expires_at: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bearer_token: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    oauth: Option<&'a OAuthSession>,
 }
 
 impl StoredConnectionSecret {
@@ -352,6 +388,8 @@ pub(crate) struct SignedInConnection {
     pub account: Option<ExternalAccount>,
     /// Set for a server that the owner added.
     pub server_url: Option<String>,
+    /// What the service granted, when it said.
+    pub scopes: Vec<String>,
     /// `None` keeps the credential of a connection that is signed in again.
     pub secret: Option<StoredConnectionSecret>,
     pub now_ms: i64,
@@ -852,12 +890,14 @@ impl ConnectorStore {
 }
 
 mod rows;
+mod sign_in;
 pub(crate) use rows::upsert_grant_tx;
 use rows::{
     SecretRow, decrypt_secret_row, grant_sign_in_tx, load_all_manifests, map_connection_row,
     map_grant_row, query_connection_by_id, read_secret_columns, require_connection,
     save_connection_tx, save_mcp_manifest_tx, save_tool_list_tx,
 };
+pub(crate) use sign_in::{PendingSignIn, SignInRequest};
 
 #[cfg(test)]
 mod tests {
@@ -867,6 +907,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::oauth::{ClientAuth, OAuthClient};
 
     #[test]
     fn a_drift_stored_before_kinds_were_gets_one_from_its_sentence() {
@@ -904,6 +945,15 @@ mod tests {
             token_type: Some("Bearer".to_owned()),
             expires_at: None,
             bearer_token: Some(sentinel.clone().into()),
+            oauth: Some(OAuthSession {
+                token_endpoint: String::new(),
+                revocation_endpoint: None,
+                resource: String::new(),
+                client: OAuthClient {
+                    client_id: String::new(),
+                    auth: ClientAuth::ClientSecretBasic(sentinel.clone().into()),
+                },
+            }),
         };
         let rendered = format!("{secret:?} {secret:#?}");
         assert!(!rendered.contains(&sentinel), "{rendered}");
@@ -925,6 +975,7 @@ mod tests {
                 display_name: connector_id.to_owned(),
                 account: None,
                 server_url: None,
+                scopes: Vec::new(),
                 secret: Some(StoredConnectionSecret {
                     access_token: Some(token.to_owned().into()),
                     ..Default::default()
