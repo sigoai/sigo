@@ -31,6 +31,8 @@ use std::time::Duration;
 
 use crate::records::{BotConversationItem, BotDocument, BotSummary};
 use serde_json::Value;
+use sigo_connectors::{ConnectorApproval, ConnectorToolInput, ConnectorToolResult};
+use sigo_model_access::{ModelReadiness, ModelReadinessFix};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, CompactBotContextRequest,
     CompactBotContextResponse, MarkBotReadRequest, MarkBotReadResponse, ReplyDecisionCardRequest,
@@ -38,8 +40,6 @@ use sigo_protocol::bots::v1::{
     StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
     StopBotTurnResponse,
 };
-use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
-use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
 use sigo_types::BoxFuture;
@@ -336,88 +336,65 @@ pub(crate) fn bot_item_to_json(item: &BotConversationItem) -> Value {
 }
 
 pub(crate) fn model_readiness_to_json(r: &ModelReadiness) -> Value {
-    let fix = r.fix.as_ref().map(|f| match f.kind.as_str() {
-        "install" => {
-            let mut m = serde_json::json!({
-                "kind": "install",
-                "codingPlan": f.coding_plan,
-                "guideUrl": f.guide_url,
+    let fix = r.fix.as_ref().map(|fix| match fix {
+        ModelReadinessFix::Install {
+            coding_plan,
+            command,
+            guide_url,
+        } => {
+            let mut result = serde_json::json!({
+                "kind": "install", "codingPlan": coding_plan, "guideUrl": guide_url,
             });
-            if !f.command.is_empty()
-                && let Some(obj) = m.as_object_mut()
-            {
-                obj.insert("command".to_owned(), Value::String(f.command.clone()));
+            if !command.is_empty() {
+                result["command"] = Value::String(command.clone());
             }
-            m
+            result
         }
-        "sign_in" => serde_json::json!({
-            "kind": "sign_in",
-            "codingPlan": f.coding_plan,
-            "command": f.command,
+        ModelReadinessFix::SignIn {
+            coding_plan,
+            command,
+        } => serde_json::json!({
+            "kind": "sign_in", "codingPlan": coding_plan, "command": command,
         }),
-        "wait_for_reset" => serde_json::json!({
-            "kind": "wait_for_reset",
-            "resetsAt": if f.has_resets_at { Value::from(f.resets_at) } else { Value::Null },
+        ModelReadinessFix::WaitForReset { resets_at } => serde_json::json!({
+            "kind": "wait_for_reset", "resetsAt": resets_at,
         }),
-        "replace_key" => {
-            let mut m = serde_json::json!({ "kind": "replace_key" });
-            if !f.credential_id.is_empty()
-                && let Some(obj) = m.as_object_mut()
-            {
-                obj.insert(
-                    "credentialId".to_owned(),
-                    Value::String(f.credential_id.clone()),
-                );
+        ModelReadinessFix::ReplaceKey { credential_id } => {
+            let mut result = serde_json::json!({ "kind": "replace_key" });
+            if let Some(id) = credential_id {
+                result["credentialId"] = Value::String(id.to_string());
             }
-            m
+            result
         }
-        "add_credit" => {
-            let mut m = serde_json::json!({ "kind": "add_credit" });
-            if let Some(obj) = m.as_object_mut() {
-                if !f.credential_id.is_empty() {
-                    obj.insert(
-                        "credentialId".to_owned(),
-                        Value::String(f.credential_id.clone()),
-                    );
-                }
-                if !f.provider_name.is_empty() {
-                    obj.insert(
-                        "providerName".to_owned(),
-                        Value::String(f.provider_name.clone()),
-                    );
-                }
-                if !f.billing_url.is_empty() {
-                    obj.insert(
-                        "billingUrl".to_owned(),
-                        Value::String(f.billing_url.clone()),
-                    );
-                }
+        ModelReadinessFix::AddCredit {
+            credential_id,
+            provider_name,
+            billing_url,
+        } => {
+            let mut result = serde_json::json!({ "kind": "add_credit" });
+            if let Some(id) = credential_id {
+                result["credentialId"] = Value::String(id.to_string());
             }
-            m
+            if !provider_name.is_empty() {
+                result["providerName"] = Value::String(provider_name.clone());
+            }
+            if !billing_url.is_empty() {
+                result["billingUrl"] = Value::String(billing_url.clone());
+            }
+            result
         }
-        _ => serde_json::json!({ "kind": "open_model_settings" }),
+        ModelReadinessFix::OpenModelSettings => {
+            serde_json::json!({ "kind": "open_model_settings" })
+        }
     });
-
-    let mut out = serde_json::json!({
-        "state": r.state,
-        "fix": fix,
-        "checkedAt": if r.has_checked_at { Value::from(r.checked_at) } else { Value::Null },
-    });
-    if let Some(obj) = out.as_object_mut() {
-        if !r.coding_plan.is_empty() {
-            obj.insert(
-                "codingPlan".to_owned(),
-                Value::String(r.coding_plan.clone()),
-            );
-        }
-        if !r.credential_id.is_empty() {
-            obj.insert(
-                "credentialId".to_owned(),
-                Value::String(r.credential_id.clone()),
-            );
-        }
+    let mut result = serde_json::json!({ "state": r.state, "fix": fix, "checkedAt": r.checked_at });
+    if !r.coding_plan.is_empty() {
+        result["codingPlan"] = Value::String(r.coding_plan.clone());
     }
-    out
+    if let Some(id) = &r.credential_id {
+        result["credentialId"] = Value::String(id.to_string());
+    }
+    result
 }
 
 fn short_hex_12() -> String {
@@ -489,7 +466,7 @@ enum ConnectorOutcome {
     /// The action ran, or was refused for good.
     Finished(tools::ExecutedToolOutcome),
     /// Nothing ran; the connector policy wants the user to decide first.
-    NeedsApproval(ExecuteConnectorToolResponse),
+    NeedsApproval(ConnectorApproval),
 }
 
 struct TurnMcpToolExecutor {

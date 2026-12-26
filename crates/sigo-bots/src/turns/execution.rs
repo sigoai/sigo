@@ -1,11 +1,11 @@
 use super::{
     AsyncMutex, AutomationError, BotConnectorToolRoute, BotConversationItem, BotSummary,
     BrainMessage, BrainToolSpec, ConnectorCall, ConnectorCallError, ConnectorOutcome,
-    ConnectorsError, DecisionCardView, ExecuteConnectorToolRequest, HashSet, McpToolCallResult,
-    McpToolRoute, McpToolRouting, ModelToolCall, ParkTurnDecisionInput, StoreError, ToolCallFlow,
-    ToolEffect, ToolExecutionResult, ToolIdempotencyRecord, ToolRunError, TurnContextError,
-    TurnEngine, Value, bot_item_to_json, bot_summary_to_json, builtin_tool_specs, canonical_json,
-    compute_intent_hash, compute_tool_args_hash, execute_builtin_tool,
+    ConnectorToolInput, ConnectorToolResult, ConnectorsError, DecisionCardView, HashSet,
+    McpToolCallResult, McpToolRoute, McpToolRouting, ModelToolCall, ParkTurnDecisionInput,
+    StoreError, ToolCallFlow, ToolEffect, ToolExecutionResult, ToolIdempotencyRecord, ToolRunError,
+    TurnContextError, TurnEngine, Value, bot_item_to_json, bot_summary_to_json, builtin_tool_specs,
+    canonical_json, compute_intent_hash, compute_tool_args_hash, execute_builtin_tool,
     render_compaction_mirror_section, short_hex_12, tool_effect_for_name, tools, wait_at_barrier,
 };
 use crate::approval_text::ApprovalText;
@@ -758,31 +758,45 @@ impl TurnEngine {
                 false,
             );
         };
-        let response = match connectors
-            .execute_tool(ExecuteConnectorToolRequest {
-                bot_id: bot_id.to_string(),
-                connection_id: connection_id.to_string(),
+        let result = connectors
+            .execute_tool(ConnectorToolInput {
+                bot_id: bot_id.clone(),
+                connection_id: connection_id.clone(),
                 tool_name: tool_name.to_owned(),
                 args_json: args_json.to_owned(),
-                tainted: Some(tainted),
-                guardrail_approved: Some(approved),
+                tainted,
+                guardrail_approved: approved,
             })
-            .await
-        {
-            Ok(response) => response,
-            Err(trailer) => {
+            .await;
+        let (text, is_error, tainted_output) = match result {
+            Err(error) => {
+                let error = sigo_types::error::IntoDomainError::into_domain_error(error);
                 return finished(
-                    format!("Connector tool \"{tool_name}\" failed: {}", trailer.message),
+                    format!("Connector tool \"{tool_name}\" failed: {}", error.message),
                     true,
                     false,
                 );
             }
+            Ok(ConnectorToolResult::NeedsApproval(approval)) if !approved => {
+                return ConnectorOutcome::NeedsApproval(approval);
+            }
+            Ok(ConnectorToolResult::NeedsApproval(approval)) => (
+                format!("{}: {}", approval.code, approval.message),
+                true,
+                false,
+            ),
+            Ok(ConnectorToolResult::Success { text, tainted, .. }) => (text, false, tainted),
+            Ok(ConnectorToolResult::Failure(failure)) => {
+                let mut text = format!("{}: {}", failure.code, failure.message);
+                if !failure.text.is_empty() {
+                    // The connector already fenced this untrusted remote text.
+                    text.push('\n');
+                    text.push_str(&failure.text);
+                }
+                (text, true, failure.tainted)
+            }
         };
-        if response.outcome == "park_for_decision" && !approved {
-            return ConnectorOutcome::NeedsApproval(response);
-        }
-        if response.tainted {
-            // Saving the result latches the taint; this only adds where it came from.
+        if tainted_output {
             let source = format!("connector:{connection_id}:{tool_name}");
             let _ = self
                 .core
@@ -790,16 +804,7 @@ impl TurnEngine {
                 .mark_turn_tainted(turn_id, Some(&source), self.core.now_ms())
                 .await;
         }
-        if response.ok {
-            return finished(response.text, false, response.tainted);
-        }
-        let mut text = format!("{}: {}", response.code, response.message);
-        if !response.text.is_empty() {
-            // What the remote service sent, already fenced by the connector.
-            text.push('\n');
-            text.push_str(&response.text);
-        }
-        finished(text, true, response.tainted)
+        finished(text, is_error, tainted_output)
     }
 
     /// Announces the Decision card a turn has just parked behind.

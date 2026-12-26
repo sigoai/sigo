@@ -11,7 +11,7 @@ use super::{
 };
 
 /// A Bot's tool invocation on an authorized Connection.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectorToolInput {
     pub bot_id: BotId,
     pub connection_id: ConnectionId,
