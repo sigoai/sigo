@@ -221,6 +221,24 @@ define_ids! {
     ConnectorId: 128, is_opaque;
     ExternalAccountId: 1024, is_opaque;
     OAuthClientId: 1024, is_opaque;
+    /// A layout operation, shared by the core client and Workbench.
+    LayoutIntentId: 256, is_opaque;
+    /// A group of panes in a layout.
+    GroupId: 256, is_opaque;
+    /// A split in a layout.
+    SplitId: 256, is_opaque;
+    /// One Host daemon incarnation.
+    DaemonId: 256, is_opaque;
+    /// A terminal stream within a daemon.
+    StreamId: 256, is_opaque;
+    /// A pending Inbox operation approval.
+    ApprovalRequestId: 256, is_opaque;
+    /// A Workspace mutation, checked for UUID syntax at admission.
+    WorkspaceMutationId: 128, is_opaque;
+    /// An account credential receipt.
+    ReceiptId: 256, is_opaque;
+    /// A Workspace replica partition identified by service and account.
+    WorkspaceScopeId: 4096, is_opaque;
     /// A **Document**.
     DocumentId: 128, is_opaque;
 }
@@ -235,4 +253,29 @@ define_ids! {
 pub struct TerminalRef {
     pub core_id: CoreId,
     pub terminal_id: TerminalId,
+}
+
+/// The authenticated workbench caller used to partition session state.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum WorkbenchSession {
+    Local,
+    Relay(DeviceId),
+}
+
+impl WorkbenchSession {
+    pub fn device_id(&self) -> Option<&DeviceId> {
+        match self {
+            Self::Local => None,
+            Self::Relay(device) => Some(device),
+        }
+    }
+}
+
+impl fmt::Display for WorkbenchSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Local => f.write_str("local"),
+            Self::Relay(device) => write!(f, "relay:{device}"),
+        }
+    }
 }

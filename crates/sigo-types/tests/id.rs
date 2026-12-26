@@ -229,3 +229,16 @@ proptest! {
         prop_assert!(check_round_trip::<ConnectionId>(&connection, "conn"));
     }
 }
+
+#[test]
+fn workbench_sessions_preserve_local_and_relay_keys() {
+    use sigo_types::id::WorkbenchSession;
+
+    let local = WorkbenchSession::Local;
+    assert_eq!(local.to_string(), "local");
+    assert_eq!(local.device_id(), None);
+    let device: DeviceId = "a".repeat(64).parse().unwrap();
+    let relay = WorkbenchSession::Relay(device.clone());
+    assert_eq!(relay.to_string(), format!("relay:{device}"));
+    assert_eq!(relay.device_id(), Some(&device));
+}
