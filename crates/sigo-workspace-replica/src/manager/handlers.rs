@@ -342,7 +342,7 @@ impl WorkspaceReplicaManager {
                 let mut outbox_finished = false;
                 tokio::select! {
                     () = tokio::time::sleep(step) => {}
-                    _ = shutdown.cancelled() => return Err(ReplicaError::sign_in_required()),
+                    () = shutdown.cancelled() => return Err(ReplicaError::sign_in_required()),
                     () = async {
                         if let Some(wait) = &mut outbox_cancel {
                             tokio::select! {
@@ -351,7 +351,7 @@ impl WorkspaceReplicaManager {
                                 _ = wait.finished.changed() => {}
                             }
                         } else {
-                            std::future::pending().await
+                            std::future::pending::<()>().await;
                         }
                     } => {
                         if outbox_cancel.as_ref().is_some_and(|wait| wait.cancel.is_cancelled()) {

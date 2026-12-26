@@ -280,7 +280,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                     let mut sigusr2 = signal(SignalKind::user_defined2()).ok();
                     let cloud_host = daemon.cloud_host.clone();
                     tokio::select! {
-                        _ = &mut stop => {
+                        () = &mut stop => {
                             daemon.stop().await;
                         }
                         () = cloud_host.wait_stop() => {
@@ -309,8 +309,8 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                 #[cfg(not(unix))]
                 {
                     tokio::select! {
-                        _ = &mut stop => {}
-                        _ = daemon.wait_cloud_stop() => {}
+                        () = &mut stop => {}
+                        () = daemon.wait_cloud_stop() => {}
                     }
                     daemon.stop().await;
                 }

@@ -64,7 +64,7 @@ impl EnvironmentProjectionHub {
                 }
                 while session.is_open() {
                     tokio::select! {
-                        _ = shutdown.cancelled() => return,
+                        () = shutdown.cancelled() => return,
                         () = tokio::time::sleep(Duration::from_secs(1)) => {}
                     }
                 }
@@ -120,7 +120,7 @@ impl EnvironmentProjectionHub {
 
             loop {
                 let next = tokio::select! {
-                    _ = shutdown.cancelled() => {
+                    () = shutdown.cancelled() => {
                         sub.close();
                         return;
                     }

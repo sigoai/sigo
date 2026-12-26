@@ -221,14 +221,14 @@ impl AgentProjectionManager {
             loop {
                 tokio::select! {
                     () = mgr.inner.cache_dirty.notified() => {}
-                    _ = shutdown_cache.cancelled() => break,
+                    () = shutdown_cache.cancelled() => break,
                 }
                 // Coalesce bursts of core events before writing atomically; cancel cleanly
                 // on shutdown (matching `apps/host-daemon/src/cli-agent-cache.ts`) so the
                 // offline overview retains the last live observation timestamp.
                 tokio::select! {
                     () = tokio::time::sleep(CACHE_COALESCE_DELAY) => {}
-                    _ = shutdown_cache.cancelled() => break,
+                    () = shutdown_cache.cancelled() => break,
                 }
                 mgr.flush_local_agent_cache();
             }

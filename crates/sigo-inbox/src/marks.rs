@@ -648,7 +648,7 @@ impl InboxMarksStore {
                                 }
                             }
                             () = store.inner.loop_wake.notified() => {}
-                            _ = shutdown.cancelled() => break,
+                            () = shutdown.cancelled() => break,
                         }
                     }
                     None => {
@@ -659,7 +659,7 @@ impl InboxMarksStore {
                                 }
                             }
                             () = store.inner.loop_wake.notified() => {}
-                            _ = shutdown.cancelled() => break,
+                            () = shutdown.cancelled() => break,
                         }
                     }
                 }

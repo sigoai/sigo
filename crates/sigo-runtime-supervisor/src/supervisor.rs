@@ -229,7 +229,6 @@ impl RuntimeSupervisorActor {
         supervision: SupervisionRegistry,
         bots_changed: Arc<tokio::sync::Notify>,
         state_tx: watch::Sender<Option<State>>,
-        active_pid: Arc<AtomicU32>,
         activity_tx: watch::Sender<HostActivity>,
         commands_rx: mpsc::Receiver<Command>,
         shutdown: CancellationToken,
@@ -239,7 +238,7 @@ impl RuntimeSupervisorActor {
             supervision,
             bots_changed,
             state_tx,
-            active_pid,
+            active_pid: Arc::new(AtomicU32::new(0)),
             activity_tx,
             commands_rx,
             ops: JoinSet::new(),
@@ -872,7 +871,6 @@ impl RuntimeSupervisor {
         // The actor is the sole writer. Subscribers see the latest state, even if
         // several updates arrive before they read it.
         let (state_tx, state_rx) = watch::channel(State::read(&state_dir));
-        let active_pid = Arc::new(AtomicU32::new(0));
         let bots_changed = Arc::new(tokio::sync::Notify::new());
         // Commands carry replies and forwarded streams. Backpressure preserves
         // order and prevents a slow Runtime from accumulating pending calls.
@@ -883,7 +881,6 @@ impl RuntimeSupervisor {
             supervision,
             Arc::clone(&bots_changed),
             state_tx,
-            Arc::clone(&active_pid),
             activity_tx,
             commands_rx,
             shutdown,
@@ -895,7 +892,7 @@ impl RuntimeSupervisor {
                 None => LivePreviewBroker::new(),
             },
             bots_changed,
-            active_pid,
+            active_pid: Arc::clone(&actor.active_pid),
             activity_rx,
             state_rx,
             commands_tx,
@@ -935,7 +932,7 @@ impl RuntimeSupervisor {
         let supervisor = self.clone();
         sigo_notifications::BotPushFeed {
             source: State::bot_push_source(move || supervisor.runtime_state()),
-            changed: self.inner.bots_changed.clone(),
+            changed: Arc::clone(&self.inner.bots_changed),
         }
     }
 

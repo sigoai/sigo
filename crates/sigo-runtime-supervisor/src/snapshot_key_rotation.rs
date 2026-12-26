@@ -22,7 +22,7 @@ pub async fn rotate_snapshot_keys(
     loop {
         let event = tokio::select! {
             biased;
-            _ = shutdown.cancelled() => return,
+            () = shutdown.cancelled() => return,
             event = events.recv() => event,
         };
         match event {

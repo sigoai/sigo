@@ -337,7 +337,7 @@ impl WorkspaceReplicaManager {
         let shutdown = self.inner.shutdown.clone();
         let session = tokio::select! {
             res = client.get_session(token_raw) => res,
-            _ = shutdown.cancelled() => return Err(ReplicaError::sign_in_required()),
+            () = shutdown.cancelled() => return Err(ReplicaError::sign_in_required()),
         };
         let Ok(Some(session)) = session else {
             return Err(ReplicaError::sign_in_required());

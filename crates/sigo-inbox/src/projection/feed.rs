@@ -50,7 +50,7 @@ impl AgentProjectionManager {
 
         loop {
             let next = tokio::select! {
-                _ = shutdown.cancelled() => break,
+                () = shutdown.cancelled() => break,
                 ev = feed_rx.recv() => ev,
             };
             let Some(event) = next else {

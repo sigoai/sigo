@@ -335,7 +335,7 @@ impl AccountLinker {
                 }
                 tokio::select! {
                     () = tokio::time::sleep(Duration::from_secs(interval_secs)) => {}
-                    _ = cancel_rx.cancelled() => return,
+                    () = cancel_rx.cancelled() => return,
                 }
                 if cancel_rx.is_cancelled() {
                     return;

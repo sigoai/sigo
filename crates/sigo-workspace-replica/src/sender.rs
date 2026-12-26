@@ -125,7 +125,7 @@ where
 
         let response = tokio::select! {
             res = client.mutate_workspace(credential.bearer.expose_secret(), &entry.workspace_id, &input) => res,
-            _ = cancel.cancelled() => return Ok(()),
+            () = cancel.cancelled() => return Ok(()),
         };
 
         match response {
@@ -135,7 +135,7 @@ where
                     tokio::select! {
                         () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
                         () = wake.notified() => {}
-                        _ = cancel.cancelled() => return Ok(()),
+                        () = cancel.cancelled() => return Ok(()),
                     }
                     retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);
                     continue;
@@ -171,7 +171,7 @@ where
                 tokio::select! {
                     () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
                     () = wake.notified() => {}
-                    _ = cancel.cancelled() => return Ok(()),
+                    () = cancel.cancelled() => return Ok(()),
                 }
                 retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);
             }

@@ -158,7 +158,7 @@ impl NotificationsManager {
         let wake = config
             .bot_push
             .as_ref()
-            .map(|feed| feed.changed.clone())
+            .map(|feed| Arc::clone(&feed.changed))
             .unwrap_or_default();
         let mgr = Self {
             inner: Arc::new(NotificationsInner {

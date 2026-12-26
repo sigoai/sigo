@@ -217,7 +217,7 @@ async fn run_loop(
         };
         tokio::select! {
             biased;
-            _ = shutdown.cancelled() => return,
+            () = shutdown.cancelled() => return,
             changed = link_changes.changed() => {
                 if changed.is_err() {
                     return;

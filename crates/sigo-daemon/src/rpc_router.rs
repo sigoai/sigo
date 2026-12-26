@@ -94,15 +94,22 @@ impl DaemonRouter {
             tasks.clone(),
             allow_remote_writes,
         );
+        let conversations = Arc::new(ConversationsPort {
+            state_dir: host.state_dir.clone(),
+            claude_home: sigo_conversations::resolve_claude_home(),
+            streams: streams.clone(),
+            inbox: host.inbox.clone(),
+            access: host.access.clone(),
+            allow_remote_writes,
+        });
         let (services, explainers) = register_conversations(
             services,
             &host,
-            streams,
+            conversations,
             &inbox.operation_approvals,
             files,
             tasks,
             shutdown,
-            allow_remote_writes,
         );
         let (pool, peer, target) =
             new_peer_environment(peer_config, &host.access, streams, workbench, inbox);
@@ -364,9 +371,9 @@ fn register_environment(
     };
     let environment = Arc::new(environment);
     services
-        .with_service(EnvironmentServiceServer::new(Environment::new(
-            environment.clone(),
-        )))
+        .with_service(EnvironmentServiceServer::new(Environment::new(Arc::clone(
+            &environment,
+        ))))
         .with_service(EnvironmentStreamServiceServer::new(EnvironmentStream::new(
             environment,
         )))
@@ -416,30 +423,21 @@ fn register_workbench(
 fn register_conversations(
     services: Services,
     host: &HostRuntime,
-    streams: &TerminalStreamManager,
+    conversations: Arc<ConversationsPort>,
     approvals: &sigo_inbox::OperationApprovals,
     files: FilesManager,
     tasks: TaskTracker,
     shutdown: CancellationToken,
-    allow_remote_writes: bool,
 ) -> (Services, Explainers) {
-    let conversations = Arc::new(ConversationsPort {
-        state_dir: host.state_dir.clone(),
-        claude_home: sigo_conversations::resolve_claude_home(),
-        streams: streams.clone(),
-        inbox: host.inbox.clone(),
-        access: host.access.clone(),
-        allow_remote_writes,
-    });
     let paths = conversations.paths();
     let explainers = Explainers::new(
         ExplainerHost {
             environment: sigo_environment_store::EnvironmentStore::new(&host.state_dir),
             access: host.access.clone(),
-            streams: streams.stream_handle(),
+            streams: conversations.streams.stream_handle(),
             operation_approvals: approvals.clone(),
             files,
-            allow_remote_writes,
+            allow_remote_writes: conversations.allow_remote_writes,
             paths: paths.clone(),
             callers: Arc::<ConversationsPort>::clone(&conversations),
         },

@@ -697,7 +697,7 @@ impl EnvironmentProjectionHub {
             let retry_allowed = !has_active_watchers && source_watch.is_none();
             let retry = tokio::time::sleep(Duration::from_millis(reconnect_base_ms));
             tokio::select! {
-                _ = shutdown.cancelled() => break,
+                () = shutdown.cancelled() => break,
                 () = self.inner.watcher_exited.notified() => {}
                 _ = core_events.recv() => {}
                 () = async {

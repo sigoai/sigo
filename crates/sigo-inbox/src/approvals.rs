@@ -598,7 +598,7 @@ impl OperationApprovals {
                                 Ok(ApprovalExecutionOutcome::OutcomeUnknown) | Err(_) => OperationApprovalState::OutcomeUnknown,
                                 }
                         }
-                        _ = shutdown_rx.cancelled() => OperationApprovalState::Unavailable,
+                        () = shutdown_rx.cancelled() => OperationApprovalState::Unavailable,
                         () = async {
                             if let Some(ref mut rx) = rev_rx {
                                 let _ = rx.wait_for(|&revoked| revoked).await;

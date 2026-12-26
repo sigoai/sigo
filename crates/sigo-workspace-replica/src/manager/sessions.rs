@@ -98,7 +98,7 @@ impl WorkspaceReplicaManager {
                         return;
                     }
                     () = idle_reset.notified() => {}
-                    _ = idle_cancel.cancelled() => return,
+                    () = idle_cancel.cancelled() => return,
                 }
             }
         });
@@ -114,7 +114,7 @@ impl WorkspaceReplicaManager {
             loop {
                 tokio::select! {
                     () = tokio::time::sleep(refresh_interval) => {}
-                    _ = refresh_cancel.cancelled() => return,
+                    () = refresh_cancel.cancelled() => return,
                 }
                 let _ = mgr_refresh
                     .refresh_catalog_once(&store_refresh, &cred_refresh)
@@ -387,7 +387,7 @@ impl WorkspaceReplicaManager {
         let shutdown = self.inner.shutdown.clone();
         let resp = tokio::select! {
             res = client.list_workspaces(credential.bearer.expose_secret()) => res,
-            _ = shutdown.cancelled() => return CatalogRefreshOutcome::Offline,
+            () = shutdown.cancelled() => return CatalogRefreshOutcome::Offline,
         };
         if self.inner.shutdown.is_cancelled() || generation != self.generation_of(&key) {
             return CatalogRefreshOutcome::Offline;

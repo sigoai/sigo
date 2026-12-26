@@ -239,7 +239,7 @@ impl DeviceAccessPort for DaemonDeviceAccessPort {
                 };
                 tokio::select! {
                     biased;
-                    _ = shutdown.cancelled() => break,
+                    () = shutdown.cancelled() => break,
                     result = tx.send(event) => if result.is_err() { break; },
                 }
             }

@@ -151,7 +151,6 @@ fn test_actor(dir: &Path) -> RuntimeSupervisorActor {
         SupervisionRegistry::new(),
         Arc::new(tokio::sync::Notify::new()),
         watch::Sender::new(None),
-        Arc::new(AtomicU32::new(0)),
         watch::Sender::new(HostActivity::Idle),
         rx,
         CancellationToken::new(),

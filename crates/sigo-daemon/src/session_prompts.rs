@@ -26,7 +26,7 @@ pub(crate) fn spawn(
 ) {
     tasks.spawn(async move {
         tokio::select! {
-            _ = shutdown.cancelled() => {}
+            () = shutdown.cancelled() => {}
             () = keep_prompts(&agents, &streams, &claude_home) => {}
         }
     });

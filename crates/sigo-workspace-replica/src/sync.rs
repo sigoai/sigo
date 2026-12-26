@@ -156,7 +156,7 @@ pub(crate) async fn pull_workspace_replica(
                 workspace_id,
                 since_seq,
             ) => res,
-            _ = cancel.cancelled() => return PullOutcome::Offline,
+            () = cancel.cancelled() => return PullOutcome::Offline,
         };
         let response = match response {
             Ok(response) => response,
@@ -358,7 +358,7 @@ where
 
         tokio::select! {
             () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
-            _ = cancel.cancelled() => return Ok(()),
+            () = cancel.cancelled() => return Ok(()),
         }
         retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);
     }
@@ -397,7 +397,7 @@ where
             }
             _ => return StreamOutcome::Closed,
         },
-        _ = cancel.cancelled() => return StreamOutcome::Closed,
+        () = cancel.cancelled() => return StreamOutcome::Closed,
     };
 
     let mut caught_up_once = false;
@@ -406,7 +406,7 @@ where
         let next_res = if caught_up_once {
             tokio::select! {
                 res = stream.next_event() => res,
-                _ = cancel.cancelled() => break StreamOutcome::Closed,
+                () = cancel.cancelled() => break StreamOutcome::Closed,
             }
         } else {
             tokio::select! {
@@ -414,7 +414,7 @@ where
                     Ok(inner) => inner,
                     Err(_) => break StreamOutcome::Closed,
                 },
-                _ = cancel.cancelled() => break StreamOutcome::Closed,
+                () = cancel.cancelled() => break StreamOutcome::Closed,
             }
         };
 

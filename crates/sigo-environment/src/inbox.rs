@@ -128,7 +128,7 @@ impl TerminalCorePort for InboxCore {
                 loop {
                     let event = tokio::select! {
                         biased;
-                        _ = forward_shutdown.cancelled() => break,
+                        () = forward_shutdown.cancelled() => break,
                         event = source.recv() => event,
                     };
                     let Some(event) = event else {
@@ -136,7 +136,7 @@ impl TerminalCorePort for InboxCore {
                     };
                     if tokio::select! {
                         biased;
-                        _ = forward_shutdown.cancelled() => true,
+                        () = forward_shutdown.cancelled() => true,
                         result = tx.send(map_feed_event(event)) => result.is_err(),
                     } {
                         break;

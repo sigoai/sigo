@@ -249,7 +249,7 @@ impl ExplainerOutbox {
             };
             tokio::select! {
                 biased;
-                _ = shutdown.cancelled() => break,
+                () = shutdown.cancelled() => break,
                 _ = link_changes.changed() => {}
                 () = self.0.wake.notified() => {}
                 () = wait_future => {}
