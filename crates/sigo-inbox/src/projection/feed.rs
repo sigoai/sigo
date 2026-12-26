@@ -256,9 +256,6 @@ impl AgentProjectionManager {
                     }
                 }
             }
-            CoreEventType::Exited | CoreEventType::Supplement => {
-                // Fall through to `terminal.get` backfill for exited / supplement updates.
-            }
             CoreEventType::Size | CoreEventType::Doc { .. } | CoreEventType::Unknown { .. } => {
                 return;
             }
@@ -336,7 +333,9 @@ impl AgentProjectionManager {
                     }
                 }
             }
-            CoreEventType::Status
+            CoreEventType::Exited
+            | CoreEventType::Supplement
+            | CoreEventType::Status
             | CoreEventType::Turn
             | CoreEventType::Labels
             | CoreEventType::Finished { .. }

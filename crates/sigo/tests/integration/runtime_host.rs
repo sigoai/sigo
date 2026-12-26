@@ -220,7 +220,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
             &ListBotsRequest {},
             RpcCallOptions {
                 deadline_ms: 5_000,
-                trace_id: "e2e-list-bots".to_owned(),
+                trace_id: "e2e-list-bots".into(),
                 ..Default::default()
             },
         )
@@ -315,7 +315,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
                 ..Default::default()
             },
             RpcCallOptions {
-                trace_id: "e2e-abandoned".to_owned(),
+                trace_id: "e2e-abandoned".into(),
                 ..Default::default()
             },
         )
@@ -653,9 +653,9 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
         })
         .expect("crash-iso terminal in catalog");
     let reference = TerminalReference {
-        environment_id: catalog.environment_id.clone(),
-        core_id,
-        address: term_addr,
+        environment_id: catalog.environment_id.clone().into(),
+        core_id: core_id.into(),
+        address: term_addr.into(),
     };
 
     // Open a live terminal records stream and mount the terminal.

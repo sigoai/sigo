@@ -15,7 +15,6 @@ use crate::types::{
     default_task_statuses, find_task_status_by_name, resolve_task_status, task_status_for_role,
 };
 
-#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub fn optimistic_task_rows(
     tasks: Vec<TaskRow>,
     statuses: &[TaskStatusRow],

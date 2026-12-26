@@ -44,11 +44,11 @@ pub(crate) async fn assignment_for_caller(
     let Some((_, attempt)) = find_assignment(state, peer).await? else {
         return Ok(None);
     };
-    assignment_from_attempt(attempt)
+    assignment_from_attempt(&attempt)
 }
 
 fn assignment_from_attempt(
-    attempt: ledger::Attempt,
+    attempt: &ledger::Attempt,
 ) -> Result<Option<ExplainerAssignment>, Trailer> {
     if matches!(
         attempt.phase,
@@ -340,7 +340,7 @@ mod tests {
     #[test]
     fn original_terminal_publish_is_allowed_while_waiting_or_after_failed_or_settled() {
         assert!(
-            assignment_from_attempt(base_attempt(ledger::Phase::WaitingForOriginal, None))
+            assignment_from_attempt(&base_attempt(ledger::Phase::WaitingForOriginal, None))
                 .unwrap()
                 .is_none()
         );
@@ -351,10 +351,10 @@ mod tests {
         failed_original.outcome = Some(FollowUpOutcome::Failed {
             failure: FollowUpFailure::AgentExited,
         });
-        assert!(assignment_from_attempt(failed_original).unwrap().is_none());
+        assert!(assignment_from_attempt(&failed_original).unwrap().is_none());
 
         assert!(
-            assignment_from_attempt(base_attempt(
+            assignment_from_attempt(&base_attempt(
                 ledger::Phase::SendingToOriginal,
                 Some(FollowUpResponder::OriginalConversation),
             ))
@@ -362,7 +362,7 @@ mod tests {
             .is_some()
         );
         assert!(
-            assignment_from_attempt(base_attempt(
+            assignment_from_attempt(&base_attempt(
                 ledger::Phase::Active,
                 Some(FollowUpResponder::OriginalConversation),
             ))

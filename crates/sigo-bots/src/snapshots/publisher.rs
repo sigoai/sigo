@@ -475,11 +475,7 @@ impl BotSnapshotPublisher {
         };
         let bots = self.inner.bots.core.bot_store.list_bots().await.ok()?;
         let bots_json: Vec<Value> = bots.iter().map(bot_summary_to_json).collect();
-        let env_id = if creds.environment_id.is_empty() {
-            self.inner.bots.environment_id.clone()
-        } else {
-            creds.environment_id.parse().ok()?
-        };
+        let env_id = creds.environment_id.clone();
         let env_name = self
             .inner
             .bots
@@ -569,14 +565,7 @@ impl BotSnapshotPublisher {
             .await
             .unwrap_or_default();
 
-        let env_id = if creds.environment_id.is_empty() {
-            self.inner.bots.environment_id.clone()
-        } else {
-            let Ok(env) = creds.environment_id.parse() else {
-                return BotPublished::default();
-            };
-            env
-        };
+        let env_id = creds.environment_id.clone();
         let env_name = self
             .inner
             .bots

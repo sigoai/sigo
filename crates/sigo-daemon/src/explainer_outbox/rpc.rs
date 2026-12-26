@@ -126,7 +126,9 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
         .map(|entry| PublicationConsent {
             id: entry.id.into_inner(),
             title: entry.title,
-            terminal_core_id: entry.terminal_core_id.map(|id| id.into_inner()),
+            terminal_core_id: entry
+                .terminal_core_id
+                .map(sigo_types::id::CoreId::into_inner),
             terminal_id: entry.terminal_address,
             mac: cfg!(target_os = "macos"),
         });

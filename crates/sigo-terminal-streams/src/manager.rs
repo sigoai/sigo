@@ -66,11 +66,20 @@ pub(crate) struct TerminalStreamsInner {
 /// Callback invoked whenever a Trusted device mounts/observes a `(core_id, address)` terminal.
 pub type DeviceObserveCallback = Arc<dyn Fn(&CoreId, &TerminalId) + Send + Sync>;
 
+/// The resume cursor stores the first eight UUID bytes as 16 ASCII hex digits.
+#[expect(
+    clippy::expect_used,
+    reason = "The generated hex key is always a valid daemon or stream ID"
+)]
+fn new_stream_key<T: std::str::FromStr<Err = sigo_types::id::IdError>>() -> T {
+    uuid::Uuid::new_v4().simple().to_string()[..16]
+        .parse()
+        .expect("valid resume cursor key")
+}
+
 impl TerminalStreams {
     pub fn new(config: Config, host: Arc<dyn CoreHostPort>) -> Self {
-        let daemon_id = uuid::Uuid::new_v4().simple().to_string()[..16]
-            .parse()
-            .expect("valid daemon ID");
+        let daemon_id = new_stream_key();
         let (events, _) = broadcast::channel(128);
         let tasks = TaskTracker::new();
         let cores = CoreConnectionPool::spawn(Arc::clone(&host), tasks.clone(), events.clone());
@@ -367,9 +376,7 @@ impl TerminalStreams {
             });
         }
 
-        let stream_id = uuid::Uuid::new_v4().simple().to_string()[..16]
-            .parse::<StreamId>()
-            .expect("valid stream ID");
+        let stream_id: StreamId = new_stream_key();
         let shared = self.spawn_shared_stream(
             stream_id.clone(),
             resume_scope.to_owned(),

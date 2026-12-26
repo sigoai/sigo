@@ -50,13 +50,7 @@ pub(crate) struct DaemonEnvironmentScope {
 
 impl EnvironmentScopePort for DaemonEnvironmentScope {
     fn local_environment(&self) -> BoxFuture<'_, LocalEnvironment> {
-        Box::pin(async move {
-            let info = self.account_linker.local_environment().await;
-            LocalEnvironment {
-                id: info.id,
-                name: info.name,
-            }
-        })
+        Box::pin(self.account_linker.local_environment())
     }
 
     fn environment_id(&self) -> BoxFuture<'_, sigo_types::id::EnvironmentId> {

@@ -944,9 +944,9 @@ while True:
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == "upgrade-stream") {
                 target_ref = Some(TerminalReference {
-                    environment_id: catalog.environment_id.clone(),
-                    core_id: target.id.clone(),
-                    address: t.terminal_id.clone(),
+                    environment_id: catalog.environment_id.clone().into(),
+                    core_id: target.id.clone().into(),
+                    address: t.terminal_id.clone().into(),
                 });
                 break;
             }
@@ -1284,7 +1284,7 @@ async fn unhealthy_candidate_crash_and_timeout_automatically_roll_back_and_statu
 
     // Seed environment.sqlite to confirm rollback preserves live state.
     EnvironmentStore::new(&state_dir)
-        .set_environment_id("preserve-me")
+        .set_environment_id(&"preserve-me".parse().unwrap())
         .await
         .unwrap();
 
@@ -1470,7 +1470,7 @@ async fn unhealthy_candidate_crash_and_timeout_automatically_roll_back_and_statu
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(val, "preserve-me");
+    assert_eq!(val.as_str(), "preserve-me");
 
     stop_daemon_in_state_dir(&state_dir);
     let _ = old_child.wait();

@@ -1,7 +1,7 @@
 //! Claude Code's transcript lines and permission reports, as entries (ADR-0102).
 
 use sigo_types::id::{CliSessionId, ProviderToolId};
-use std::fs;
+#[cfg(test)]
 use std::path::Path;
 
 use serde_json::{Map, Value};
@@ -1345,18 +1345,6 @@ pub(crate) fn claude_permission_entry(
         at: at_ms,
         ..Default::default()
     })
-}
-
-/// Reads the permission request a hook left in the file at `path`, dated by its mtime.
-pub(crate) fn read_permission_report(
-    path: &Path,
-    entry: impl FnOnce(&Value, i64) -> Option<PermissionEntry>,
-) -> Option<PermissionEntry> {
-    let raw = fs::read_to_string(path).ok()?;
-    let meta = fs::metadata(path).ok()?;
-    let mtime_ms = crate::words::system_ms(meta.modified().ok()?);
-    let json: Value = serde_json::from_str(&raw).ok()?;
-    entry(&json, mtime_ms)
 }
 
 #[cfg(test)]

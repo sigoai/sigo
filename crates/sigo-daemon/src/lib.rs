@@ -333,7 +333,7 @@ mod tests {
         );
         let access = crate::access_ports::daemon_access(state.clone());
         let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-            "env-test".to_owned(),
+            "env-test".parse().unwrap(),
             "This computer".to_owned(),
             &state,
             &streams,

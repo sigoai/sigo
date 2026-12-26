@@ -10,13 +10,15 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use self::transcript::{claude_permission_entry, parse_claude_line, read_permission_report};
+use self::transcript::{claude_permission_entry, parse_claude_line};
 use crate::adapter::{
     Adapter, AdapterPaths, Change, Choices, Conversation, Found, NEWER_THAN_KNOWN,
     PermissionReport, Setting, Settings, SubagentFile, TerminalFacts, VersionRange,
 };
 use crate::constants::truncate_chars;
-use crate::hooks::{claude_limits_path, claude_permission_path, claude_status_path};
+use crate::hooks::{
+    claude_limits_path, claude_permission_path, claude_status_path, read_permission_report,
+};
 use crate::keys::{KeyFacts, OwnWords, Refusal};
 use crate::limits::{Reading, Window};
 use crate::log::{Line, Source};

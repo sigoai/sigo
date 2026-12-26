@@ -7,6 +7,7 @@ use proptest::option;
 use proptest::prelude::*;
 use proptest::sample::select;
 use sigo_records::reference::*;
+use sigo_types::id::{CoreId, PaneId, SpaceId, TabId};
 use sigo_types::test_support::PropTier;
 
 /// IDs rich in level delimiters, escapes, control characters, and CJK. Blank IDs are not valid.
@@ -215,10 +216,10 @@ proptest! {
             parts,
             Some(ReferenceParts {
                 computer: Some(location.computer_id.into_inner()),
-                target: location.target_id.map(|id| id.into_inner()),
-                space: location.space_id.map(|id| id.into_inner()),
-                tab: location.tab_id.map(|id| id.into_inner()),
-                pane: location.pane_id.map(|id| id.into_inner()),
+                target: location.target_id.map(CoreId::into_inner),
+                space: location.space_id.map(SpaceId::into_inner),
+                tab: location.tab_id.map(TabId::into_inner),
+                pane: location.pane_id.map(PaneId::into_inner),
             })
         );
     }

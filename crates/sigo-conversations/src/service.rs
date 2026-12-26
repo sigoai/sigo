@@ -146,7 +146,7 @@ pub async fn caller_context(
         environment_id: environment_id.to_string(),
         terminal: None,
         conversation: None,
-        account_id: input.account_id.map(|id| id.into_inner()),
+        account_id: input.account_id.map(sigo_types::id::AccountId::into_inner),
         service_origin: input.service_origin,
     };
     let Some(pane) = input.pane else {

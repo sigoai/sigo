@@ -501,7 +501,7 @@ fn parse_codex_item(
                     line_count,
                     exit_code,
                     at,
-                    ..ToolResultEntry::new(invocation.clone())
+                    ..ToolResultEntry::new(invocation)
                 }),
             ])
         }
@@ -553,7 +553,7 @@ fn parse_codex_item(
                     added,
                     removed,
                     at: at.clone(),
-                    ..ToolResultEntry::new(invocation.clone())
+                    ..ToolResultEntry::new(invocation)
                 }));
             }
             CodexItemParse::Entries(entries)
@@ -598,7 +598,7 @@ fn parse_codex_item(
                     text: cut_text,
                     line_count,
                     at,
-                    ..ToolResultEntry::new(invocation.clone())
+                    ..ToolResultEntry::new(invocation)
                 }),
             ])
         }
@@ -642,7 +642,7 @@ fn parse_codex_item(
                     text: cut_text,
                     line_count,
                     at,
-                    ..ToolResultEntry::new(invocation.clone())
+                    ..ToolResultEntry::new(invocation)
                 }),
             ])
         }

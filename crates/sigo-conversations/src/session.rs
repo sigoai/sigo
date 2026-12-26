@@ -3,7 +3,7 @@
 //! Every action looks again before it presses a key, so an answer to something that is gone fails.
 
 use sigo_types::id::{ChatPanelId, ChatRequestId, ChatSendId};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -42,8 +42,6 @@ const STOPS_WITHIN: Duration = Duration::from_secs(3);
 const CHANGES_WITHIN: Duration = Duration::from_secs(2);
 /// Messages that wait for their row.
 const MOST_SENT: usize = 50;
-/// A draft has at most this many lines to delete.
-const DRAFT_LINES: usize = 64;
 
 const SETTINGS: &[(&str, &str)] = &[("model", "Model"), ("effort", "Effort")];
 
@@ -57,32 +55,11 @@ pub(crate) struct Host {
 }
 
 mod files;
+mod sends;
 use files::{Files, Seen};
 pub(crate) use files::{Late, Work};
-
-/// A message on its way to its row.
-struct Sent {
-    id: String,
-    text: String,
-    at: i64,
-}
-
-/// What Chat views sent to a terminal. It is kept when nobody watches: a device that lost its connection comes back
-/// to see whether its message arrived.
-#[derive(Default)]
-pub(crate) struct Sends {
-    conversation: String,
-    /// Not on a row yet.
-    waiting: VecDeque<Sent>,
-    /// The `send_id` of rows, by their id.
-    rows: HashMap<String, String>,
-}
-
-impl Sends {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.waiting.is_empty() && self.rows.is_empty()
-    }
-}
+pub(crate) use sends::Sends;
+use sends::Sent;
 
 /// What a person chose for one setting.
 #[derive(Default)]
@@ -1129,6 +1106,9 @@ fn question_of(request: &ChatRequest) -> String {
 fn names(choice: &ChatChoice, value: &str) -> bool {
     choice.id == value || same_words(&choice.label, value)
 }
+
+/// A draft has at most this many lines to delete.
+const DRAFT_LINES: usize = 64;
 
 async fn clear_draft(seat: &Seat<'_>) -> Result<(), ChatRefusal> {
     for _ in 0..DRAFT_LINES {

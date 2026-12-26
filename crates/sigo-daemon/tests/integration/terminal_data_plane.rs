@@ -215,9 +215,9 @@ async fn find_terminal_ref(client: &LocalDaemonClient, name: &str) -> TerminalRe
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == name) {
                 return TerminalReference {
-                    environment_id: catalog.environment_id.clone(),
-                    core_id: target.id.clone(),
-                    address: t.terminal_id.clone(),
+                    environment_id: catalog.environment_id.clone().into(),
+                    core_id: target.id.clone().into(),
+                    address: t.terminal_id.clone().into(),
                 };
             }
         }
@@ -1371,7 +1371,7 @@ async fn observing_never_changes_the_size_of_the_pty() {
     let address = find_terminal_ref(&client, "fresh").await.address;
     let mut herdr = TerminalViewer::open_active(
         &core,
-        address,
+        address.into_inner(),
         ViewerOptions {
             initial_grid: Grid { cols: 90, rows: 25 },
             ..ViewerOptions::default()

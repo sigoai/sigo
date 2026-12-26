@@ -14,8 +14,8 @@ use sigo_host_core::{
     resolve_environment_origin_on,
 };
 use sigo_protocol::environment::v1::{
-    AccountLinkLogin, ActiveComputer, GetAccountLinkStatusResponse, GetLocalEnvironmentResponse,
-    LinkAccountResponse, LinkedAccountInfo,
+    AccountLinkLogin, ActiveComputer, GetAccountLinkStatusResponse, LinkAccountResponse,
+    LinkedAccountInfo,
 };
 use sigo_service_client::account::DeviceTokenPoll;
 use sigo_service_client::environment_origin::environment_link_message;
@@ -28,6 +28,7 @@ use sigo_types::id::{AccountId, EnvironmentId};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
+#[cfg(test)]
 use uuid::Uuid;
 
 use crate::relay_link::RelayState;
@@ -168,14 +169,14 @@ impl AccountLinker {
         }
     }
 
-    pub async fn local_environment(&self) -> GetLocalEnvironmentResponse {
+    pub async fn local_environment(&self) -> sigo_workbench::LocalEnvironment {
         let id = load_or_create_environment_id(&self.inner.state_dir)
             .await
-            .map_or_else(|_| Uuid::new_v4().to_string(), EnvironmentId::into_inner);
+            .unwrap_or_else(|_| sigo_host_core::new_environment_id());
         let name = EnvironmentStore::new(&self.inner.state_dir)
             .computer_name()
             .await;
-        GetLocalEnvironmentResponse { id, name }
+        sigo_workbench::LocalEnvironment { id, name }
     }
 
     pub async fn status(&self) -> GetAccountLinkStatusResponse {
@@ -814,7 +815,7 @@ mod tests {
         let linker = AccountLinker::new(dir.clone(), relay_state, shutdown_rx);
 
         let local = linker.local_environment().await;
-        assert_eq!(local.id, existing_id);
+        assert_eq!(local.id.as_str(), existing_id);
         assert_ne!(local.name, "");
 
         let before = linker.status().await;

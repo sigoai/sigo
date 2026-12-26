@@ -1,5 +1,5 @@
 use super::TrackedMachine;
-use sigo_protocol::environment::v1::MachineTargetStatus;
+use sigo_protocol::environment::v1::{GetLocalEnvironmentResponse, MachineTargetStatus};
 use sigo_protocol::terminals::v1::ProjectedMachineTarget;
 use sigo_types::id::CoreId;
 
@@ -42,6 +42,15 @@ impl TrackedMachine {
             last_synced_at_ms: self.last_synced_at_ms,
             expected_id: self.expected_id.as_ref().map(ToString::to_string),
             actual_id: self.actual_id.as_ref().map(ToString::to_string),
+        }
+    }
+}
+
+impl From<crate::LocalEnvironment> for GetLocalEnvironmentResponse {
+    fn from(local: crate::LocalEnvironment) -> Self {
+        Self {
+            id: local.id.into_inner(),
+            name: local.name,
         }
     }
 }

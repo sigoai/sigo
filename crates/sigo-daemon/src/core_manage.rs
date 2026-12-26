@@ -995,7 +995,8 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
             .streams
             .account_linker()
             .local_environment()
-            .await)
+            .await
+            .into())
     }
 
     async fn get_account_link_status(

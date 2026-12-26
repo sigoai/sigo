@@ -669,28 +669,7 @@ pub async fn start_daemon_speaking(
     let listener_mode = ListenerStartMode::Fresh;
 
     // 3. Bind or adopt local Unix socket RPC + terminal-records listener immediately.
-    let mut features = vec![
-        "access".to_owned(),
-        "bots".to_owned(),
-        "cli-agent".to_owned(),
-        "computer".to_owned(),
-        "conversations".to_owned(),
-        "diagnostics".to_owned(),
-        "files".to_owned(),
-        "inbox".to_owned(),
-        "layout".to_owned(),
-        "native-operation-approval".to_owned(),
-        "notifications".to_owned(),
-        "remote-computer".to_owned(),
-        "runtime-ondemand".to_owned(),
-        "status".to_owned(),
-        "terminal-directory".to_owned(),
-        "workspace-replica".to_owned(),
-        "worktree".to_owned(),
-    ];
-    if sigo_host_core::has_remote_updater(&options.state_dir) {
-        features.push(sigo_host_core::REMOTE_RUNTIME_UPDATE_FEATURE.to_owned());
-    }
+    let features = daemon_features(&options.state_dir);
     let files =
         crate::files_wiring::new_files_manager(&streams, &agents, environment_id, tracker.clone());
     let follow_ups_wake = Arc::new(tokio::sync::Notify::new());
@@ -835,6 +814,32 @@ pub async fn start_daemon_speaking(
         instance_lock: Some(instance_lock),
         restart_rx,
     }))
+}
+
+fn daemon_features(state_dir: &Path) -> Vec<String> {
+    let mut features = vec![
+        "access".to_owned(),
+        "bots".to_owned(),
+        "cli-agent".to_owned(),
+        "computer".to_owned(),
+        "conversations".to_owned(),
+        "diagnostics".to_owned(),
+        "files".to_owned(),
+        "inbox".to_owned(),
+        "layout".to_owned(),
+        "native-operation-approval".to_owned(),
+        "notifications".to_owned(),
+        "remote-computer".to_owned(),
+        "runtime-ondemand".to_owned(),
+        "status".to_owned(),
+        "terminal-directory".to_owned(),
+        "workspace-replica".to_owned(),
+        "worktree".to_owned(),
+    ];
+    if sigo_host_core::has_remote_updater(state_dir) {
+        features.push(sigo_host_core::REMOTE_RUNTIME_UPDATE_FEATURE.to_owned());
+    }
+    features
 }
 
 async fn inbox_origin(state_dir: &Path) -> String {

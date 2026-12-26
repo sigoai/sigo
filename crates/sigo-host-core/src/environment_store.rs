@@ -296,7 +296,7 @@ pub struct EnvironmentStore {
     clippy::expect_used,
     reason = "A canonical UUID is 36 visible ASCII bytes"
 )]
-fn new_environment_id() -> EnvironmentId {
+pub fn new_environment_id() -> EnvironmentId {
     Uuid::new_v4()
         .to_string()
         .parse()

@@ -47,7 +47,7 @@ pub use environment_store::{
     AccountLinkLock, AccountLinkRecord, ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN, EndedLink,
     EnvironmentLinkSnapshot, EnvironmentStore, EnvironmentStoreError, LinkEnd,
     LinkedEnvironmentSigner, StoredChannelKey, StoredChannelKeyPair, StoredRelayIdentity,
-    normalize_environment_name,
+    new_environment_id, normalize_environment_name,
 };
 pub use files_root::{ResolvedFilesRootPath, resolve_local_root_path};
 pub use health::{
