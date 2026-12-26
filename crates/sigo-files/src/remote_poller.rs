@@ -7,6 +7,8 @@
 //! - Remote machine disconnects degrade only that machine's roots (preserving last known entries
 //!   with `unavailable = true`), never affecting local or sibling remote roots.
 
+use crate::{FilesSession, RootHandle};
+use sigo_types::id::CoreId;
 use sigo_types::patch::Patch;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -45,26 +47,26 @@ static NEXT_SUB_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Default)]
 struct SharedSessionState {
-    visibility: HashMap<String, bool>,
-    open_files: HashMap<(String, String), Vec<String>>,
+    visibility: HashMap<FilesSession, bool>,
+    open_files: HashMap<(FilesSession, RootHandle), Vec<String>>,
 }
 
 impl SharedSessionState {
-    fn is_visible(&self, session_id: &str) -> bool {
+    fn is_visible(&self, session_id: &FilesSession) -> bool {
         self.visibility.get(session_id).copied().unwrap_or(true)
     }
 
     fn collect_visible_open_files(
         &self,
-        root_handle: &str,
-        watching_sessions: &HashSet<String>,
+        root_handle: &RootHandle,
+        watching_sessions: &HashSet<FilesSession>,
     ) -> Vec<String> {
         let mut unique = BTreeSet::new();
         for sid in watching_sessions {
             if !self.is_visible(sid) {
                 continue;
             }
-            if let Some(paths) = self.open_files.get(&(sid.clone(), root_handle.to_owned())) {
+            if let Some(paths) = self.open_files.get(&(sid.clone(), root_handle.clone())) {
                 for p in paths {
                     unique.insert(p.clone());
                 }
@@ -74,10 +76,12 @@ impl SharedSessionState {
     }
 }
 
+type Subscribers<T> = HashMap<u64, (FilesSession, mpsc::UnboundedSender<T>)>;
+
 enum PollerCmd {
     AddWatch {
         sub_id: u64,
-        session_id: String,
+        session_id: FilesSession,
         tx: mpsc::UnboundedSender<WatchNotification>,
     },
     RemoveWatch {
@@ -85,7 +89,7 @@ enum PollerCmd {
     },
     AddChanges {
         sub_id: u64,
-        session_id: String,
+        session_id: FilesSession,
         tx: mpsc::UnboundedSender<FilesChangesSnapshot>,
     },
     RemoveChanges {
@@ -162,7 +166,7 @@ impl RemoteFilesPoller {
         self.roots.lock_unpoisoned().len()
     }
 
-    pub fn set_visibility(&self, session_id: &str, visible: bool) {
+    pub fn set_visibility(&self, session_id: &FilesSession, visible: bool) {
         let changed = {
             let mut s = self.sessions.lock_unpoisoned();
             let prev = s.visibility.insert(session_id.to_owned(), visible);
@@ -173,22 +177,27 @@ impl RemoteFilesPoller {
         }
     }
 
-    pub fn is_session_visible(&self, session_id: &str) -> bool {
+    pub fn is_session_visible(&self, session_id: &FilesSession) -> bool {
         self.sessions.lock_unpoisoned().is_visible(session_id)
     }
 
-    pub fn set_open_files(&self, session_id: &str, root_handle: &str, paths: Vec<String>) {
+    pub fn set_open_files(
+        &self,
+        session_id: &FilesSession,
+        root_handle: &RootHandle,
+        paths: Vec<String>,
+    ) {
         let mut s = self.sessions.lock_unpoisoned();
         if paths.is_empty() {
             s.open_files
-                .remove(&(session_id.to_owned(), root_handle.to_owned()));
+                .remove(&(session_id.to_owned(), root_handle.clone()));
         } else {
             s.open_files
-                .insert((session_id.to_owned(), root_handle.to_owned()), paths);
+                .insert((session_id.to_owned(), root_handle.clone()), paths);
         }
     }
 
-    pub fn detach_session(&self, session_id: &str) {
+    pub fn detach_session(&self, session_id: &FilesSession) {
         {
             let mut s = self.sessions.lock_unpoisoned();
             s.visibility.remove(session_id);
@@ -208,7 +217,7 @@ impl RemoteFilesPoller {
     fn ensure_root_cmd_tx(&self, managed: &ManagedFilesRoot) -> mpsc::UnboundedSender<PollerCmd> {
         let key = format!(
             "remote:{}:{}",
-            managed.machine_id.as_deref().unwrap_or(""),
+            managed.machine_id.as_ref().map_or("", CoreId::as_str),
             managed.resolved.root_path.display()
         );
         let mut map = self.roots.lock_unpoisoned();
@@ -233,7 +242,11 @@ impl RemoteFilesPoller {
         cmd_tx
     }
 
-    pub fn watch(&self, session_id: String, managed: &ManagedFilesRoot) -> RemoteWatchSubscription {
+    pub fn watch(
+        &self,
+        session_id: FilesSession,
+        managed: &ManagedFilesRoot,
+    ) -> RemoteWatchSubscription {
         let sub_id = NEXT_SUB_ID.fetch_add(1, Ordering::Relaxed);
         let cmd_tx = self.ensure_root_cmd_tx(managed);
         let (tx, rx) = mpsc::unbounded_channel();
@@ -247,7 +260,7 @@ impl RemoteFilesPoller {
 
     pub fn observe_changes(
         &self,
-        session_id: String,
+        session_id: FilesSession,
         managed: &ManagedFilesRoot,
     ) -> RemoteChangesSubscription {
         let sub_id = NEXT_SUB_ID.fetch_add(1, Ordering::Relaxed);
@@ -280,13 +293,13 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 fn build_unavailable_snapshot(
-    root_handle: &str,
+    root_handle: &RootHandle,
     previous: Option<&FilesChangesSnapshot>,
     reason: FilesChangesUnavailableReason,
 ) -> FilesChangesSnapshot {
     if let Some(prev) = previous {
         return FilesChangesSnapshot {
-            root: root_handle.to_owned(),
+            root: root_handle.as_str().to_owned(),
             is_git_repo: prev.is_git_repo,
             entries: prev.entries.clone(),
             summary: prev.summary,
@@ -296,7 +309,7 @@ fn build_unavailable_snapshot(
         };
     }
     FilesChangesSnapshot {
-        root: root_handle.to_owned(),
+        root: root_handle.as_str().to_owned(),
         is_git_repo: true,
         entries: Vec::new(),
         summary: Some(FilesChangesSummary {
@@ -312,7 +325,7 @@ fn build_unavailable_snapshot(
 
 async fn resolve_connected_machine(
     terminal_root: &Arc<dyn TerminalRootPort>,
-    machine_id: &str,
+    machine_id: &CoreId,
 ) -> Option<ConnectedRemoteMachine> {
     let cores: Vec<CoreSessionRef> = terminal_root.list_core_sessions().await;
     for entry in cores {
@@ -321,7 +334,7 @@ async fn resolve_connected_machine(
             && let Some(m) = machines
                 .machines
                 .into_iter()
-                .find(|m| m.id == machine_id && !m.name.is_empty())
+                .find(|m| m.id == machine_id.as_str() && !m.name.is_empty())
         {
             if m.state == MachineState::Connected {
                 return Some(ConnectedRemoteMachine {
@@ -412,9 +425,9 @@ async fn execute_poll_cycle(
     if *cancel.borrow() {
         return None;
     }
-    let root_handle = managed.info.handle.clone();
+    let root_handle = managed.handle.clone();
     let root_path_str = managed.resolved.root_path.to_string_lossy().into_owned();
-    let machine_id = managed.machine_id.as_deref()?;
+    let machine_id = managed.machine_id.as_ref()?;
 
     let machine = tokio::select! {
         biased;
@@ -635,10 +648,8 @@ async fn run_remote_root_coordinator(
     self_tx: mpsc::UnboundedSender<PollerCmd>,
     mut cmd_rx: mpsc::UnboundedReceiver<PollerCmd>,
 ) {
-    let mut watch_subs: HashMap<u64, (String, mpsc::UnboundedSender<WatchNotification>)> =
-        HashMap::new();
-    let mut changes_subs: HashMap<u64, (String, mpsc::UnboundedSender<FilesChangesSnapshot>)> =
-        HashMap::new();
+    let mut watch_subs: Subscribers<WatchNotification> = HashMap::new();
+    let mut changes_subs: Subscribers<FilesChangesSnapshot> = HashMap::new();
 
     let mut last_snapshot: Option<FilesChangesSnapshot> = None;
     let mut last_entries_by_path: HashMap<String, FilesChangeEntry> = HashMap::new();
@@ -653,71 +664,69 @@ async fn run_remote_root_coordinator(
     let mut cycle_counter = 0u64;
     let mut next_tick: Option<tokio::time::Instant> = None;
 
-    let has_visible =
-        |watch_subs: &HashMap<u64, (String, mpsc::UnboundedSender<WatchNotification>)>,
-         changes_subs: &HashMap<u64, (String, mpsc::UnboundedSender<FilesChangesSnapshot>)>|
-         -> bool {
-            let s = sessions.lock_unpoisoned();
-            watch_subs.values().any(|(sid, _)| s.is_visible(sid))
-                || changes_subs.values().any(|(sid, _)| s.is_visible(sid))
-        };
+    let has_visible = |watch_subs: &Subscribers<WatchNotification>,
+                       changes_subs: &Subscribers<FilesChangesSnapshot>|
+     -> bool {
+        let s = sessions.lock_unpoisoned();
+        watch_subs.values().any(|(sid, _)| s.is_visible(sid))
+            || changes_subs.values().any(|(sid, _)| s.is_visible(sid))
+    };
 
-    let start_cycle =
-        |watch_subs: &HashMap<u64, (String, mpsc::UnboundedSender<WatchNotification>)>,
-         changes_subs: &HashMap<u64, (String, mpsc::UnboundedSender<FilesChangesSnapshot>)>,
-         last_snapshot: &Option<FilesChangesSnapshot>,
-         last_entries_by_path: &HashMap<String, FilesChangeEntry>,
-         last_branch: &Option<String>,
-         open_fingerprints: &HashMap<String, String>,
-         has_baseline: bool,
-         seq: u64,
-         cycle_counter: &mut u64,
-         active_cycle_id: &mut Option<u64>,
-         in_flight_cancel: &mut Option<watch::Sender<bool>>,
-         next_tick: &mut Option<tokio::time::Instant>| {
-            *next_tick = None;
-            let mut watching_sessions = HashSet::new();
-            for (sid, _) in watch_subs.values() {
-                watching_sessions.insert(sid.clone());
-            }
-            for (sid, _) in changes_subs.values() {
-                watching_sessions.insert(sid.clone());
-            }
-            let open_paths = sessions
-                .lock_unpoisoned()
-                .collect_visible_open_files(&managed.info.handle, &watching_sessions);
+    let start_cycle = |watch_subs: &Subscribers<WatchNotification>,
+                       changes_subs: &Subscribers<FilesChangesSnapshot>,
+                       last_snapshot: &Option<FilesChangesSnapshot>,
+                       last_entries_by_path: &HashMap<String, FilesChangeEntry>,
+                       last_branch: &Option<String>,
+                       open_fingerprints: &HashMap<String, String>,
+                       has_baseline: bool,
+                       seq: u64,
+                       cycle_counter: &mut u64,
+                       active_cycle_id: &mut Option<u64>,
+                       in_flight_cancel: &mut Option<watch::Sender<bool>>,
+                       next_tick: &mut Option<tokio::time::Instant>| {
+        *next_tick = None;
+        let mut watching_sessions = HashSet::new();
+        for (sid, _) in watch_subs.values() {
+            watching_sessions.insert(sid.clone());
+        }
+        for (sid, _) in changes_subs.values() {
+            watching_sessions.insert(sid.clone());
+        }
+        let open_paths = sessions
+            .lock_unpoisoned()
+            .collect_visible_open_files(&managed.handle, &watching_sessions);
 
-            *cycle_counter = cycle_counter.saturating_add(1);
-            let cid = *cycle_counter;
-            *active_cycle_id = Some(cid);
-            let (tx, rx) = watch::channel(false);
-            *in_flight_cancel = Some(tx);
+        *cycle_counter = cycle_counter.saturating_add(1);
+        let cid = *cycle_counter;
+        *active_cycle_id = Some(cid);
+        let (tx, rx) = watch::channel(false);
+        *in_flight_cancel = Some(tx);
 
-            let managed_c = managed.clone();
-            let terminal_root_c = Arc::clone(&terminal_root);
-            let snap_c = last_snapshot.clone();
-            let entries_c = last_entries_by_path.clone();
-            let branch_c = last_branch.clone();
-            let fps_c = open_fingerprints.clone();
-            let cycle_tx_c = cycle_tx.clone();
-            let tasks_c = tasks.clone();
-            tasks_c.spawn(async move {
-                let outcome = execute_poll_cycle(
-                    managed_c,
-                    terminal_root_c,
-                    open_paths,
-                    snap_c,
-                    entries_c,
-                    branch_c,
-                    fps_c,
-                    has_baseline,
-                    seq.saturating_add(1),
-                    rx,
-                )
-                .await;
-                let _ = cycle_tx_c.send((cid, outcome));
-            });
-        };
+        let managed_c = managed.clone();
+        let terminal_root_c = Arc::clone(&terminal_root);
+        let snap_c = last_snapshot.clone();
+        let entries_c = last_entries_by_path.clone();
+        let branch_c = last_branch.clone();
+        let fps_c = open_fingerprints.clone();
+        let cycle_tx_c = cycle_tx.clone();
+        let tasks_c = tasks.clone();
+        tasks_c.spawn(async move {
+            let outcome = execute_poll_cycle(
+                managed_c,
+                terminal_root_c,
+                open_paths,
+                snap_c,
+                entries_c,
+                branch_c,
+                fps_c,
+                has_baseline,
+                seq.saturating_add(1),
+                rx,
+            )
+            .await;
+            let _ = cycle_tx_c.send((cid, outcome));
+        });
+    };
 
     loop {
         tokio::select! {
@@ -906,39 +915,42 @@ mod tests {
             Arc::new(NoCore),
             TaskTracker::new(),
         );
-        assert!(poller.is_session_visible("s1"));
-        poller.set_visibility("s1", false);
-        assert!(!poller.is_session_visible("s1"));
-        assert!(poller.is_session_visible("s2"));
+        let first = FilesSession::from(sigo_types::id::WorkbenchSession::Local);
+        let second = FilesSession::from(sigo_types::id::WorkbenchSession::Runtime);
+        let root = "r1".parse().unwrap();
+        assert!(poller.is_session_visible(&first));
+        poller.set_visibility(&first, false);
+        assert!(!poller.is_session_visible(&first));
+        assert!(poller.is_session_visible(&second));
 
-        poller.set_open_files("s1", "r1", vec!["README.md".into()]);
-        poller.set_open_files("s2", "r1", vec!["src/lib.rs".into()]);
+        poller.set_open_files(&first, &root, vec!["README.md".into()]);
+        poller.set_open_files(&second, &root, vec!["src/lib.rs".into()]);
 
-        let watching: HashSet<String> = ["s1".into(), "s2".into()].into_iter().collect();
+        let watching: HashSet<FilesSession> = [first.clone(), second].into_iter().collect();
         let visible_files = poller
             .sessions
             .lock()
             .unwrap()
-            .collect_visible_open_files("r1", &watching);
+            .collect_visible_open_files(&root, &watching);
         assert_eq!(visible_files, vec!["src/lib.rs".to_owned()]);
 
-        poller.set_visibility("s1", true);
+        poller.set_visibility(&first, true);
         let visible_files = poller
             .sessions
             .lock()
             .unwrap()
-            .collect_visible_open_files("r1", &watching);
+            .collect_visible_open_files(&root, &watching);
         assert_eq!(
             visible_files,
             vec!["README.md".to_owned(), "src/lib.rs".to_owned()]
         );
 
-        poller.detach_session("s1");
+        poller.detach_session(&first);
         let visible_files = poller
             .sessions
             .lock()
             .unwrap()
-            .collect_visible_open_files("r1", &watching);
+            .collect_visible_open_files(&root, &watching);
         assert_eq!(visible_files, vec!["src/lib.rs".to_owned()]);
     }
 }

@@ -313,7 +313,7 @@ async fn process_watch_notification(inner: Arc<TrackerInner>, notification: Watc
     let activity = Arc::clone(&inner.activity);
     let candidates: Vec<ActiveAgentTerminal> = activity.working_agents().await;
     let norm_root = normalize_local_path(&notification.root_path.to_string_lossy());
-    let mut qualifying: HashMap<String, ActiveAgentTerminal> = HashMap::new();
+    let mut qualifying: HashMap<sigo_types::id::TerminalRef, ActiveAgentTerminal> = HashMap::new();
     for term in candidates {
         let norm_cwd = normalize_local_path(&term.cwd);
         if is_inside_root(&norm_root, &norm_cwd) {

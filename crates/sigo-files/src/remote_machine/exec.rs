@@ -325,7 +325,7 @@ mod tests {
             let (_keep_open, mut cancel) = watch::channel(false);
             compute_remote_working_tree_changes(
                 &machine,
-                "h1",
+                &"h1".parse().unwrap(),
                 base.join("repo").to_str().unwrap(),
                 20,
                 &mut cancel,

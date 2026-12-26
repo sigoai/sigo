@@ -13,6 +13,7 @@ mod config;
 mod diff;
 mod error;
 mod git_changes;
+mod id;
 mod local_source;
 mod manager;
 mod numeric;
@@ -31,6 +32,7 @@ pub use config::{
     ActiveAgentTerminal, AgentActivityPort, Config, CoreSessionRef, TerminalRootPort, WorkbenchCall,
 };
 pub use error::FilesError;
+pub use id::{FilesOperationId, FilesSession, RootHandle};
 pub use local_source::{
     LocalDirListResult, LocalFileBody, LocalFileReadPrepared, ResolvedLocalRoot,
 };

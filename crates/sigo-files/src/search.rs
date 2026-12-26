@@ -9,6 +9,7 @@
 //!   producing UTF-16 highlight spans, tiered ranking (basename prefix > basename > directory),
 //!   2,000-hit cap with exact total match count, and incremental sorted ancestor directories per chunk.
 
+use crate::RootHandle;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -743,7 +744,7 @@ impl FilesPathIndex {
     /// Runs a path-indexed search and returns chunked `SearchResponse` frames ready to stream.
     pub async fn search(
         &self,
-        root_handle: &str,
+        root_handle: &RootHandle,
         resolved: &ResolvedLocalRoot,
         query: &str,
         limit: Option<u32>,
@@ -761,7 +762,7 @@ impl FilesPathIndex {
 
         let Some(parsed) = parse_search_query(query) else {
             return Ok(vec![SearchResponse {
-                root: root_handle.to_owned(),
+                root: root_handle.as_str().to_owned(),
                 seq: 0,
                 entries: Vec::new(),
                 ancestors: Vec::new(),
@@ -781,7 +782,7 @@ impl FilesPathIndex {
             return Err(FilesError::cancelled());
         }
 
-        let root_handle_owned = root_handle.to_owned();
+        let root_handle_owned = root_handle.as_str().to_owned();
         let cancel_scan = cancel.clone();
         let scans = self.watcher.scans();
         scans
@@ -1000,7 +1001,7 @@ mod tests {
 
         let chunks = index
             .search(
-                "r1",
+                &"r1".parse().unwrap(),
                 &resolved_repo,
                 "leaf",
                 None,
@@ -1030,7 +1031,7 @@ mod tests {
         // Ignored file must never appear.
         let ignored = index
             .search(
-                "r1",
+                &"r1".parse().unwrap(),
                 &resolved_repo,
                 "cache.txt",
                 None,
@@ -1052,7 +1053,7 @@ mod tests {
         };
         let plain_chunks = index
             .search(
-                "r2",
+                &"r2".parse().unwrap(),
                 &resolved_plain,
                 "plain-needle",
                 None,

@@ -8,6 +8,7 @@
 //! - Preserves the last known change set with `unavailable = true` on timeout or failure.
 //! - Releases watcher subscriptions, timers, and in-flight git runs immediately when the last client leaves.
 
+use crate::RootHandle;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -332,7 +333,7 @@ pub(crate) enum ComputeChangesOutcome {
 /// Computes working-tree changes relative to `HEAD` using hardened read-only Git subprocesses.
 pub(crate) async fn compute_working_tree_changes(
     scans: &crate::scans::Scans,
-    root_handle: &str,
+    root_handle: &RootHandle,
     root_path: &Path,
     deadline: Duration,
     cancel: &mut watch::Receiver<bool>,
@@ -441,7 +442,7 @@ pub(crate) async fn compute_working_tree_changes(
     bounded.truncate(FILES_CHANGES_MAX_ENTRIES);
 
     let root_owned = root_path.to_path_buf();
-    let root_handle_owned = root_handle.to_owned();
+    let root_handle_owned = root_handle.as_str().to_owned();
     let cancel_blocking = cancel.clone();
 
     let snapshot = scans
@@ -516,9 +517,9 @@ pub(crate) async fn compute_working_tree_changes(
     }
 }
 
-fn empty_non_git_snapshot(root_handle: &str) -> FilesChangesSnapshot {
+fn empty_non_git_snapshot(root_handle: &RootHandle) -> FilesChangesSnapshot {
     FilesChangesSnapshot {
-        root: root_handle.to_owned(),
+        root: root_handle.as_str().to_owned(),
         is_git_repo: false,
         entries: Vec::new(),
         summary: Some(FilesChangesSummary {
@@ -533,13 +534,13 @@ fn empty_non_git_snapshot(root_handle: &str) -> FilesChangesSnapshot {
 }
 
 fn unavailable_fallback(
-    root_handle: &str,
+    root_handle: &RootHandle,
     previous: Option<&FilesChangesSnapshot>,
     reason: FilesChangesUnavailableReason,
 ) -> FilesChangesSnapshot {
     if let Some(prev) = previous {
         FilesChangesSnapshot {
-            root: root_handle.to_owned(),
+            root: root_handle.as_str().to_owned(),
             is_git_repo: prev.is_git_repo,
             entries: prev.entries.clone(),
             summary: prev.summary,
@@ -549,7 +550,7 @@ fn unavailable_fallback(
         }
     } else {
         FilesChangesSnapshot {
-            root: root_handle.to_owned(),
+            root: root_handle.as_str().to_owned(),
             is_git_repo: true,
             entries: Vec::new(),
             summary: Some(FilesChangesSummary {
@@ -633,7 +634,11 @@ impl FilesChangesTracker {
     }
 
     /// Subscribes to working-tree changes for a local root.
-    pub fn observe(&self, root_handle: String, resolved: ResolvedLocalRoot) -> ChangesSubscription {
+    pub fn observe(
+        &self,
+        root_handle: RootHandle,
+        resolved: ResolvedLocalRoot,
+    ) -> ChangesSubscription {
         let listener_id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::unbounded_channel();
         let root_path = resolved.root_path.clone();
@@ -643,7 +648,7 @@ impl FilesChangesTracker {
             if let Some(existing) = entries.get_mut(&root_path) {
                 if let Some(ref cached) = existing.latest {
                     let mut cloned = cached.clone();
-                    cloned.root = root_handle;
+                    root_handle.as_str().clone_into(&mut cloned.root);
                     let _ = tx.send(cloned);
                 }
                 existing.listeners.insert(listener_id, tx);
@@ -699,7 +704,7 @@ impl FilesChangesTracker {
 async fn run_changes_root_loop(
     inner: Arc<ChangesTrackerInner>,
     watcher: LocalFilesWatcher,
-    root_handle: String,
+    root_handle: RootHandle,
     resolved: ResolvedLocalRoot,
     mut stop_rx: oneshot::Receiver<()>,
 ) {
@@ -976,7 +981,7 @@ mod tests {
         let (_tx, mut cancel) = watch::channel(false);
         match compute_working_tree_changes(
             &crate::scans::Scans::default(),
-            "h1",
+            &"h1".parse().unwrap(),
             repo,
             Duration::from_secs(20),
             &mut cancel,
