@@ -585,10 +585,6 @@ ticket = "SIGO-1245"
 ticket = "SIGO-1246"
 "src/session.rs" = 1
 
-[unbounded.sigo-cli]
-ticket = "SIGO-1239"
-"src/terminal_attach.rs" = 2
-
 [unbounded.sigo-conversations]
 ticket = "SIGO-1246"
 "src/chats.rs" = 1

@@ -13,14 +13,13 @@ use sigo_protocol::access::v1::{
 };
 use sigo_types::time::{Clock, SystemClock, UnixMs, format_rfc3339_secs};
 
-use crate::codes::{ErrorCode, ExitCode};
+use crate::codes::ErrorCode;
 use crate::computer::{load_computer_catalog, select_computer, validate_local_device_computer};
 use crate::failure::{FailureContext, local_client_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::list_remote_devices;
 use crate::table::format_table;
-use crate::terminal::build_current_thread_runtime;
 use crate::update::current_app_version;
 
 const LOCAL_RPC_TIMEOUT: Duration = Duration::from_secs(5);
@@ -239,18 +238,7 @@ async fn query_owner_devices(state_dir: &Path) -> Result<ListOwnerDevicesRespons
     offline_owner_devices(state_dir)
 }
 
-pub fn run_device_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(device_list_async(computer, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn device_list_async(
+pub async fn run_device_list(
     computer_ref: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
@@ -413,18 +401,7 @@ async fn device_list_async(
     Ok(())
 }
 
-pub fn run_device_approval(setting: &str, yes: bool, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(device_approval_async(setting, yes, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn device_approval_async(
+pub async fn run_device_approval(
     setting: &str,
     yes: bool,
     output: &mut OutputWriter<'_>,
@@ -481,23 +458,6 @@ async fn device_approval_async(
         text,
     );
     Ok(())
-}
-
-pub fn run_device_change(
-    action: &str,
-    target: Option<&str>,
-    yes: bool,
-    computer: Option<&str>,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(device_change_async(action, target, yes, computer, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
 }
 
 struct MatchedCandidate {
@@ -587,7 +547,7 @@ fn match_candidate(
     }
 }
 
-async fn device_change_async(
+pub async fn run_device_change(
     action: &str,
     target: Option<&str>,
     yes: bool,

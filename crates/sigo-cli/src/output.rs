@@ -136,6 +136,13 @@ impl<'a> OutputWriter<'a> {
         }
     }
 
+    pub(crate) fn finish(&mut self, result: Result<(), CliError>) -> ExitCode {
+        match result {
+            Ok(()) => ExitCode::Success,
+            Err(err) => self.failure(&err),
+        }
+    }
+
     pub fn failure(&mut self, error: &CliError) -> ExitCode {
         if self.json {
             self.record(&ErrorRecord {

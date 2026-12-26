@@ -48,9 +48,7 @@ use crate::remote_computer::{
     RemoteConnectError, ensure_local_daemon_running, get_remote_workbench_catalog,
     open_remote_terminal_attach,
 };
-use crate::terminal::{
-    build_current_thread_runtime, fetch_local_catalog, read_reference_context, resolve_pane_or_fail,
-};
+use crate::terminal::{fetch_local_catalog, read_reference_context, resolve_pane_or_fail};
 use crate::workbench::project_workbench_catalog;
 
 const MOUNT_ID: u32 = 1;
@@ -591,7 +589,7 @@ async fn prepare_attach_target(
 }
 
 /// Runs `sigo terminal attach [reference] [--json]`.
-pub fn run_attach(reference: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub async fn run_attach(reference: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     if !std::io::stdin().is_terminal() {
         return output.failure(&CliError::new(
             ErrorCode::Usage,
@@ -617,19 +615,14 @@ pub fn run_attach(reference: Option<&str>, output: &mut OutputWriter<'_>) -> Exi
     };
 
     let state_dir = cli_state_dir();
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
     #[cfg(unix)]
     {
-        let (target, target_ref) =
-            match rt.block_on(prepare_attach_target(&state_dir, reference, output)) {
-                Ok(PreparedAttach::Ready { target, reference }) => (target, reference),
-                Ok(PreparedAttach::Cancelled) => return ExitCode::Success,
-                Err(err) => return output.failure(&err),
-            };
+        let (target, target_ref) = match prepare_attach_target(&state_dir, reference, output).await
+        {
+            Ok(PreparedAttach::Ready { target, reference }) => (target, reference),
+            Ok(PreparedAttach::Cancelled) => return ExitCode::Success,
+            Err(err) => return output.failure(&err),
+        };
 
         let raw_guard = match RawTerminalGuard::enter(std::io::stdin(), RawMode::Full) {
             Ok(g) => g,
@@ -642,9 +635,7 @@ pub fn run_attach(reference: Option<&str>, output: &mut OutputWriter<'_>) -> Exi
             }
         };
 
-        let exit_code = rt.block_on(run_attach_loop(
-            &state_dir, target, target_ref, grid, output,
-        ));
+        let exit_code = run_attach_loop(&state_dir, target, target_ref, grid, output).await;
         // Explicitly drop raw mode guard before returning so `termios` is always restored cleanly.
         drop(raw_guard);
         exit_code
@@ -652,7 +643,7 @@ pub fn run_attach(reference: Option<&str>, output: &mut OutputWriter<'_>) -> Exi
 
     #[cfg(not(unix))]
     {
-        let _ = (state_dir, reference, rt);
+        let _ = (state_dir, reference);
         output.failure(&CliError::new(
             ErrorCode::Failed,
             "Interactive terminal attach is only supported on Unix systems.",
@@ -663,14 +654,16 @@ pub fn run_attach(reference: Option<&str>, output: &mut OutputWriter<'_>) -> Exi
 
 #[cfg(unix)]
 struct StdinReaderHandle {
+    rx: mpsc::Receiver<Vec<u8>>,
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 #[cfg(unix)]
 impl StdinReaderHandle {
-    fn spawn() -> (Self, mpsc::UnboundedReceiver<Vec<u8>>) {
-        let (tx, rx) = mpsc::unbounded_channel();
+    fn spawn() -> Self {
+        // A full queue pauses stdin reads. The reader keeps the current chunk until accepted.
+        let (tx, rx) = mpsc::channel(4);
         let stop = Arc::new(AtomicBool::new(false));
         let stop_flag = Arc::clone(&stop);
         #[expect(
@@ -690,7 +683,7 @@ impl StdinReaderHandle {
                             let Some(read) = buf.get(..len) else {
                                 break;
                             };
-                            if tx.send(read.to_vec()).is_err() {
+                            if tx.blocking_send(read.to_vec()).is_err() {
                                 break;
                             }
                         }
@@ -698,21 +691,19 @@ impl StdinReaderHandle {
                 }
             })
             .ok();
-        (Self { stop, thread }, rx)
-    }
-
-    fn stop_and_join(&mut self) {
-        self.stop.store(true, Ordering::Release);
-        if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
-        }
+        Self { rx, stop, thread }
     }
 }
 
 #[cfg(unix)]
 impl Drop for StdinReaderHandle {
     fn drop(&mut self) {
-        self.stop_and_join();
+        self.stop.store(true, Ordering::Release);
+        // Wake a blocked sender before joining, including when the attach future is dropped.
+        self.rx.close();
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
     }
 }
 
@@ -981,13 +972,13 @@ async fn run_attach_loop(
     let mut sigquit = signal(SignalKind::quit()).ok();
     let mut sigwinch = signal(SignalKind::window_change()).ok();
 
-    let (mut stdin_handle, mut stdin_rx) = StdinReaderHandle::spawn();
+    let mut stdin = StdinReaderHandle::spawn();
     let mut state = AttachState::new(grid, measure_grid);
 
     let mut attempts: usize = 0;
     let mut reconnect_deadline: Option<Instant> = None;
 
-    let exit_code = loop {
+    loop {
         if state.mounts == MountHistory::ThisAttempt {
             state.mounts = MountHistory::Earlier;
         }
@@ -997,7 +988,7 @@ async fn run_attach_loop(
             &reference,
             &mut state,
             output,
-            &mut stdin_rx,
+            &mut stdin.rx,
             &mut sigint,
             &mut sigterm,
             &mut sighup,
@@ -1040,7 +1031,7 @@ async fn run_attach_loop(
                     loop {
                         tokio::select! {
                             () = &mut sleep => break,
-                            maybe_bytes = stdin_rx.recv() => {
+                            maybe_bytes = stdin.rx.recv() => {
                                 if let Some(bytes) = maybe_bytes { state.enqueue_input(bytes, output) } else {
                                     cancelled = true;
                                     break;
@@ -1061,10 +1052,7 @@ async fn run_attach_loop(
                 }
             }
         }
-    };
-
-    stdin_handle.stop_and_join();
-    exit_code
+    }
 }
 
 #[cfg(unix)]
@@ -1079,7 +1067,7 @@ async fn run_single_connection(
     reference: &TerminalReference,
     state: &mut AttachState,
     output: &mut OutputWriter<'_>,
-    stdin_rx: &mut mpsc::UnboundedReceiver<Vec<u8>>,
+    stdin_rx: &mut mpsc::Receiver<Vec<u8>>,
     sigint: &mut Option<tokio::signal::unix::Signal>,
     sigterm: &mut Option<tokio::signal::unix::Signal>,
     sighup: &mut Option<tokio::signal::unix::Signal>,
@@ -1122,20 +1110,21 @@ async fn run_single_connection(
     };
     let stream = Arc::new(raw_stream);
     // Dedicated reader task keeps `MuxStream::recv()` out of `tokio::select!` (it is not cancel-safe).
-    let (stream_rx_tx, mut stream_rx) = mpsc::unbounded_channel::<Result<Vec<u8>, ()>>();
+    // A full queue pauses the reader, applying mux backpressure without dropping records.
+    let (stream_rx_tx, mut stream_rx) = mpsc::channel(4);
     let reader_stream = Arc::clone(&stream);
     let reader_tracker = tokio_util::task::TaskTracker::new();
     let reader_task = reader_tracker.spawn(async move {
         loop {
             match reader_stream.recv().await {
                 Ok(Some(bytes)) => {
-                    if stream_rx_tx.send(Ok(bytes)).is_err() {
+                    if stream_rx_tx.send(Ok(bytes)).await.is_err() {
                         break;
                     }
                 }
                 Ok(None) => break,
                 Err(_) => {
-                    let _ = stream_rx_tx.send(Err(()));
+                    let _ = stream_rx_tx.send(Err(())).await;
                     break;
                 }
             }
