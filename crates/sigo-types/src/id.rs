@@ -253,6 +253,12 @@ define_ids! {
     DaemonId: 256, is_opaque;
     /// A terminal stream within a daemon.
     StreamId: 256, is_opaque;
+    /// A live preview lease issued by an Environment.
+    PreviewSessionId: 256, is_opaque;
+    /// A Files view session under a Workbench caller.
+    FilesSessionId: 256, is_opaque;
+    /// The incarnation of an Inbox stream cursor.
+    InboxCursorId: 256, is_opaque;
     /// A pending Inbox operation approval.
     ApprovalRequestId: 256, is_opaque;
     /// A sign-in request shared by the Desktop and CLI account flows.
