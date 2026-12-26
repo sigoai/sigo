@@ -65,8 +65,11 @@ impl OfflineAccess {
         self.store.revocation_epoch_async().await
     }
 
-    pub fn trusted_device_count(&self) -> u32 {
-        self.store.trusted_device_count()
+    pub async fn trusted_device_count(&self) -> u32 {
+        let store = self.store.clone();
+        sigo_store::store::run_sqlite_async(move || store.trusted_device_count())
+            .await
+            .unwrap_or_default()
     }
 
     pub fn check_device_trust(&self, device_id: &DeviceId) -> DeviceTrust {

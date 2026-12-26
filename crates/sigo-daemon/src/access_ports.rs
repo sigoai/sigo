@@ -28,15 +28,9 @@ impl DaemonEnvironmentPort {
 
 impl EnvironmentPort for DaemonEnvironmentPort {
     fn environment_id(&self) -> BoxFuture<'_, String> {
-        Box::pin(async move {
-            if let Ok(Some(snapshot)) =
-                crate::relay_link::read_environment_snapshot(&self.state_dir).await
-                && !snapshot.environment_id.is_empty()
-            {
-                return snapshot.environment_id;
-            }
-            sigo_terminal_streams::resolve_local_environment_id(&self.state_dir).await
-        })
+        Box::pin(sigo_terminal_streams::resolve_local_environment_id(
+            &self.state_dir,
+        ))
     }
 
     fn environment_name(&self) -> BoxFuture<'_, String> {

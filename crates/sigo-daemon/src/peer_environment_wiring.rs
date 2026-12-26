@@ -38,21 +38,6 @@ pub(crate) struct PeerEnvironmentDeps {
     pub allow_remote_writes: bool,
 }
 
-impl PeerEnvironmentDeps {
-    pub(crate) async fn environment_id(&self) -> String {
-        match crate::relay_link::read_environment_snapshot(&self.state_dir)
-            .await
-            .ok()
-            .flatten()
-            .map(|snapshot| snapshot.environment_id)
-            .filter(|id| !id.is_empty())
-        {
-            Some(id) => id,
-            None => self.streams.local_environment_id().await,
-        }
-    }
-}
-
 /// Host daemon adapter for Environment identity and Account link reads.
 pub(crate) struct DaemonPeerIdentityPort {
     state: Arc<PeerEnvironmentDeps>,
@@ -83,7 +68,7 @@ impl sigo_peer_environment::PeerIdentityPort for DaemonPeerIdentityPort {
     }
 
     fn local_environment_id(&self) -> BoxFuture<'_, String> {
-        Box::pin(async move { self.state.environment_id().await })
+        Box::pin(self.state.streams.local_environment_id())
     }
 }
 

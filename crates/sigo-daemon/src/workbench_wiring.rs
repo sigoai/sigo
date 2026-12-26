@@ -17,7 +17,6 @@ use tokio_util::task::TaskTracker;
 use crate::account_link::AccountLinker;
 use crate::conversations_port::REPORTS;
 use crate::core_manage::CoreManager;
-use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
 
 /// CoreManager adapter for the workbench `CoreStatePort`.
@@ -61,18 +60,7 @@ impl EnvironmentScopePort for DaemonEnvironmentScope {
     }
 
     fn environment_id(&self) -> BoxFuture<'_, String> {
-        Box::pin(async move {
-            match read_environment_snapshot(&self.state_dir)
-                .await
-                .ok()
-                .flatten()
-                .map(|s| s.environment_id)
-                .filter(|s| !s.is_empty())
-            {
-                Some(id) => id,
-                None => resolve_local_environment_id(&self.state_dir).await,
-            }
-        })
+        Box::pin(resolve_local_environment_id(&self.state_dir))
     }
 }
 

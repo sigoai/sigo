@@ -219,18 +219,7 @@ fn pane_snapshot(environment_id: &str, pane: &CallerPane) -> Option<NativeCaller
 
 impl TerminalPort for ConversationsPort {
     fn environment_id(&self) -> BoxFuture<'_, String> {
-        Box::pin(async move {
-            match read_environment_snapshot(&self.state_dir)
-                .await
-                .ok()
-                .flatten()
-                .map(|snapshot| snapshot.environment_id)
-                .filter(|id| !id.is_empty())
-            {
-                Some(id) => id,
-                None => self.streams.local_environment_id().await,
-            }
-        })
+        Box::pin(self.streams.local_environment_id())
     }
 
     fn facts<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Option<TerminalFacts>> {

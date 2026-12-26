@@ -20,7 +20,6 @@ use tokio::sync::{mpsc, watch};
 use tokio_util::task::TaskTracker;
 
 use crate::peer::PeerCredentials;
-use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
 use sigo_access::AccessManager;
 use sigo_host_core::SupervisionRegistry;
@@ -175,23 +174,13 @@ pub(crate) fn inbox_core_port(
 }
 
 struct DaemonCallerClassifier {
-    state_dir: PathBuf,
     core: Arc<dyn TerminalCorePort>,
 }
 
 impl CallerClassifierPort for DaemonCallerClassifier {
     fn classify(&self, peer: PeerCredentials) -> BoxFuture<'_, AgentContext> {
         Box::pin(async move {
-            let env_id = match read_environment_snapshot(&self.state_dir)
-                .await
-                .ok()
-                .flatten()
-                .map(|snapshot| snapshot.environment_id)
-                .filter(|id| !id.is_empty())
-            {
-                Some(id) => id,
-                None => self.core.local_environment_id().await,
-            };
+            let env_id = self.core.local_environment_id().await;
             sigo_inbox::classify_native_caller(&peer, self.core.as_ref(), &env_id).await
         })
     }
@@ -380,7 +369,6 @@ pub(crate) fn build_inbox_stack(
     let operation_approvals = OperationApprovals::new(
         config.clone(),
         Arc::new(DaemonCallerClassifier {
-            state_dir: state_dir.to_path_buf(),
             core: Arc::clone(&core),
         }),
         Arc::new(DaemonApprovalOriginPort {

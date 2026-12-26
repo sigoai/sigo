@@ -15,23 +15,6 @@ use crate::streams::TerminalStreamManager;
 use sigo_inbox::AgentProjectionManager;
 use sigo_inbox::AgentState;
 
-/// Resolves the environment ID used by Files roots from the linked snapshot or local fallback.
-pub(crate) async fn resolve_environment_id(
-    state_dir: &std::path::Path,
-    streams: &TerminalStreamManager,
-) -> String {
-    match crate::relay_link::read_environment_snapshot(state_dir)
-        .await
-        .ok()
-        .flatten()
-        .map(|s| s.environment_id)
-        .filter(|s| !s.is_empty())
-    {
-        Some(id) => id,
-        None => streams.local_environment_id().await,
-    }
-}
-
 struct DaemonTerminalRootPort {
     streams: TerminalStreamManager,
 }

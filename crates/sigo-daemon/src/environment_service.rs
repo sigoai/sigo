@@ -58,16 +58,7 @@ pub(crate) struct EnvironmentDeps {
 
 impl EnvironmentDeps {
     pub(crate) async fn environment_id(&self) -> String {
-        match read_environment_snapshot(&self.state_dir)
-            .await
-            .ok()
-            .flatten()
-            .map(|s| s.environment_id)
-            .filter(|s| !s.is_empty())
-        {
-            Some(id) => id,
-            None => self.streams.local_environment_id().await,
-        }
+        self.streams.local_environment_id().await
     }
 
     pub(crate) async fn descriptor(&self) -> DaemonDescriptor {
