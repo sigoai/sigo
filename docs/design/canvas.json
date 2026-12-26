@@ -1093,6 +1093,34 @@
       "w": 820,
       "h": 300,
       "title": "Component · DiffLines lines of a file"
+    },
+    "LendDialog.dc.html": {
+      "x": 18900,
+      "y": -3600,
+      "w": 400,
+      "h": 380,
+      "title": "Component · Lend a terminal"
+    },
+    "BotLendCard.dc.html": {
+      "x": 19400,
+      "y": -3600,
+      "w": 680,
+      "h": 740,
+      "title": "Component · Lent terminal card"
+    },
+    "DeskLend.dc.html": {
+      "x": 74160,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Lend a terminal"
+    },
+    "IOSLend.dc.html": {
+      "x": 8460,
+      "y": 1260,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Lend a terminal"
     }
   },
   "createdOnFiles": {
@@ -1306,7 +1334,11 @@
     "BrandMark.dc.html",
     "WebHome.dc.html",
     "WebHomePhone.dc.html",
-    "BrandField.dc.html"
+    "BrandField.dc.html",
+    "LendDialog.dc.html",
+    "BotLendCard.dc.html",
+    "DeskLend.dc.html",
+    "IOSLend.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

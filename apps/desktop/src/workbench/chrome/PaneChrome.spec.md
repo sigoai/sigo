@@ -82,6 +82,7 @@ An exited or offline pane has a quiet name (`fg-muted`), also with focus.
 | `dragLabel`     | `PaneDragGhost`                                             | Icon and name                                                                                                                               |
 | `onFocus`       | `SigoLayout.dispatch({ type: "focusPane" })`                | Also gives `sigo.pane` the keyboard                                                                                                         |
 | `onView`        | `SigoChat.setViewMode(...)`                                 | One button for both ways                                                                                                                    |
+| `lend`          | —                                                           | Pending (decision 0209): who the terminal is lent to with `Take back` in the title row, and the menu row `Lend to a Bot…` or `Take back`    |
 | `rowFocus`      | None                                                        | Focus outline in the list of changed files                                                                                                  |
 
 ## Tokens

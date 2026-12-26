@@ -26,11 +26,12 @@ The states are those of Desktop Home. `noConnection` is the phone itself without
 
 ## Props mapping
 
-| Board      | Code | Notes                                               |
-| ---------- | ---- | --------------------------------------------------- |
-| `platform` | -    | Follows the OS                                      |
-| `state`    | -    | Pending: what waits, its answers and the connection |
-| `handoff`  | -    | Pending: the last terminal in front on a computer   |
+| Board      | Code | Notes                                                                                          |
+| ---------- | ---- | ---------------------------------------------------------------------------------------------- |
+| `platform` | -    | Follows the OS                                                                                 |
+| `state`    | -    | Pending: what waits, its answers and the connection                                            |
+| `handoff`  | -    | Pending: the last terminal in front on a computer                                              |
+| `lent`     | -    | Pending (decision 0209): the line of an agent whose terminal is lent to a Bot, under `Working` |
 
 ## Tokens
 

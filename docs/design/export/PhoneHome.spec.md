@@ -3,7 +3,7 @@
 # Component · PhoneHome phone Home (PhoneHome)
 
 - Source: [PhoneHome.dc.html](../PhoneHome.dc.html)
-- Source hash: `sha256:cb7bcc76c01f23e0`
+- Source hash: `sha256:66a49cfe1e75a469`
 - Page title: Component · Phone Home
 - Group: Shared components
 - Preview size: 390 × 1000
@@ -19,6 +19,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `platform` | enum | ios / android | "ios" |
 | `state` | enum | needsYou / longOptions / guardrail / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long | "needsYou" |
 | `handoff` | boolean | true / false | false |
+| `lent` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 

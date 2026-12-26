@@ -27,3 +27,21 @@ Chat includes the `/` menu with the commands and skills that Claude Code, Codex,
 | Local use without an account     | No               | No                | Yes           | Only Desktop runs beside the local Host daemon.       |
 | Push notifications               | Not planned      | Yes               | Local notices | Mobile owns push delivery.                            |
 | Shortcuts such as Command-W      | Other keys       | Hardware keyboard | Yes           | A page cannot safely claim keys the browser reserves. |
+
+## Lending a terminal to a Bot
+
+Designed in [decision 0209](./design/decisions/0209-lent-terminals-stay-with-agents.md) and not implemented yet (SIGO-1326). All three clients are meant to do the same; the computer decides and holds the loan.
+
+| Capability                                | Web     | Mobile  | Desktop |
+| ----------------------------------------- | ------- | ------- | ------- |
+| Lend from the terminal or an `Agents` row | Planned | Planned | Planned |
+| Take back                                 | Planned | Planned | Planned |
+| Pick a terminal that a Bot proposes       | Planned | Planned | Planned |
+| Read and edit the Task the Bot drafted    | Planned | Planned | Planned |
+
+Known limits, the same on all three:
+
+- The computer has to be reachable. Web and Mobile show `Computer offline` and can neither lend nor take back until it is. The loan goes on meanwhile.
+- A Bot looks after terminals on its own computer only, and not on a Remote machine.
+- Sigo has to be able to tell which conversation is open. It cannot for a Codex that was not started from Sigo, or for an agent version it does not know.
+- Whether an agent skips permission prompts is known from its last turn, for Claude Code and Codex. Otherwise the client says that the agent may act without asking.

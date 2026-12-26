@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:ab953bdc5b38e4da`
+- Source hash: `sha256:69bf838262bccd29`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -198,11 +198,12 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 ## Shared components
 
 - **Scrollbar** (theme={{theme}}, height={{region.thumb}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.lent}}, size=14)
 - **StateMark** (theme={{theme}}, state={{r.state}})
 - **TabLight** (theme={{theme}}, count={{t.lightDots}})
 - **StateMark** (theme={{theme}}, state={{t.state}})
 - **StateMark** (theme={{theme}}, state={{m.state}})
-- **PaneCard** (theme={{theme}}, title={{p.title}}, meta={{p.meta}}, drag={{p.drag}}, status={{p.status}}, focused={{p.focused}}, solo={{p.solo}}, view={{p.view}}, chat-available={{p.chatAvailable}}, request-mode={{requestMode}}, lines={{p.lines}}, note={{p.note}}, pty-size={{p.ptySize}}, notice={{p.notice}}, fit-cols={{p.fitCols}}, exit={{p.exit}}, offline={{p.offline}}, summary={{p.summary}}, diff-stat={{p.diffStat}}, changes={{p.changes}}, changes-state={{p.changesState}}, row-focus={{p.rowFocus}}, menu={{p.menu}}, terminal-id={{p.terminalId}}, renaming={{p.renaming}}, drop={{p.drop}}, transfer={{p.transfer}}, marks={{p.marks}}, interrupted={{p.interrupted}}, on-focus={{p.onFocus}}, on-view={{p.onView}}, chat={{p.chat}}, place={{p.place}}, viewer={{p.viewer}}, tucked={{p.tucked}}, can-zoom={{p.canZoom}}, files={{p.files}}, lead={{p.lead}}, tail={{p.tail}}, siblings={{p.siblings}}, branch={{p.branch}}, more={{p.more}}, resize={{p.resize}})
+- **PaneCard** (theme={{theme}}, title={{p.title}}, meta={{p.meta}}, drag={{p.drag}}, lend={{p.lend}}, status={{p.status}}, focused={{p.focused}}, solo={{p.solo}}, view={{p.view}}, chat-available={{p.chatAvailable}}, request-mode={{requestMode}}, lines={{p.lines}}, note={{p.note}}, pty-size={{p.ptySize}}, notice={{p.notice}}, fit-cols={{p.fitCols}}, exit={{p.exit}}, offline={{p.offline}}, summary={{p.summary}}, diff-stat={{p.diffStat}}, changes={{p.changes}}, changes-state={{p.changesState}}, row-focus={{p.rowFocus}}, menu={{p.menu}}, terminal-id={{p.terminalId}}, renaming={{p.renaming}}, drop={{p.drop}}, transfer={{p.transfer}}, marks={{p.marks}}, interrupted={{p.interrupted}}, on-focus={{p.onFocus}}, on-view={{p.onView}}, chat={{p.chat}}, place={{p.place}}, viewer={{p.viewer}}, tucked={{p.tucked}}, can-zoom={{p.canZoom}}, files={{p.files}}, lead={{p.lead}}, tail={{p.tail}}, siblings={{p.siblings}}, branch={{p.branch}}, more={{p.more}}, resize={{p.resize}})
 - **EmptyArt** (theme={{theme}}, shape={{workEmpty.shape}})
 
 ## Token
@@ -269,6 +270,9 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - “{{r.lead}}”
                   - “·”
                 - “{{r.name}}”
+                - if `{{r.lent}}`
+                  - span role=“img” aria-label=“{{r.lentLabel}}” title=“{{r.lentLabel}}”
+                    - component **MarkIcon**
                 - if `{{r.hover}}` “{{r.hover}}”
                 - if `{{r.extra}}` “{{r.extra}}”
                 - if `{{r.tail}}`
@@ -472,6 +476,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.730l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6”
 - “M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z”
 - “M20 6 9 17l-5-5”
+- “M4 12h12M11 7l5 5-5 5M20 5v14”
 - “M10.268 21a2 2 0 0 0 3.464 0M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742M2 2l20 20M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05”
 - “M”
 - “0Z”
@@ -517,6 +522,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Explainers”
 - “Workspaces”
 - “Make the sidebar remember which folders are open”
+- “Lent to”
+- “PR acceptance”
 - “tree-add tree-add-on”
 - “MacBook Pro”
 - “Offline for 12 minutes”
@@ -567,7 +574,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “this computer”
 - “Try”
 - “New in”
-- “PR acceptance”
 - “Paused”
 - “Delete”
 - “SIGO-19 mobile forms”

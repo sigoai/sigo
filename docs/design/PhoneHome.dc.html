@@ -93,7 +93,7 @@ body{margin:0}
   </sc-for>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["needsYou","longOptions","guardrail","terminalOnly","delivery","answered","answeredElsewhere","notSent","invitation","accessRequest","explainerRequest","result","calm","offline","noConnection","swiped","long"],"default":"needsYou"},"handoff":{"editor":"boolean","default":false},"$preview":{"width":390,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["needsYou","longOptions","guardrail","terminalOnly","delivery","answered","answeredElsewhere","notSent","invitation","accessRequest","explainerRequest","result","calm","offline","noConnection","swiped","long"],"default":"needsYou"},"handoff":{"editor":"boolean","default":false},"lent":{"editor":null},"$preview":{"width":390,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -173,6 +173,8 @@ class Component extends DCLogic {
     ];
     const done = [{ who: 'claude', name: 'Audit terminal shortcuts', line: 'Two wrong shortcuts are fixed · +38 −12', time: '1h' }];
     const run = [
+      // lent: what the Bot does with the first agent, whose terminal it looks after (decision 0209). It needs nobody meanwhile
+      ...(this.props.lent ? [{ who: 'claude', name: 'SIGO-13 wrap-up', line: this.props.lent, runs: true }] : []),
       { who: 'codex', name: 'Review MR 769', line: 'Reading src/routes/orders.ts', runs: true, swiped: state === 'swiped' },
       { who: 'sentry', name: 'Sentry on-call', line: 'Tracing checkout error 8F21', runs: true },
       state === 'offline' ? { who: 'agy', name: 'Metrics API', line: 'vps-tokyo is offline · 12 min', off: true } : { who: 'agy', name: 'Metrics API', line: 'Running cargo test --package api', runs: true }

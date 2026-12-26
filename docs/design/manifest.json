@@ -3062,6 +3062,126 @@
       "status": "not-started"
     },
     {
+      "board": "LendDialog",
+      "state": {
+        "platform": "desk",
+        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "LendDialog",
+      "state": {
+        "platform": "desk",
+        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "LendDialog",
+      "state": {
+        "platform": "ios",
+        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "LendDialog",
+      "state": {
+        "platform": "android",
+        "state": "confirm"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotLendCard",
+      "state": {
+        "platform": "desk",
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotLendCard",
+      "state": {
+        "platform": "desk",
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotLendCard",
+      "state": {
+        "platform": "ios",
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotLendCard",
+      "state": {
+        "platform": "android",
+        "state": "candidates"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLend",
+      "state": {
+        "platform": "desktop",
+        "state": "rowMenu|titleMenu|confirm|neverAsks|cannot|justLent|lent|judging|needsYou|lentMenu|takenBack|offline|candidates|draft"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLend",
+      "state": {
+        "platform": "web",
+        "state": "rowMenu|titleMenu|confirm|neverAsks|cannot|justLent|lent|judging|needsYou|lentMenu|takenBack|offline|candidates|draft"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLend",
+      "state": {
+        "platform": "ios",
+        "state": "rowMenu|terminalMenu|confirm|neverAsks|cannot|offline|lent|lentMenu|judging|candidates|draft|edit|draftOffline"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLend",
+      "state": {
+        "platform": "android",
+        "state": "rowMenu|confirm|lent|candidates|draft"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "IOSLockScreen",
       "state": {
         "platform": "ios",

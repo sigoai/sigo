@@ -1,0 +1,224 @@
+<!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
+
+# Component · Lent terminal card (BotLendCard)
+
+- Source: [BotLendCard.dc.html](../BotLendCard.dc.html)
+- Source hash: `sha256:d43c0055bf648c0f`
+- Page title: Component · Lent terminal card
+- Group: Shared components
+- Preview size: 680 × 740
+- Theme: dark / light
+
+## State table
+
+Board attributes (`data-props` in the canvas attribute editor):
+
+| Attribute | Type | Values | Default |
+| --- | --- | --- | --- |
+| `theme` | enum | dark / light | "dark" |
+| `platform` | enum | desk / ios / android | "desk" |
+| `state` | enum | candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | "candidates" |
+
+Manifest records (`docs/design/manifest.json`):
+
+| State | Platform | Implementation | Exceptions |
+| --- | --- | --- | --- |
+| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | desktop | not-started | 0 |
+| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | web | not-started | 0 |
+| platform=ios, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | ios | not-started | 0 |
+| platform=android, state=candidates | android | not-started | 0 |
+
+State screenshots (run `pnpm design:render BotLendCard` into `docs/design/export/BotLendCard/`, 2×, not committed):
+
+| State | Theme | File |
+| --- | --- | --- |
+| platform=desk, state=candidates | dark | `BotLendCard/platform-desk__state-candidates.dark.png` |
+| platform=desk, state=candidates | light | `BotLendCard/platform-desk__state-candidates.light.png` |
+| platform=desk, state=candidateGone | dark | `BotLendCard/platform-desk__state-candidateGone.dark.png` |
+| platform=desk, state=candidateGone | light | `BotLendCard/platform-desk__state-candidateGone.light.png` |
+| platform=desk, state=candidatesNone | dark | `BotLendCard/platform-desk__state-candidatesNone.dark.png` |
+| platform=desk, state=candidatesNone | light | `BotLendCard/platform-desk__state-candidatesNone.light.png` |
+| platform=desk, state=candidatesOffline | dark | `BotLendCard/platform-desk__state-candidatesOffline.dark.png` |
+| platform=desk, state=candidatesOffline | light | `BotLendCard/platform-desk__state-candidatesOffline.light.png` |
+| platform=desk, state=lent | dark | `BotLendCard/platform-desk__state-lent.dark.png` |
+| platform=desk, state=lent | light | `BotLendCard/platform-desk__state-lent.light.png` |
+| platform=desk, state=lentElsewhere | dark | `BotLendCard/platform-desk__state-lentElsewhere.dark.png` |
+| platform=desk, state=lentElsewhere | light | `BotLendCard/platform-desk__state-lentElsewhere.light.png` |
+| platform=desk, state=reading | dark | `BotLendCard/platform-desk__state-reading.dark.png` |
+| platform=desk, state=reading | light | `BotLendCard/platform-desk__state-reading.light.png` |
+| platform=desk, state=draft | dark | `BotLendCard/platform-desk__state-draft.dark.png` |
+| platform=desk, state=draft | light | `BotLendCard/platform-desk__state-draft.light.png` |
+| platform=desk, state=draftWaits | dark | `BotLendCard/platform-desk__state-draftWaits.dark.png` |
+| platform=desk, state=draftWaits | light | `BotLendCard/platform-desk__state-draftWaits.light.png` |
+| platform=desk, state=given | dark | `BotLendCard/platform-desk__state-given.dark.png` |
+| platform=desk, state=given | light | `BotLendCard/platform-desk__state-given.light.png` |
+| platform=desk, state=edit | dark | `BotLendCard/platform-desk__state-edit.dark.png` |
+| platform=desk, state=edit | light | `BotLendCard/platform-desk__state-edit.light.png` |
+| platform=desk, state=editConflict | dark | `BotLendCard/platform-desk__state-editConflict.dark.png` |
+| platform=desk, state=editConflict | light | `BotLendCard/platform-desk__state-editConflict.light.png` |
+| platform=desk, state=takenBack | dark | `BotLendCard/platform-desk__state-takenBack.dark.png` |
+| platform=desk, state=takenBack | light | `BotLendCard/platform-desk__state-takenBack.light.png` |
+| platform=desk, state=taskOffline | dark | `BotLendCard/platform-desk__state-taskOffline.dark.png` |
+| platform=desk, state=taskOffline | light | `BotLendCard/platform-desk__state-taskOffline.light.png` |
+| platform=ios, state=candidates | dark | `BotLendCard/platform-ios__state-candidates.dark.png` |
+| platform=ios, state=candidates | light | `BotLendCard/platform-ios__state-candidates.light.png` |
+| platform=ios, state=candidateGone | dark | `BotLendCard/platform-ios__state-candidateGone.dark.png` |
+| platform=ios, state=candidateGone | light | `BotLendCard/platform-ios__state-candidateGone.light.png` |
+| platform=ios, state=candidatesNone | dark | `BotLendCard/platform-ios__state-candidatesNone.dark.png` |
+| platform=ios, state=candidatesNone | light | `BotLendCard/platform-ios__state-candidatesNone.light.png` |
+| platform=ios, state=candidatesOffline | dark | `BotLendCard/platform-ios__state-candidatesOffline.dark.png` |
+| platform=ios, state=candidatesOffline | light | `BotLendCard/platform-ios__state-candidatesOffline.light.png` |
+| platform=ios, state=lent | dark | `BotLendCard/platform-ios__state-lent.dark.png` |
+| platform=ios, state=lent | light | `BotLendCard/platform-ios__state-lent.light.png` |
+| platform=ios, state=lentElsewhere | dark | `BotLendCard/platform-ios__state-lentElsewhere.dark.png` |
+| platform=ios, state=lentElsewhere | light | `BotLendCard/platform-ios__state-lentElsewhere.light.png` |
+| platform=ios, state=reading | dark | `BotLendCard/platform-ios__state-reading.dark.png` |
+| platform=ios, state=reading | light | `BotLendCard/platform-ios__state-reading.light.png` |
+| platform=ios, state=draft | dark | `BotLendCard/platform-ios__state-draft.dark.png` |
+| platform=ios, state=draft | light | `BotLendCard/platform-ios__state-draft.light.png` |
+| platform=ios, state=draftWaits | dark | `BotLendCard/platform-ios__state-draftWaits.dark.png` |
+| platform=ios, state=draftWaits | light | `BotLendCard/platform-ios__state-draftWaits.light.png` |
+| platform=ios, state=given | dark | `BotLendCard/platform-ios__state-given.dark.png` |
+| platform=ios, state=given | light | `BotLendCard/platform-ios__state-given.light.png` |
+| platform=ios, state=edit | dark | `BotLendCard/platform-ios__state-edit.dark.png` |
+| platform=ios, state=edit | light | `BotLendCard/platform-ios__state-edit.light.png` |
+| platform=ios, state=editConflict | dark | `BotLendCard/platform-ios__state-editConflict.dark.png` |
+| platform=ios, state=editConflict | light | `BotLendCard/platform-ios__state-editConflict.light.png` |
+| platform=ios, state=takenBack | dark | `BotLendCard/platform-ios__state-takenBack.dark.png` |
+| platform=ios, state=takenBack | light | `BotLendCard/platform-ios__state-takenBack.light.png` |
+| platform=ios, state=taskOffline | dark | `BotLendCard/platform-ios__state-taskOffline.dark.png` |
+| platform=ios, state=taskOffline | light | `BotLendCard/platform-ios__state-taskOffline.light.png` |
+| platform=android, state=candidates | dark | `BotLendCard/platform-android__state-candidates.dark.png` |
+| platform=android, state=candidates | light | `BotLendCard/platform-android__state-candidates.light.png` |
+
+## Shared components
+
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, size={{mark}})
+
+## Token
+
+`--danger`, `--elevation-composer`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--surface-card`, `--surface-float`
+
+## Structure
+
+Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
+
+- section aria-label=“{{label}}”
+  - if `{{line}}`
+    - p
+      - “{{line.result}}”
+      - “{{line.title}}”
+      - “{{line.note}}”
+  - if `{{pick}}`
+    - h3 “{{pick.title}}”
+    - p “{{pick.about}}”
+    - if `{{pick.rows}}`
+      - ul
+        - each `{{pick.rows}}` as `r`
+          - li
+            - component **MarkIcon**
+            - “{{r.name}}”
+            - “{{r.place}}”
+            - if `{{r.warn}}` “{{r.warn}}”
+            - if `{{r.problem}}`
+              - span role=“status” “{{r.problem}}”
+            - button aria-label=“Lend {{r.name}}” type=“button” “Lend”
+    - if `{{pick.others}}`
+      - p “{{pick.others}}”
+  - if `{{task}}`
+    - header
+      - “{{task.what}}”
+      - “{{task.time}}”
+    - if `{{task.reading}}`
+      - p role=“status” “{{task.reading}}”
+    - if `{{task.shown}}`
+      - h3 “{{task.title}}”
+      - p “{{task.about}}”
+      - h4 “Done when”
+      - ul
+        - each `{{task.checks}}` as `c`
+          - li
+            - svg
+            - “{{c}}”
+    - if `{{task.edit}}`
+      - label
+        - “Task”
+        - textarea “{{task.title}}”
+      - label
+        - “What to do”
+        - textarea “{{task.about}}”
+      - “Done when”
+      - each `{{task.checks}}` as `c`
+        - textarea aria-label=“Thing to check” “{{c}}”
+        - button aria-label=“Remove {{c}}” type=“button”
+          - svg
+      - button type=“button” “Add a line”
+    - if `{{task.says}}`
+      - p role=“status” “{{task.says}}”
+  - if `{{problem}}`
+    - p role=“status” “{{problem}}”
+  - if `{{hasFoot}}`
+    - footer
+      - each `{{buttons}}` as `b`
+        - button type=“button” “{{b.text}}”
+      - if `{{quiet}}`
+        - button type=“button” “{{quiet}}”
+
+## Copy
+
+### Template
+
+- “Lend {{r.name}}”
+- “Lend”
+- “Done when”
+- “Task”
+- “What to do”
+- “Thing to check”
+- “Remove {{c}}”
+- “Add a line”
+
+### Script (default data and state-switched copy)
+
+- “Does not ask before it acts, so guardrails will not see what it does.”
+- “No terminal here can be lent”
+- “No agent is at work on MacBook Pro. Start one and lend it, or tell PR acceptance what to do and it starts one itself.”
+- “Which terminal should PR acceptance look after?”
+- “PR acceptance answers that agent for you. The agent keeps your access; Sigo does not sandbox it.”
+- “SIGO-13 wrap-up”
+- “sigo · Needs you”
+- “Review MR 769”
+- “edgex-web · Working”
+- “Audit terminal shortcuts”
+- “sigo · Done”
+- “Not lent. This terminal has ended.”
+- “Metrics API cannot be lent here. It is on vps-tokyo, and PR acceptance looks after terminals on MacBook Pro only.”
+- “Task for SIGO-13 wrap-up”
+- “Reading the conversation”
+- “Finish the mobile sub-tickets of SIGO-13”
+- “Check the four merged sub-tickets and write down what was not tested.”
+- “SIGO-19 to SIGO-22 are merged”
+- “pnpm check passes”
+- “The Android items are marked as unverified”
+- “PR acceptance already answers this agent.”
+- “The agent gets this when it next waits for a message. Until then it goes on with what it does.”
+- “Your text is in the message field of the terminal. The agent gets this Task after you send or clear it.”
+- “The agent got this 2 minutes ago.”
+- “You took the terminal back. Its agent goes on, and nobody works on this Task now.”
+- “New terminal…”
+- “Take back”
+- “Save mine”
+- “Save”
+- “Show the other”
+- “Cancel”
+- “Lend again…”
+- “Cancel Task”
+- “Edit”
+- “None of these”
+- “Open terminal”
+- “Lent SIGO-13 wrap-up”
+- “Lent”
+- “on iPhone · 2m”
+- “Computer offline. You can lend a terminal when MacBook Pro is back.”
+- “Computer offline. You can change this or take the terminal back when MacBook Pro is back.”
+- “This Task was changed on iPhone meanwhile. Your text is still here.”
+- “px 0”
