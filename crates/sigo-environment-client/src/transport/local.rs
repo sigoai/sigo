@@ -7,8 +7,8 @@ use std::{sync::Mutex, time::Duration};
 
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::MuxStream;
-use sigo_environment_machine::HostActivity;
 use sigo_daemon_client::LocalDaemonClient;
+use sigo_environment_machine::HostActivity;
 use sigo_host_state::{SocketEndpoint, default_state_dir, resolve_socket_endpoint};
 use sigo_protocol::access::v1::{
     ApproveOwnerDeviceRequest, ConfirmOwnerDeviceRequest, DenyOwnerDeviceRequest,
