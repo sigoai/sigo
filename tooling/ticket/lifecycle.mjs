@@ -349,7 +349,6 @@ export function close(
     deferCheck = false,
     blocked = /** @type {string | null} */ (null),
     processes = processTable,
-    fastCheck = runFastCheck,
     ciCheck = greenCi,
     attachments = [],
   },
@@ -364,10 +363,10 @@ export function close(
   if (deferCheck && (!inReview || blocked)) {
     throw new Blocked("--defer-check requires --in-review");
   }
-  const proof = checkProof(dir);
-  const deferred = deferCheck && !proof.ok;
-  const quickGate = !proof.ok && !blocked && !deferred;
-  if ((quickGate || deferred) && dirtyPaths(dir).length > 0) throw new Blocked(proof.reason);
+  const dirty = dirtyPaths(dir);
+  if (!blocked && dirty.length > 0) {
+    throw new Blocked(`Working tree is dirty: ${listPaths(dirty)}`);
+  }
 
   const issue = tracker.get(id);
   const parent = parentOf(tracker, issue);
@@ -407,15 +406,15 @@ export function close(
     );
   }
 
-  // Reuse the pnpm check record of a matching tree, then CI for this exact commit; dry-run does not execute checks.
-  const quickProof = quickGate ? quickCheckProof(dir) : { ok: false, reason: "" };
-  const ci = quickGate && !quickProof.ok ? ciCheck(dir, headSha(dir)) : null;
-  if (quickGate && !quickProof.ok && !ci && !tracker.dryRun) {
-    const before = headSha(dir);
-    if (!fastCheck(dir)) throw new Blocked(`pnpm check failed; cannot close ${id} as ${status}`);
-    if (headSha(dir) !== before || dirtyPaths(dir).length > 0) {
-      throw new Blocked("Working tree changed during pnpm check; commit changes and re-run close");
-    }
+  // Read existing proof only. Scheduled CI owns the full matrix.
+  const proof = checkProof(dir);
+  const quickProof = !proof.ok && !blocked && !deferCheck ? quickCheckProof(dir) : null;
+  const ci = quickProof && !quickProof.ok ? ciCheck(dir, headSha(dir)) : null;
+  const missing = !blocked && !proof.ok && !quickProof?.ok && !ci;
+  const deferred = missing && inReview;
+  const reason = "No passing quality record for this tree or green ci-ok for this commit";
+  if (missing && !inReview && !tracker.dryRun) {
+    throw new Blocked(`${reason}. Use --in-review until verification is available.`);
   }
 
   let comment = renderEvidence(content, {
@@ -423,7 +422,7 @@ export function close(
     branch,
     commits,
     check: proof.ok ? proof.record : null,
-    quickCheck: quickGate,
+    quickCheck: quickProof?.ok ?? false,
     deferred,
     ci,
   });
@@ -466,13 +465,11 @@ export function close(
     ...(deferred
       ? ["pnpm check deferred for integration review. Completion still requires verification."]
       : []),
-    ...(quickGate && quickProof.ok
+    ...(quickProof?.ok
       ? [`Reusing pnpm check record (tree ${quickProof.record.tree.slice(0, 10)})`]
       : []),
     ...(ci ? [`Using green CI for this commit: ${ci.url}`] : []),
-    ...(quickGate && !quickProof.ok && !ci && tracker.dryRun
-      ? ["No cached pnpm check record (close will run pnpm check without --dry-run)"]
-      : []),
+    ...(missing && !inReview && tracker.dryRun ? [reason] : []),
     ...formatPlaywrightSummary(proof.ok ? proof.record.playwright : undefined),
   ];
   if (parent && hasState(dir, parent)) {
@@ -564,12 +561,6 @@ export function resolveBranch(root, id, given) {
   return matches[0];
 }
 
-/** Runs `pnpm check` in the ticket checkout when the tree has no passing check record. */
-function runFastCheck(dir) {
-  const result = spawnSync("pnpm", ["check"], { cwd: dir, stdio: "inherit", env: process.env });
-  return result.status === 0;
-}
-
 const ciRunsSchema = z.object({
   check_runs: z.array(
     z.object({
@@ -614,7 +605,7 @@ function greenCi(dir, sha) {
 }
 
 /** Fast-forward merges the ticket branch into `main` from the primary checkout. */
-export function land(id, { cwd, branch: given, fastCheck: check = runFastCheck }) {
+export function land(id, { cwd, branch: given, ciCheck = greenCi }) {
   const root = mainRoot(cwd);
   const branch = resolveBranch(root, id, given);
   if (currentBranch(root) !== MAIN_BRANCH) {
@@ -622,15 +613,16 @@ export function land(id, { cwd, branch: given, fastCheck: check = runFastCheck }
   }
   const dirty = dirtyPaths(root);
   if (dirty.length > 0) throw new Blocked(`Primary checkout is dirty: ${listPaths(dirty)}`);
-  if (!checkProof(root, branch).ok && !quickCheckProof(root, branch).ok) {
-    const dir = worktreeOf(root, branch) ?? root;
-    if (!check(dir)) {
-      throw new Blocked(`pnpm check failed for ${branch}; fix checks on the ticket branch first`);
-    }
+  if (
+    !checkProof(root, branch).ok &&
+    !quickCheckProof(root, branch).ok &&
+    !ciCheck(root, git(root, ["rev-parse", branch]))
+  ) {
+    throw new Blocked(`No passing quality record for ${branch} or green ci-ok for its commit`);
   }
   if (!isAncestor(root, MAIN_BRANCH, branch)) {
     throw new Blocked(
-      `${branch} cannot fast-forward onto ${MAIN_BRANCH}; rebase onto ${MAIN_BRANCH} and re-run pnpm check`,
+      `${branch} cannot fast-forward onto ${MAIN_BRANCH}; rebase onto ${MAIN_BRANCH} and verify the new commit`,
     );
   }
   git(root, ["merge", "--ff-only", branch]);

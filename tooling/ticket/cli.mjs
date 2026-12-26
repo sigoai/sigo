@@ -247,7 +247,7 @@ export function main(argv, { cwd = process.cwd(), tracker, harnessStatus, out, e
           })}\n`,
         );
         warn(
-          "Next: implement (iterate with pnpm check:affected), run pnpm check and targeted verification, commit, and fill .scratch/ticket/<ID>/evidence.md; then run `close` when every acceptance criterion is verified, or `close --in-review` when manual checks remain.\n",
+          "Next: implement, run targeted checks, commit, and fill .scratch/ticket/<ID>/evidence.md. Use `close --in-review` for pending checks or `close` with passing evidence and a matching check record or green ci-ok.\n",
         );
         return 0;
       case "close": {

@@ -279,9 +279,8 @@ test("deferred review records pending verification without running a gate or per
         ...options,
         deferCheck: false,
         ciCheck: () => null,
-        fastCheck: () => false,
       }),
-    /pnpm check failed/,
+    /No passing quality record/,
   );
   assert.equal(tracker.issues.get("SIGO-1").status, "in_review");
 });
@@ -295,7 +294,10 @@ test("close rejects failing check and missing commits; unverified criteria requi
   assert.throws(() => close("SIGO-1", options), /No commit in main\.\.HEAD mentions SIGO-1/);
 
   commitFeature(dir, "SIGO-1");
-  assert.throws(() => close("SIGO-1", { ...options, fastCheck: () => false }), /pnpm check failed/);
+  assert.throws(
+    () => close("SIGO-1", { ...options, ciCheck: () => null }),
+    /No passing quality record/,
+  );
 
   // Unverified criteria block before the gate runs.
   fillEvidence(dir, "SIGO-1", { real: "[ ] Physical device → no device" });
@@ -304,7 +306,7 @@ test("close rejects failing check and missing commits; unverified criteria requi
     () => close("SIGO-1", { ...options, fastCheck: unexpectedCheck }),
     /Unverified acceptance criteria remain:\n- Physical device/,
   );
-  const report = close("SIGO-1", { ...options, fastCheck: () => true, inReview: true });
+  const report = close("SIGO-1", { ...options, inReview: true, ciCheck: () => null });
   assert.equal(report.exitCode, 0, report.text);
   assert.match(report.text, /SIGO-1 → in_review/);
   assert.match(report.text, /⚠ Checkboxes: 1 unchecked \(in_review\)/);
@@ -379,68 +381,57 @@ const CLOSE_TARGETS = [
 ];
 
 test.each(CLOSE_TARGETS)(
-  "close to $status runs pnpm check and leaves the full suite to scheduled CI",
+  "close to $status never launches a local gate when verification is missing",
   ({ status, inReview }) => {
     const tracker = fakeTracker([issue(1)]);
     const dir = startTicket(tracker, "SIGO-1");
     commitFeature(dir, "SIGO-1");
     fillEvidence(dir, "SIGO-1");
-    let checks = 0;
-    const result = close("SIGO-1", {
+    const options = {
       cwd: dir,
       tracker,
       processes: noProcesses,
       inReview,
-      fastCheck: (cwd) => {
-        assert.equal(cwd, dir);
-        checks++;
-        return true;
-      },
-    });
+      ciCheck: () => null,
+      fastCheck: () => assert.fail("close must not invoke a local gate"),
+    };
+    if (!inReview) {
+      assert.throws(() => close("SIGO-1", options), /No passing quality record/);
+      assert.equal(tracker.issues.get("SIGO-1").status, "in_progress");
+      return;
+    }
+    const result = close("SIGO-1", options);
     assert.equal(result.exitCode, 0, result.text);
-    assert.equal(checks, 1);
     assert.equal(tracker.issues.get("SIGO-1").status, status);
-    const comment = tracker.comments("SIGO-1")[0].content;
-    assert.match(comment, /- Quality gate: `pnpm check` passed; .*scheduled CI/);
-    assert.doesNotMatch(comment, /check:full/);
-    assert.equal(checkProof(dir).ok, false);
+    assert.match(tracker.comments("SIGO-1")[0].content, /Quality gate: .*pnpm check.*deferred/);
+    assert.equal(quickCheckProof(dir).ok, false);
   },
 );
 
-test("a failed pnpm check:full record is not proof; close falls back to pnpm check", () => {
+test("a failed pnpm check:full record cannot complete the ticket", () => {
   const tracker = fakeTracker([issue(1)]);
   const dir = startTicket(tracker, "SIGO-1");
   commitAndCheck(dir, "SIGO-1", 1);
   fillEvidence(dir, "SIGO-1");
   const options = { cwd: dir, tracker, processes: noProcesses };
-  assert.throws(() => close("SIGO-1", { ...options, fastCheck: () => false }), /pnpm check failed/);
-  assert.equal(close("SIGO-1", { ...options, fastCheck: () => true }).exitCode, 0);
+  assert.throws(
+    () => close("SIGO-1", { ...options, ciCheck: () => null }),
+    /No passing quality record/,
+  );
+  assert.equal(close("SIGO-1", { ...options, inReview: true, ciCheck: () => null }).exitCode, 0);
   assert.doesNotMatch(tracker.comments("SIGO-1")[0].content, /check:full/);
 });
 
 test.each(CLOSE_TARGETS)(
-  "close to $status refuses to write if pnpm check fails or the tree changes mid-check",
+  "close to $status refuses to write if the checkout is dirty",
   ({ inReview }) => {
     const tracker = fakeTracker([issue(1)]);
     const dir = startTicket(tracker, "SIGO-1");
     commitFeature(dir, "SIGO-1");
     fillEvidence(dir, "SIGO-1");
+    writeFileSync(join(dir, "README.md"), "changed\n");
     const options = { cwd: dir, tracker, processes: noProcesses, inReview };
-    assert.throws(
-      () => close("SIGO-1", { ...options, fastCheck: () => false }),
-      /pnpm check failed/,
-    );
-    assert.throws(
-      () =>
-        close("SIGO-1", {
-          ...options,
-          fastCheck: () => {
-            writeFileSync(join(dir, "README.md"), "changed\n");
-            return true;
-          },
-        }),
-      /Working tree changed during pnpm check/,
-    );
+    assert.throws(() => close("SIGO-1", options), /dirty|uncommitted|working tree/i);
     assert.deepEqual(tracker.writes, [["status", "SIGO-1", "in_progress"]]);
   },
 );
@@ -473,8 +464,8 @@ test("close reuses the pnpm check record for a matching tree and invalidates it 
   assert.equal(checks, 0);
 
   commitFeature(dir, "SIGO-1", "feature-v2\n");
-  close("SIGO-1", options);
-  assert.equal(checks, 1);
+  assert.throws(() => close("SIGO-1", options), /No passing quality record/);
+  assert.equal(checks, 0);
 });
 
 test.each(CLOSE_TARGETS)(
@@ -494,7 +485,7 @@ test.each(CLOSE_TARGETS)(
       fastCheck: () => assert.fail("pnpm check must not run"),
     });
     assert.equal(result.exitCode, 0, result.text);
-    assert.match(result.text, /No cached pnpm check record/);
+    assert.match(result.text, inReview ? /pnpm check deferred/ : /No passing quality record/);
     assert.match(result.text, /dry-run/);
   },
 );
@@ -626,10 +617,7 @@ test("parent landed before close uses pipeline base SHA to locate child commits"
   start("SIGO-10", { cwd: dir, processes: noProcesses, tracker, here: true });
   commitAndCheck(dir, "SIGO-11");
   fillEvidence(dir, "SIGO-10");
-  assert.match(
-    land("SIGO-10", { cwd: dir, fastCheck: () => true }),
-    /fast-forward merged into main/,
-  );
+  assert.match(land("SIGO-10", { cwd: dir, ciCheck: () => null }), /fast-forward merged into main/);
 
   const report = close("SIGO-10", { cwd: dir, processes: noProcesses, tracker });
   assert.equal(report.exitCode, 0, report.text);
@@ -643,15 +631,15 @@ test("land merges green ff-only branch; cleanup archives evidence and removes wo
   run(dir, ["add", "-A"]);
   run(dir, ["commit", "-q", "-m", "feat: x (SIGO-1)"]);
   assert.throws(
-    () => land("SIGO-1", { cwd: dir, fastCheck: () => false }),
-    /pnpm check failed for feat\/sigo-1/,
+    () => land("SIGO-1", { cwd: dir, ciCheck: () => null }),
+    /No passing quality record for feat\/sigo-1/,
   );
   assert.throws(() => cleanup("SIGO-1", { cwd: dir }), /not merged into main yet/);
 
   runCheck(dir, { run: () => 0 });
   assert.ok(checkProof(root, "feat/sigo-1").ok);
   assert.match(
-    land("SIGO-1", { cwd: dir, fastCheck: () => true }),
+    land("SIGO-1", { cwd: dir, ciCheck: () => null }),
     /feat\/sigo-1 fast-forward merged into main/,
   );
   assert.equal(run(root, ["rev-parse", "main"]), run(dir, ["rev-parse", "HEAD"]));
@@ -688,8 +676,8 @@ test("land rejects branches that cannot fast-forward onto main", () => {
   writeFileSync(join(root, "README.md"), "y\n");
   run(root, ["commit", "-q", "-am", "main moved"]);
   assert.throws(
-    () => land("SIGO-1", { cwd: root, fastCheck: () => true }),
-    /cannot fast-forward onto main; rebase onto main and re-run pnpm check$/,
+    () => land("SIGO-1", { cwd: root, ciCheck: () => null }),
+    /cannot fast-forward onto main; rebase onto main and verify the new commit/,
   );
 });
 
