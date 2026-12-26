@@ -85,47 +85,45 @@ impl Environment {
 }
 
 impl EnvironmentService<DaemonAuthorizer> for Environment {
-    fn hello(
+    async fn hello(
         &self,
         caller: PublicCtx,
         request: HelloRequest,
-    ) -> impl Future<Output = Result<HelloResponse, Trailer>> + Send {
-        async move {
-            let state = &self.state;
-            match negotiate_hello(
-                &request.protocol_versions,
-                &request.features,
-                state.protocol_versions,
-                &state.features,
-            ) {
-                Ok((protocol_version, features)) => Ok(HelloResponse {
-                    protocol_version,
-                    app_version: state.app_version.clone(),
-                    features,
-                    daemon: if caller.is_trusted() {
-                        Some(state.descriptor().await)
-                    } else {
-                        None
-                    },
-                    degraded: if caller.is_trusted() {
-                        state.supervision.snapshot()
-                    } else {
-                        Vec::new()
-                    },
-                }),
-                Err(domain_code) => {
-                    let message = if domain_code == codes::UPDATE_CLIENT {
-                        "Update the CLI to negotiate with the Host daemon."
-                    } else {
-                        "Update the Host daemon to negotiate with the CLI."
-                    };
-                    let details =
-                        HashMap::from([("daemon_version".to_owned(), state.app_version.clone())]);
-                    Err(
-                        Trailer::error(StatusCode::FailedPrecondition, domain_code, message)
-                            .with_details(details),
-                    )
-                }
+    ) -> Result<HelloResponse, Trailer> {
+        let state = &self.state;
+        match negotiate_hello(
+            &request.protocol_versions,
+            &request.features,
+            state.protocol_versions,
+            &state.features,
+        ) {
+            Ok((protocol_version, features)) => Ok(HelloResponse {
+                protocol_version,
+                app_version: state.app_version.clone(),
+                features,
+                daemon: if caller.is_trusted() {
+                    Some(state.descriptor().await)
+                } else {
+                    None
+                },
+                degraded: if caller.is_trusted() {
+                    state.supervision.snapshot()
+                } else {
+                    Vec::new()
+                },
+            }),
+            Err(domain_code) => {
+                let message = if domain_code == codes::UPDATE_CLIENT {
+                    "Update the CLI to negotiate with the Host daemon."
+                } else {
+                    "Update the Host daemon to negotiate with the CLI."
+                };
+                let details =
+                    HashMap::from([("daemon_version".to_owned(), state.app_version.clone())]);
+                Err(
+                    Trailer::error(StatusCode::FailedPrecondition, domain_code, message)
+                        .with_details(details),
+                )
             }
         }
     }
@@ -138,35 +136,33 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         std::future::ready(Ok(PingResponse {}))
     }
 
-    fn status(
+    async fn status(
         &self,
         _caller: LocalOwnerCtx,
         _request: StatusRequest,
-    ) -> impl Future<Output = Result<StatusResponse, Trailer>> + Send {
-        async move {
-            let state = &self.state;
-            let snapshot = read_environment_snapshot(&state.state_dir)
-                .await
-                .ok()
-                .flatten();
-            let (link_state, service_origin, trusted_devices) = match snapshot {
-                None => ("not_linked", String::new(), 0),
-                Some(s) => (
-                    EndedLink::link_state(s.ended),
-                    s.service_origin,
-                    s.trusted_devices,
-                ),
-            };
-            Ok(StatusResponse {
-                daemon: Some(state.descriptor().await),
-                link_state: link_state.to_owned(),
-                service_origin,
-                trusted_devices,
-                workbench_origin: state.workbench_origin.clone(),
-                degraded: state.supervision.snapshot(),
-                activity: Some(*state.activity.borrow() as i32),
-            })
-        }
+    ) -> Result<StatusResponse, Trailer> {
+        let state = &self.state;
+        let snapshot = read_environment_snapshot(&state.state_dir)
+            .await
+            .ok()
+            .flatten();
+        let (link_state, service_origin, trusted_devices) = match snapshot {
+            None => ("not_linked", String::new(), 0),
+            Some(s) => (
+                EndedLink::link_state(s.ended),
+                s.service_origin,
+                s.trusted_devices,
+            ),
+        };
+        Ok(StatusResponse {
+            daemon: Some(state.descriptor().await),
+            link_state: link_state.to_owned(),
+            service_origin,
+            trusted_devices,
+            workbench_origin: state.workbench_origin.clone(),
+            degraded: state.supervision.snapshot(),
+            activity: Some(*state.activity.borrow() as i32),
+        })
     }
 
     async fn watch_activity(
@@ -337,12 +333,12 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         .await)
     }
 
-    fn refresh_link(
+    async fn refresh_link(
         &self,
         _caller: LocalOwnerCtx,
         _request: RefreshLinkRequest,
-    ) -> impl Future<Output = Result<RefreshLinkResponse, Trailer>> + Send {
-        async move { Ok(handle_refresh_link(&self.state.state_dir, &self.state.relay_state).await) }
+    ) -> Result<RefreshLinkResponse, Trailer> {
+        Ok(handle_refresh_link(&self.state.state_dir, &self.state.relay_state).await)
     }
 }
 
