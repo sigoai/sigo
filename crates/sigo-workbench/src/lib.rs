@@ -15,7 +15,7 @@ pub use config::{
     AgentChatHook, AgentLaunchHookPort, AgentProjectionPort, Config, CoreStatePort,
     DocInvalidatedEvent, DocInvalidationReason, EnvironmentScopePort, LocalEnvironment,
 };
-pub use environment_projection::{EnvironmentProjectionHub, SharedCoreFeedEvent, SharedFeedOrigin};
+pub use environment_projection::*;
 pub use layout::{LayoutManager, LayoutRpcService, VersionedSnapshot, select_machine_by_id};
 pub use terminal_directory::{
     MAX_TERMINAL_IMAGE_BYTES, TerminalDirectoryManager, TerminalDirectoryRpcService,

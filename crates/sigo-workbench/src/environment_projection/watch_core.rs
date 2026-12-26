@@ -1,10 +1,10 @@
 use super::{
     CachedHostFeedSnapshot, Clock, CoreEventNotification, CoreEventType, CoreSession, CoreTerminal,
-    DirectoryFreshness, Duration, EnvironmentDelta, EnvironmentProjectionHub,
+    DirectoryFreshness, Duration, EnvironmentDelta, EnvironmentEvent, EnvironmentProjectionHub,
     EnvironmentSnapshotReason, EventsSubscribeParams, HashMap, HostProjectionState,
     MachineTargetConnectionState, MachineView, MutexExt, ProjectedTerminal, SharedCoreFeedEvent,
-    SharedFeedOrigin, StreamEnvironmentResponse, SystemClock, TerminalListParams, TerminalStreams,
-    project_core_terminal, reconcile_host_machines, stream_environment_response, watch,
+    SharedFeedOrigin, SystemClock, TerminalListParams, TerminalStreams, project_core_terminal,
+    reconcile_host_machines, watch,
 };
 use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 
@@ -192,6 +192,37 @@ impl EnvironmentProjectionHub {
                                 &terminal,
                             )
                             .await;
+                        // Keep the recovery snapshot current even between full core syncs.
+                        if let Some(snapshot) = self
+                            .inner
+                            .state
+                            .lock_unpoisoned()
+                            .hosts
+                            .get_mut(&core_id)
+                            .and_then(|host| host.last_feed_snapshot.as_mut())
+                        {
+                            snapshot.seq = seq;
+                            if matches!(event_type, CoreEventType::Removed) {
+                                snapshot.terminals.retain(|item| item.address != terminal);
+                            } else if let Some(item) = &prefetched {
+                                if let Some(old) = snapshot
+                                    .terminals
+                                    .iter_mut()
+                                    .find(|old| old.address == terminal)
+                                {
+                                    *old = item.clone();
+                                } else {
+                                    snapshot.terminals.push(item.clone());
+                                }
+                            } else if let CoreEventType::Title(title) = &event_type
+                                && let Some(old) = snapshot
+                                    .terminals
+                                    .iter_mut()
+                                    .find(|old| old.address == terminal)
+                            {
+                                old.title = title.clone().unwrap_or_default();
+                            }
+                        }
                         self.emit_feed_event(&SharedCoreFeedEvent::Event {
                             core_id: core_id.clone(),
                             session: session.clone(),
@@ -339,20 +370,13 @@ impl EnvironmentProjectionHub {
             g.last_error_code = None;
             let snap = g.build_snapshot(environment_id, &name, reason);
             g.last_snapshot = Some(snap.clone());
-            g.record_history(
-                rev,
-                StreamEnvironmentResponse {
-                    event: Some(stream_environment_response::Event::Snapshot(snap.clone())),
-                },
-            );
+            g.record_history(rev, EnvironmentEvent::Snapshot(snap.clone()));
             (blocked, snap, connected_machine_ids)
         };
 
         streams.set_blocked_machines(core_id, blocked_names);
         self.inner.ready_tx.send_replace(true);
-        let _ = self.inner.tx.send(StreamEnvironmentResponse {
-            event: Some(stream_environment_response::Event::Snapshot(snapshot)),
-        });
+        let _ = self.inner.tx.send(EnvironmentEvent::Snapshot(snapshot));
         self.emit_feed_event(&SharedCoreFeedEvent::Snapshot {
             core_id: core_id.to_owned(),
             core_name: core_name_opt,
@@ -438,24 +462,17 @@ impl EnvironmentProjectionHub {
                 let delta = EnvironmentDelta {
                     revision: rev,
                     generation: g.generation,
-                    core_id: target_core_id.to_string(),
+                    core_id: target_core_id.clone(),
                     upserts: Vec::new(),
                     removes: vec![stripped_addr],
                     core: None,
                     remove_core: false,
-                    freshness: DirectoryFreshness::Fresh as i32,
+                    freshness: DirectoryFreshness::Fresh,
                 };
-                g.record_history(
-                    rev,
-                    StreamEnvironmentResponse {
-                        event: Some(stream_environment_response::Event::Delta(delta.clone())),
-                    },
-                );
+                g.record_history(rev, EnvironmentEvent::Delta(delta.clone()));
                 delta
             };
-            let _ = self.inner.tx.send(StreamEnvironmentResponse {
-                event: Some(stream_environment_response::Event::Delta(delta)),
-            });
+            let _ = self.inner.tx.send(EnvironmentEvent::Delta(delta));
             return None;
         }
 
@@ -487,28 +504,21 @@ impl EnvironmentProjectionHub {
                     let delta = EnvironmentDelta {
                         revision: rev,
                         generation: g.generation,
-                        core_id: target_core_id.to_string(),
+                        core_id: target_core_id.clone(),
                         upserts: vec![proj],
                         removes: Vec::new(),
                         core: None,
                         remove_core: false,
-                        freshness: DirectoryFreshness::Fresh as i32,
+                        freshness: DirectoryFreshness::Fresh,
                     };
-                    g.record_history(
-                        rev,
-                        StreamEnvironmentResponse {
-                            event: Some(stream_environment_response::Event::Delta(delta.clone())),
-                        },
-                    );
+                    g.record_history(rev, EnvironmentEvent::Delta(delta.clone()));
                     Some(delta)
                 } else {
                     None
                 }
             };
             if let Some(delta) = delta {
-                let _ = self.inner.tx.send(StreamEnvironmentResponse {
-                    event: Some(stream_environment_response::Event::Delta(delta)),
-                });
+                let _ = self.inner.tx.send(EnvironmentEvent::Delta(delta));
                 return None;
             }
         }
@@ -543,11 +553,10 @@ impl EnvironmentProjectionHub {
                         && let Some(pane_id) =
                             crate::shell_completion::completed_interactive_shell_pane(&term)
                     {
-                        projected.shell_completion =
-                            Some(sigo_protocol::terminals::v1::ProjectedShellCompletion {
-                                pane_id: pane_id.to_owned(),
-                                created_ms: term.created_ms,
-                            });
+                        projected.shell_completion = Some(super::ProjectedShellCompletion {
+                            pane_id: pane_id.to_owned(),
+                            created_ms: term.created_ms,
+                        });
                     }
                     (Some(projected), Some(raw))
                 }
@@ -597,25 +606,18 @@ impl EnvironmentProjectionHub {
             let delta = EnvironmentDelta {
                 revision: rev,
                 generation: g.generation,
-                core_id: target_core_id.to_string(),
+                core_id: target_core_id.clone(),
                 upserts,
                 removes,
                 core: None,
                 remove_core: false,
-                freshness: DirectoryFreshness::Fresh as i32,
+                freshness: DirectoryFreshness::Fresh,
             };
-            g.record_history(
-                rev,
-                StreamEnvironmentResponse {
-                    event: Some(stream_environment_response::Event::Delta(delta.clone())),
-                },
-            );
+            g.record_history(rev, EnvironmentEvent::Delta(delta.clone()));
             delta
         };
 
-        let _ = self.inner.tx.send(StreamEnvironmentResponse {
-            event: Some(stream_environment_response::Event::Delta(delta)),
-        });
+        let _ = self.inner.tx.send(EnvironmentEvent::Delta(delta));
         raw_terminal
     }
 }

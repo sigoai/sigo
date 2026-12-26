@@ -1,23 +1,22 @@
 use super::{
-    BTreeMap, Component, CoreError, CoreSession, CoreTerminal, GIT_READ_TIMEOUT,
-    HERDR_APP_DOC_NAME, HashSet, Path, SCRATCH_CLEANUP_TIMEOUT, SCRATCH_LABEL,
-    SCRATCH_SUMMON_TIMEOUT, StatusCode, SummonScratchResponse, TerminalListParams, TerminalRef,
-    TerminalRunParams, TerminalState, Trailer, Value, VersionedSnapshot, codes, fs,
-    is_valid_absolute_file_path, login_shell, validate_layout_document,
+    BTreeMap, Component, CoreError, CoreSession, CoreTerminal, DomainError, ErrorKind,
+    GIT_READ_TIMEOUT, HERDR_APP_DOC_NAME, HashSet, Path, SCRATCH_CLEANUP_TIMEOUT, SCRATCH_LABEL,
+    SCRATCH_SUMMON_TIMEOUT, Scratch, TerminalListParams, TerminalRef, TerminalRunParams,
+    TerminalState, Value, VersionedSnapshot, codes, fs, is_valid_absolute_file_path, login_shell,
+    validate_layout_document,
 };
-use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
+use sigo_types::id::{CoreId, TerminalId};
 
 // ---------------------------------------------------------------------------
 // Scratch helpers (Decision 0113)
 // ---------------------------------------------------------------------------
 
 pub(super) async fn summon_resolved_scratch(
-    environment_id: &EnvironmentId,
     core_id: &CoreId,
     session: &CoreSession,
     root_path: &str,
     name: &str,
-) -> Result<SummonScratchResponse, Trailer> {
+) -> Result<Scratch, DomainError> {
     let list = tokio::time::timeout(
         SCRATCH_SUMMON_TIMEOUT,
         session.terminal_list(TerminalListParams {
@@ -27,15 +26,15 @@ pub(super) async fn summon_resolved_scratch(
     )
     .await
     .map_err(|_| {
-        Trailer::error(
-            StatusCode::Unavailable,
+        DomainError::new(
+            ErrorKind::Unavailable,
             codes::CORE_UNAVAILABLE,
             "Timed out reading terminal directory.",
         )
     })?
     .map_err(|_| {
-        Trailer::error(
-            StatusCode::Unavailable,
+        DomainError::new(
+            ErrorKind::Unavailable,
             codes::CORE_UNAVAILABLE,
             "Could not read terminal directory.",
         )
@@ -48,12 +47,14 @@ pub(super) async fn summon_resolved_scratch(
         .collect();
 
     if let Some(live) = matches.iter().find(|t| t.state == TerminalState::Live) {
-        return Ok(SummonScratchResponse {
-            reference: Some(TerminalRef {
-                environment_id: environment_id.to_string(),
-                core_id: core_id.to_string(),
-                terminal_id: live.address.clone(),
-            }),
+        return Ok(Scratch {
+            terminal: TerminalRef {
+                core_id: core_id.clone(),
+                terminal_id: live
+                    .address
+                    .parse()
+                    .map_err(|_| super::terminal_unavailable())?,
+            },
             root: root_path.to_owned(),
             name: name.to_owned(),
         });
@@ -84,34 +85,36 @@ pub(super) async fn summon_resolved_scratch(
     let run_res = tokio::time::timeout(SCRATCH_SUMMON_TIMEOUT, session.terminal_run(params))
         .await
         .map_err(|_| {
-            Trailer::error(
-                StatusCode::DeadlineExceeded,
+            DomainError::new(
+                ErrorKind::DeadlineExceeded,
                 codes::OUTCOME_UNKNOWN,
                 "Scratch terminal launch timed out.",
             )
         })?
         .map_err(|err| {
             if err.is_write_outcome_unknown() {
-                Trailer::error(
-                    StatusCode::DeadlineExceeded,
+                DomainError::new(
+                    ErrorKind::DeadlineExceeded,
                     codes::OUTCOME_UNKNOWN,
                     "Scratch terminal launch outcome is unknown.",
                 )
             } else {
-                Trailer::error(
-                    StatusCode::Unavailable,
+                DomainError::new(
+                    ErrorKind::Unavailable,
                     codes::CORE_UNAVAILABLE,
                     format!("Could not start Scratch terminal: {err}"),
                 )
             }
         })?;
 
-    Ok(SummonScratchResponse {
-        reference: Some(TerminalRef {
-            environment_id: environment_id.to_string(),
-            core_id: core_id.to_string(),
-            terminal_id: run_res.address,
-        }),
+    Ok(Scratch {
+        terminal: TerminalRef {
+            core_id: core_id.clone(),
+            terminal_id: run_res
+                .address
+                .parse()
+                .map_err(|_| super::terminal_unavailable())?,
+        },
         root: root_path.to_owned(),
         name: name.to_owned(),
     })

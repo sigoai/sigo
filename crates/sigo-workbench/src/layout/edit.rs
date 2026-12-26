@@ -1,24 +1,23 @@
 use super::{
     Arc, AtomicUsize, BTreeMap, CLOSE_TIMEOUT, CloseMode, Config, CoreError, CoreErrorKind,
     CoreLayoutFeed, CoreSession, CreateBinding, CreateProgress, CreateTerminalPlacement,
-    DocInvalidationReason, Duration, EditLayoutRequest, EditLayoutResponse, FeedSubscription,
-    HERDR_APP_DOC_NAME, HERDR_SEEN_LABEL, HERDR_SPACE_LABEL, HERDR_TAB_LABEL, HashMap, HashSet,
-    LayoutEditOutcome, LayoutEditSettled, LayoutIntent, LayoutManager, LayoutRestored,
+    DocInvalidationReason, DomainError, Duration, ErrorKind, FeedSubscription, HERDR_APP_DOC_NAME,
+    HERDR_SEEN_LABEL, HERDR_SPACE_LABEL, HERDR_TAB_LABEL, HashMap, HashSet, LayoutEditOutcome,
+    LayoutEditSettled, LayoutIntent, LayoutManager, LayoutRestored, LayoutResult,
     LayoutTopicCursor, LayoutTopicReplay, MAX_TOPIC_REPLAY_KEYS, MachineState, MutexExt, Ordering,
     PLACE_ATTEMPTS, ParsedAgentPreset, ParsedCreateTerminal, ParsedIntent, ParsedRestoreClosed,
     ParsedTerminalLaunch, Path, RestoreClosed, RestoreOutcome, SCRATCH_LABEL, StartedTerminal,
-    StatusCode, StdMutex, TERMINAL_NAME_LABEL, TerminalListParams, TerminalState, TerminalStreams,
-    Trailer, Uuid, Value, VersionedSnapshot, WATCH_MACHINE_REFRESH, WATCH_RETRY_MAX,
-    WATCH_RETRY_MIN, already_placed, broadcast, closing_terminals, codes, conflict_response,
-    created_terminal_position, edit_layout_document, edit_layout_response, home_dir, invalid_req,
-    is_existing_dir, layout_ids, layout_shows_terminal, login_shell, map_layout_core_error,
-    nothing_runs_in, parse_proto_intent, read_layout_doc, read_remote_terminal_cwd,
-    read_terminal_cwd, reclaim_terminal, rejected_response, release_closed_terminals,
-    remote_is_existing_dir, resolve_placement_target, restore_closed, route_terminal_address,
-    run_session_terminal, select_machine_by_id, settled_response, strip_machine_address,
-    terminal_created_response, validate_id, watch, write_layout_doc,
+    StdMutex, TERMINAL_NAME_LABEL, TerminalListParams, TerminalState, TerminalStreams, Uuid, Value,
+    VersionedSnapshot, WATCH_MACHINE_REFRESH, WATCH_RETRY_MAX, WATCH_RETRY_MIN, already_placed,
+    broadcast, closing_terminals, codes, conflict_response, created_terminal_position,
+    edit_layout_document, home_dir, invalid_req, is_existing_dir, layout_ids,
+    layout_shows_terminal, login_shell, map_layout_core_error, nothing_runs_in, read_layout_doc,
+    read_remote_terminal_cwd, read_terminal_cwd, reclaim_terminal, rejected_response,
+    release_closed_terminals, remote_is_existing_dir, resolve_placement_target, restore_closed,
+    route_terminal_address, run_session_terminal, select_machine_by_id, settled_response,
+    strip_machine_address, terminal_created_response, watch, write_layout_doc,
 };
-use sigo_types::id::{CoreId, LayoutIntentId, PaneId, TabId, TerminalId};
+use sigo_types::id::{CoreId, LayoutIntentId, TerminalId};
 
 // Assigned at launch so terminal.list can identify a specific dispatch after reply loss.
 const CREATE_LAUNCH_LABEL: &str = "sigo.create-launch";
@@ -203,32 +202,27 @@ impl LayoutManager {
     }
 
     /// Handles `LayoutService/EditLayout`.
-    pub async fn edit_layout(
+    pub(super) async fn edit_layout(
         &self,
-        req: EditLayoutRequest,
+        core_id: CoreId,
+        version: u64,
+        parsed: ParsedIntent,
         may_control: bool,
         state_dir: Option<&Path>,
-    ) -> Result<EditLayoutResponse, Trailer> {
-        validate_id(&req.core_id, "core_id")?;
-        let core_id: CoreId = req
-            .core_id
-            .parse()
-            .map_err(|_| invalid_req("Invalid core_id."))?;
-        let parsed = parse_proto_intent(req.intent)?;
-
+    ) -> Result<LayoutResult, DomainError> {
         let Some((session, on)) = self.resolve_layout_target(&core_id).await else {
-            return Err(Trailer::error(
-                StatusCode::NotFound,
+            return Err(DomainError::new(
+                ErrorKind::NotFound,
                 codes::CORE_UNAVAILABLE,
-                format!("Core `{}` is unavailable.", req.core_id),
+                format!("Core `{core_id}` is unavailable."),
             ));
         };
 
         match parsed {
             ParsedIntent::CreateTerminal(create) => {
                 if !may_control {
-                    return Err(Trailer::error(
-                        StatusCode::PermissionDenied,
+                    return Err(DomainError::new(
+                        ErrorKind::PermissionDenied,
                         codes::CONTROL_DENIED,
                         "Control permission is required to create a terminal.",
                     ));
@@ -244,7 +238,7 @@ impl LayoutManager {
                                 &core_id,
                                 &session,
                                 on.as_deref(),
-                                req.version,
+                                version,
                                 create,
                                 state_dir.as_deref(),
                             )
@@ -254,18 +248,18 @@ impl LayoutManager {
                     .map_err(|_| launch_outcome_unknown())?
             }
             ParsedIntent::RestoreClosed(restore) => {
-                self.handle_restore_closed(&core_id, &session, on.as_deref(), req.version, restore)
+                self.handle_restore_closed(&core_id, &session, on.as_deref(), version, restore)
                     .await
             }
             ParsedIntent::EndIfIdle(intent) => {
                 if !may_control {
-                    return Err(Trailer::error(
-                        StatusCode::PermissionDenied,
+                    return Err(DomainError::new(
+                        ErrorKind::PermissionDenied,
                         codes::CONTROL_DENIED,
                         "Control permission is required to end terminals.",
                     ));
                 }
-                self.handle_end_if_idle(&core_id, &session, on.as_deref(), req.version, intent)
+                self.handle_end_if_idle(&core_id, &session, on.as_deref(), version, intent)
                     .await
             }
             ParsedIntent::CollapseFinishedShell {
@@ -286,15 +280,15 @@ impl LayoutManager {
                 let before = read_layout_doc(&session, on)
                     .await
                     .map_err(|err| map_layout_core_error(&err))?;
-                if before.version != req.version {
-                    return conflict_response(&before);
+                if before.version != version {
+                    return Ok(conflict_response(&before));
                 }
                 if before
                     .value
                     .as_ref()
                     .is_none_or(|doc| closing_terminals(doc, &intent) != [terminal.clone()])
                 {
-                    return settled_response(&before, true, None, None, None);
+                    return Ok(settled_response(&before, true, None, None, None));
                 }
                 match session
                     .terminal_get(route_terminal_address(on, terminal.as_str()))
@@ -306,9 +300,9 @@ impl LayoutManager {
                             && crate::shell_completion::completed_interactive_shell_pane(
                                 &record,
                             ) == Some(pane_id.as_str()) => {}
-                    Ok(_) => return settled_response(&before, true, None, None, None),
+                    Ok(_) => return Ok(settled_response(&before, true, None, None, None)),
                     Err(CoreError::Rpc(err)) if err.is_not_found() => {
-                        return settled_response(&before, true, None, None, None);
+                        return Ok(settled_response(&before, true, None, None, None));
                     }
                     Err(err) => return Err(map_layout_core_error(&err)),
                 }
@@ -317,8 +311,8 @@ impl LayoutManager {
             }
             ParsedIntent::Standard { intent, closing } => {
                 if closing == Some(CloseMode::End) && !may_control {
-                    return Err(Trailer::error(
-                        StatusCode::PermissionDenied,
+                    return Err(DomainError::new(
+                        ErrorKind::PermissionDenied,
                         codes::CONTROL_DENIED,
                         "Control permission is required to end terminals.",
                     ));
@@ -327,7 +321,7 @@ impl LayoutManager {
                     &core_id,
                     &session,
                     on.as_deref(),
-                    req.version,
+                    version,
                     intent,
                     closing,
                 )
@@ -345,12 +339,12 @@ impl LayoutManager {
         on: Option<&str>,
         expected_version: u64,
         intent: LayoutIntent,
-    ) -> Result<EditLayoutResponse, Trailer> {
+    ) -> Result<LayoutResult, DomainError> {
         let before = read_layout_doc(session, on)
             .await
             .map_err(|err| map_layout_core_error(&err))?;
         if before.version != expected_version {
-            return conflict_response(&before);
+            return Ok(conflict_response(&before));
         }
         for address in before
             .value
@@ -363,13 +357,16 @@ impl LayoutManager {
                 && !address.as_str().contains('/')
                 && nothing_runs_in(session, address.as_str()).await;
             if !idle {
-                return Ok(EditLayoutResponse {
-                    result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
-                        snapshot: Some(before.to_proto()?),
-                        needs_confirmation: true,
-                        ..Default::default()
-                    })),
-                });
+                return Ok(LayoutResult::Settled(LayoutEditSettled {
+                    snapshot: before.clone(),
+                    needs_confirmation: true,
+                    obsolete: false,
+                    created_tab_id: None,
+                    created_pane_id: None,
+                    focused_pane_id: None,
+                    release_failures: Vec::new(),
+                    restored: None,
+                }));
             }
         }
         self.handle_standard_edit(
@@ -392,12 +389,12 @@ impl LayoutManager {
         on: Option<&str>,
         expected_version: u64,
         restore: ParsedRestoreClosed,
-    ) -> Result<EditLayoutResponse, Trailer> {
+    ) -> Result<LayoutResult, DomainError> {
         let before = read_layout_doc(session, on)
             .await
             .map_err(|err| map_layout_core_error(&err))?;
         if before.version != expected_version {
-            return conflict_response(&before);
+            return Ok(conflict_response(&before));
         }
 
         let mut exited = HashSet::new();
@@ -430,18 +427,16 @@ impl LayoutManager {
         .ok_or_else(|| invalid_req("Invalid restore_closed.closed_space_json."))?;
 
         let settled = |snapshot: &VersionedSnapshot, obsolete, restored| {
-            Ok(EditLayoutResponse {
-                result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
-                    snapshot: Some(snapshot.to_proto()?),
-                    obsolete,
-                    created_tab_id: None,
-                    created_pane_id: None,
-                    focused_pane_id: None,
-                    release_failures: Vec::new(),
-                    restored,
-                    needs_confirmation: false,
-                })),
-            })
+            Ok(LayoutResult::Settled(LayoutEditSettled {
+                snapshot: snapshot.clone(),
+                obsolete,
+                created_tab_id: None,
+                created_pane_id: None,
+                focused_pane_id: None,
+                release_failures: Vec::new(),
+                restored,
+                needs_confirmation: false,
+            }))
         };
         let (document, place, moved, exited, terminals) = match outcome {
             RestoreOutcome::Gone { .. } => return settled(&before, true, None),
@@ -450,9 +445,9 @@ impl LayoutManager {
                     &before,
                     false,
                     Some(LayoutRestored {
-                        space_id: place.space_id.into_inner(),
-                        tab_id: place.tab_id.into_inner(),
-                        pane_id: place.pane_id.into_inner(),
+                        space_id: place.space_id,
+                        tab_id: place.tab_id,
+                        pane_id: place.pane_id,
                         moved: false,
                         already_open: true,
                         exited: u32::try_from(exited).unwrap_or(u32::MAX),
@@ -475,7 +470,7 @@ impl LayoutManager {
                 let latest = read_layout_doc(session, on)
                     .await
                     .map_err(|err| map_layout_core_error(&err))?;
-                return conflict_response(&latest);
+                return Ok(conflict_response(&latest));
             }
             Err(err) => return Err(map_layout_core_error(&err)),
         };
@@ -500,9 +495,9 @@ impl LayoutManager {
             &snapshot,
             false,
             Some(LayoutRestored {
-                space_id: place.space_id.into_inner(),
-                tab_id: place.tab_id.into_inner(),
-                pane_id: place.pane_id.into_inner(),
+                space_id: place.space_id,
+                tab_id: place.tab_id,
+                pane_id: place.pane_id,
                 moved,
                 already_open: false,
                 exited: u32::try_from(exited).unwrap_or(u32::MAX),
@@ -518,12 +513,12 @@ impl LayoutManager {
         expected_version: u64,
         intent: LayoutIntent,
         closing: Option<CloseMode>,
-    ) -> Result<EditLayoutResponse, Trailer> {
+    ) -> Result<LayoutResult, DomainError> {
         let before = read_layout_doc(session, on)
             .await
             .map_err(|err| map_layout_core_error(&err))?;
         if before.version != expected_version {
-            return conflict_response(&before);
+            return Ok(conflict_response(&before));
         }
 
         self.apply_standard_edit(core_id, session, on, before, intent, closing)
@@ -538,7 +533,7 @@ impl LayoutManager {
         before: VersionedSnapshot,
         intent: LayoutIntent,
         closing: Option<CloseMode>,
-    ) -> Result<EditLayoutResponse, Trailer> {
+    ) -> Result<LayoutResult, DomainError> {
         let expected_version = before.version;
         let closed_terminals = if closing.is_some() {
             before
@@ -559,7 +554,7 @@ impl LayoutManager {
         );
 
         let (obsolete, created_tab_id, created_pane_id, focused_pane_id) = match edited.outcome {
-            LayoutEditOutcome::Conflict => return conflict_response(&before),
+            LayoutEditOutcome::Conflict => return Ok(conflict_response(&before)),
             LayoutEditOutcome::Settled {
                 obsolete,
                 created_tab_id,
@@ -569,18 +564,16 @@ impl LayoutManager {
         };
 
         let Some(after_doc) = edited.after else {
-            return Ok(EditLayoutResponse {
-                result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
-                    snapshot: Some(before.to_proto()?),
-                    obsolete,
-                    created_tab_id: created_tab_id.map(TabId::into_inner),
-                    created_pane_id: created_pane_id.map(PaneId::into_inner),
-                    focused_pane_id: focused_pane_id.map(PaneId::into_inner),
-                    release_failures: Vec::new(),
-                    restored: None,
-                    needs_confirmation: false,
-                })),
-            });
+            return Ok(LayoutResult::Settled(LayoutEditSettled {
+                snapshot: before.clone(),
+                obsolete,
+                created_tab_id,
+                created_pane_id,
+                focused_pane_id,
+                release_failures: Vec::new(),
+                restored: None,
+                needs_confirmation: false,
+            }));
         };
 
         let committed_version =
@@ -590,7 +583,7 @@ impl LayoutManager {
                     let latest = read_layout_doc(session, on)
                         .await
                         .map_err(|err| map_layout_core_error(&err))?;
-                    return conflict_response(&latest);
+                    return Ok(conflict_response(&latest));
                 }
                 Err(err) => return Err(map_layout_core_error(&err)),
             };
@@ -626,18 +619,16 @@ impl LayoutManager {
             self.notify(core_id, snapshot.clone());
         }
 
-        Ok(EditLayoutResponse {
-            result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
-                snapshot: Some(snapshot.to_proto()?),
-                obsolete,
-                created_tab_id: created_tab_id.map(TabId::into_inner),
-                created_pane_id: created_pane_id.map(PaneId::into_inner),
-                focused_pane_id: focused_pane_id.map(PaneId::into_inner),
-                release_failures,
-                restored: None,
-                needs_confirmation: false,
-            })),
-        })
+        Ok(LayoutResult::Settled(LayoutEditSettled {
+            snapshot: snapshot.clone(),
+            obsolete,
+            created_tab_id,
+            created_pane_id,
+            focused_pane_id,
+            release_failures,
+            restored: None,
+            needs_confirmation: false,
+        }))
     }
 
     async fn run_create_operation(
@@ -648,7 +639,7 @@ impl LayoutManager {
         expected_version: u64,
         req: ParsedCreateTerminal,
         state_dir: Option<&Path>,
-    ) -> Result<EditLayoutResponse, Trailer> {
+    ) -> Result<LayoutResult, DomainError> {
         let key = (core_id.to_owned(), req.id.clone());
         let previous = {
             use std::collections::hash_map::Entry;
@@ -792,7 +783,7 @@ impl LayoutManager {
         core_id: &CoreId,
         intent_id: &LayoutIntentId,
         binding: &CreateBinding,
-    ) -> Result<EditLayoutResponse, Trailer> {
+    ) -> Result<LayoutResult, DomainError> {
         let settled = tokio::time::timeout(Duration::from_secs(3), async {
             for delay in RECONCILE_DELAYS_MS {
                 if delay != 0 {
@@ -837,7 +828,7 @@ impl LayoutManager {
         req: ParsedCreateTerminal,
         state_dir: Option<&Path>,
         progress: &mut CreateProgress,
-    ) -> Result<EditLayoutResponse, Trailer> {
+    ) -> Result<LayoutResult, DomainError> {
         let initial = read_layout_doc(session, on)
             .await
             .map_err(|err| map_layout_core_error(&err))?;
@@ -849,7 +840,7 @@ impl LayoutManager {
             return terminal_created_response(&initial, position, &req.id);
         }
         if initial.version != expected_version {
-            return conflict_response(&initial);
+            return Ok(conflict_response(&initial));
         }
 
         let initial_doc = initial
@@ -861,7 +852,7 @@ impl LayoutManager {
         }
 
         let Some(target) = resolve_placement_target(&initial_doc, &req.placement) else {
-            return settled_response(&initial, true, None, None, None);
+            return Ok(settled_response(&initial, true, None, None, None));
         };
 
         let inherit = matches!(
@@ -1111,7 +1102,7 @@ impl LayoutManager {
                 })
             {
                 reclaim().await;
-                return settled_response(&current, true, None, None, None);
+                return Ok(settled_response(&current, true, None, None, None));
             }
 
             let edited = edit_layout_document(
@@ -1127,7 +1118,7 @@ impl LayoutManager {
                     edited.outcome,
                     LayoutEditOutcome::Settled { obsolete: true, .. }
                 );
-                return settled_response(&current, obsolete, None, None, None);
+                return Ok(settled_response(&current, obsolete, None, None, None));
             };
 
             let Some(position) =
@@ -1219,7 +1210,7 @@ impl CreateBinding {
     }
 }
 
-fn placement_labels(req: &ParsedCreateTerminal) -> Result<BTreeMap<String, String>, Trailer> {
+fn placement_labels(req: &ParsedCreateTerminal) -> Result<BTreeMap<String, String>, DomainError> {
     let ids = layout_ids(&req.id).ok_or_else(|| invalid_req("Invalid intent.id."))?;
     let target_space_id = match &req.placement {
         CreateTerminalPlacement::Space { .. } => ids.space_id.clone(),
@@ -1259,7 +1250,7 @@ fn placement_labels(req: &ParsedCreateTerminal) -> Result<BTreeMap<String, Strin
     Ok(labels)
 }
 
-fn parse_launch_address(on: Option<&str>, address: &str) -> Result<TerminalId, Trailer> {
+fn parse_launch_address(on: Option<&str>, address: &str) -> Result<TerminalId, DomainError> {
     strip_machine_address(on, address)
         .parse()
         .map_err(|_| launch_outcome_unknown())
@@ -1280,16 +1271,12 @@ fn create_write_uncertain(err: &CoreError) -> bool {
     }
 }
 
-fn launch_outcome_unknown() -> Trailer {
+fn launch_outcome_unknown() -> DomainError {
     create_outcome_unknown(
         "Terminal creation is unconfirmed. Check the layout and terminal list for the original terminal.",
     )
 }
 
-fn create_outcome_unknown(message: &str) -> Trailer {
-    Trailer::error(
-        StatusCode::DeadlineExceeded,
-        codes::OUTCOME_UNKNOWN,
-        message,
-    )
+fn create_outcome_unknown(message: &str) -> DomainError {
+    DomainError::new(ErrorKind::DeadlineExceeded, codes::OUTCOME_UNKNOWN, message)
 }

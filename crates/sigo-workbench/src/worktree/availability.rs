@@ -1,5 +1,5 @@
 use super::{
-    AgentPresetAvailability, Command, CoreSession, Duration, GetAgentAvailabilityResponse,
+    AgentAvailability, AgentPresetAvailability, Command, CoreSession, Duration,
     HOST_RUNTIME_DISCOVERY_COMMAND, HashMap, PROBE_MARKER, PROBE_TIMEOUT, Stdio, login_shell,
 };
 
@@ -7,7 +7,7 @@ use super::{
 // Agent availability (ADR-0057)
 // ---------------------------------------------------------------------------
 
-pub(super) async fn probe_local_agent_availability() -> Option<GetAgentAvailabilityResponse> {
+pub(super) async fn probe_local_agent_availability() -> Option<AgentAvailability> {
     let shell = login_shell();
     let stdout = run_login_shell_fd4(&shell, HOST_RUNTIME_DISCOVERY_COMMAND, PROBE_TIMEOUT).await?;
     Some(parse_agent_availability_output(&stdout))
@@ -16,7 +16,7 @@ pub(super) async fn probe_local_agent_availability() -> Option<GetAgentAvailabil
 pub(super) async fn probe_remote_agent_availability(
     session: &CoreSession,
     machine_name: &str,
-) -> Option<GetAgentAvailabilityResponse> {
+) -> Option<AgentAvailability> {
     let argv = target_login_argv(HOST_RUNTIME_DISCOVERY_COMMAND);
     let timeout_secs = u32::try_from(PROBE_TIMEOUT.as_secs().max(1)).unwrap_or(u32::MAX);
     let res = session
@@ -68,7 +68,7 @@ pub(super) async fn run_login_shell_fd4(
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-pub(super) fn parse_agent_availability_output(output: &str) -> GetAgentAvailabilityResponse {
+pub(super) fn parse_agent_availability_output(output: &str) -> AgentAvailability {
     let mut found: HashMap<&str, bool> = HashMap::new();
     for line in output.lines() {
         let trimmed = line.strip_suffix('\r').unwrap_or(line);
@@ -89,13 +89,13 @@ pub(super) fn parse_agent_availability_output(output: &str) -> GetAgentAvailabil
 
     let status_of = |id: &str| {
         if found.get(id).copied().unwrap_or(false) {
-            AgentPresetAvailability::Available as i32
+            AgentPresetAvailability::Available
         } else {
-            AgentPresetAvailability::Missing as i32
+            AgentPresetAvailability::Missing
         }
     };
 
-    GetAgentAvailabilityResponse {
+    AgentAvailability {
         claude: status_of("claude-code"),
         codex: status_of("codex"),
         opencode: status_of("opencode"),

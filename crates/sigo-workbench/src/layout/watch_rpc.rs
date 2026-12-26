@@ -1,11 +1,29 @@
 use super::{
-    BTreeMap, Duration, HashMap, HashSet, LayoutCaughtUp, LayoutManager, LayoutPatch,
-    MAX_WATCH_CORES, ResponseSink, RpcContext, StatusCode, Trailer, Value, VersionedSnapshot,
-    WatchLayoutRequest, WatchLayoutResponse, build_layout_view_value, codes, diff_topic_value,
+    BTreeMap, CoreId, Duration, HashMap, HashSet, LayoutManager, LayoutTopicCursor,
+    MAX_WATCH_CORES, Value, VersionedSnapshot, build_layout_view_value, codes, diff_topic_value,
     home_dir, invalid_req, mpsc, read_layout_doc, space_places, validate_id,
 };
+use sigo_protocol::layout::v1::{
+    LayoutCaughtUp, LayoutPatch, WatchLayoutRequest, WatchLayoutResponse,
+};
+use sigo_rpc::{ResponseSink, RpcContext, StatusCode, Trailer};
 
-use sigo_types::id::CoreId;
+impl From<LayoutTopicCursor> for sigo_protocol::layout::v1::LayoutTopicCursor {
+    fn from(cursor: LayoutTopicCursor) -> Self {
+        Self {
+            generation: cursor.generation,
+            seq: cursor.seq,
+        }
+    }
+}
+impl From<sigo_protocol::layout::v1::LayoutTopicCursor> for LayoutTopicCursor {
+    fn from(cursor: sigo_protocol::layout::v1::LayoutTopicCursor) -> Self {
+        Self {
+            generation: cursor.generation,
+            seq: cursor.seq,
+        }
+    }
+}
 
 impl LayoutManager {
     /// Handles `LayoutService/WatchLayout` (server-streaming RPC).
@@ -17,7 +35,7 @@ impl LayoutManager {
         ctx: &RpcContext,
     ) -> Result<(), Trailer> {
         let unique_ids = parse_watch_cores(req.core_ids)?;
-        let topic_mode = req.resume_cursor.is_some();
+        let resume = req.resume_cursor.map(Into::into);
         let mut topic_key = unique_ids.clone();
         topic_key.sort();
 
@@ -80,9 +98,9 @@ impl LayoutManager {
         }
 
         let (initial_cursor, resumed_views) =
-            self.checkpoint_topic(&topic_key, &current_views, req.resume_cursor.as_ref());
+            self.checkpoint_topic(&topic_key, &current_views, resume.as_ref());
 
-        if topic_mode {
+        if resume.is_some() {
             if let Some(before_views) = resumed_views {
                 if before_views != current_views {
                     for (core_id, fresh, places, repositories_json, pending_repositories) in
@@ -102,7 +120,7 @@ impl LayoutManager {
                                     snapshot: None,
                                     places: HashMap::new(),
                                     home: None,
-                                    cursor: Some(initial_cursor.clone()),
+                                    cursor: Some(initial_cursor.clone().into()),
                                     caught_up: None,
                                     patch: Some(LayoutPatch {
                                         core_id: core_id.to_string(),
@@ -122,7 +140,7 @@ impl LayoutManager {
                             snapshot: Some(fresh.to_proto()?),
                             places: places.clone(),
                             home: home.clone(),
-                            cursor: Some(initial_cursor.clone()),
+                            cursor: Some(initial_cursor.clone().into()),
                             caught_up: None,
                             patch: None,
                             repositories_json: repositories_json.clone(),
@@ -142,7 +160,7 @@ impl LayoutManager {
                         snapshot: Some(fresh.to_proto()?),
                         places: places.clone(),
                         home: home.clone(),
-                        cursor: Some(initial_cursor.clone()),
+                        cursor: Some(initial_cursor.clone().into()),
                         caught_up: None,
                         patch: None,
                         repositories_json: repositories_json.clone(),
@@ -158,9 +176,9 @@ impl LayoutManager {
                 snapshot: None,
                 places: HashMap::new(),
                 home: None,
-                cursor: Some(initial_cursor.clone()),
+                cursor: Some(initial_cursor.clone().into()),
                 caught_up: Some(LayoutCaughtUp {
-                    cursor: Some(initial_cursor),
+                    cursor: Some(initial_cursor.into()),
                 }),
                 patch: None,
                 repositories_json: HashMap::new(),
@@ -178,7 +196,7 @@ impl LayoutManager {
                     snapshot: Some(fresh.to_proto()?),
                     places: places.clone(),
                     home: home.clone(),
-                    cursor: Some(initial_cursor.clone()),
+                    cursor: Some(initial_cursor.clone().into()),
                     caught_up: None,
                     patch: None,
                     repositories_json: repositories_json.clone(),
@@ -248,7 +266,7 @@ impl LayoutManager {
                             snapshot: Some(snap.to_proto()?),
                             places,
                             home: home.clone(),
-                            cursor: Some(next_cursor),
+                            cursor: Some(next_cursor.into()),
                             caught_up: None,
                             patch: None,
                             repositories_json,
@@ -296,7 +314,7 @@ impl LayoutManager {
                     let prev_view = current_views.insert(core_id.clone(), next_view.clone());
                     last_snapshots.insert(core_id.clone(), snap.clone());
                     let (next_cursor, _) = self.checkpoint_topic(&topic_key, &current_views, None);
-                    let frame = if topic_mode
+                    let frame = if resume.is_some()
                         && let Some(ref before) = prev_view
                         && let Some(ops) = diff_topic_value(before, &next_view)
                         && let Ok(patch_json) = serde_json::to_string(&ops)
@@ -306,7 +324,7 @@ impl LayoutManager {
                             snapshot: None,
                             places: HashMap::new(),
                             home: None,
-                            cursor: Some(next_cursor),
+                            cursor: Some(next_cursor.into()),
                             caught_up: None,
                             patch: Some(LayoutPatch {
                                 core_id: core_id.to_string(),
@@ -321,7 +339,7 @@ impl LayoutManager {
                             snapshot: Some(snap.to_proto()?),
                             places,
                             home: home.clone(),
-                            cursor: Some(next_cursor),
+                            cursor: Some(next_cursor.into()),
                             caught_up: None,
                             patch: None,
                             repositories_json,

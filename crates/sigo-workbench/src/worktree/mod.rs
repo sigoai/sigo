@@ -25,17 +25,9 @@ use herdr_client::types::{
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sigo_protocol::terminals::v1::{
-    AgentPresetAvailability, EnterWorktreeRequest, EnterWorktreeResponse,
-    GetAgentAvailabilityRequest, GetAgentAvailabilityResponse, GetWorktreeCatalogRequest,
-    GetWorktreeCatalogResponse, RemoveScratchRequest, RemoveScratchResponse, RemoveWorktreeRequest,
-    RemoveWorktreeResponse, SummonScratchRequest, SummonScratchResponse, TerminalRef,
-    WorktreeBranchPlanKind, WorktreeCatalogCheckout, WorktreeCatalogKind, WorktreeIntent,
-    WorktreeIntentKind, WorktreeRemovalRefusal, WorktreeService, WorktreeSource, WorktreeSpaceRef,
-    enter_worktree_request, summon_scratch_request,
-};
-use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
 use sigo_types::error::codes;
+use sigo_types::error::{DomainError, ErrorKind};
+use sigo_types::id::{CoreId, EnvironmentId, SpaceId, TerminalRef};
 use tokio::process::Command;
 use tokio::sync::{Mutex, watch};
 
@@ -121,15 +113,110 @@ enum PathKind {
     Other,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AgentPresetAvailability {
+    Available,
+    Missing,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct AgentAvailability {
+    claude: AgentPresetAvailability,
+    codex: AgentPresetAvailability,
+    opencode: AgentPresetAvailability,
+    antigravity: AgentPresetAvailability,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WorktreeBranchPlanKind {
+    Open,
+    ExistingBranch,
+    NewBranch,
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+enum WorktreeRemovalRefusal {
+    #[default]
+    Unspecified,
+    RemoteMachine,
+    NoFolder,
+    NotWorktree,
+    MainCheckout,
+    Locked,
+    Shared,
+    ChangedFiles,
+}
+
+struct WorktreeCatalogCheckout {
+    path: String,
+    branch: Option<String>,
+    head: Option<String>,
+    space: Option<(SpaceId, String)>,
+}
+
+enum Catalog {
+    NotGit,
+    Repository {
+        source: WorktreeLocation,
+        main: String,
+        checkouts: Vec<WorktreeCatalogCheckout>,
+        intent: Option<BranchIntent>,
+    },
+}
+
+struct EnteredWorktree {
+    space_id: SpaceId,
+    checkout: String,
+    snapshot: VersionedSnapshot,
+}
+
+enum Choice {
+    Open(String),
+    Branch {
+        branch: String,
+        kind: WorktreeBranchPlanKind,
+        path: String,
+    },
+}
+
+struct Removal {
+    core_id: CoreId,
+    space_id: SpaceId,
+    expected_path: Option<String>,
+    check_only: bool,
+    discard_changes: bool,
+}
+
+struct RemovalResult {
+    removed: bool,
+    path: String,
+    branch: String,
+    changed_files: u32,
+    refusal: WorktreeRemovalRefusal,
+}
+
+enum ScratchTarget {
+    Terminal(TerminalRef),
+    File { core_id: CoreId, path: String },
+    Space { core_id: CoreId, space_id: SpaceId },
+}
+
+#[derive(Clone)]
+struct Scratch {
+    terminal: TerminalRef,
+    root: String,
+    name: String,
+}
+
 #[derive(Clone, Debug)]
 struct LocalAvailabilityCache {
-    availability: GetAgentAvailabilityResponse,
+    availability: AgentAvailability,
     last_background_refresh: Option<Instant>,
 }
 
-type ScratchInFlightOutcome = Result<SummonScratchResponse, Trailer>;
+type ScratchInFlightOutcome = Result<Scratch, DomainError>;
 type ScratchInFlightMap =
-    HashMap<(sigo_types::id::CoreId, String), watch::Receiver<Option<ScratchInFlightOutcome>>>;
+    HashMap<(CoreId, String), watch::Receiver<Option<ScratchInFlightOutcome>>>;
 
 /// Shared Worktree, Scratch, and Agent availability service owned by `sigo-daemon`.
 #[derive(Clone)]
@@ -137,13 +224,11 @@ pub struct WorktreeManager {
     config: Config,
     streams: TerminalStreams,
     layout: LayoutManager,
-    enter_locks: Arc<Mutex<HashMap<sigo_types::id::CoreId, Arc<Mutex<()>>>>>,
-    uncertain_launches:
-        Arc<Mutex<HashSet<(sigo_types::id::CoreId, sigo_types::id::LayoutIntentId)>>>,
+    enter_locks: Arc<Mutex<HashMap<CoreId, Arc<Mutex<()>>>>>,
+    uncertain_launches: Arc<Mutex<HashSet<(CoreId, sigo_types::id::LayoutIntentId)>>>,
     scratch_in_flight: Arc<Mutex<ScratchInFlightMap>>,
     local_availability: Arc<Mutex<Option<LocalAvailabilityCache>>>,
-    remembered_availability:
-        Arc<Mutex<HashMap<sigo_types::id::CoreId, GetAgentAvailabilityResponse>>>,
+    remembered_availability: Arc<Mutex<HashMap<CoreId, AgentAvailability>>>,
 }
 
 mod availability;
@@ -152,8 +237,8 @@ mod git;
 mod helpers;
 mod removal;
 mod repo;
+mod rpc;
 mod scratch_support;
-mod service;
 mod service_ops;
 mod worktree_ops;
 
@@ -163,13 +248,12 @@ mod tests;
 pub(crate) use repo::{
     add_new_worktree, project_space_repositories, space_repositories_fingerprint,
 };
-pub use service::WorktreeRpcService;
+pub use rpc::WorktreeRpcService;
 
 use availability::{probe_local_agent_availability, probe_remote_agent_availability};
 use enter_support::{
-    branch_intent_to_proto, build_enter_response, deterministic_worktree_intent_id,
-    find_spaces_for_checkouts, layout_has_space, recover_worktree_terminal,
-    resolve_or_create_branch_checkout,
+    build_enter_response, deterministic_worktree_intent_id, find_spaces_for_checkouts,
+    layout_has_space, recover_worktree_terminal, resolve_or_create_branch_checkout,
 };
 use git::{
     CheckoutError, GitOutput, checkout_worktree, compute_branch_intent, git_behind_count,
@@ -179,7 +263,7 @@ use git::{
 use helpers::{
     canonicalize_path, invalid_req, is_valid_absolute_file_path, local_path_kind, login_shell,
     parent_directory_of_file, path_basename, same_root_or_canonical, short_sha,
-    terminal_unavailable, validate_id, validate_path, validate_scratch_ref,
+    terminal_unavailable, validate_id, validate_path,
 };
 use scratch_support::{
     authorize_file_pane_target, collect_space_terminals, kill_and_rm_terminal, read_layout_doc,

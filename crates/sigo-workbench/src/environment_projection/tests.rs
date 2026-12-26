@@ -18,7 +18,7 @@ fn mk_proj_term(address: &str, name: &str) -> ProjectedTerminal {
         terminal_id: address.to_owned(),
         name: Some(name.to_owned()),
         title: name.to_owned(),
-        state: "live".to_owned(),
+        state: TerminalLifecycle::Live,
         cwd: Some("/srv".to_owned()),
         exit_code: None,
         finished_at_ms: None,
