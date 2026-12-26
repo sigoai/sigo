@@ -104,7 +104,7 @@ const snapshot: BotReadSnapshotPlaintext = {
     memoryUpdatedAt: 1,
     memoryUpdatedBy: "user",
     memoryNoteCount: 0,
-    autonomyLevel: "routine_questions",
+    autonomyLevel: "answer_for_me",
     guardrails: [],
   },
   items: [item(4), item(5)],

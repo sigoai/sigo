@@ -4,10 +4,11 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 
 import { Button, Input } from "../ui/index.ts";
+import { DelegatedAnswerRow, GuardrailCard, QuestionCard } from "./bot-agent-request-cards.tsx";
 
 export function BotLocalTaskCards({
   botName,
-  tasks: { decisions, failed, retry, decide },
+  tasks: { decisions, answered, failed, retry, decide },
   onNotice,
 }: {
   readonly botName: string;
@@ -26,6 +27,15 @@ export function BotLocalTaskCards({
           </Button>
         </View>
       )}
+      {answered.map((answer) => (
+        <DelegatedAnswerRow
+          key={answer.key}
+          botName={botName}
+          answer={answer}
+          decide={decide}
+          onNotice={onNotice}
+        />
+      ))}
       {decisions.map((decision) => (
         <View
           key={decision.key}
@@ -33,14 +43,26 @@ export function BotLocalTaskCards({
           className="gap-3 rounded-xl bg-surface-card p-3.5"
         >
           <View className="gap-1">
-            <Text className="text-label font-semibold text-fg-muted">
-              {decision.kind === "review" ? `Result r${decision.revision.number}` : "Not finished"}
-            </Text>
+            <Text className="text-label font-semibold text-fg-muted">{labelOf(decision)}</Text>
             <Text accessibilityRole="header" className="text-body font-semibold text-fg">
               {decision.task.title}
             </Text>
           </View>
-          {decision.kind === "review" ? (
+          {decision.kind === "question" && (
+            <QuestionCard decision={decision} decide={decide} onNotice={onNotice} />
+          )}
+          {decision.kind === "guardrail" && (
+            <GuardrailCard decision={decision} decide={decide} onNotice={onNotice} />
+          )}
+          {decision.kind === "failure" && (
+            <FailureCard
+              botName={botName}
+              decision={decision}
+              decide={decide}
+              onNotice={onNotice}
+            />
+          )}
+          {decision.kind === "review" && (
             <>
               <AgentWords text={decision.revision.summary} />
               <Button
@@ -50,7 +72,7 @@ export function BotLocalTaskCards({
                 onPress={() => {
                   onNotice(null);
                   decide.mutate(
-                    { decision },
+                    { action: "accept", decision },
                     {
                       onError: () =>
                         onNotice("Could not accept the result. Check it and try again."),
@@ -61,18 +83,24 @@ export function BotLocalTaskCards({
                 {`Accept r${decision.revision.number}`}
               </Button>
             </>
-          ) : (
-            <FailureCard
-              botName={botName}
-              decision={decision}
-              decide={decide}
-              onNotice={onNotice}
-            />
           )}
         </View>
       ))}
     </View>
   );
+}
+
+function labelOf(decision: LocalTaskDecision): string {
+  switch (decision.kind) {
+    case "review":
+      return `Result r${decision.revision.number}`;
+    case "failure":
+      return "Not finished";
+    case "question":
+      return "Question";
+    case "guardrail":
+      return "Needs your approval";
+  }
 }
 
 /** Text from an agent or a tool, shown as it is and never as Markdown. */
@@ -124,7 +152,7 @@ function FailureCard({
         onPress={() => {
           onNotice(null);
           decide.mutate(
-            { decision, text: answer },
+            { action: "tell_bot", decision, text: answer },
             { onError: () => onNotice(`Could not tell ${botName}. Try again.`) },
           );
         }}

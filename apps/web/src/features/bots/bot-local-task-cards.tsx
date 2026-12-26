@@ -2,17 +2,20 @@ import type { LocalTaskDecision, LocalTaskDecisions } from "@sigo/bots/headless"
 import { useState, type SubmitEvent } from "react";
 
 import { Button, Input, toast } from "../../ui/index.ts";
+import { DelegatedAnswers, GuardrailCard, QuestionCard } from "./bot-agent-request-cards.tsx";
 
 /** Results to accept and failed work to answer, below the conversation. SIGO-1328 brings the real review. */
 export function BotLocalTaskCards({
   botName,
-  tasks: { decisions, failed, retry, decide },
+  tasks,
 }: {
   readonly botName: string;
   readonly tasks: LocalTaskDecisions;
 }) {
+  const { decisions, failed, retry, decide } = tasks;
   return (
     <>
+      <DelegatedAnswers botName={botName} tasks={tasks} />
       {failed && (
         <p role="alert" className="m-0 flex items-center gap-2 text-body text-fg-muted">
           Could not read the Tasks of {botName}.
@@ -36,7 +39,12 @@ export function BotLocalTaskCards({
               {decision.task.title}
             </h3>
           </div>
-          {decision.kind === "review" ? (
+          {decision.kind === "question" && <QuestionCard decision={decision} decide={decide} />}
+          {decision.kind === "guardrail" && <GuardrailCard decision={decision} decide={decide} />}
+          {decision.kind === "failure" && (
+            <FailureCard botName={botName} decision={decision} decide={decide} />
+          )}
+          {decision.kind === "review" && (
             <>
               <AgentWords text={decision.revision.summary} />
               <div className="flex justify-end">
@@ -47,7 +55,7 @@ export function BotLocalTaskCards({
                   disabled={decide.isPending}
                   onClick={() =>
                     decide.mutate(
-                      { decision },
+                      { action: "accept", decision },
                       {
                         onError: () =>
                           toast.error("Could not accept the result. Check it and try again."),
@@ -59,8 +67,6 @@ export function BotLocalTaskCards({
                 </Button>
               </div>
             </>
-          ) : (
-            <FailureCard botName={botName} decision={decision} decide={decide} />
           )}
         </section>
       ))}
@@ -69,7 +75,16 @@ export function BotLocalTaskCards({
 }
 
 function labelOf(decision: LocalTaskDecision): string {
-  return decision.kind === "review" ? `Result r${decision.revision.number}` : "Not finished";
+  switch (decision.kind) {
+    case "review":
+      return `Result r${decision.revision.number}`;
+    case "failure":
+      return "Not finished";
+    case "question":
+      return "Question";
+    case "guardrail":
+      return "Needs your approval";
+  }
 }
 
 /** Text from an agent or a tool, shown as it is and never as Markdown. */
@@ -99,7 +114,7 @@ function FailureCard({
     const answer = text.trim();
     if (!answer || decide.isPending) return;
     decide.mutate(
-      { decision, text: answer },
+      { action: "tell_bot", decision, text: answer },
       { onError: () => toast.error(`Could not tell ${botName}. Try again.`) },
     );
   }

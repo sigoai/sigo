@@ -1,15 +1,17 @@
 import { z } from "zod";
 
-/** Autonomy level governing which Run questions a Bot may answer automatically via DelegatedAnswer. */
-export const BOT_AUTONOMY_LEVELS = [
-  "ask_everything",
-  "routine_questions",
-  "all_except_guardrails",
-] as const;
+/** Who answers what an agent asks: the Bot where it can, or always the owner. */
+export const BOT_AUTONOMY_LEVELS = ["answer_for_me", "ask_everything"] as const;
 
 export type BotAutonomyLevel = (typeof BOT_AUTONOMY_LEVELS)[number];
 
 export const botAutonomyLevelSchema: z.ZodType<BotAutonomyLevel> = z.enum(BOT_AUTONOMY_LEVELS);
+
+/** Reads the level of a Bot. An older Sigo on the computer had two levels at which the Bot answers. */
+export const storedBotAutonomyLevelSchema: z.ZodType<BotAutonomyLevel> = z.union([
+  z.enum(BOT_AUTONOMY_LEVELS),
+  z.enum(["routine_questions", "all_except_guardrails"]).transform(() => "answer_for_me" as const),
+]);
 
 /** Canonical IDs of the three default non-delegable Guardrails enabled on every new Bot (Decision 0052). */
 export const DEFAULT_GUARDRAIL_IDS = ["merge_main", "signin_2fa", "max_run_duration"] as const;

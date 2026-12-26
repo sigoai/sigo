@@ -50,7 +50,7 @@ const sampleBot: BotSummary = {
   memoryUpdatedAt: 1_500,
   memoryUpdatedBy: "bot",
   memoryNoteCount: 2,
-  autonomyLevel: "routine_questions",
+  autonomyLevel: "answer_for_me",
   guardrails: [],
 };
 
@@ -151,19 +151,19 @@ describe("BotHomePanel settings view (DeskBotMaterials view=settings)", () => {
     expect(screen.getByRole("menuitem", { name: "Resume Bot" })).toBeTruthy();
   });
 
-  test("Decides by itself is a value menu that explains each choice", async () => {
+  test("When an agent asks is a value menu that explains each choice", async () => {
     const user = userEvent.setup();
     const { onUpdateAutonomy } = renderSettings();
 
-    const trigger = screen.getByRole("button", { name: "Decides by itself: Everyday questions" });
+    const trigger = screen.getByRole("button", { name: "When an agent asks: Answer for me" });
     await user.click(trigger);
-    expect(screen.getByText("Asks you only about choices for the product.")).toBeTruthy();
     expect(
-      screen
-        .getByRole("menuitemradio", { name: /^Everyday questions/ })
-        .getAttribute("aria-checked"),
+      screen.getByText("The Bot answers what it can judge and brings you the rest."),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("menuitemradio", { name: /^Answer for me/ }).getAttribute("aria-checked"),
     ).toBe("true");
-    await user.click(screen.getByRole("menuitemradio", { name: /^Nothing/ }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Ask me everything/ }));
     expect(onUpdateAutonomy).toHaveBeenCalledWith("ask_everything");
   });
 

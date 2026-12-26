@@ -30,19 +30,14 @@ const AUTONOMY_OPTIONS: readonly {
   readonly description: string;
 }[] = [
   {
+    id: "answer_for_me",
+    label: "Answer for me",
+    description: "The Bot answers what it can judge and brings you the rest.",
+  },
+  {
     id: "ask_everything",
-    label: "Nothing",
-    description: "Stops and asks you every time.",
-  },
-  {
-    id: "routine_questions",
-    label: "Everyday questions",
-    description: "Asks you only about choices for the product.",
-  },
-  {
-    id: "all_except_guardrails",
-    label: "Everything else",
-    description: "Asks you only what it always asks first.",
+    label: "Ask me everything",
+    description: "Every question of an agent comes to you.",
   },
 ];
 
@@ -145,14 +140,17 @@ export function BotSettingsView({
         modelReadiness={modelReadiness}
       />
 
-      <BotSettingsSection label="Working alone">
+      <BotSettingsSection
+        label="Working alone"
+        description={`${bot.name} answers this agent for you. The agent keeps your access; Sigo does not sandbox it.`}
+      >
         <div className={BOT_SETTINGS_ROW_CLASS}>
-          <BotSettingsRowText title="Decides by itself" />
+          <BotSettingsRowText title="When an agent asks" />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                aria-label={`Decides by itself: ${autonomy?.label}`}
+                aria-label={`When an agent asks: ${autonomy?.label}`}
                 data-slot="bot-autonomy-menu"
                 disabled={updatingPolicy}
                 className={BOT_SETTINGS_VALUE_MENU_CLASS}

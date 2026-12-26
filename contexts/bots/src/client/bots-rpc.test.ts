@@ -68,7 +68,7 @@ function makeProtoSummary(id = "bot_123456abcdef", name = "Nova", status = "acti
     memoryUpdatedAt: now,
     memoryUpdatedBy: "user",
     memoryNoteCount: 1,
-    autonomyLevel: "routine_questions",
+    autonomyLevel: "answer_for_me",
     guardrails: createDefaultBotGuardrails().map((rule) => ({
       id: rule.id,
       label: rule.label,
@@ -210,6 +210,23 @@ describe("BotsService client", () => {
 
     const deleted = await deleteBot(rpc, "bot_123456abcdef");
     expect(deleted).toEqual({ deleted: true, botId: "bot_123456abcdef" });
+  });
+
+  it("reads the level of a computer with an older Sigo", async () => {
+    const levels = ["ask_everything", "routine_questions", "all_except_guardrails"];
+    const rpc = await serveTestRpc((server) => {
+      server.handleUnary(BotsService.method.listBots, async () => ({
+        environmentId: "env-local",
+        revision: 1,
+        bots: levels.map((autonomyLevel) => Object.assign(makeProtoSummary(), { autonomyLevel })),
+      }));
+    });
+    const { bots } = await listBots(rpc);
+    expect(bots.map(({ autonomyLevel }) => autonomyLevel)).toEqual([
+      "ask_everything",
+      "answer_for_me",
+      "answer_for_me",
+    ]);
   });
 
   it("surfaces structured runtime_unavailable errors cleanly", async () => {

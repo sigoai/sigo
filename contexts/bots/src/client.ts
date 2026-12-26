@@ -11,7 +11,10 @@ export {
 export {
   acceptDelivery,
   answerTaskFailure,
+  answerAgentRequest,
   cancelLocalTask,
+  correctAgentAnswer,
+  decideAgentGuardrail,
   editLocalTask,
   listLocalTasks,
   requestDeliveryChanges,

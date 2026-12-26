@@ -1,6 +1,8 @@
 import { BOT_CONVERSATION_PROTOCOL_VERSION } from "@sigo/bots/contract";
 import { useBotConversationSubscription, useLocalTaskDecisions } from "@sigo/bots/headless";
 import {
+  AgentRequestKind,
+  AgentRequestState,
   DaemonRpcError,
   DeliveryReviewState,
   LocalTaskState,
@@ -51,6 +53,36 @@ const failed = {
   openDecisions: [{ decision: { case: "failedAttemptId", value: "a1" } }],
 };
 
+const question = {
+  id: "q1",
+  attemptId: "a1",
+  kind: AgentRequestKind.QUESTION,
+  state: AgentRequestState.WAITS_FOR_OWNER,
+  questions: [
+    {
+      text: "Which color?",
+      several: false,
+      options: [{ label: "Red" }, { label: "Blue" }],
+      ownWords: true,
+    },
+    { text: "Which sizes?", several: true, options: [{ label: "S" }, { label: "M" }] },
+  ],
+};
+const asking = {
+  ...working,
+  state: LocalTaskState.NEEDS_YOU,
+  openDecisions: [{ decision: { case: "questionRequestId", value: "q1" } }],
+  agentRequests: [question],
+};
+
+const DECISIONS = new Set([
+  "AcceptDelivery",
+  "AnswerTaskFailure",
+  "AnswerAgentRequest",
+  "DecideAgentGuardrail",
+  "CorrectAgentAnswer",
+]);
+
 type Answer = object | Error;
 
 /** The cards of one Bot on a computer that holds `tasks` and tells of every change. */
@@ -81,7 +113,7 @@ function showCards(first: Answer) {
         reads += 1;
         return { tasks: [answer(listed)] };
       }
-      if (method === "AcceptDelivery" || method === "AnswerTaskFailure") {
+      if (DECISIONS.has(method)) {
         sent.push({ method, ...input });
         return { task: answer(decided) };
       }
@@ -221,4 +253,100 @@ test("a computer without Local Tasks shows nothing", async () => {
   await computer.settled();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByRole("region")).toBeNull();
+});
+
+test("several questions of an agent are answered together", async () => {
+  const computer = showCards(asking);
+  await screen.findByRole("region", { name: "Question: Fix the login page" });
+  const send = screen.getByRole("button", { name: "Send" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "S" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "M" }));
+  expect(send).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: "Red" }));
+  // Own words take the place of the option.
+  fireEvent.change(screen.getByRole("textbox", { name: "Your own answer: Which color?" }), {
+    target: { value: "Green" },
+  });
+  expect(screen.getByRole("radio", { name: "Red" })).not.toBeChecked();
+  computer.onDecision(working);
+  fireEvent.click(send);
+  await waitFor(() => expect(screen.queryByRole("region")).toBeNull());
+  expect(computer.sent).toMatchObject([
+    {
+      method: "AnswerAgentRequest",
+      requestId: "q1",
+      answers: [{ options: [], text: "Green" }, { options: [0, 1] }],
+      operationId: "click1",
+    },
+  ]);
+});
+
+test("what a Guardrail stopped is shown whole and allowed once", async () => {
+  const computer = showCards({
+    ...asking,
+    openDecisions: [{ decision: { case: "guardrailRequestId", value: "q1" } }],
+    agentRequests: [
+      {
+        ...question,
+        kind: AgentRequestKind.PERMISSION,
+        command: "git push origin main",
+        guardrail: "Merge to main",
+        canApprove: true,
+      },
+    ],
+  });
+  const card = await screen.findByRole("region", {
+    name: "Needs your approval: Fix the login page",
+  });
+  expect(card).toHaveTextContent("git push origin main");
+  expect(card).toHaveTextContent("Merge to main");
+  computer.onDecision(working);
+  fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
+  await waitFor(() => expect(screen.queryByRole("region")).toBeNull());
+  expect(computer.sent).toMatchObject([
+    { method: "DecideAgentGuardrail", requestId: "q1", approve: true },
+  ]);
+});
+
+test("a request that Sigo cannot read leads to the terminal", async () => {
+  showCards({
+    ...asking,
+    agentRequests: [{ ...question, kind: AgentRequestKind.SCREEN, questions: [], about: "Hm" }],
+  });
+  const card = await screen.findByRole("region", { name: "Question: Fix the login page" });
+  expect(card).toHaveTextContent("Answer it in the terminal of the agent.");
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+});
+
+test("an answer of the Bot is listed and corrected", async () => {
+  const answered = {
+    ...question,
+    state: AgentRequestState.ANSWERED,
+    answeredByBot: true,
+    answer: "Red",
+  };
+  const computer = showCards({ ...working, agentRequests: [answered] });
+  const list = await screen.findByRole("region", { name: "Answered by Iris" });
+  expect(list).toHaveTextContent("Iris: Red");
+  fireEvent.click(screen.getByRole("button", { name: "Correct" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "What should the agent do instead?" }), {
+    target: { value: "Use blue." },
+  });
+  computer.onDecision({
+    ...working,
+    agentRequests: [
+      {
+        ...answered,
+        state: AgentRequestState.CORRECTED,
+        correction: "Use blue.",
+        correctionWaiting: true,
+      },
+    ],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(list).toHaveTextContent("You corrected it: Use blue."));
+  expect(list).toHaveTextContent("the agent does not have it yet");
+  expect(computer.sent).toMatchObject([
+    { method: "CorrectAgentAnswer", requestId: "q1", text: "Use blue." },
+  ]);
 });

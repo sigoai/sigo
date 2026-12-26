@@ -46,10 +46,14 @@ export {
   type FreshStartProblem,
   type FreshStartWait,
 } from "./fresh-start.ts";
+export { useAgentRequestAnswers, type AgentRequestAnswers } from "./use-agent-request-answers.ts";
 export {
+  delegatedAnswers,
   localTaskDecisions,
   localTasksQueryOptions,
   useLocalTaskDecisions,
+  type DecideLocalTask,
+  type DelegatedAnswer,
   type LocalTaskDecision,
   type LocalTaskDecisions,
 } from "./use-local-task-decisions.ts";

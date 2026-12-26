@@ -1,5 +1,5 @@
-import type { LocalTask } from "@sigo/bots/contract";
-import { localTaskDecisions } from "@sigo/bots/headless";
+import type { AgentRequest, LocalTask } from "@sigo/bots/contract";
+import { delegatedAnswers, localTaskDecisions } from "@sigo/bots/headless";
 import { act } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
@@ -27,6 +27,40 @@ const review: LocalTask = {
   attempts: [{ id: "a1", state: "delivered", requirementsVersion: 1, createdAt: 1 }],
   revisions: [{ number: 1, attemptId: "a1", review: "open", summary: "Fixed **it**" }],
   openDecisions: [{ kind: "review", revision: 1 }],
+  agentRequests: [],
+};
+const question: AgentRequest = {
+  id: "q1",
+  attemptId: "a1",
+  kind: "question",
+  state: "waits_for_owner",
+  about: "",
+  command: "",
+  files: [],
+  questions: [
+    {
+      text: "Which color?",
+      several: false,
+      options: [
+        { label: "Red", description: "" },
+        { label: "Blue", description: "Calm" },
+      ],
+      ownWords: true,
+    },
+  ],
+  canApprove: false,
+  answeredByBot: false,
+  answer: "",
+  correction: "",
+  correctionWaiting: false,
+};
+const asking: LocalTask = {
+  ...review,
+  id: "t3",
+  attempts: [{ id: "a1", state: "running", requirementsVersion: 1, createdAt: 1 }],
+  revisions: [],
+  openDecisions: [{ kind: "question", requestId: "q1" }],
+  agentRequests: [question],
 };
 const failure: LocalTask = {
   ...review,
@@ -46,8 +80,8 @@ const failure: LocalTask = {
 
 function renderCards(task: LocalTask) {
   const [decision] = localTaskDecisions([task]);
-  if (!decision) throw new Error("The Task waits for nothing");
-  const tasks = localTasksOf([decision]);
+  const [answer] = delegatedAnswers([task]);
+  const tasks = localTasksOf(decision ? [decision] : [], answer ? [answer] : []);
   const onNotice = vi.fn();
   const root = createRoot();
   act(() => root.render(<BotLocalTaskCards botName="Iris" tasks={tasks} onNotice={onNotice} />));
@@ -59,7 +93,7 @@ function renderCards(task: LocalTask) {
   const texts = root.container
     .queryAll(({ type }) => type === "Text")
     .map(({ props }) => props.children);
-  return { decision, decide: vi.mocked(tasks.decide.mutate), onNotice, find, texts };
+  return { decision, answer, decide: vi.mocked(tasks.decide.mutate), onNotice, find, texts };
 }
 
 describe("BotLocalTaskCards", () => {
@@ -72,7 +106,7 @@ describe("BotLocalTaskCards", () => {
       "Fixed **it**",
     ]);
     act(() => find("bot-local-task-t1:r1-accept").props.onPress());
-    expect(decide.mock.calls[0]?.[0]).toEqual({ decision });
+    expect(decide.mock.calls[0]?.[0]).toEqual({ action: "accept", decision });
 
     const [, options] = decide.mock.calls[0] ?? [];
     options?.onError?.(new Error("changed"), { decision } as never, undefined, {} as never);
@@ -88,6 +122,60 @@ describe("BotLocalTaskCards", () => {
     expect(send().disabled).toBe(true);
     act(() => find("bot-local-task-t2:a2-answer").props.onChangeText(" Use Claude Code. "));
     act(() => send().onPress());
-    expect(decide.mock.calls[0]?.[0]).toEqual({ decision, text: "Use Claude Code." });
+    expect(decide.mock.calls[0]?.[0]).toEqual({
+      action: "tell_bot",
+      decision,
+      text: "Use Claude Code.",
+    });
+  });
+
+  it("answers a question with one option", () => {
+    const { decision, decide, find } = renderCards(asking);
+    const send = () => find("bot-local-task-t3:q1-send").props;
+    expect(send().disabled).toBe(true);
+    act(() => find("bot-local-task-t3:q1-0-0").props.onPress());
+    act(() => find("bot-local-task-t3:q1-0-1").props.onPress());
+    act(() => send().onPress());
+    expect(decide.mock.calls[0]?.[0]).toEqual({
+      action: "answer",
+      decision,
+      answers: [{ options: [1], text: "" }],
+    });
+  });
+
+  it("allows once or declines what a Guardrail stopped", () => {
+    const stopped: AgentRequest = {
+      ...question,
+      kind: "permission",
+      command: "git push origin main",
+      guardrail: "Merge to main",
+      canApprove: true,
+    };
+    const { decision, decide, find, texts } = renderCards({
+      ...asking,
+      openDecisions: [{ kind: "guardrail", requestId: "q1" }],
+      agentRequests: [stopped],
+    });
+    expect(texts).toContain("git push origin main");
+    act(() => find("bot-local-task-t3:q1-decline").props.onPress());
+    expect(decide.mock.calls[0]?.[0]).toEqual({ action: "decline", decision });
+  });
+
+  it("lists an answer of the Bot and corrects it", () => {
+    const { answer, decide, find, texts } = renderCards({
+      ...asking,
+      state: "working",
+      openDecisions: [],
+      agentRequests: [{ ...question, state: "answered", answeredByBot: true, answer: "Red" }],
+    });
+    expect(texts).toEqual(["Fix the login page", "Which color?", "Iris: Red"]);
+    act(() => find("bot-answered-t3:q1-correct").props.onPress());
+    act(() => find("bot-answered-t3:q1-text").props.onChangeText(" Use blue. "));
+    act(() => find("bot-answered-t3:q1-send").props.onPress());
+    expect(decide.mock.calls[0]?.[0]).toEqual({
+      action: "correct",
+      decision: answer,
+      text: "Use blue.",
+    });
   });
 });

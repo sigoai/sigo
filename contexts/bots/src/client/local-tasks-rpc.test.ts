@@ -9,8 +9,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   acceptDelivery,
+  answerAgentRequest,
   answerTaskFailure,
   cancelLocalTask,
+  correctAgentAnswer,
+  decideAgentGuardrail,
   editLocalTask,
   listLocalTasks,
   requestDeliveryChanges,
@@ -72,6 +75,7 @@ describe("Local Tasks client", () => {
         ],
         revisions: [{ number: 1, attemptId: "a1", review: "open", summary: "Fixed it" }],
         openDecisions: [{ kind: "review", revision: 1 }],
+        agentRequests: [],
       },
     ]);
     expect(asked).toEqual(["bot_a"]);
@@ -100,6 +104,19 @@ describe("Local Tasks client", () => {
         sent.push([request.taskId, request.attemptId, request.text, request.operationId]);
         return { task: waiting };
       });
+      server.handleUnary(BotsService.method.answerAgentRequest, async (request) => {
+        const answers = request.answers.map(({ options, text }) => [options, text]);
+        sent.push([request.requestId, answers, request.operationId]);
+        return { task: waiting };
+      });
+      server.handleUnary(BotsService.method.decideAgentGuardrail, async (request) => {
+        sent.push([request.requestId, request.approve, request.operationId]);
+        return { task: waiting };
+      });
+      server.handleUnary(BotsService.method.correctAgentAnswer, async (request) => {
+        sent.push([request.requestId, request.text, request.operationId]);
+        return { task: waiting };
+      });
     });
     await editLocalTask(rpc, { taskId: "t1", requirementsVersion: 1, title: "T", description: "" });
     const done = await acceptDelivery(rpc, { taskId: "t1", revision: 1, operationId: "c1" });
@@ -117,12 +134,20 @@ describe("Local Tasks client", () => {
       text: "Use npm.",
       operationId: "c4",
     });
+    const about = { taskId: "t1", requestId: "q1" };
+    const answers = [{ options: [1], text: "" }];
+    await answerAgentRequest(rpc, { ...about, answers, operationId: "c5" });
+    await decideAgentGuardrail(rpc, { ...about, approve: true, operationId: "c6" });
+    await correctAgentAnswer(rpc, { ...about, text: "Blue.", operationId: "c7" });
     expect(sent).toEqual([
       ["t1", 1, "T"],
       ["t1", 1, "c1"],
       ["t1", 1, "Add a test.", "c2"],
       ["t1", "c3"],
       ["t1", "a1", "Use npm.", "c4"],
+      ["q1", [[[1], ""]], "c5"],
+      ["q1", true, "c6"],
+      ["q1", "Blue.", "c7"],
     ]);
   });
 

@@ -1,4 +1,4 @@
-import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { DaemonRpcError, StatusCode, type DaemonRpcClient } from "@sigo/daemon-protocol";
 import {
   useMutation,
   useQuery,
@@ -7,8 +7,21 @@ import {
   type UseQueryOptions,
 } from "@tanstack/react-query";
 
-import { acceptDelivery, answerTaskFailure, listLocalTasks } from "../client.ts";
-import type { LocalTask, TaskAttempt, TaskDeliveryRevision } from "../contract.ts";
+import {
+  acceptDelivery,
+  answerAgentRequest,
+  answerTaskFailure,
+  correctAgentAnswer,
+  decideAgentGuardrail,
+  listLocalTasks,
+} from "../client.ts";
+import type {
+  AgentRequest,
+  AgentRequestAnswer,
+  LocalTask,
+  TaskAttempt,
+  TaskDeliveryRevision,
+} from "../contract.ts";
 import { BotReadOnlyError, botMutationPolicy, type BotActionTarget } from "./bot-actions.ts";
 import { botMutationScope } from "./bot-cache.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
@@ -17,9 +30,40 @@ import { botQueryKeys } from "./bot-query-options.ts";
 export type LocalTaskDecision = { readonly key: string; readonly task: LocalTask } & (
   | { readonly kind: "review"; readonly revision: TaskDeliveryRevision }
   | { readonly kind: "failure"; readonly attempt: TaskAttempt }
+  | { readonly kind: "question"; readonly request: AgentRequest }
+  /** A permission that a Guardrail stopped. A question that it stopped is a `question`. */
+  | { readonly kind: "guardrail"; readonly request: AgentRequest }
 );
 
-/** The open reviews and failures, oldest Task first, as the conversation reads. */
+/** An answer that the Bot gave to an agent. */
+export interface DelegatedAnswer {
+  readonly key: string;
+  readonly task: LocalTask;
+  readonly request: AgentRequest;
+  /** The agent still works in the terminal, so it can be told more. */
+  readonly canCorrect: boolean;
+}
+
+/** The answers of the Bot on Tasks that are not over, oldest Task first. */
+export function delegatedAnswers(tasks: readonly LocalTask[]): readonly DelegatedAnswer[] {
+  return tasks
+    .filter(({ state }) => state !== "done" && state !== "canceled")
+    .toReversed()
+    .flatMap((task) =>
+      task.agentRequests
+        .filter(({ answeredByBot }) => answeredByBot)
+        .map((request) => ({
+          key: `${task.id}:${request.id}`,
+          task,
+          request,
+          canCorrect: task.attempts.some(
+            ({ id, state }) => id === request.attemptId && state === "running",
+          ),
+        })),
+    );
+}
+
+/** What waits for the owner, oldest Task first, as the conversation reads. */
 export function localTaskDecisions(tasks: readonly LocalTask[]): readonly LocalTaskDecision[] {
   return tasks.toReversed().flatMap((task) =>
     task.openDecisions.flatMap((open): readonly LocalTaskDecision[] => {
@@ -35,8 +79,11 @@ export function localTaskDecisions(tasks: readonly LocalTask[]): readonly LocalT
           ? [{ kind: "failure", key: `${task.id}:${open.attemptId}`, task, attempt }]
           : [];
       }
-      // Questions and Guardrails of an agent come with SIGO-1325.
-      return [];
+      const request = task.agentRequests.find(({ id }) => id === open.requestId);
+      if (!request) return [];
+      const kind =
+        open.kind === "guardrail" && request.kind !== "question" ? "guardrail" : "question";
+      return [{ kind, key: `${task.id}:${request.id}`, task, request }];
     }),
   );
 }
@@ -59,17 +106,74 @@ export function localTasksQueryOptions(
   };
 }
 
-/** `text` is what the owner tells the Bot about a failure. */
+type DecisionOf<Kind extends LocalTaskDecision["kind"]> = Extract<
+  LocalTaskDecision,
+  { kind: Kind }
+>;
+
+/** What the owner does. The first `text` is for the Bot, and the one of a correction for the agent. */
 export type DecideLocalTask =
-  | { readonly decision: Extract<LocalTaskDecision, { kind: "review" }> }
-  | { readonly decision: Extract<LocalTaskDecision, { kind: "failure" }>; readonly text: string };
+  | { readonly action: "accept"; readonly decision: DecisionOf<"review"> }
+  | { readonly action: "tell_bot"; readonly decision: DecisionOf<"failure">; readonly text: string }
+  | {
+      readonly action: "answer";
+      readonly decision: DecisionOf<"question">;
+      readonly answers: readonly AgentRequestAnswer[];
+    }
+  | {
+      readonly action: "approve" | "decline";
+      readonly decision: DecisionOf<"guardrail">;
+    }
+  | { readonly action: "correct"; readonly decision: DelegatedAnswer; readonly text: string };
+
+function send(
+  rpc: DaemonRpcClient,
+  input: DecideLocalTask,
+  operationId: string,
+  signal: AbortSignal | undefined,
+): Promise<LocalTask> {
+  const request = { taskId: input.decision.task.id, operationId };
+  switch (input.action) {
+    case "accept":
+      return acceptDelivery(rpc, { ...request, revision: input.decision.revision.number }, signal);
+    case "tell_bot":
+      return answerTaskFailure(
+        rpc,
+        { ...request, attemptId: input.decision.attempt.id, text: input.text },
+        signal,
+      );
+    case "answer":
+      return answerAgentRequest(
+        rpc,
+        { ...request, requestId: input.decision.request.id, answers: input.answers },
+        signal,
+      );
+    case "approve":
+    case "decline":
+      return decideAgentGuardrail(
+        rpc,
+        {
+          ...request,
+          requestId: input.decision.request.id,
+          approve: input.action === "approve",
+        },
+        signal,
+      );
+    case "correct":
+      return correctAgentAnswer(
+        rpc,
+        { ...request, requestId: input.decision.request.id, text: input.text },
+        signal,
+      );
+  }
+}
 
 export interface LocalTaskDecisions {
   readonly decisions: readonly LocalTaskDecision[];
+  readonly answered: readonly DelegatedAnswer[];
   /** The Tasks could not be read, so a decision may be missing here. */
   readonly failed: boolean;
   readonly retry: () => void;
-  /** Accepts the shown revision, or answers the shown failure. */
   readonly decide: UseMutationResult<LocalTask, Error, DecideLocalTask>;
 }
 
@@ -89,16 +193,7 @@ export function useLocalTaskDecisions(
     mutationKey: queryKey,
     mutationFn(input: DecideLocalTask) {
       if (!live) throw new BotReadOnlyError();
-      const { decision } = input;
-      const request = { taskId: decision.task.id, operationId: operationId() };
-      const signal = mutationSignal?.(25_000);
-      return "text" in input
-        ? answerTaskFailure(
-            rpc,
-            { ...request, attemptId: input.decision.attempt.id, text: input.text },
-            signal,
-          )
-        : acceptDelivery(rpc, { ...request, revision: input.decision.revision.number }, signal);
+      return send(rpc, input, operationId(), mutationSignal?.(25_000));
     },
     onSuccess(task) {
       if (!current()) return;
@@ -113,6 +208,7 @@ export function useLocalTaskDecisions(
   });
   return {
     decisions: live ? localTaskDecisions(query.data ?? []) : [],
+    answered: live ? delegatedAnswers(query.data ?? []) : [],
     failed: live && query.isError,
     retry: () => void query.refetch(),
     decide,
