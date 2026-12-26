@@ -1,7 +1,7 @@
 use super::run;
 pub(crate) mod snapshot;
 
-use super::signals::{root_signal, watch_signal};
+use super::signals::{mapped_signal, watch_signal};
 use crate::binding_id::JsId;
 use crate::composition::{ensure_lifecycle_bridge, root};
 use crate::{
@@ -18,7 +18,7 @@ pub struct SigoComputer;
 impl SigoComputer {
     /// Returns a read-only reactive signal of the Host daemon service & core-health snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ComputerSnapshot> {
-        root_signal(|active| (active.computer.snapshot(), active.computer.subscribe()))
+        mapped_signal(|active| active.computer.subscribe())
     }
 
     /// Refreshes the current local service diagnostics when opening This computer.

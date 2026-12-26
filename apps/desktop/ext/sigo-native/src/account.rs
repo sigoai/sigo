@@ -254,6 +254,8 @@ impl AccountController {
         } else {
             read_service_override(&service_origin_file)
         };
+        #[cfg(any(debug_assertions, feature = "automation"))]
+        let agent_launch = agent_origin.is_some();
         let service_origin = agent_origin
             .or(persisted_override)
             .unwrap_or_else(|| official_origin.clone());
@@ -265,6 +267,14 @@ impl AccountController {
         let service: Arc<dyn ServiceAccountPort> =
             Arc::new(HttpServiceAccountPort::new(service_client));
 
+        // A pending agent launch must never resume a persisted session or browser request.
+        #[cfg(any(debug_assertions, feature = "automation"))]
+        let keychain = if agent_launch {
+            DesktopKeychain::with_isolated_backend(None)
+        } else {
+            DesktopKeychain::from_env()
+        };
+        #[cfg(not(any(debug_assertions, feature = "automation")))]
         let keychain = DesktopKeychain::from_env();
         let launch_system_browser = {
             #[cfg(feature = "automation")]

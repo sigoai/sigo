@@ -15,11 +15,17 @@ struct TestPort {
     snapshots: Arc<Mutex<Vec<UpdaterSnapshot>>>,
     opened: Arc<Mutex<Vec<String>>>,
     quit: Arc<std::sync::atomic::AtomicBool>,
+    stop_on_install: Option<tokio_util::sync::CancellationToken>,
 }
 
 impl UpdatePort for TestPort {
     fn publish(&self, snapshot: &UpdaterSnapshot) {
         self.snapshots.lock().unwrap().push(snapshot.clone());
+        if snapshot.restarting
+            && let Some(shutdown) = &self.stop_on_install
+        {
+            shutdown.cancel();
+        }
     }
 
     fn open_page(&self, url: &str) -> Result<(), UpdaterError> {
@@ -29,6 +35,32 @@ impl UpdatePort for TestPort {
 
     fn request_app_quit(&self) {
         self.quit.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+#[cfg(feature = "automation")]
+struct TestTasks(
+    tokio_util::sync::CancellationToken,
+    tokio_util::task::TaskTracker,
+);
+
+#[cfg(feature = "automation")]
+impl UpdateTasks for TestTasks {
+    fn spawn_tracked(&self, task: impl Future<Output = ()> + Send + 'static) {
+        drop(self.1.spawn(task));
+    }
+
+    fn shutdown_token(&self) -> tokio_util::sync::CancellationToken {
+        self.0.clone()
+    }
+}
+
+impl UpdateTasks for tokio::runtime::Handle {
+    fn spawn_tracked(&self, task: impl Future<Output = ()> + Send + 'static) {
+        drop(self.spawn(task));
+    }
+    fn shutdown_token(&self) -> tokio_util::sync::CancellationToken {
+        tokio_util::sync::CancellationToken::new()
     }
 }
 
@@ -45,24 +77,33 @@ impl UpdateTasks for tokio::runtime::Runtime {
 type RecordedRequests = Arc<Mutex<Vec<(String, Vec<String>)>>>;
 
 struct TestFeedServer {
+    resume_archive: Option<oneshot::Sender<()>>,
     origin: String,
     requests: RecordedRequests,
     shutdown: Arc<std::sync::atomic::AtomicBool>,
-    handle: Option<std::thread::JoinHandle<()>>,
+    _worker: sigo_platform::worker::OwnedWorker,
 }
 
 impl Drop for TestFeedServer {
     fn drop(&mut self) {
+        self.resume_archive.take();
         self.shutdown
             .store(true, std::sync::atomic::Ordering::Release);
         let _ = std::net::TcpStream::connect(self.origin.trim_start_matches("http://"));
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
+        // The owned worker joins the listener after its shutdown wakeup.
     }
 }
 
 fn spawn_test_server(routes: BTreeMap<String, (u16, String, Vec<u8>)>) -> TestFeedServer {
+    start_test_server(routes, false)
+}
+
+fn start_test_server(
+    routes: BTreeMap<String, (u16, String, Vec<u8>)>,
+    pause_archive: bool,
+) -> TestFeedServer {
+    let (resume, wait) = oneshot::channel::<()>();
+    let mut wait = Some(wait);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let origin = format!("http://127.0.0.1:{}", addr.port());
@@ -71,7 +112,8 @@ fn spawn_test_server(routes: BTreeMap<String, (u16, String, Vec<u8>)>) -> TestFe
     let req_clone = Arc::clone(&requests);
     let shut_clone = Arc::clone(&shutdown);
 
-    let handle = std::thread::spawn(move || {
+    let worker = sigo_platform::worker::OwnedWorker::new("updater-test-feed", 1);
+    worker.try_submit(move || {
         for stream in listener.incoming() {
             if shut_clone.load(std::sync::atomic::Ordering::Acquire) {
                 break;
@@ -86,7 +128,7 @@ fn spawn_test_server(routes: BTreeMap<String, (u16, String, Vec<u8>)>) -> TestFe
             if n == 0 {
                 continue;
             }
-            let raw = String::from_utf8_lossy(&buf[..n]);
+            let raw = String::from_utf8_lossy(buf.get(..n).unwrap());
             let mut lines = raw.lines();
             let first = lines.next().unwrap_or("");
             let path = first.split_whitespace().nth(1).unwrap_or("/").to_owned();
@@ -114,16 +156,23 @@ fn spawn_test_server(routes: BTreeMap<String, (u16, String, Vec<u8>)>) -> TestFe
                 body.len()
             );
             let _ = stream.write_all(response_head.as_bytes());
+            if pause_archive
+                && path.ends_with(".tar.gz")
+                && let Some(wait) = wait.take()
+            {
+                let _ = wait.blocking_recv();
+            }
             let _ = stream.write_all(&body);
             let _ = stream.flush();
         }
-    });
+    }).unwrap();
 
     TestFeedServer {
+        resume_archive: pause_archive.then_some(resume),
         origin,
         requests,
         shutdown,
-        handle: Some(handle),
+        _worker: worker,
     }
 }
 
@@ -136,8 +185,21 @@ fn temp_data_dir(name: &str) -> PathBuf {
 
 #[test]
 fn anonymous_check_downloads_verifies_archive_and_transitions_to_ready() {
+    check_archive(false);
+}
+
+#[test]
+fn a_stalled_download_accepts_dismissal_and_coalesces_duplicate_checks() {
+    check_archive(true);
+}
+
+fn check_archive(pause_archive: bool) {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let dir = temp_data_dir("auto-download");
+    let dir = temp_data_dir(if pause_archive {
+        "stalled"
+    } else {
+        "auto-download"
+    });
     let (keypair, _) = ReleaseKeyPair::generate().unwrap();
     let archive_bytes = b"fake-signed-complete-app-tar-gz-payload".to_vec();
     let archive_sha = sha256_hex(&archive_bytes);
@@ -177,7 +239,7 @@ fn anonymous_check_downloads_verifies_archive_and_transitions_to_ready() {
         "/releases/v0.2.0/Sigo-0.2.0-macos-aarch64.tar.gz".to_owned(),
         (200, "application/gzip".to_owned(), archive_bytes),
     );
-    let server = spawn_test_server(routes);
+    let mut server = start_test_server(routes, pause_archive);
 
     let shell = TestPort::default();
     let store = UpdaterStore::new(
@@ -190,17 +252,37 @@ fn anonymous_check_downloads_verifies_archive_and_transitions_to_ready() {
             allow_loopback_http: true,
         },
         shell.clone(),
+        &rt,
     );
 
     rt.handle()
         .block_on(store.set_auto_check_preference(false))
         .unwrap();
-    let initial = store.spawn_check_and_download(&rt).unwrap();
+    let initial = rt.block_on(store.start_check_and_download()).unwrap();
     assert_eq!(initial.state, UpdaterStateKind::Checking);
-    let _ = store.spawn_check(&rt, true).unwrap();
-    let _ = store.spawn_check_and_download(&rt).unwrap();
+    let _ = rt.block_on(store.start_check(true)).unwrap();
+    let _ = rt.block_on(store.start_check_and_download()).unwrap();
     let snap = rt.handle().block_on(async {
         let mut snapshots = store.subscribe_snapshots();
+        if pause_archive {
+            tokio::time::timeout(Duration::from_secs(2), async {
+                snapshots
+                    .wait_for(|snapshot| snapshot.state == UpdaterStateKind::Downloading)
+                    .await
+                    .unwrap();
+                let dismissed = store.dismiss_update_prompt().await.unwrap();
+                assert!(!dismissed.toast_visible);
+                assert_eq!(dismissed.dismissed_version, "0.2.0");
+                assert_eq!(store.start_check(true).await.unwrap(), dismissed);
+                store
+                    .record_window_context("/test".to_owned(), "here".to_owned(), None)
+                    .await
+                    .unwrap();
+                server.resume_archive.take().unwrap().send(()).unwrap();
+            })
+            .await
+            .unwrap();
+        }
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 let snapshot = snapshots.borrow_and_update().clone();
@@ -219,7 +301,7 @@ fn anonymous_check_downloads_verifies_archive_and_transitions_to_ready() {
     assert_eq!(snap.available_version, "0.2.0");
     assert_eq!(snap.progress_percent, 100);
     assert_eq!(snap.menu_label, "Restart to Update (v0.2.0)...");
-    assert!(snap.toast_visible);
+    assert_eq!(snap.toast_visible, !pause_archive);
 
     // Verify anonymous requests (zero Authorization, Cookie, or x-sigo-* headers).
     let recorded = server.requests.lock().unwrap();
@@ -251,6 +333,7 @@ fn anonymous_check_downloads_verifies_archive_and_transitions_to_ready() {
 
 #[test]
 fn update_pages_open_over_http_only() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
     let shell = TestPort::default();
     let store = UpdaterStore::new(
         UpdaterConfig {
@@ -262,9 +345,10 @@ fn update_pages_open_over_http_only() {
             allow_loopback_http: false,
         },
         shell.clone(),
+        &rt,
     );
     assert!(matches!(
-        store.open_url_internal("mailto:a@b.c"),
+        rt.block_on(store.open_release_notes()),
         Err(UpdaterError::InvalidUrl)
     ));
     assert_eq!(shell.opened.lock().unwrap().len(), 0);
@@ -313,6 +397,7 @@ fn signed_minimum_version_blocks_without_toast_and_rejects_tampered_policy() {
             allow_loopback_http: true,
         },
         shell.clone(),
+        &rt,
     );
 
     let snap = rt.handle().block_on(store.run_check(true));
@@ -320,7 +405,7 @@ fn signed_minimum_version_blocks_without_toast_and_rejects_tampered_policy() {
     assert_eq!(snap.minimum_version, "0.2.0");
     assert!(snap.banner_required);
     assert!(!snap.toast_visible);
-    store.spawn_check_and_download(&rt).unwrap();
+    rt.block_on(store.start_check_and_download()).unwrap();
     rt.handle().block_on(async {
         tokio::time::timeout(Duration::from_secs(10), async {
             while shell.opened.lock().unwrap().is_empty() {
@@ -331,7 +416,7 @@ fn signed_minimum_version_blocks_without_toast_and_rejects_tampered_policy() {
         .unwrap();
     });
     assert_eq!(
-        shell.opened.lock().unwrap()[0],
+        shell.opened.lock().unwrap().first().unwrap(),
         "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0"
     );
 
@@ -366,6 +451,7 @@ fn signed_minimum_version_blocks_without_toast_and_rejects_tampered_policy() {
             allow_loopback_http: true,
         },
         TestPort::default(),
+        &rt,
     );
     let bad_snap = rt.handle().block_on(bad_store.run_check(true));
     assert_eq!(bad_snap.state, UpdaterStateKind::Error);
@@ -392,6 +478,7 @@ fn disabled_auto_update_makes_zero_network_requests_and_persists_0600_prefs() {
             allow_loopback_http: true,
         },
         TestPort::default(),
+        &rt,
     );
 
     let snap = rt.handle().block_on(store.run_check(true));
@@ -403,6 +490,7 @@ fn disabled_auto_update_makes_zero_network_requests_and_persists_0600_prefs() {
         .block_on(store.set_auto_check_preference(false))
         .unwrap();
     assert!(!updated.auto_check);
+    assert_eq!(*store.subscribe_snapshots().borrow(), updated);
     let prefs_file = preferences_path(&dir);
     assert!(prefs_file.is_file());
     #[cfg(unix)]
@@ -422,6 +510,7 @@ fn disabled_auto_update_makes_zero_network_requests_and_persists_0600_prefs() {
             allow_loopback_http: true,
         },
         TestPort::default(),
+        &rt,
     );
     assert!(!reloaded.snapshot().unwrap().auto_check);
 
@@ -437,6 +526,7 @@ fn disabled_auto_update_makes_zero_network_requests_and_persists_0600_prefs() {
 
 #[test]
 fn handoff_receipt_announces_update_complete_once_and_clears_file() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
     let dir = temp_data_dir("handoff-once");
     let receipt = UpdateHandoffReceipt {
         target_version: "0.2.0".to_owned(),
@@ -473,6 +563,7 @@ fn handoff_receipt_announces_update_complete_once_and_clears_file() {
             allow_loopback_http: false,
         },
         TestPort::default(),
+        &rt,
     );
     assert_eq!(
         first.snapshot().unwrap().state,
@@ -492,6 +583,7 @@ fn handoff_receipt_announces_update_complete_once_and_clears_file() {
             allow_loopback_http: false,
         },
         TestPort::default(),
+        &rt,
     );
     assert_eq!(second.snapshot().unwrap().state, UpdaterStateKind::UpToDate);
     assert_eq!(second.restored_handoff().unwrap(), None);
@@ -526,6 +618,7 @@ fn background_errors_are_silent_while_manual_errors_are_redacted() {
             allow_loopback_http: true,
         },
         TestPort::default(),
+        &rt,
     );
 
     let bg = rt.handle().block_on(store.run_check(false));
@@ -555,28 +648,160 @@ fn offline_config(dir: &Path) -> UpdaterConfig {
     }
 }
 
-/// A store whose verified update 0.3.0 waits for a restart.
-fn ready_store(dir: &Path, port: TestPort) -> UpdaterStore {
-    let store = UpdaterStore::new(offline_config(dir), port);
-    let archive = dir.join("Sigo-0.3.0.tar.gz");
-    fs::write(&archive, b"archive").unwrap();
-    store
-        .state
-        .mutate(|inner| {
-            inner.candidate = Some(CandidateRelease {
-                version: "0.3.0".to_owned(),
-                release_notes_url: String::new(),
-                download_url: String::new(),
-                archive_url: None,
-                archive_sha256: None,
-                archive_size: None,
-                staged_archive_path: Some(archive),
-                install_failed: false,
-            });
-            inner.snapshot.state = UpdaterStateKind::ReadyToRestart;
-            inner.snapshot.available_version = "0.3.0".to_owned();
-        })
-        .unwrap();
+fn signed_feed(dir: &Path, keypair: &ReleaseKeyPair) -> (UpdaterConfig, TestFeedServer) {
+    signed_feed_with_archive(dir, keypair, b"archive")
+}
+
+fn signed_feed_with_archive(
+    dir: &Path,
+    keypair: &ReleaseKeyPair,
+    archive: &[u8],
+) -> (UpdaterConfig, TestFeedServer) {
+    let bytes = archive.to_vec();
+    let asset = NshPlatformAsset {
+        url: "Sigo-0.3.0.tar.gz".to_owned(),
+        sha256: Some(sha256_hex(b"archive")),
+        size: Some(bytes.len() as u64),
+    };
+    let manifest = NshManifest {
+        id: NSH_DESKTOP_APP_ID.to_owned(),
+        version: "0.3.0".to_owned(),
+        notes: None,
+        release_notes_url: None,
+        platforms: BTreeMap::from([(NSH_MACOS_ARM64_PLATFORM.to_owned(), asset)]),
+        package: None,
+    };
+    let json = serde_json::to_vec(&manifest).unwrap();
+    let signature = sign_nsh_manifest(&json, keypair);
+    let server = spawn_test_server(BTreeMap::from([
+        (
+            "/latest.json".to_owned(),
+            (200, "application/json".to_owned(), json),
+        ),
+        (
+            "/latest.json.sig".to_owned(),
+            (200, "text/plain".to_owned(), signature.into_bytes()),
+        ),
+        (
+            "/Sigo-0.3.0.tar.gz".to_owned(),
+            (200, "application/gzip".to_owned(), bytes),
+        ),
+    ]));
+    let config = UpdaterConfig {
+        feed_url: format!("{}/latest.json", server.origin),
+        public_key: Some(keypair.public_key_base64url()),
+        ..offline_config(dir)
+    };
+    (config, server)
+}
+
+#[tokio::test]
+async fn an_archive_with_the_wrong_hash_is_never_staged_or_installed() {
+    let dir = temp_data_dir("invalid-archive");
+    let (keypair, _) = ReleaseKeyPair::generate().unwrap();
+    let (config, _server) = signed_feed_with_archive(&dir, &keypair, b"changed");
+    let store = UpdaterStore::new(
+        config,
+        TestPort::default(),
+        &tokio::runtime::Handle::current(),
+    );
+    assert_eq!(store.run_check(true).await.state, UpdaterStateKind::Error);
+    assert!(matches!(
+        store.install_and_restart(false).await,
+        Err(UpdaterError::NotReady)
+    ));
+    assert!(!dir.join("staged/Sigo-0.3.0-macos-aarch64.tar.gz").exists());
+    assert!(!handoff_path(&dir).exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_unwritable_preference_does_not_change_the_live_setting() {
+    let dir = temp_data_dir("failed-write");
+    let store = UpdaterStore::new(
+        offline_config(&dir),
+        TestPort::default(),
+        &tokio::runtime::Handle::current(),
+    );
+    fs::create_dir(preferences_path(&dir)).unwrap();
+    assert!(store.set_auto_check_preference(false).await.is_err());
+    assert!(store.snapshot().unwrap().auto_check);
+    assert!(store.subscribe_snapshots().borrow().auto_check);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_burst_of_context_changes_waits_for_mailbox_space() {
+    let dir = temp_data_dir("mailbox");
+    let store = UpdaterStore::new(
+        offline_config(&dir),
+        TestPort::default(),
+        &tokio::runtime::Handle::current(),
+    );
+    let mut writes = tokio::task::JoinSet::new();
+    for seq in 0..actor::CAPACITY * 2 {
+        let store = store.clone();
+        writes.spawn(async move {
+            store
+                .record_window_context(format!("/step/{seq}"), "main".to_owned(), None)
+                .await
+        });
+    }
+    while let Some(result) = writes.join_next().await {
+        result.unwrap().unwrap();
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[cfg(feature = "automation")]
+#[tokio::test]
+async fn shutdown_and_a_dropped_reply_do_not_interrupt_an_accepted_install() {
+    let dir = temp_data_dir("install-shutdown");
+    let runtime = TestTasks(
+        tokio_util::sync::CancellationToken::new(),
+        tokio_util::task::TaskTracker::new(),
+    );
+    let port = TestPort {
+        stop_on_install: Some(runtime.0.clone()),
+        ..TestPort::default()
+    };
+    let store = ready_store(&dir, port.clone(), &runtime).await;
+    let mut snapshots = store.subscribe_snapshots();
+    let install = store.install_and_restart(false);
+    tokio::select! {
+        biased;
+        result = snapshots.wait_for(|snapshot| snapshot.restarting) => { assert!(result.is_ok()); }
+        result = install => { result.unwrap(); }
+    }
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while snapshots.changed().await.is_ok() {}
+    })
+    .await
+    .unwrap();
+    runtime.1.close();
+    runtime.1.wait().await;
+    assert!(port.quit.load(std::sync::atomic::Ordering::Acquire));
+    assert_eq!(
+        fs::read_to_string(dir.join("test-installs.log")).unwrap(),
+        "Front\n"
+    );
+    assert!(handoff_path(&dir).exists());
+    assert!(matches!(
+        store.start_check(true).await,
+        Err(UpdaterError::Stopped)
+    ));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Stage through the signed feed, never by editing the owner's state.
+async fn ready_store(dir: &Path, port: TestPort, runtime: &impl UpdateTasks) -> UpdaterStore {
+    let (keypair, _) = ReleaseKeyPair::generate().unwrap();
+    let (config, _server) = signed_feed(dir, &keypair);
+    let store = UpdaterStore::new(config, port, runtime);
+    assert_eq!(
+        store.run_check(true).await.state,
+        UpdaterStateKind::ReadyToRestart
+    );
     store
 }
 
@@ -589,10 +814,11 @@ fn attendance(windows: usize) -> Attendance {
 
 #[test]
 fn a_disabled_or_keyless_updater_has_no_background_work() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
     let dir = temp_data_dir("background-off");
     let has_task = |config| {
         let power = sigo_environment_client::PowerEvents::new().subscribe();
-        UpdaterStore::new(config, TestPort::default())
+        UpdaterStore::new(config, TestPort::default(), &rt)
             .background_task(power, attendance(1), Duration::ZERO)
             .is_some()
     };
@@ -649,13 +875,14 @@ fn a_background_check_keeps_the_notice_of_a_completed_update() {
             ..offline_config(&dir)
         },
         TestPort::default(),
+        &rt,
     );
-    assert!(store.state.inner.read().unwrap().last_check.is_none());
+    assert!(store.status.borrow().last_check.is_none());
 
     let after = rt.handle().block_on(store.run_check(false));
     assert_eq!(after.state, UpdaterStateKind::UpdateComplete);
     assert_eq!(after.release_notes_url, receipt.release_notes_url);
-    assert!(store.state.inner.read().unwrap().last_check.is_some());
+    assert!(store.status.borrow().last_check.is_some());
 
     let after = rt.handle().block_on(store.run_check(true));
     assert_eq!(after.state, UpdaterStateKind::UpToDate);
@@ -666,22 +893,32 @@ fn a_background_check_keeps_the_notice_of_a_completed_update() {
 fn a_failed_check_does_not_count_as_completed_and_keeps_an_available_update() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let dir = temp_data_dir("background-offline");
-    let store = UpdaterStore::new(offline_config(&dir), TestPort::default());
-    store
-        .state
-        .mutate(|inner| inner.snapshot.state = UpdaterStateKind::Available)
-        .unwrap();
+    let (keypair, _) = ReleaseKeyPair::generate().unwrap();
+    let (config, server) = signed_feed(&dir, &keypair);
+    let store = UpdaterStore::new(config, TestPort::default(), &rt);
+    rt.block_on(store.set_auto_check_preference(false)).unwrap();
+    assert_eq!(
+        rt.block_on(store.run_check(true)).state,
+        UpdaterStateKind::Available
+    );
+    let last_check = store.status.borrow().last_check;
+    drop(server);
     let after = rt.handle().block_on(store.run_check(false));
     assert_eq!(after.state, UpdaterStateKind::Available);
-    assert!(store.state.inner.read().unwrap().last_check.is_none());
+    assert_eq!(store.status.borrow().last_check, last_check);
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_failed_install_is_not_tried_again_unasked() {
     let dir = temp_data_dir("install-failed");
-    let store = ready_store(&dir, TestPort::default());
-    let candidate_archive = dir.join("Sigo-0.3.0.tar.gz");
+    let store = ready_store(
+        &dir,
+        TestPort::default(),
+        &tokio::runtime::Handle::current(),
+    )
+    .await;
+    let candidate_archive = dir.join("staged/Sigo-0.3.0-macos-aarch64.tar.gz");
     fs::remove_file(candidate_archive).unwrap();
     assert!(store.can_install_unasked());
     assert!(store.install_and_restart(true).await.is_err());
@@ -699,7 +936,7 @@ fn quitting_applies_a_ready_update_once_without_starting_sigo_again() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let dir = temp_data_dir("install-on-quit");
     let port = TestPort::default();
-    let store = ready_store(&dir, port.clone());
+    let store = rt.block_on(ready_store(&dir, port.clone(), &rt));
     rt.handle().block_on(async {
         store.apply_on_quit().await;
         store.apply_on_quit().await;
@@ -717,10 +954,14 @@ fn quitting_applies_a_ready_update_once_without_starting_sigo_again() {
 #[test]
 fn a_background_install_stops_when_the_user_comes_back() {
     let dir = temp_data_dir("install-abandoned");
-    let store = ready_store(&dir, TestPort::default());
-    let after = store
-        .state
-        .install_locked(true, Relaunch::Behind, &|| false)
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let store = rt.block_on(ready_store(&dir, TestPort::default(), &rt));
+    let after = rt
+        .block_on(store.request(Request::Install {
+            silent: true,
+            relaunch: Relaunch::Behind,
+            unattended: Some((Arc::new(attendance(1)), Unattended::IdleWindow)),
+        }))
         .unwrap();
     assert_eq!(after.state, UpdaterStateKind::ReadyToRestart);
     assert_eq!(after.error_message, "");

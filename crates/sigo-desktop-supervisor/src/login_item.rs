@@ -8,11 +8,14 @@
 
 mod port;
 
+use sigo_platform::worker::OwnedWorker;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::Arc;
+use tokio::sync::{mpsc, oneshot, watch};
 
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use serde_json::Value;
 use sigo_environment_client::{LoginItemMachine, LoginItemPolicy};
 
@@ -138,17 +141,121 @@ impl LoginItemInner {
     }
 }
 
-/// Thread-safe login-item controller persisting preferences at `0600` and publishing the observed setting.
+/// Requests wait for bounded capacity. A login-item operation continues after its caller leaves.
 #[derive(Clone)]
 pub struct LoginItemStore {
-    inner: Arc<RwLock<LoginItemInner>>,
+    commands: mpsc::Sender<Command>,
+    snapshot: watch::Receiver<LoginItemSnapshot>,
     port: Arc<dyn LoginItemPort>,
-    /// Serializes changes and reads of the OS item, so a late read cannot hide a newer change.
-    os_access: Arc<Mutex<()>>,
-    on_change: Arc<dyn Fn(bool) + Send + Sync>,
+    legacy: Option<OwnedWorker>,
+}
+
+enum Choice {
+    Refresh,
+    Account(bool),
+    Manual(bool),
+    Window(bool),
+    Legacy(Result<u32, LoginItemError>),
+}
+
+struct Command {
+    choice: Choice,
+    reply: oneshot::Sender<LoginItemSnapshot>,
+}
+
+pub struct LoginItemTask {
+    state: LoginState,
+    commands: mpsc::Receiver<Command>,
+    snapshot: watch::Sender<LoginItemSnapshot>,
+}
+
+impl LoginItemTask {
+    /// SMAppService and file writes run on the bounded IO worker. The state moves with the
+    /// operation and returns before the next command, so an older read cannot undo a newer choice.
+    pub async fn run(self) {
+        let Self {
+            mut state,
+            mut commands,
+            snapshot,
+        } = self;
+        let worker = OwnedWorker::new("sigo-login-item", 4);
+        while let Some(command) = commands.recv().await {
+            let result = worker
+                .run(move || {
+                    let next = match command.choice {
+                        Choice::Refresh => state.refresh(),
+                        Choice::Account(true) => state.on_account_signed_in(),
+                        Choice::Account(false) => state.on_account_signed_out(),
+                        Choice::Manual(enabled) => state.set_manual(enabled),
+                        Choice::Window(open) => state.window(open),
+                        Choice::Legacy(result) => state.finish_legacy(result),
+                    };
+                    (state, next)
+                })
+                .await;
+            let Ok((owner, next)) = result else {
+                tracing::error!("the login item worker stopped");
+                return;
+            };
+            state = owner;
+            snapshot.send_replace(next.clone());
+            let _ = command.reply.send(next);
+        }
+    }
 }
 
 impl LoginItemStore {
+    async fn change(&self, choice: Choice) -> Result<LoginItemSnapshot, std::io::Error> {
+        let (reply, result) = oneshot::channel();
+        let stopped = || {
+            std::io::Error::other("The login item supervisor stopped. Reopen Sigo and try again.")
+        };
+        self.commands
+            .send(Command { choice, reply })
+            .await
+            .map_err(|_| stopped())?;
+        result.await.map_err(|_| stopped())
+    }
+
+    #[must_use]
+    pub fn snapshot(&self) -> LoginItemSnapshot {
+        self.snapshot.borrow().clone()
+    }
+
+    pub async fn refresh(&self) -> Result<LoginItemSnapshot, std::io::Error> {
+        self.change(Choice::Refresh).await
+    }
+
+    pub async fn account_changed(
+        &self,
+        signed_in: bool,
+    ) -> Result<LoginItemSnapshot, std::io::Error> {
+        self.change(Choice::Account(signed_in)).await
+    }
+
+    pub async fn set_manual(&self, enabled: bool) -> Result<LoginItemSnapshot, std::io::Error> {
+        self.change(Choice::Manual(enabled)).await
+    }
+
+    pub async fn window(&self, open: bool) -> Result<LoginItemSnapshot, std::io::Error> {
+        self.change(Choice::Window(open)).await
+    }
+
+    pub fn open_system_settings(&self) {
+        self.port.open_system_settings();
+    }
+
+    /// A permission prompt must not hold up changes in Settings. Only its result is sent back,
+    /// and the owner checks the current preference before touching SMAppService.
+    pub async fn remove_legacy_item(&self) -> Result<LoginItemSnapshot, std::io::Error> {
+        let Some(worker) = &self.legacy else {
+            return Ok(self.snapshot());
+        };
+        let port = Arc::clone(&self.port);
+        let result = worker.run(move || port.remove_legacy_item()).await?;
+        self.change(Choice::Legacy(result)).await
+    }
+
     /// Initializes from environment (`DF-04` test stub when `SIGO_TEST_DATA_DIR` /
     /// `SIGO_TEST_LOGIN_ITEM_FILE` is set, and in development and automation builds, which share
     /// the installed app's bundle identifier and would change its login item).
@@ -161,7 +268,7 @@ impl LoginItemStore {
         system: impl LoginItemPort + 'static,
         started_hidden: bool,
         on_change: impl Fn(bool) + Send + Sync + 'static,
-    ) -> Self {
+    ) -> (Self, LoginItemTask) {
         let (persist_path, stubbed) = resolve_persist_path(state_dir);
         let port: Arc<dyn LoginItemPort> = if stubbed {
             let saved_on = load_persisted(&persist_path).is_some_and(|saved| saved.open_at_login);
@@ -169,15 +276,41 @@ impl LoginItemStore {
         } else {
             Arc::new(system)
         };
-        Self::with_port(
+        let state = LoginState::with_port(
             persist_path,
-            port,
+            Arc::clone(&port),
             stubbed,
             started_hidden,
             Arc::new(on_change),
+        );
+        let legacy = state
+            .needs_legacy_removal()
+            .then(|| OwnedWorker::new("sigo-legacy-login", 1));
+        let (snapshot, watch) = watch::channel(state.snapshot());
+        let (commands, inbox) = mpsc::channel(8);
+        (
+            Self {
+                commands,
+                snapshot: watch,
+                port,
+                legacy,
+            },
+            LoginItemTask {
+                state,
+                commands: inbox,
+                snapshot,
+            },
         )
     }
+}
 
+struct LoginState {
+    inner: LoginItemInner,
+    port: Arc<dyn LoginItemPort>,
+    on_change: Arc<dyn Fn(bool) + Send + Sync>,
+}
+
+impl LoginState {
     fn with_port(
         persist_path: PathBuf,
         port: Arc<dyn LoginItemPort>,
@@ -195,7 +328,7 @@ impl LoginItemStore {
             })
             .unwrap_or_default();
         let store = Self {
-            inner: Arc::new(RwLock::new(LoginItemInner {
+            inner: LoginItemInner {
                 machine,
                 status: None,
                 refused: None,
@@ -208,9 +341,8 @@ impl LoginItemStore {
                 stubbed,
                 started_hidden,
                 window_open: !started_hidden,
-            })),
+            },
             port,
-            os_access: Arc::new(Mutex::new(())),
             on_change,
         };
         store.publish();
@@ -218,19 +350,10 @@ impl LoginItemStore {
     }
 
     /// Reads the item from macOS and updates what Settings shows. Never changes the item. Blocks.
-    pub fn refresh(&self) -> LoginItemSnapshot {
-        let _os = self
-            .os_access
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+    fn refresh(&mut self) -> LoginItemSnapshot {
         let status = self.port.status();
-        self.write().observe(status);
+        self.inner.observe(status);
         self.publish()
-    }
-
-    /// Opens Login Items in System Settings.
-    pub fn open_system_settings(&self) {
-        self.port.open_system_settings();
     }
 
     /// Removes the login item an older version added through System Events, once. Blocks while macOS
@@ -240,36 +363,36 @@ impl LoginItemStore {
     /// question. An item that was there moves to `SMAppService`, because the user had it on; when
     /// it was already gone, the user removed it and Sigo does not add it back. A failed removal
     /// stays pending for the next launch. A stubbed store leaves it to the installed app.
-    pub fn remove_legacy_item(&self) -> LoginItemSnapshot {
-        {
-            let guard = self.read();
-            if guard.stubbed || guard.legacy_item == LegacyItem::Gone {
-                return snapshot_from_inner(&guard);
-            }
+    fn needs_legacy_removal(&self) -> bool {
+        !self.inner.stubbed && self.inner.legacy_item != LegacyItem::Gone
+    }
+
+    #[cfg(test)]
+    fn remove_legacy_item(&mut self) -> LoginItemSnapshot {
+        if !self.needs_legacy_removal() {
+            return self.snapshot();
         }
-        let removed = self.port.remove_legacy_item();
-        let _os = self
-            .os_access
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        self.finish_legacy(self.port.remove_legacy_item())
+    }
+
+    fn finish_legacy(&mut self, removed: Result<u32, LoginItemError>) -> LoginItemSnapshot {
         match removed {
             Ok(count) => {
                 let wanted = {
-                    let mut guard = self.write();
-                    guard.legacy_item = LegacyItem::Gone;
-                    guard.machine.is_enabled()
+                    self.inner.legacy_item = LegacyItem::Gone;
+                    self.inner.machine.is_enabled()
                 };
                 let status = self.port.status();
                 if count > 0 && wanted && !status.is_registered() {
                     self.change_os_item(true);
                 } else {
-                    self.write().observe(status);
+                    self.inner.observe(status);
                 }
                 self.persist();
             }
             Err(error) => {
                 tracing::warn!(%error, "could not remove the login item of an older version");
-                self.write().legacy_item = LegacyItem::Kept;
+                self.inner.legacy_item = LegacyItem::Kept;
             }
         }
         self.publish()
@@ -277,23 +400,23 @@ impl LoginItemStore {
 
     /// Returns the current login-item snapshot.
     #[must_use]
-    pub fn snapshot(&self) -> LoginItemSnapshot {
-        snapshot_from_inner(&self.read())
+    fn snapshot(&self) -> LoginItemSnapshot {
+        snapshot_from_inner(&self.inner)
     }
 
     /// Updates login-item state on account sign-in (enabled when policy is `AutoFollow`, DP-020).
-    pub fn on_account_signed_in(&self) -> LoginItemSnapshot {
+    fn on_account_signed_in(&mut self) -> LoginItemSnapshot {
         self.apply(LoginItemMachine::on_account_signed_in)
     }
 
     /// Updates login-item state on account sign-out (disabled when policy is `AutoFollow`, DP-020).
-    pub fn on_account_signed_out(&self) -> LoginItemSnapshot {
+    fn on_account_signed_out(&mut self) -> LoginItemSnapshot {
         self.apply(LoginItemMachine::on_account_signed_out)
     }
 
     /// Applies an explicit manual user toggle in Settings -> General (`ManualOverride`, DP-020).
     /// It always reaches macOS, also when the choice is already saved: the item may differ.
-    pub fn set_manual(&self, enabled: bool) -> LoginItemSnapshot {
+    fn set_manual(&mut self, enabled: bool) -> LoginItemSnapshot {
         self.apply(|machine| {
             let _ = machine.set_manual(enabled);
             true
@@ -302,43 +425,23 @@ impl LoginItemStore {
 
     /// Validates a raw JSON value from TSX/IPC strictly as a boolean, returning a stable error
     /// message without leaking validation internals (DP-020).
-    pub fn set_manual_json(&self, raw: &Value) -> Result<LoginItemSnapshot, &'static str> {
+    #[cfg(test)]
+    fn set_manual_json(&mut self, raw: &Value) -> Result<LoginItemSnapshot, &'static str> {
         let Some(enabled) = raw.as_bool() else {
             return Err(INVALID_LOGIN_ITEM_ERROR);
         };
         Ok(self.set_manual(enabled))
     }
 
-    /// Disables login-item launch during "Remove Sigo from this computer" (DP-007).
-    pub fn on_remove_sigo(&self) -> LoginItemSnapshot {
-        self.set_manual(false)
-    }
-
-    /// Marks the main window as open (e.g. Dock activation or tray "Open Sigo", DP-021).
-    pub fn activate_window(&self) -> LoginItemSnapshot {
-        let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
-        guard.window_open = true;
-        snapshot_from_inner(&guard)
-    }
-
-    /// Marks the main window as closed while keeping the app + managed daemon resident (DP-016).
-    pub fn close_window(&self) -> LoginItemSnapshot {
-        let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
-        guard.window_open = false;
-        snapshot_from_inner(&guard)
+    fn window(&mut self, open: bool) -> LoginItemSnapshot {
+        self.inner.window_open = open;
+        self.snapshot()
     }
 
     /// Runs one choice through the machine and, when it asks for a change, saves it and changes the
     /// OS item.
-    fn apply(&self, choose: impl FnOnce(&mut LoginItemMachine) -> bool) -> LoginItemSnapshot {
-        let _os = self
-            .os_access
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let wanted = {
-            let mut guard = self.write();
-            choose(&mut guard.machine).then(|| guard.machine.is_enabled())
-        };
+    fn apply(&mut self, choose: impl FnOnce(&mut LoginItemMachine) -> bool) -> LoginItemSnapshot {
+        let wanted = { choose(&mut self.inner.machine).then(|| self.inner.machine.is_enabled()) };
         if let Some(enabled) = wanted {
             self.persist();
             self.change_os_item(enabled);
@@ -347,23 +450,18 @@ impl LoginItemStore {
     }
 
     /// Asks macOS for the change and keeps what it answers, not what was asked.
-    fn change_os_item(&self, enabled: bool) {
+    fn change_os_item(&mut self, enabled: bool) {
         let refused = self.port.set(enabled).err();
         let status = self.port.status();
         if let Some(error) = &refused {
             tracing::warn!(%error, enabled, ?status, "macOS refused the login item change");
         }
-        let mut guard = self.write();
-        guard.refused = refused.map(|_| enabled);
-        guard.observe(status);
+        self.inner.refused = refused.map(|_| enabled);
+        self.inner.observe(status);
     }
 
     fn persist(&self) {
-        let (path, record) = {
-            let guard = self.read();
-            (guard.persist_path.clone(), guard.record())
-        };
-        if let Err(error) = write_persisted(&path, &record) {
+        if let Err(error) = write_persisted(&self.inner.persist_path, &self.inner.record()) {
             tracing::warn!(%error, "could not save the login item choice");
         }
     }
@@ -372,14 +470,6 @@ impl LoginItemStore {
         let snap = self.snapshot();
         (self.on_change)(snap.open_at_login);
         snap
-    }
-
-    fn read(&self) -> std::sync::RwLockReadGuard<'_, LoginItemInner> {
-        self.inner.read().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn write(&self) -> std::sync::RwLockWriteGuard<'_, LoginItemInner> {
-        self.inner.write().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

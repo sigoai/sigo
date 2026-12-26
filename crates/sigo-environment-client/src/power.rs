@@ -4,7 +4,6 @@
 //! 100% safe Rust; platform hooks are cleanly gated behind `#[cfg(target_os = "macos")]` so
 //! Linux CI builds stay green.
 
-use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{CorePowerEvent, CorePowerReport, CorePowerStatus, EnvironmentClient};
@@ -70,16 +69,9 @@ impl PowerEventStream {
     }
 }
 
-#[derive(Debug, Clone)]
-struct PowerStateInner {
-    state: CorePowerStatus,
-    last_event_at_ms: i64,
-}
-
-/// Tracks system sleep/wake state and forwards power events to the active `EnvironmentClient`.
-#[derive(Clone)]
+/// The supervisor owns this state. A pending OS report carries only the event and the client.
 pub struct PowerMonitor {
-    inner: Arc<RwLock<PowerStateInner>>,
+    state: CorePowerStatus,
 }
 
 impl Default for PowerMonitor {
@@ -92,25 +84,22 @@ impl PowerMonitor {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            inner: Arc::new(RwLock::new(PowerStateInner {
-                state: CorePowerStatus::Idle,
-                last_event_at_ms: 0,
-            })),
+            state: CorePowerStatus::Idle,
         }
     }
 
     #[must_use]
-    pub fn current_state(&self) -> CorePowerStatus {
-        self.inner
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .state
+    pub const fn current_state(&self) -> CorePowerStatus {
+        self.state
+    }
+
+    pub fn observe(&mut self, report: CorePowerReport) {
+        self.state = report.state;
     }
 
     /// Dispatches a sleep or wake transition to `env` (calling `CoreManagementService/ReportCorePower`
     /// when connected, and always updating the local state machines).
     pub async fn dispatch(
-        &self,
         env: Option<&EnvironmentClient>,
         event: CorePowerEvent,
         at_ms: Option<i64>,
@@ -120,7 +109,7 @@ impl PowerMonitor {
             CorePowerEvent::Suspend => CorePowerStatus::Suspended,
             CorePowerEvent::Resume => CorePowerStatus::Probing,
         };
-        let report = match env {
+        match env {
             Some(client) => {
                 if let Ok(rep) = client.report_core_power(event, ts).await {
                     rep
@@ -136,24 +125,12 @@ impl PowerMonitor {
                 ok: true,
                 state: fallback_state,
             },
-        };
-        {
-            let mut guard = self
-                .inner
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard.state = report.state;
-            guard.last_event_at_ms = ts;
         }
-        report
     }
 
     /// Marks the monitor back to `Idle` once post-wake health verification confirms reachability.
-    pub fn mark_idle(&self) {
-        self.inner
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .state = CorePowerStatus::Idle;
+    pub fn mark_idle(&mut self) {
+        self.state = CorePowerStatus::Idle;
     }
 }
 
@@ -186,18 +163,16 @@ mod tests {
 
     #[tokio::test]
     async fn power_monitor_transitions_suspend_resume_and_idle() {
-        let monitor = PowerMonitor::new();
+        let mut monitor = PowerMonitor::new();
         assert_eq!(monitor.current_state(), CorePowerStatus::Idle);
 
-        let s = monitor
-            .dispatch(None, CorePowerEvent::Suspend, Some(1_000))
-            .await;
+        let s = PowerMonitor::dispatch(None, CorePowerEvent::Suspend, Some(1_000)).await;
+        monitor.observe(s);
         assert_eq!(s.state, CorePowerStatus::Suspended);
         assert_eq!(monitor.current_state(), CorePowerStatus::Suspended);
 
-        let r = monitor
-            .dispatch(None, CorePowerEvent::Resume, Some(2_000))
-            .await;
+        let r = PowerMonitor::dispatch(None, CorePowerEvent::Resume, Some(2_000)).await;
+        monitor.observe(r);
         assert_eq!(r.state, CorePowerStatus::Probing);
         assert_eq!(monitor.current_state(), CorePowerStatus::Probing);
 

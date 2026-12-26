@@ -15,11 +15,12 @@ serde_json.workspace = true
 sigo-environment-client.workspace = true
 sigo-host-state.workspace = true
 sigo-os-service.workspace = true
-sigo-platform = { workspace = true, features = ["service", "worker"] }
+sigo-platform = { workspace = true, features = ["fs-watch", "service", "worker"] }
 sigo-store.workspace = true
 sigo-types = { workspace = true, features = ["update-lines"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "sync", "time"] }
+tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

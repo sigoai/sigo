@@ -9,6 +9,5 @@ ticket = "SIGO-1246"
 ticket = "SIGO-1257"
 "src/appkit/pane/submitter.rs" = 1
 "src/appkit/presence.rs" = 1
-"src/daemon_supervisor.rs" = 1
 "src/live_preview/controller.rs" = 1
 "src/presence.rs" = 1

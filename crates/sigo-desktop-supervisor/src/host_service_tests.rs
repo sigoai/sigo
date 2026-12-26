@@ -154,7 +154,9 @@ impl HostServicePort for FakePort {
 
 fn store(port: FakePort) -> (HostServiceStore, Arc<FakePort>) {
     let port = Arc::new(port);
-    (HostServiceStore::new(Arc::<FakePort>::clone(&port)), port)
+    let (store, task) = HostServiceStore::new(Arc::<FakePort>::clone(&port));
+    drop(tokio::spawn(task.run()));
+    (store, port)
 }
 
 /// Every state the store publishes while `work` runs, without the first one.
@@ -276,7 +278,7 @@ async fn a_working_bot_keeps_the_old_version_until_it_is_done() {
     let mut launch = tokio::task::JoinSet::new();
     launch.spawn({
         let store = store.clone();
-        async move { store.run().await }
+        async move { store.converge_at_launch().await }
     });
     tokio::time::sleep(Duration::from_secs(60)).await;
     assert_eq!(store.current(), HostService::Running);
@@ -321,6 +323,26 @@ async fn a_restart_that_sigo_starts_is_announced_until_it_is_over() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn dropping_a_request_does_not_cancel_the_service_restart() {
+    let mut port = FakePort::new([current()]);
+    port.update_time = Duration::from_secs(5);
+    let (store, port) = store(port);
+    store.look_again().await;
+    let request = tokio::spawn({
+        let store = store.clone();
+        async move { store.reconnect().await }
+    });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(store.restarts());
+    request.abort();
+    let _ = request.await;
+    assert!(store.restarts());
+    store.install_command().await.unwrap();
+    assert!(!store.restarts());
+    assert_eq!(port.calls(), ["restart", "install command"]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_update_under_an_open_workbench_is_announced() {
     let old = daemon("0.1.30", true, Some(HostActivity::Idle));
     let mut port = FakePort::new([old.clone(), old, current()]);
@@ -342,7 +364,7 @@ async fn turning_off_ends_the_wait_for_a_bot() {
     let mut launch = tokio::task::JoinSet::new();
     launch.spawn({
         let store = store.clone();
-        async move { store.run().await }
+        async move { store.converge_at_launch().await }
     });
     tokio::time::sleep(Duration::from_secs(1)).await;
     store.turn_off().await.unwrap();
@@ -406,10 +428,11 @@ async fn macos_that_blocks_the_service_is_named() {
     );
 
     // The person allowed it in System Settings, and launchd started the service.
-    let (store_, _) = store(FakePort::new([current()]));
-    store_.publish(HostService::Blocked {
-        terminals_open: false,
-    });
+    let (store_, _) = store(FakePort::new([
+        nothing(ServicePermission::Blocked),
+        current(),
+    ]));
+    store_.look_again().await;
     store_.look_again().await;
     assert_eq!(store_.current(), HostService::Running);
 }
@@ -443,13 +466,13 @@ async fn a_build_that_does_not_converge_never_runs_the_updater() {
 #[tokio::test(start_paused = true)]
 async fn only_a_running_service_can_be_unreachable() {
     let (store, _) = store(FakePort::new([current()]));
-    store.set_lost_since(Some(5));
+    store.set_lost_since(Some(5)).await;
     assert_eq!(store.current(), HostService::Loading);
     store.converge_at_launch().await;
-    store.set_lost_since(Some(5));
+    store.set_lost_since(Some(5)).await;
     assert_eq!(store.current(), HostService::Unreachable { lost_at_ms: 5 });
     assert!(store.current().opens_workbench());
-    store.set_lost_since(None);
+    store.set_lost_since(None).await;
     assert_eq!(store.current(), HostService::Running);
 }
 
@@ -486,9 +509,9 @@ async fn turning_on_moves_an_older_runtime_to_the_bundled_one() {
     // The update that ran while the service was off had failed, so the old runtime starts first.
     let old = daemon("0.1.30", true, Some(HostActivity::Idle));
     let (store_, port) = store(FakePort::new([old.clone(), current()]));
-    store_.publish(HostService::TurnedOff);
+    store_.turn_off().await.unwrap();
     assert_eq!(store_.turn_on().await, Ok(()));
-    assert_eq!(port.calls(), ["turn on", "update"]);
+    assert_eq!(port.calls(), ["turn off", "turn on", "update"]);
     assert_eq!(store_.current(), HostService::Running);
 
     let mut port = FakePort::new([old]);
@@ -527,7 +550,7 @@ async fn turning_on_waits_for_a_bot_that_the_old_version_resumed() {
     let mut run = tokio::task::JoinSet::new();
     run.spawn({
         let store = store.clone();
-        async move { store.run().await }
+        async move { store.converge_at_launch().await }
     });
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(store.turn_on().await, Ok(()));
@@ -565,14 +588,14 @@ async fn a_failed_turn_off_settles_on_what_still_runs() {
     let mut port = FakePort::new([nothing(ServicePermission::TurnedOff)]);
     port.request_result = Err(failed());
     let (store_, _) = store(port);
-    store_.publish(HostService::Running);
+    store_.look_again().await;
     assert_eq!(store_.turn_off().await, Err(failed()));
     assert_eq!(store_.current(), HostService::TurnedOff);
 
     let mut port = FakePort::new([current()]);
     port.request_result = Err(failed());
     let (store_, _) = store(port);
-    store_.publish(HostService::Running);
+    store_.look_again().await;
     assert_eq!(store_.remove().await, Err(failed()));
     assert_eq!(store_.current(), HostService::Running);
 }
@@ -598,25 +621,25 @@ async fn installing_the_command_never_updates_and_waits_for_an_update_that_runs(
     assert_eq!(port.calls(), ["update", "install command"]);
 }
 
-#[test]
-fn losing_the_account_never_overwrites_another_state() {
-    let store = store(FakePort::new([current()])).0;
-    let done = std::sync::atomic::AtomicBool::new(false);
-    let (store, done) = (&store, &done);
-    std::thread::scope(|scope| {
-        scope.spawn(move || {
-            while !done.load(std::sync::atomic::Ordering::Relaxed) {
-                store.set_lost_since(Some(5));
-                store.set_lost_since(None);
-            }
-        });
-        let overwritten = (0..50_000).find(|_| {
-            store.publish(HostService::Running);
-            store.publish(HostService::Updating);
-            std::thread::yield_now();
-            store.current() != HostService::Updating
-        });
-        done.store(true, std::sync::atomic::Ordering::Relaxed);
-        assert_eq!(overwritten, None);
+#[tokio::test(start_paused = true)]
+async fn losing_the_account_never_overwrites_another_state() {
+    let mut port = FakePort::new([daemon("0.1.25", false, None), current()]);
+    port.update_time = Duration::from_secs(5);
+    let (store, _) = store(port);
+    let mut changes = store.subscribe();
+    let update = tokio::spawn({
+        let store = store.clone();
+        async move { store.converge_at_launch().await }
     });
+    changes
+        .wait_for(|state| *state == HostService::Updating)
+        .await
+        .unwrap();
+    assert_eq!(store.current(), HostService::Updating);
+    store.set_lost_since(Some(5)).await;
+    update.await.unwrap();
+    assert_eq!(store.current(), HostService::Unreachable { lost_at_ms: 5 });
+    store.turn_off().await.unwrap();
+    store.set_lost_since(None).await;
+    assert_eq!(store.current(), HostService::TurnedOff);
 }

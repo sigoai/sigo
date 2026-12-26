@@ -243,3 +243,83 @@ impl From<sigo_desktop_supervisor::host_service::HostService> for HostService {
         }
     }
 }
+
+impl Default for ComputerSnapshot {
+    fn default() -> Self {
+        Self {
+            service: HostService::default(),
+            action_error: String::new(),
+            action_in_flight: false,
+            daemon_pid: 0,
+            transport_banner_visible: false,
+            planned_restart_in_flight: false,
+            core_phase: CorePhase::Connected,
+            core_socket: String::new(),
+            core_source_kind: CoreSourceKind::Scanned,
+            core_count: 0,
+            directory_freshness: DirectoryStatus::Fresh,
+            power_state: PowerStatus::Idle,
+            input_allowed: true,
+            degraded_count: 0,
+            degraded_summary: String::new(),
+            degraded_modules: Vec::new(),
+            open_at_login: false,
+            login_item_policy: LoginItemPolicyVm::AutoFollow,
+            login_item_issue: LoginItemIssue::None,
+            started_hidden: false,
+            window_open: true,
+            tray_status: String::from("Signed out"),
+            directory_event_count: 0,
+            revision: 0,
+        }
+    }
+}
+
+impl From<sigo_desktop_supervisor::supervisor::Snapshot> for ComputerSnapshot {
+    fn from(state: sigo_desktop_supervisor::supervisor::Snapshot) -> Self {
+        use sigo_desktop_supervisor::supervisor::ConnectionState;
+        let degraded_modules = state
+            .degraded
+            .iter()
+            .map(|module| DegradedModuleSnapshot {
+                module: module.module.clone(),
+                code: sigo_host_state::degraded_code_str(module.code).to_owned(),
+                message: module.message.clone(),
+                recovery_action: module.recovery_action.clone(),
+            })
+            .collect::<Vec<_>>();
+        let degraded_summary = state
+            .degraded
+            .iter()
+            .map(|module| format!("{}: {}", module.module, module.message))
+            .collect::<Vec<_>>()
+            .join("; ");
+        let login = state.surface.login;
+        Self {
+            service: state.service.into(),
+            action_error: state.action_error,
+            action_in_flight: state.action_in_flight,
+            daemon_pid: state.daemon_pid,
+            transport_banner_visible: state.connection == ConnectionState::Reconnecting,
+            planned_restart_in_flight: state.connection == ConnectionState::PlannedRestart,
+            core_phase: state.core_phase.label().into(),
+            core_socket: state.core_socket,
+            core_source_kind: state.core_source.as_str().into(),
+            core_count: state.core_count,
+            directory_freshness: state.directory_freshness.into(),
+            power_state: state.power.label().into(),
+            input_allowed: state.input_allowed,
+            degraded_count: u32::try_from(degraded_modules.len()).unwrap_or(u32::MAX),
+            degraded_summary,
+            degraded_modules,
+            open_at_login: login.open_at_login,
+            login_item_policy: login.policy.into(),
+            login_item_issue: login.issue.into(),
+            started_hidden: login.started_hidden,
+            window_open: state.surface.window_open,
+            tray_status: state.surface.tray_status,
+            directory_event_count: state.directory_events,
+            revision: state.revision,
+        }
+    }
+}

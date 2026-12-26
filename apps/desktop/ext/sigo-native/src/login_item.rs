@@ -13,7 +13,13 @@ use sigo_desktop_supervisor::login_item::{LoginItemError, LoginItemPort, LoginIt
 
 use crate::state::ShellStore;
 
-pub(crate) fn from_env(state_dir: &Path, shell_store: ShellStore) -> LoginItemStore {
+pub(crate) fn from_env(
+    state_dir: &Path,
+    shell_store: ShellStore,
+) -> (
+    LoginItemStore,
+    sigo_desktop_supervisor::login_item::LoginItemTask,
+) {
     LoginItemStore::from_env(
         state_dir,
         SystemLoginItem,
