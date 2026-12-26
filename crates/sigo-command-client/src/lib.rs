@@ -1,6 +1,7 @@
 //! Desktop command state, shortcut routing and private preferences.
 
 mod controller;
+mod dispatch;
 mod error;
 mod event;
 mod keys;
@@ -13,6 +14,7 @@ mod storage;
 mod terminal_keys;
 
 pub use controller::*;
+pub use dispatch::*;
 pub use error::ShortcutError;
 pub use event::*;
 pub use keys::*;
