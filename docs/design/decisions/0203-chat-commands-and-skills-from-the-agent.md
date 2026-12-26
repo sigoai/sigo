@@ -44,7 +44,7 @@ Boards: [ChatComposer](../ChatComposer.dc.html) on Desktop and in the browser, [
 - **`/` opens it while it is the first character of the message**, up to the caret. The full-width `／` does the same. A `/` anywhere else is plain text.
 - **Codex also opens it with `$`**, at the start of the message or after a space, as in its terminal. `$` opens the menu for an agent whose skills are written with `$`, which the list itself says; for Claude Code and Antigravity `$` is plain text.
 - It opens with pictures in the draft, and before the conversation has started. An agent reads a command only at the start of a message, so the Host daemon writes a message that starts with `/` or `$` before its pictures, and any other after them.
-- While an input method composes a word, Return belongs to the input method: it takes no row and sends nothing.
+- While an input method composes a word, Return belongs to the input method: it takes no row and sends nothing. On the phone the menu follows the letters meanwhile: the thin space that the Pinyin keyboard of iOS puts between syllables does not end the word.
 
 ### 3. `/` alone shows groups, typed text shows one ranked list
 

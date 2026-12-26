@@ -26,7 +26,9 @@ export function useChatPicks({
   readonly commandsOf: string;
   readonly onRun: ((command: string) => void) | undefined;
 }) {
-  const [caret, setCaret] = useState(value.length);
+  // Until the field tells where the caret is, it is at the end: a kept draft comes after the first render.
+  const [told, setCaret] = useState<number>();
+  const caret = told ?? value.length;
   /** Set once to put the caret after what was put in, then released to the input. */
   const [selection, setSelection] = useState<{ start: number; end: number }>();
   const before = value.slice(0, caret);

@@ -402,6 +402,39 @@ describe("the agent's commands and skills", () => {
     }
   });
 
+  it("end below the page's header, also over a keyboard and a card with pictures", async () => {
+    const { renderer } = start();
+    await writes(renderer, "/");
+    const most = () =>
+      byTestID(renderer, "chat-commands").queryAll(({ type: is }) => is === "FlatList")[0]?.props
+        .style.maxHeight;
+    const card = (height: number) =>
+      act(
+        () =>
+          void byTestID(renderer, "chat-card").props.onLayout({
+            nativeEvent: { layout: { height } },
+          }),
+      );
+    card(50);
+    expect(most()).toBe(320);
+    // 844 high: 336 of keyboard, and the card with a row of pictures.
+    vi.mocked(useKeyboardState).mockReturnValue(336);
+    card(134);
+    expect(most()).toBe(844 - 56 - 8 - 10 - 134 - 8 - 336);
+    // A phone on its side: about two rows.
+    vi.mocked(useKeyboardState).mockReturnValue(600);
+    card(135);
+    expect(most()).toBe(112);
+    vi.mocked(useKeyboardState).mockReturnValue(false);
+  });
+
+  it("are there for a draft that is kept on the device, before the field tells where its caret is", async () => {
+    const { renderer } = start();
+    type(renderer, "/dep");
+    await wait(0);
+    expect(rowsOf(renderer)).toBe("/deployProjectShip it");
+  });
+
   it("a skill and a command that needs words only go into the draft, and the caret stands after it", async () => {
     const { renderer, send: sent } = start(
       listed(

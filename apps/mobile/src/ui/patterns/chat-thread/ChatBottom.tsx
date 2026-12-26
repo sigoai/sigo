@@ -3,7 +3,7 @@
 import type { ChatConnection, ChatState } from "@sigo/conversations/client";
 import type { ChatAnswered, ChatPanel, ChatRequest } from "@sigo/daemon-protocol";
 import { useEffect, useState, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { KeyboardController, useKeyboardState } from "react-native-keyboard-controller";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -32,6 +32,8 @@ const JUMP_IN = FadeIn.duration(motionDurations.jumpToLatest);
 const JUMP_OUT = FadeOut.duration(motionDurations.jumpToLatest);
 /** Space between the card and an open keyboard. */
 const KEYBOARD_GAP = 8;
+/** What the commands leave free over them: the page's header, and the space around them. */
+const OVER_COMMANDS = 56 + 8 + 10;
 /** How long the way to a computer may take before Chat says that it still waits. */
 const LONG_WAIT_MS = 8000;
 /** How long an answer from another device stays on the card (rule A13). */
@@ -41,6 +43,15 @@ const ANSWERED_MS = 60_000;
 export function useChatBottomInset() {
   const padding = Math.max(useSafeAreaInsets().bottom, 12);
   return { padding, behindKeyboard: padding - KEYBOARD_GAP };
+}
+
+/** The height between the page's header and the card, `card` high. */
+function useRoomOverCard(card: number): number {
+  const { height } = useWindowDimensions();
+  const { top } = useSafeAreaInsets();
+  const { padding } = useChatBottomInset();
+  const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0));
+  return height - top - OVER_COMMANDS - card - (keyboard ? KEYBOARD_GAP + keyboard : padding);
 }
 
 export interface ChatBottomProps extends ChatOpening {
@@ -72,6 +83,8 @@ export function ChatBottom(props: ChatBottomProps) {
   const { state, compose, picks, pictures, jump, nextStep, onFieldFocus } = props;
   const typing = useKeyboardState((keyboard) => keyboard.isVisible);
   const { padding } = useChatBottomInset();
+  const [cardHeight, setCardHeight] = useState(0);
+  const room = useRoomOverCard(cardHeight);
   const { bottomCard } = useChatLook();
   const { overlay } = useElevations();
   const ios = useMobilePlatform() === "ios";
@@ -87,9 +100,10 @@ export function ChatBottom(props: ChatBottomProps) {
       >
         {!typing && nextStep}
         {picks.files.length > 0 && <ChatPicker picks={picks.files} />}
-        {picks.commands && <ChatCommandPicker menu={picks.commands} />}
+        {picks.commands && <ChatCommandPicker menu={picks.commands} room={room} />}
         <View
           testID="chat-card"
+          onLayout={(event) => setCardHeight(event.nativeEvent.layout.height)}
           className={`bg-surface-card ${bottomCard} ${ios ? "border-[0.5px] border-line-glass" : ""}`}
           style={ios ? { boxShadow: overlay } : undefined}
         >

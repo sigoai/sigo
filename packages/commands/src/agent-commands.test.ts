@@ -52,6 +52,9 @@ describe("when the list opens", () => {
     ["/De", { mark: "/", typed: "De", start: 0 }],
     ["\uFF0Fde", { mark: "/", typed: "de", start: 0 }],
     ["$de", { mark: "$", typed: "de", start: 0 }],
+    // The Pinyin keyboard of iOS puts U+2006 between the syllables that it still composes.
+    ["/z\u2006z", { mark: "/", typed: "zz", start: 0 }],
+    ["run $shi\u2006p", { mark: "$", typed: "ship", start: 4 }],
     ["please run\n$de", { mark: "$", typed: "de", start: 11 }],
   ])("%j opens it", (before, trigger) => {
     expect(agentCommandTrigger(before)).toEqual(trigger);

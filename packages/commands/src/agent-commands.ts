@@ -45,7 +45,7 @@ const SOURCES: ReadonlyMap<
 /** The word at the caret that opens the list. */
 export interface AgentCommandTrigger {
   readonly mark: "/" | "$";
-  /** What follows the mark, as it was typed. */
+  /** What follows the mark, without what an input method puts in while it composes. */
   readonly typed: string;
   /** Where the word starts in the draft. */
   readonly start: number;
@@ -57,14 +57,20 @@ export interface AgentCommandGroup<C extends AgentCommand = AgentCommand> {
   readonly commands: readonly C[];
 }
 
+/** What the Pinyin keyboard of iOS puts between the syllables that it still composes; it is gone from the final text. */
+const SYLLABLE_SPACE = /\u2006/g;
 /** `/`, also the full-width one of a Chinese keyboard, right at the start of a message, or `$` at the start of a word. */
-const WORD = /(?:^([/\uFF0F])|(?:^|\s)(\$))(\S*)$/;
+const WORD = /(?:^([/\uFF0F])|(?:^|\s)(\$))((?:\S|\u2006)*)$/;
 
 export function agentCommandTrigger(beforeCaret: string): AgentCommandTrigger | undefined {
   const match = WORD.exec(beforeCaret);
   if (!match) return undefined;
   const typed = match[3] ?? "";
-  return { mark: match[2] ? "$" : "/", typed, start: beforeCaret.length - typed.length - 1 };
+  return {
+    mark: match[2] ? "$" : "/",
+    typed: typed.replace(SYLLABLE_SPACE, ""),
+    start: beforeCaret.length - typed.length - 1,
+  };
 }
 
 /**

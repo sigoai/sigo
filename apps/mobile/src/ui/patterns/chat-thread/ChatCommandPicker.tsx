@@ -10,8 +10,9 @@ import { WorkingText } from "../../primitives/working-text/WorkingText.tsx";
 import type { ChatCommandPicks } from "./useChatCommands.ts";
 import { useChatLook } from "./useChatLook.ts";
 
-/** About five rows. */
+/** About five rows, and about two where there is little room, such as on a phone on its side. */
 const MOST_HEIGHT = 320;
+const LEAST_HEIGHT = 112;
 /** Rows drawn at once; the rest follow as the list is scrolled. */
 const FIRST_ROWS = 8;
 
@@ -28,7 +29,14 @@ function linesOf(groups: readonly AgentCommandGroup<ChatCommand>[]): readonly Li
   ]);
 }
 
-export function ChatCommandPicker({ menu }: { readonly menu: ChatCommandPicks }) {
+export function ChatCommandPicker({
+  menu,
+  room,
+}: {
+  readonly menu: ChatCommandPicks;
+  /** The height that there is for it. */
+  readonly room: number;
+}) {
   const { label, typed, groups, status, onTake } = menu;
   const { radius } = useChatLook();
   const list = useRef<FlatList<Line>>(null);
@@ -44,7 +52,7 @@ export function ChatCommandPicker({ menu }: { readonly menu: ChatCommandPicks })
           data={linesOf(groups)}
           accessibilityRole="list"
           accessibilityLabel={label}
-          style={{ maxHeight: MOST_HEIGHT }}
+          style={{ maxHeight: Math.max(LEAST_HEIGHT, Math.min(MOST_HEIGHT, room)) }}
           keyboardShouldPersistTaps="always"
           // A newer list can come in while this one is read or scrolled: the rows in sight stay where they are.
           maintainVisibleContentPosition={KEEP_ROWS_IN_SIGHT}
