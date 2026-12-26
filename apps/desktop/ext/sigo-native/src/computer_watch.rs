@@ -10,7 +10,7 @@ use std::sync::Arc;
 use sigo_environment_client::{EnvironmentClient, EnvironmentStreamEvent, WindowDemand};
 use sigo_layout_client::LayoutWatchHub;
 use sigo_shell_client::WorkbenchProjection;
-pub(crate) use sigo_shell_client::computers::connected;
+
 use sigo_shell_client::computers::{ComputerWatch as ClientWatch, ComputerWatchPort};
 use sigo_types::BoxFuture;
 use tokio::sync::watch;

@@ -3257,8 +3257,10 @@ dependencies = [
  "serde_json",
  "sigo-environment-client",
  "sigo-logging",
+ "sigo-platform",
  "sigo-protocol",
  "sigo-types",
+ "thiserror",
  "tokio",
  "tokio-util",
  "tracing",
@@ -3725,7 +3727,13 @@ dependencies = [
 name = "sigo-live-preview-client"
 version = "0.1.0"
 dependencies = [
+ "sigo-environment-client",
+ "sigo-service-client",
  "sigo-types",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
 ]
 
 [[package]]
@@ -4132,6 +4140,7 @@ dependencies = [
  "imara-diff",
  "serde",
  "serde_json",
+ "sha2",
  "sigo-environment-client",
  "sigo-layout-client",
  "sigo-platform",

@@ -1,6 +1,6 @@
 pub(crate) mod snapshot;
 
-use super::signals::latest;
+use super::signals::mapped_signal;
 use crate::binding_id::JsId;
 use crate::composition::root;
 use crate::{ExplainerReadySnapshot, ShellError};
@@ -17,10 +17,7 @@ pub struct SigoExplainerReady;
 impl SigoExplainerReady {
     /// Returns a read-only equality-checked accessor for the cards on the mounted panes.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ExplainerReadySnapshot> {
-        latest(
-            |active| active.explainer_ready.subscribe(),
-            ExplainerReadySnapshot::default(),
-        )
+        mapped_signal(|active| active.explainer_ready.subscribe())
     }
 
     /// Opens the Explainer of the card on a pane in the Peek.

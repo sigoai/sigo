@@ -11,7 +11,7 @@ use tokio::sync::Notify;
 
 use super::{
     Arc, BTreeMap, BTreeSet, Backoff, CancellationToken, Duration, EnvironmentClientError,
-    FileFreshness, FileViewId, FilesProjection, FilesRootInfo, FilesState, FilesTarget,
+    FileFreshness, FileViewId, FilesProjection, FilesRootInfo, FilesState, FilesTarget, RailPhase,
     ShellFilesPort, codes, files_error_message, has_code, is_missing, is_offline, is_transient,
 };
 
@@ -55,7 +55,7 @@ impl FilesState {
     }
 
     fn dir_is_shown(&self, path: &str) -> bool {
-        path.is_empty() || self.dir_cache.contains_key(path) || self.loading_dirs.contains(path)
+        path.is_empty() || self.dir_cache.contains_key(path) || self.loading_dirs.contains_key(path)
     }
 
     /// Asks for the listings a changed entry of `parent` can alter: its own, and that of the
@@ -296,16 +296,20 @@ impl FilesProjection {
         followed
     }
 
-    fn is_live(&self, target: &FilesTarget, handle: &str) -> bool {
-        self.lock_state()
-            .roots
-            .values()
-            .any(|root| root.target == *target && root.handle == handle)
+    fn is_live(self: &Arc<Self>, target: &FilesTarget, handle: &str) -> bool {
+        let target = target.clone();
+        let handle = handle.to_owned();
+        self.transition(move |_, guard| {
+            guard
+                .roots
+                .values()
+                .any(|root| root.target == target && root.handle == handle)
+        })
     }
 
     /// Reads what became stale, one request at a time, until the caller drops it.
     async fn refresh_root(
-        &self,
+        self: &Arc<Self>,
         id: LiveRootId,
         port: &dyn ShellFilesPort,
         handle: &str,
@@ -317,7 +321,7 @@ impl FilesProjection {
             if !self.root_is_online(id) {
                 continue;
             }
-            let Some(work) = self.lock_state().take_refresh(id) else {
+            let Some(work) = self.transition(move |_, state| state.take_refresh(id)) else {
                 continue;
             };
             let mut unanswered = false;
@@ -348,17 +352,14 @@ impl FilesProjection {
         }
     }
 
-    fn root_is_online(&self, id: LiveRootId) -> bool {
-        self.lock_state()
-            .roots
-            .get(&id)
-            .is_some_and(|root| root.online)
+    fn root_is_online(self: &Arc<Self>, id: LiveRootId) -> bool {
+        self.transition(move |_, guard| guard.roots.get(&id).is_some_and(|root| root.online))
     }
 
     /// Lists a folder of the tree again. Returns `false` when the computer did not
     /// answer; the folder is then still stale.
     async fn refresh_dir(
-        &self,
+        self: &Arc<Self>,
         id: LiveRootId,
         port: &dyn ShellFilesPort,
         handle: &str,
@@ -369,84 +370,91 @@ impl FilesProjection {
             Ok(op_id) => port.list_dir(handle, path, &op_id).await,
             Err(err) => Err(err),
         };
-        let mut guard = self.lock_state();
-        if guard.rail_root != Some(id) || !guard.dir_is_shown(path) {
-            return true;
-        }
-        match listed {
-            Ok(dir) => guard.store_dir(path, ticket, dir.entries),
-            Err(err) if is_missing(&err) && !path.is_empty() => guard.forget_dir(path),
-            Err(err) if is_transient(&err) => {
-                if let Some(root) = guard.roots.get_mut(&id) {
-                    root.stale_dirs.insert(path.to_owned());
-                }
-                return false;
+
+        let path = path.to_owned();
+        self.transition(move |this, guard| {
+            if guard.rail_root != Some(id) || !guard.dir_is_shown(&path) {
+                return true;
             }
-            Err(err) => guard.error = Some(files_error_message(&err)),
-        }
-        self.publish_rail(&guard);
-        true
+            match listed {
+                Ok(dir) => guard.store_dir(&path, ticket, dir.entries),
+                Err(err) if is_missing(&err) && !path.is_empty() => guard.forget_dir(&path),
+                Err(err) if is_transient(&err) => {
+                    if let Some(root) = guard.roots.get_mut(&id) {
+                        root.stale_dirs.insert(path);
+                    }
+                    return false;
+                }
+                Err(err) => guard.error = Some(files_error_message(&err)),
+            }
+            this.publish_rail(guard);
+            true
+        })
     }
 
     /// The subscription is in place: everything shown may have changed before it was.
-    fn mark_online(&self, id: LiveRootId) {
-        let mut guard = self.lock_state();
-        guard.mark_all_dirs_stale(id);
-        for (_, file) in guard.root_files(id) {
-            file.stale = true;
-        }
-        if guard.rail_root == Some(id) {
-            guard.offline = false;
-            guard.as_of = None;
-            // Everything is read again, so an error from before says nothing about now.
-            guard.error = None;
-        }
-        if let Some(root) = guard.roots.get_mut(&id) {
-            root.online = true;
-            root.wake.notify_one();
-        }
-        self.publish_rail(&guard);
+    fn mark_online(self: &Arc<Self>, id: LiveRootId) {
+        self.transition(move |this, guard| {
+            guard.mark_all_dirs_stale(id);
+            for (_, file) in guard.root_files(id) {
+                file.stale = true;
+            }
+            if guard.rail_root == Some(id) {
+                guard.phase = RailPhase::Online;
+                guard.as_of = None;
+                // Everything is read again, so an error from before says nothing about now.
+                guard.error = None;
+            }
+            if let Some(root) = guard.roots.get_mut(&id) {
+                root.online = true;
+                root.wake.notify_one();
+            }
+            this.publish_rail(guard);
+        });
     }
 
     /// Keeps everything shown and says that it may be out of date.
     fn mark_offline(self: &Arc<Self>, id: LiveRootId) {
-        let mut guard = self.lock_state();
-        let Some(root) = guard.roots.get_mut(&id) else {
-            return;
-        };
-        root.online = false;
-        root.live_agents.clear();
-        for (_, file) in guard.root_files(id) {
-            file.set_live_agent(None);
-            if file.slice.has_content() {
-                file.slice.freshness = FileFreshness::Offline;
+        self.transition(move |this, guard| {
+            let Some(root) = guard.roots.get_mut(&id) else {
+                return;
+            };
+            root.online = false;
+            root.live_agents.clear();
+            for (_, file) in guard.root_files(id) {
+                file.set_live_agent(None);
+                if file.slice.has_content() {
+                    file.slice.freshness = FileFreshness::Offline;
+                }
+                file.publish();
             }
-            file.publish();
-        }
-        if guard.rail_root == Some(id) {
-            self.retire_tree(&mut guard);
-            guard.offline = true;
-        }
-        self.publish_rail(&guard);
-        self.tree_changed.notify_one();
+            if guard.rail_root == Some(id) {
+                this.retire_tree(guard);
+                guard.phase = RailPhase::Offline;
+            }
+            this.publish_rail(guard);
+            this.tree_changed.notify_one();
+        });
     }
 
     /// Host forgot the handle, for example because it restarted. Every user opens its folder or
     /// file again and joins the root that answers.
     fn relocate(self: &Arc<Self>, id: LiveRootId) {
-        let mut guard = self.lock_state();
-        guard.roots.remove(&id);
-        let files: Vec<FileViewId> = guard.root_files(id).map(|(file_id, _)| *file_id).collect();
-        for file in files {
-            self.relocate_view(&mut guard, file);
-        }
-        if guard.rail_root == Some(id) {
-            guard.rail_root = None;
-            self.start_rail(&mut guard);
-        }
+        self.transition(move |this, guard| {
+            guard.roots.remove(&id);
+            let files: Vec<FileViewId> =
+                guard.root_files(id).map(|(file_id, _)| *file_id).collect();
+            for file in files {
+                this.relocate_view(guard, file);
+            }
+            if guard.rail_root == Some(id) {
+                guard.rail_root = None;
+                this.start_rail(guard);
+            }
+        });
     }
 
-    fn apply_watch_event(&self, id: LiveRootId, event: FilesWatchEvent) {
+    fn apply_watch_event(self: &Arc<Self>, id: LiveRootId, event: FilesWatchEvent) {
         let FilesWatchEvent::Event {
             files,
             git_meta_changed,
@@ -458,62 +466,64 @@ impl FilesProjection {
         else {
             return;
         };
-        let mut guard = self.lock_state();
-        let is_rail_root = guard.rail_root == Some(id);
-        if is_rail_root
-            && let Some(branch) = branch
-            && let Some(root) = guard.root.as_mut()
-        {
-            root.branch = branch;
-        }
-        if let Some(writes) = agent_writes
-            && let Some(root) = guard.roots.get_mut(&id)
-        {
-            root.live_agents = writes
-                .into_iter()
-                .map(|write| {
-                    let name = write.agent_name.unwrap_or_else(|| String::from("agent"));
-                    (write.path, name)
-                })
-                .collect();
-            let agents = root.live_agents.clone();
-            for (_, file) in guard.root_files(id) {
-                file.set_live_agent(agents.get(&file.slice.path).cloned());
-                file.publish();
+
+        self.transition(move |this, guard| {
+            let is_rail_root = guard.rail_root == Some(id);
+            if is_rail_root
+                && let Some(branch) = branch
+                && let Some(root) = guard.root.as_mut()
+            {
+                root.branch = branch;
             }
-        }
-        for (_, file) in guard.root_files(id) {
-            // A commit or checkout changes the diff of files that stay the same on disk, and a
-            // renamed or deleted folder is reported without the files in it.
-            file.stale |= overflow
-                || git_meta_changed
-                || files.iter().any(|change| {
-                    file.slice
-                        .path
-                        .strip_prefix(change.path.as_str())
-                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-                });
-        }
-        if overflow {
-            guard.mark_all_dirs_stale(id);
-        } else if is_rail_root {
-            for change in &files {
-                let parent = change.path.rsplit_once('/').map_or("", |(dir, _)| dir);
-                // The kind alone is not enough: macOS reports a new file as an update when it is
-                // written right after it is created.
-                if change.kind != FilesWatchEventKindInfo::Update
-                    || guard.is_new_entry(parent, &change.path)
-                {
-                    guard.mark_parent_stale(id, parent);
+            if let Some(writes) = agent_writes
+                && let Some(root) = guard.roots.get_mut(&id)
+            {
+                root.live_agents = writes
+                    .into_iter()
+                    .map(|write| {
+                        let name = write.agent_name.unwrap_or_else(|| String::from("agent"));
+                        (write.path, name)
+                    })
+                    .collect();
+                let agents = root.live_agents.clone();
+                for (_, file) in guard.root_files(id) {
+                    file.set_live_agent(agents.get(&file.slice.path).cloned());
+                    file.publish();
                 }
             }
-        }
-        guard.wake_root(id);
-        self.publish_rail(&guard);
+            for (_, file) in guard.root_files(id) {
+                // A commit or checkout changes the diff of files that stay the same on disk, and a
+                // renamed or deleted folder is reported without the files in it.
+                file.stale |= overflow
+                    || git_meta_changed
+                    || files.iter().any(|change| {
+                        file.slice
+                            .path
+                            .strip_prefix(change.path.as_str())
+                            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                    });
+            }
+            if overflow {
+                guard.mark_all_dirs_stale(id);
+            } else if is_rail_root {
+                for change in &files {
+                    let parent = change.path.rsplit_once('/').map_or("", |(dir, _)| dir);
+                    // The kind alone is not enough: macOS reports a new file as an update when it is
+                    // written right after it is created.
+                    if change.kind != FilesWatchEventKindInfo::Update
+                        || guard.is_new_entry(parent, &change.path)
+                    {
+                        guard.mark_parent_stale(id, parent);
+                    }
+                }
+            }
+            guard.wake_root(id);
+            this.publish_rail(guard);
+        });
     }
 
     /// Follows `WatchChanges` of the rail's root until the rail closes or the root is gone.
-    pub(super) async fn follow_changes(&self, cancel: &CancellationToken) {
+    pub(super) async fn follow_changes(self: &Arc<Self>, cancel: &CancellationToken) {
         let mut backoff = Backoff::new();
         loop {
             let followed = self.follow_changes_once(cancel, &mut backoff).await;
@@ -528,7 +538,7 @@ impl FilesProjection {
     }
 
     async fn follow_changes_once(
-        &self,
+        self: &Arc<Self>,
         cancel: &CancellationToken,
         backoff: &mut Backoff,
     ) -> Result<(), EnvironmentClientError> {
@@ -542,11 +552,13 @@ impl FilesProjection {
         while let Some(event) = stream.0.recv().await? {
             *backoff = Backoff::new();
             if let FilesWatchChangesEvent::Snapshot { snapshot, .. } = event {
-                let mut guard = self.lock_state();
-                if !cancel.is_cancelled() {
-                    guard.changes = Some(snapshot);
-                    self.publish_rail(&guard);
-                }
+                let cancel = cancel.clone();
+                self.transition(move |this, guard| {
+                    if !cancel.is_cancelled() {
+                        guard.changes = Some(snapshot);
+                        this.publish_rail(guard);
+                    }
+                });
             }
         }
         Ok(())

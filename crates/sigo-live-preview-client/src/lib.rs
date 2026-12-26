@@ -4,6 +4,14 @@
 //! out the [`Effect`]s. The state is worked out from what is known (is there a page, since when is
 //! the computer away, what stopped it), so two states can never be true at once.
 
+mod controller;
+pub use controller::*;
+mod policy;
+pub use policy::{
+    NavigationGuard, NavigationTarget, PASSED_ON_HEADER, PreviewEntry, PreviewHost,
+    PreviewNavigation, PreviewPage, is_preview_page,
+};
+
 use sigo_types::id::PreviewSessionId;
 use std::time::Duration;
 

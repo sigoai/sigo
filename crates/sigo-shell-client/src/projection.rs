@@ -6,6 +6,8 @@
 
 mod time;
 
+mod inbox;
+
 pub use time::parse_last_seen_at_ms;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,7 +42,7 @@ use crate::slices::{
     PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
     SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
     SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
-    TerminalTarget, ThemePreference, WindowChromeSlice,
+    ThemePreference, WindowChromeSlice,
 };
 
 /// Program table keys of the agents with a Chat view, as `CHAT_AGENTS` lists them for Web and phones.
@@ -1115,51 +1117,6 @@ impl WorkbenchProjection {
             .filter(|core_id| record.machine_of_core(core_id).is_none_or(machine_online))
             .cloned()
             .collect()
-    }
-
-    /// Applies a full `InboxSnapshotInfo` for `environment_id`.
-    pub fn set_inbox_snapshot(&self, environment_id: &EnvironmentId, snapshot: InboxSnapshotInfo) {
-        {
-            let mut state = self.lock_state();
-            let record =
-                ensure_computer_record(&mut state, environment_id, environment_id.as_str());
-            record.apply_inbox_snapshot(snapshot);
-        }
-        self.recompute_all();
-    }
-
-    /// The Inbox entry of an agent, on whichever Computer runs it.
-    #[must_use]
-    pub fn inbox_entry(&self, target: &TerminalTarget) -> Option<InboxEntryDetail> {
-        let key = (target.core_id.clone(), target.terminal_id.clone());
-        let state = self.lock_state();
-        let record = state.computers.get(&target.environment_id)?;
-        record.inbox_entries.get(&key).cloned()
-    }
-
-    /// Shows a mark the Host accepted for `turn`, before its stream says so.
-    pub fn mark_inbox_entry(
-        &self,
-        target: &TerminalTarget,
-        turn: u64,
-        action: InboxMarkActionKind,
-    ) {
-        let key = (target.core_id.clone(), target.terminal_id.clone());
-        if let Some(record) = self.lock_state().computers.get_mut(&target.environment_id) {
-            record.mark_inbox_entry(&key, turn, action);
-        }
-        self.recompute_all();
-    }
-
-    /// Applies one incremental `InboxStreamEvent` for `environment_id`.
-    pub fn apply_inbox_event(&self, environment_id: &EnvironmentId, event: InboxStreamEvent) {
-        {
-            let mut state = self.lock_state();
-            let record =
-                ensure_computer_record(&mut state, environment_id, environment_id.as_str());
-            record.apply_inbox_event(event);
-        }
-        self.recompute_all();
     }
 
     /// Updates runtime presentation metadata for one pane (`cols`, `rows`, `control_state`,

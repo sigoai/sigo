@@ -11,7 +11,7 @@ use sigo_types::time::UnixMs;
 use super::{
     Arc, BTreeMap, BTreeSet, CachedDir, CancellationToken, Deserialize, Duration,
     FilesChangesSnapshotInfo, FilesDirEntryInfo, FilesProjection, FilesRootInfo, FilesState,
-    FilesTarget, Serialize,
+    FilesTarget, RailPhase, Serialize,
 };
 
 /// The most rows, folders' entries and changed files together, that one snapshot holds.
@@ -154,12 +154,12 @@ impl FilesState {
     }
 
     fn tree_is_live(&self) -> bool {
-        self.open && self.has_tree() && !self.offline && !self.loading && self.as_of.is_none()
+        self.phase == RailPhase::Online && self.has_tree() && self.as_of.is_none()
     }
 
     /// Title and text of the offline notice.
     pub(super) fn offline_notice(&self, now: UnixMs) -> (String, String) {
-        if !self.offline {
+        if self.phase != RailPhase::Offline {
             return Default::default();
         }
         let title = if self.computer_name.is_empty() {
@@ -280,15 +280,21 @@ impl FilesProjection {
     /// Names the account whose snapshots may be shown and written, and deletes all others: a
     /// signed-out account leaves none behind. Until the first call nothing is kept.
     pub fn set_snapshot_scope(self: &Arc<Self>, scope: &str) {
-        let mut guard = self.lock_state();
-        if guard.snapshot_scope.as_deref() == Some(scope) {
+        let key = scope.to_owned();
+        let changed = self.transition(move |this, guard| {
+            if guard.snapshot_scope.as_deref() == Some(key.as_str()) {
+                return false;
+            }
+            guard.snapshot_epoch += 1;
+            guard.snapshot_scope = Some(key);
+            if guard.as_of.is_some() {
+                guard.forget_root();
+                this.publish_rail(guard);
+            }
+            true
+        });
+        if !changed {
             return;
-        }
-        guard.snapshot_epoch += 1;
-        guard.snapshot_scope = Some(scope.to_owned());
-        if guard.as_of.is_some() {
-            guard.forget_root();
-            self.publish_rail(&guard);
         }
         let this = Arc::clone(self);
         let scope = scope.to_owned();
@@ -301,17 +307,18 @@ impl FilesProjection {
     /// Drops what is known about a Computer that no longer lets this device in. An open rail asks
     /// it again, which says why there is nothing to show.
     pub fn forget_environment(self: &Arc<Self>, environment_id: &EnvironmentId) {
-        let mut guard = self.lock_state();
-        let shown = guard.target.as_ref();
-        let shown = shown.is_some_and(|target| target.environment_id() == environment_id);
-        self.delete_environment(&mut guard, environment_id);
-        if shown && guard.open && guard.space_id.is_some() {
-            guard.leave_rail_root();
-            guard.offline = false;
-            guard.loading = true;
-            self.start_rail(&mut guard);
-        }
-        self.publish_rail(&guard);
+        let environment_id = environment_id.clone();
+        self.transition(move |this, guard| {
+            let shown = guard.target.as_ref();
+            let shown = shown.is_some_and(|target| target.environment_id() == &environment_id);
+            this.delete_environment(guard, &environment_id);
+            if shown && guard.phase != RailPhase::Closed && guard.space_id.is_some() {
+                guard.leave_rail_root();
+                guard.phase = RailPhase::Loading;
+                this.start_rail(guard);
+            }
+            this.publish_rail(guard);
+        });
     }
 
     /// Deletes the snapshots of Computers that left the account while Sigo was not running.
@@ -362,20 +369,26 @@ impl FilesProjection {
         let this = Arc::clone(self);
         self.connector.spawn(Box::pin(async move {
             let _writing = this.snapshot_io.lock().await;
-            if this.lock_state().snapshot_epoch == epoch {
+            if this.transition(move |_, guard| guard.snapshot_epoch == epoch) {
                 this.snapshots.save(&scope, snapshot).await;
             }
         }));
     }
 
     /// Fills an empty rail with the last known tree.
-    pub(super) async fn restore_tree(&self, cancel: &CancellationToken, query: FilesSnapshotQuery) {
-        let (scope, epoch) = {
-            let guard = self.lock_state();
-            let Some(scope) = guard.snapshot_scope.clone().filter(|_| !guard.has_tree()) else {
-                return;
-            };
-            (scope, guard.snapshot_epoch)
+    pub(super) async fn restore_tree(
+        self: &Arc<Self>,
+        cancel: &CancellationToken,
+        query: FilesSnapshotQuery,
+    ) {
+        let Some((scope, epoch)) = self.transition(move |_, guard| {
+            guard
+                .snapshot_scope
+                .clone()
+                .filter(|_| !guard.has_tree())
+                .map(|scope| (scope, guard.snapshot_epoch))
+        }) else {
+            return;
         };
         let Some(snapshot) = self.snapshots.load(&scope, &query).await else {
             return;
@@ -385,18 +398,21 @@ impl FilesProjection {
         else {
             return;
         };
-        let mut guard = self.lock_state();
-        if !cancel.is_cancelled() && guard.snapshot_epoch == epoch && !guard.has_tree() {
-            guard.restore(target, snapshot);
-            self.publish_rail(&guard);
-        }
+
+        let cancel = cancel.clone();
+        self.transition(move |this, guard| {
+            if !cancel.is_cancelled() && guard.snapshot_epoch == epoch && !guard.has_tree() {
+                guard.restore(target, snapshot);
+                this.publish_rail(guard);
+            }
+        });
     }
 
     /// Until the rail closes, writes the tree while it is live and words its age while it is not.
     pub(super) async fn keep_snapshot(self: &Arc<Self>) {
         let mut last: Option<(u64, FilesTreeSnapshot)> = None;
         loop {
-            let pause = if self.lock_state().offline {
+            let pause = if self.transition(|_, guard| guard.phase == RailPhase::Offline) {
                 AGE_TICK
             } else {
                 RESAVE
@@ -408,21 +424,24 @@ impl FilesProjection {
                 }
                 () = tokio::time::sleep(pause) => true,
             };
-            let guard = self.lock_state();
-            if guard.offline {
-                self.publish_rail(&guard);
-                continue;
-            }
-            let Some(snapshot) = guard.capture(self.clock.now()) else {
-                continue;
-            };
-            let saved = last.as_ref().is_some_and(|(epoch, last)| {
-                *epoch == guard.snapshot_epoch && last.shows_the_same_as(&snapshot)
+
+            last = self.transition(move |this, guard| {
+                if guard.phase == RailPhase::Offline {
+                    this.publish_rail(guard);
+                    return last;
+                }
+                let Some(snapshot) = guard.capture(this.clock.now()) else {
+                    return last;
+                };
+                let saved = last.as_ref().is_some_and(|(epoch, last)| {
+                    *epoch == guard.snapshot_epoch && last.shows_the_same_as(&snapshot)
+                });
+                if resave || !saved {
+                    last = Some((guard.snapshot_epoch, snapshot.clone()));
+                    this.save_snapshot(guard, snapshot);
+                }
+                last
             });
-            if resave || !saved {
-                last = Some((guard.snapshot_epoch, snapshot.clone()));
-                self.save_snapshot(&guard, snapshot);
-            }
         }
     }
 }

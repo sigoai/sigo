@@ -14,9 +14,9 @@ use super::live::LiveRootId;
 use super::written_lines::WrittenLines;
 use super::{
     Arc, Backoff, CancellationToken, EnvironmentClientError, FileFreshness, FilePeekSlice,
-    FilesConnection, FilesProjection, FilesState, READ_MAX_BYTES, ShellFilesPort, SliceReceiver,
-    SliceSlot, build_direct_chat_patch_peek, build_failed_file_slice, build_loading_file_slice,
-    codes, files_error_message, is_missing, is_retryable, is_transient,
+    FilesConnection, FilesProjection, FilesState, READ_MAX_BYTES, RailPhase, ShellFilesPort,
+    SliceReceiver, SliceSlot, build_direct_chat_patch_peek, build_failed_file_slice,
+    build_loading_file_slice, codes, files_error_message, is_missing, is_retryable, is_transient,
 };
 
 /// Identifies one open file. A file opened again has a new id, so a late read of the previous one
@@ -168,7 +168,7 @@ impl FilesState {
 
     /// Whether the rail or an open file shows that the computer of `target` is offline.
     fn is_away(&self, target: &FilesTarget) -> bool {
-        let rail = self.open && self.offline && self.target.as_ref() == Some(target);
+        let rail = self.phase == RailPhase::Offline && self.target.as_ref() == Some(target);
         rail || self.files.values().any(|file| {
             file.slice.freshness == FileFreshness::Offline
                 && file.request.as_ref().map(FileRequest::target) == Some(target)
@@ -179,32 +179,36 @@ impl FilesState {
 impl FilesProjection {
     /// Opens `FilePeek` for a path inside the root of the rail.
     pub fn open_file_peek(self: &Arc<Self>, path: &str, mode: Option<&str>) {
-        let mut guard = self.lock_state();
-        let mut slice = build_loading_file_slice("rail", path, guard.is_local);
-        let Some((target, root)) = guard.target.clone().zip(guard.opened_root()) else {
-            let failed = build_failed_file_slice(
-                "rail",
-                path,
-                &EnvironmentClientError::Channel(ChannelError::NotConnected),
-            );
-            self.replace_peek(&mut guard, None, failed, None);
-            return;
-        };
-        guard.selected_path = Some(path.to_owned());
-        self.publish_rail(&guard);
-        slice.enter_root(&root, path, guard.is_local);
-        mode.unwrap_or("file").clone_into(&mut slice.view_mode);
-        let request = FileRequest::Rail {
-            target,
-            root,
-            path: path.to_owned(),
-        };
-        self.replace_peek(&mut guard, Some(request), slice, mode);
+        let path = path.to_owned();
+        let mode = mode.map(str::to_owned);
+        self.transition(move |this, guard| {
+            let mut slice = build_loading_file_slice("rail", &path, guard.is_local);
+            let Some((target, root)) = guard.target.clone().zip(guard.opened_root()) else {
+                let failed = build_failed_file_slice(
+                    "rail",
+                    &path,
+                    &EnvironmentClientError::Channel(ChannelError::NotConnected),
+                );
+                this.replace_peek(guard, None, failed, None);
+                return;
+            };
+            guard.selected_path = Some(path.clone());
+            this.publish_rail(guard);
+            slice.enter_root(&root, &path, guard.is_local);
+            mode.as_deref()
+                .unwrap_or("file")
+                .clone_into(&mut slice.view_mode);
+            let request = FileRequest::Rail { target, root, path };
+            this.replace_peek(guard, Some(request), slice, mode.as_deref());
+        });
     }
 
     /// Reads the diff of one file under the root of the rail, as a unified patch for the Changes
     /// sheet. It is empty when the file has no lines to show: binary, or over the size limit.
-    pub async fn read_change(&self, path: &str) -> Result<String, EnvironmentClientError> {
+    pub async fn read_change(
+        self: &Arc<Self>,
+        path: &str,
+    ) -> Result<String, EnvironmentClientError> {
         let (connection, root_handle) = self.rail_connection().await?;
         let operation = self.next_operation_id("read-change")?;
         let diff = connection
@@ -230,7 +234,9 @@ impl FilesProjection {
             ..build_loading_file_slice("terminal", &link.value, false)
         };
         let request = FileRequest::Terminal { source, link };
-        self.replace_peek(&mut self.lock_state(), Some(request), slice, Some("file"));
+        self.transition(move |this, guard| {
+            this.replace_peek(guard, Some(request), slice, Some("file"));
+        });
     }
 
     /// Opens `FilePeek` from a `ChatThread` turn-change card. When the file cannot be opened it
@@ -251,85 +257,91 @@ impl FilesProjection {
             path: path.to_owned(),
             diff_patch: diff_patch.map(ToOwned::to_owned),
         };
-        self.replace_peek(&mut self.lock_state(), Some(request), slice, Some(mode));
+        self.transition(move |this, guard| {
+            this.replace_peek(guard, Some(request), slice, Some(mode));
+        });
     }
 
     /// Opens `FilePeek` for a file that another file links to by its absolute path. Returns `false`
     /// and keeps what is open while the computer is away: it cannot read the file.
     #[must_use]
     pub fn open_linked_file(self: &Arc<Self>, target: FilesTarget, path: &str) -> bool {
-        let mut guard = self.lock_state();
-        if guard.is_away(&target) {
-            return false;
-        }
-        let slice = build_loading_file_slice("link", path, false);
-        let request = FileRequest::Absolute {
-            target,
-            path: path.to_owned(),
-        };
-        self.replace_peek(&mut guard, Some(request), slice, None);
-        true
+        let path = path.to_owned();
+        self.transition(move |this, guard| {
+            if guard.is_away(&target) {
+                return false;
+            }
+            let slice = build_loading_file_slice("link", &path, false);
+            let request = FileRequest::Absolute { target, path };
+            this.replace_peek(guard, Some(request), slice, None);
+            true
+        })
     }
 
     /// The bytes of an image that an open file shows, by the `image_id` of its slice.
     #[must_use]
-    pub fn file_image(&self, image_id: u64) -> Option<Vec<u8>> {
-        let guard = self.lock_state();
-        let mut files = guard.files.values();
-        files
-            .find(|file| file.slice.image_id == Some(image_id))?
-            .image
-            .clone()
+    pub fn file_image(self: &Arc<Self>, image_id: u64) -> Option<Vec<u8>> {
+        self.transition(move |_, guard| {
+            let mut files = guard.files.values();
+            files
+                .find(|file| file.slice.image_id == Some(image_id))?
+                .image
+                .clone()
+        })
     }
 
     /// Shows a peek that needs no read, such as a Chat patch without a computer to ask.
     pub fn apply_direct_file_peek(self: &Arc<Self>, slice: FilePeekSlice) {
-        self.replace_peek(&mut self.lock_state(), None, slice, None);
+        self.transition(move |this, guard| this.replace_peek(guard, None, slice, None));
     }
 
     /// Loads the file of the current peek again after an error.
     pub fn retry_file_peek(self: &Arc<Self>) {
-        let mut guard = self.lock_state();
-        let Some(id) = guard.peek else { return };
-        if let Some(file) = guard.files.get_mut(&id)
-            && let Some(request) = &file.request
-        {
-            let source = file.slice.source.clone();
-            let path = file.slice.path.clone();
-            file.slice = FilePeekSlice {
-                environment_id: Some(request.target().environment_id().clone()),
-                core_id: Some(request.target().core_id().clone()),
-                origin_label: file.slice.origin_label.clone(),
-                highlight_line: file.slice.highlight_line,
-                highlight_column: file.slice.highlight_column,
-                ..build_loading_file_slice(&source, &path, file.slice.is_local)
-            };
-            file.publish();
-            self.start_load(&mut guard, id);
-        }
+        self.transition(move |this, guard| {
+            let Some(id) = guard.peek else { return };
+            if let Some(file) = guard.files.get_mut(&id)
+                && let Some(request) = &file.request
+            {
+                let source = file.slice.source.clone();
+                let path = file.slice.path.clone();
+                file.slice = FilePeekSlice {
+                    environment_id: Some(request.target().environment_id().clone()),
+                    core_id: Some(request.target().core_id().clone()),
+                    origin_label: file.slice.origin_label.clone(),
+                    highlight_line: file.slice.highlight_line,
+                    highlight_column: file.slice.highlight_column,
+                    ..build_loading_file_slice(&source, &path, file.slice.is_local)
+                };
+                file.publish();
+                this.start_load(guard, id);
+            }
+        });
     }
 
     /// Switches `FilePeek` view mode between `"file"`, `"diff"`, and `"preview"`.
-    pub fn set_peek_view_mode(&self, mode: &str) {
+    pub fn set_peek_view_mode(self: &Arc<Self>, mode: &str) {
         let normalized = match mode {
             "diff" => "diff",
             "preview" => "preview",
             _ => "file",
         };
-        let mut guard = self.lock_state();
-        let Some(id) = guard.peek else { return };
-        if let Some(file) = guard.files.get_mut(&id) {
-            normalized.clone_into(&mut file.slice.view_mode);
-            file.publish();
-        }
+
+        self.transition(move |_, guard| {
+            let Some(id) = guard.peek else { return };
+            if let Some(file) = guard.files.get_mut(&id) {
+                normalized.clone_into(&mut file.slice.view_mode);
+                file.publish();
+            }
+        });
     }
 
-    pub fn close_file_peek(&self) {
-        let mut guard = self.lock_state();
-        if let Some(id) = guard.peek.take() {
-            close_view(&mut guard, id);
-        }
-        let _ = self.peek_slot.publish(FilePeekSlice::default());
+    pub fn close_file_peek(self: &Arc<Self>) {
+        self.transition(move |this, guard| {
+            if let Some(id) = guard.peek.take() {
+                close_view(guard, id);
+            }
+            let _ = this.peek_slot.publish(FilePeekSlice::default());
+        });
     }
 
     /// Opens a file pane. Its file stays live until [`Self::close_file_pane`].
@@ -356,21 +368,26 @@ impl FilesProjection {
         slice: FilePeekSlice,
     ) -> FileViewId {
         let slot = Arc::new(SliceSlot::new(slice.clone()));
-        self.open_view(&mut self.lock_state(), request, slice, slot, Some("file"))
+        self.transition(move |this, guard| {
+            this.open_view(guard, request, slice, slot, Some("file"))
+        })
     }
 
     /// The slices of an open file pane.
     #[must_use]
-    pub fn subscribe_file_pane(&self, id: FileViewId) -> Option<SliceReceiver<FilePeekSlice>> {
-        let guard = self.lock_state();
-        guard.files.get(&id).map(|file| file.slot.subscribe())
+    pub fn subscribe_file_pane(
+        self: &Arc<Self>,
+        id: FileViewId,
+    ) -> Option<SliceReceiver<FilePeekSlice>> {
+        self.transition(move |_, guard| guard.files.get(&id).map(|file| file.slot.subscribe()))
     }
 
-    pub fn close_file_pane(&self, id: FileViewId) {
-        let mut guard = self.lock_state();
-        if guard.peek != Some(id) {
-            close_view(&mut guard, id);
-        }
+    pub fn close_file_pane(self: &Arc<Self>, id: FileViewId) {
+        self.transition(move |_, guard| {
+            if guard.peek != Some(id) {
+                close_view(guard, id);
+            }
+        });
     }
 
     fn replace_peek(
@@ -458,17 +475,18 @@ impl FilesProjection {
         let load = async {
             let mut backoff = Backoff::new();
             while let Err(err) = self.try_load_view(id, &request, &cancel).await {
-                {
-                    let mut guard = self.lock_state();
-                    if cancel.is_cancelled() {
-                        return;
+                let current = cancel.clone();
+                let retry = self.transition(move |_, guard| {
+                    if current.is_cancelled() {
+                        return false;
                     }
                     let Some(file) = guard.files.get_mut(&id) else {
-                        return;
+                        return false;
                     };
-                    if !file.show_load_failure(&err) {
-                        return;
-                    }
+                    file.show_load_failure(&err)
+                });
+                if !retry {
+                    return;
                 }
                 backoff.pause().await;
             }
@@ -489,12 +507,15 @@ impl FilesProjection {
     ) -> Result<(), EnvironmentClientError> {
         let connection = self.connector.connect(request.target()).await?;
         let (root, path) = self.locate(&connection, request).await?;
-        {
-            let mut guard = self.lock_state();
-            if cancel.is_cancelled() || !guard.files.contains_key(&id) {
-                return Ok(());
+
+        let current = cancel.clone();
+        let request = request.clone();
+        let local = connection.is_local;
+        let joined = self.transition(move |this, guard| {
+            if current.is_cancelled() || !guard.files.contains_key(&id) {
+                return false;
             }
-            let live = self.live_root(&mut guard, request.target(), &root.handle);
+            let live = this.live_root(guard, request.target(), &root.handle);
             let agent = guard
                 .roots
                 .get(&live)
@@ -503,8 +524,8 @@ impl FilesProjection {
             if let Some(file) = guard.files.get_mut(&id) {
                 previous = file.live.replace(live).filter(|previous| *previous != live);
                 file.is_git_repo = root.kind == FilesRootKindInfo::Git;
-                file.slice.enter_root(&root, &path, connection.is_local);
-                if let FileRequest::Absolute { path, .. } = request {
+                file.slice.enter_root(&root, &path, local);
+                if let FileRequest::Absolute { path, .. } = &request {
                     path.clone_into(&mut file.slice.resolved_path);
                 }
                 file.set_live_agent(agent);
@@ -513,12 +534,17 @@ impl FilesProjection {
             if let Some(previous) = previous {
                 guard.release_root(previous);
             }
+            true
+        });
+        if !joined {
+            return Ok(());
         }
         if !self.read_view(id, connection.port.as_ref()).await {
-            let guard = self.lock_state();
-            if let Some(live) = guard.files.get(&id).and_then(|file| file.live) {
-                guard.wake_root(live);
-            }
+            self.transition(move |_, guard| {
+                if let Some(live) = guard.files.get(&id).and_then(|file| file.live) {
+                    guard.wake_root(live);
+                }
+            });
         }
         Ok(())
     }
@@ -561,18 +587,21 @@ impl FilesProjection {
 
     /// Reads the file and its diff and shows them. Returns `false` when the computer did not
     /// answer: the view is stale again and the root has to repeat the read.
-    pub(super) async fn read_view(&self, id: FileViewId, port: &dyn ShellFilesPort) -> bool {
-        let plan = {
-            let guard = self.lock_state();
-            let Some(file) = guard.files.get(&id) else {
-                return true;
-            };
-            ReadPlan {
-                ticket: self.next_id(),
+    pub(super) async fn read_view(
+        self: &Arc<Self>,
+        id: FileViewId,
+        port: &dyn ShellFilesPort,
+    ) -> bool {
+        let Some(plan) = self.transition(move |this, guard| {
+            let file = guard.files.get(&id)?;
+            Some(ReadPlan {
+                ticket: this.next_id(),
                 root_handle: file.slice.root_handle.clone(),
                 path: file.slice.path.clone(),
                 with_diff: file.is_git_repo || file.first_mode.as_deref() == Some("diff"),
-            }
+            })
+        }) else {
+            return true;
         };
         let read = async {
             let read_op = self.next_operation_id("read-file")?;
@@ -602,18 +631,19 @@ impl FilesProjection {
             DiffRead::Nothing
         };
 
-        let mut guard = self.lock_state();
-        let Some(file) = guard.files.get_mut(&id) else {
-            return true;
-        };
-        if file.shown_ticket > plan.ticket || file.slice.root_handle != plan.root_handle {
-            return true;
-        }
-        file.shown_ticket = plan.ticket;
-        let answered = !read.as_ref().is_err_and(is_transient) && diff != DiffRead::Unanswered;
-        file.stale |= !answered;
-        file.show_read(plan.ticket, read, diff);
-        answered
+        self.transition(move |_, guard| {
+            let Some(file) = guard.files.get_mut(&id) else {
+                return true;
+            };
+            if file.shown_ticket > plan.ticket || file.slice.root_handle != plan.root_handle {
+                return true;
+            }
+            file.shown_ticket = plan.ticket;
+            let answered = !read.as_ref().is_err_and(is_transient) && diff != DiffRead::Unanswered;
+            file.stale |= !answered;
+            file.show_read(plan.ticket, read, diff);
+            answered
+        })
     }
 }
 

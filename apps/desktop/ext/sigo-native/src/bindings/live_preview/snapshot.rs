@@ -71,3 +71,28 @@ pub struct LivePreviewWindowVm {
 pub struct LivePreviewSnapshot {
     pub windows: Vec<LivePreviewWindowVm>,
 }
+
+impl From<sigo_live_preview_client::LivePreviewSnapshot> for LivePreviewSnapshot {
+    fn from(snapshot: sigo_live_preview_client::LivePreviewSnapshot) -> Self {
+        Self {
+            windows: snapshot
+                .windows
+                .into_iter()
+                .map(|window| LivePreviewWindowVm {
+                    id: window.id.into(),
+                    title: window.title,
+                    computer: window.computer,
+                    bot: window.bot,
+                    state: window.state.into(),
+                    focus_request: window.focus_request,
+                    has_words: window.has_words,
+                    history: LivePreviewHistoryVm {
+                        can_go_back: window.history.can_go_back,
+                        can_go_forward: window.history.can_go_forward,
+                    },
+                    has_terminal: window.has_terminal,
+                })
+                .collect(),
+        }
+    }
+}

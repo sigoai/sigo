@@ -23,3 +23,22 @@ pub struct ExplainerReadyCardVm {
 pub struct ExplainerReadySnapshot {
     pub cards: Vec<ExplainerReadyCardVm>,
 }
+
+impl From<sigo_shell_client::explainer_ready::ExplainerReadySnapshot> for ExplainerReadySnapshot {
+    fn from(snapshot: sigo_shell_client::explainer_ready::ExplainerReadySnapshot) -> Self {
+        Self {
+            cards: snapshot
+                .cards
+                .into_iter()
+                .map(|card| ExplainerReadyCardVm {
+                    pane_id: card.pane_id.into(),
+                    explainer_id: card.explainer_id.into(),
+                    title: card.title,
+                    thumbnail: card.thumbnail,
+                    cursor_top: card.cursor_top,
+                    cursor_bottom: card.cursor_bottom,
+                })
+                .collect(),
+        }
+    }
+}

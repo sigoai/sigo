@@ -19,7 +19,7 @@ use sigo_shell_client::{FilesDirSnapshot, FilesTreeSnapshot};
 
 use super::*;
 use crate::account::AccountController;
-use crate::computers::{ComputerEntrySnapshot, ComputerStatus};
+
 use crate::keychain::DesktopKeychain;
 use crate::runtime::ShellRuntime;
 use crate::state::ShellStore;
@@ -319,10 +319,14 @@ fn a_file_pane_on_a_remote_machine_names_its_core_and_never_reads_this_mac() {
         (ENV.into(), REMOTE_CORE.into(), path)
     );
     harness.runtime.handle().block_on(async {
-        tokio::time::timeout(WAIT, pane.changed())
-            .await
-            .unwrap()
-            .unwrap();
+        // The Host can answer before the first subscription. Inspect the current slice first.
+        tokio::time::timeout(WAIT, async {
+            while pane.borrow_and_update_clone().kind == "loading" {
+                pane.changed().await.unwrap();
+            }
+        })
+        .await
+        .unwrap();
     });
     assert_refused(&pane.borrow_clone());
 }
@@ -481,81 +485,6 @@ fn a_remote_machine_never_shows_the_tree_of_its_computer() {
     std::thread::sleep(Duration::from_millis(300));
     let rail = harness.files.files_rail();
     assert!(rail.offline && rail.entries.is_empty());
-}
-
-fn computer(id: &str, is_self: bool, status: ComputerStatus) -> ComputerEntrySnapshot {
-    ComputerEntrySnapshot {
-        environment_id: id.parse().unwrap(),
-        name: String::new(),
-        is_self,
-        development: false,
-        status,
-        service_online: false,
-        last_seen_at_ms: None,
-        latency_ms: None,
-        generation: String::new(),
-        verification_code: String::new(),
-        pending_expires_at_ms: 0,
-        status_message: String::new(),
-        actions: crate::bindings::computers::snapshot::ComputerActionsSnapshot::default(),
-        spaces: Vec::new(),
-        terminal_count: 0,
-        update_by: None,
-    }
-}
-
-#[test]
-fn a_refusing_or_removed_computer_is_lost_once_and_a_sign_out_loses_none() {
-    let list = |signed_in: bool, computers: &[(&str, ComputerStatus)]| ComputersSnapshot {
-        signed_in,
-        computers: computers
-            .iter()
-            .map(|(id, status)| computer(id, false, *status))
-            .collect(),
-        ..ComputersSnapshot::default()
-    };
-    let mut known = BTreeMap::new();
-    let mut lost = |now: ComputersSnapshot| {
-        lost_computers(&mut known, &now)
-            .into_iter()
-            .map(EnvironmentId::into_inner)
-            .collect::<Vec<_>>()
-    };
-    let online = [
-        ("a", ComputerStatus::Online),
-        ("b", ComputerStatus::Offline),
-    ];
-    assert_eq!(lost(list(true, &online)), [""; 0]);
-    let refused = [
-        ("a", ComputerStatus::Refused),
-        ("b", ComputerStatus::Offline),
-    ];
-    assert_eq!(lost(list(true, &refused)), ["a"]);
-    assert_eq!(lost(list(true, &refused)), [""; 0]);
-    assert_eq!(lost(list(true, &refused[..1])), ["b"]);
-    assert_eq!(lost(list(false, &[])), [""; 0]);
-}
-
-#[test]
-fn snapshots_are_pruned_only_by_the_full_list_of_the_account() {
-    let mut now = ComputersSnapshot {
-        signed_in: true,
-        computers: vec![
-            computer("mac", true, ComputerStatus::Online),
-            computer("mini", false, ComputerStatus::Online),
-        ],
-        ..Default::default()
-    };
-    // At launch the snapshot already says signed in, and holds only what is known so far.
-    assert_eq!(account_computers(&now), None);
-    now.listed = true;
-    let kept = BTreeSet::from([
-        EnvironmentId::from_static("mac"),
-        EnvironmentId::from_static("mini"),
-    ]);
-    assert_eq!(account_computers(&now), Some(kept));
-    now.computers.remove(0);
-    assert_eq!(account_computers(&now), None);
 }
 
 #[test]

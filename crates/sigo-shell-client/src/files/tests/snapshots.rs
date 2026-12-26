@@ -287,13 +287,12 @@ async fn a_snapshot_is_cut_at_20000_rows_and_keeps_the_top_of_the_tree() {
         path,
         ..FilesDirEntryInfo::default()
     };
-    {
-        let mut state = proj.lock_state();
+    proj.transition(move |_, state| {
         let many = |dir: &str| (0..15_000).map(|n| entry(format!("{dir}/{n}"))).collect();
         state.store_dir("a/deep", 100, many("a/deep"));
         state.store_dir("b", 100, many("b"));
         state.expanded_dirs = ["a/deep", "b", "gone"].map(String::from).into();
-    }
+    });
     proj.close_rail();
     settle().await;
     let snapshot = device.cache.only();

@@ -117,8 +117,8 @@ pub(crate) fn root() -> Result<&'static CompositionRoot, ShellError> {
         scratch::install_global_capture(scratch.clone());
         scratch.start_watchers(&runtime, &computer);
         let explainer_ready = ExplainerReadyController::new(
-            store.clone(),
-            runtime.spawner(),
+            &store,
+            &runtime.spawner(),
             workbench.clone(),
             &account,
             web_surface.clone(),
@@ -326,7 +326,7 @@ pub(crate) fn ensure_lifecycle_bridge(store: &ShellStore) {
             active.runtime.request_shutdown();
             // ROOT is process-static. Finish accepted writes before the app exits.
             let _ = active.web_surface.appearance.run(|| ()).await;
-            let _ = active.snapshots.worker.run(|| ()).await;
+            active.snapshots.drain().await;
             active.runtime.flush_logging().await;
         }
         nsh_core::element::desktop::quit();

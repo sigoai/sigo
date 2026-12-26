@@ -19,20 +19,6 @@ impl From<client::ComputerStatus> for ComputerStatus {
     }
 }
 
-impl ComputerStatus {
-    pub(crate) const fn label(self) -> &'static str {
-        match self {
-            Self::Online => "online",
-            Self::Offline => "offline",
-            Self::Connecting => "connecting",
-            Self::PendingApproval => "pending_approval",
-            Self::Refused => "refused",
-            Self::UpdateComputer => "update_computer",
-            Self::UpdateApp => "update_app",
-        }
-    }
-}
-
 impl From<client::ComputerEntrySnapshot> for ComputerEntrySnapshot {
     fn from(entry: client::ComputerEntrySnapshot) -> Self {
         let (verification_code, pending_expires_at_ms) = entry

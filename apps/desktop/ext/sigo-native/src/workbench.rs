@@ -46,12 +46,7 @@ impl From<WorkbenchError> for ShellError {
     }
 }
 
-/// Where the line with the cursor is, in points from the top of the pane.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CursorLine {
-    pub(crate) top: u32,
-    pub(crate) bottom: u32,
-}
+pub(crate) use sigo_shell_client::explainer_ready::CursorLine;
 
 /// Per-pane GPU render & thread telemetry updated by `appkit::pane::render_thread`.
 #[derive(Debug, Default)]
