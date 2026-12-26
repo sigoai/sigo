@@ -473,3 +473,33 @@ fn what_can_be_answered_only_by_a_person_is_sorted_out_in_order() {
     let plain = asked(AskedKind::Question, "Which color?", &["Red"]);
     assert_eq!(class(&plain), (RequestClass::Judgeable, true));
 }
+
+#[test]
+fn a_redirection_is_no_argument_of_a_command() {
+    for command in [
+        "git push origin 2>&1",
+        "git push origin 2>&1 | tail -5",
+        "git push origin > push.log",
+        "git push origin 2>/dev/null",
+        "git push origin &> push.log",
+        "git checkout main 2>&1",
+        "git switch main >/dev/null 2>&1",
+        "git push > push.log origin main",
+        "git push origin <<< yes",
+        "bash <<'END'\ngit push origin main\nEND",
+        "cat <(git push origin main)",
+    ] {
+        assert_eq!(
+            command_hits(command).as_deref(),
+            Some("merge_main"),
+            "{command}"
+        );
+    }
+    for command in [
+        "git push origin fix 2>&1 | tail -5",
+        "pnpm test > main",
+        "git push origin fix > main",
+    ] {
+        assert_eq!(command_hits(command), None, "{command}");
+    }
+}

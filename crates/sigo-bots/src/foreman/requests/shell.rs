@@ -104,11 +104,13 @@ fn is_assignment(word: &str) -> bool {
 }
 
 /// Splits `line` at everything that ends a command. The text of substitutions goes to `inner`, and
-/// a `$` stays in the word it stood in, so that a rule sees that the word is not known.
+/// a `$` stays in the word it stood in, so that a rule sees that the word is not known. Where a
+/// redirection goes is no word of the command: `git push origin 2>&1` names no branch.
 fn split(line: &str, inner: &mut Vec<String>) -> Vec<Words> {
     let mut commands = Vec::new();
     let mut words: Words = Vec::new();
     let mut word: Option<String> = None;
+    let mut redirects = false;
     let mut chars = line.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
@@ -151,10 +153,24 @@ fn split(line: &str, inner: &mut Vec<String>) -> Vec<Words> {
                 word.get_or_insert_default().push('$');
                 inner.push(chars.by_ref().take_while(|c| *c != '`').collect());
             }
-            ' ' | '\t' | '\r' | '<' | '>' => words.extend(word.take()),
+            ' ' | '\t' | '\r' => end_word(&mut word, &mut words, &mut redirects),
+            // `&>` redirects as well, and ends no command.
+            '&' if chars.peek() == Some(&'>') => end_word(&mut word, &mut words, &mut redirects),
+            '<' | '>' => {
+                // The number of a stream, as in `2>`.
+                word.take_if(|word| word.chars().all(|c| c.is_ascii_digit()));
+                end_word(&mut word, &mut words, &mut redirects);
+                while chars
+                    .next_if(|c| matches!(c, '<' | '>' | '&' | '|'))
+                    .is_some()
+                {}
+                // `<(...)` runs commands, which are read like any other.
+                redirects = chars.peek() != Some(&'(');
+            }
             '#' if word.is_none() => while chars.next_if(|c| *c != '\n').is_some() {},
             ';' | '&' | '|' | '\n' | '(' | ')' | '{' | '}' if ends_command(c, word.as_deref()) => {
-                words.extend(word.take());
+                end_word(&mut word, &mut words, &mut redirects);
+                redirects = false;
                 if !words.is_empty() {
                     commands.push(std::mem::take(&mut words));
                 }
@@ -162,11 +178,20 @@ fn split(line: &str, inner: &mut Vec<String>) -> Vec<Words> {
             c => word.get_or_insert_default().push(c),
         }
     }
-    words.extend(word);
+    end_word(&mut word, &mut words, &mut redirects);
     if !words.is_empty() {
         commands.push(words);
     }
     commands
+}
+
+/// Adds the finished word to the command, unless it says where a redirection goes.
+fn end_word(word: &mut Option<String>, words: &mut Words, redirects: &mut bool) {
+    if let Some(word) = word.take()
+        && !std::mem::take(redirects)
+    {
+        words.push(word);
+    }
 }
 
 /// A brace groups commands only when it is a word of its own (`{ ls; }`, not `a.{js,ts}`).
