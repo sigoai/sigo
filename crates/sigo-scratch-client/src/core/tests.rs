@@ -239,12 +239,12 @@ fn placement_failure_keeps_sheet_ready_and_session_alive() {
     let Some((token, terminal_id, pane_id, _)) = core.begin_open_as_pane() else {
         panic!("placement begin");
     };
-    assert!(core.snapshot().placement == PlacementPhase::Placing);
+    assert_eq!(core.snapshot().placement, PlacementPhase::Placing);
     assert!(core.settle_open_as_pane_failure(token, "rejected".into()));
     let snap = core.snapshot();
     assert_eq!(snap.phase, ScratchPhase::Ready);
     assert!(snap.open);
-    assert!(snap.placement == PlacementPhase::Idle);
+    assert_eq!(snap.placement, PlacementPhase::Idle);
     assert_eq!(snap.error, "rejected");
     assert_eq!(snap.recovery_action, "retry_open_as_pane");
     assert!(snap.availability.has_live_session);
@@ -464,7 +464,7 @@ fn cancel_needs_space_returns_original_web_focus_and_advances_generation() {
         route: "/?workspaces=ws-1&task=task-1".into(),
     }));
     let snap = core.snapshot();
-    assert!(snap.phase == ScratchPhase::NeedsSpace);
+    assert_eq!(snap.phase, ScratchPhase::NeedsSpace);
     assert_eq!(snap.generation, generation);
     let restore = core.cancel_needs_space().expect("page focus restore");
     assert_eq!(
@@ -499,7 +499,7 @@ fn open_as_pane_ignores_a_second_start_while_busy() {
     );
     assert!(core.begin_open_as_pane().is_some());
     assert!(core.begin_open_as_pane().is_none());
-    assert!(core.snapshot().placement == PlacementPhase::Placing);
+    assert_eq!(core.snapshot().placement, PlacementPhase::Placing);
 }
 
 #[test]
@@ -526,7 +526,7 @@ fn needs_space_and_placement_tokens_fail_closed() {
     core.refresh_root_available(None);
     core.begin_needs_space(None);
     let snap = core.snapshot();
-    assert!(snap.phase == ScratchPhase::NeedsSpace);
+    assert_eq!(snap.phase, ScratchPhase::NeedsSpace);
     assert!(!snap.open);
     assert_eq!(snap.phase, ScratchPhase::NeedsSpace);
     assert_eq!(snap.disabled_reason, "no_root");
@@ -534,7 +534,7 @@ fn needs_space_and_placement_tokens_fail_closed() {
     assert!(restore.is_none());
     assert_eq!(core.snapshot().phase, ScratchPhase::Hidden);
     assert!(core.begin_open_as_pane().is_none());
-    assert!(core.placement == PlacementPhase::Idle);
+    assert_eq!(core.placement, PlacementPhase::Idle);
 }
 
 #[test]
@@ -630,7 +630,7 @@ fn stale_open_as_pane_token_cannot_close_newer_state() {
     let _ = core.hide();
     assert!(!core.settle_open_as_pane_success(token, &terminal_id, &pane_id));
     assert_eq!(core.snapshot().phase, ScratchPhase::Hidden);
-    assert!(core.snapshot().placement == PlacementPhase::Idle);
+    assert_eq!(core.snapshot().placement, PlacementPhase::Idle);
     core.open_as_pane_success_after_stale(&terminal_id, &pane_id);
     assert!(!core.snapshot().open);
 }

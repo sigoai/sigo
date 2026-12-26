@@ -10,7 +10,11 @@ use tokio_util::sync::CancellationToken;
 
 /// Shell effects for events that the supervisor does not own.
 pub trait StreamPort: Send + Sync {
-    fn observe(&self, env: &EnvironmentClient, event: &EnvironmentStreamEvent);
+    fn observe<'a>(
+        &'a self,
+        env: &'a EnvironmentClient,
+        event: &'a EnvironmentStreamEvent,
+    ) -> sigo_types::BoxFuture<'a, ()>;
 }
 
 pub(super) async fn follow(
@@ -94,7 +98,10 @@ async fn ingest(
     if !snapshot.connected || snapshot.generation != generation || cancel.is_cancelled() {
         return false;
     }
-    port.observe(env, event);
+    tokio::select! {
+        () = cancel.cancelled() => return false,
+        () = port.observe(env, event) => {}
+    }
     if matches!(
         event,
         EnvironmentStreamEvent::Heartbeat { .. } | EnvironmentStreamEvent::ExplainerReady(_)

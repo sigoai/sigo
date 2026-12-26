@@ -5,7 +5,6 @@
 "apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2598, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/computers.rs" = { lines = 2177, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/layout.rs" = { lines = 3127, ticket = "SIGO-1256" }
-"apps/desktop/ext/sigo-native/src/scratch.rs" = { lines = 3142, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/shortcuts.rs" = { lines = 1612, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/web_surface.rs" = { lines = 1792, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/workbench.rs" = { lines = 1991, ticket = "SIGO-1256" }

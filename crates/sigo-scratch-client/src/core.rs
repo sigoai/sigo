@@ -61,16 +61,16 @@ const SCRATCH_CELL_W_PX: f32 = 8.4;
 const SCRATCH_CELL_H_PX: f32 = 18.0;
 const MAX_PENDING_INPUT_BYTES: usize = 64 * 1024;
 /// Device-local Scratch sheet height preference in the desktop data directory (`0600`).
-pub const SCRATCH_SHEET_FILE: &str = "scratch-sheet.json";
+pub(crate) const SCRATCH_SHEET_FILE: &str = "scratch-sheet.json";
 const SCRATCH_SHEET_VERSION: u32 = 1;
 const MAX_STORED_HEIGHT_PX: f64 = 4000.0;
 
 /// A sheet or stage length in whole pixels.
-pub fn pixels(length: f32) -> u32 {
+pub(crate) fn pixels(length: f32) -> u32 {
     saturating_u32(f64::from(length))
 }
 
-pub fn compute_grid(sheet_width: f32, sheet_height: f32) -> (u16, u16) {
+pub(crate) fn compute_grid(sheet_width: f32, sheet_height: f32) -> (u16, u16) {
     let body_w = (sheet_width - SCRATCH_PADDING_X_PX).max(1.0);
     let body_h = (sheet_height - SCRATCH_HEADER_PX - SCRATCH_PADDING_Y_PX).max(1.0);
     let cols = saturating_u16((body_w / SCRATCH_CELL_W_PX).floor()).clamp(20, 400);
@@ -79,29 +79,29 @@ pub fn compute_grid(sheet_width: f32, sheet_height: f32) -> (u16, u16) {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ScratchKey {
-    pub environment_id: EnvironmentId,
-    pub core_id: CoreId,
-    pub root: String,
+pub(crate) struct ScratchKey {
+    pub(crate) environment_id: EnvironmentId,
+    pub(crate) core_id: CoreId,
+    pub(crate) root: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScratchSession {
-    pub environment_id: EnvironmentId,
-    pub core_id: CoreId,
-    pub root_path: String,
-    pub name: String,
-    pub pane_id: PaneId,
-    pub terminal_id: TerminalId,
-    pub space_id: SpaceId,
-    pub source: String,
-    pub target_key: String,
-    pub foreground_busy: bool,
-    pub terminal_live: bool,
+pub(crate) struct ScratchSession {
+    pub(crate) environment_id: EnvironmentId,
+    pub(crate) core_id: CoreId,
+    pub(crate) root_path: String,
+    pub(crate) name: String,
+    pub(crate) pane_id: PaneId,
+    pub(crate) terminal_id: TerminalId,
+    pub(crate) space_id: SpaceId,
+    pub(crate) source: String,
+    pub(crate) target_key: String,
+    pub(crate) foreground_busy: bool,
+    pub(crate) terminal_live: bool,
 }
 
 impl ScratchSession {
-    pub fn key(&self) -> ScratchKey {
+    pub(crate) fn key(&self) -> ScratchKey {
         ScratchKey {
             environment_id: self.environment_id.clone(),
             core_id: self.core_id.clone(),
@@ -111,20 +111,20 @@ impl ScratchSession {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ActiveInfo {
-    pub environment_id: EnvironmentId,
-    pub core_id: CoreId,
-    pub pane_id: Option<PaneId>,
-    pub terminal_id: Option<TerminalId>,
-    pub root: String,
-    pub name: String,
-    pub space_id: SpaceId,
-    pub source: String,
-    pub target_key: String,
+pub(crate) struct ActiveInfo {
+    pub(crate) environment_id: EnvironmentId,
+    pub(crate) core_id: CoreId,
+    pub(crate) pane_id: Option<PaneId>,
+    pub(crate) terminal_id: Option<TerminalId>,
+    pub(crate) root: String,
+    pub(crate) name: String,
+    pub(crate) space_id: SpaceId,
+    pub(crate) source: String,
+    pub(crate) target_key: String,
 }
 
 impl ActiveInfo {
-    pub fn from_target(target: &FilesRootTarget) -> Self {
+    pub(crate) fn from_target(target: &FilesRootTarget) -> Self {
         Self {
             environment_id: target.environment_id.clone(),
             core_id: target.core_id.clone(),
@@ -138,7 +138,7 @@ impl ActiveInfo {
         }
     }
 
-    pub fn from_session(session: &ScratchSession) -> Self {
+    pub(crate) fn from_session(session: &ScratchSession) -> Self {
         Self {
             environment_id: session.environment_id.clone(),
             core_id: session.core_id.clone(),
@@ -152,7 +152,7 @@ impl ActiveInfo {
         }
     }
 
-    pub fn key(&self) -> Option<ScratchKey> {
+    pub(crate) fn key(&self) -> Option<ScratchKey> {
         (!self.root.is_empty()).then(|| ScratchKey {
             environment_id: self.environment_id.clone(),
             core_id: self.core_id.clone(),
@@ -162,7 +162,7 @@ impl ActiveInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Phase {
+pub(crate) enum Phase {
     Hidden,
     Opening { generation: u64 },
     Ready { generation: u64 },
@@ -172,7 +172,7 @@ pub enum Phase {
 }
 
 impl Phase {
-    pub fn snapshot_phase(&self) -> ScratchPhase {
+    pub(crate) fn snapshot_phase(&self) -> ScratchPhase {
         match self {
             Self::Hidden => ScratchPhase::Hidden,
             Self::Opening { .. } => ScratchPhase::Opening,
@@ -183,7 +183,7 @@ impl Phase {
         }
     }
 
-    pub fn is_shown(&self) -> bool {
+    pub(crate) fn is_shown(&self) -> bool {
         matches!(
             self,
             Self::Opening { .. } | Self::Ready { .. } | Self::CoreLost | Self::Error { .. }
@@ -203,21 +203,21 @@ pub enum FocusReturn {
 }
 
 #[derive(Debug)]
-pub struct PendingHeldPaste {
-    pub generation: u64,
-    pub scratch_generation: u64,
-    pub target_pane_id: PaneId,
+pub(crate) struct PendingHeldPaste {
+    pub(crate) generation: u64,
+    pub(crate) scratch_generation: u64,
+    pub(crate) target_pane_id: PaneId,
 }
 
 #[derive(Debug, Clone)]
-pub struct Connectivity {
-    pub connected: bool,
-    pub environment_id: Option<EnvironmentId>,
-    pub core_id: Option<CoreId>,
-    pub epoch: u64,
-    pub disabled_reason: String,
-    pub input_allowed: bool,
-    pub core_phase: String,
+pub(crate) struct Connectivity {
+    pub(crate) connected: bool,
+    pub(crate) environment_id: Option<EnvironmentId>,
+    pub(crate) core_id: Option<CoreId>,
+    pub(crate) epoch: u64,
+    pub(crate) disabled_reason: String,
+    pub(crate) input_allowed: bool,
+    pub(crate) core_phase: String,
 }
 
 impl Default for Connectivity {
@@ -234,25 +234,25 @@ impl Default for Connectivity {
     }
 }
 
-pub struct HideOutcome {
-    pub generation: u64,
-    pub restore_focus: Option<FocusReturn>,
-    pub pane_to_hide: Option<PaneId>,
-    pub was_open: bool,
+pub(crate) struct HideOutcome {
+    pub(crate) generation: u64,
+    pub(crate) restore_focus: Option<FocusReturn>,
+    pub(crate) pane_to_hide: Option<PaneId>,
+    pub(crate) was_open: bool,
 }
 
-pub struct ShellExitOutcome {
-    pub was_open: bool,
-    pub restore_focus: Option<FocusReturn>,
-    pub pane_to_unmount: Option<PaneId>,
-    pub terminal_id: TerminalId,
-    pub environment_id: EnvironmentId,
-    pub core_id: CoreId,
+pub(crate) struct ShellExitOutcome {
+    pub(crate) was_open: bool,
+    pub(crate) restore_focus: Option<FocusReturn>,
+    pub(crate) pane_to_unmount: Option<PaneId>,
+    pub(crate) terminal_id: TerminalId,
+    pub(crate) environment_id: EnvironmentId,
+    pub(crate) core_id: CoreId,
     /// The shell runs on as an ordinary terminal, so nothing may remove it.
-    pub terminal_live: bool,
+    pub(crate) terminal_live: bool,
 }
 
-pub enum CompleteOpen {
+pub(crate) enum CompleteOpen {
     Stale,
     Applied {
         flush: Vec<String>,
@@ -267,7 +267,7 @@ struct ScratchSheetPreference {
     height_px: f64,
 }
 
-pub fn load_sheet_height(path: &Path) -> Option<f32> {
+pub(crate) fn load_sheet_height(path: &Path) -> Option<f32> {
     let raw = std::fs::read_to_string(path).ok()?;
     let parsed: ScratchSheetPreference = serde_json::from_str(&raw).ok()?;
     if parsed.version != SCRATCH_SHEET_VERSION
@@ -279,7 +279,7 @@ pub fn load_sheet_height(path: &Path) -> Option<f32> {
     Some(narrow_f32(parsed.height_px))
 }
 
-pub fn save_sheet_height(path: &Path, height_px: f32) {
+pub(crate) fn save_sheet_height(path: &Path, height_px: f32) {
     let rounded = (f64::from(height_px) * 100.0).round() / 100.0;
     let Ok(content) = serde_json::to_string(&ScratchSheetPreference {
         version: SCRATCH_SHEET_VERSION,
@@ -298,45 +298,45 @@ pub fn save_sheet_height(path: &Path, height_px: f32) {
 }
 
 #[derive(Default)]
-pub struct GeometryPreference {
-    pub zoomed: bool,
-    pub height_user_set: bool,
+pub(crate) struct GeometryPreference {
+    pub(crate) zoomed: bool,
+    pub(crate) height_user_set: bool,
 }
 
-pub struct ScratchCore {
-    pub phase: Phase,
-    pub generation: u64,
-    pub active: Option<ActiveInfo>,
-    pub active_target: Option<FilesRootTarget>,
-    pub sessions: BTreeMap<ScratchKey, ScratchSession>,
-    pub target_index: BTreeMap<(EnvironmentId, CoreId, String), ScratchKey>,
-    pub terminal_cwds: TerminalCwdIndex,
-    pub busy_roots: BTreeMap<(EnvironmentId, CoreId, String), bool>,
-    pub retained_target: Option<FilesRootTarget>,
-    pub pending_input: VecDeque<String>,
-    pub pending_input_bytes: usize,
-    pub return_focus: Option<FocusReturn>,
-    pub focus_target: String,
-    pub paste_generation: u64,
-    pub held_paste_enabled: bool,
-    pub pending_held_paste: Option<PendingHeldPaste>,
-    pub search_open: bool,
+pub(crate) struct ScratchCore {
+    pub(crate) phase: Phase,
+    pub(crate) generation: u64,
+    pub(crate) active: Option<ActiveInfo>,
+    pub(crate) active_target: Option<FilesRootTarget>,
+    pub(crate) sessions: BTreeMap<ScratchKey, ScratchSession>,
+    pub(crate) target_index: BTreeMap<(EnvironmentId, CoreId, String), ScratchKey>,
+    pub(crate) terminal_cwds: TerminalCwdIndex,
+    pub(crate) busy_roots: BTreeMap<(EnvironmentId, CoreId, String), bool>,
+    pub(crate) retained_target: Option<FilesRootTarget>,
+    pub(crate) pending_input: VecDeque<String>,
+    pub(crate) pending_input_bytes: usize,
+    pub(crate) return_focus: Option<FocusReturn>,
+    pub(crate) focus_target: String,
+    pub(crate) paste_generation: u64,
+    pub(crate) held_paste_enabled: bool,
+    pub(crate) pending_held_paste: Option<PendingHeldPaste>,
+    pub(crate) search_open: bool,
 
-    pub stage_width: f32,
-    pub stage_height: f32,
-    pub height_ratio: f32,
-    pub height_px: f32,
-    pub geometry: GeometryPreference,
-    pub sheet_width_px: f32,
-    pub sheet_height_px: f32,
-    pub cols: u16,
-    pub rows: u16,
-    pub error: String,
-    pub recovery_action: String,
-    pub placement: PlacementPhase,
-    pub open_as_pane_generation: u64,
-    pub connectivity: Connectivity,
-    pub root_available: bool,
+    pub(crate) stage_width: f32,
+    pub(crate) stage_height: f32,
+    pub(crate) height_ratio: f32,
+    pub(crate) height_px: f32,
+    pub(crate) geometry: GeometryPreference,
+    pub(crate) sheet_width_px: f32,
+    pub(crate) sheet_height_px: f32,
+    pub(crate) cols: u16,
+    pub(crate) rows: u16,
+    pub(crate) error: String,
+    pub(crate) recovery_action: String,
+    pub(crate) placement: PlacementPhase,
+    pub(crate) open_as_pane_generation: u64,
+    pub(crate) connectivity: Connectivity,
+    pub(crate) root_available: bool,
 }
 
 impl Default for ScratchCore {
@@ -382,17 +382,17 @@ impl Default for ScratchCore {
 }
 
 impl ScratchCore {
-    pub fn bump_generation(&mut self) -> u64 {
+    pub(crate) fn bump_generation(&mut self) -> u64 {
         self.generation = self.generation.saturating_add(1);
         self.generation
     }
 
-    pub fn bump_open_as_pane_generation(&mut self) {
+    pub(crate) fn bump_open_as_pane_generation(&mut self) {
         self.open_as_pane_generation = self.open_as_pane_generation.saturating_add(1);
         self.placement = PlacementPhase::Idle;
     }
 
-    pub fn recompute_geometry(&mut self) {
+    pub(crate) fn recompute_geometry(&mut self) {
         let stage_h = self.stage_height.max(1.0);
         let stage_w = self.stage_width.max(1.0);
         let min = MIN_HEIGHT_PX.min(stage_h);
@@ -415,7 +415,7 @@ impl ScratchCore {
         self.rows = rows;
     }
 
-    pub fn set_stage_geometry(&mut self, width: f64, height: f64) {
+    pub(crate) fn set_stage_geometry(&mut self, width: f64, height: f64) {
         if width.is_finite() && width > 0.0 {
             self.stage_width = narrow_f32(width);
         }
@@ -425,7 +425,7 @@ impl ScratchCore {
         self.recompute_geometry();
     }
 
-    pub fn set_sheet_height(&mut self, height_px: f64) {
+    pub(crate) fn set_sheet_height(&mut self, height_px: f64) {
         if !height_px.is_finite() || height_px <= 0.0 {
             return;
         }
@@ -447,7 +447,7 @@ impl ScratchCore {
 
     /// Records measured outer sheet dimensions for exact PTY grid sizing without changing the
     /// remembered height ratio / drag preference (`SIGO-1190`).
-    pub fn set_sheet_size(&mut self, width_px: f64, height_px: f64) {
+    pub(crate) fn set_sheet_size(&mut self, width_px: f64, height_px: f64) {
         if width_px.is_finite() && width_px > 0.0 {
             self.sheet_width_px = narrow_f32(width_px);
         }
@@ -466,11 +466,11 @@ impl ScratchCore {
         self.rows = rows;
     }
 
-    pub fn current_grid(&self) -> (u16, u16) {
+    pub(crate) fn current_grid(&self) -> (u16, u16) {
         (self.cols, self.rows)
     }
 
-    pub fn snapshot(&self) -> ScratchSnapshot {
+    pub(crate) fn snapshot(&self) -> ScratchSnapshot {
         let phase = self.phase.snapshot_phase();
         let open = self.phase.is_shown();
         let active = self.active.as_ref();
@@ -549,8 +549,8 @@ impl ScratchCore {
             root_source,
             space_id,
             availability: Availability {
-                foreground_busy,
                 can_open,
+                foreground_busy,
                 has_live_session,
             },
             disabled_reason,
@@ -567,7 +567,7 @@ impl ScratchCore {
         }
     }
 
-    pub fn disabled_reason(&self) -> String {
+    pub(crate) fn disabled_reason(&self) -> String {
         if !self.connectivity.connected {
             return self.connectivity.disabled_reason.clone();
         }
@@ -590,14 +590,14 @@ impl ScratchCore {
         String::new()
     }
 
-    pub fn apply_focus_locked(&mut self, target: &str) {
+    pub(crate) fn apply_focus_locked(&mut self, target: &str) {
         if self.focus_target != target {
             target.clone_into(&mut self.focus_target);
             self.paste_generation = self.paste_generation.saturating_add(1);
         }
     }
 
-    pub fn record_retained_target(&mut self, target: &FilesRootTarget) {
+    pub(crate) fn record_retained_target(&mut self, target: &FilesRootTarget) {
         if target.source == "retained" {
             return;
         }
@@ -616,7 +616,7 @@ impl ScratchCore {
         self.root_available = true;
     }
 
-    pub fn refresh_root_available(&mut self, resolved: Option<&FilesRootTarget>) {
+    pub(crate) fn refresh_root_available(&mut self, resolved: Option<&FilesRootTarget>) {
         if let Some(target) = resolved
             && target.source != "retained"
         {
@@ -625,7 +625,7 @@ impl ScratchCore {
         self.root_available = resolved.is_some() || self.retained_target.is_some();
     }
 
-    pub fn start_open(
+    pub(crate) fn start_open(
         &mut self,
         target: Option<FilesRootTarget>,
         cache_hit: Option<ScratchSession>,
@@ -682,7 +682,7 @@ impl ScratchCore {
         generation
     }
 
-    pub fn begin_needs_space(&mut self, return_focus: Option<FocusReturn>) -> u64 {
+    pub(crate) fn begin_needs_space(&mut self, return_focus: Option<FocusReturn>) -> u64 {
         let generation = self.bump_generation();
         self.bump_open_as_pane_generation();
         self.phase = Phase::NeedsSpace;
@@ -700,7 +700,7 @@ impl ScratchCore {
         generation
     }
 
-    pub fn cancel_needs_space(&mut self) -> Option<FocusReturn> {
+    pub(crate) fn cancel_needs_space(&mut self) -> Option<FocusReturn> {
         if !matches!(self.phase, Phase::NeedsSpace) {
             return None;
         }
@@ -711,7 +711,7 @@ impl ScratchCore {
         self.return_focus.take()
     }
 
-    pub fn hide(&mut self) -> HideOutcome {
+    pub(crate) fn hide(&mut self) -> HideOutcome {
         let was_open = self.phase.is_shown() || matches!(self.phase, Phase::NeedsSpace);
         let pane_to_hide = self.active.as_ref().and_then(|a| a.pane_id.clone());
         self.bump_generation();
@@ -737,7 +737,7 @@ impl ScratchCore {
         }
     }
 
-    pub fn set_zoomed(&mut self, zoomed: bool) -> (u16, u16) {
+    pub(crate) fn set_zoomed(&mut self, zoomed: bool) -> (u16, u16) {
         if self.geometry.zoomed != zoomed {
             self.geometry.zoomed = zoomed;
             self.recompute_geometry();
@@ -745,7 +745,7 @@ impl ScratchCore {
         self.current_grid()
     }
 
-    pub fn apply_focus_target(&mut self, target: &str) -> Result<(), String> {
+    pub(crate) fn apply_focus_target(&mut self, target: &str) -> Result<(), String> {
         let normalized = match target {
             "main-pane" | "scratch-input" | "scratch-header" | "scratch-search" | "sidebar" => {
                 target
@@ -758,7 +758,7 @@ impl ScratchCore {
         Ok(())
     }
 
-    pub fn queue_input(&mut self, text: &str) {
+    pub(crate) fn queue_input(&mut self, text: &str) {
         if text.is_empty() {
             return;
         }
@@ -783,11 +783,11 @@ impl ScratchCore {
         }
     }
 
-    pub fn active_pane_id(&self) -> Option<PaneId> {
+    pub(crate) fn active_pane_id(&self) -> Option<PaneId> {
         self.active.as_ref().and_then(|a| a.pane_id.clone())
     }
 
-    pub fn active_terminal_and_pane(&self) -> Option<(TerminalId, PaneId)> {
+    pub(crate) fn active_terminal_and_pane(&self) -> Option<(TerminalId, PaneId)> {
         if !matches!(self.phase, Phase::Ready { .. }) {
             return None;
         }
@@ -796,7 +796,7 @@ impl ScratchCore {
     }
 
     /// Ends every session after the core went away; returns whether the sheet was shown.
-    pub fn on_core_lost(&mut self, disabled_reason: &str) -> bool {
+    pub(crate) fn on_core_lost(&mut self, disabled_reason: &str) -> bool {
         self.connectivity.connected = false;
         disabled_reason.clone_into(&mut self.connectivity.disabled_reason);
         self.connectivity.input_allowed = false;
@@ -831,7 +831,7 @@ impl ScratchCore {
         false
     }
 
-    pub fn on_core_replaced(&mut self) -> bool {
+    pub(crate) fn on_core_replaced(&mut self) -> bool {
         self.sessions.clear();
         self.target_index.clear();
         self.terminal_cwds.clear();
@@ -843,7 +843,7 @@ impl ScratchCore {
         clippy::too_many_arguments,
         reason = "connectivity snapshot mirrors workbench/core state fields"
     )]
-    pub fn apply_connectivity(
+    pub(crate) fn apply_connectivity(
         &mut self,
         disabled_reason: &str,
         environment_id: Option<&EnvironmentId>,
@@ -874,6 +874,6 @@ pub fn owns_scratch_focus(target: &str) -> bool {
     )
 }
 
-pub fn is_paste_enabled_for_focus(target: &str, phase: &Phase) -> bool {
+pub(crate) fn is_paste_enabled_for_focus(target: &str, phase: &Phase) -> bool {
     target == "main-pane" || (target == "scratch-input" && matches!(phase, Phase::Ready { .. }))
 }

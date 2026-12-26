@@ -11,9 +11,18 @@
 //! Every open, hide, root switch, core loss, retry, and placement attempt advances a generation
 //! so stale async results can never reopen the sheet, move focus, or route input to an old target.
 
+mod controller;
 mod core;
 mod numeric;
+mod port;
 mod snapshot;
 
-pub use core::*;
+pub use controller::{
+    Action, CaptureTarget, Controller, Error, GuardedPasteOutcome, OpenAsPaneOutcome,
+};
+pub use core::{
+    FocusReturn, SCRATCH_PANE_ID, is_scratch_pane_id, owns_scratch_focus, scratch_pane_id_for_root,
+};
+pub use port::{Computer, Connection, FocusAction, Placement, PlacementFailure, Port};
+
 pub use snapshot::*;

@@ -4079,7 +4079,11 @@ dependencies = [
  "sigo-environment-client",
  "sigo-layout-client",
  "sigo-platform",
+ "sigo-terminal-client",
  "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

@@ -17,3 +17,7 @@ sigo-environment-client = { workspace = true }
 sigo-layout-client = { workspace = true }
 sigo-platform = { workspace = true, features = ["private-file"] }
 sigo-types = { workspace = true }
+sigo-terminal-client = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tokio-util = { workspace = true }

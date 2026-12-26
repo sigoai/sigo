@@ -62,3 +62,9 @@ pub enum ScratchPhase {
     Error,
     NeedsSpace,
 }
+
+impl Default for ScratchSnapshot {
+    fn default() -> Self {
+        crate::core::ScratchCore::default().snapshot()
+    }
+}

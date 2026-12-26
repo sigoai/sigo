@@ -1,7 +1,11 @@
-use super::*;
+use super::{
+    ActiveInfo, CompleteOpen, CoreId, EnvironmentId, FilesRootTarget, PaneId, Phase,
+    PlacementPhase, ProjectedTerminalInfo, ScratchCore, ScratchKey, ScratchSession,
+    ScratchTerminalInfo, ShellExitOutcome, TerminalId,
+};
 
 impl ScratchCore {
-    pub fn find_session_by_root(
+    pub(crate) fn find_session_by_root(
         &self,
         environment_id: &EnvironmentId,
         core_id: &CoreId,
@@ -16,7 +20,10 @@ impl ScratchCore {
             .cloned()
     }
 
-    pub fn find_session_for_target(&self, target: &FilesRootTarget) -> Option<ScratchSession> {
+    pub(crate) fn find_session_for_target(
+        &self,
+        target: &FilesRootTarget,
+    ) -> Option<ScratchSession> {
         let index_key = (
             target.environment_id.clone(),
             target.core_id.clone(),
@@ -34,13 +41,17 @@ impl ScratchCore {
         None
     }
 
-    pub fn remove_session(&mut self, key: &ScratchKey) -> Option<ScratchSession> {
+    pub(crate) fn remove_session(&mut self, key: &ScratchKey) -> Option<ScratchSession> {
         let removed = self.sessions.remove(key);
         self.target_index.retain(|_, value| value != key);
         removed
     }
 
-    pub fn invalidate_session_pane(&mut self, pane_id: &PaneId, terminal_id: Option<&TerminalId>) {
+    pub(crate) fn invalidate_session_pane(
+        &mut self,
+        pane_id: &PaneId,
+        terminal_id: Option<&TerminalId>,
+    ) {
         let keys: Vec<ScratchKey> = self
             .sessions
             .iter()
@@ -56,7 +67,7 @@ impl ScratchCore {
         clippy::too_many_arguments,
         reason = "state transition carries resolved terminal identity and target metadata"
     )]
-    pub fn complete_open(
+    pub(crate) fn complete_open(
         &mut self,
         generation: u64,
         info: &ScratchTerminalInfo,
@@ -134,7 +145,7 @@ impl ScratchCore {
         }
     }
 
-    pub fn fail_open(&mut self, generation: u64, message: String, recovery: String) -> bool {
+    pub(crate) fn fail_open(&mut self, generation: u64, message: String, recovery: String) -> bool {
         if self.generation != generation
             || !matches!(self.phase, Phase::Opening { generation: g } if g == generation)
         {
@@ -154,7 +165,7 @@ impl ScratchCore {
         true
     }
 
-    pub fn begin_recovery(&mut self) -> Option<(u64, Option<FilesRootTarget>)> {
+    pub(crate) fn begin_recovery(&mut self) -> Option<(u64, Option<FilesRootTarget>)> {
         if !matches!(self.phase, Phase::CoreLost) {
             return None;
         }
@@ -172,7 +183,7 @@ impl ScratchCore {
         Some((generation, self.active_target.clone()))
     }
 
-    pub fn retry(&mut self) -> Option<(u64, Option<FilesRootTarget>)> {
+    pub(crate) fn retry(&mut self) -> Option<(u64, Option<FilesRootTarget>)> {
         if !self.connectivity.connected {
             return None;
         }
@@ -195,7 +206,7 @@ impl ScratchCore {
         }
     }
 
-    pub fn apply_terminal_event(
+    pub(crate) fn apply_terminal_event(
         &mut self,
         environment_id: &EnvironmentId,
         core_id: &CoreId,
@@ -261,7 +272,7 @@ impl ScratchCore {
         Some(outcome)
     }
 
-    pub fn handle_removed_terminal(
+    pub(crate) fn handle_removed_terminal(
         &mut self,
         environment_id: &EnvironmentId,
         core_id: &CoreId,
@@ -276,7 +287,7 @@ impl ScratchCore {
     }
 
     /// The terminal is no longer the Scratch of its root.
-    pub fn forget_terminal(
+    pub(crate) fn forget_terminal(
         &mut self,
         environment_id: &EnvironmentId,
         core_id: &CoreId,
@@ -317,7 +328,7 @@ impl ScratchCore {
             .then(|| self.clear_active_after_exit(environment_id, core_id, terminal_id, None))
     }
 
-    pub fn handle_shell_gone(
+    pub(crate) fn handle_shell_gone(
         &mut self,
         environment_id: &EnvironmentId,
         core_id: &CoreId,
@@ -358,7 +369,7 @@ impl ScratchCore {
         })
     }
 
-    pub fn clear_active_after_exit(
+    pub(crate) fn clear_active_after_exit(
         &mut self,
         environment_id: &EnvironmentId,
         core_id: &CoreId,
@@ -380,7 +391,7 @@ impl ScratchCore {
         }
     }
 
-    pub fn finish_exit_state(&mut self) {
+    pub(crate) fn finish_exit_state(&mut self) {
         self.bump_generation();
         self.bump_open_as_pane_generation();
         self.phase = Phase::Hidden;
@@ -394,7 +405,9 @@ impl ScratchCore {
         self.apply_focus_locked("main-pane");
     }
 
-    pub fn begin_open_as_pane(&mut self) -> Option<(u64, TerminalId, PaneId, FilesRootTarget)> {
+    pub(crate) fn begin_open_as_pane(
+        &mut self,
+    ) -> Option<(u64, TerminalId, PaneId, FilesRootTarget)> {
         if self.placement == PlacementPhase::Placing {
             return None;
         }
@@ -407,7 +420,7 @@ impl ScratchCore {
         Some((self.open_as_pane_generation, terminal_id, pane_id, target))
     }
 
-    pub fn settle_open_as_pane_success(
+    pub(crate) fn settle_open_as_pane_success(
         &mut self,
         token: u64,
         terminal_id: &TerminalId,
@@ -446,7 +459,7 @@ impl ScratchCore {
         true
     }
 
-    pub fn settle_open_as_pane_failure(&mut self, token: u64, message: String) -> bool {
+    pub(crate) fn settle_open_as_pane_failure(&mut self, token: u64, message: String) -> bool {
         if token != self.open_as_pane_generation || self.placement == PlacementPhase::Idle {
             return false;
         }
@@ -458,14 +471,18 @@ impl ScratchCore {
         true
     }
 
-    pub fn clear_placement_error(&mut self) {
+    pub(crate) fn clear_placement_error(&mut self) {
         if matches!(self.phase, Phase::Ready { .. }) {
             self.error.clear();
             self.recovery_action.clear();
         }
     }
 
-    pub fn open_as_pane_success_after_stale(&mut self, terminal_id: &TerminalId, pane_id: &PaneId) {
+    pub(crate) fn open_as_pane_success_after_stale(
+        &mut self,
+        terminal_id: &TerminalId,
+        pane_id: &PaneId,
+    ) {
         self.invalidate_session_pane(pane_id, Some(terminal_id));
         if self.active.as_ref().is_some_and(|a| {
             a.terminal_id.as_ref() == Some(terminal_id) || a.pane_id.as_ref() == Some(pane_id)
@@ -481,12 +498,8 @@ impl ScratchCore {
         }
     }
 
-    pub fn placement_token_current(&self, token: u64) -> bool {
-        token == self.open_as_pane_generation && self.placement == PlacementPhase::Idle
-    }
-
     #[cfg(test)]
-    pub fn shell_exit_state_for_test(
+    pub(crate) fn shell_exit_state_for_test(
         &mut self,
         environment_id: &EnvironmentId,
         core_id: &CoreId,
