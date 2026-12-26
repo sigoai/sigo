@@ -8,7 +8,11 @@
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex as StdMutex;
+use std::sync::{Arc, Mutex as StdMutex, mpsc};
+use std::thread::JoinHandle;
+
+use tokio::sync::OnceCell;
+use tokio_util::task::{TaskTracker, task_tracker::TaskTrackerToken};
 
 use prost::Message;
 use sigo_records::records::{ClientInstanceId, TerminalReference};
@@ -91,80 +95,143 @@ impl LastControlEntry {
 
 pub(crate) struct LastControls {
     state_dir: PathBuf,
-    state: StdMutex<State>,
+    // Only the first mount or adoption after acquiring the instance lock may touch the file.
+    writer: OnceCell<Option<Writer>>,
 }
 
-#[derive(Default)]
+struct Writer {
+    state: Arc<StdMutex<State>>,
+    wake: Option<mpsc::SyncSender<()>>,
+    thread: Option<JoinHandle<()>>,
+    writes: TaskTracker,
+}
+
 struct State {
-    /// Read on first use: a Host daemon that finds another one running never touches the file.
-    terminals: Option<Vec<LastControlEntry>>,
-    /// The file is older than `terminals`.
-    stale: bool,
-    /// Someone is in `write`, or about to be.
-    writing: bool,
+    terminals: Vec<LastControlEntry>,
+    // A queued wake covers all changes up to the moment the writer takes this token.
+    pending: Option<TaskTrackerToken>,
 }
 
 impl LastControls {
     pub(crate) fn new(state_dir: PathBuf) -> Self {
         Self {
             state_dir,
-            state: StdMutex::new(State::default()),
+            writer: OnceCell::new(),
         }
     }
 
+    pub(crate) async fn initialize(&self) {
+        self.writer
+            .get_or_init(|| async {
+                let terminals = load(&self.state_dir).await;
+                match Writer::start(self.state_dir.clone(), terminals) {
+                    Ok(writer) => Some(writer),
+                    Err(error) => {
+                        tracing::warn!(%error, "could not start the terminal control writer");
+                        // A stale file could grant a resume to an earlier holder after a restart.
+                        let _ = tokio::fs::remove_file(self.state_dir.join(FILE)).await;
+                        None
+                    }
+                }
+            })
+            .await;
+    }
+
     pub(crate) fn get(&self, terminal: &TerminalReference) -> Option<LastControl> {
-        self.state
+        self.writer
+            .get()?
+            .as_ref()?
+            .state
             .lock_unpoisoned()
             .terminals
-            .get_or_insert_with(|| load(&self.state_dir))
             .iter()
             .find(|entry| entry.is_for(terminal))
             .and_then(LastControlEntry::last_control)
     }
 
-    /// Records a change of who controlled the terminal last. Returns whether the caller must run `write`, on a thread
-    /// that may wait for the disk; otherwise a running one takes this change too.
-    #[must_use]
-    pub(crate) fn record(&self, terminal: &TerminalReference, last: &LastControl) -> bool {
-        let mut state = self.state.lock_unpoisoned();
-        let terminals = state.terminals.get_or_insert_with(|| load(&self.state_dir));
-        terminals.retain(|entry| !entry.is_for(terminal));
-        terminals.extend(LastControlEntry::new(terminal, last));
-        let excess = terminals.len().saturating_sub(MAX_TERMINALS);
-        terminals.drain(..excess);
-        state.stale = true;
-        !std::mem::replace(&mut state.writing, true)
-    }
-
-    /// Writes the file until it holds every recorded change. Changes are rare, so each time all of it. Control never
-    /// waits for this: the lock is not held while the disk works.
-    pub(crate) fn write(&self) {
-        while let Some(terminals) = self.next_write() {
-            let file = LastControlFile {
-                version: FORMAT_VERSION,
-                terminals,
-            };
-            if let Err(error) = save(&self.state_dir, &file) {
-                tracing::warn!(%error, "could not record who controls a terminal");
-                // A stale file could let an earlier holder resume after a restart.
-                let _ = fs::remove_file(self.state_dir.join(FILE));
-            }
+    pub(crate) fn record(&self, terminal: &TerminalReference, last: &LastControl) {
+        let Some(Some(writer)) = self.writer.get() else {
+            return;
+        };
+        let mut state = writer.state.lock_unpoisoned();
+        state.terminals.retain(|entry| !entry.is_for(terminal));
+        state
+            .terminals
+            .extend(LastControlEntry::new(terminal, last));
+        let excess = state.terminals.len().saturating_sub(MAX_TERMINALS);
+        state.terminals.drain(..excess);
+        if state.pending.is_none()
+            && writer
+                .wake
+                .as_ref()
+                .is_some_and(|wake| wake.try_send(()).is_ok())
+        {
+            state.pending = Some(writer.writes.token());
         }
     }
 
-    fn next_write(&self) -> Option<Vec<LastControlEntry>> {
-        let mut state = self.state.lock_unpoisoned();
-        if std::mem::take(&mut state.stale) {
-            state.terminals.clone()
-        } else {
-            state.writing = false;
-            None
+    pub(crate) async fn flush(&self) {
+        if let Some(Some(writer)) = self.writer.get() {
+            writer.writes.wait().await;
         }
     }
 }
 
-fn load(state_dir: &Path) -> Vec<LastControlEntry> {
-    let bytes = match fs::read(state_dir.join(FILE)) {
+impl Writer {
+    fn start(state_dir: PathBuf, terminals: Vec<LastControlEntry>) -> io::Result<Self> {
+        // The single owner serializes atomic replacements. Control never waits on the disk.
+        // A full queue already has a wake for the latest state.
+        let (wake, changes) = mpsc::sync_channel(1);
+        let state = Arc::new(StdMutex::new(State {
+            terminals,
+            pending: None,
+        }));
+        let shared = Arc::clone(&state);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the control registry joins its writer on drop"
+        )]
+        let thread = std::thread::Builder::new()
+            .name("sigo-last-control".into())
+            .spawn(move || {
+                while changes.recv().is_ok() {
+                    let (terminals, _pending) = {
+                        let mut state = shared.lock_unpoisoned();
+                        (state.terminals.clone(), state.pending.take())
+                    };
+                    let file = LastControlFile {
+                        version: FORMAT_VERSION,
+                        terminals,
+                    };
+                    if let Err(error) = save(&state_dir, &file) {
+                        tracing::warn!(%error, "could not record who controls a terminal");
+                        // A stale file could let an earlier holder resume after a restart.
+                        let _ = fs::remove_file(state_dir.join(FILE));
+                    }
+                }
+            })?;
+        let writes = TaskTracker::new();
+        writes.close();
+        Ok(Self {
+            state,
+            wake: Some(wake),
+            thread: Some(thread),
+            writes,
+        })
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.wake.take();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+async fn load(state_dir: &Path) -> Vec<LastControlEntry> {
+    let bytes = match tokio::fs::read(state_dir.join(FILE)).await {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Vec::new(),
         Err(error) => {
@@ -248,62 +315,57 @@ mod tests {
         dir
     }
 
-    fn record(controls: &LastControls, terminal: &TerminalReference, last: &LastControl) {
-        if controls.record(terminal, last) {
-            controls.write();
-        }
+    async fn open(dir: &Path) -> LastControls {
+        let controls = LastControls::new(dir.to_owned());
+        controls.initialize().await;
+        controls
     }
 
-    #[test]
-    fn a_change_of_control_leaves_the_disk_to_one_writer() {
+    #[tokio::test]
+    async fn dropping_the_registry_drains_the_last_change() {
         let dir = state_dir("writer");
-        let controls = LastControls::new(dir.clone());
-        assert!(controls.record(&terminal("t1"), &held_by(desktop())));
-        assert!(!dir.join(FILE).exists());
-        assert!(
-            !controls.record(&terminal("t1"), &held_by(phone())),
-            "the writer that starts takes this one too"
-        );
+        let controls = open(&dir).await;
+        controls.record(&terminal("t1"), &held_by(desktop()));
+        controls.record(&terminal("t1"), &held_by(phone()));
         assert_eq!(controls.get(&terminal("t1")), Some(held_by(phone())));
-
-        controls.write();
-        let after = LastControls::new(dir.clone());
+        drop(controls);
+        let after = open(&dir).await;
         assert_eq!(after.get(&terminal("t1")), Some(held_by(phone())));
-        assert!(controls.record(&terminal("t2"), &held_by(phone())));
         fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn the_last_holder_survives_the_process() {
+    #[tokio::test]
+    async fn the_last_holder_survives_the_process() {
         let dir = state_dir("restart");
-        let before = LastControls::new(dir.clone());
-        record(&before, &terminal("t1"), &held_by(desktop()));
-        record(&before, &terminal("t2"), &held_by(desktop()));
-        record(&before, &terminal("t1"), &held_by(phone()));
+        let before = open(&dir).await;
+        before.record(&terminal("t1"), &held_by(desktop()));
+        before.record(&terminal("t2"), &held_by(desktop()));
+        before.record(&terminal("t1"), &held_by(phone()));
 
-        let after = LastControls::new(dir.clone());
+        before.flush().await;
+        let after = open(&dir).await;
         assert_eq!(after.get(&terminal("t1")), Some(held_by(phone())));
         assert_eq!(after.get(&terminal("t2")), Some(held_by(desktop())));
         assert_eq!(after.get(&terminal("t3")), None);
         fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn a_holder_that_cannot_return_replaces_the_one_before_it() {
+    #[tokio::test]
+    async fn a_holder_that_cannot_return_replaces_the_one_before_it() {
         let dir = state_dir("anonymous");
-        let controls = LastControls::new(dir.clone());
-        record(&controls, &terminal("t1"), &held_by(desktop()));
-        record(
-            &controls,
+        let controls = open(&dir).await;
+        controls.record(&terminal("t1"), &held_by(desktop()));
+        controls.record(
             &terminal("t1"),
             &held_by(ControllerId::Anonymous { channel: 1 }),
         );
-        assert_eq!(LastControls::new(dir.clone()).get(&terminal("t1")), None);
+        controls.flush().await;
+        assert_eq!(open(&dir).await.get(&terminal("t1")), None);
         fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn an_unreadable_or_newer_file_names_no_holder() {
+    #[tokio::test]
+    async fn an_unreadable_or_newer_file_names_no_holder() {
         let dir = state_dir("unreadable");
         let newer = LastControlFile {
             version: FORMAT_VERSION + 1,
@@ -311,20 +373,21 @@ mod tests {
         };
         for bytes in [b"not protobuf".to_vec(), newer.encode_to_vec()] {
             fs::write(dir.join(FILE), bytes).unwrap();
-            assert_eq!(LastControls::new(dir.clone()).get(&terminal("t1")), None);
+            assert_eq!(open(&dir).await.get(&terminal("t1")), None);
         }
         fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn the_file_keeps_a_bounded_number_of_terminals() {
+    #[tokio::test]
+    async fn the_file_keeps_a_bounded_number_of_terminals() {
         let dir = state_dir("bounded");
-        let controls = LastControls::new(dir.clone());
+        let controls = open(&dir).await;
         for n in 0..=MAX_TERMINALS {
-            record(&controls, &terminal(&n.to_string()), &held_by(desktop()));
+            controls.record(&terminal(&n.to_string()), &held_by(desktop()));
         }
         assert_eq!(controls.get(&terminal("0")), None);
         assert!(controls.get(&terminal("1")).is_some());
+        controls.flush().await;
         fs::remove_dir_all(dir).unwrap();
     }
 }

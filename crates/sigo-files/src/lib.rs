@@ -21,6 +21,7 @@ mod remote_machine;
 mod remote_poller;
 mod roots;
 mod rpc;
+mod scans;
 mod search;
 mod terminal_resolve;
 mod watch;

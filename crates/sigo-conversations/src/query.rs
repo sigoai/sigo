@@ -263,7 +263,7 @@ mod tests {
     async fn queries<T: Send + 'static>(act: impl FnOnce(&Queries) -> T + Send + 'static) -> T {
         let tasks = TaskTracker::new();
         let queries = Queries::new(tasks.clone(), CancellationToken::new());
-        let done = tokio::task::spawn_blocking(move || act(&queries))
+        let done = crate::worker::run(&CancellationToken::new(), move |_| act(&queries))
             .await
             .unwrap();
         tasks.close();

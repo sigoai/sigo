@@ -97,7 +97,7 @@ impl Chats {
         request: &ChatServiceAnswerRequest,
     ) -> Result<(), ChatRefusal> {
         self.may_type(session_id)?;
-        let device = self.access.device_name(session_id);
+        let device = self.access.device_name(session_id).await;
         // A Quick reply to the same request waits, and then finds it gone.
         let _answering = self.inbox.answering(terminal, session_id).await;
         let ended = self
@@ -164,10 +164,11 @@ pub async fn caller_conversation(
 
 /// The conversation id of a local agent terminal.
 pub async fn conversation_id(facts: TerminalFacts, paths: AdapterPaths) -> Option<String> {
-    tokio::task::spawn_blocking(move || facts.conversation_id(&paths))
-        .await
-        .ok()
-        .flatten()
+    crate::worker::run(&tokio_util::sync::CancellationToken::new(), move |stops| {
+        facts.conversation_id(&paths, stops)
+    })
+    .await
+    .flatten()
 }
 
 /// What types into the terminal runs to its end, also when the device that asked goes away: half of the keys would

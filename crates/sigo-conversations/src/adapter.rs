@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use herdr_client::types::{AgentStatusState, BlockedKind, Terminal, TerminalState};
 use sigo_protocol::chat::v1::ChatChoice;
@@ -25,7 +26,7 @@ pub(crate) struct Adapter {
     pub screen: ScreenFacts,
     pub keys: KeyFacts,
     /// The conversation of a terminal. It reads files and asks the system, so it blocks.
-    pub find: fn(&TerminalFacts, &AdapterPaths) -> Found,
+    pub find: fn(&TerminalFacts, &AdapterPaths, &CancellationToken) -> Found,
     /// What its `/` lists in the terminal's folder; blocks. Call it through `Host::read_commands`.
     pub commands: fn(&TerminalFacts, &AdapterPaths, &Queries) -> Listed,
     /// Files and folders that the list comes from: when one changes, it is read again. A list kept for a while finds
@@ -34,7 +35,7 @@ pub(crate) struct Adapter {
     pub settings: fn(&TerminalFacts, &AdapterPaths) -> Box<dyn Settings>,
     /// The newest limits that any of its sessions on this computer reported, with the transcript of
     /// this one; blocks.
-    pub limits: fn(&TerminalFacts, &AdapterPaths, &Path) -> Option<Reading>,
+    pub limits: fn(&TerminalFacts, &AdapterPaths, &Path, &CancellationToken) -> Option<Reading>,
     /// Asking for the limits starts a program, so it is done at most this often.
     pub limits_every: Option<Duration>,
     /// It reports that it waits, but not for what, so the Inbox reads that from the screen.
@@ -114,8 +115,8 @@ pub(crate) enum Choices {
 /// Reads and changes what one agent process uses. The reads look at files, so they block.
 pub(crate) trait Settings: Send {
     fn now(&mut self, screen: &Screen) -> Vec<Setting>;
-    fn choices(&mut self, setting: &str) -> Choices;
-    fn change(&mut self, setting: &str, choice: &str) -> Option<Change>;
+    fn choices(&mut self, setting: &str, stops: &CancellationToken) -> Choices;
+    fn change(&mut self, setting: &str, choice: &str, stops: &CancellationToken) -> Option<Change>;
 }
 
 /// Verified agent versions, `[from, below)`.
@@ -245,11 +246,15 @@ impl TerminalFacts {
     }
 
     /// The conversation id of a local agent terminal. It reads files, so it blocks.
-    pub(crate) fn conversation_id(&self, paths: &AdapterPaths) -> Option<String> {
+    pub(crate) fn conversation_id(
+        &self,
+        paths: &AdapterPaths,
+        stops: &CancellationToken,
+    ) -> Option<String> {
         if self.remote_machine {
             return None;
         }
-        match (adapter(self.app.as_deref()?)?.find)(self, paths) {
+        match (adapter(self.app.as_deref()?)?.find)(self, paths, stops) {
             Found::Open(conversation) => Some(conversation.id),
             Found::NotStarted | Found::Unreadable(_) => None,
         }

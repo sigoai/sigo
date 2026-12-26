@@ -338,6 +338,7 @@ impl FilesManager {
             .await;
         }
         compute_local_file_diff(
+            self.watcher.scans(),
             &managed.resolved,
             root_handle,
             managed.info.revision,
@@ -499,8 +500,14 @@ impl FilesManager {
             .await?;
             return Ok((checked, listed));
         }
-        let listed =
-            list_local_dir(&managed.resolved, &checked, FILES_DIR_LIST_DEADLINE, cancel).await?;
+        let listed = list_local_dir(
+            self.watcher.scans(),
+            &managed.resolved,
+            &checked,
+            FILES_DIR_LIST_DEADLINE,
+            cancel,
+        )
+        .await?;
         Ok((checked, listed))
     }
 
@@ -557,6 +564,7 @@ impl FilesManager {
             .await;
         }
         prepare_local_file_read(
+            self.watcher.scans(),
             &managed.resolved,
             root_handle,
             managed.info.revision,

@@ -466,8 +466,8 @@ impl State {
 }
 
 impl TerminalPort for Claude {
-    fn environment_id(&self) -> String {
-        "env".to_owned()
+    fn environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(std::future::ready("env".to_owned()))
     }
 
     fn facts<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, Option<TerminalFacts>> {
@@ -571,8 +571,8 @@ impl AccessPort for Nobody {
     fn may_type(&self, _: &str) -> bool {
         true
     }
-    fn device_name(&self, _: &str) -> String {
-        "MacBook Pro".to_owned()
+    fn device_name<'a>(&'a self, _: &'a str) -> BoxFuture<'a, String> {
+        Box::pin(std::future::ready("MacBook Pro".to_owned()))
     }
 }
 
