@@ -92,6 +92,7 @@ prost-types = "0.14"
 protox = "0.10"
 qrcodegen = "1.8"
 quircs = "0.10"
+quote = "1"
 reqwest = { version = "0.12", default-features = false }
 rusqlite = { version = "0.44", features = ["bundled"] }
 read-fonts = "0.41"
@@ -109,6 +110,7 @@ syn = { version = "3", default-features = false, features = [
   "clone-impls",
   "full",
   "parsing",
+  "printing",
   "visit",
   "visit-mut",
 ] }
@@ -162,14 +164,14 @@ unused_lifetimes = "warn"
 # the test pass also allows `indexing_slicing`.
 [workspace.lints.clippy]
 # Pedantic is on so lints added by future toolchains apply automatically (ADR-0097 section 5).
-# Exactly seven are allowed: they are noise for `publish = false` applications.
+# Exactly six are allowed: they are noise for `publish = false` applications.
 pedantic = { level = "warn", priority = -1 }
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 must_use_candidate = "allow"
 return_self_not_must_use = "allow"
 doc_markdown = "allow"
-too_many_lines = "allow"
+too_many_lines = "deny"
 similar_names = "allow"
 # Suppressions use `#[expect(lint, reason = "...")]` so stale ones fail the build; wrap a
 # target-specific one in `cfg_attr`. Inner `#![allow]` (shared test modules) still needs a reason.

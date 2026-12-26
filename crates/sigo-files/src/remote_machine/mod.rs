@@ -554,6 +554,7 @@ fn parse_nul_path_list(stdout: &[u8]) -> Vec<String> {
 }
 
 /// Lists a directory inside a remote `hc machine` Git repository via hardened `git ls-files`.
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub(crate) async fn list_remote_dir(
     machine: &ConnectedRemoteMachine,
     root: &ResolvedLocalRoot,

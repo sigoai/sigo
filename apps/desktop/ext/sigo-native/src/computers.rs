@@ -1218,6 +1218,7 @@ impl ComputersManager {
     }
 
     /// Refreshes `My computers` from Service and reconciles local + remote Relay sessions.
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1256")]
     pub async fn refresh_computers(&self) -> Result<ComputersSnapshot, ShellError> {
         let signed_in = self.inner.account.snapshot().phase == "signedIn";
         let local_env = self.inner.workbench.local_environment();

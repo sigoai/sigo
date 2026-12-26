@@ -573,6 +573,7 @@ fn validate_agent_command_input(input: Value) -> Result<ApiAgentCommandInput, Cl
     Ok(parsed)
 }
 
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 fn run_scoped_agent_command(
     input_json: Value,
     yes: bool,

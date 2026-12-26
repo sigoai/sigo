@@ -552,6 +552,7 @@ fn aligned_pacing_deadline(
     (min_next > now).then_some(min_next)
 }
 
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1257")]
 fn render_loop(
     pane: &Arc<TerminalPane>,
     shared: &Arc<PaneRenderShared>,

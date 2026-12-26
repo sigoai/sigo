@@ -508,6 +508,7 @@ async fn run_hardened_file_diff(
 }
 
 /// Computes a structured unified diff relative to HEAD for a local Git worktree file.
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub(crate) async fn compute_local_file_diff(
     root: &ResolvedLocalRoot,
     root_handle: &str,

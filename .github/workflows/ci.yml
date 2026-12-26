@@ -177,11 +177,12 @@ jobs:
     timeout-minutes: 25
     env:
       SIGO_RUST_AFFECTED_BASE: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.force != 'true') && 'HEAD^1' || '' }}
+      SIGO_RUST_BASELINE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event_name == 'push' && github.event.before || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          # PRs check out a merge commit whose first parent (HEAD^1) is the base branch.
-          fetch-depth: 2
+          # Compare the Rust ratchet with the entire incoming change on multi-commit pushes.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
           persist-credentials: false
       # Node only runs the check scripts and the libghostty-vt build; these checks need no npm packages.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4

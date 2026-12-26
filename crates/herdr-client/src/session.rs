@@ -2079,6 +2079,7 @@ impl DriverState {
     clippy::too_many_arguments,
     reason = "parameter struct waits for a second use"
 )]
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 async fn run_driver(
     inner: Arc<CoreSessionInner>,
     stream: UnixStream,

@@ -194,6 +194,7 @@ impl InboxService {
     }
 
     /// Handles `InboxService/ReplyInbox` (ADR-0007 verified quick reply delivery).
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub async fn reply_inbox(
         &self,
         req: ReplyInboxRequest,

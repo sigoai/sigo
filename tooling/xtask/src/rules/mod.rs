@@ -13,4 +13,5 @@ pub(crate) mod nsh;
 pub(crate) mod panic_lints;
 pub(crate) mod protocol;
 pub(crate) mod string_errors;
+pub(crate) mod structure;
 pub(crate) mod unsafe_code;

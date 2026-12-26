@@ -250,6 +250,7 @@ pub(super) struct ImportDestination<'a> {
     pub(super) runtime: &'a str,
 }
 
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub(super) fn import_bot_core_tx(
     tx: &Connection,
     destination: &ImportDestination<'_>,

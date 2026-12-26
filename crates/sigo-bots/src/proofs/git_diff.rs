@@ -180,6 +180,7 @@ fn parse_name_status(raw: &str) -> HashMap<String, String> {
 /// Safely captures read-only git changes in a worktree relative to HEAD.
 /// Returns an empty diff for non-git directories and marks `unavailable = true` on timeout or
 /// unexpected git failures without throwing.
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub(crate) async fn capture_worktree_diff(
     cwd: &Path,
     options: CaptureWorktreeDiffOptions,

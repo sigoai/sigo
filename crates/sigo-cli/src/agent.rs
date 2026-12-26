@@ -927,6 +927,7 @@ pub fn run_stop(
 }
 
 /// Runs `sigo agent wait [agent] --until done [--timeout <secs>] [--computer <c>]`.
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub fn run_wait(
     agent: Option<&str>,
     computer: Option<&str>,

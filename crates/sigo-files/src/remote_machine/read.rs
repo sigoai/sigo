@@ -145,6 +145,7 @@ pub(crate) async fn prepare_remote_file_read(
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 async fn prepare_remote_text_reply(
     machine: &ConnectedRemoteMachine,
     args: RemoteTextReplyArgs<'_>,

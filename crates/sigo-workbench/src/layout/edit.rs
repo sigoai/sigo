@@ -887,6 +887,7 @@ impl LayoutManager {
         clippy::too_many_arguments,
         reason = "creation takes the existing target and updates its operation state"
     )]
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     async fn handle_create_terminal(
         &self,
         core_id: &str,

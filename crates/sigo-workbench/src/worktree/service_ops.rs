@@ -178,6 +178,7 @@ impl WorktreeManager {
     }
 
     /// Handles `WorktreeService/EnterWorktree`.
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub async fn enter_worktree(
         &self,
         req: EnterWorktreeRequest,

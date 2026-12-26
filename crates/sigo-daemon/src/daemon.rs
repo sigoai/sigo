@@ -544,6 +544,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
 /// Starts a Host daemon that negotiates `protocol_versions` instead of those of this build, to
 /// stand in for a computer that runs another version.
 #[doc(hidden)]
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1253")]
 pub async fn start_daemon_speaking(
     options: DaemonOptions,
     protocol_versions: &'static [u32],

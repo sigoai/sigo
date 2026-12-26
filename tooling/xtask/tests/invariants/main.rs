@@ -15,5 +15,6 @@ mod panic_lints;
 mod protocol;
 mod repository;
 mod string_errors;
+mod structure;
 mod support;
 mod unsafe_code;

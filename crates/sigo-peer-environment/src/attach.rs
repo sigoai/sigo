@@ -79,6 +79,7 @@ async fn send_attach_reply(
     clippy::too_many_arguments,
     reason = "parameter struct waits for a second use"
 )]
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub(crate) async fn handle_attach_stream(
     config: &Config,
     pool: &PeerEnvironmentPool,

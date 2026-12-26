@@ -245,6 +245,7 @@ async fn try_read_remote_attach_target(
 }
 
 #[cfg(unix)]
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 async fn prepare_attach_target(
     state_dir: &Path,
     reference: Option<&str>,
@@ -1071,6 +1072,7 @@ async fn run_attach_loop(
     clippy::too_many_arguments,
     reason = "parameter struct waits for a second use"
 )]
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 async fn run_single_connection(
     state_dir: &Path,
     target: &mut AttachTarget,

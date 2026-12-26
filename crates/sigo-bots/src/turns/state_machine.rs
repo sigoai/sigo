@@ -394,6 +394,7 @@ impl TurnEngine {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub(super) async fn execute_turn_async(
         &self,
         initial_turn: TurnRecord,

@@ -712,6 +712,7 @@ pub fn preprocess_args(raw: &[String]) -> (bool, Vec<String>) {
     (json, normalized)
 }
 
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub fn dispatch(
     args: &[String],
     output: &mut OutputWriter<'_>,

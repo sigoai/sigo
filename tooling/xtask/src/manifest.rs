@@ -30,8 +30,12 @@ impl Toml {
     pub(crate) fn load(root: &Path, path: &str) -> Result<Self, Violation> {
         let text = fs::read_to_string(root.join(path))
             .map_err(|error| Violation::new(path, 1, format!("cannot read {path}: {error}")))?;
-        let doc = ImDocument::parse(text.clone()).map_err(|error| {
-            let line = line_at(&text, error.span());
+        Self::parse(path, &text)
+    }
+
+    pub(crate) fn parse(path: &str, text: &str) -> Result<Self, Violation> {
+        let doc = ImDocument::parse(text.to_owned()).map_err(|error| {
+            let line = line_at(text, error.span());
             Violation::new(path, line, format!("{path} is not valid TOML: {error}"))
         })?;
         Ok(Self {
