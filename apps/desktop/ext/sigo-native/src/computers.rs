@@ -24,7 +24,7 @@ use sigo_environment_client::{
     EnvironmentInbox, LayoutEditOutcome, RelayAccessInfo, RelayCredentialPort, RelayTarget,
     TerminalStreamPriority,
 };
-use sigo_host_core::{EnvironmentStore, resolve_environment_origin};
+use sigo_environment_store::{EnvironmentStore, resolve_environment_origin};
 use sigo_relay_initiator::sanitize_computer_label;
 use sigo_service_client::environments::{
     AccountEnvironment, AccountEnvironments, EnvironmentLinkStatusRequest,

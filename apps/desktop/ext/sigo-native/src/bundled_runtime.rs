@@ -12,8 +12,8 @@
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
-use sigo_host_core::BundledRuntimeError;
-pub(crate) use sigo_host_core::{BundledRuntime, VerifiedRuntime};
+use sigo_os_service::BundledRuntimeError;
+pub(crate) use sigo_os_service::{BundledRuntime, VerifiedRuntime};
 
 /// How this app was built. Only a [`Build::Release`] installs and upgrades the Host daemon service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,13 +103,13 @@ fn build_trust() -> Option<Trust> {
 }
 
 #[cfg(any(test, not(any(debug_assertions, feature = "automation"))))]
-fn team_of(app: &Path) -> Option<sigo_host_core::TeamId> {
-    sigo_host_core::signing_team(&sigo_platform::service::Launchd::new(), app)
+fn team_of(app: &Path) -> Option<sigo_os_service::TeamId> {
+    sigo_os_service::signing_team(&sigo_platform::service::Launchd::new(), app)
 }
 
 #[cfg(any(test, not(any(debug_assertions, feature = "automation"))))]
-fn signed_by_team(executable: &Path, team: &sigo_host_core::TeamId) -> bool {
-    sigo_host_core::verify_runtime_signature_for_team(
+fn signed_by_team(executable: &Path, team: &sigo_os_service::TeamId) -> bool {
+    sigo_os_service::verify_runtime_signature_for_team(
         &sigo_platform::service::Launchd::new(),
         executable,
         team,
@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn codesign_rejects_an_unsigned_runtime_and_another_identifier() {
-        let team = sigo_host_core::TeamId::parse("AB12CD34EF").expect("team");
+        let team = sigo_os_service::TeamId::parse("AB12CD34EF").expect("team");
         let fake = FakeRuntime::new("exit 0");
         assert!(!signed_by_team(&fake.executable(), &team));
         assert!(!signed_by_team(Path::new("/bin/ls"), &team));

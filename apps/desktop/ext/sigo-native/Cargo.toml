@@ -29,18 +29,23 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 sigo-account-client = { workspace = true }
 sigo-chat-client = { workspace = true }
+sigo-daemon-client = { workspace = true }
 sigo-environment-client = { workspace = true }
-sigo-host-core = { workspace = true }
+sigo-environment-store = { workspace = true }
+sigo-host-state = { workspace = true }
 sigo-layout-client = { workspace = true }
 sigo-layout-machine = { workspace = true }
-sigo-platform = { workspace = true, features = ["keychain", "fs-watch", "private-file"] }
+sigo-logging = { workspace = true }
+sigo-os-service = { workspace = true }
+sigo-platform = { workspace = true, features = ["fs-watch", "keychain", "private-file", "worker"] }
 sigo-relay-initiator = { workspace = true }
 sigo-release = { workspace = true }
 sigo-service-client = { workspace = true }
 sigo-shell-client = { workspace = true }
+sigo-store = { workspace = true }
 sigo-terminal-client = { workspace = true }
 sigo-terminal-renderer = { workspace = true }
-sigo-types = { workspace = true }
+sigo-types = { workspace = true, features = ["update-lines"] }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "process", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true }

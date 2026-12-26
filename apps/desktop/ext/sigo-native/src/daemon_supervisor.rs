@@ -23,7 +23,7 @@ use sigo_environment_client::{
     EnvironmentConnectionSnapshot, EnvironmentStreamEvent, HostDaemonStatusInfo,
     LocalEnvironmentInfo, PrepareRestartInfo, jitter_seed, resolve_local_socket_endpoint,
 };
-use sigo_host_core::ServiceError;
+use sigo_os_service::ServiceError;
 use sigo_platform::fs_watch::{FsEvent, FsWatch, FsWatcherBackend, SystemFsWatcher, WatchScope};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
@@ -954,7 +954,7 @@ impl ComputerController {
             .iter()
             .map(|module| DegradedModuleSnapshot {
                 module: module.module.clone(),
-                code: sigo_host_core::degraded_code_str(module.code).to_owned(),
+                code: sigo_host_state::degraded_code_str(module.code).to_owned(),
                 message: module.message.clone(),
                 recovery_action: module.recovery_action.clone(),
             })
