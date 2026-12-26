@@ -14,9 +14,9 @@ use crate::slices::{
 
 mod model;
 pub use model::{
-    PaletteCommandInput, PaletteInsidePaneInput, PaletteInsideTabInput, PaletteQueryRequest,
-    PaletteQueryResult, PaletteResultGroup, PaletteResultRow, PaletteRowLead, PaletteScope,
-    PaletteScopeChip, PaletteTargetId, PaletteTextSpan,
+    PaletteCommandInput, PaletteGroupId, PaletteInsidePaneInput, PaletteInsideTabInput,
+    PaletteQueryRequest, PaletteQueryResult, PaletteResultGroup, PaletteResultRow, PaletteRowLead,
+    PaletteScope, PaletteScopeChip, PaletteTargetId, PaletteTextSpan,
 };
 #[derive(Debug, Clone)]
 struct Candidate {
@@ -1200,7 +1200,7 @@ fn project_spaces_scope(
     }
 
     vec![PaletteResultGroup {
-        id: String::from("spaces"),
+        id: PaletteGroupId(String::from("spaces")),
         label: String::from("Spaces"),
         rows,
     }]
@@ -1242,7 +1242,7 @@ fn project_commands_scope(
         return Vec::new();
     }
     vec![PaletteResultGroup {
-        id: String::from("commands"),
+        id: PaletteGroupId(String::from("commands")),
         label: String::from("Commands"),
         rows,
     }]
@@ -1387,7 +1387,7 @@ fn project_inside_space(
 
             if !rows.is_empty() {
                 groups.push(PaletteResultGroup {
-                    id: format!("tab-group-{}", tab.tab_id),
+                    id: PaletteGroupId(format!("tab-group-{}", tab.tab_id)),
                     label: format!("Tab {} · {}", tab_idx + 1, tab.name),
                     rows,
                 });
@@ -1418,7 +1418,7 @@ fn project_inside_space(
     }
     if !rows.is_empty() {
         groups.push(PaletteResultGroup {
-            id: format!("space-terminals-{space_id}"),
+            id: PaletteGroupId(format!("space-terminals-{space_id}")),
             label: format!("Tab 1 · {space_name}"),
             rows,
         });
@@ -1539,7 +1539,7 @@ fn project_root_scope(
     let mut groups: Vec<PaletteResultGroup> = Vec::new();
     if !native_scored.is_empty() {
         groups.push(PaletteResultGroup {
-            id: String::from("results"),
+            id: PaletteGroupId(String::from("results")),
             label: String::from("Results"),
             rows: native_scored.into_iter().map(|(_, _, _, r)| r).collect(),
         });
@@ -1550,7 +1550,7 @@ fn project_root_scope(
         if let Some(mut items) = web_sections.remove(section) {
             items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
             groups.push(PaletteResultGroup {
-                id: format!("web-{}", section.to_lowercase()),
+                id: PaletteGroupId(format!("web-{}", section.to_lowercase())),
                 label: section.to_owned(),
                 rows: items.into_iter().map(|(_, _, r)| r).collect(),
             });
@@ -1598,7 +1598,7 @@ fn project_empty_root(
     }
     if !recent.is_empty() {
         groups.push(PaletteResultGroup {
-            id: String::from("recent"),
+            id: PaletteGroupId(String::from("recent")),
             label: String::from("Recent"),
             rows: recent,
         });
@@ -1615,7 +1615,7 @@ fn project_empty_root(
     }
     if !needs_you.is_empty() {
         groups.push(PaletteResultGroup {
-            id: String::from("needs-you"),
+            id: PaletteGroupId(String::from("needs-you")),
             label: String::from("Needs you"),
             rows: needs_you,
         });
@@ -1632,7 +1632,7 @@ fn project_empty_root(
     }
     if !favorites.is_empty() {
         groups.push(PaletteResultGroup {
-            id: String::from("favorites"),
+            id: PaletteGroupId(String::from("favorites")),
             label: String::from("Favorites"),
             rows: favorites,
         });
@@ -1648,7 +1648,7 @@ fn project_empty_root(
             .collect();
         if !commands.is_empty() {
             groups.push(PaletteResultGroup {
-                id: String::from("commands"),
+                id: PaletteGroupId(String::from("commands")),
                 label: String::from("Commands"),
                 rows: commands,
             });

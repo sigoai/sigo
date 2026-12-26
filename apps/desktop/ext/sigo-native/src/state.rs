@@ -14,6 +14,7 @@ use thiserror::Error;
 use tokio::sync::watch;
 
 use crate::layout::refusal;
+use crate::menu_probe::MenuItemId;
 
 use crate::terminal_keys::TerminalScrollTarget;
 
@@ -288,7 +289,7 @@ pub enum ShellIntent {
     /// Trigger a tray menu action by item identifier.
     TriggerTrayItem {
         /// Tray menu item identifier.
-        id: String,
+        id: JsId<MenuItemId>,
     },
     /// Connect to the local Host daemon (optional `stateDir` override) and mount discovered terminals.
     ConnectLocal {
@@ -495,7 +496,7 @@ pub mod tray_action {
 #[serde(rename_all = "camelCase")]
 pub struct TrayItemProjection {
     /// Stable menu item identifier.
-    pub id: String,
+    pub id: JsId<MenuItemId>,
     /// Visible menu label.
     pub label: String,
     /// Whether the item is enabled.
@@ -523,13 +524,13 @@ impl Default for TrayProjection {
             dimmed: true,
             items: vec![
                 TrayItemProjection {
-                    id: String::from("open-sigo"),
+                    id: MenuItemId::from_static("open-sigo").into(),
                     label: String::from("Open Sigo"),
                     enabled: true,
                     action: String::from(tray_action::OPEN_WINDOW),
                 },
                 TrayItemProjection {
-                    id: String::from("quit-sigo"),
+                    id: MenuItemId::from_static("quit-sigo").into(),
                     label: String::from("Quit Sigo"),
                     enabled: true,
                     action: String::from(tray_action::QUIT),
@@ -562,25 +563,12 @@ pub struct TraySnapshot {
     /// Structured menu items.
     pub items: Vec<TrayItemProjection>,
     /// Ordered log of clicked tray item ids.
-    pub clicked_ids: Vec<String>,
+    pub clicked_ids: Vec<JsId<MenuItemId>>,
 }
 
 impl Default for TraySnapshot {
     fn default() -> Self {
-        let items = vec![
-            TrayItemProjection {
-                id: String::from("open-sigo"),
-                label: String::from("Open Sigo"),
-                enabled: true,
-                action: String::from(tray_action::OPEN_WINDOW),
-            },
-            TrayItemProjection {
-                id: String::from("quit-sigo"),
-                label: String::from("Quit Sigo"),
-                enabled: true,
-                action: String::from(tray_action::QUIT),
-            },
-        ];
+        let items = TrayProjection::default().items;
         let labels = items.iter().map(|item| item.label.clone()).collect();
         Self {
             status: String::from("idle"),
@@ -741,7 +729,7 @@ impl ShellStore {
             }
             ShellIntent::TriggerTrayItem { id } => {
                 guard.hooks.tray.clicked_ids.push(id.clone());
-                guard.snapshot.status_label = format!("Tray action: {id}");
+                guard.snapshot.status_label = format!("Tray action: {}", id.as_str());
             }
             ShellIntent::Reset => {
                 guard.snapshot = ShellSnapshot::default();

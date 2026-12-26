@@ -2552,9 +2552,7 @@ async fn handle_tray_click(
     }
     if TrayCommand::parse(&item).is_some() {
         return match computer.click_tray_item(&item).await {
-            Ok(tray) => match store.dispatch(ShellIntent::TriggerTrayItem {
-                id: item_id.to_owned(),
-            }) {
+            Ok(tray) => match store.dispatch(ShellIntent::TriggerTrayItem { id: item.into() }) {
                 Ok(snapshot) => RpcResponse::ok(
                     id,
                     json!({ "ok": true, "snapshot": snapshot, "tray": tray }),
@@ -2564,9 +2562,7 @@ async fn handle_tray_click(
             Err(err) => rpc_shell_error(id, &err),
         };
     }
-    match store.dispatch(ShellIntent::TriggerTrayItem {
-        id: item_id.to_owned(),
-    }) {
+    match store.dispatch(ShellIntent::TriggerTrayItem { id: item.into() }) {
         Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
         Err(err) => rpc_shell_error(id, &err),
     }

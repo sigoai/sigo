@@ -33,10 +33,10 @@ pub use inbox::{
     project_unified_inbox, shown_agent_state,
 };
 pub use palette::{
-    PaletteCommandInput, PaletteInsidePaneInput, PaletteInsideTabInput, PaletteQueryRequest,
-    PaletteQueryResult, PaletteResultGroup, PaletteResultRow, PaletteRowLead, PaletteScope,
-    PaletteScopeChip, PaletteTargetId, PaletteTextSpan, query_palette, split_highlight,
-    tile_initial, tile_tone_for_key,
+    PaletteCommandInput, PaletteGroupId, PaletteInsidePaneInput, PaletteInsideTabInput,
+    PaletteQueryRequest, PaletteQueryResult, PaletteResultGroup, PaletteResultRow, PaletteRowLead,
+    PaletteScope, PaletteScopeChip, PaletteTargetId, PaletteTextSpan, query_palette,
+    split_highlight, tile_initial, tile_tone_for_key,
 };
 pub use ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 pub use projection::{

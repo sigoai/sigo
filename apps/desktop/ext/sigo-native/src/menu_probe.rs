@@ -42,6 +42,13 @@ macro_rules! menu_key {
 menu_key!(MenuItemId);
 menu_key!(MenuId);
 
+impl MenuItemId {
+    pub(crate) fn from_static(value: &'static str) -> Self {
+        debug_assert!(!value.trim().is_empty());
+        Self(Arc::from(value))
+    }
+}
+
 static SHARED_MENU_PROBE: OnceLock<MenuProbeController> = OnceLock::new();
 
 /// Process-wide menu probe shared between `SigoMenuProbe` JS bindings and `sigo.automation.v1`.

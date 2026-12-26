@@ -185,11 +185,16 @@ pub struct PaletteResultRow {
     pub space_name: Option<String>,
 }
 
+/// Stable grouping key for a palette section, distinct from a selectable row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PaletteGroupId(pub(super) String);
+
 /// One labeled group of palette rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteResultGroup {
-    pub id: String,
+    pub id: PaletteGroupId,
     pub label: String,
     pub rows: Vec<PaletteResultRow>,
 }

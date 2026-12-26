@@ -2,7 +2,7 @@
 # when the code meets its limit. SIGO-1259 removes the ratchet after the last cleanup.
 [files]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs" = { lines = 1045, ticket = "SIGO-1257" }
-"apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2661, ticket = "SIGO-1257" }
+"apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2657, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/computers.rs" = { lines = 2259, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/daemon_supervisor.rs" = { lines = 1501, ticket = "SIGO-1254" }
 "apps/desktop/ext/sigo-native/src/layout.rs" = { lines = 3412, ticket = "SIGO-1256" }
@@ -10,7 +10,7 @@
 "apps/desktop/ext/sigo-native/src/projection.rs" = { lines = 1364, ticket = "SIGO-1291" }
 "apps/desktop/ext/sigo-native/src/scratch.rs" = { lines = 3254, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/shortcuts.rs" = { lines = 1772, ticket = "SIGO-1255" }
-"apps/desktop/ext/sigo-native/src/updater.rs" = { lines = 1627, ticket = "SIGO-1254" }
+"apps/desktop/ext/sigo-native/src/updater.rs" = { lines = 1615, ticket = "SIGO-1254" }
 "apps/desktop/ext/sigo-native/src/web_surface.rs" = { lines = 1923, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/workbench.rs" = { lines = 1995, ticket = "SIGO-1256" }
 "crates/herdr-client/src/layout.rs" = { lines = 1936, ticket = "SIGO-1258" }
@@ -44,7 +44,7 @@
 
 [shells]
 sigo-daemon = { lines = 16340, ticket = "SIGO-1253" }
-sigo-native = { lines = 41452, ticket = "SIGO-1257" }
+sigo-native = { lines = 41430, ticket = "SIGO-1257" }
 
 [functions]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs#render_loop" = { lines = 577, ticket = "SIGO-1257" }
