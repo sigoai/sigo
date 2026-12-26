@@ -188,7 +188,8 @@ impl AccountController {
         ))
     }
 
-    /// Creates an `AccountController` with explicit ports (used by both `from_env` and unit tests).
+    /// Creates an `AccountController` with explicit ports for unit tests.
+    #[cfg(test)]
     #[expect(
         clippy::too_many_arguments,
         reason = "parameter struct waits for a second use"
@@ -196,7 +197,7 @@ impl AccountController {
     pub fn with_ports(
         runtime: &ShellRuntime,
         store: ShellStore,
-        service_origin: ServiceOrigin,
+        service_origin: &ServiceOrigin,
         service: Arc<dyn ServiceAccountPort>,
         keychain: DesktopKeychain,
         launch_system_browser: bool,
@@ -211,7 +212,7 @@ impl AccountController {
         Self::with_ports_and_official(
             runtime,
             store,
-            &service_origin,
+            service_origin,
             ServiceOrigin::parse(DEFAULT_SERVICE_ORIGIN).expect("valid default Service"),
             service_origin_file,
             service,

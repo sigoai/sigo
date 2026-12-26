@@ -43,7 +43,7 @@ impl PairingPort for DesktopPairing {
 pub(crate) fn start(
     account: AccountController,
     workbench: WorkbenchManager,
-    runtime: RuntimeSpawner,
+    runtime: &RuntimeSpawner,
 ) -> add_phone::PhonePairing {
     let port = Arc::new(DesktopPairing { account, workbench });
     let (controller, actor) = add_phone::PhonePairing::new(port, runtime.shutdown_token());

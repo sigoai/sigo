@@ -162,9 +162,9 @@ impl Harness {
         let account = AccountController::with_ports(
             &runtime,
             store,
-            origin.clone(),
+            &origin,
             Arc::new(HttpServiceAccountPort::new(
-                ServiceClient::new(origin).unwrap(),
+                ServiceClient::new(origin.clone()).unwrap(),
             )),
             DesktopKeychain::for_test(Some(dir.join("keychain.json"))),
             false,

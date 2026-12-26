@@ -2523,7 +2523,7 @@ mod tests {
         let account = AccountController::with_ports(
             &runtime,
             store.clone(),
-            origin,
+            &origin,
             service,
             DesktopKeychain::for_test(Some(dir.join("keychain.json"))),
             false,

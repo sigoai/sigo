@@ -201,7 +201,7 @@ pub(crate) fn root() -> Result<&'static CompositionRoot, ShellError> {
         }
 
         let root = CompositionRoot {
-            add_phone: add_phone::start(account.clone(), workbench.clone(), runtime.spawner()),
+            add_phone: add_phone::start(account.clone(), workbench.clone(), &runtime.spawner()),
             runtime,
             store,
             workbench,
