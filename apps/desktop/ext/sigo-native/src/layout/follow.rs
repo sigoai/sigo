@@ -1,7 +1,7 @@
 use super::history::{FileClosedHistoryStore, last_space_key, load_last_spaces, save_last_space};
 use super::row_actions::target_of;
 use super::{INPUT_REFUSED, LayoutController, METADATA_COALESCE_INTERVAL, PEEK_PANE_ID};
-use crate::runtime::{RuntimeSpawner, ShellRuntime};
+use crate::runtime::RuntimeSpawner;
 use crate::state::ShellError;
 use crate::workbench::{ActiveCatalog, ConnectedCoreHandle};
 use sigo_environment_client::EnvironmentClient;
@@ -15,9 +15,11 @@ use tokio_util::sync::CancellationToken;
 impl LayoutController {
     /// Starts observing `WorkbenchManager::subscribe_connected_core()` so `LayoutClient` attaches
     /// automatically as soon as the local Host daemon connects.
-    pub fn start_auto_attach(&self, runtime: &ShellRuntime) {
+    pub(crate) fn start_auto_attach(&self) {
+        let Some(runtime) = self.inner.spawner.as_ref() else {
+            return;
+        };
         let controller = self.clone();
-        let _ = self.inner.spawner.set(runtime.spawner());
         let shutdown = runtime.shutdown_token();
         let mut connected_rx = self.inner.workbench.subscribe_connected_core();
         let mut window_rx = self.inner.workbench.window_demand().subscribe();
@@ -236,7 +238,7 @@ impl LayoutController {
                 "The selected target changed.",
             )));
         }
-        let spawner = self.inner.spawner.get().ok_or_else(|| {
+        let spawner = self.inner.spawner.as_ref().ok_or_else(|| {
             ShellError::Workbench(String::from("Desktop layout is starting. Try again."))
         })?;
         let store: Arc<dyn ClosedHistoryStore> = Arc::new(FileClosedHistoryStore::new(&handle));
@@ -258,7 +260,7 @@ impl LayoutController {
         let at = target_of(&handle);
         client.set_terminal_title(move |terminal_id| {
             let inner = names.upgrade()?;
-            LayoutController { inner }.title_on_screen(&at, terminal_id)
+            inner.sidebar.title_on_screen(&at, terminal_id)
         });
         // The Space used last is in front again (decision 0179); one that is gone changes nothing.
         if let Some(space_id) = load_last_spaces(&handle.state_dir).get(&last_space_key(&handle)) {

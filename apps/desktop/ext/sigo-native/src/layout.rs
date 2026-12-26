@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 #[cfg(test)]
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use sigo_layout_client::{AgentState, LayoutClient, LayoutSceneView, StageSize, ThemeMode};
@@ -35,22 +35,6 @@ pub use sigo_shell_client::{LayoutShellIntent, LayoutTarget};
 
 /// Reserved mounted pane ID for the active Terminal Peek overlay.
 pub use sigo_shell_client::inbox_actions::PEEK_PANE_ID;
-
-#[cfg(target_os = "macos")]
-mod pending_input;
-
-#[cfg(target_os = "macos")]
-fn current_input_binding<'a>(
-    view: &'a LayoutSceneView,
-    pane_id: &PaneId,
-    environment_id: Option<&'a EnvironmentId>,
-) -> Option<(&'a EnvironmentId, &'a CoreId, &'a TerminalId)> {
-    Some((
-        environment_id?,
-        &view.core_id,
-        view.model.locate_pane(pane_id)?.2.terminal_id()?,
-    ))
-}
 
 mod actions;
 mod closing;
@@ -140,10 +124,10 @@ impl NativeDividerDrag {
 
 struct LayoutControllerInner {
     workbench: WorkbenchManager,
-    computers: OnceLock<crate::computers::ComputersManager>,
-    sessions: sigo_layout_client::LayoutSessions,
+    computers: Option<crate::computers::ComputersManager>,
+    sessions: Arc<sigo_layout_client::LayoutSessions>,
     reconcile_lock: tokio::sync::Mutex<()>,
-    spawner: OnceLock<RuntimeSpawner>,
+    spawner: Option<RuntimeSpawner>,
     snapshot_tx: watch::Sender<LayoutShellSnapshot>,
     scene_tx: watch::Sender<Option<LayoutSceneView>>,
     live_resize_presents: AtomicU64,
@@ -153,14 +137,11 @@ struct LayoutControllerInner {
     #[cfg(target_os = "macos")]
     hidden_pane_sizing: Mutex<Option<HiddenPaneSizing>>,
     pane_edit_notice: Mutex<(u32, String)>,
-    #[cfg(target_os = "macos")]
-    pending_input: Mutex<pending_input::PendingInput>,
     /// Coalesced per-pane custom agent state overrides (when catalog reports attention/active/done/error).
     agent_states: RwLock<BTreeMap<TerminalId, AgentState>>,
     /// Active Worktree picker dialog state (`DP-078`).
     worktree_picker: Mutex<sigo_layout_client::WorktreePicker>,
-    sidebar: OnceLock<sigo_shell_client::SliceReceiver<sigo_shell_client::SidebarSpacesSlice>>,
-    sidebar_inbox: OnceLock<sigo_shell_client::SliceReceiver<sigo_shell_client::SidebarInboxSlice>>,
+    sidebar: sigo_shell_client::layout::sidebar::LayoutSidebar,
     close_questions: Mutex<sigo_shell_client::CloseQuestions>,
     worktree_paths: Mutex<BTreeMap<(LayoutTarget, SpaceId), String>>,
 }
@@ -173,18 +154,41 @@ pub struct LayoutController {
 }
 
 impl LayoutController {
-    /// Creates a new layout controller bound to `workbench`.
-    #[must_use]
+    /// A local-only controller used by isolated binding fixtures.
+    #[cfg(test)]
     pub fn new(workbench: WorkbenchManager) -> Self {
+        Self::build(
+            workbench,
+            None,
+            &sigo_shell_client::WorkbenchProjection::new(),
+            None,
+        )
+    }
+
+    pub(crate) fn with_sources(
+        workbench: WorkbenchManager,
+        computers: crate::computers::ComputersManager,
+        projection: &sigo_shell_client::WorkbenchProjection,
+        spawner: RuntimeSpawner,
+    ) -> Self {
+        Self::build(workbench, Some(computers), projection, Some(spawner))
+    }
+
+    fn build(
+        workbench: WorkbenchManager,
+        computers: Option<crate::computers::ComputersManager>,
+        projection: &sigo_shell_client::WorkbenchProjection,
+        spawner: Option<RuntimeSpawner>,
+    ) -> Self {
         let (snapshot_tx, _) = watch::channel(LayoutShellSnapshot::default());
         let (scene_tx, _) = watch::channel(None);
         Self {
             inner: Arc::new(LayoutControllerInner {
-                sessions: sigo_layout_client::LayoutSessions::new(workbench.window_demand()),
+                sessions: workbench.layout_input().sessions(),
                 workbench,
-                computers: OnceLock::new(),
+                computers,
                 reconcile_lock: tokio::sync::Mutex::new(()),
-                spawner: OnceLock::new(),
+                spawner,
                 snapshot_tx,
                 scene_tx,
                 live_resize_presents: AtomicU64::new(0),
@@ -193,12 +197,9 @@ impl LayoutController {
                 #[cfg(target_os = "macos")]
                 hidden_pane_sizing: Mutex::new(None),
                 pane_edit_notice: Mutex::default(),
-                #[cfg(target_os = "macos")]
-                pending_input: Mutex::default(),
                 agent_states: RwLock::new(BTreeMap::new()),
                 worktree_picker: Mutex::default(),
-                sidebar: OnceLock::new(),
-                sidebar_inbox: OnceLock::new(),
+                sidebar: sigo_shell_client::layout::sidebar::LayoutSidebar::new(projection),
                 close_questions: Mutex::default(),
                 worktree_paths: Mutex::default(),
             }),

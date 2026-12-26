@@ -4,7 +4,7 @@
 pub use crate::bindings::layout::snapshot::CloseQuestionVm;
 use sigo_environment_client::EnvironmentClient;
 use sigo_layout_client::LayoutClient;
-use sigo_shell_client::{CloseKind, CloseQuestion, CloseQuestions, SliceReceiver};
+use sigo_shell_client::{CloseKind, CloseQuestion, CloseQuestions};
 use sigo_types::id::TerminalId;
 use tokio::task::JoinSet;
 
@@ -46,12 +46,7 @@ impl LayoutController {
         let front = self
             .active_layout()
             .map(|(at, _, client)| (at, client.snapshot()));
-        let agents = self
-            .inner
-            .sidebar_inbox
-            .get()
-            .map(SliceReceiver::borrow_clone)
-            .unwrap_or_default();
+        let agents = self.inner.sidebar.inbox();
         self.close_questions()
             .check(
                 intent,
@@ -68,7 +63,7 @@ impl LayoutController {
         env: EnvironmentClient,
         client: LayoutClient,
     ) {
-        let Some(spawner) = self.inner.spawner.get() else {
+        let Some(spawner) = self.inner.spawner.as_ref() else {
             return;
         };
         let terminals = client.start_ending();

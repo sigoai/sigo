@@ -1,7 +1,5 @@
 //! Desktop operations that require a terminal, platform input or a worktree picker.
 
-#[cfg(target_os = "macos")]
-use super::pending_input;
 use super::{LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID, file_actions};
 use crate::state::ShellError;
 use crate::workbench::computer_offline;
@@ -67,10 +65,7 @@ impl LayoutController {
                     .create_split_with_preview(pane_id.as_ref(), direction, run, name, |id| {
                         #[cfg(target_os = "macos")]
                         {
-                            registration = Some(pending_input::SplitRegistration::new(
-                                &self.inner.pending_input,
-                                id,
-                            ));
+                            registration = Some(self.pending_input().start_split(id));
                         }
                         #[cfg(not(target_os = "macos"))]
                         let _ = id;
@@ -117,10 +112,7 @@ impl LayoutController {
                     .split_existing_terminal((sp, tb, pn), terminal, direction, title, |id| {
                         #[cfg(target_os = "macos")]
                         {
-                            registration = Some(pending_input::SplitRegistration::new(
-                                &self.inner.pending_input,
-                                id,
-                            ));
+                            registration = Some(self.pending_input().start_split(id));
                         }
                         #[cfg(not(target_os = "macos"))]
                         let _ = id;

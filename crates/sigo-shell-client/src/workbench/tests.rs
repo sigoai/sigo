@@ -115,3 +115,16 @@ async fn shutdown_waits_for_the_connection_owner_and_closes_its_client() {
     assert!(!host.client.snapshot().connected);
     assert!(workbench.local_environment().is_none());
 }
+
+#[test]
+fn pending_split_input_is_owned_by_one_workbench() {
+    use sigo_types::id::PaneId;
+    let first = workbench(true);
+    let second = workbench(true);
+    let pane = PaneId::from_static("split");
+    let registration = first.layout_input().start_split(&pane);
+    assert!(first.layout_input().waits(&pane));
+    assert!(!second.layout_input().waits(&pane));
+    drop(registration);
+    assert!(!first.layout_input().waits(&pane));
+}

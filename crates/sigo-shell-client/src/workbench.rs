@@ -106,6 +106,7 @@ struct Inner {
     connection_epoch: AtomicU64,
     interactions: TerminalInteractionController,
     window_demand: WindowDemand,
+    layout_input: crate::layout::input::LayoutInput,
     window_foreground: WindowForeground,
     stream_lock: tokio::sync::Mutex<()>,
     is_overlay: fn(&PaneId) -> bool,
@@ -131,6 +132,7 @@ impl Workbench {
         window_open: bool,
         is_overlay: fn(&PaneId) -> bool,
     ) -> Self {
+        let window_demand = WindowDemand::new(window_open);
         Self {
             inner: Arc::new(Inner {
                 local: Mutex::new(LocalState::new(state_dir)),
@@ -141,7 +143,8 @@ impl Workbench {
                 superseded_tx: watch::channel(false).0,
                 connection_epoch: AtomicU64::new(0),
                 interactions,
-                window_demand: WindowDemand::new(window_open),
+                layout_input: crate::layout::input::LayoutInput::new(window_demand.clone()),
+                window_demand,
                 window_foreground: WindowForeground::new(),
                 stream_lock: tokio::sync::Mutex::new(()),
                 is_overlay,
@@ -171,6 +174,11 @@ impl Workbench {
     #[must_use]
     pub fn window_demand(&self) -> WindowDemand {
         self.inner.window_demand.clone()
+    }
+
+    #[must_use]
+    pub fn layout_input(&self) -> &crate::layout::input::LayoutInput {
+        &self.inner.layout_input
     }
 
     #[must_use]
