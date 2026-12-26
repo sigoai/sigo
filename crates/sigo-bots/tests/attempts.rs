@@ -265,6 +265,23 @@ fn everything_the_machine_decided_reads_back_after_a_restart() {
             class: RequestClass::Guardrail,
             judge: sigo_bots::Judge::Bot,
         }),
+        Input::System(System::Asked {
+            attempt: attempt("a1"),
+            request: RequestId::new("q2"),
+            class: RequestClass::Judgeable,
+            judge: sigo_bots::Judge::Bot,
+        }),
+        Input::Bot(Bot::Answer {
+            request: RequestId::new("q2"),
+            answer: sigo_bots::BotAnswer::Reply(sigo_bots::AgentReply::Option(0)),
+        }),
+        Input::System(System::ReplySent {
+            request: RequestId::new("q2"),
+        }),
+        Input::Owner(Owner::CorrectAnswer {
+            request: RequestId::new("q2"),
+            text: "Use Redis.".to_owned(),
+        }),
         reported("a1"),
         present("a1"),
         request_changes(1, "a2"),

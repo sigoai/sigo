@@ -6,7 +6,7 @@ use super::helpers::{make_card, make_item, next_item_seq};
 use super::types::{
     BotDurableState, CardStatus, ToolCallState, ToolCallStatus, TurnEffect, TurnStatus,
 };
-use crate::turns::store::WAKE_TURN_KIND;
+use crate::turns::store::{JUDGE_TURN_KIND, WAKE_TURN_KIND};
 use crate::turns::taint::compute_intent_hash;
 use sigo_types::time::UnixMs;
 
@@ -85,6 +85,20 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
         interrupted.status = TurnStatus::Interrupted;
         interrupted.finished_at = Some(now_ms);
         interrupted.updated_at = now_ms;
+
+        if turn.kind == JUDGE_TURN_KIND {
+            let effect = TurnEffect::InterruptTurn {
+                turn: interrupted,
+                uncertain_tool_calls,
+                error_card: None,
+                card_created: false,
+                card_item: None,
+                now: now_ms,
+            };
+            apply_effect(&mut state, &effect);
+            effects.push(effect);
+            continue;
+        }
 
         let user_item = state
             .items

@@ -1,6 +1,4 @@
 import {
-  answeringLevelOf,
-  autonomyLevelOf,
   type BotAutonomyLevel,
   type BotModelReadiness,
   type BotSummary,
@@ -131,9 +129,9 @@ export function BotSettingsView({
       <BotSettingsSection label="Working alone">
         <BotAnsweringSettings
           botName={bot.name}
-          level={answeringLevelOf(bot.autonomyLevel)}
+          level={bot.autonomyLevel}
           disabled={updatingPolicy}
-          onChange={(level) => onUpdateAutonomy(autonomyLevelOf(level))}
+          onChange={onUpdateAutonomy}
           onOpenGuarantees={onOpenGuarantees}
         />
         <button

@@ -31,7 +31,7 @@ function makeBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary {
     memoryUpdatedAt: 100,
     memoryUpdatedBy: "user",
     memoryNoteCount: 0,
-    autonomyLevel: "routine_questions",
+    autonomyLevel: "answer_for_me",
     guardrails: [],
     ...overrides,
   };

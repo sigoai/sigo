@@ -15,9 +15,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   acceptDelivery,
+  answerAgentRequest,
   answerTaskFailure,
   cancelLocalTask,
   discardKeptWorktree,
+  correctAgentAnswer,
+  decideAgentGuardrail,
   editLocalTask,
   listLocalTasks,
   openFollowUpTask,
@@ -92,6 +95,7 @@ describe("Local Tasks client", () => {
         ],
         openDecisions: [{ kind: "review", revision: 1 }],
         keptWorktrees: [],
+        agentRequests: [],
       },
     ]);
     expect(asked).toEqual(["bot_a"]);
@@ -129,6 +133,19 @@ describe("Local Tasks client", () => {
         sent.push([request.taskId, request.attemptId, request.discardToken]);
         return { task: waiting };
       });
+      server.handleUnary(BotsService.method.answerAgentRequest, async (request) => {
+        const answers = request.answers.map(({ options, text }) => [options, text]);
+        sent.push([request.requestId, answers, request.operationId]);
+        return { task: waiting };
+      });
+      server.handleUnary(BotsService.method.decideAgentGuardrail, async (request) => {
+        sent.push([request.requestId, request.approve, request.operationId]);
+        return { task: waiting };
+      });
+      server.handleUnary(BotsService.method.correctAgentAnswer, async (request) => {
+        sent.push([request.requestId, request.text, request.operationId]);
+        return { task: waiting };
+      });
     });
     await editLocalTask(rpc, { taskId: "t1", requirementsVersion: 1, title: "T", description: "" });
     const done = await acceptDelivery(rpc, { taskId: "t1", revision: 1, operationId: "c1" });
@@ -151,6 +168,11 @@ describe("Local Tasks client", () => {
     const followUp = { ...attempt, title: "Go on", description: "", operationId: "c6" };
     expect(await openFollowUpTask(rpc, followUp)).toMatchObject({ id: "t2" });
     await discardKeptWorktree(rpc, { ...attempt, discardToken: "seen" });
+    const about = { taskId: "t1", requestId: "q1" };
+    const answers = [{ options: [1], text: "" }];
+    await answerAgentRequest(rpc, { ...about, answers, operationId: "c8" });
+    await decideAgentGuardrail(rpc, { ...about, approve: true, operationId: "c9" });
+    await correctAgentAnswer(rpc, { ...about, text: "Blue.", operationId: "c10" });
     expect(sent).toEqual([
       ["t1", 1, "T"],
       ["t1", 1, "c1"],
@@ -160,6 +182,9 @@ describe("Local Tasks client", () => {
       ["t1", "a1", "restart", "c5"],
       ["t1", "a1", "Go on", "c6"],
       ["t1", "a1", "seen"],
+      ["q1", [[[1], ""]], "c8"],
+      ["q1", true, "c9"],
+      ["q1", "Blue.", "c10"],
     ]);
   });
 

@@ -11,6 +11,8 @@ pub(crate) const FEEDBACK_OPENING: &str =
 pub(crate) const NUDGE_OPENING: &str =
     "Message from Sigo: you stopped without a report, so Sigo does not know where the task stands.";
 
+const CORRECTION_OPENING: &str = "Message from Sigo: the owner corrected an answer that you got.";
+
 /// The whole first message: the Task in the owner's words, then what an earlier agent on it was
 /// asked to change, then how to report.
 pub(super) fn text(
@@ -74,6 +76,20 @@ Go on from where you stopped. Earlier report commands do not work any more.
 
 {how}",
         how = how_to_report("check your work against the task and these changes", report),
+    )
+}
+
+/// Tells an agent what the owner says instead of an answer that a Bot gave.
+pub(crate) fn correction_text(question: &str, answer: &str, correction: &str) -> String {
+    let said = typed(&format!(
+        "You asked: {question}\nThe answer you got was: {answer}\nThe owner says: {correction}"
+    ));
+    format!(
+        "{CORRECTION_OPENING}
+
+{said}
+
+Go on with that, and change what you already did if it does not fit."
     )
 }
 

@@ -94,7 +94,7 @@ function makeProtoSummary(id = "bot_123456abcdef", name = "Atlas") {
     memoryUpdatedAt: now,
     memoryUpdatedBy: "user",
     memoryNoteCount: 0,
-    autonomyLevel: "routine_questions",
+    autonomyLevel: "answer_for_me",
     guardrails: createDefaultBotGuardrails().map((rule) => ({
       id: rule.id,
       label: rule.label,

@@ -1,0 +1,436 @@
+//! What an agent asked, as Sigo keeps it beside the Attempt state machine.
+//!
+//! The machine decides who answers and knows a Request by its ID only. Here is what the Request
+//! says, what was answered, and what a person said about an answer of the Bot.
+
+use rusqlite::types::Type;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::{Deserialize, Serialize};
+use sigo_protocol::chat::v1::{ChatLineKind, ChatPanel, ChatRequest, ChatRequestKind};
+use sigo_types::id::TaskId;
+
+use super::guardrails::RequestText;
+use super::options::{self, Asks, NotForBot};
+use crate::attempt_machine::{AgentReply, AttemptId, QuestionReply, RequestId};
+use crate::attempts::{AttemptsError, redact_report_tokens};
+
+const MAX_FILES: usize = 40;
+const MAX_DIFF_LINES: usize = 400;
+const MAX_TEXT_CHARS: usize = 8_000;
+const MAX_SCREEN_LINES: usize = 40;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AskedKind {
+    /// The agent's own words, complete in its transcript.
+    Question,
+    Permission,
+    /// A question of the agent program itself, such as whether to trust a folder.
+    List,
+    /// Only the agent's screen shows it.
+    Screen,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct AskedOption {
+    pub label: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct AskedQuestion {
+    /// The ID the answer must name.
+    pub id: String,
+    pub text: String,
+    pub several: bool,
+    pub options: Vec<AskedOption>,
+    pub own_words: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct AskedFile {
+    pub path: String,
+    pub added: u32,
+    pub removed: u32,
+    /// A diff, each line with its mark.
+    pub lines: Vec<String>,
+}
+
+/// One Request in full, or as much of it as Sigo can read. Untrusted text. JSON of it is stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Asked {
+    pub kind: AskedKind,
+    pub about: String,
+    pub command: String,
+    pub files: Vec<AskedFile>,
+    pub questions: Vec<AskedQuestion>,
+    /// Something was left out because it is too long.
+    pub cut: bool,
+}
+
+fn shorten(text: &str, cut: &mut bool) -> String {
+    let short: String = text.chars().take(MAX_TEXT_CHARS).collect();
+    *cut |= short.len() < text.len();
+    redact_report_tokens(&short)
+}
+
+impl Asked {
+    pub(super) fn of_request(request: &ChatRequest) -> Self {
+        let mut cut = request.files.len() > MAX_FILES;
+        let mut lines_left = MAX_DIFF_LINES;
+        let files = request.files.iter().take(MAX_FILES).map(|file| {
+            cut |= file.lines.len() > lines_left;
+            let lines: Vec<String> = file
+                .lines
+                .iter()
+                .take(lines_left)
+                .map(|line| {
+                    let mark = match line.kind() {
+                        ChatLineKind::Added => "+",
+                        ChatLineKind::Removed => "-",
+                        _ => " ",
+                    };
+                    shorten(&format!("{mark}{}", line.text), &mut cut)
+                })
+                .collect();
+            lines_left -= lines.len();
+            AskedFile {
+                path: file.path.clone(),
+                added: file.added,
+                removed: file.removed,
+                lines,
+            }
+        });
+        let files = files.collect();
+        let questions = request
+            .questions
+            .iter()
+            .map(|question| AskedQuestion {
+                id: question.id.clone(),
+                text: shorten(&question.text, &mut cut),
+                several: question.several,
+                options: question
+                    .options
+                    .iter()
+                    .map(|option| AskedOption {
+                        label: shorten(&option.label, &mut cut),
+                        description: shorten(&option.description, &mut cut),
+                    })
+                    .collect(),
+                own_words: question.own_words,
+            })
+            .collect();
+        Self {
+            kind: match request.kind() {
+                ChatRequestKind::Question => AskedKind::Question,
+                ChatRequestKind::Permission => AskedKind::Permission,
+                ChatRequestKind::List | ChatRequestKind::Unspecified => AskedKind::List,
+            },
+            about: shorten(&request.about, &mut cut),
+            command: shorten(&request.command, &mut cut),
+            files,
+            questions,
+            cut,
+        }
+    }
+
+    pub(super) fn of_panel(panel: &ChatPanel) -> Self {
+        let lines: Vec<String> = match &panel.screen {
+            Some(screen) if !panel.secret => screen
+                .lines
+                .iter()
+                .map(|line| line.spans.iter().map(|span| span.text.as_str()).collect())
+                .map(|line: String| line.trim_end().to_owned())
+                .collect(),
+            _ => Vec::new(),
+        };
+        let mut shown: Vec<&str> = lines
+            .iter()
+            .rev()
+            .map(String::as_str)
+            .skip_while(|line| line.is_empty())
+            .take(MAX_SCREEN_LINES)
+            .collect();
+        shown.reverse();
+        let mut cut = true;
+        Self {
+            kind: AskedKind::Screen,
+            about: shorten(&shown.join("\n"), &mut cut),
+            command: String::new(),
+            files: Vec::new(),
+            questions: Vec::new(),
+            cut,
+        }
+    }
+
+    pub(super) fn text_for_rules(&self) -> RequestText {
+        let mut prose = vec![self.about.clone()];
+        for question in &self.questions {
+            prose.push(question.text.clone());
+            for option in &question.options {
+                prose.push(option.label.clone());
+                prose.push(option.description.clone());
+            }
+        }
+        prose.retain(|text| !text.is_empty());
+        RequestText {
+            command: self.command.clone(),
+            files: self.files.iter().map(|file| file.path.clone()).collect(),
+            prose,
+        }
+    }
+
+    /// The question, when there is one alone with one choice to make.
+    pub(super) fn only_question(&self) -> Option<&AskedQuestion> {
+        match self.questions.as_slice() {
+            [question] if !question.several => Some(question),
+            _ => None,
+        }
+    }
+
+    /// Whether the Bot may take the option at `place`.
+    pub(super) fn open_to_bot(&self, place: usize) -> Result<(), NotForBot> {
+        let Some((question, option)) = self
+            .only_question()
+            .and_then(|question| Some((question, question.options.get(place)?)))
+        else {
+            return Err(NotForBot::Unrecognized);
+        };
+        match self.kind {
+            AskedKind::Permission => options::of_permission(&option.label, &option.description),
+            AskedKind::Question => {
+                options::of_question(asks(question), &option.label, &option.description)
+            }
+            AskedKind::List | AskedKind::Screen => Err(NotForBot::Unrecognized),
+        }
+    }
+
+    /// Whether the Bot may answer in its own words.
+    pub(super) fn text_open_to_bot(&self, text: &str) -> Result<(), NotForBot> {
+        let question = self.only_question().ok_or(NotForBot::Unrecognized)?;
+        match self.kind {
+            // Words decline in a permission dialog.
+            AskedKind::Permission => Ok(()),
+            AskedKind::Question if options::is_lasting(text) => Err(NotForBot::Lasting),
+            AskedKind::Question if asks(question) == Asks::Work => Ok(()),
+            _ => Err(NotForBot::Unrecognized),
+        }
+    }
+
+    /// The option of a permission dialog that allows this one time.
+    pub(crate) fn once(&self) -> Option<usize> {
+        let question = self.permission()?;
+        let mut options = question.options.iter();
+        options.position(|it| options::is_once(&it.label, &it.description))
+    }
+
+    pub(crate) fn decline(&self) -> Option<usize> {
+        let question = self.permission()?;
+        let mut options = question.options.iter();
+        options.position(|it| options::is_decline(&it.label))
+    }
+
+    fn permission(&self) -> Option<&AskedQuestion> {
+        self.only_question()
+            .filter(|_| self.kind == AskedKind::Permission)
+    }
+
+    /// The answers of a person as the machine takes them. `None` when they do not fit the questions.
+    pub(crate) fn reply(&self, answers: Vec<QuestionReply>) -> Option<AgentReply> {
+        if self.questions.is_empty() || answers.len() != self.questions.len() {
+            return None;
+        }
+        let fit = self
+            .questions
+            .iter()
+            .zip(&answers)
+            .all(|(question, answer)| {
+                let has_text = !answer.text.trim().is_empty();
+                let count = answer.options.len() + usize::from(has_text);
+                answer.options.iter().all(|at| *at < question.options.len())
+                    && (!has_text || question.own_words)
+                    && if question.several {
+                        count > 0
+                    } else {
+                        count == 1
+                    }
+            });
+        if !fit {
+            return None;
+        }
+        if self.only_question().is_none() {
+            return Some(AgentReply::Each(answers));
+        }
+        let answer = answers.into_iter().next()?;
+        Some(match answer.options.first() {
+            Some(place) => AgentReply::Option(*place),
+            None => AgentReply::Text(answer.text),
+        })
+    }
+
+    /// `reply` in the words a person reads.
+    pub(crate) fn words(&self, reply: &AgentReply) -> String {
+        let label = |question: &AskedQuestion, place: usize| {
+            question.options.get(place).map(|it| it.label.clone())
+        };
+        let mut words = Vec::new();
+        match (reply, self.questions.first()) {
+            (AgentReply::Text(text), _) => words.push(text.clone()),
+            (AgentReply::Option(place), Some(question)) => words.extend(label(question, *place)),
+            (AgentReply::Option(_), None) => {}
+            (AgentReply::Each(answers), _) => {
+                for (question, answer) in self.questions.iter().zip(answers) {
+                    words.extend(answer.options.iter().filter_map(|at| label(question, *at)));
+                    if !answer.text.is_empty() {
+                        words.push(answer.text.clone());
+                    }
+                }
+            }
+        }
+        words.join(", ")
+    }
+
+    /// One line that names the Request.
+    pub(crate) fn title(&self) -> &str {
+        let question = self.questions.first().map_or("", |it| it.text.as_str());
+        if !self.command.is_empty() {
+            &self.command
+        } else if let Some(file) = self.files.first() {
+            &file.path
+        } else if question.is_empty() {
+            &self.about
+        } else {
+            question
+        }
+    }
+}
+
+fn asks(question: &AskedQuestion) -> Asks {
+    let options = question.options.iter();
+    options::what_it_asks(
+        &question.text,
+        options.map(|it| (it.label.as_str(), it.description.as_str())),
+    )
+}
+
+/// One Request with everything Sigo keeps about it.
+#[derive(Debug, Clone)]
+pub(crate) struct Record {
+    pub request: RequestId,
+    /// The ID the Host daemon knows it by. It can come up again for another Request.
+    pub chat_id: String,
+    pub asked: Asked,
+    /// The label of the Guardrail it hit.
+    pub guardrail: Option<String>,
+    pub answer: Option<String>,
+    pub answered_at: Option<i64>,
+    pub correction: Option<String>,
+    pub corrected_at: Option<i64>,
+    pub asked_at: i64,
+}
+
+const COLUMNS: &str = "request_id, chat_id, asked, guardrail, answer, answered_at, correction, corrected_at, asked_at";
+
+/// The requests on one Task.
+pub(crate) struct Records<'a> {
+    pub conn: &'a Connection,
+    pub task: &'a TaskId,
+}
+
+impl Records<'_> {
+    pub(super) fn add(&self, attempt: &AttemptId, record: &Record) -> Result<(), AttemptsError> {
+        self.conn.execute(
+            "INSERT INTO bot_attempt_asked (task_id, request_id, attempt_id, chat_id, asked,
+                guardrail, asked_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                self.task.as_str(),
+                record.request.as_str(),
+                attempt.as_str(),
+                record.chat_id,
+                json(&record.asked)?,
+                record.guardrail,
+                record.asked_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The same Request says more or something else now.
+    pub(super) fn change(&self, request: &RequestId, asked: &Asked) -> Result<(), AttemptsError> {
+        self.conn.execute(
+            "UPDATE bot_attempt_asked SET asked = ?3 WHERE task_id = ?1 AND request_id = ?2",
+            params![self.task.as_str(), request.as_str(), json(asked)?],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn answer(
+        &self,
+        request: &RequestId,
+        answer: &str,
+        now_ms: i64,
+    ) -> Result<(), AttemptsError> {
+        self.conn.execute(
+            "UPDATE bot_attempt_asked SET answer = ?3, answered_at = ?4
+             WHERE task_id = ?1 AND request_id = ?2",
+            params![self.task.as_str(), request.as_str(), answer, now_ms],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn correct(
+        &self,
+        request: &RequestId,
+        correction: &str,
+        now_ms: i64,
+    ) -> Result<(), AttemptsError> {
+        self.conn.execute(
+            "UPDATE bot_attempt_asked SET correction = ?3, corrected_at = ?4
+             WHERE task_id = ?1 AND request_id = ?2",
+            params![self.task.as_str(), request.as_str(), correction, now_ms],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn find(&self, request: &RequestId) -> Result<Option<Record>, AttemptsError> {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM bot_attempt_asked WHERE task_id = ?1 AND request_id = ?2"
+        );
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let found = statement.query_row([self.task.as_str(), request.as_str()], record);
+        Ok(found.optional()?)
+    }
+
+    /// Oldest first.
+    pub(crate) fn all(&self) -> Result<Vec<Record>, AttemptsError> {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM bot_attempt_asked WHERE task_id = ?1 ORDER BY asked_at, rowid"
+        );
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let found = statement.query_map([self.task.as_str()], record)?;
+        Ok(found.collect::<Result<_, _>>()?)
+    }
+}
+
+fn record(row: &Row<'_>) -> rusqlite::Result<Record> {
+    let asked: String = row.get(2)?;
+    Ok(Record {
+        request: RequestId::new(row.get::<_, String>(0)?),
+        chat_id: row.get(1)?,
+        asked: serde_json::from_str(&asked).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(2, Type::Text, Box::new(error))
+        })?,
+        guardrail: row.get(3)?,
+        answer: row.get(4)?,
+        answered_at: row.get(5)?,
+        correction: row.get(6)?,
+        corrected_at: row.get(7)?,
+        asked_at: row.get(8)?,
+    })
+}
+
+fn json(asked: &Asked) -> Result<String, AttemptsError> {
+    serde_json::to_string(asked)
+        .map_err(|error| AttemptsError::Store(std::io::Error::other(error).into()))
+}

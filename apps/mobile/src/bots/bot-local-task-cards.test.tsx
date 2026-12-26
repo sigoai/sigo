@@ -90,6 +90,7 @@ const review: LocalTask = {
   ],
   openDecisions: [{ kind: "review", revision: 1 }],
   keptWorktrees: [],
+  agentRequests: [],
 };
 const failure: LocalTask = {
   ...review,

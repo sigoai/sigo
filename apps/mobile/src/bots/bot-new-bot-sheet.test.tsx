@@ -254,7 +254,7 @@ function sampleBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary 
     memoryUpdatedAt: 1000,
     memoryUpdatedBy: "user",
     memoryNoteCount: 2,
-    autonomyLevel: "routine_questions",
+    autonomyLevel: "answer_for_me",
     guardrails: [],
     ...overrides,
   };

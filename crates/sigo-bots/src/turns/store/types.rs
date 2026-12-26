@@ -30,6 +30,9 @@ pub struct TurnRecord {
 
 /// The kind of a turn that no message of the owner started. Its prompt is not in the conversation.
 pub(crate) const WAKE_TURN_KIND: &str = "wake";
+/// The kind of a turn that judges a Request of an agent. When it fails the Request goes to the
+/// owner, so it opens no card of its own: they would be asked twice.
+pub(crate) const JUDGE_TURN_KIND: &str = "judge";
 
 /// A turn that adds no message to the conversation.
 #[derive(Debug, Clone)]
@@ -49,7 +52,10 @@ pub struct InsertQuietTurnInput {
 pub enum QuietTurnOutcome {
     Inserted(Box<TurnRecord>),
     /// The operation started its turn earlier.
-    InsertedBefore,
+    InsertedBefore {
+        /// It does not run any more.
+        over: bool,
+    },
     Busy,
     NoBot,
 }

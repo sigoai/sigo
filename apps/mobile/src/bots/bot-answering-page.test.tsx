@@ -26,5 +26,5 @@ it("offers two levels, and says on the page what Sigo does not do", () => {
   const levels = root.container.queryAll((node) => node.props.accessibilityRole === "radio");
   expect(levels.map((level) => level.props.accessibilityState.checked)).toEqual([true, false]);
   act(() => levels[1]?.props.onPress());
-  expect(onChange).toHaveBeenCalledWith("ask_me_everything");
+  expect(onChange).toHaveBeenCalledWith("ask_everything");
 });

@@ -37,7 +37,7 @@ const bot = (id: string, name: string, environmentId = "env-local") => ({
   memoryUpdatedAt: CREATED_AT,
   memoryUpdatedBy: "user",
   memoryNoteCount: 0,
-  autonomyLevel: "routine_questions",
+  autonomyLevel: "answer_for_me",
   guardrails: [],
 });
 

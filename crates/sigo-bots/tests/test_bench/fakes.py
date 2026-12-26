@@ -53,6 +53,12 @@ def claim(folder, fits):
     return None
 
 
+def wait_for(path):
+    while not os.path.exists(path):
+        time.sleep(0.02)
+    os.remove(path)
+
+
 class Log:
     def __init__(self, base):
         self.path = base + ".jsonl"
@@ -204,19 +210,24 @@ class Agent:
         self.log("ran", command=command, code=ran.returncode, output=output)
 
     def do_report(self, done, summary):
-        """Does what the requirements say: the command as it stands there, with other words in the last quotes."""
+        self.do_run(self.report_command(done, summary))
+
+    def do_report_permission(self, summary, then):
+        """Asks for the command that it was given to report with, and `then` after it."""
+        self.do_permission(self.report_command(True, summary) + then, "Report the result")
+
+    def report_command(self, done, summary):
+        """What the requirements say: the command as it stands there, with other words in the last quotes."""
         flag = " --done " if done else " --gave-up "
         lines = [line for line in self.told.splitlines() if " attempt report " in line and flag in line]
         if len(lines) != 1:
             refuse(f"the requirements have {len(lines)} commands with{flag}")
         words = summary.replace("'", "'\\''")
-        self.do_run(re.sub(r"'<[^']*>'$", lambda _: f"'{words}'", lines[0]))
+        return re.sub(r"'<[^']*>'$", lambda _: f"'{words}'", lines[0])
 
     def do_quiet(self):
         self.log("quiet")
-        while not os.path.exists(self.wake):
-            time.sleep(0.02)
-        os.remove(self.wake)
+        wait_for(self.wake)
         self.log("woken")
 
     def do_exit(self, code):
@@ -350,6 +361,10 @@ def brain():
         if step["do"] == "call":
             arguments = {name: from_prompt(prompt, value) for name, value in step["arguments"].items()}
             log("called", tool=step["tool"], arguments=arguments, reply=call_tool(step["tool"], arguments))
+        elif step["do"] == "fail":
+            sys.exit("the model is overloaded")
+        elif step["do"] == "hang":
+            wait_for(base + ".wake")
         else:
             item = {"type": "agent_message", "text": step["text"]}
             print(json.dumps({"type": "item.completed", "item": item}), flush=True)

@@ -171,7 +171,7 @@ test.describe("S4 browser fake-bridge Environment carrier", () => {
                       status: "active",
                       soulUpdatedBy: "user",
                       memoryUpdatedBy: "user",
-                      autonomyLevel: "routine_questions",
+                      autonomyLevel: "answer_for_me",
                     },
                   }),
                 },

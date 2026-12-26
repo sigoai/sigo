@@ -4,7 +4,7 @@ import {
   answeringSentence,
   GUARANTEES_TITLE,
   sigoGuarantees,
-  type AnsweringLevel,
+  type BotAutonomyLevel,
 } from "@sigo/bots/contract";
 import { ChevronRight, ChevronsUpDown } from "lucide-react";
 
@@ -31,10 +31,10 @@ export function BotAnsweringSettings({
   onOpenGuarantees,
 }: {
   readonly botName: string;
-  readonly level: AnsweringLevel;
+  readonly level: BotAutonomyLevel;
   /** The level is being saved, or the computer cannot be reached. */
   readonly disabled?: boolean | undefined;
-  readonly onChange: (level: AnsweringLevel) => void;
+  readonly onChange: (level: BotAutonomyLevel) => void;
   readonly onOpenGuarantees: () => void;
 }) {
   const levels = answeringLevels(botName);

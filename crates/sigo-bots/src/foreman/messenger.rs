@@ -1,5 +1,5 @@
-//! Types what an agent has to know after its Attempt began: what must change in its work, and the
-//! question where its report is.
+//! Types what an agent has to know after its Attempt began: what must change in its work, the owner's
+//! correction of an answer, and the question where its report is.
 
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -11,16 +11,17 @@ use sigo_types::report_command::ReportCommand;
 use thiserror::Error;
 use uuid::Uuid;
 
+use super::requests::{Records, may_have_arrived};
 use super::terminals::{AttemptTerminalsPort, TerminalCallError};
 use crate::attempt_machine::{AttemptEffect, AttemptId, AttemptTerminal as WorksIn};
 use crate::attempts::{
     AttemptExecutor, Attempts, AttemptsError, EffectOutcome, FEEDBACK_OPENING, NUDGE_OPENING,
-    PendingEffect, feedback_text, nudge_text,
+    PendingEffect, correction_text, feedback_text, nudge_text,
 };
 use crate::store::BotStore;
 
-/// Carries out [`AttemptEffect::SendFeedback`] and [`AttemptEffect::Nudge`] in Bot terminals, and
-/// hands every other effect to `next`.
+/// Carries out [`AttemptEffect::SendFeedback`], [`AttemptEffect::SendCorrection`] and
+/// [`AttemptEffect::Nudge`] in Bot terminals, and hands every other effect to `next`.
 pub(crate) struct Messenger {
     pub(crate) attempts: Attempts,
     pub(crate) bots: BotStore,
@@ -58,22 +59,18 @@ enum Words {
         changed: Option<TaskRequirements>,
     },
     Nudge,
+    /// The whole message. It has no report command: the one that the agent knows still works.
+    Correction(String),
 }
 
 impl Words {
-    const fn opening(&self) -> &'static str {
-        match self {
-            Self::Feedback { .. } => FEEDBACK_OPENING,
-            Self::Nudge => NUDGE_OPENING,
-        }
-    }
-
     fn with(&self, report: &ReportCommand) -> String {
         match self {
             Self::Feedback { feedback, changed } => {
                 feedback_text(feedback, changed.as_ref(), report)
             }
             Self::Nudge => nudge_text(report),
+            Self::Correction(text) => text.clone(),
         }
     }
 }
@@ -107,9 +104,9 @@ impl AttemptExecutor for Messenger {
 
 const fn told(effect: &AttemptEffect) -> Option<&AttemptId> {
     match effect {
-        AttemptEffect::SendFeedback { attempt, .. } | AttemptEffect::Nudge { attempt } => {
-            Some(attempt)
-        }
+        AttemptEffect::SendFeedback { attempt, .. }
+        | AttemptEffect::SendCorrection { attempt, .. }
+        | AttemptEffect::Nudge { attempt } => Some(attempt),
         _ => None,
     }
 }
@@ -127,11 +124,14 @@ impl Messenger {
         let record = terminals
             .record(letter.terminal.clone(), letter.since_ms)
             .await?;
-        let (attempts, id, opening) = (
-            self.attempts.clone(),
-            attempt.clone(),
-            letter.words.opening(),
-        );
+        let opening = match &letter.words {
+            Words::Feedback { .. } => FEEDBACK_OPENING,
+            Words::Nudge => NUDGE_OPENING,
+            Words::Correction(text) => {
+                return correct(terminals, letter.terminal, text, &record.messages).await;
+            }
+        };
+        let (attempts, id) = (self.attempts.clone(), attempt.clone());
         let token = tokio::task::spawn_blocking(move || {
             if attempts.has_been_told(&id, opening, &record.messages)? {
                 return Ok(None);
@@ -166,7 +166,20 @@ impl Messenger {
             let WorksIn::Bot(terminal) = &state.terminal else {
                 return Err(NotSent::Lent);
             };
+            let mut since_ms = record.created_at_ms;
             let words = match what {
+                AttemptEffect::SendCorrection { request, text, .. } => {
+                    let asked = attempts
+                        .snapshot(|conn| Records { conn, task: &task }.find(&request))?
+                        .ok_or(AttemptsError::NotFound)?;
+                    // What was typed before says nothing about this message.
+                    since_ms = asked.corrected_at.unwrap_or(since_ms);
+                    Words::Correction(correction_text(
+                        asked.asked.title(),
+                        asked.answer.as_deref().unwrap_or_default(),
+                        &text,
+                    ))
+                }
                 AttemptEffect::SendFeedback { feedback, .. } => {
                     let earlier = work
                         .attempts
@@ -197,12 +210,36 @@ impl Messenger {
                     bot_name: name,
                     attempt_id: terminal.label().as_str().to_owned(),
                 },
-                since_ms: record.created_at_ms,
+                since_ms,
                 words,
             })
         })
         .await
         .map_err(AttemptsError::from)?
+    }
+}
+
+/// Sends a correction once. The agent works meanwhile, so its conversation may show the message late:
+/// one that may have arrived is not sent again, and the owner sees the terminal.
+async fn correct(
+    terminals: &dyn AttemptTerminalsPort,
+    terminal: AttemptTerminal,
+    text: &str,
+    messages: &[String],
+) -> Result<(), NotSent> {
+    if messages
+        .iter()
+        .any(|said| said.split_whitespace().eq(text.split_whitespace()))
+    {
+        return Ok(());
+    }
+    let send_id = Uuid::new_v4().to_string();
+    match terminals.send(terminal, send_id, text.to_owned()).await {
+        Err(why) if may_have_arrived(&why) => {
+            tracing::warn!(%why, "A correction was sent and not confirmed");
+            Ok(())
+        }
+        sent => Ok(sent?),
     }
 }
 

@@ -373,7 +373,7 @@ fn status_code(error: &RpcError) -> i32 {
 }
 
 /// Starts an agent with `steps` for a new Task, and names its terminal.
-async fn dispatch(
+pub(crate) async fn dispatch(
     bench: &TestBench,
     local: &LocalDaemonClient,
     steps: impl IntoIterator<Item = Step>,

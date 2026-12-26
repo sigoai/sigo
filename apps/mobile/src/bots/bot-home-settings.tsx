@@ -1,10 +1,7 @@
 // Bot home settings panel: model settings, autonomy level, guardrails, pause, and delete.
 import {
   ANSWERING_TITLE,
-  answeringLevelOf,
   answeringLevels,
-  autonomyLevelOf,
-  type AnsweringLevel,
   type BotAutonomyLevel,
   type BotSummary,
 } from "@sigo/bots/contract";
@@ -43,7 +40,7 @@ export function BotHomeSettings({
   const freshStartSheet = useSheet();
   const [answersOpen, setAnswersOpen] = useState(false);
   /** The level that is being saved. */
-  const [saving, setSaving] = useState<AnsweringLevel>();
+  const [saving, setSaving] = useState<BotAutonomyLevel>();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [failure, setFailure] = useState<{ readonly at: FailurePlace; readonly text: string }>();
 
@@ -66,13 +63,11 @@ export function BotHomeSettings({
         {failure.text}
       </Callout>
     );
-  const level = saving ?? answeringLevelOf(bot.autonomyLevel);
+  const level = saving ?? bot.autonomyLevel;
 
-  async function changeLevel(next: AnsweringLevel) {
+  async function changeLevel(next: BotAutonomyLevel) {
     setSaving(next);
-    await change("autonomy", "change whom an agent asks", () =>
-      onUpdateAutonomy(autonomyLevelOf(next)),
-    );
+    await change("autonomy", "change whom an agent asks", () => onUpdateAutonomy(next));
     setSaving(undefined);
   }
 

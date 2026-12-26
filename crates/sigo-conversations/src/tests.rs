@@ -19,6 +19,8 @@ use tokio_util::task::TaskTracker;
 
 use crate::adapter::{AdapterPaths, TerminalFacts};
 use crate::chats::{Chats, Lease};
+use crate::constants::CLAUDE_CHAT_LABEL;
+use crate::hooks::claude_permission_path;
 use crate::log::tests::TestDir;
 use crate::ports::{
     AccessPort, CallerContextPort, InboxPort, InputFailure, NativeCallerInput, PortFuture,
@@ -27,6 +29,7 @@ use crate::ports::{
 use crate::updates::Snapshot;
 
 const SESSION: &str = "f0fe98ac-0000-4000-8000-00000000000a";
+const CHAT_TOKEN: &str = "f0fe98ac-0000-4000-8000-00000000000b";
 
 #[derive(Clone)]
 struct Ask {
@@ -78,6 +81,8 @@ struct State {
     frozen: Option<String>,
     /// Its message field is the one of Codex.
     codex: bool,
+    /// Core does not know the process of the agent yet.
+    unnamed: bool,
 }
 
 struct Claude {
@@ -110,6 +115,7 @@ impl Claude {
                 stubborn: false,
                 frozen: None,
                 codex: false,
+                unnamed: false,
             }),
             told: Mutex::default(),
         })
@@ -126,6 +132,16 @@ impl Claude {
             agy_home: self.home.join("agy"),
             reports: self.home.join("reports"),
         }
+    }
+
+    /// What the hook saves before the dialog shows. The screen wraps and moves in the same words.
+    fn hook_reports(&self, command: &str) {
+        let report = format!(
+            r#"{{"hook_event_name":"PermissionRequest","session_id":"{SESSION}","tool_name":"Bash","tool_input":{{"command":"{command}","description":"Make a file"}}}}"#
+        );
+        let path = claude_permission_path(&self.paths().reports, CHAT_TOKEN).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, report).unwrap();
     }
 
     /// Appends a record to the transcript, as the agent does.
@@ -479,7 +495,8 @@ impl TerminalPort for Claude {
                 .then_some(BlockedKind::Permission),
             state: Some(state.reports.clone()),
             state_ms: state.since,
-            pid: (!state.codex).then_some(7),
+            pid: (!state.codex && !state.unnamed).then_some(7),
+            labels: [(CLAUDE_CHAT_LABEL.to_owned(), CHAT_TOKEN.to_owned())].into(),
             ..Default::default()
         };
         Box::pin(std::future::ready(Some(facts)))
@@ -649,6 +666,16 @@ impl View {
         request: &ChatRequest,
         answers: &[(&[&str], &str)],
     ) -> Result<(), ChatRefusalCode> {
+        self.answer_as("MacBook Pro", request, answers, true).await
+    }
+
+    async fn answer_as(
+        &self,
+        device: &str,
+        request: &ChatRequest,
+        answers: &[(&[&str], &str)],
+        replace_draft: bool,
+    ) -> Result<(), ChatRefusalCode> {
         let answers: Vec<ChatQuestionAnswer> = request
             .questions
             .iter()
@@ -662,7 +689,7 @@ impl View {
         self.lease
             .with(async |session| {
                 session
-                    .answer(&request.id, &answers, "MacBook Pro")
+                    .answer(&request.id, &answers, device, replace_draft)
                     .await
                     .map(|_| ())
             })
@@ -858,6 +885,26 @@ async fn own_words_go_to_the_last_row_of_a_question() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_bot_does_not_replace_the_answer_that_somebody_types() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.asks(&[SIZE]);
+    let mut view = open(&claude);
+    let request = view.request().await;
+    if let Open::Ask { at, .. } = &mut claude.state().open {
+        *at = 4;
+    }
+    claude.state().paste("own words");
+    let answered = view.answer_as("Iris", &request, &[(&["2"], "")], false);
+    assert_eq!(answered.await, Err(ChatRefusalCode::Draft));
+    assert_eq!(claude.state().pressed, [""; 0]);
+    claude.state().paste("");
+    let answered = view.answer_as("Iris", &request, &[(&["2"], "")], false);
+    assert_eq!(answered.await, Ok(()));
+    assert_eq!(claude.state().got.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_permission_is_allowed_or_refused_with_a_reason() {
     for (options, text, got) in [
         (&["1"][..], "", "Yes"),
@@ -876,6 +923,47 @@ async fn a_permission_is_allowed_or_refused_with_a_reason() {
         view.answer(&request, &[(options, text)]).await.unwrap();
         assert_eq!(claude.state().got, [got]);
     }
+}
+
+/// The dialog is on the screen before core knows that the agent waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_is_one_request_from_the_moment_it_shows() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.hook_reports("touch  probe");
+    claude.reports(AgentStatusState::Working);
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    let mut view = open(&claude);
+    let request = view.request().await;
+    assert_eq!(request.command, "touch  probe");
+
+    claude.reports(AgentStatusState::Blocked);
+    view.answer(&request, &[(&["1"], "")]).await.unwrap();
+    assert_eq!(claude.state().got, ["Yes"]);
+}
+
+/// Core names the process of an agent a moment after it knows which agent it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_of_an_agent_that_just_started_waits_for_its_report() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.hook_reports("touch  probe");
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    claude.state().unnamed = true;
+    claude.reports(AgentStatusState::Blocked);
+    let mut view = open(&claude);
+    view.working().await;
+    claude.state().unnamed = false;
+    assert_eq!(view.request().await.command, "touch  probe");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_shows_also_when_the_process_stays_unknown() {
+    let claude = Claude::new();
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    claude.state().unnamed = true;
+    claude.reports(AgentStatusState::Blocked);
+    assert_eq!(open(&claude).request().await.command, "touch probe");
 }
 
 #[tokio::test(flavor = "multi_thread")]

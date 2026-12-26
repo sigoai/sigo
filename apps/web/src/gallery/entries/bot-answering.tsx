@@ -1,4 +1,4 @@
-import type { AnsweringLevel } from "@sigo/bots/contract";
+import type { BotAutonomyLevel } from "@sigo/bots/contract";
 
 import {
   BotAnsweringSettings,
@@ -16,7 +16,7 @@ function Working({
   level,
   disabled,
 }: {
-  readonly level: AnsweringLevel;
+  readonly level: BotAutonomyLevel;
   readonly disabled?: boolean;
 }) {
   return (
@@ -41,7 +41,7 @@ function BotAnsweringGallery() {
         <Working level="answer_for_me" />
       </GalleryState>
       <GalleryState title="Ask me everything, being saved">
-        <Working level="ask_me_everything" disabled />
+        <Working level="ask_everything" disabled />
       </GalleryState>
       <GalleryState title="What Sigo guarantees">
         <div className="w-83 rounded-panel bg-surface-popover py-2">

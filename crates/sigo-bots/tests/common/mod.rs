@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sigo_bots::{
-    ActivityLease, ActivityPort, AttemptEffect, AttemptExecutor, BotsRpc, BotsServiceState,
-    BotsStore, Config, EffectOutcome, ModelAccessPort, PendingEffect,
+    ActivityLease, ActivityPort, AttemptEffect, AttemptExecutor, AttemptTerminalsPort, BotsRpc,
+    BotsServiceState, BotsStore, Config, EffectOutcome, ModelAccessPort, PendingEffect,
 };
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
@@ -85,6 +85,29 @@ pub(crate) fn open_state_with_brain(
     let mut config = config(state_dir, "env-bench", Some("Bench Mac"), activity, None)
         .with_sigo_program(executable.with_file_name("sigo"))
         .with_model_access(Arc::new(CliModelAccess { executable }));
+    config.attempt_executor = None;
+    Arc::new(BotsServiceState::open(config).unwrap())
+}
+
+/// Like [`open_state_with_brain`] with a stand-in for what the Host daemon reads and types in the
+/// terminals of agents.
+pub(crate) fn open_state_with_terminals(
+    state_dir: &Path,
+    executable: PathBuf,
+    terminals: Arc<dyn AttemptTerminalsPort>,
+    clock: Arc<FakeClock>,
+) -> Arc<BotsServiceState> {
+    let activity = FakeActivity::new();
+    let mut config = config(
+        state_dir,
+        "env-bench",
+        Some("Bench Mac"),
+        &activity,
+        Some(clock),
+    )
+    .with_sigo_program(executable.with_file_name("sigo"))
+    .with_model_access(Arc::new(CliModelAccess { executable }))
+    .with_attempt_terminals(terminals);
     config.attempt_executor = None;
     Arc::new(BotsServiceState::open(config).unwrap())
 }
@@ -256,8 +279,14 @@ impl ModelAccessPort for CliModelAccess {
     fn auto_assign_ready_coding_plan(&self, _bot_id: &BotId) {}
 
     fn model_readiness(&self, _bot_id: &BotId) -> ModelReadiness {
+        // As after a sign-out: what a test takes away is not there.
+        let state = if self.executable.exists() {
+            "ready"
+        } else {
+            "needs_attention"
+        };
         ModelReadiness {
-            state: "ready".to_owned(),
+            state: state.to_owned(),
             ..Default::default()
         }
     }

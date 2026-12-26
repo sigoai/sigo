@@ -1,79 +1,70 @@
-//! Watches the agents of running Attempts and notices one that stops without a report (ADR-0104).
+//! Follows the terminal of every running Attempt: it hands over what the agent asks, and notices an
+//! agent that stops without a report (ADR-0104).
 //!
 //! An agent that waits for an answer, or on a screen of its own, is not quiet: it has something to
 //! say. How long an agent may work is not decided here.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sigo_protocol::chat::v1::ChatStatus;
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::runtime::v1::AttemptTerminal;
-use sigo_types::id::TaskId;
+use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
+use tokio::time::{Instant, sleep, sleep_until};
 use tokio_util::sync::CancellationToken;
 
+use super::requests::{RequestIntake, Sight};
 use super::terminals::AttemptTerminalsPort;
-use crate::attempt_machine::{
-    AttemptId, AttemptInput, AttemptStatus, AttemptTerminal as WorksIn, EventId, SystemEvent,
-    TaskOutcome,
-};
-use crate::attempts::{Attempts, AttemptsError};
-use crate::store::BotStore;
+use crate::attempt_machine::{AttemptId, AttemptInput, EventId, SystemEvent};
+use crate::attempts::{Attempts, AttemptsError, RunningAttempt};
 
 /// An agent can end a turn just before it goes on by itself.
 pub(crate) const QUIET_AFTER: Duration = Duration::from_secs(10);
-const LOOK_AGAIN: Duration = Duration::from_secs(5);
+const FIRST_RETRY: Duration = Duration::from_secs(1);
+const LAST_RETRY: Duration = Duration::from_secs(30);
 
-#[derive(Clone)]
-pub(crate) struct QuietWatcher {
+pub(crate) struct TerminalWatcher {
     pub(crate) attempts: Attempts,
-    pub(crate) bots: BotStore,
     pub(crate) terminals: Arc<dyn AttemptTerminalsPort>,
     pub(crate) quiet_after: Duration,
+    pub(crate) requests: RequestIntake,
 }
 
-/// A running Attempt in a Bot terminal.
-#[derive(Clone)]
-struct Watched {
-    task: TaskId,
-    attempt: AttemptId,
-    terminal: AttemptTerminal,
-}
-
-impl QuietWatcher {
+impl TerminalWatcher {
     /// Runs until `stop`.
     pub(crate) async fn run(self, stop: CancellationToken) {
         tokio::select! {
             biased;
             () = stop.cancelled() => {}
-            () = self.watch_all() => {}
+            () = Arc::new(self).watch_all() => {}
         }
     }
 
-    async fn watch_all(&self) {
+    async fn watch_all(self: Arc<Self>) {
         // Before the first look, so that no change falls between them.
         let mut news = self.attempts.watch_stored();
-        let mut watches = JoinSet::new();
+        let mut watches: JoinSet<()> = JoinSet::new();
         let mut watched: HashMap<AttemptId, AbortHandle> = HashMap::new();
         loop {
             news.borrow_and_update();
-            let this = self.clone();
-            match tokio::task::spawn_blocking(move || this.running()).await {
+            let attempts = self.attempts.clone();
+            let running = tokio::task::spawn_blocking(move || attempts.running_in_bot_terminals());
+            match running.await {
                 Ok(Ok(running)) => {
-                    let now: HashSet<_> = running.iter().map(|it| it.attempt.clone()).collect();
                     watched.retain(|attempt, watch| {
-                        let runs = now.contains(attempt);
+                        let runs = running.iter().any(|it| it.attempt == *attempt);
                         if !runs {
                             watch.abort();
                         }
-                        runs
+                        runs && !watch.is_finished()
                     });
                     for attempt in running {
-                        let id = attempt.attempt.clone();
                         watched
-                            .entry(id)
-                            .or_insert_with(|| watches.spawn(self.clone().watch(attempt)));
+                            .entry(attempt.attempt.clone())
+                            .or_insert_with(|| watches.spawn(Arc::clone(&self).watch(attempt)));
                     }
                 }
                 Ok(Err(error)) => tracing::error!(%error, "Running Attempts cannot be read"),
@@ -86,67 +77,57 @@ impl QuietWatcher {
         }
     }
 
-    fn running(&self) -> Result<Vec<Watched>, AttemptsError> {
-        let found = self.attempts.snapshot(|conn| {
-            let mut found = Vec::new();
-            for task in Attempts::open_tasks(conn)? {
-                let (work, _) = self.attempts.read_in(conn, &task)?;
-                if work.outcome == TaskOutcome::Open
-                    && let Some(attempt) = work.unfinished_attempt()
-                    && attempt.status == AttemptStatus::Running
-                    && let WorksIn::Bot(terminal) = &attempt.terminal
-                {
-                    let bot = Attempts::bot_of(conn, &task)?;
-                    found.push((task, attempt.id.clone(), bot, terminal.label().clone()));
-                }
-            }
-            Ok(found)
-        })?;
-        found
-            .into_iter()
-            .map(|(task, attempt, bot, label)| {
-                let known = self.bots.get_bot(bot.as_str())?;
-                Ok(Watched {
-                    task,
-                    attempt,
-                    terminal: AttemptTerminal {
-                        bot_id: bot.to_string(),
-                        bot_name: known.map_or_else(String::new, |bot| bot.name),
-                        attempt_id: label.as_str().to_owned(),
-                    },
-                })
-            })
-            .collect()
-    }
-
     /// Runs until the Attempt ends, which aborts it.
-    async fn watch(self, watched: Watched) {
+    async fn watch(self: Arc<Self>, it: RunningAttempt) {
+        let mut delay = FIRST_RETRY;
         loop {
-            if let Ok(mut statuses) = self.terminals.watch(watched.terminal.clone()).await {
-                let mut idle = false;
-                loop {
-                    let next = tokio::select! {
-                        next = statuses.recv() => next,
-                        () = tokio::time::sleep(self.quiet_after), if idle => {
-                            idle = self.went_quiet(&watched).await;
-                            continue;
-                        }
-                    };
-                    let Some(status) = next else { break };
-                    // One that never took up its first message has nothing to do either.
-                    idle = matches!(status.phase, Some(Phase::Idle(_) | Phase::NotStarted(_)));
-                }
+            let terminal = AttemptTerminal {
+                bot_id: it.bot.to_string(),
+                bot_name: String::new(),
+                attempt_id: it.terminal.label().as_str().to_owned(),
+            };
+            if let Ok(statuses) = self.terminals.watch(terminal).await
+                && self.follow(&it, statuses).await
+            {
+                delay = FIRST_RETRY;
             }
             // The terminal, its core or the Host daemon is away.
-            tokio::time::sleep(LOOK_AGAIN).await;
+            sleep(delay).await;
+            delay = (delay * 2).min(LAST_RETRY);
+        }
+    }
+
+    /// Follows one stream until it ends. Says whether it showed anything.
+    async fn follow(&self, it: &RunningAttempt, mut statuses: mpsc::Receiver<ChatStatus>) -> bool {
+        let mut sight = Sight::new();
+        let mut quiet_at: Option<Instant> = None;
+        let mut any = false;
+        loop {
+            tokio::select! {
+                status = statuses.recv() => {
+                    let Some(status) = status else { return any };
+                    any = true;
+                    sight.see(&status);
+                    // One that never took up its first message has nothing to do either.
+                    let idle = matches!(status.phase, Some(Phase::Idle(_) | Phase::NotStarted(_)));
+                    quiet_at = idle.then(|| Instant::now() + self.quiet_after);
+                }
+                () = until(sight.due()) => {
+                    self.requests.settle(it, &mut sight).await;
+                }
+                () = until(quiet_at) => {
+                    let again = self.went_quiet(it).await;
+                    quiet_at = again.then(|| Instant::now() + self.quiet_after);
+                }
+            }
         }
     }
 
     /// Returns whether to come back while the agent stays quiet: it is asked for its report, and
     /// when that does not help the Bot is woken, once each in an Attempt.
-    async fn went_quiet(&self, watched: &Watched) -> bool {
-        let (attempts, watched) = (self.attempts.clone(), watched.clone());
-        let noted = tokio::task::spawn_blocking(move || note(&attempts, watched)).await;
+    async fn went_quiet(&self, it: &RunningAttempt) -> bool {
+        let (attempts, it) = (self.attempts.clone(), it.clone());
+        let noted = tokio::task::spawn_blocking(move || note(&attempts, it)).await;
         match noted {
             Ok(Ok(again)) => again,
             // The agent reported at the last moment.
@@ -163,8 +144,15 @@ impl QuietWatcher {
     }
 }
 
-fn note(attempts: &Attempts, watched: Watched) -> Result<bool, AttemptsError> {
-    let Watched { task, attempt, .. } = watched;
+async fn until(at: Option<Instant>) {
+    match at {
+        Some(at) => sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
+
+fn note(attempts: &Attempts, it: RunningAttempt) -> Result<bool, AttemptsError> {
+    let RunningAttempt { task, attempt, .. } = it;
     let (work, waits) = attempts.snapshot(|conn| {
         let (work, _) = attempts.read_in(conn, &task)?;
         Ok((work, Attempts::has_words_for(conn, &task, &attempt)?))

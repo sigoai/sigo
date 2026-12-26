@@ -13,6 +13,7 @@ use crate::adapter::{Adapter, AdapterPaths, Found, PermissionReport, SubagentFil
 use crate::claude::subagent_source;
 use crate::fold::{Folded, Seed, Transcript, first_turn, fold};
 use crate::log::{Change, Line, LineParser, Log};
+use crate::look::{Look, same_words};
 use crate::model::{Entry, PermissionEntry, ToolCallEntry, ToolKind};
 use crate::record::record;
 
@@ -231,13 +232,21 @@ impl Reader {
             .or_else(|| crate::detail::detail(id, &open.seed.background, &HashMap::new(), groups))
     }
 
-    /// What the hook wrote about the request the agent waits on now.
-    pub(crate) fn report(&self, terminal: &TerminalFacts) -> Option<PermissionEntry> {
+    /// What the hook wrote about the request the agent waits on now. The dialog shows a moment before core knows that
+    /// the agent waits, so a report of the command on the screen is taken whatever core says.
+    pub(crate) fn report(&self, terminal: &TerminalFacts, look: &Look) -> Option<PermissionEntry> {
         let open = self.open.as_ref()?;
         let report = open.permission.as_ref()?;
         let entry = (report.read)(&report.path, &open.id)?;
         let near = (terminal.state_ms - entry.at).abs() < SAME_REQUEST_MS;
-        (terminal.blocked() && (near || entry.question == terminal.blocked_msg)).then_some(entry)
+        let waits = terminal.blocked() && (near || entry.question == terminal.blocked_msg);
+        let shows = match (look, &entry.command) {
+            (Look::List(list), Some(command)) => {
+                !list.command.is_empty() && !list.cut && same_words(&list.command, command)
+            }
+            _ => false,
+        };
+        (waits || shows).then_some(entry)
     }
 
     pub(crate) fn before(&self) -> Option<Before> {

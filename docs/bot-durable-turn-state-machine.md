@@ -28,7 +28,7 @@ Authoritative lifecycle row for each Bot turn.
 | `id`             | `TEXT PRIMARY KEY`           | Unique turn ID (`turn_<12-hex>`).                                                                                                         |
 | `bot_id`         | `TEXT NOT NULL`              | FK -> `bot_bots(id) ON DELETE CASCADE`.                                                                                                   |
 | `operation_id`   | `TEXT NOT NULL UNIQUE`       | Client idempotency key (`SendBotMessageRequest.operation_id` or `retry:<card_id>`), or the key of a turn without a message (Section 3.3). |
-| `kind`           | `TEXT NOT NULL`              | `'user'`, `'system'`, or `'wake'` (Section 3.3).                                                                                          |
+| `kind`           | `TEXT NOT NULL`              | `'user'`, `'system'`, `'wake'` or `'judge'` (Section 3.3).                                                                                |
 | `status`         | `TEXT NOT NULL`              | One of `running`, `parked_decision`, `compacting`, `done`, `aborted`, `failed`, `interrupted`, `unanswered`.                              |
 | `tainted`        | `INTEGER NOT NULL DEFAULT 0` | Monotonic boolean latch (`0` or `1`). Once `1`, never transitions back to `0`.                                                            |
 | `taint_source`   | `TEXT`                       | Provenance label (e.g. `webhook:github`, `tool:external`) when tainted.                                                                   |
@@ -151,6 +151,7 @@ Some turns start without a message from the owner and add no `user_message`. The
 
 - **Wake turn** (`kind = 'wake'`): something happened to a Local Task, for example an Attempt ended. Its `operation_id` comes from the ID of the stored Attempt effect, so one effect starts at most one turn, also after a crash. The turn starts tainted, because its prompt holds what agents said, fenced as untrusted text.
 - It starts only when the Bot has no active or parked turn. A busy Bot gets it when that turn ends. A paused Bot keeps its wake-ups until it is resumed, and they do not keep the Runtime awake.
+- **Judging turn** (`kind = 'judge'`): like a wake turn, for one Request of an agent. When it fails, is interrupted, or ends without an answer, it opens no `Error` card: the Request itself goes to the owner. The same happens 3 minutes after the agent asked, counted from the stored time, so a model that hangs cannot hide a Request. An answer that comes later is refused.
 - When it fails or is interrupted, the `Error` card has `retryTurnId` in place of `retryItemId`, because there is no message to send again.
 - **Answer turn**: the owner answered a `Question` that the Bot asked about a Local Task. Its `operation_id` is `answer:<card_id>`.
 
@@ -210,7 +211,7 @@ Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machin
 3. **Capability gate enforcement under taint**:
    - Rule 1 (`external_send`): Any tool with `effect_class = 'external_send'` ALWAYS parks behind a non-delegable `guardrail` Decision card unless this exact `(bot_id, tool_call_id)` was explicitly approved by a settled `guardrail` card.
    - Rule 2 (`tainted_own_write`): When `effective_tainted == true`, any tool with `effect_class = 'own_write'` (such as `bot_update_memory`) ALWAYS parks behind a non-delegable `guardrail` Decision card (`rule_id = 'tainted_write'`). It can NEVER silently mutate `MEMORY.md`, `SOUL.md`, or durable Bot configuration.
-   - Rule 3 (`foreman`): The commands of a Bot for its Local Tasks (create, dispatch, present, restart, stop) NEVER park, tainted or not. The limits are in the Attempt state machine, so a command from a tainted turn can do no more than one from a clean turn ([ADR-0104](./adr/0104-bot-as-foreman-attempts-on-the-computer.md)).
+   - Rule 3 (`foreman`): The commands of a Bot for its Local Tasks (create, dispatch, present, answer a Request, restart, stop) NEVER park, tainted or not. The limits are in the Attempt state machine, so a command from a tainted turn can do no more than one from a clean turn ([ADR-0104](./adr/0104-bot-as-foreman-attempts-on-the-computer.md)).
    - Approving a single parked `guardrail` card authorizes ONLY that specific `tool_call_id`; `bot_turns.tainted` remains `1` (`true`) for all subsequent steps in the turn and after any restart or compaction.
 
 ---

@@ -22,7 +22,7 @@ use crate::core::BotCore;
 use crate::core_sessions::CoreSessions;
 use crate::error::BotsOpenError;
 use crate::evidence::EvidenceCapture;
-use crate::foreman::{BotWaker, Messenger, QuietWatcher};
+use crate::foreman::{AnswerSender, BotWaker, Messenger, RequestIntake, TerminalWatcher};
 use crate::local_tasks::LocalTaskWork;
 use crate::presets::{
     BOT_CONVERSATION_PROTOCOL_VERSION, MAX_BOT_DOCUMENT_CHARS, MAX_BOT_IMPORT_CHARS,
@@ -94,26 +94,33 @@ impl BotsServiceState {
         // out again finds its turn ended and does not take the Bot for busy.
         let attempt_executor = match &local_tasks {
             Ok(work) => {
-                let waker = BotWaker {
-                    work: work.clone(),
-                    turns: turns.clone(),
+                let sigo_program = match config.sigo_program {
+                    Some(program) => program,
+                    None => lasting_executable(&std::env::current_exe().map_err(StoreError::from)?),
                 };
+                let report = (
+                    sigo_program.to_string_lossy().into_owned(),
+                    config.state_dir.to_string_lossy().into_owned(),
+                );
                 let executor = if let Some(executor) = config.attempt_executor {
                     executor
                 } else {
-                    let sigo_program = match config.sigo_program {
-                        Some(program) => program,
-                        None => {
-                            lasting_executable(&std::env::current_exe().map_err(StoreError::from)?)
-                        }
-                    };
                     let messenger = Messenger {
                         attempts: work.attempts.clone(),
                         bots: core.bot_store.clone(),
                         terminals: config.attempt_terminals.clone(),
                         state_dir: config.state_dir.clone(),
                         sigo_program: sigo_program.clone(),
-                        next: Arc::new(waker),
+                        next: Arc::new(BotWaker {
+                            work: work.clone(),
+                            turns: turns.clone(),
+                        }),
+                    };
+                    let answers = AnswerSender {
+                        work: work.clone(),
+                        bots: core.bot_store.clone(),
+                        terminals: config.attempt_terminals.clone(),
+                        next: Arc::new(messenger),
                     };
                     Arc::new(AttemptLauncher {
                         attempts: work.attempts.clone(),
@@ -121,7 +128,7 @@ impl BotsServiceState {
                         cores: CoreSessions::new(config.state_dir.clone()),
                         state_dir: config.state_dir.clone(),
                         sigo_program,
-                        next: Arc::new(messenger),
+                        next: Arc::new(answers),
                     })
                 };
                 let runner = EffectRunner {
@@ -132,11 +139,16 @@ impl BotsServiceState {
                 let stop = &config.attempts_token;
                 config.tracker.spawn(runner.run(stop.clone()));
                 if let Some(terminals) = &config.attempt_terminals {
-                    let watcher = QuietWatcher {
+                    let watcher = TerminalWatcher {
                         attempts: work.attempts.clone(),
-                        bots: core.bot_store.clone(),
                         terminals: Arc::clone(terminals),
                         quiet_after: config.quiet_after,
+                        requests: RequestIntake {
+                            attempts: work.attempts.clone(),
+                            bots: core.bot_store.clone(),
+                            turns: turns.clone(),
+                            report,
+                        },
                     };
                     config.tracker.spawn(watcher.run(stop.clone()));
                 }

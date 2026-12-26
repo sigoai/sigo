@@ -302,6 +302,11 @@ pub(crate) enum Step {
         done: bool,
         summary: String,
     },
+    /// Asks whether it may run the report command from its first message, with `then` after it.
+    ReportPermission {
+        summary: String,
+        then: String,
+    },
     /// Asks with `AskUserQuestion` and waits. Each option is a label and a description.
     Ask {
         question: String,
@@ -379,6 +384,9 @@ impl Step {
             Self::Report { done, summary } => {
                 json!({ "do": "report", "done": done, "summary": summary })
             }
+            Self::ReportPermission { summary, then } => {
+                json!({ "do": "report_permission", "summary": summary, "then": then })
+            }
             Self::Ask { question, options } => {
                 let options: Vec<Value> = options
                     .iter()
@@ -424,6 +432,18 @@ impl Reply {
     pub(crate) fn call(mut self, tool: &str, arguments: Value) -> Self {
         self.steps
             .push(json!({ "do": "call", "tool": tool, "arguments": arguments }));
+        self
+    }
+
+    /// Ends with an error, as a model that is overloaded.
+    pub(crate) fn fail(mut self) -> Self {
+        self.steps.push(json!({ "do": "fail" }));
+        self
+    }
+
+    /// Does nothing until [`Script::wake`], as a model that hangs.
+    pub(crate) fn hang(mut self) -> Self {
+        self.steps.push(json!({ "do": "hang" }));
         self
     }
 
@@ -627,7 +647,7 @@ impl Script {
         token_in(self.event("started").await["prompt"].as_str().unwrap())
     }
 
-    /// Ends [`Step::Quiet`].
+    /// Ends [`Step::Quiet`] and [`Reply::hang`].
     pub(crate) fn wake(&self) {
         fs::write(self.base.with_extension("wake"), "").unwrap();
     }

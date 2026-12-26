@@ -1,10 +1,10 @@
 use super::{
     BOT_CONVERSATION_PROTOCOL_VERSION, BotDocument, BotId, BotSummary, BrainTargetError,
-    CliCursorRecord, DecisionCardView, FinishedCliSession, HashMap, MAX_SUMMARY_CHARS,
-    MAX_TAIL_LINE_CHARS, ModelTargetError, MutexExt, ProviderFailure, ProviderStreamEvent,
-    ResolvedBrainTarget, ResolvedModelTarget, StartupRecoveryReport, StatusCode, StoreError,
-    StreamEventEnvelope, Trailer, TurnEngine, Value, WAKE_TURN_KIND, bot_document_to_json,
-    bot_item_to_json, bot_not_found, bot_summary_to_json, clip_str, codes,
+    CliCursorRecord, DecisionCardView, FinishedCliSession, HashMap, JUDGE_TURN_KIND,
+    MAX_SUMMARY_CHARS, MAX_TAIL_LINE_CHARS, ModelTargetError, MutexExt, ProviderFailure,
+    ProviderStreamEvent, ResolvedBrainTarget, ResolvedModelTarget, StartupRecoveryReport,
+    StatusCode, StoreError, StreamEventEnvelope, Trailer, TurnEngine, Value, WAKE_TURN_KIND,
+    bot_document_to_json, bot_item_to_json, bot_not_found, bot_summary_to_json, clip_str, codes,
     compute_cli_cursor_prefix_hash, internal_err, list_bot_tasks_for_snapshot,
     model_readiness_to_json,
 };
@@ -639,18 +639,17 @@ impl TurnEngine {
             None => (Vec::new(), None),
         };
 
-        let is_wake = self
-            .core
-            .turn_store
-            .get_turn(turn_id)
-            .is_ok_and(|turn| turn.is_some_and(|turn| turn.kind == WAKE_TURN_KIND));
+        let turn = self.core.turn_store.get_turn(turn_id).ok().flatten();
+        let is_kind = |kind| turn.as_ref().is_some_and(|turn| turn.kind == kind);
+        let is_wake = is_kind(WAKE_TURN_KIND);
         // The model notice covers these for a message that the owner sent. Nothing else would tell
         // them that a Task waits.
         let opens_card = is_wake
-            || !matches!(
-                failure.failure_code.as_str(),
-                "limit_reached" | "invalid_key" | "out_of_credit"
-            );
+            || !(is_kind(JUDGE_TURN_KIND)
+                || matches!(
+                    failure.failure_code.as_str(),
+                    "limit_reached" | "invalid_key" | "out_of_credit"
+                ));
         let card_payload = if opens_card {
             let tail: Vec<String> = failure
                 .output_tail

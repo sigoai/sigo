@@ -28,7 +28,7 @@ test("offers two levels, and says on the page what Sigo does not do", async () =
   const levels = await screen.findAllByRole("menuitemradio");
   expect(levels).toHaveLength(2);
   fireEvent.click(screen.getByRole("menuitemradio", { name: /Ask me everything/ }));
-  expect(onChange).toHaveBeenCalledWith("ask_me_everything");
+  expect(onChange).toHaveBeenCalledWith("ask_everything");
 });
 
 test("the guarantees name what Sigo cannot make sure", () => {

@@ -9,8 +9,6 @@ use serde_json::{Map, Value, json};
 use sigo_types::reveal::{has_hidden_characters, reveal_hidden_characters};
 use thiserror::Error;
 
-use crate::tasks::RunPermission;
-
 /// Clients reject a whole Bot when `actionCommand` is longer, counted in UTF-16 units.
 const MAX_ACTION_COMMAND_UNITS: usize = 2000;
 const CUT_MARKER: &str = "\n[Cut here. Update Sigo on this device to read all of it and approve.]";
@@ -52,29 +50,6 @@ impl ApprovalText {
     ) -> Result<Self, ApprovalTextTooLong> {
         let first = connection_id.map(|id| field("Connection", id));
         Self::of_arguments(tool_name, known_arguments(tool_name), first, args).fitting()
-    }
-
-    /// The tool call that a coding agent asks permission for.
-    pub(crate) fn for_permission(permission: &RunPermission) -> Result<Self, ApprovalTextTooLong> {
-        let RunPermission { tool, cwd, input } = permission;
-        let mut input = input.clone();
-        let network = permission.network_target().map(|target| {
-            input.remove("description");
-            field("Network access", target)
-        });
-        let known: &[(&str, &str)] = match tool.as_str() {
-            "Bash" => &[
-                ("command", "Command"),
-                ("description", "Description by the agent"),
-            ],
-            "apply_patch" => &[("command", "Patch")],
-            _ => &[],
-        };
-        let mut text = Self::of_arguments(tool, known, network, &Value::Object(input));
-        if let Some(cwd) = cwd {
-            text.fields.push(field("Working directory", cwd));
-        }
-        text.fitting()
     }
 
     fn of_arguments(
@@ -127,36 +102,6 @@ impl ApprovalText {
             fields.push(field("Tool", tool_name));
         }
         Self { fields }
-    }
-
-    /// A question of a coding agent, and the option that approving picks.
-    pub(crate) fn for_question(question: &str, answer: &str) -> Result<Self, ApprovalTextTooLong> {
-        Self {
-            fields: vec![
-                field("Question", question),
-                field("Approve answers", answer),
-            ],
-        }
-        .fitting()
-    }
-
-    pub(crate) fn for_time_limit(limit: &str) -> Self {
-        Self {
-            fields: vec![field("Time limit", limit)],
-        }
-    }
-
-    pub(crate) fn followed_by(mut self, other: Self) -> Result<Self, ApprovalTextTooLong> {
-        self.fields.extend(other.fields);
-        self.fitting()
-    }
-
-    /// The whole request of a program that says it in its own words.
-    pub(crate) fn for_agent_request(text: &str) -> Result<Self, ApprovalTextTooLong> {
-        Self {
-            fields: vec![field("Pending action", text)],
-        }
-        .fitting()
     }
 
     fn fitting(self) -> Result<Self, ApprovalTextTooLong> {

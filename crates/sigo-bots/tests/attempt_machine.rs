@@ -5,8 +5,9 @@ use sigo_bots::{
     AttemptRefused as Refused, AttemptStatus as Status, AttemptTerminal, BotAnswer,
     BotCommand as Bot, BotTerminal, BotWake as Wake, CannotLend, EventId, EvidenceId, Feedback,
     GuardrailDecision, Judge, LentTerminal, LossReason, OwnerCommand as Owner,
-    OwnerDecision as Decision, RequestClass, RequestId, ReviewStatus, RevisionNumber,
-    SystemEvent as System, TaskDisplay, TaskOutcome, TaskWork, WorkDirectory, step_attempt,
+    OwnerDecision as Decision, RequestClass, RequestId, RequestStatus, ReviewStatus,
+    RevisionNumber, SystemEvent as System, TaskDisplay, TaskOutcome, TaskWork, WorkDirectory,
+    step_attempt,
 };
 use sigo_types::id::TerminalRef;
 
@@ -492,6 +493,172 @@ fn the_report_command_is_let_through_without_asking_anyone() {
         assert_eq!(driver.work.display(), TaskDisplay::Working);
         assert_eq!(driver.work.open_decisions(), []);
     }
+}
+
+fn sent(id: &str) -> System {
+    System::ReplySent {
+        request: request(id),
+    }
+}
+
+fn failed(id: &str) -> System {
+    System::ReplyFailed {
+        request: request(id),
+    }
+}
+
+fn gone(id: &str) -> System {
+    System::RequestGone {
+        request: request(id),
+    }
+}
+
+fn correct(id: &str) -> Owner {
+    Owner::CorrectAnswer {
+        request: request(id),
+        text: "Use Redis.".to_owned(),
+    }
+}
+
+/// A Request the Bot has answered, with the answer on its way.
+fn answered_by_bot(id: &str) -> Driver {
+    let mut driver = Driver::dispatched();
+    driver.system(asked(id, RequestClass::Judgeable, Judge::Bot));
+    driver.bot(answer(id, BotAnswer::Reply(AgentReply::Option(0))));
+    driver
+}
+
+#[test]
+fn an_answer_counts_once_the_agent_has_it() {
+    let mut driver = answered_by_bot("q1");
+    let status = |driver: &Driver| driver.work.request(&request("q1")).map(|it| it.status);
+    assert_eq!(status(&driver), Some(RequestStatus::Sending));
+    assert_eq!(driver.system(sent("q1")), []);
+    assert_eq!(status(&driver), Some(RequestStatus::Answered));
+    assert_eq!(driver.refuse_system(sent("q1")), Refused::NothingSent);
+    assert_eq!(driver.refuse_system(failed("q1")), Refused::NothingSent);
+    assert_eq!(driver.refuse_system(gone("q1")), Refused::DecisionClosed);
+}
+
+#[test]
+fn an_answer_the_agent_did_not_take_waits_for_the_owner() {
+    let mut driver = answered_by_bot("q1");
+    assert_eq!(
+        driver.system(failed("q1")),
+        [Effect::AskOwner(Decision::Question(request("q1")))]
+    );
+    assert_eq!(driver.work.display(), TaskDisplay::NeedsYou);
+    driver.owner(answer_question("q1"));
+    assert_eq!(driver.work.display(), TaskDisplay::Working);
+
+    let mut driver = Driver::dispatched();
+    driver.system(asked("q1", RequestClass::Guardrail, Judge::Bot));
+    driver.owner(decide_guardrail("q1"));
+    assert_eq!(
+        driver.system(failed("q1")),
+        [Effect::AskOwner(Decision::Guardrail(request("q1")))]
+    );
+    assert_eq!(
+        driver.refuse_bot(answer("q1", BotAnswer::PassToOwner)),
+        Refused::NotAskedOfYou
+    );
+}
+
+#[test]
+fn a_request_a_person_answered_in_the_terminal_takes_no_other_answer() {
+    let mut driver = Driver::dispatched();
+    driver.system(asked("q1", RequestClass::Judgeable, Judge::Bot));
+    assert_eq!(driver.system(gone("q1")), []);
+    assert_eq!(
+        driver.refuse_bot(answer("q1", BotAnswer::Reply(AgentReply::Option(0)))),
+        Refused::DecisionClosed
+    );
+    driver.system(asked("q2", RequestClass::Guardrail, Judge::Bot));
+    driver.system(gone("q2"));
+    assert_eq!(driver.work.display(), TaskDisplay::Working);
+    // The person was faster than the key press.
+    driver.system(asked("q3", RequestClass::Judgeable, Judge::Bot));
+    driver.bot(answer("q3", BotAnswer::Reply(AgentReply::Option(0))));
+    assert_eq!(driver.system(gone("q3")), []);
+    assert_eq!(
+        driver.refuse_owner(correct("q3")),
+        Refused::NothingToCorrect
+    );
+}
+
+#[test]
+fn a_request_the_bot_does_not_judge_goes_to_the_owner() {
+    let mut driver = Driver::dispatched();
+    driver.system(asked("q1", RequestClass::Judgeable, Judge::Bot));
+    let not_judged = || System::NotJudged {
+        request: request("q1"),
+    };
+    assert_eq!(
+        driver.system(not_judged()),
+        [Effect::AskOwner(Decision::Question(request("q1")))]
+    );
+    assert_eq!(driver.refuse_system(not_judged()), Refused::NotAskedOfYou);
+    assert_eq!(
+        driver.refuse_bot(answer("q1", BotAnswer::PassToOwner)),
+        Refused::NotAskedOfYou
+    );
+}
+
+#[test]
+fn the_owner_corrects_an_answer_of_the_bot_once() {
+    let mut driver = answered_by_bot("q1");
+    assert_eq!(
+        driver.refuse_owner(correct("q1")),
+        Refused::NothingToCorrect
+    );
+    driver.system(sent("q1"));
+    assert_eq!(
+        driver.owner(correct("q1")),
+        [Effect::SendCorrection {
+            attempt: attempt("a1"),
+            request: request("q1"),
+            text: "Use Redis.".to_owned(),
+        }]
+    );
+    assert_eq!(
+        driver.refuse_owner(correct("q1")),
+        Refused::NothingToCorrect
+    );
+
+    driver.system(asked("q2", RequestClass::Judgeable, Judge::Owner));
+    driver.owner(answer_question("q2"));
+    driver.system(sent("q2"));
+    assert_eq!(
+        driver.refuse_owner(correct("q2")),
+        Refused::NothingToCorrect,
+        "the owner's own answer"
+    );
+}
+
+#[test]
+fn a_correction_reaches_the_agent_at_its_next_attempt_and_not_a_new_agent() {
+    let mut driver = answered_by_bot("q1");
+    driver.system(sent("q1"));
+    driver.system(done("a1"));
+    assert_eq!(
+        driver.refuse_owner(correct("q1")),
+        Refused::AttemptNotRunning {
+            attempt: attempt("a1")
+        }
+    );
+    driver.bot(Bot::SendBack {
+        result: attempt("a1"),
+        attempt: attempt("a2"),
+        feedback: feedback(),
+    });
+    assert_eq!(
+        driver.owner(correct("q1")),
+        [Effect::SendCorrection {
+            attempt: attempt("a2"),
+            request: request("q1"),
+            text: "Use Redis.".to_owned(),
+        }]
+    );
 }
 
 #[test]

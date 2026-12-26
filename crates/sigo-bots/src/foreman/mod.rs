@@ -6,6 +6,7 @@
 //! than one from a clean turn.
 
 mod messenger;
+mod requests;
 mod result;
 mod state;
 mod terminals;
@@ -14,9 +15,10 @@ mod wake;
 mod watcher;
 
 pub(crate) use self::messenger::Messenger;
+pub(crate) use self::requests::{AnswerSender, Asked, AskedKind, Record, Records, RequestIntake};
 pub(crate) use self::result::read_result;
 pub(crate) use self::terminals::describe_agents;
 pub use self::terminals::{AttemptTerminalsPort, TerminalCallError, TerminalCallFuture};
 pub(crate) use self::tools::{PLACE_QUESTION, run_tool, tool_specs};
 pub(crate) use self::wake::BotWaker;
-pub(crate) use self::watcher::{QUIET_AFTER, QuietWatcher};
+pub(crate) use self::watcher::{QUIET_AFTER, TerminalWatcher};

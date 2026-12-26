@@ -60,7 +60,7 @@ const sampleBot: BotSummary = {
   memoryUpdatedAt: 1_500,
   memoryUpdatedBy: "bot",
   memoryNoteCount: 2,
-  autonomyLevel: "routine_questions",
+  autonomyLevel: "answer_for_me",
   guardrails: [],
 };
 

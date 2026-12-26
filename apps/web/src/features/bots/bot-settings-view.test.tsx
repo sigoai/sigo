@@ -50,7 +50,7 @@ const sampleBot: BotSummary = {
   memoryUpdatedAt: 1_500,
   memoryUpdatedBy: "bot",
   memoryNoteCount: 2,
-  autonomyLevel: "routine_questions",
+  autonomyLevel: "answer_for_me",
   guardrails: [],
 };
 
@@ -151,11 +151,9 @@ describe("BotHomePanel settings view (DeskBotMaterials view=settings)", () => {
     expect(screen.getByRole("menuitem", { name: "Resume Bot" })).toBeTruthy();
   });
 
-  test("whom an agent asks has two levels, whatever of the three old ones is stored", async () => {
+  test("whom an agent asks has two levels", async () => {
     const user = userEvent.setup();
-    const { onUpdateAutonomy } = renderSettings({
-      bot: { ...sampleBot, autonomyLevel: "all_except_guardrails" },
-    });
+    const { onUpdateAutonomy } = renderSettings();
 
     const group = screen.getByRole("region", { name: "Working alone" });
     expect(group.textContent).toContain(

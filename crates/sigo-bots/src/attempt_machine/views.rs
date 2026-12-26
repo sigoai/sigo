@@ -1,6 +1,7 @@
 use super::types::{
-    AnswerStatus, AskedOf, Attempt, AttemptEnd, AttemptId, AttemptOrigin, AttemptStatus,
-    AttemptTerminal, OwnerDecision, ReviewStatus, TaskDisplay, TaskOutcome, TaskWork, TerminalHold,
+    AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEnd, AttemptId, AttemptOrigin,
+    AttemptStatus, AttemptTerminal, OwnerDecision, RequestId, RequestStatus, ReviewStatus,
+    TaskDisplay, TaskOutcome, TaskWork, TerminalHold,
 };
 
 impl Attempt {
@@ -12,6 +13,10 @@ impl Attempt {
 impl TaskWork {
     pub fn attempt(&self, id: &AttemptId) -> Option<&Attempt> {
         self.attempts.iter().find(|attempt| attempt.id == *id)
+    }
+
+    pub fn request(&self, id: &RequestId) -> Option<&AgentRequest> {
+        self.requests.iter().find(|request| request.id == *id)
     }
 
     pub fn unfinished_attempt(&self) -> Option<&Attempt> {
@@ -95,7 +100,7 @@ impl TaskWork {
         let requests = self
             .requests
             .iter()
-            .filter(|request| request.status == AnswerStatus::Open)
+            .filter(|request| request.status == RequestStatus::Open)
             .filter_map(|request| match request.asked_of {
                 AskedOf::Bot => None,
                 AskedOf::OwnerQuestion => Some(OwnerDecision::Question(request.id.clone())),

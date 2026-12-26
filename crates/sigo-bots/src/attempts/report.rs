@@ -15,6 +15,18 @@ use crate::evidence::{Baseline, Evidence};
 
 const TOKEN_PREFIX: &str = "sgr_";
 
+/// `text` without the secret part of report tokens, for what is stored or shown.
+pub(crate) fn redact_report_tokens(text: &str) -> String {
+    let mut parts = text.split(TOKEN_PREFIX);
+    let mut redacted = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        redacted.push_str(TOKEN_PREFIX);
+        redacted.push_str("...");
+        redacted.push_str(part.trim_start_matches(|c: char| c.is_ascii_alphanumeric()));
+    }
+    redacted
+}
+
 /// Lets an agent report on one Attempt, once. The store keeps only its hash.
 pub(crate) struct ReportToken(String);
 
@@ -38,7 +50,7 @@ impl ReportToken {
     }
 }
 
-fn hash(token: &str) -> String {
+pub(super) fn hash(token: &str) -> String {
     sigo_host_core::sha256_hex(token.as_bytes())
 }
 

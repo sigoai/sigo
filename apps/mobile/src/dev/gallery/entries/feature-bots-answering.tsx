@@ -20,7 +20,7 @@ export const botAnsweringGalleryEntry: GalleryEntry = {
       label: "Being saved",
       render: () => (
         <View className="bg-surface-canvas">
-          <BotAnsweringPage botName="Iris" level="ask_me_everything" disabled onChange={noop} />
+          <BotAnsweringPage botName="Iris" level="ask_everything" disabled onChange={noop} />
         </View>
       ),
     },

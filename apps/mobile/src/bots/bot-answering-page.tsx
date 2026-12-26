@@ -5,7 +5,7 @@ import {
   answeringLevels,
   answeringSentence,
   sigoGuarantees,
-  type AnsweringLevel,
+  type BotAutonomyLevel,
 } from "@sigo/bots/contract";
 import { Pressable, Text, View } from "react-native";
 
@@ -19,10 +19,10 @@ export function BotAnsweringPage({
   onChange,
 }: {
   readonly botName: string;
-  readonly level: AnsweringLevel;
+  readonly level: BotAutonomyLevel;
   /** The level is being saved, or the computer cannot be reached. */
   readonly disabled?: boolean | undefined;
-  readonly onChange: (level: AnsweringLevel) => void;
+  readonly onChange: (level: BotAutonomyLevel) => void;
 }) {
   const colors = useThemeColors();
   return (

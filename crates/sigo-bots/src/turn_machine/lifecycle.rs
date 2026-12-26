@@ -1,3 +1,4 @@
+use crate::turns::store::JUDGE_TURN_KIND;
 use serde_json::Value;
 
 use super::helpers::{make_card, make_item, next_item_seq, require_status, require_turn};
@@ -329,10 +330,11 @@ pub(crate) fn decide_model_error(
         now,
     )];
     seq = seq.saturating_add(1);
-    let opens_card = !matches!(
-        failure_code,
-        "limit_reached" | "invalid_key" | "out_of_credit"
-    );
+    let opens_card = turn.kind != JUDGE_TURN_KIND
+        && !matches!(
+            failure_code,
+            "limit_reached" | "invalid_key" | "out_of_credit"
+        );
     let mut error_card = None;
     let mut card_created = false;
     if opens_card {

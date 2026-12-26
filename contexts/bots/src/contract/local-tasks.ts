@@ -77,6 +77,58 @@ export interface KeptWorktree {
   readonly discardToken?: string;
 }
 
+/** Where an answer is typed: `screen` only in the terminal, because Sigo cannot read it in full. */
+export type AgentRequestKind = "question" | "permission" | "list" | "screen";
+
+export type AgentRequestState =
+  | "with_bot"
+  | "waits_for_owner"
+  | "sending"
+  | "answered"
+  | "corrected";
+
+export interface AgentRequestQuestion {
+  readonly text: string;
+  /** Several options can be chosen together. */
+  readonly several: boolean;
+  readonly options: readonly { readonly label: string; readonly description: string }[];
+  readonly ownWords: boolean;
+}
+
+/** What an agent asked while it worked for a Bot. All text in it is untrusted. */
+export interface AgentRequest {
+  readonly id: string;
+  readonly attemptId: string;
+  readonly kind: AgentRequestKind;
+  readonly state: AgentRequestState;
+  readonly about: string;
+  /** What runs after a yes, word for word. */
+  readonly command: string;
+  readonly files: readonly {
+    readonly path: string;
+    readonly added: number;
+    readonly removed: number;
+    readonly lines: readonly string[];
+  }[];
+  readonly questions: readonly AgentRequestQuestion[];
+  /** The Guardrail that stopped it. */
+  readonly guardrail?: string;
+  /** Sigo knows an option that allows it this one time. */
+  readonly canApprove: boolean;
+  /** A Delegated answer. */
+  readonly answeredByBot: boolean;
+  readonly answer: string;
+  readonly correction: string;
+  /** The agent does not have the correction yet. */
+  readonly correctionWaiting: boolean;
+}
+
+/** The answer to one question. `options` are places, counted from 0. */
+export interface AgentRequestAnswer {
+  readonly options: readonly number[];
+  readonly text: string;
+}
+
 /** Something only the owner can decide. */
 export type OpenTaskDecision =
   | { readonly kind: "question"; readonly requestId: string }
@@ -106,6 +158,8 @@ export interface LocalTask {
    * absent once the folder is gone.
    */
   readonly resultDirectory?: string;
+  /** What waits for an answer, and every answer of the Bot, oldest first. */
+  readonly agentRequests: readonly AgentRequest[];
 }
 
 export interface EditLocalTaskRequest {
@@ -148,4 +202,22 @@ export interface DiscardKeptWorktreeRequest {
   readonly taskId: string;
   readonly attemptId: string;
   readonly discardToken: string;
+}
+
+/** One answer for every question of the request. */
+export interface AnswerAgentRequestRequest extends CancelLocalTaskRequest {
+  readonly requestId: string;
+  readonly answers: readonly AgentRequestAnswer[];
+}
+
+/** Approves for this one time only, or refuses. */
+export interface DecideAgentGuardrailRequest extends CancelLocalTaskRequest {
+  readonly requestId: string;
+  readonly approve: boolean;
+}
+
+/** Tells the agent what is wrong with an answer of the Bot. */
+export interface CorrectAgentAnswerRequest extends CancelLocalTaskRequest {
+  readonly requestId: string;
+  readonly text: string;
 }

@@ -130,7 +130,7 @@ describe("Bot snapshot codecs", () => {
         memoryUpdatedAt: 1000,
         memoryUpdatedBy: "user",
         memoryNoteCount: 1,
-        autonomyLevel: "routine_questions",
+        autonomyLevel: "answer_for_me",
         guardrails: [],
       },
       webhookRoutesToRepoint: [
