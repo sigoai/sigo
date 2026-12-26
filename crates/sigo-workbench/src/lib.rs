@@ -5,6 +5,8 @@
 //! `schema_plan()`, and generated service implementations.
 
 mod catalog;
+mod catalog_service;
+pub use catalog_service::WorkbenchRpcService;
 pub use catalog::{checkout_root, resolve_local_home};
 mod config;
 mod environment_projection;

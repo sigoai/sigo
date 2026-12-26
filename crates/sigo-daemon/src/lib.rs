@@ -26,7 +26,6 @@ mod streams;
 mod supervision;
 #[cfg(test)]
 mod test_support;
-mod workbench;
 mod workbench_wiring;
 mod workspace_replica_wiring;
 

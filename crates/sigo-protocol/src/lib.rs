@@ -20,6 +20,8 @@ pub mod bots {
     }
 }
 
+mod catalog;
+
 pub mod chat {
     #[expect(
         clippy::struct_excessive_bools,

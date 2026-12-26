@@ -25,20 +25,18 @@ fn outcome(succeeded: bool, code: &str) -> ApprovalExecutionOutcome {
     }
 }
 
-impl TerminalReference {
-    fn label(&self) -> String {
-        format!(
-            "{} / {} / {}",
-            self.environment_id, self.core_id, self.terminal_id
-        )
-    }
+fn terminal_label(reference: &TerminalReference) -> String {
+    format!(
+        "{} / {} / {}",
+        reference.environment_id, reference.core_id, reference.terminal_id
+    )
+}
 
-    fn path(&self) -> String {
-        format!(
-            "{}/{}/{}",
-            self.environment_id, self.core_id, self.terminal_id
-        )
-    }
+fn terminal_path(reference: &TerminalReference) -> String {
+    format!(
+        "{}/{}/{}",
+        reference.environment_id, reference.core_id, reference.terminal_id
+    )
 }
 
 impl PeerEnvironmentRpc {
@@ -88,10 +86,7 @@ impl PeerEnvironmentRpc {
                 .request
                 .as_ref()
                 .and_then(|agent| agent.reference.as_ref())
-                .map_or_else(
-                    || target.environment_id.to_string(),
-                    TerminalReference::label,
-                ),
+                .map_or_else(|| target.environment_id.to_string(), terminal_label),
         };
         self.admit(
             caller,
@@ -121,7 +116,7 @@ impl PeerEnvironmentRpc {
         };
         let facts = ApprovalFacts {
             action: "Stop agent".to_owned(),
-            target: reference.label(),
+            target: terminal_label(reference),
         };
         self.admit(
             caller,
@@ -157,7 +152,7 @@ impl PeerEnvironmentRpc {
         }
         let facts = ApprovalFacts {
             action: "terminal send".to_owned(),
-            target: reference.path(),
+            target: terminal_path(reference),
         };
         self.admit(
             caller,
@@ -193,7 +188,7 @@ impl PeerEnvironmentRpc {
         }
         let facts = ApprovalFacts {
             action: "terminal exec".to_owned(),
-            target: reference.path(),
+            target: terminal_path(reference),
         };
         self.admit(
             caller,

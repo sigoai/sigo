@@ -49,7 +49,6 @@ use crate::peer_environment_wiring::{PeerEnvironmentDeps, new_peer_environment};
 use crate::rpc_auth::DaemonAuthorizer;
 use crate::rpc_server::{HostRuntime, RestartRequest};
 use crate::streams::TerminalStreamManager;
-use crate::workbench::Workbench;
 use sigo_access::AccessManager;
 use sigo_files::FilesManager;
 use sigo_host_state::SupervisionRegistry;
@@ -58,6 +57,7 @@ use sigo_notifications::{NotificationsManager, NotificationsRpcService};
 use sigo_peer_environment::{PeerEnvironmentPool, PeerEnvironmentRpc, PeerEnvironmentTargetRpc};
 use sigo_relay_host::RelayState;
 use sigo_runtime_supervisor::RuntimeSupervisor;
+use sigo_workbench::WorkbenchRpcService;
 use sigo_workbench::{
     LayoutManager, LayoutRpcService, TerminalDirectoryManager, TerminalDirectoryRpcService,
     WorktreeManager, WorktreeRpcService,
@@ -140,6 +140,10 @@ impl DaemonRouter {
             workbench_origin: wiring.workbench_origin.clone(),
             access: wiring.access.clone(),
             streams: wiring.streams.clone(),
+            workbench: WorkbenchRpcService::new(
+                wiring.streams.stream_handle(),
+                Arc::new(wiring.streams.account_linker().clone()),
+            ),
             agents: wiring.agents.clone(),
             operation_approvals: wiring.operation_approvals.clone(),
             notifications: wiring.notifications.clone(),
@@ -178,6 +182,10 @@ impl DaemonRouter {
             workbench_origin: wiring.workbench_origin.clone(),
             access: wiring.access.clone(),
             streams: wiring.streams.clone(),
+            workbench: WorkbenchRpcService::new(
+                wiring.streams.stream_handle(),
+                Arc::new(wiring.streams.account_linker().clone()),
+            ),
             agents: wiring.agents.clone(),
             operation_approvals: wiring.operation_approvals.clone(),
             notifications: wiring.notifications.clone(),
@@ -330,8 +338,9 @@ impl DaemonRouter {
                     wiring.allow_remote_writes,
                 ),
             ))
-            .with_service(WorkbenchServiceServer::new(Workbench::new(
-                wiring.streams.clone(),
+            .with_service(WorkbenchServiceServer::new(WorkbenchRpcService::new(
+                wiring.streams.stream_handle(),
+                Arc::new(wiring.streams.account_linker().clone()),
             )))
             .with_service(InboxServiceServer::new(sigo_inbox::InboxRpcService::new(
                 wiring.inbox.clone(),

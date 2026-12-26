@@ -922,7 +922,7 @@ mod feed_tests {
                 core_id: "stale".parse().unwrap(),
             });
         }
-        let event = tokio::time::timeout(std::time::Duration::from_secs(1), feed.recv())
+        let event = tokio::time::timeout(Duration::from_secs(1), feed.recv())
             .await
             .unwrap();
         assert!(matches!(event, Some(SharedCoreFeedEvent::Removed { core_id }) if core_id == gone));

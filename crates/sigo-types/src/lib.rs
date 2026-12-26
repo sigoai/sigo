@@ -5,6 +5,7 @@
 
 use std::pin::Pin;
 
+pub mod catalog;
 pub mod error;
 #[cfg(feature = "host-health")]
 pub mod host_health;

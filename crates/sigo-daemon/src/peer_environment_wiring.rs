@@ -34,6 +34,7 @@ pub(crate) struct PeerEnvironmentDeps {
     pub workbench_origin: String,
     pub access: AccessManager,
     pub streams: TerminalStreamManager,
+    pub workbench: sigo_workbench::WorkbenchRpcService,
     pub agents: AgentProjectionManager,
     pub operation_approvals: OperationApprovals,
     pub notifications: NotificationsManager,
@@ -230,9 +231,7 @@ fn agent_entry(entry: sigo_inbox::InboxEntry) -> peer::AgentEntry {
 impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePort {
     fn get_catalog(&self) -> BoxFuture<'static, peer::EnvironmentCatalog> {
         let state = Arc::clone(&self.state);
-        Box::pin(async move {
-            crate::workbench::handle_get_catalog_for_caller(&state.streams, false).await
-        })
+        Box::pin(async move { state.workbench.get_catalog(false).await })
     }
 
     fn read_screen(
@@ -240,7 +239,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
         request: peer::ReadScreen,
     ) -> BoxFuture<'static, Result<String, DomainError>> {
         let state = Arc::clone(&self.state);
-        Box::pin(async move { crate::workbench::handle_read_screen(&state.streams, request).await })
+        Box::pin(async move { state.workbench.read_screen(request).await })
     }
 
     fn list_agents(&self) -> BoxFuture<'static, peer::AgentList> {
