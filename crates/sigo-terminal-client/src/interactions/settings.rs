@@ -1,4 +1,6 @@
-use super::*;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::Path;
 use crate::{DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE_PX, OptionAsAlt, TerminalFontSettings};
 
 /// Persisted terminal text, color, and input settings (`DP-080`, `DP-102`, `NT-08`, `NT-10`).

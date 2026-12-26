@@ -14,6 +14,7 @@ pub(crate) mod clipboard;
 pub(crate) mod drag_drop;
 pub(crate) mod ime;
 mod input;
+mod interactions;
 mod keys;
 mod layer;
 pub(crate) mod pointer;

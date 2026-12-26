@@ -1179,8 +1179,8 @@ impl LayoutController {
         let secure = self.inner.workbench.interactions().secure_input_snapshot();
         secure.manual_enabled
             || secure.password_prompt_active
-            || secure.os_active
-            || secure.os_reported_enabled
+            || secure.os_active()
+            || secure.os_reported_enabled()
     }
 
     #[cfg(target_os = "macos")]

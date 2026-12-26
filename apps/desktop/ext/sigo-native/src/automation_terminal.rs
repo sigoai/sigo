@@ -377,7 +377,18 @@ fn handle_file_peek(params: &Value, workbench: &WorkbenchManager) -> Value {
         workbench.interactions().close_file_peek();
         let _ = workbench.sync_store_snapshot();
     }
-    json!({ "peek": workbench.interactions().file_peek() })
+    let peek = workbench.interactions().file_peek();
+    json!({ "peek": {
+        "open": peek.open,
+        "paneId": peek.pane_id.as_ref().map_or("", |id| id.as_str()),
+        "environmentId": peek.environment_id.as_ref().map_or("", |id| id.as_str()),
+        "coreId": peek.core_id.as_ref().map_or("", |id| id.as_str()),
+        "terminalId": peek.terminal_id.as_ref().map_or("", |id| id.as_str()),
+        "rawPath": peek.raw_path,
+        "resolvedPath": peek.resolved_path,
+        "line": peek.line,
+        "column": peek.column,
+    } })
 }
 
 fn handle_mouse_event(
@@ -630,7 +641,14 @@ fn handle_secure_input(params: &Value, workbench: &WorkbenchManager) -> Value {
         }
         _ => workbench.interactions().secure_input_snapshot(),
     };
-    json!(snap)
+    json!({
+        "manualEnabled": snap.manual_enabled,
+        "passwordPromptActive": snap.password_prompt_active,
+        "osActive": snap.os_active(),
+        "osReportedEnabled": snap.os_reported_enabled(),
+        "enableCount": snap.enable_count,
+        "disableCount": snap.disable_count,
+    })
 }
 
 fn handle_accessibility(
