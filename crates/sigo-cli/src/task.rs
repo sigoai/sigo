@@ -16,14 +16,14 @@ use sigo_workspace_replica::{
 };
 use uuid::Uuid;
 
-use crate::codes::{ErrorCode, ExitCode};
+use crate::codes::ErrorCode;
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
-    MutationData, PickerOption, TaskViewData, WorkspaceOperation, WorkspaceReply, build_runtime,
-    cache_text, can_choose_reference, choose_reference, open_workspace_web,
-    preferred_workspace_selector, read_catalog, resolve_live_task, sanitize_display,
-    select_workspace, workspace_request, workspace_role_text,
+    MutationData, PickerOption, TaskViewData, WorkspaceOperation, WorkspaceReply, cache_text,
+    can_choose_reference, choose_reference, open_workspace_web, preferred_workspace_selector,
+    read_catalog, resolve_live_task, sanitize_display, select_workspace, workspace_request,
+    workspace_role_text,
 };
 
 #[derive(Debug, Default)]
@@ -554,18 +554,10 @@ async fn write_task(
 
 // ---- Public CLI command entrypoints ----
 
-pub fn run_list(opts: TaskListOptions, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(list_async(opts, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn list_async(opts: TaskListOptions, output: &mut OutputWriter<'_>) -> Result<(), CliError> {
+pub async fn run_list(
+    opts: TaskListOptions,
+    output: &mut OutputWriter<'_>,
+) -> Result<(), CliError> {
     let priority_str = normalized_filter(opts.priority.as_deref(), 10)?;
     let priority = match priority_str {
         Some(raw) => Some(TaskPriority::parse(&raw).ok_or_else(|| {
@@ -669,23 +661,7 @@ async fn list_async(opts: TaskListOptions, output: &mut OutputWriter<'_>) -> Res
     Ok(())
 }
 
-pub fn run_view(
-    task: Option<&str>,
-    workspace: Option<&str>,
-    web: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(view_async(task, workspace, web, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn view_async(
+pub async fn run_view(
     task: Option<&str>,
     workspace_flag: Option<&str>,
     web: bool,
@@ -775,22 +751,7 @@ async fn view_async(
     Ok(())
 }
 
-pub fn run_create(
-    title: String,
-    opts: TaskCreateOptions,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(create_async(title, opts, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn create_async(
+pub async fn run_create(
     title: String,
     opts: TaskCreateOptions,
     output: &mut OutputWriter<'_>,
@@ -831,22 +792,7 @@ async fn create_async(
     .await
 }
 
-pub fn run_edit(
-    selector: String,
-    opts: TaskEditOptions,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(edit_async(selector, opts, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn edit_async(
+pub async fn run_edit(
     selector: String,
     opts: TaskEditOptions,
     output: &mut OutputWriter<'_>,
@@ -897,23 +843,7 @@ async fn edit_async(
     .await
 }
 
-pub fn run_done(
-    selector: String,
-    workspace: Option<&str>,
-    no_wait: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(done_async(selector, workspace, no_wait, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn done_async(
+pub async fn run_done(
     selector: String,
     workspace_flag: Option<&str>,
     no_wait: bool,
@@ -951,24 +881,7 @@ async fn done_async(
     .await
 }
 
-pub fn run_comment(
-    selector: String,
-    body: String,
-    workspace: Option<&str>,
-    no_wait: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(comment_async(selector, body, workspace, no_wait, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn comment_async(
+pub async fn run_comment(
     selector: String,
     body: String,
     workspace_flag: Option<&str>,
