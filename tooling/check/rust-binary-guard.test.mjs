@@ -178,31 +178,27 @@ test("the size budget admits exactly 16 MiB and rejects one more byte", () => {
   assert.deepEqual(overBudget.cargoCalls(), [BLOAT_COMMAND]);
 });
 
-test("cargo bloat runs from the 14.5 MiB watermark and not below it", () => {
-  const below = macos(SYSTEM_LIBRARIES, { size: WATERMARK - 1, cargo: BLOAT_REPORT });
-  assert.equal(below.run().status, 0);
-  assert.deepEqual(below.cargoCalls(), []);
+test("the 14.5 MiB watermark warns without the second build of cargo bloat", () => {
+  const below = macos(SYSTEM_LIBRARIES, { size: WATERMARK - 1 }).run();
+  assert.equal(below.status, 0, below.output);
+  assert.doesNotMatch(below.output, /WARN/);
 
   const reached = macos(SYSTEM_LIBRARIES, { size: WATERMARK, cargo: BLOAT_REPORT });
-  const { status, output } = reached.run(["--target", "x86_64-apple-darwin"]);
+  const { status, output } = reached.run();
   assert.equal(status, 0, output);
-  assert.match(output, /sigo_daemon/);
-  assert.deepEqual(reached.cargoCalls(), [`${BLOAT_COMMAND} --target x86_64-apple-darwin`]);
+  assert.match(output, /WARN: 1536 KiB left of the 16 MiB size budget/);
+  assert.deepEqual(reached.cargoCalls(), []);
 });
 
 test("--bloat runs the analysis for a small binary", () => {
   const box = macos(SYSTEM_LIBRARIES, { cargo: BLOAT_REPORT });
-  const { status, output } = box.run(["--bloat"]);
+  const { status, output } = box.run(["--bloat", "--target", "x86_64-apple-darwin"]);
   assert.equal(status, 0, output);
   assert.match(output, /sigo_daemon/);
+  assert.deepEqual(box.cargoCalls(), [`${BLOAT_COMMAND} --target x86_64-apple-darwin`]);
 });
 
-test("--no-bloat skips cargo bloat at the watermark while still enforcing the size budget", () => {
-  const atWatermark = macos(SYSTEM_LIBRARIES, { size: WATERMARK });
-  const passed = atWatermark.run(["--no-bloat"], { CI: "true" });
-  assert.equal(passed.status, 0, passed.output);
-  assert.deepEqual(atWatermark.cargoCalls(), []);
-
+test("--no-bloat skips cargo bloat while still enforcing the size budget", () => {
   const overBudget = macos(SYSTEM_LIBRARIES, { size: BUDGET + 1 });
   const failed = overBudget.run(["--no-bloat"], { CI: "true" });
   assert.equal(failed.status, 1, failed.output);
@@ -215,11 +211,10 @@ test("--no-bloat skips cargo bloat at the watermark while still enforcing the si
 });
 
 test("a failed bloat analysis fails CI and only warns locally", () => {
-  const local = macos(SYSTEM_LIBRARIES, { size: WATERMARK }).run();
-  assert.equal(local.status, 0, local.output);
+  const local = macos(SYSTEM_LIBRARIES, { size: BUDGET + 1 }).run();
   assert.match(local.output, /WARN: cargo bloat failed.*cargo binstall cargo-bloat/);
 
-  const ci = macos(SYSTEM_LIBRARIES, { size: WATERMARK }).run([], { CI: "true" });
+  const ci = macos(SYSTEM_LIBRARIES, { size: BUDGET + 1 }).run([], { CI: "true" });
   assert.equal(ci.status, 1, ci.output);
   assert.match(ci.output, /FAIL: cargo bloat failed/);
 });
