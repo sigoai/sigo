@@ -124,7 +124,7 @@ fn follows_account_until_manual_override_and_rejects_non_boolean() {
     let dir = TestDir::new();
     let macos = FakeMacos::new(LoginItemStatus::NotFound);
     let published = Arc::new(Mutex::new(Vec::new()));
-    let changes = published.clone();
+    let changes = Arc::clone(&published);
     let store = LoginItemStore::with_port(
         dir.file(),
         Arc::new(macos.clone()),
