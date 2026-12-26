@@ -14,9 +14,11 @@ prost = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sigo-environment-client = { workspace = true }
+sigo-platform = { workspace = true, features = ["private-file", "worker"] }
 sigo-protocol = { workspace = true }
 sigo-types = { workspace = true, features = ["serde"] }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+thiserror = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
