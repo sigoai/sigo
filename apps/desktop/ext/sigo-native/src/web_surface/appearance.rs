@@ -1,15 +1,13 @@
-use super::{Arc, MutexGuard, PageZoom, WebSurfaceController, WebSurfaceInner, persist_appearance};
-
-use super::{
-    BridgeDensityPreference, BridgeOutgoing, BridgeThemePreference, LayoutShellIntent, PropEnum,
-    ShellIntent, WebSurfaceSnapshot,
-};
+use super::{Command, PageZoom, WebSurfaceController};
+use super::{LayoutShellIntent, PropEnum, ShellIntent, WebSurfaceSnapshot};
+use sigo_account_client::{BridgeDensityPreference, BridgeThemePreference};
 
 impl WebSurfaceController {
     pub(super) fn save_web_shortcuts(&self, preferences_json: &str) {
-        let result = serde_json::from_str(preferences_json)
-            .map_err(|err| crate::ShortcutError::InvalidPreferences(err.to_string()))
-            .and_then(|preferences| self.shortcuts.save_preferences(preferences));
+        let result = match serde_json::from_str(preferences_json) {
+            Ok(preferences) => self.shortcuts.save_preferences(preferences),
+            Err(err) => Err(crate::ShortcutError::InvalidPreferences(err.to_string())),
+        };
         if let Err(err) = result {
             tracing::warn!(error = %err, "rejected shortcut update from Web surface");
         }
@@ -24,41 +22,16 @@ impl WebSurfaceController {
         density: Option<BridgeDensityPreference>,
         reduced_motion: Option<bool>,
     ) -> WebSurfaceSnapshot {
-        let (next_theme, next_density, next_reduced, resolved, snap, projection) = {
-            let Ok(mut guard) = self.inner.lock() else {
-                return self.snapshot();
-            };
-            if let Some(t) = theme
-                && t != BridgeThemePreference::Unspecified
-            {
-                guard.snapshot.theme = t.into();
-                guard.snapshot.resolved_theme = guard.snapshot.theme.into();
-            }
-            if let Some(d) = density
-                && d != BridgeDensityPreference::Unspecified
-            {
-                guard.snapshot.density = d.into();
-            }
-            if let Some(rm) = reduced_motion {
-                guard.snapshot.reduced_motion = rm;
-            }
-            let next_theme = BridgeThemePreference::parse(guard.snapshot.theme.js_name());
-            let next_density = BridgeDensityPreference::parse(guard.snapshot.density.js_name());
-            let next_reduced = guard.snapshot.reduced_motion;
-            let resolved = guard.snapshot.resolved_theme;
-            let snap = self.publish_locked(&mut guard);
-            let projection = guard.projection.clone();
-            self.save_appearance(guard);
-            (
-                next_theme,
-                next_density,
-                next_reduced,
-                resolved,
-                snap,
-                projection,
-            )
-        };
-        if let Some(proj) = projection {
+        let outcome = self.surface.apply(Command::Appearance {
+            theme,
+            density,
+            reduced_motion,
+        });
+        let snap = WebSurfaceSnapshot::from(outcome.snapshot);
+        if !outcome.accepted {
+            return snap;
+        }
+        if let Some(proj) = self.projection.get() {
             proj.set_appearance(
                 snap.theme.js_name(),
                 snap.resolved_theme.js_name(),
@@ -71,7 +44,7 @@ impl WebSurfaceController {
                 .store
                 .dispatch(ShellIntent::SetReducedMotion { enabled: rm });
         }
-        let layout_theme = resolved.into();
+        let layout_theme = snap.resolved_theme.into();
         let _ = self
             .layout
             .dispatch_intent_async(LayoutShellIntent::SetTheme {
@@ -79,79 +52,16 @@ impl WebSurfaceController {
             })
             .await;
 
-        self.push_outgoing(&BridgeOutgoing::SyncPreferences {
-            request_id: None,
-            theme: next_theme,
-            density: next_density,
-            reduced_motion: next_reduced,
-        });
         snap
     }
 
-    /// Zooms the Web content a page or Peek shows. Returns `false` when none is visible.
+    /// AppKit reads visibility from the latest snapshot and never waits on the worker.
     pub fn zoom_page(&self, zoom: PageZoom) -> bool {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !guard.snapshot.presentation.shows_web() {
-            return false;
-        }
-        let next = guard.page_zoom.after(zoom);
-        if next != guard.page_zoom {
-            guard.page_zoom = next;
-            self.publish_locked(&mut guard);
-            // Queued under the lock, so the view receives the levels in order.
-            #[cfg(target_os = "macos")]
-            crate::appkit::webview::set_page_zoom(next);
-            self.save_appearance(guard);
-        }
-        true
+        self.surface.snapshot().presentation.shows_web() && self.surface.post(Command::Zoom(zoom))
     }
 
-    /// Writes `appearance.json` off the calling thread, which can be AppKit's (ADR-0087 section 9).
-    /// Each write takes the values of its own time, so the last one on disk is the newest.
-    pub(super) fn save_appearance(&self, guard: MutexGuard<'_, WebSurfaceInner>) {
-        let spawner = guard.spawner.clone();
-        drop(guard);
-        let inner = Arc::clone(&self.inner);
-        let writing = Arc::clone(&self.appearance_write);
-        let write = move || {
-            let _writing = writing
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let (data_dir, theme, density, page_zoom) = {
-                let inner = inner
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                (
-                    inner.data_dir.clone(),
-                    inner.snapshot.theme.js_name(),
-                    inner.snapshot.density.js_name(),
-                    inner.page_zoom,
-                )
-            };
-            persist_appearance(&data_dir, theme, density, page_zoom);
-        };
-        match spawner {
-            Some(_) => {
-                if let Err(err) = self.appearance.try_submit(write)
-                    && err.kind() != std::io::ErrorKind::WouldBlock
-                {
-                    tracing::warn!(%err, "could not save appearance");
-                }
-            }
-            // Before `start_watchers`, when no window is open yet.
-            None => write(),
-        }
-    }
-
-    /// The current zoom, for a Web view that is being built.
     #[cfg(target_os = "macos")]
     pub(crate) fn page_zoom(&self) -> super::PageZoomLevel {
-        self.inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .page_zoom
+        self.surface.snapshot().page_zoom
     }
 }

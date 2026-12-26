@@ -753,7 +753,7 @@ mod tests {
         let reply = bridge
             .handle_owner_access_action(None, environment, None)
             .await;
-        assert!(!reply.is_empty());
+        assert_ne!(reply, "");
         assert_eq!(bridge.snapshot().owner_actions_confirmed, 0);
     }
 }
