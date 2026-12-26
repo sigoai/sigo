@@ -32,9 +32,9 @@ use sigo_layout_client::DividerDragSession;
 use sigo_layout_client::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, ClosedHistoryStore, LayoutClient,
     LayoutClientConfig, LayoutIntent, LayoutModel, LayoutSceneView, LayoutWatchHub, MovePaneTarget,
-    MovePaneZone, PeekControlMode, PeekFitMode, PeekStackFrame, SolvedLayoutGeometry,
-    SplitChildSize, SplitDirection, SplitNode, StageSize, TerminalLaunch, ThemeMode,
-    presize_grid_from_rect, solve_layout_geometry_with_overrides,
+    MovePaneZone, PeekControlMode, PeekStackFrame, SolvedLayoutGeometry, SplitChildSize,
+    SplitDirection, SplitNode, StageSize, TerminalLaunch, ThemeMode, presize_grid_from_rect,
+    solve_layout_geometry_with_overrides,
 };
 use sigo_terminal_client::{ControlPhase, KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
 use tokio::sync::watch;
@@ -3026,13 +3026,10 @@ impl LayoutController {
                     title: p.title.clone(),
                     parent_terminal_id: p.parent_terminal_id.clone().into(),
                     parent_title: p.parent_title.clone().unwrap_or_default(),
-                    agent_state: p.status.label().to_owned(),
-                    control_mode: p.control_mode.label().to_owned(),
-                    fit_mode: match p.fit_mode {
-                        PeekFitMode::Fitted => String::from("fitted"),
-                        PeekFitMode::ActualSize => String::from("actual"),
-                    },
-                    board_state: p.board_state().to_owned(),
+                    agent_state: p.status.into(),
+                    control_mode: p.control_mode.into(),
+                    fit_mode: p.fit_mode.into(),
+                    board_state: p.board_state().into(),
                     loading: p.loading,
                     exited: p.exited,
                     exit_code: p.exit_code.unwrap_or(0),
@@ -3047,7 +3044,7 @@ impl LayoutController {
                         .map(|h| PeekHelperVm {
                             terminal_id: h.terminal_id.clone().into(),
                             title: h.title.clone(),
-                            agent_state: h.status.label().to_owned(),
+                            agent_state: h.status.into(),
                         })
                         .collect(),
                 }
@@ -3146,23 +3143,22 @@ impl LayoutController {
                             .and_then(|id| agent_states.get(id))
                             .copied()
                             .unwrap_or(AgentState::Idle)
-                            .label()
-                            .to_owned();
+                            .into();
                         let (cols, rows, control_state, exited) = match live_vm {
                             Some(vm) => (
                                 vm.cols,
                                 vm.rows,
-                                vm.control_state.label().to_owned(),
+                                vm.control_state.into(),
                                 vm.unmounted_reason.is_some(),
                             ),
-                            None => (80, 24, String::from("Observing"), false),
+                            None => (80, 24, ControlPhase::Observing.into(), false),
                         };
                         PaneChromeVm {
                             pane_id: p.id.clone().into(),
                             terminal_id: tid.cloned().into(),
                             title,
                             agent_state,
-                            control_state: control_state.clone(),
+                            control_state,
                             cols,
                             rows,
                             visible: visible_set.contains(&p.id),
@@ -3170,7 +3166,8 @@ impl LayoutController {
                             zoomed: view.zoomed_pane_id.as_ref() == Some(&p.id),
                             solo,
                             exited,
-                            fit_locked: drag_viewer_lock && control_state == "Observing",
+                            fit_locked: drag_viewer_lock
+                                && control_state == ControlPhase::Observing.into(),
                         }
                     })
                     .collect()

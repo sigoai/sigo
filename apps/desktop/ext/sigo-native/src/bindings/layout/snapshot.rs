@@ -1,4 +1,7 @@
 use crate::binding_id::{JsId, OptionalJsId};
+use crate::bindings::labels::{
+    AgentLabel, CloseTarget, ControlLabel, PeekBoard, PeekControl, PeekFit,
+};
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
@@ -12,7 +15,7 @@ pub struct CloseQuestionVm {
     /// Names the question in the answer.
     pub seq: u32,
     /// `"pane"`, `"tab"` or `"space"`.
-    pub kind: String,
+    pub kind: CloseTarget,
     /// Name of the Space, when one closes.
     pub name: String,
     /// Titles of the agents that work.
@@ -95,9 +98,9 @@ pub struct PaneChromeVm {
     pub terminal_id: OptionalJsId<TerminalId>,
     pub title: String,
     /// Canonical agent state (`Needs you`, `In progress`, `Done`, `Idle`, `Error`).
-    pub agent_state: String,
+    pub agent_state: AgentLabel,
     /// Canonical control state (`Observing`, `Controlled`, `Mounting`, `Taking`, `Unmounted`).
-    pub control_state: String,
+    pub control_state: ControlLabel,
     pub cols: u16,
     pub rows: u16,
     pub visible: bool,
@@ -115,7 +118,7 @@ pub struct PaneChromeVm {
 pub struct PeekHelperVm {
     pub terminal_id: JsId<TerminalId>,
     pub title: String,
-    pub agent_state: String,
+    pub agent_state: AgentLabel,
 }
 
 /// Acyclic Terminal Peek overlay view model matching `TerminalPeek.dc.html`.
@@ -132,10 +135,10 @@ pub struct PeekSnapshotVm {
     pub title: String,
     pub parent_terminal_id: OptionalJsId<TerminalId>,
     pub parent_title: String,
-    pub agent_state: String,
-    pub control_mode: String,
-    pub fit_mode: String,
-    pub board_state: String,
+    pub agent_state: AgentLabel,
+    pub control_mode: PeekControl,
+    pub fit_mode: PeekFit,
+    pub board_state: PeekBoard,
     pub loading: bool,
     pub exited: bool,
     pub exit_code: i32,

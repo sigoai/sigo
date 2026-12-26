@@ -1,4 +1,5 @@
 use crate::binding_id::{JsId, OptionalJsId};
+use crate::bindings::labels::AgentLabel;
 use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TerminalId};
@@ -24,7 +25,7 @@ pub struct ComputerInboxEntrySnapshot {
     pub terminal_id: JsId<TerminalId>,
     pub title: String,
     pub agent: String,
-    pub state: String,
+    pub state: AgentLabel,
     pub group: String,
     pub space_name: String,
 }

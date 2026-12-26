@@ -1676,7 +1676,7 @@ impl WorkbenchManager {
         }
 
         let _ = self.inner.store.update_workbench(|snap| {
-            env_snap.state_label.clone_into(&mut snap.connection_state);
+            snap.connection_state = env_snap.state_label.into();
             snap.environment_id = env_snap.environment_id.clone().into();
             snap.daemon_pid = env_snap.daemon_pid;
         });
@@ -2186,7 +2186,7 @@ impl WorkbenchManager {
                     !shell.panes.iter().any(|published| {
                         published.pane_id.as_ref() == id
                             && published.terminal_id.as_ref() == &live.terminal_id
-                            && published.control_state == live.control_state.label()
+                            && published.control_state == live.control_state.into()
                             && published.keyboard_access == live.keyboard_access
                             && published.input_gated == live.input_gated
                             && published.at_bottom == live.at_bottom
@@ -2232,7 +2232,7 @@ impl WorkbenchManager {
                         rows: vm.rows,
                         visible: vm.drawn,
                         focused: vm.focused,
-                        control_state: vm.control_state.label().to_owned(),
+                        control_state: vm.control_state.into(),
                         input_gated: vm.input_gated,
                         other_holder: vm.other_holder.unwrap_or_default(),
                         viewers: vm
@@ -2268,7 +2268,7 @@ impl WorkbenchManager {
 
         self.inner.store.update_workbench(|snap| {
             if let Some(env_snap) = env_snap {
-                env_snap.state_label.clone_into(&mut snap.connection_state);
+                snap.connection_state = env_snap.state_label.into();
                 snap.environment_id = env_snap.environment_id.into();
                 snap.daemon_pid = env_snap.daemon_pid;
             }

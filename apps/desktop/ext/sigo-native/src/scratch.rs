@@ -14,6 +14,7 @@
 use crate::binding_id::OptionalJsId;
 use crate::bindings::scratch::snapshot::ScratchPhase;
 pub use crate::bindings::scratch::snapshot::{OpenAsPaneOutcome, ScratchSnapshot};
+use nsh_core::prelude::PropEnum;
 use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -2285,9 +2286,9 @@ impl ScratchController {
                 let _ = pane.send_raw_bytes(text.as_bytes());
                 Ok(())
             }
-            ScratchPhase::Hidden | ScratchPhase::NeedsSpace => Err(ShellError::InvalidIntent(String::from(
-                "Scratch terminal is not open.",
-            ))),
+            ScratchPhase::Hidden | ScratchPhase::NeedsSpace => Err(ShellError::InvalidIntent(
+                String::from("Scratch terminal is not open."),
+            )),
             _ => Err(ShellError::InvalidIntent(String::from(
                 "Scratch terminal is not ready.",
             ))),
@@ -3005,7 +3006,10 @@ impl ScratchController {
         if let Some(target) = resolved.filter(|t| t.source != "retained") {
             let target = self.target_with_local_root_hint(target, Some(scene));
             let should_switch = snap.open
-                && matches!(snap.phase, ScratchPhase::Ready | ScratchPhase::Error | ScratchPhase::Opening)
+                && matches!(
+                    snap.phase,
+                    ScratchPhase::Ready | ScratchPhase::Error | ScratchPhase::Opening
+                )
                 && snap.root_source != "workspace_space"
                 && current_target_key.as_deref() != Some(target.target_key().as_str());
             if should_switch {
@@ -3094,7 +3098,7 @@ impl ScratchController {
                     core_id.as_ref(),
                     epoch,
                     false,
-                    &computer.core_phase,
+                    computer.core_phase.js_name(),
                     core.retained_target.is_some(),
                 );
                 if had_live {
@@ -3120,7 +3124,7 @@ impl ScratchController {
                         core_id.as_ref(),
                         epoch,
                         input_allowed,
-                        &computer.core_phase,
+                        computer.core_phase.js_name(),
                         core.retained_target.is_some(),
                     );
                     core.on_core_replaced()
@@ -3160,7 +3164,7 @@ impl ScratchController {
                 core_id.as_ref(),
                 epoch,
                 input_allowed,
-                &computer.core_phase,
+                computer.core_phase.js_name(),
                 root_available,
             );
         });

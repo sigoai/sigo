@@ -139,7 +139,11 @@ fn question_before(
     };
     Some(CloseQuestionVm {
         seq: 0,
-        kind: kind.to_owned(),
+        kind: match kind {
+            "space" => crate::bindings::labels::CloseTarget::Space,
+            "pane" => crate::bindings::labels::CloseTarget::Pane,
+            _ => crate::bindings::labels::CloseTarget::Tab,
+        },
         name: name.unwrap_or_default(),
         working,
         waiting,
@@ -250,6 +254,7 @@ mod tests {
     use sigo_shell_client::{InboxTarget, TerminalTarget};
 
     use super::*;
+    use nsh_core::prelude::PropEnum;
 
     fn model() -> LayoutModel {
         let pane = |id: &str, terminal: &str| json!({"type": "block", "id": id, "content": {"terminal": terminal}});
@@ -329,7 +334,7 @@ mod tests {
         };
 
         let question = ask(&close_tab("tb-1")).unwrap();
-        assert_eq!(question.kind, "tab");
+        assert_eq!(question.kind, crate::bindings::labels::CloseTarget::Tab);
         assert_eq!(question.working, ["agent t1"]);
         assert_eq!(question.waiting, [""; 0]);
         let idle = LayoutShellIntent::ClosePane {
@@ -351,7 +356,7 @@ mod tests {
         };
         let question = ask(&space).unwrap();
         assert_eq!(
-            (question.kind.as_str(), question.name.as_str()),
+            (question.kind.js_name(), question.name.as_str()),
             ("space", "sigo")
         );
     }

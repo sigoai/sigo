@@ -9,6 +9,7 @@ pub(crate) mod devices;
 pub(crate) mod explainer_ready;
 pub(crate) mod files;
 pub(crate) mod inbox;
+pub(crate) mod labels;
 pub(crate) mod layout;
 pub(crate) mod live_preview;
 pub(crate) mod menu_probe;

@@ -1,4 +1,8 @@
 use crate::binding_id::{JsId, OptionalJsId};
+use crate::bindings::labels::{
+    AgentLabel, ApprovalState, ConnectionLabel, ControlLabel, DirectoryStatus, MachineStatus,
+    WorkspaceKind,
+};
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
@@ -16,8 +20,8 @@ pub struct WindowChromeSliceVm {
     pub active_space_name: String,
     pub active_tab_id: OptionalJsId<TabId>,
     pub active_pane_id: OptionalJsId<PaneId>,
-    pub connection_state: String,
-    pub directory_freshness: String,
+    pub connection_state: ConnectionLabel,
+    pub directory_freshness: DirectoryStatus,
     pub viewer_presence: String,
     pub reduced_motion: bool,
     pub signed_in: bool,
@@ -43,7 +47,7 @@ pub struct SidebarSpaceSliceVm {
     pub is_default_branch: bool,
     pub behind: Option<u64>,
     pub linked: bool,
-    pub highest_agent_state: Option<String>,
+    pub highest_agent_state: Option<AgentLabel>,
     pub tab_count: u32,
     pub active: bool,
     pub folder: String,
@@ -72,7 +76,7 @@ pub struct RemoteMachineGroupSliceVm {
     pub environment_id: JsId<EnvironmentId>,
     pub id: JsId<CoreId>,
     pub name: String,
-    pub state: String,
+    pub state: MachineStatus,
     pub why: Option<String>,
     pub host: Option<String>,
     pub online: bool,
@@ -167,7 +171,7 @@ pub struct OperationApprovalSliceVm {
     pub target: String,
     pub created_at: u64,
     pub expires_at: u64,
-    pub state: String,
+    pub state: ApprovalState,
     pub decided_by: Option<String>,
     pub explainer: Option<ExplainerOperationApprovalSliceVm>,
 }
@@ -229,7 +233,7 @@ pub struct InboxEntrySliceVm {
     pub computer_offline: bool,
     pub space_name: String,
     pub group: String,
-    pub state: String,
+    pub state: AgentLabel,
     pub title: String,
     pub agent: String,
     pub kind: String,
@@ -300,7 +304,7 @@ pub struct TabItemSliceVm {
     pub available: bool,
     pub program_key: Option<String>,
     pub is_agent: bool,
-    pub agent_state: Option<String>,
+    pub agent_state: Option<AgentLabel>,
     pub unread: bool,
     pub terminal_ids: Vec<JsId<TerminalId>>,
 }
@@ -332,9 +336,9 @@ pub struct PaneChromeSliceVm {
     pub program_key: Option<String>,
     pub program_name: Option<String>,
     pub is_agent: bool,
-    pub agent_state: Option<String>,
+    pub agent_state: Option<AgentLabel>,
     pub chat_available: bool,
-    pub control_state: String,
+    pub control_state: ControlLabel,
     pub other_holder: String,
     pub viewer_presence: String,
     pub viewers: Vec<String>,
@@ -394,7 +398,7 @@ pub struct PaletteTerminalItemVm {
     pub program_key: Option<String>,
     pub program_name: Option<String>,
     pub is_agent: bool,
-    pub agent_state: Option<String>,
+    pub agent_state: Option<AgentLabel>,
     pub is_remote_machine: bool,
     pub machine_name: Option<String>,
 }
@@ -406,7 +410,7 @@ pub struct PaletteInboxItemVm {
     pub computer_name: String,
     pub computer_offline: bool,
     pub group: String,
-    pub state: String,
+    pub state: AgentLabel,
     pub title: String,
     pub agent: String,
     pub space_name: String,
@@ -485,7 +489,7 @@ pub struct PaletteWorkspaceItemVm {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteWebResultItemVm {
-    pub kind: String,
+    pub kind: WorkspaceKind,
     pub id: JsId<WorkspaceEntityId>,
     pub title: String,
     pub subtitle: String,

@@ -5,8 +5,9 @@
 //! equality-checked NSH `signal<T: PartialEq>` (`set`, never `global::<T>()` or `update`).
 
 use crate::bindings::account::snapshot::AccountStatus;
-use crate::computers::ComputerStatus;
 pub use crate::bindings::projection::snapshot::*;
+use crate::computers::ComputerStatus;
+use nsh_core::prelude::PropEnum;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -40,8 +41,8 @@ impl From<sigo_shell_client::WindowChromeSlice> for WindowChromeSliceVm {
             active_space_name: s.active_space_name,
             active_tab_id: s.active_tab_id.into(),
             active_pane_id: s.active_pane_id.into(),
-            connection_state: s.connection_state,
-            directory_freshness: s.directory_freshness,
+            connection_state: s.connection_state.as_str().into(),
+            directory_freshness: s.directory_freshness.as_str().into(),
             viewer_presence: s.viewer_presence,
             reduced_motion: s.reduced_motion,
             signed_in: s.signed_in,
@@ -79,7 +80,7 @@ impl From<sigo_shell_client::SidebarSpaceSlice> for SidebarSpaceSliceVm {
             is_default_branch: s.is_default_branch,
             behind: s.behind,
             linked: s.linked,
-            highest_agent_state: s.highest_agent_state,
+            highest_agent_state: s.highest_agent_state.as_deref().map(Into::into),
             tab_count: s.tab_count,
             active: s.active,
             folder: s.folder,
@@ -98,7 +99,7 @@ impl From<sigo_shell_client::RemoteMachineGroupSlice> for RemoteMachineGroupSlic
             environment_id: s.environment_id.into(),
             id: s.id.into(),
             name: s.name,
-            state: s.state,
+            state: s.state.as_str().into(),
             why: s.why,
             host: s.host,
             online: s.online,
@@ -189,7 +190,7 @@ impl From<sigo_shell_client::OperationApprovalSlice> for OperationApprovalSliceV
             target: s.target,
             created_at: s.created_at,
             expires_at: s.expires_at,
-            state: s.state,
+            state: s.state.as_str().into(),
             decided_by: s.decided_by,
             explainer: s.explainer.map(|e| ExplainerOperationApprovalSliceVm {
                 id: e.id.into(),
@@ -266,7 +267,7 @@ impl From<sigo_shell_client::InboxEntrySlice> for InboxEntrySliceVm {
             computer_offline: s.computer_offline,
             space_name: s.space_name,
             group: s.group,
-            state: s.state,
+            state: s.state.as_str().into(),
             title: s.title,
             agent: s.agent,
             kind: s.kind,
@@ -353,7 +354,7 @@ impl From<sigo_shell_client::TabBarSlice> for TabBarSliceVm {
                     available: t.available,
                     program_key: t.program_key,
                     is_agent: t.is_agent,
-                    agent_state: t.agent_state,
+                    agent_state: t.agent_state.as_deref().map(Into::into),
                     unread: t.unread,
                     terminal_ids: t.terminal_ids.into_iter().map(Into::into).collect(),
                 })
@@ -375,9 +376,9 @@ impl From<sigo_shell_client::PaneChromeSlice> for PaneChromeSliceVm {
             program_key: s.program_key,
             program_name: s.program_name,
             is_agent: s.is_agent,
-            agent_state: s.agent_state,
+            agent_state: s.agent_state.as_deref().map(Into::into),
             chat_available: s.chat_available,
-            control_state: s.control_state,
+            control_state: s.control_state.as_str().into(),
             other_holder: s.other_holder,
             viewer_presence: s.viewer_presence,
             viewers: s.viewers,
@@ -489,7 +490,7 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
                     program_key: t.program_key,
                     program_name: t.program_name,
                     is_agent: t.is_agent,
-                    agent_state: t.agent_state,
+                    agent_state: t.agent_state.as_deref().map(Into::into),
                     is_remote_machine: t.is_remote_machine,
                     machine_name: t.machine_name,
                 })
@@ -502,7 +503,7 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
                     computer_name: i.computer_name,
                     computer_offline: i.computer_offline,
                     group: i.group,
-                    state: i.state,
+                    state: i.state.as_str().into(),
                     title: i.title,
                     agent: i.agent,
                     space_name: i.space_name,
@@ -535,7 +536,7 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
                 .web_results
                 .into_iter()
                 .map(|r| PaletteWebResultItemVm {
-                    kind: r.kind,
+                    kind: r.kind.as_str().into(),
                     id: r.id.into(),
                     title: r.title,
                     subtitle: r.subtitle,
@@ -701,7 +702,7 @@ impl ShellProjectionController {
                     let acct = account_rx.borrow_and_update().clone();
                     let signed_in = acct.phase == AccountStatus::SignedIn;
                     projection.set_shell_flags(
-                        shell.connection_state,
+                        shell.connection_state.js_name().to_owned(),
                         signed_in,
                         shell.reduced_motion,
                     );
@@ -738,7 +739,7 @@ impl ShellProjectionController {
                             PaneRuntimeInput {
                                 cols: pane.cols,
                                 rows: pane.rows,
-                                control_state: pane.control_state,
+                                control_state: pane.control_state.js_name().to_owned(),
                                 other_holder: pane.other_holder,
                                 viewers: pane.viewers,
                                 viewer_presence: pane.viewer_presence_label,
@@ -791,7 +792,10 @@ impl ShellProjectionController {
                     let snap = rx.borrow_and_update().clone();
                     let mut footer_attention = false;
                     for comp in snap.computers {
-                        if matches!(comp.status, ComputerStatus::PendingApproval | ComputerStatus::Refused) {
+                        if matches!(
+                            comp.status,
+                            ComputerStatus::PendingApproval | ComputerStatus::Refused
+                        ) {
                             footer_attention = true;
                         }
                         let online = comp.status == ComputerStatus::Online;

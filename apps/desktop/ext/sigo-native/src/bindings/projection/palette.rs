@@ -12,14 +12,14 @@ use sigo_types::id::{CoreId, EnvironmentId, PaletteItemId, PaneId, SpaceId, TabI
 
 #[derive(Debug, JsObject)]
 #[prop(tag = "kind", exact)]
-pub enum PaletteScopeInput {
+pub(super) enum PaletteScopeInput {
     Spaces,
     Commands,
     InsideSpace { space_id: JsId<SpaceId> },
 }
 
 #[derive(Debug, PropEnum)]
-pub enum PaletteCommandKind {
+pub(super) enum PaletteCommandKind {
     Command,
     #[prop(rename = "settings-page")]
     SettingsPage,
@@ -27,7 +27,7 @@ pub enum PaletteCommandKind {
 
 #[derive(Debug, JsObject)]
 #[prop(exact)]
-pub struct PaletteCommandEntry {
+pub(super) struct PaletteCommandEntry {
     id: JsId<PaletteItemId>,
     kind: PaletteCommandKind,
     title: String,
@@ -40,7 +40,7 @@ pub struct PaletteCommandEntry {
 
 #[derive(Debug, JsObject)]
 #[prop(exact)]
-pub struct PalettePaneEntry {
+pub(super) struct PalettePaneEntry {
     terminal_id: JsId<TerminalId>,
     pane_id: Option<JsId<PaneId>>,
     title: String,
@@ -52,7 +52,7 @@ pub struct PalettePaneEntry {
 
 #[derive(Debug, JsObject)]
 #[prop(exact)]
-pub struct PaletteTabEntry {
+pub(super) struct PaletteTabEntry {
     tab_id: JsId<TabId>,
     name: String,
     shortcut: Option<String>,
@@ -156,7 +156,7 @@ impl From<PaletteQuery> for PaletteQueryRequest {
 }
 
 #[derive(Debug, PropEnum)]
-pub enum PaletteKind {
+pub(super) enum PaletteKind {
     Space,
     Tab,
     Terminal,
@@ -202,7 +202,7 @@ impl TryFrom<&str> for PaletteKind {
 }
 
 #[derive(Debug, PropEnum)]
-pub enum PaletteLeadKind {
+pub(super) enum PaletteLeadKind {
     Tile,
     Icon,
     Page,
@@ -225,7 +225,7 @@ impl TryFrom<&str> for PaletteLeadKind {
 }
 
 #[derive(Debug, PropEnum)]
-pub enum PaletteDot {
+pub(super) enum PaletteDot {
     Attention,
     Active,
     Done,
@@ -247,14 +247,14 @@ impl TryFrom<&str> for PaletteDot {
 }
 
 #[derive(Debug, JsObject)]
-pub struct PaletteChip {
+pub(super) struct PaletteChip {
     key: String,
     label: String,
     aria: String,
 }
 
 #[derive(Debug, JsObject)]
-pub struct PaletteHighlight {
+pub(super) struct PaletteHighlight {
     pre: String,
     hit: String,
     post: String,
@@ -271,7 +271,7 @@ impl From<PaletteTextSpan> for PaletteHighlight {
 }
 
 #[derive(Debug, JsObject)]
-pub struct PaletteLead {
+pub(super) struct PaletteLead {
     kind: PaletteLeadKind,
     value: String,
     tone: u16,
@@ -282,7 +282,7 @@ pub struct PaletteLead {
     clippy::struct_excessive_bools,
     reason = "Independent row presentation flags"
 )]
-pub struct PaletteRow {
+pub(super) struct PaletteRow {
     id: JsId<PaletteItemId>,
     item_kind: PaletteKind,
     kind_label: String,
@@ -309,7 +309,7 @@ pub struct PaletteRow {
 }
 
 #[derive(Debug, JsObject)]
-pub struct PaletteGroup {
+pub(super) struct PaletteGroup {
     id: String,
     label: String,
     rows: Vec<PaletteRow>,

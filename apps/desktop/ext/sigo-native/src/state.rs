@@ -128,7 +128,7 @@ impl Default for ShellSnapshot {
             last_external_url: String::new(),
             runtime_ready: true,
             automation_active: cfg!(feature = "automation"),
-            connection_state: String::from("disconnected"),
+            connection_state: crate::bindings::labels::ConnectionLabel::Disconnected,
             environment_id: OptionalJsId::default(),
             daemon_pid: 0,
             terminal_font_family: String::from("JetBrains Mono"),

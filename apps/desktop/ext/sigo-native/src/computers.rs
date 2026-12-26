@@ -441,7 +441,7 @@ impl ComputersState {
                     terminal_id: item.terminal_id.clone().into(),
                     title: item.title.clone(),
                     agent: item.agent.clone(),
-                    state: item.state.clone(),
+                    state: item.state.as_str().into(),
                     group: item.group.clone(),
                     space_name,
                 });

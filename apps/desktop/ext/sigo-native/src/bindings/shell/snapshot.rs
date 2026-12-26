@@ -1,4 +1,5 @@
 use crate::binding_id::{JsId, OptionalJsId};
+use crate::bindings::labels::{ConnectionLabel, ControlLabel};
 use crate::menu_probe::MenuItemId;
 use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
@@ -29,7 +30,7 @@ pub struct PaneSummarySnapshot {
     /// Whether this pane currently holds focus.
     pub focused: bool,
     /// Canonical control state label (`Mounting`, `Observing`, `Taking`, `Controlled`, `Unmounted`).
-    pub control_state: String,
+    pub control_state: ControlLabel,
     /// Whether this pane is suppressing input while the terminal reconnects.
     pub input_gated: bool,
     /// Display name of the other holder when `Observing` (empty when none or controlled).
@@ -96,7 +97,7 @@ pub struct ShellSnapshot {
     /// Whether the test-only automation seam is compiled in and active.
     pub automation_active: bool,
     /// Local environment connection state (`disconnected`, `connecting`, `connected`, `reconnecting`, `failed`).
-    pub connection_state: String,
+    pub connection_state: ConnectionLabel,
     /// Connected local environment identifier, or empty while disconnected.
     pub environment_id: OptionalJsId<EnvironmentId>,
     /// Connected Host daemon PID, or `0` while disconnected.

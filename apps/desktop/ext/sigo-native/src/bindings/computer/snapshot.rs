@@ -1,3 +1,4 @@
+use crate::bindings::labels::{CorePhase, DirectoryStatus, PowerStatus};
 use crate::login_item::LoginItemIssue;
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
@@ -47,7 +48,7 @@ pub struct ComputerSnapshot {
     /// `true` during a planned `PrepareRestart` drain (`DP-023`).
     pub planned_restart_in_flight: bool,
     /// `DeskStateCoreLost` phase (`connected`, `not_found`, `grace`, `reconnecting`, `warning`).
-    pub core_phase: String,
+    pub core_phase: CorePhase,
     /// Selected or active local `herdr-core` socket path, if known.
     pub core_socket: String,
     /// Local core source kind (`explicit`, `selected`, `scanned`).
@@ -55,9 +56,9 @@ pub struct ComputerSnapshot {
     /// Number of discovered local `herdr-core` candidates.
     pub core_count: u32,
     /// Directory projection freshness (`fresh`, `syncing`, `stale`; DP-002).
-    pub directory_freshness: String,
+    pub directory_freshness: DirectoryStatus,
     /// Power monitor state (`idle`, `suspended`, `probing`; DP-001).
-    pub power_state: String,
+    pub power_state: PowerStatus,
     /// Whether terminal input may be delivered (false while disconnected/reconnecting).
     pub input_allowed: bool,
     /// Count of degraded daemon modules (`DP-006`).

@@ -12,6 +12,7 @@
 
 use crate::bindings::account::snapshot::AccountStatus;
 pub use crate::bindings::computer::snapshot::{ComputerSnapshot, DegradedModuleSnapshot};
+use crate::bindings::labels::{CorePhase, DirectoryStatus, PowerStatus};
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -68,12 +69,12 @@ impl Default for ComputerSnapshot {
             daemon_pid: 0,
             transport_banner_visible: false,
             planned_restart_in_flight: false,
-            core_phase: String::from("connected"),
+            core_phase: CorePhase::Connected,
             core_socket: String::new(),
             core_source_kind: String::from("scanned"),
             core_count: 0,
-            directory_freshness: String::from("fresh"),
-            power_state: String::from("idle"),
+            directory_freshness: DirectoryStatus::Fresh,
+            power_state: PowerStatus::Idle,
             input_allowed: true,
             degraded_count: 0,
             degraded_summary: String::new(),
@@ -752,14 +753,10 @@ impl ComputerController {
         if !accept(&current) {
             return None;
         }
-        let previous = std::mem::replace(
-            &mut guard.snapshot.core_phase,
-            current.phase.label().to_owned(),
-        );
-        current
-            .directory_freshness
-            .clone_into(&mut guard.snapshot.directory_freshness);
-        Some((previous, current))
+        let previous =
+            std::mem::replace(&mut guard.snapshot.core_phase, current.phase.label().into());
+        guard.snapshot.directory_freshness = current.directory_freshness.into();
+        Some((previous.js_name().to_owned(), current))
     }
 
     /// Projects a core loss as it escalates on time alone. Recovery stays with the stream reader,
@@ -814,10 +811,10 @@ impl ComputerController {
             .unwrap_or_default();
         guard.snapshot.core_count = u32::try_from(state.candidates.len()).unwrap_or(u32::MAX);
         guard.snapshot.core_phase = match state.current.state.as_str() {
-            "reachable" | "connected" => String::from("connected"),
-            "not_found" => String::from("not_found"),
-            _ if state.current.source.sockets.is_empty() => String::from("not_found"),
-            _ => String::from("reconnecting"),
+            "reachable" | "connected" => CorePhase::Connected,
+            "not_found" => CorePhase::NotFound,
+            _ if state.current.source.sockets.is_empty() => CorePhase::NotFound,
+            _ => CorePhase::Reconnecting,
         };
     }
 
@@ -878,7 +875,7 @@ impl ComputerController {
             .unwrap_or(0);
         snap.transport_banner_visible = transport_banner;
         snap.planned_restart_in_flight = planned;
-        snap.power_state = power_state;
+        snap.power_state = power_state.as_str().into();
         snap.open_at_login = login.open_at_login;
         snap.login_item_policy = login.policy;
         snap.login_item_issue = login.issue;
@@ -909,7 +906,7 @@ impl ComputerController {
         snap.input_allowed = service.opens_workbench()
             && !transport_banner
             && env_input_allowed
-            && matches!(snap.core_phase.as_str(), "connected" | "not_found");
+            && matches!(snap.core_phase, CorePhase::Connected | CorePhase::NotFound);
         snap.service = service;
         if *snap == previous {
             let out = snap.clone();
