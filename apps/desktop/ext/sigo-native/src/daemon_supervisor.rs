@@ -348,7 +348,7 @@ impl ComputerController {
         selection: &crate::menu_probe::MenuItemId,
     ) -> Result<TraySnapshot, ShellError> {
         let _ = self.menu_bar.record_click(selection);
-        match TrayCommand::parse(selection) {
+        match TrayCommand::parse(selection.as_ref()) {
             Some(TrayCommand::Open) => {
                 let _ = self.activate_window().await;
             }

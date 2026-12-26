@@ -2452,7 +2452,7 @@ async fn handle_tray_click(
             }
         }
     }
-    if TrayCommand::parse(&item).is_some() {
+    if TrayCommand::parse(item.as_ref()).is_some() {
         return match computer.click_tray_item(&item).await {
             Ok(tray) => match store.dispatch(ShellIntent::TriggerTrayItem { id: item.into() }) {
                 Ok(snapshot) => RpcResponse::ok(

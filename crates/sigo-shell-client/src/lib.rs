@@ -8,16 +8,19 @@
 mod coalesce;
 mod computer_place;
 pub mod computers;
+pub mod deep_link;
 mod error;
 mod features;
 pub mod files;
 mod inbox;
 mod layout;
+pub mod operation_approvals;
 mod palette;
 mod ports;
 mod projection;
 mod sidebar_chrome;
 mod slices;
+pub mod tray;
 pub mod workbench;
 
 pub use coalesce::{
