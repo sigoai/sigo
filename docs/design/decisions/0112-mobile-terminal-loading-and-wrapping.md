@@ -7,6 +7,8 @@ date: 2026-12-11
 
 # 0112 Mobile terminal loading uses the Sigo mark and long lines wrap in Observing
 
+> 2026-12-26: the section on wrapping is replaced by [0207](./0207-the-phone-fits-the-terminal-it-opens.md). The phone gives a terminal its own size on opening, and the program wraps its own output.
+
 ## Background
 
 On mobile, opening a terminal shows a spinner above the viewport. Observing a wide terminal can require a horizontal gesture on every long line. The useful reading width is usually narrower than the running program's terminal grid.

@@ -35,7 +35,7 @@ A [Terminal Peek](../design/decisions/0083-terminal-peek.md) opens in Observing.
 
 - With Sigo and Herdr App side by side, PTY size belongs to the app whose pane the user last clicked, focused, or typed in; switching windows alone changes nothing, and the other side pads until the user clicks its screen.
 - Opening a terminal resizes the PTY because the opened pane gets keyboard focus. A terminal another viewer resized during this mount stays at their size when it merely becomes visible.
-- Mobile (Expo native) follows its own input-first rules separately from the Web input layer.
+- Mobile follows the same rules ([decision 0207](../design/decisions/0207-the-phone-fits-the-terminal-it-opens.md)): opening a terminal and raising the keyboard for it claim, and so does input. A page shows one terminal, so there is no focus to move between panes, and a drag on the screen only scrolls. Editing a draft in the message box claims nothing; sending it does.
 
 ## 2026-12-02 revision (ADR-0028)
 

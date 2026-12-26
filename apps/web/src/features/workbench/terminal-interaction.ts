@@ -4,7 +4,7 @@ import type {
   TerminalMachine,
   TerminalRenderer,
 } from "@sigo/terminal-engine/bindings";
-import { INFO } from "@sigo/terminal-vt/layout";
+import { INFO } from "@sigo/terminal-engine/layout";
 
 import type { TerminalFiles } from "../files/terminal-files.ts";
 import { copyText, writeProgramCopy } from "./terminal-copy.ts";

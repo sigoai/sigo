@@ -67,8 +67,6 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
     terminal.allowTerminalReplies = allowed
   }
 
-  fun readObserverSnapshot(): String? = terminal.readObserverSnapshot()
-
   fun focusObservedInput(): Boolean = terminal.focusObservedInput()
 
   fun blurObservedInput() = terminal.blurObservedInput()

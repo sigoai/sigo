@@ -8,8 +8,7 @@ import {
   INFO,
   decodeExtras,
   rawRowText,
-} from "@sigo/terminal-vt/layout";
-
+} from "./layout.ts";
 import type { VtCursor } from "./vt-types.ts";
 
 /** Cursor state from a screen capture. */

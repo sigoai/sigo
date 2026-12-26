@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { CELL_WORDS, EXTRA_WORDS, INFO, INFO_WORDS } from "@sigo/terminal-vt/layout";
+import { CELL_WORDS, EXTRA_WORDS, INFO, INFO_WORDS } from "@sigo/terminal-engine/layout";
 import { expect, test } from "vitest";
 
 import { readLines } from "./terminal-lines.ts";

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { INFO, INFO_WORDS, PLACEMENT, PLACEMENT_WORDS } from "@sigo/terminal-vt/layout";
+import { INFO, INFO_WORDS, PLACEMENT, PLACEMENT_WORDS } from "@sigo/terminal-engine/layout";
 import { expect, test } from "vitest";
 
 import { PlacedImages } from "./placed-images.ts";

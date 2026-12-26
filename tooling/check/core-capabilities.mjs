@@ -57,8 +57,12 @@ export const CORE_CAPABILITIES = {
     ],
     Mobile: [
       mobile(
-        "terminal-observer-replay.test.tsx",
-        "projects flowing output at the phone width and reads logical lines without taking control",
+        "terminal-observer.test.tsx",
+        "waits for the native parser grid before writing the first replay",
+      ),
+      mobile(
+        "terminal-observer-claim.test.tsx",
+        "claims once on opening, before the first screen, and hides the screen until it has this device's size",
       ),
     ],
     Desktop: [
@@ -82,7 +86,7 @@ export const CORE_CAPABILITIES = {
     Mobile: [
       mobile(
         "terminal-observer-input-surface.test.tsx",
-        "the first key typed takes control, and Return sends Enter",
+        "keys go out at once after opening, and the first key takes control back from another device",
       ),
       mobile(
         "terminal-observer-input-surface.test.tsx",

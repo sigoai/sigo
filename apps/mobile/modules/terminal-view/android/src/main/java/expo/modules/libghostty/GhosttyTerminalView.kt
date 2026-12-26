@@ -384,9 +384,6 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     onInputModes?.invoke(modes)
   }
 
-  fun readObserverSnapshot(): String? =
-    GhosttyVt.nativeObserverSnapshot(handle, fontSizeDp)?.toString(Charsets.UTF_8)
-
   fun focusObservedInput(): Boolean {
     if (readOnly || handle == 0L || finished || !requestFocus()) return false
     context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)

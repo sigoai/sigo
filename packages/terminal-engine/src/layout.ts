@@ -79,19 +79,10 @@ export function cellWidth(style: number): number {
   return (style >>> 8) & 3;
 }
 
-/** Underline style: 0 none, 1 single, 2 double, 3 curly, 4 dotted, 5 dashed. */
-export function underlineStyle(style: number): number {
-  return (style >>> 13) & 7;
-}
-
 export type CellColor =
   | { readonly kind: "default" }
   | { readonly kind: "palette"; readonly index: number }
   | { readonly kind: "rgb"; readonly rgb: number };
-
-export function encodeRgbColor(rgb: number): number {
-  return 0x0200_0000 | (rgb & 0xff_ffff);
-}
 
 export function decodeColor(word: number): CellColor {
   const tag = (word >>> 24) & 3;
@@ -165,14 +156,6 @@ export function decodeExtras(extras: Uint32Array, offset = 0): RowExtras {
     truncated: (head & 0x8000_0000) !== 0,
     wrapped: (head & 0x4000_0000) !== 0,
   };
-}
-
-/**
- * Text of a row: skips wide-character spacer tails and wrap spacers, treats empty cells as spaces, reassembles multi-codepoint graphemes, and trims trailing whitespace.
- * `cells` starts at the first cell of the row (cols * CELL_WORDS u32s).
- */
-export function rowText(cells: Uint32Array, cols: number, extras: RowExtras, offset = 0): string {
-  return rawRowText(cells, cols, extras, offset).trimEnd();
 }
 
 /** Same as rowText, but preserves trailing whitespace (trailing spaces belong to the logical line when unwrapping soft-wrapped lines). */

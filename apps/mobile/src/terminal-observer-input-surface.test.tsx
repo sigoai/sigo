@@ -1,5 +1,6 @@
+import type { TerminalGrid } from "@sigo/terminals/contract";
 import { ImageManipulator } from "expo-image-manipulator";
-import { act, createElement, Fragment, useImperativeHandle, type ReactNode, type Ref } from "react";
+import { act, type ReactNode } from "react";
 import { type TestInstance } from "test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -31,16 +32,10 @@ const keyboard = vi.hoisted(() => {
     },
   };
 });
-const { previewLink, readObserverSnapshot, openURL, writeTerminal, scrollToOffset } = vi.hoisted(
-  () => ({
-    previewLink:
-      vi.fn<(title: string, message: string, buttons: { onPress?: () => void }[]) => void>(),
-    writeTerminal: vi.fn<() => Promise<string | undefined>>(),
-    readObserverSnapshot: vi.fn<() => Promise<string | null>>(),
-    openURL: vi.fn(async (_url: string) => undefined),
-    scrollToOffset: vi.fn(),
-  }),
-);
+const { readParserGrid, writeTerminal } = vi.hoisted(() => ({
+  readParserGrid: vi.fn<() => Promise<TerminalGrid | null>>(),
+  writeTerminal: vi.fn<() => Promise<string | undefined>>(),
+}));
 
 vi.mock("react-native-reanimated", async () => {
   const { createReanimatedMock } = await import("./test/reanimated.ts");
@@ -76,7 +71,7 @@ vi.mock("expo", async () => {
           () => ({
             write: writeTerminal,
             viewportText: async () => "",
-            readObserverSnapshot,
+            parserGrid: readParserGrid,
             focusObservedInput: nativeInput.focus,
             blurObservedInput: nativeInput.blur,
           }),
@@ -94,35 +89,12 @@ vi.mock("react-native", () => ({
     isReduceMotionEnabled: async () => true,
   },
   ActivityIndicator: "ActivityIndicator",
-  Alert: { alert: previewLink },
   AppState: {
     currentState: "active",
     addEventListener: () => ({ remove: () => undefined }),
   },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
   Keyboard: keyboard,
-  FlatList: ({
-    data,
-    renderItem,
-    keyExtractor,
-    ref,
-    ...props
-  }: {
-    data: unknown[];
-    renderItem: (info: { item: unknown; index: number }) => ReactNode;
-    keyExtractor: (item: unknown) => string;
-    ref?: Ref<unknown>;
-  }) => {
-    useImperativeHandle(ref, () => ({ scrollToOffset, scrollToEnd: vi.fn() }));
-    return createElement(
-      "FlatList",
-      props,
-      data.map((item, index) => (
-        <Fragment key={keyExtractor(item)}>{renderItem({ item, index })}</Fragment>
-      )),
-    );
-  },
-  Linking: { openURL },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
   StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles },
@@ -226,13 +198,13 @@ describe("terminal input: the terminal takes keys, the message box opens above t
     channel.input.mockResolvedValue(undefined);
     vi.mocked(openTerminalChannel).mockReset();
     writeTerminal.mockReset().mockResolvedValue(undefined);
-    readObserverSnapshot.mockReset().mockResolvedValue(null);
+    readParserGrid.mockReset().mockResolvedValue(null);
     nativeInput.focus.mockClear();
     nativeInput.blur.mockClear();
   });
   afterEach(() => act(() => keyboard.emit("keyboardDidHide")));
 
-  /** Opens a terminal another device controls; `take` hands control to this device. */
+  /** Opens a terminal another device controls; every `take` hands control to this device, the one from opening too. */
   async function observe(props: Partial<HarnessProps> = {}) {
     const stream = new TerminalStream();
     vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
@@ -260,6 +232,14 @@ describe("terminal input: the terminal takes keys, the message box opens above t
       stream.push(dataEvent);
     });
     await flush();
+    await flush();
+    const openingTakes = channel.take.mock.calls.map(([grid]) => grid);
+    channel.take.mockClear();
+    /** Another device takes control. */
+    const loseControl = async () => {
+      act(() => stream.push(controlEvent("other", 3)));
+      await flush();
+    };
     const only = (type: string): TestInstance => {
       const matches = renderer.container.queryAll((node) => node.type === type);
       expect(matches).toHaveLength(1);
@@ -300,6 +280,8 @@ describe("terminal input: the terminal takes keys, the message box opens above t
       type,
       key,
       close,
+      loseControl,
+      openingTakes,
       native: () => byTestID(renderer, "native-terminal"),
       box: () => only("TerminalMessageBox"),
       toggleBox: () => run(() => bar().props.onToggleMessageBox()),
@@ -324,8 +306,13 @@ describe("terminal input: the terminal takes keys, the message box opens above t
     },
   );
 
-  it("the first key typed takes control, and Return sends Enter", async () => {
-    const { type, close } = await observe();
+  it("keys go out at once after opening, and the first key takes control back from another device", async () => {
+    const { type, close, loseControl, openingTakes } = await observe();
+    expect(openingTakes).toEqual([{ cols: 20, rows: 8 }]);
+    await type("a");
+    expect(channel.take).not.toHaveBeenCalled();
+    channel.input.mockClear();
+    await loseControl();
     expect(channel.take).not.toHaveBeenCalled();
     await type("l");
     expect(channel.take).toHaveBeenCalledTimes(1);
@@ -336,7 +323,8 @@ describe("terminal input: the terminal takes keys, the message box opens above t
   });
 
   it("IME text neither takes control nor is sent until it is committed, and then goes as it is (SIGO-721)", async () => {
-    const { native, type, close } = await observe();
+    const { native, type, close, loseControl } = await observe();
+    await loseControl();
     // The native view keeps text being composed to itself: no input event fires.
     expect(native().props.readOnly).toBe(false);
     await flush();
@@ -367,10 +355,11 @@ describe("terminal input: the terminal takes keys, the message box opens above t
   });
 
   it("writing a draft does not take control; Send does, and an empty draft presses Enter", async () => {
-    const { box, count, run, toggleBox, close } = await observe({
+    const { box, count, run, toggleBox, close, loseControl } = await observe({
       messageBoxOpen: true,
       initialDraft: "",
     });
+    await loseControl();
     act(() => box().props.onChangeText("run the tests"));
     await flush();
     expect(channel.take).not.toHaveBeenCalled();
@@ -637,7 +626,8 @@ describe("terminal input: the terminal takes keys, the message box opens above t
   });
 
   it("a covered page takes no keys", async () => {
-    const { native, type, close } = await observe({ visible: false });
+    const { native, type, close, openingTakes } = await observe({ visible: false });
+    expect(openingTakes).toEqual([]);
     expect(native().props.readOnly).toBe(true);
     await type("x");
     expect(channel.input).not.toHaveBeenCalled();

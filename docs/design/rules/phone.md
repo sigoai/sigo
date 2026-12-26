@@ -1,6 +1,6 @@
 # Rules: phone and tablet
 
-What holds **now** on iOS, iPadOS and Android. Decisions [0014](../decisions/0014-swipe-harmless-actions-only.md), [0126](../decisions/0126-mobile-native-pinned-navigation-bars.md), [0177](../decisions/0177-the-phone-follows-the-same-line.md), [0201](../decisions/0201-the-phone-computers-page.md), [0202](../decisions/0202-the-phone-spaces-page.md) and [0200](../decisions/0200-terminal-input-like-herdr.md) say why. How answers work is in [answering](./answering.md).
+What holds **now** on iOS, iPadOS and Android. Decisions [0014](../decisions/0014-swipe-harmless-actions-only.md), [0126](../decisions/0126-mobile-native-pinned-navigation-bars.md), [0177](../decisions/0177-the-phone-follows-the-same-line.md), [0201](../decisions/0201-the-phone-computers-page.md), [0202](../decisions/0202-the-phone-spaces-page.md) [0200](../decisions/0200-terminal-input-like-herdr.md) and [0207](../decisions/0207-the-phone-fits-the-terminal-it-opens.md) say why. How answers work is in [answering](./answering.md).
 
 ## The test
 
@@ -24,6 +24,7 @@ What holds **now** on iOS, iPadOS and Android. Decisions [0014](../decisions/001
 | T12 | iPad has a sidebar with the three places as one tree, where a Space opens in place, at touch size, and one card beside it. Nothing exists only there.                                                                                                                                                                                                                                         |
 | T13 | Text is `fg` or `fg-muted`, which keeps 4.5:1 on every surface of the phone. `fg-subtle` is below 4.5:1 on the phone, so it is only for icons and spinners. What is offline has a gray mark and says so.                                                                                                                                                                                      |
 | T14 | Spaces is a list of names: a computer is a heading, a Space one row that leads to its page, a worktree a row indented under its Space. The row says what needs you or works inside; it never opens in place. A Remote machine has a small heading and a list of its own. Rows keep the order of the tabs. With more than one computer the bar has a filter.                                   |
+| T15 | **Whoever opens a terminal sees it fitted.** Opening it on the phone, or raising the keyboard for it, gives the program the phone's size; nothing else takes it from another device. The program wraps its own output, the phone never does.                                                                                                                                                  |
 
 ## Not settled
 

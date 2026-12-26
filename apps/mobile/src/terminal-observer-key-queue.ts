@@ -29,7 +29,7 @@ export function createKeyQueue(ctx: {
   readonly setLost: (value: undefined) => void;
   readonly setOtherInput: (value: undefined) => void;
   readonly setOperationError: (message: string) => void;
-  readonly takeControl: (showOperation: boolean) => Promise<boolean>;
+  readonly takeControl: (reason: "keys") => Promise<boolean>;
   readonly runCommand: (
     command: ChannelCommand,
     submitted?: DraftSubmission,
@@ -124,7 +124,7 @@ export function createKeyQueue(ctx: {
       flushKeys(connection);
       return;
     }
-    void takeControl(false).then((taken) => {
+    void takeControl("keys").then((taken) => {
       if (taken) flushKeys(connection);
       else abandonQueuedInput(connection);
     });
@@ -153,6 +153,10 @@ export function createKeyQueue(ctx: {
   };
 }
 
+/**
+ * Discards undelivered keys and the queued draft when a take-control fails, so they never replay on a future control
+ * event (SIGO-202 A2). The user looks at the screen and enters them again.
+ */
 export function abandonQueuedInput(connection: Viewer) {
   delete connection.keys;
   delete connection.resend;

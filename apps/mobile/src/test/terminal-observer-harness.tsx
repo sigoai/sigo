@@ -231,16 +231,6 @@ export function toolsMenu(renderer: Root): TestInstance {
   return matches[0] as TestInstance;
 }
 
-export const flowCapture = (lines: string[], grid = { cols: 20, rows: 8 }) =>
-  JSON.stringify({
-    layout: "flow",
-    ...grid,
-    rowsInHistory: lines.map((line) => ({
-      wrapped: false,
-      cells: Array.from(line, (text) => ({ text, columns: text === "界" ? 2 : 1, style: 0 })),
-    })),
-  });
-
 export const LOCAL_CORE_OK: LocalCoreStatus = {
   state: "connected",
   generation: 1,

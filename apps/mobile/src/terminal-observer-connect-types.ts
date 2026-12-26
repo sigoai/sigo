@@ -7,7 +7,6 @@ import type { MobileEnvironmentProjectionState } from "./environment/environment
 import { type AccessRefusal } from "./environment/join.ts";
 import { type ChannelControl } from "./terminal-channel.ts";
 import type { TerminalLink } from "./terminal-link.ts";
-import type { ObserverFrame } from "./terminal-observer-frame.ts";
 import {
   MobileTerminalResume,
   type GridMetrics,
@@ -53,5 +52,4 @@ export interface ObserverConnectionOptions {
   readonly setObservedGrid: (metrics: GridMetrics | undefined) => void;
   readonly setLastFrameAt: (value: number | undefined) => void;
   readonly setRetryExhausted: (value: boolean) => void;
-  readonly setObserverFrame: (frame: ObserverFrame | undefined) => void;
 }

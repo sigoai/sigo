@@ -1,6 +1,6 @@
+import { CELL_WORDS, CURSOR, EXTRA_WORDS, INFO, INFO_WORDS } from "@sigo/terminal-engine/layout";
 // @vitest-environment node
 import type { ScreenUpdate, VtHistory } from "@sigo/terminal-engine/parser";
-import { CELL_WORDS, CURSOR, EXTRA_WORDS, INFO, INFO_WORDS } from "@sigo/terminal-vt/layout";
 import { expect, test } from "vitest";
 
 import { ScreenComposer } from "./screen-composer.ts";

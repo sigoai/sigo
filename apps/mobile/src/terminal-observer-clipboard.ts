@@ -18,7 +18,6 @@ const QUICK_BASE64_LENGTH = 1024 * 1024;
 export function useTerminalClipboard(ctx: {
   readonly clipboard: MutableRefObject<TerminalClipboardOperation | undefined>;
   readonly terminal: MutableRefObject<TerminalSurface | null>;
-  readonly flowView: MutableRefObject<{ readText(): string } | null>;
   readonly draftRevision: MutableRefObject<number>;
   readonly draftSelection: MutableRefObject<DraftSelection | undefined>;
   readonly draft: string;
@@ -30,7 +29,7 @@ export function useTerminalClipboard(ctx: {
   readonly setPasteSelection: (selection: DraftSelection | undefined) => void;
   readonly setScreenText: (text: string | undefined) => void;
 }) {
-  const { clipboard, terminal, flowView, draftRevision, draftSelection, draft } = ctx;
+  const { clipboard, terminal, draftRevision, draftSelection, draft } = ctx;
 
   /** Needs no connection: what is pasted waits in the message box. */
   function startPaste() {
@@ -69,10 +68,6 @@ export function useTerminalClipboard(ctx: {
 
   async function readScreen() {
     clipboard.current?.cancel();
-    if (flowView.current) {
-      ctx.setScreenText(flowView.current.readText());
-      return;
-    }
     try {
       const screen = await terminal.current?.viewportText();
       if (screen !== undefined) ctx.setScreenText(screen);

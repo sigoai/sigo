@@ -1,4 +1,4 @@
-// Terminal observer native frame: the mounted libghostty view, flow reading layer, pinch preview, and frame states.
+// Terminal observer native frame: the mounted libghostty view, pinch preview, and frame states.
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
@@ -11,7 +11,6 @@ import { terminalObserverStyles as styles } from "./terminal-observer-styles.ts"
 import { NativeTerminal } from "./terminal-observer-surface.ts";
 import { TerminalViewportScroll } from "./terminal-viewport-scroll.tsx";
 import { decodeTerminalModes, StatePanel } from "./ui/index.ts";
-import { TerminalFlowView } from "./ui/patterns/terminal-flow/TerminalFlowView.tsx";
 import { BrandLoadingMark } from "./ui/primitives/brand-loading-mark/BrandLoadingMark.tsx";
 
 export function TerminalObserverTerminalView({
@@ -25,10 +24,6 @@ export function TerminalObserverTerminalView({
 }) {
   const {
     terminal,
-    flowView,
-    getReadingPosition,
-    saveReadingPosition,
-    clipboard: clipboardRef,
     metrics: metricsRef,
     bounds: boundsRef,
     waiting: waitingRef,
@@ -36,12 +31,10 @@ export function TerminalObserverTerminalView({
     fontGesture,
     previewFontSize,
     fontScale,
-    baseFontPoints,
     terminalColors,
     terminalElevation,
-    displayedFlow,
     observedGrid,
-    preferredGrid,
+    opening,
     viewport,
     frameHeight,
     bottomAligned,
@@ -72,7 +65,7 @@ export function TerminalObserverTerminalView({
         <View style={[styles.terminalPane, { backgroundColor: terminalColors.background }]}>
           <TerminalViewportScroll
             grid={
-              !displayedFlow && ((status === "observing" && !controlling) || reconnectingWithFrame)
+              (status === "observing" && !controlling) || reconnectingWithFrame
                 ? observedGrid && {
                     cols: observedGrid.cols,
                     cellWidth: observedGrid.cellWidth * fontScale,
@@ -84,7 +77,6 @@ export function TerminalObserverTerminalView({
               setFrameHeight(nativeEvent.layout.height);
               measureGrid();
             }}
-            covered={displayedFlow !== undefined}
           >
             <ScrollView
               nestedScrollEnabled
@@ -157,31 +149,6 @@ export function TerminalObserverTerminalView({
               </View>
             </ScrollView>
           </TerminalViewportScroll>
-          {displayedFlow && observedGrid && preferredGrid && baseFontPoints !== undefined && (
-            <TerminalFlowView
-              ref={flowView}
-              getReadingPosition={getReadingPosition}
-              saveReadingPosition={saveReadingPosition}
-              pixel={observedGrid.pixel}
-              flow={displayedFlow}
-              cellWidth={observedGrid.cellWidth * fontScale}
-              cellHeight={observedGrid.cellHeight * fontScale}
-              fontPoints={Math.min(baseFontPoints, observedGrid.cellWidth / 0.6) * fontScale}
-              visibleRows={preferredGrid.rows}
-              background={terminalColors.background}
-              foreground={terminalColors.foreground}
-              onReadText={(text) => {
-                clipboardRef.current?.cancel();
-                setScreenText(text);
-              }}
-              {...(terminalTakesKeys &&
-                !sendDisabled && {
-                  onFocusInput: () => {
-                    void terminal.current?.focusObservedInput().catch(() => undefined);
-                  },
-                })}
-            />
-          )}
           {lastFrameAt !== undefined && bannerVisible && (
             // Native terminal is a Metal surface: do not apply opacity to its container (prevents rendering); dim with a matching translucent scrim.
             <View
@@ -210,6 +177,14 @@ export function TerminalObserverTerminalView({
           )}
         </View>
       </GestureDetector>
+      {opening && (
+        // The first screen at another device's width stays out of sight, also while the opening is quiet about a retry.
+        <View
+          testID="terminal-cover"
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: terminalColors.background }]}
+        />
+      )}
       {showCenteredLoading && (
         <View
           testID="terminal-loading"

@@ -1,12 +1,5 @@
-import {
-  act,
-  createElement,
-  Fragment,
-  useImperativeHandle,
-  useState,
-  type ReactNode,
-  type Ref,
-} from "react";
+import type { TerminalGrid } from "@sigo/terminals/contract";
+import { act, useState, type ReactNode } from "react";
 import { type Root } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -36,16 +29,10 @@ const keyboard = vi.hoisted(() => {
     },
   };
 });
-const { previewLink, readObserverSnapshot, openURL, writeTerminal, scrollToOffset } = vi.hoisted(
-  () => ({
-    previewLink:
-      vi.fn<(title: string, message: string, buttons: { onPress?: () => void }[]) => void>(),
-    writeTerminal: vi.fn<() => Promise<string | undefined>>(),
-    readObserverSnapshot: vi.fn<() => Promise<string | null>>(),
-    openURL: vi.fn(async (_url: string) => undefined),
-    scrollToOffset: vi.fn(),
-  }),
-);
+const { readParserGrid, writeTerminal } = vi.hoisted(() => ({
+  readParserGrid: vi.fn<() => Promise<TerminalGrid | null>>(),
+  writeTerminal: vi.fn<() => Promise<string | undefined>>(),
+}));
 
 vi.mock("react-native-reanimated", async () => {
   const { createReanimatedMock } = await import("./test/reanimated.ts");
@@ -81,7 +68,7 @@ vi.mock("expo", async () => {
           () => ({
             write: writeTerminal,
             viewportText: async () => "",
-            readObserverSnapshot,
+            parserGrid: readParserGrid,
             focusObservedInput: async () => true,
             blurObservedInput: async () => undefined,
           }),
@@ -99,35 +86,12 @@ vi.mock("react-native", () => ({
     isReduceMotionEnabled: async () => true,
   },
   ActivityIndicator: "ActivityIndicator",
-  Alert: { alert: previewLink },
   AppState: {
     currentState: "active",
     addEventListener: () => ({ remove: () => undefined }),
   },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
   Keyboard: keyboard,
-  FlatList: ({
-    data,
-    renderItem,
-    keyExtractor,
-    ref,
-    ...props
-  }: {
-    data: unknown[];
-    renderItem: (info: { item: unknown; index: number }) => ReactNode;
-    keyExtractor: (item: unknown) => string;
-    ref?: Ref<unknown>;
-  }) => {
-    useImperativeHandle(ref, () => ({ scrollToOffset, scrollToEnd: vi.fn() }));
-    return createElement(
-      "FlatList",
-      props,
-      data.map((item, index) => (
-        <Fragment key={keyExtractor(item)}>{renderItem({ item, index })}</Fragment>
-      )),
-    );
-  },
-  Linking: { openURL },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
   StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles },
@@ -230,7 +194,7 @@ describe("terminal modes reported by the native view", () => {
   };
 
   beforeEach(() => {
-    readObserverSnapshot.mockReset().mockResolvedValue(null);
+    readParserGrid.mockReset().mockResolvedValue(null);
     writeTerminal.mockReset().mockResolvedValue(undefined);
     for (const fn of Object.values(channel)) fn.mockClear();
     channel.take.mockReset();

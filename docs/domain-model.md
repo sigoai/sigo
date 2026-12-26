@@ -353,7 +353,7 @@ crates/              native Rust workspace (5-layer DAG, ADR-0079 to ADR-0087)
                      apps/desktop/ext/sigo-native (Desktop composition root, nsh.json "rust")
 
 packages/
-  desktop-bridge/ relay-tunnel/ terminal-vt/ terminal-engine/ streaming-render/ code-view/
+  desktop-bridge/ relay-tunnel/ terminal-engine/ streaming-render/ code-view/
   sqlite-store/ daemon-protocol/ secure-channel/
   collab/ state/ commands/ keymap/ design-tokens/ brand/ golden-vectors/
 ```

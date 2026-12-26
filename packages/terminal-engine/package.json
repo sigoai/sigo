@@ -10,6 +10,11 @@
       "types": "./src/bindings.ts",
       "import": "./dist/bindings.js"
     },
+    "./layout": {
+      "@sigo/source": "./src/layout.ts",
+      "types": "./src/layout.ts",
+      "import": "./dist/layout.js"
+    },
     "./parser": {
       "@sigo/source": "./src/parser.ts",
       "types": "./src/parser.ts",
@@ -22,9 +27,6 @@
     "build:static": "node ../../tooling/check/build-static-exports.mjs",
     "build:wasm": "node scripts/build-wasm.ts",
     "types:check": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@sigo/terminal-vt": "workspace:*"
   },
   "devDependencies": {
     "@sigo/typescript-config": "workspace:*",

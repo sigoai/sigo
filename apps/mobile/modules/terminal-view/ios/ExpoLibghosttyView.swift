@@ -111,12 +111,9 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
     session?.readViewportText() ?? ""
   }
 
-  func readObserverSnapshot(completion: @escaping @Sendable (String?) -> Void) {
-    guard let session else {
-      completion(nil)
-      return
-    }
-    session.readObserverSnapshot(completion: completion)
+  /// The parser's grid, which can lag behind the size that `onResize` reports.
+  func parserGrid() -> [String: Int]? {
+    session?.parserGrid().map { ["cols": $0.columns, "rows": $0.rows] }
   }
 
   func focusObservedInput() -> Bool {

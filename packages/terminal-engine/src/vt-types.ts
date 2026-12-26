@@ -1,6 +1,6 @@
 // Public value types exposed by the wasm VT wrapper (parser.ts). Kept separate so the runtime and
 // terminal implementations stay focused on wasm calls.
-import type { CursorStyle } from "@sigo/terminal-vt/layout";
+import type { CursorStyle } from "./layout.ts";
 
 /**
  * Pixels of one kitty image (copied, safe to retain): 8-bit RGBA, straight alpha, `width` x `height`. `imageWidth` x `imageHeight`

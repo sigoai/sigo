@@ -134,22 +134,6 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
         }
     }
 
-    /// Capture immutable cell data from the renderer's existing parser.
-    /// Run the read on the same serial queue as incoming bytes.
-    public func readObserverSnapshot(completion: @escaping @Sendable (String?) -> Void) {
-        surfaceAccess.afterPendingOutput { [self] in
-            let snapshot: String? = surfaceAccess.withCurrentSurface { surface -> String? in
-                var result = ghostty_text_s()
-                guard ghostty_surface_read_observer_snapshot(surface, &result) else { return nil }
-                defer { ghostty_surface_free_text(surface, &result) }
-                guard let bytes = result.text else { return nil }
-                let data = Data(bytes: bytes, count: Int(result.text_len))
-                return String(data: data, encoding: .utf8)
-            } ?? nil
-            completion(snapshot)
-        }
-    }
-
     func updateViewport(_ size: TerminalGridMetrics) {
         TerminalDebugLog.log(.metrics, "in-memory viewport update \(size.debugSummary)")
         dispatchResize(InMemoryTerminalViewport(
@@ -198,6 +182,14 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
             completion(surfaceAccess.withCurrentSurface { surface in
                 ghostty_surface_input_modes(surface)
             })
+        }
+    }
+
+    /// The grid the parser has now; it follows the view's size on Ghostty's IO thread. Nil without a surface.
+    public func parserGrid() -> (columns: Int, rows: Int)? {
+        surfaceAccess.withCurrentSurface { surface in
+            let grid = ghostty_surface_parser_grid(surface)
+            return (columns: Int(grid >> 16), rows: Int(grid & 0xffff))
         }
     }
 

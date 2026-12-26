@@ -82,13 +82,13 @@ On physical iOS, `logs start` and `logs clear --restart` relaunch the app, and `
 
 ## 3. Targeted Verification Scenarios
 
-Always verify input and PTY dimensions against `$ROOT/probe.sock` (`{pid, grid, keys}`), never screenshots alone. The terminal takes the system keyboard itself; the message box is a card opened and closed with the last button of the key bar ([decision 0200](../../../docs/design/decisions/0200-terminal-input-like-herdr.md)). Editing a draft does **not** take control; sending it, a key bar key, and typing into the terminal do.
+Always verify input and PTY dimensions against `$ROOT/probe.sock` (`{pid, grid, keys}`), never screenshots alone. The terminal takes the system keyboard itself; the message box is a card opened and closed with the last button of the key bar ([decision 0200](../../../docs/design/decisions/0200-terminal-input-like-herdr.md)). Opening the terminal and raising its keyboard take control at the phone's size and send nothing ([decision 0207](../../../docs/design/decisions/0207-the-phone-fits-the-terminal-it-opens.md)). Editing a draft does **not** take control; sending it, a key bar key, and typing into the terminal do.
 
 ### Viewing & Text Panel
 
 - Open `acceptance-probe` and wait for screen output and `Read screen text` to become ready.
 - Confirm there is no standalone "Take control" button and no `read-only` label.
-- Confirm `keys` stays empty, `pid` stays unchanged, and opening/panning while observing does not resize core's `grid`.
+- Confirm that opening changes core's `grid` to the phone's size, that `keys` stays empty and `pid` unchanged, and that panning or returning from the background does not resize it again.
 - Open the selectable screen-text panel, return, and confirm the terminal remains intact. (VoiceOver/TalkBack speech must be tested directly rather than inferred from the a11y tree.)
 
 ### Draft, Implicit Takeover & CJK Input

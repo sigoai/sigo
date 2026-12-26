@@ -1,4 +1,5 @@
-import { act, createElement, Fragment, useImperativeHandle, type ReactNode, type Ref } from "react";
+import type { TerminalGrid } from "@sigo/terminals/contract";
+import { act, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EnvironmentError } from "./environment-api.ts";
@@ -24,16 +25,10 @@ const keyboard = vi.hoisted(() => {
     },
   };
 });
-const { previewLink, readObserverSnapshot, openURL, writeTerminal, scrollToOffset } = vi.hoisted(
-  () => ({
-    previewLink:
-      vi.fn<(title: string, message: string, buttons: { onPress?: () => void }[]) => void>(),
-    writeTerminal: vi.fn<() => Promise<string | undefined>>(),
-    readObserverSnapshot: vi.fn<() => Promise<string | null>>(),
-    openURL: vi.fn(async (_url: string) => undefined),
-    scrollToOffset: vi.fn(),
-  }),
-);
+const { readParserGrid, writeTerminal } = vi.hoisted(() => ({
+  readParserGrid: vi.fn<() => Promise<TerminalGrid | null>>(),
+  writeTerminal: vi.fn<() => Promise<string | undefined>>(),
+}));
 
 vi.mock("react-native-reanimated", async () => {
   const { createReanimatedMock } = await import("./test/reanimated.ts");
@@ -69,7 +64,7 @@ vi.mock("expo", async () => {
           () => ({
             write: writeTerminal,
             viewportText: async () => "",
-            readObserverSnapshot,
+            parserGrid: readParserGrid,
             focusObservedInput: async () => true,
             blurObservedInput: async () => undefined,
           }),
@@ -87,35 +82,12 @@ vi.mock("react-native", () => ({
     isReduceMotionEnabled: async () => true,
   },
   ActivityIndicator: "ActivityIndicator",
-  Alert: { alert: previewLink },
   AppState: {
     currentState: "active",
     addEventListener: () => ({ remove: () => undefined }),
   },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
   Keyboard: keyboard,
-  FlatList: ({
-    data,
-    renderItem,
-    keyExtractor,
-    ref,
-    ...props
-  }: {
-    data: unknown[];
-    renderItem: (info: { item: unknown; index: number }) => ReactNode;
-    keyExtractor: (item: unknown) => string;
-    ref?: Ref<unknown>;
-  }) => {
-    useImperativeHandle(ref, () => ({ scrollToOffset, scrollToEnd: vi.fn() }));
-    return createElement(
-      "FlatList",
-      props,
-      data.map((item, index) => (
-        <Fragment key={keyExtractor(item)}>{renderItem({ item, index })}</Fragment>
-      )),
-    );
-  },
-  Linking: { openURL },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
   StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles },
@@ -209,10 +181,7 @@ describe("TerminalObserver 断线保帧", () => {
   beforeEach(() => {
     mounts.count = 0;
     terminalFontSizeStore.clear();
-    readObserverSnapshot.mockReset().mockResolvedValue(null);
-    openURL.mockClear();
-    previewLink.mockClear();
-    scrollToOffset.mockClear();
+    readParserGrid.mockReset().mockResolvedValue(null);
     writeTerminal.mockReset().mockResolvedValue(undefined);
     for (const fn of Object.values(channel)) fn.mockClear();
     channel.take.mockReset();
@@ -288,7 +257,8 @@ describe("TerminalObserver 断线保帧", () => {
     expect(position()[0]?.props.accessibilityLabel).toBe(
       "Viewport position: left, 120 columns total",
     );
-    expect(channel.take).not.toHaveBeenCalled();
+    // Opening asked once and was refused; panning and layout changes ask for nothing.
+    expect(channel.take).toHaveBeenCalledTimes(1);
     expect(channel.input).not.toHaveBeenCalled();
     act(() => stream.end());
     await flush();
@@ -348,7 +318,16 @@ describe("TerminalObserver 断线保帧", () => {
       accessibilityState: { busy: true },
     });
     await openTerminal(renderer);
-    act(() => stream.push(resizeEvent));
+    layoutTerminal(renderer);
+    channel.take.mockImplementation(async () => {
+      const taken = controlEvent("self", 2);
+      stream.push(taken);
+      return taken;
+    });
+    act(() => {
+      stream.push(controlEvent("other"));
+      stream.push(resizeEvent);
+    });
     await flush();
     expect(textOf(byTestID(renderer, "terminal-loading"))).toBe("Opening terminal...");
     act(() => stream.push({ kind: "data", data: new Uint8Array() }));

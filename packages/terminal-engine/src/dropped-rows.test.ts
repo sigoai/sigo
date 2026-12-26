@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 
-import { INFO } from "@sigo/terminal-vt/layout";
 import { expect, it } from "vitest";
 
+import { INFO } from "./layout.ts";
 import { createVtRuntime, packedLines } from "./parser.ts";
 
 it("counts the dropped history lines, so that a line can be found again", async () => {

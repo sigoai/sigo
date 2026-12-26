@@ -17,9 +17,7 @@ import {
   fitsGrid,
   MobileTerminalResume,
   nativeResizeTimeoutMs,
-  readObserverFrame,
-  waitForObserverGrid,
-  writable,
+  waitForParserGrid,
   type Viewer,
 } from "./terminal-observer-surface.ts";
 import { createTerminalReplay } from "./terminal-replay.ts";
@@ -60,7 +58,6 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
     setObservedGrid,
     setLastFrameAt,
     setRetryExhausted,
-    setObserverFrame,
   } = ctx;
 
   useEffect(() => {
@@ -89,6 +86,7 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
       signal,
       firstFrameReceived: false,
     };
+    retained.follow(connection);
     const mountGrid = initializeConnectionGrid(connection);
     viewerRef.current = connection;
     const appState = AppState.addEventListener("change", (state) => {
@@ -117,7 +115,7 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
         };
         const abort = () => done(new Error("Terminal attachment canceled."));
         const timeout = setTimeout(
-          () => done(new Error("Device cannot display the current terminalRef size.")),
+          () => done(new Error("Device cannot display the current terminal size.")),
           nativeResizeTimeoutMs,
         );
         signal.addEventListener("abort", abort, { once: true });
@@ -158,16 +156,19 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
         let resumeConfirmed = false;
         let resumeEligible = false;
         let resumeWrite = false;
+        const { heldGrid } = retained;
         const resumeKeys = (grid: TerminalGrid) => {
           if (!resumeEligible || resumeWrite) return;
           resumeWrite = true;
-          if (!retained.queue.pending) return;
+          const keysWait = retained.queue.pending;
+          if (!keysWait && !heldGrid) return;
           if (retained.uncertain || connection.control?.owner !== "none" || !currentVisible()) {
             retained.queue.reject();
             return;
           }
           // Receipts must be consumed by the event loop while this write waits for a guarded take.
           connection.pending = "send";
+          if (!keysWait) connection.returningGrid = heldGrid;
           void channel
             .take(grid, true)
             .then(async (taken) => {
@@ -182,6 +183,8 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
             })
             .catch((error: unknown) => {
               retained.queue.reject();
+              // Asked only to keep the size: another device has the terminal now, or the next attention asks again.
+              if (!keysWait) return;
               if (
                 error instanceof TakeRefused ||
                 (error instanceof InputRejected && error.reason !== "outcome_unknown")
@@ -190,7 +193,7 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
               } else {
                 retained.setUncertain(true);
                 setOperationError(
-                  "Key input may not have been delivered. Check the terminalRef before trying again.",
+                  "Key input may not have been delivered. Check the terminal before trying again.",
                 );
               }
             })
@@ -208,6 +211,7 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
           if (!resumeConfirmed || connection.firstFrameReceived) return;
           if (!sourceGrid || !connection.control) return;
           connection.firstFrameReceived = true;
+          syncControl(connection);
           resumeKeys({ cols: sourceGrid.cols, rows: sourceGrid.rows });
           retained.setUncertain(false);
           setStatus("observing");
@@ -222,6 +226,7 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
             if (!snapshot) resetParser = false;
           } else if (event.kind === "control") {
             controlChanged(connection, event);
+            if (event.owner === "other") retained.heldGrid = undefined;
             confirmResume();
           } else if (event.kind === "resize") {
             sourceGrid = event;
@@ -237,7 +242,7 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
             if (fitsGrid(connection.targetGrid, event)) delete connection.movedPty;
             else connection.movedPty = { cols, rows };
           } else if (event.kind === "data") {
-            if (!sourceGrid) throw new Error("Environment has not sent terminalRef size yet.");
+            if (!sourceGrid) throw new Error("Environment has not sent terminal size yet.");
             if (event.data.length === 0) continue;
             snapshotBytes += event.data.length;
             const decoded = atob(fromByteArray(event.data));
@@ -248,7 +253,7 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
             if (resetParser) await resize(sourceGrid);
             if (!fitsGrid(parserGrid, sourceGrid)) {
               // The view can report its new size before Ghostty resizes the parser.
-              await waitForObserverGrid(surface, sourceGrid, signal);
+              await waitForParserGrid(surface, sourceGrid, signal);
               if (signal.aborted || viewerRef.current !== connection) return;
               parserGrid = sourceGrid;
             }
@@ -276,16 +281,13 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
               retained.setUncertain(false);
             }
             snapshotBytes = 0;
-            const frame = writable(connection)
-              ? undefined
-              : await readObserverFrame(surface, sourceGrid);
             meter.output();
             if (signal.aborted || viewerRef.current !== connection) return;
-            if (frame?.layout === "pending") continue;
-            setObserverFrame(frame);
             setObservedGrid(metricsRef.current);
             const isFirstFrame = !connection.firstFrameReceived;
             connection.firstFrameReceived = true;
+            // Control taken before the first screen counts from now on.
+            if (isFirstFrame) syncControl(connection);
             lastFrameAtRef.current = Date.now();
             if (isFirstFrame) {
               setLastFrameAt(lastFrameAtRef.current);

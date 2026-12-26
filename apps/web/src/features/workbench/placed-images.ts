@@ -1,5 +1,5 @@
+import { decodePlacements, INFO, PLACEMENT_WORDS } from "@sigo/terminal-engine/layout";
 import type { VtImage, VtTerminal } from "@sigo/terminal-engine/parser";
-import { decodePlacements, INFO, PLACEMENT_WORDS } from "@sigo/terminal-vt/layout";
 
 import type { TerminalScreen } from "./terminal-port.ts";
 

@@ -1,5 +1,5 @@
+import { INFO } from "@sigo/terminal-engine/layout";
 import type { ScreenUpdate } from "@sigo/terminal-engine/parser";
-import { INFO } from "@sigo/terminal-vt/layout";
 
 // End-to-end tests read the drawn text here, because a canvas has none. Test builds only.
 

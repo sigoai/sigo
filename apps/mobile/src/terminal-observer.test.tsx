@@ -1,9 +1,10 @@
-import { act, createElement, Fragment, useImperativeHandle, type ReactNode, type Ref } from "react";
+import type { TerminalGrid } from "@sigo/terminals/contract";
+import { act, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import { terminalFontSizeStore } from "./storage/preferences-storage.ts";
-import { openTerminalChannel } from "./terminal-channel.ts";
+import { openTerminalChannel, TakeRefused } from "./terminal-channel.ts";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
 const tools = vi.hoisted(() => ({ open: vi.fn() }));
@@ -23,16 +24,10 @@ const keyboard = vi.hoisted(() => {
     },
   };
 });
-const { previewLink, readObserverSnapshot, openURL, writeTerminal, scrollToOffset } = vi.hoisted(
-  () => ({
-    previewLink:
-      vi.fn<(title: string, message: string, buttons: { onPress?: () => void }[]) => void>(),
-    writeTerminal: vi.fn<() => Promise<string | undefined>>(),
-    readObserverSnapshot: vi.fn<() => Promise<string | null>>(),
-    openURL: vi.fn(async (_url: string) => undefined),
-    scrollToOffset: vi.fn(),
-  }),
-);
+const { readParserGrid, writeTerminal } = vi.hoisted(() => ({
+  readParserGrid: vi.fn<() => Promise<TerminalGrid | null>>(),
+  writeTerminal: vi.fn<() => Promise<string | undefined>>(),
+}));
 
 vi.mock("react-native-reanimated", async () => {
   const { createReanimatedMock } = await import("./test/reanimated.ts");
@@ -68,7 +63,7 @@ vi.mock("expo", async () => {
           () => ({
             write: writeTerminal,
             viewportText: async () => "",
-            readObserverSnapshot,
+            parserGrid: readParserGrid,
             focusObservedInput: async () => true,
             blurObservedInput: async () => undefined,
           }),
@@ -86,35 +81,12 @@ vi.mock("react-native", () => ({
     isReduceMotionEnabled: async () => true,
   },
   ActivityIndicator: "ActivityIndicator",
-  Alert: { alert: previewLink },
   AppState: {
     currentState: "active",
     addEventListener: () => ({ remove: () => undefined }),
   },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
   Keyboard: keyboard,
-  FlatList: ({
-    data,
-    renderItem,
-    keyExtractor,
-    ref,
-    ...props
-  }: {
-    data: unknown[];
-    renderItem: (info: { item: unknown; index: number }) => ReactNode;
-    keyExtractor: (item: unknown) => string;
-    ref?: Ref<unknown>;
-  }) => {
-    useImperativeHandle(ref, () => ({ scrollToOffset, scrollToEnd: vi.fn() }));
-    return createElement(
-      "FlatList",
-      props,
-      data.map((item, index) => (
-        <Fragment key={keyExtractor(item)}>{renderItem({ item, index })}</Fragment>
-      )),
-    );
-  },
-  Linking: { openURL },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
   StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles },
@@ -193,7 +165,6 @@ import {
   createRoot,
   dataEvent,
   environment,
-  flowCapture,
   flush,
   Harness,
   layoutTerminal,
@@ -212,7 +183,9 @@ describe("TerminalObserver 断线保帧", () => {
     vi.mocked(openTerminalChannel)
       .mockImplementationOnce(openWith(() => first.events()))
       .mockImplementationOnce(openWith(() => second.events()));
-    channel.take.mockResolvedValueOnce({ owner: "self", epoch: 4, viewers: [] });
+    channel.take
+      .mockRejectedValueOnce(new TakeRefused("conflict"))
+      .mockResolvedValueOnce({ owner: "self", epoch: 4, viewers: [] });
     const renderer = createRoot({ textComponentTypes: ["Text"] });
     const env = environment();
     const render = (reconnectToken: number) =>
@@ -271,6 +244,81 @@ describe("TerminalObserver 断线保帧", () => {
     }
   });
 
+  it.each([
+    { theirs: undefined, name: "keeps the size it had" },
+    { theirs: { cols: 90, rows: 30 }, name: "leaves the size that another viewer gave it" },
+  ])(
+    "a terminal this device held asks for control back after a reconnect and $name",
+    async ({ theirs }) => {
+      const first = new TerminalStream();
+      const second = new TerminalStream();
+      vi.mocked(openTerminalChannel)
+        .mockImplementationOnce(openWith(() => first.events()))
+        .mockImplementationOnce(openWith(() => second.events()));
+      const phone = { cols: 20, rows: 8 };
+      channel.take.mockImplementationOnce(async () => {
+        const taken = { ...controlEvent("self", 2), grid: phone };
+        first.push(taken);
+        return taken;
+      });
+      channel.take.mockImplementationOnce(async () => {
+        const taken = { ...controlEvent("self", 3), grid: theirs ?? phone };
+        // The receipt answers the take before the stream yields its control state.
+        setTimeout(() => second.push(taken), 0);
+        return taken;
+      });
+      const renderer = createRoot({ textComponentTypes: ["Text"] });
+      const env = environment();
+      const render = (reconnectToken: number) =>
+        act(() =>
+          renderer.render(
+            <Harness
+              environment={env}
+              onAccessRequired={vi.fn()}
+              reconnectToken={reconnectToken}
+              messageBoxOpen={false}
+            />,
+          ),
+        );
+      render(0);
+      await openTerminal(renderer);
+      layoutTerminal(renderer);
+      act(() => {
+        first.push({ kind: "resume_started", id: "stream", offset: 0, snapshot: true });
+        first.push(resizeEvent);
+        first.push(controlEvent("none"));
+        first.push(dataEvent);
+      });
+      await flush();
+      expect(channel.take).toHaveBeenCalledExactlyOnceWith(phone);
+
+      render(1);
+      await flush();
+      act(() => {
+        second.push({ kind: "resume_started", id: "stream", offset: 5, snapshot: false });
+        second.push(resizeEvent);
+        second.push(controlEvent("none", 2));
+      });
+      // Past the 150 ms resize debounce.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      });
+      expect(channel.take).toHaveBeenCalledTimes(2);
+      expect(channel.take).toHaveBeenLastCalledWith(phone, true);
+      expect(channel.resize).not.toHaveBeenCalled();
+      expect(channel.input).not.toHaveBeenCalled();
+
+      // The next key is attention: it puts this device's size back first.
+      act(() =>
+        byTestID(renderer, "native-terminal").props.onInput({ nativeEvent: { data: btoa("a") } }),
+      );
+      await flush();
+      expect(channel.resize).toHaveBeenCalledTimes(theirs ? 1 : 0);
+      expect(channel.input).toHaveBeenCalledExactlyOnceWith(3, Uint8Array.of(97));
+      act(() => renderer.unmount());
+    },
+  );
+
   it("corrects a stated grid once slow receipts of the resumed keys arrive", async () => {
     const first = new TerminalStream();
     const second = new TerminalStream();
@@ -281,6 +329,7 @@ describe("TerminalObserver 断线保帧", () => {
       ...controlEvent("self", 4),
       grid: { cols: 90, rows: 30 },
     };
+    channel.take.mockRejectedValueOnce(new TakeRefused("conflict"));
     channel.take.mockImplementationOnce(async () => {
       second.push(taken);
       return taken;
@@ -345,7 +394,9 @@ describe("TerminalObserver 断线保帧", () => {
     vi.mocked(openTerminalChannel)
       .mockImplementationOnce(openWith(() => first.events()))
       .mockImplementationOnce(openWith(() => second.events()));
-    channel.take.mockResolvedValueOnce({ owner: "self", epoch: 5, viewers: [] });
+    channel.take
+      .mockRejectedValueOnce(new TakeRefused("conflict"))
+      .mockResolvedValueOnce({ owner: "self", epoch: 5, viewers: [] });
     const renderer = createRoot({ textComponentTypes: ["Text"] });
     const env = environment();
     const render = (reconnectToken: number) =>
@@ -455,10 +506,7 @@ describe("TerminalObserver 断线保帧", () => {
   beforeEach(() => {
     mounts.count = 0;
     terminalFontSizeStore.clear();
-    readObserverSnapshot.mockReset().mockResolvedValue(null);
-    openURL.mockClear();
-    previewLink.mockClear();
-    scrollToOffset.mockClear();
+    readParserGrid.mockReset().mockResolvedValue(null);
     writeTerminal.mockReset().mockResolvedValue(undefined);
     for (const fn of Object.values(channel)) fn.mockClear();
     channel.take.mockReset();
@@ -506,7 +554,8 @@ describe("TerminalObserver 断线保帧", () => {
     await flush();
     expect(byTestID(renderer, "native-terminal").props.allowTerminalReplies).toBe(false);
     expect(writeTerminal).toHaveBeenCalledWith(btoa("hello"));
-    expect(channel.take).not.toHaveBeenCalled();
+    // Opening takes control and sends nothing.
+    expect(channel.take).toHaveBeenCalledTimes(1);
     expect(channel.input).not.toHaveBeenCalled();
 
     act(() => (byTestID(renderer, "terminal-message-box").props.onSend as () => void)());
@@ -539,9 +588,7 @@ describe("TerminalObserver 断线保帧", () => {
     const source = { cols: 100, rows: 24 };
     let parserGrid = { cols: 20, rows: 5 };
     let parsedAt: typeof parserGrid | undefined;
-    readObserverSnapshot.mockImplementation(async () =>
-      flowCapture(parsedAt ? ["late attach history"] : [], parserGrid),
-    );
+    readParserGrid.mockImplementation(async () => parserGrid);
     writeTerminal.mockImplementation(async () => {
       parsedAt = parserGrid;
       return undefined;
@@ -569,14 +616,12 @@ describe("TerminalObserver 断线保帧", () => {
     await act(async () => {
       await vi.waitFor(() => expect(parsedAt).toEqual({ cols: 100, rows: 24 }));
     });
-    expect(textOf(byTestID(renderer, "terminal-flow-row"))).toBe("late attach history");
-    expect(channel.take).not.toHaveBeenCalled();
     expect(channel.resize).not.toHaveBeenCalled();
     act(() => stream.end());
     await flush();
   });
 
-  it("writes the reconnect replay on a matching grid-only capture", async () => {
+  it("waits for the native parser grid before writing the reconnect replay", async () => {
     const renderer = createRoot({ textComponentTypes: ["Text"] });
     const env = environment();
     const onAccessRequired = vi.fn();
@@ -585,8 +630,7 @@ describe("TerminalObserver 断线保帧", () => {
     let current = first;
     const source = { cols: 100, rows: 24 };
     let parserGrid = { cols: 20, rows: 8 };
-    let layout: "grid" | "pending" = "grid";
-    readObserverSnapshot.mockImplementation(async () => JSON.stringify({ ...parserGrid, layout }));
+    readParserGrid.mockImplementation(async () => parserGrid);
     vi.mocked(openTerminalChannel).mockImplementation(openWith(() => current.events()));
     const render = (reconnectToken: number) =>
       act(() =>
@@ -611,7 +655,6 @@ describe("TerminalObserver 断线保帧", () => {
 
     current = second;
     parserGrid = { cols: 20, rows: 5 };
-    layout = "pending";
     render(1);
     act(() => {
       second.push({ kind: "resize", ...source });
@@ -627,15 +670,11 @@ describe("TerminalObserver 断线保帧", () => {
     expect(writeTerminal).not.toHaveBeenCalled();
 
     parserGrid = source;
-    layout = "grid";
     await act(async () => {
       await vi.waitFor(() =>
         expect(writeTerminal).toHaveBeenCalledExactlyOnceWith(btoa("\x1bchello")),
       );
     });
-    expect(
-      renderer.container.queryAll(({ props }) => props.testID === "terminal-flow"),
-    ).toHaveLength(0);
     expect(byTestID(renderer, "terminal-message-box").props.sendLabel).toBe("Send");
     expect(mounts.count).toBe(1);
     act(() => second.end());

@@ -47,7 +47,6 @@ export default defineConfig({
       "packages/daemon-protocol/vitest.config.ts",
       "packages/desktop-bridge/vitest.config.ts",
       "packages/terminal-engine/vitest.config.ts",
-      "packages/terminal-vt/vitest.config.ts",
       "tooling/design/vitest.config.ts",
       "tooling/dev/vitest.config.ts",
       "tooling/email-templates/vitest.config.ts",

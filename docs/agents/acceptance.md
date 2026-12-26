@@ -76,8 +76,8 @@ When mobile builds require a fixed port, set `MOBILE_SERVICE_PORT` as documented
 ## Takeover & Sizing Criteria
 
 - **Web and Desktop**: size and input follow attention ([ADR-0016](../adr/0016-size-follows-attention.md)). Initial ready render, window focus, page foregrounding, or switching to a visible tab takes control using that pane's measured dimensions; hidden background panes do not take control. Reconnecting is passive ([ADR-0095](../adr/0095-control-survives-channel-reconnect.md)): only a pane that held control sends `Take { resume: true }`, which records zero size events and zero input bytes inside the Control grace. Failed attention takeover retries on the next attention event or input.
-- **Native mobile**: governed by `apps/mobile/src/terminal-observer.tsx`. Editing a draft does not send input; submitting a reply implicitly takes control and sends, and direct-input views take control on keypress. Do not assume Web attention rules apply on mobile.
-- On all surfaces, verify that the probe PID stays constant and `keys` only appends expected bytes. On Web/Desktop, `grid` may change upon opening/focusing, so do not assert that opening never resizes. Scrolling, panning, and uncommitted IME composition never transmit input, and layout changes after losing control never steal control back.
+- **Native mobile**: governed by `apps/mobile/src/terminal-observer-claim.ts` ([decision 0207](../design/decisions/0207-the-phone-fits-the-terminal-it-opens.md)). Opening a terminal and raising the keyboard for it take control at the phone's size without sending input; typing and sending a draft take it too. Editing a draft, reconnecting, and returning to the foreground never take it from another device.
+- On all surfaces, verify that the probe PID stays constant and `keys` only appends expected bytes. `grid` may change upon opening/focusing on every surface, so do not assert that opening never resizes. Scrolling, panning, and uncommitted IME composition never transmit input, and layout changes after losing control never steal control back.
 
 ## Code & Device Ownership
 

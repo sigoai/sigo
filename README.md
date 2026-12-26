@@ -231,7 +231,7 @@ The [Desktop release workflow](.github/workflows/desktop-nsh-package.yml) verifi
 
 Use **Run workflow** on the Desktop NSH workflow for an ad-hoc signed preview. See [ADR-0043](./docs/adr/0043-desktop-release-publication.md) for release policy and [Desktop release operations](./docs/agents/desktop-release-operations.md) for credentials and recovery.
 
-Native macOS Desktop (`apps/desktop`) and Mobile (`apps/mobile`) compile Ghostty VT directly from the pinned source and patches in [ghostty.json](./tooling/ghostty/ghostty.json). `packages/terminal-vt` provides pure TypeScript flow/layout helpers (`./flow` and `./layout`) for Mobile.
+Native macOS Desktop (`apps/desktop`) and Mobile (`apps/mobile`) compile Ghostty VT directly from the pinned source and patches in [ghostty.json](./tooling/ghostty/ghostty.json).
 
 ### Building a local macOS preview
 
@@ -259,7 +259,7 @@ SIGO_TEST_HC="$(command -v hc)" pnpm test:e2e --project=desktop-native
 
 ## Viewing and typing on mobile
 
-iOS builds require Xcode and CocoaPods. Android builds require JDK 17, Android SDK 36, NDK, and CMake, targeting `arm64-v8a` and `x86_64`. Development builds use the Expo CLI to generate native projects. They prefer the checksum-verified Ghostty libraries pinned in `tooling/ghostty/ghostty.json`. When the inputs have no matching prebuilt release, they compile locally with a downloaded and verified Zig toolchain. No system Zig installation is required. See [mobile Ghostty build and release instructions](./docs/agents/mobile-terminal-snapshots.md#native-builds).
+iOS builds require Xcode and CocoaPods. Android builds require JDK 17, Android SDK 36, NDK, and CMake, targeting `arm64-v8a` and `x86_64`. Development builds use the Expo CLI to generate native projects. They prefer the checksum-verified Ghostty libraries pinned in `tooling/ghostty/ghostty.json`. When the inputs have no matching prebuilt release, they compile locally with a downloaded and verified Zig toolchain. No system Zig installation is required. See [mobile Ghostty build and release instructions](./docs/agents/mobile-ghostty-builds.md).
 
 ```sh
 pnpm install --frozen-lockfile
