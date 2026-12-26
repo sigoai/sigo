@@ -1,5 +1,6 @@
 //! `TerminalStreams` service handle: lifecycle, core routing, stream opening, and ptracking.
 
+use sigo_types::id::{CoreId, DaemonId, EnvironmentId, StreamId, TerminalId};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -46,15 +47,15 @@ pub struct TerminalStreams {
 
 pub(crate) struct TerminalStreamsInner {
     pub(crate) state_dir: PathBuf,
-    environment_id: Arc<tokio::sync::OnceCell<String>>,
+    environment_id: Arc<tokio::sync::OnceCell<EnvironmentId>>,
     host: Arc<dyn CoreHostPort>,
-    pub(crate) blocked_machines: StdMutex<HashMap<String, HashSet<String>>>,
-    pub(crate) daemon_id: StdMutex<String>,
+    pub(crate) blocked_machines: StdMutex<HashMap<CoreId, HashSet<String>>>,
+    pub(crate) daemon_id: StdMutex<DaemonId>,
     pub(crate) generation: AtomicU64,
     pub(crate) next_viewer_id: AtomicU64,
     pub(crate) next_channel_session_id: AtomicU64,
     pub(crate) cores: CoreConnectionPool,
-    pub(crate) streams: Mutex<HashMap<String, Arc<SharedTerminalStream>>>,
+    pub(crate) streams: Mutex<HashMap<StreamId, Arc<SharedTerminalStream>>>,
     pub(crate) controls: Arc<ControlRegistry>,
     pub(crate) on_device_observe: StdMutex<Option<DeviceObserveCallback>>,
     pub(crate) tracer: Arc<LatencyTracer>,
@@ -63,11 +64,13 @@ pub(crate) struct TerminalStreamsInner {
 }
 
 /// Callback invoked whenever a Trusted device mounts/observes a `(core_id, address)` terminal.
-pub type DeviceObserveCallback = Arc<dyn Fn(&str, &str) + Send + Sync>;
+pub type DeviceObserveCallback = Arc<dyn Fn(&CoreId, &TerminalId) + Send + Sync>;
 
 impl TerminalStreams {
     pub fn new(config: Config, host: Arc<dyn CoreHostPort>) -> Self {
-        let daemon_id = uuid::Uuid::new_v4().simple().to_string()[..16].to_owned();
+        let daemon_id = uuid::Uuid::new_v4().simple().to_string()[..16]
+            .parse()
+            .expect("valid daemon ID");
         let (events, _) = broadcast::channel(128);
         let tasks = TaskTracker::new();
         let cores = CoreConnectionPool::spawn(Arc::clone(&host), tasks.clone(), events.clone());
@@ -124,14 +127,14 @@ impl TerminalStreams {
         self.inner.events.subscribe()
     }
 
-    pub(crate) fn emit_stream_closed(&self, stream_id: &str) {
+    pub(crate) fn emit_stream_closed(&self, stream_id: &StreamId) {
         let _ = self.inner.events.send(CoreStreamEvent::StreamClosed {
             stream_id: stream_id.to_owned(),
             at: SystemClock.now(),
         });
     }
 
-    pub fn set_blocked_machines(&self, host_core_id: &str, names: HashSet<String>) {
+    pub fn set_blocked_machines(&self, host_core_id: &CoreId, names: HashSet<String>) {
         let mut guard = self.inner.blocked_machines.lock_unpoisoned();
         if names.is_empty() {
             guard.remove(host_core_id);
@@ -140,7 +143,7 @@ impl TerminalStreams {
         }
     }
 
-    pub fn is_machine_blocked(&self, host_core_id: &str, machine_name: &str) -> bool {
+    pub fn is_machine_blocked(&self, host_core_id: &CoreId, machine_name: &str) -> bool {
         self.inner
             .blocked_machines
             .lock_unpoisoned()
@@ -162,14 +165,14 @@ impl TerminalStreams {
     /// (suppresses push notifications for actively viewed terminals).
     pub async fn is_observed_by_device(
         &self,
-        environment_id: &str,
-        core_id: &str,
-        address: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        address: &TerminalId,
     ) -> bool {
         let key = TerminalReference {
-            environment_id: environment_id.to_owned(),
-            core_id: core_id.to_owned(),
-            address: address.to_owned(),
+            environment_id: environment_id.to_string().into(),
+            core_id: core_id.to_string().into(),
+            address: address.to_string().into(),
         };
         let Some(group) = self.inner.controls.get(&key) else {
             return false;
@@ -177,7 +180,7 @@ impl TerminalStreams {
         group.is_observed_by_device().await
     }
 
-    pub fn daemon_id(&self) -> String {
+    pub fn daemon_id(&self) -> DaemonId {
         self.inner.daemon_id.lock_unpoisoned().clone()
     }
 
@@ -185,7 +188,7 @@ impl TerminalStreams {
         self.inner.generation.load(Ordering::Acquire)
     }
 
-    pub async fn local_environment_id(&self) -> String {
+    pub async fn local_environment_id(&self) -> EnvironmentId {
         self.inner
             .environment_id
             .get_or_init(|| resolve_local_environment_id(&self.inner.state_dir))
@@ -193,26 +196,26 @@ impl TerminalStreams {
             .clone()
     }
 
-    pub async fn live_core_sessions(&self) -> Vec<(String, PathBuf, CoreSession)> {
+    pub async fn live_core_sessions(&self) -> Vec<(CoreId, PathBuf, CoreSession)> {
         self.refresh_cores().await
     }
 
     /// Ensures live `CoreSession` connections for configured, selected, or discovered `herdr-core` sockets.
-    async fn refresh_cores(&self) -> Vec<(String, PathBuf, CoreSession)> {
+    async fn refresh_cores(&self) -> Vec<(CoreId, PathBuf, CoreSession)> {
         self.inner.cores.live_control().await
     }
 
-    pub async fn find_core_session(&self, core_id: &str) -> Option<(PathBuf, CoreSession)> {
+    pub async fn find_core_session(&self, core_id: &CoreId) -> Option<(PathBuf, CoreSession)> {
         self.find_core(core_id).await
     }
 
-    pub(crate) async fn find_core(&self, core_id: &str) -> Option<(PathBuf, CoreSession)> {
+    pub(crate) async fn find_core(&self, core_id: &CoreId) -> Option<(PathBuf, CoreSession)> {
         self.inner.cores.find_control(core_id).await
     }
 
     pub(crate) async fn terminal_session_for(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         socket_path: &Path,
     ) -> Option<CoreSession> {
         self.inner
@@ -225,9 +228,10 @@ impl TerminalStreams {
         &self,
         reference: &TerminalReference,
     ) -> Option<(PathBuf, CoreSession, String, Option<MachineLandingTarget>)> {
-        if let Some((path, _control)) = self.find_core(&reference.core_id).await {
-            let session = self.terminal_session_for(&reference.core_id, &path).await?;
-            return Some((path, session, reference.address.clone(), None));
+        let core_id = reference.core_id.try_id().ok()?;
+        if let Some((path, _control)) = self.find_core(&core_id).await {
+            let session = self.terminal_session_for(&core_id, &path).await?;
+            return Some((path, session, reference.address.to_string(), None));
         }
         let cores = self.refresh_cores().await;
         for (host_core_id, socket_path, control_session) in cores {
@@ -235,7 +239,7 @@ impl TerminalStreams {
                 continue;
             };
             for machine in machines.machines {
-                if machine.id == reference.core_id
+                if machine.id == core_id.as_str()
                     && machine.state == MachineState::Connected
                     && !machine.name.is_empty()
                     && !self.is_machine_blocked(&host_core_id, &machine.name)
@@ -261,8 +265,8 @@ impl TerminalStreams {
 
     /// Returns true when `(core_id, address)` addresses an `hc machine` target rather than a local
     /// `herdr-core` terminal.
-    pub async fn is_machine_target(&self, core_id: &str, address: &str) -> bool {
-        if address.contains('/') {
+    pub async fn is_machine_target(&self, core_id: &CoreId, address: &TerminalId) -> bool {
+        if address.as_str().contains('/') {
             return true;
         }
         let cores = self.refresh_cores().await;
@@ -273,7 +277,7 @@ impl TerminalStreams {
             let Ok(machines) = control_session.machine_list().await else {
                 continue;
             };
-            if machines.machines.iter().any(|m| m.id == core_id) {
+            if machines.machines.iter().any(|m| m.id == core_id.as_str()) {
                 return true;
             }
         }
@@ -288,7 +292,7 @@ impl TerminalStreams {
         screen_only: bool,
         grid: TerminalGrid,
     ) -> Result<(Arc<SharedTerminalStream>, u64, bool), UnmountReason> {
-        if reference.environment_id != self.local_environment_id().await {
+        if reference.environment_id.as_str() != self.local_environment_id().await.as_str() {
             return Err(UnmountReason::TerminalUnavailable);
         }
 
@@ -363,7 +367,9 @@ impl TerminalStreams {
             });
         }
 
-        let stream_id = uuid::Uuid::new_v4().simple().to_string()[..16].to_owned();
+        let stream_id = uuid::Uuid::new_v4().simple().to_string()[..16]
+            .parse::<StreamId>()
+            .expect("valid stream ID");
         let shared = self.spawn_shared_stream(
             stream_id.clone(),
             resume_scope.to_owned(),
@@ -413,7 +419,7 @@ impl TerminalStreams {
     )]
     pub(crate) fn spawn_shared_stream(
         &self,
-        stream_id: String,
+        stream_id: StreamId,
         resume_scope: String,
         reference: TerminalReference,
         socket_path: PathBuf,

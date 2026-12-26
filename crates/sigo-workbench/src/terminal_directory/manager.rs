@@ -1,4 +1,5 @@
 use super::*;
+use sigo_types::id::{CoreId, EnvironmentId};
 
 impl TerminalDirectoryManager {
     pub fn new(
@@ -133,8 +134,14 @@ impl TerminalDirectoryManager {
                 if !seen_machine_ids.insert(machine.id.clone()) {
                     continue;
                 }
-                let chosen = crate::layout::select_machine_by_id(&machines_list, &machine.id)
-                    .unwrap_or(machine);
+                let chosen = crate::layout::select_machine_by_id(
+                    &machines_list,
+                    &machine
+                        .id
+                        .parse()
+                        .map_err(|_| invalid_request_trailer("Invalid core ID."))?,
+                )
+                .unwrap_or(machine);
                 let raw = machine_terms.remove(&chosen.name).unwrap_or_default();
                 let freshness = if chosen.state == MachineState::Connected {
                     DirectoryFreshness::Fresh as i32
@@ -174,7 +181,7 @@ impl TerminalDirectoryManager {
 
         Ok(ListDirectoryResponse {
             directory: Some(EnvironmentDirectory {
-                environment_id: env_info.id,
+                environment_id: env_info.id.into_inner(),
                 name: env_info.name,
                 freshness: DirectoryFreshness::Fresh as i32,
                 core_status: Some(core_status),
@@ -187,7 +194,7 @@ impl TerminalDirectoryManager {
     pub async fn rerun_terminal(
         &self,
         req: RerunTerminalRequest,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         may_control: bool,
     ) -> Result<RerunTerminalResponse, Trailer> {
         let reference = validate_terminal_ref(req.reference.as_ref())?;
@@ -198,7 +205,7 @@ impl TerminalDirectoryManager {
                 "Control permission is required to rerun a terminal.",
             ));
         }
-        if reference.environment_id != environment_id {
+        if reference.environment_id != environment_id.as_str() {
             return Err(terminal_unavailable_trailer());
         }
 
@@ -246,7 +253,7 @@ impl TerminalDirectoryManager {
     pub async fn end_terminal(
         &self,
         req: EndTerminalRequest,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         may_control: bool,
     ) -> Result<EndTerminalResponse, Trailer> {
         let reference = validate_terminal_ref(req.reference.as_ref())?;
@@ -257,10 +264,18 @@ impl TerminalDirectoryManager {
                 "Control permission is required to end a terminal.",
             ));
         }
-        if reference.environment_id != environment_id {
+        if reference.environment_id != environment_id.as_str() {
             return Err(terminal_unavailable_trailer());
         }
-        let Some(target) = self.resolve_core_target(&reference.core_id).await else {
+        let Some(target) = self
+            .resolve_core_target(
+                &reference
+                    .core_id
+                    .parse()
+                    .map_err(|_| invalid_request_trailer("Invalid core ID."))?,
+            )
+            .await
+        else {
             return Err(terminal_unavailable_trailer());
         };
         let routed = target.route_address(&reference.terminal_id);
@@ -280,7 +295,15 @@ impl TerminalDirectoryManager {
     }
 
     async fn execute_rerun(&self, reference: &TerminalRef) -> Result<String, RerunError> {
-        let Some(target) = self.resolve_core_target(&reference.core_id).await else {
+        let Some(target) = self
+            .resolve_core_target(
+                &reference
+                    .core_id
+                    .parse()
+                    .map_err(|_| invalid_request_trailer("Invalid core ID."))?,
+            )
+            .await
+        else {
             return Err(RerunError {
                 status: StatusCode::NotFound,
                 domain_code: codes::TERMINAL_UNAVAILABLE,
@@ -418,7 +441,13 @@ impl TerminalDirectoryManager {
         .await
         {
             Ok(Ok(Some(snapshot))) => {
-                self.layout.notify(&reference.core_id, snapshot);
+                self.layout.notify(
+                    &reference
+                        .core_id
+                        .parse()
+                        .map_err(|_| invalid_request_trailer("Invalid core ID."))?,
+                    snapshot,
+                );
                 true
             }
             Ok(Ok(None)) => false,
@@ -465,16 +494,24 @@ impl TerminalDirectoryManager {
     pub async fn read_finished_screen(
         &self,
         req: ReadFinishedScreenRequest,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         ctx: &RpcContext,
     ) -> Result<ReadFinishedScreenResponse, Trailer> {
         let reference = validate_terminal_ref(req.reference.as_ref())?;
-        if reference.environment_id != environment_id {
+        if reference.environment_id != environment_id.as_str() {
             return Err(terminal_unavailable_trailer());
         }
 
         let fut = async {
-            let Some(target) = self.resolve_core_target(&reference.core_id).await else {
+            let Some(target) = self
+                .resolve_core_target(
+                    &reference
+                        .core_id
+                        .parse()
+                        .map_err(|_| invalid_request_trailer("Invalid core ID."))?,
+                )
+                .await
+            else {
                 return Err(terminal_unavailable_trailer());
             };
             let routed = target.route_address(&reference.terminal_id);
@@ -533,7 +570,7 @@ impl TerminalDirectoryManager {
     pub async fn read_terminal_previews(
         &self,
         req: ReadTerminalPreviewsRequest,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> Result<ReadTerminalPreviewsResponse, Trailer> {
         let (targets, max_lines) = validate_preview_request(&req.references, req.lines)?;
         let previews = self
@@ -548,7 +585,7 @@ impl TerminalDirectoryManager {
         parsed: StreamTerminalPreviewsRequest,
         sink: ResponseSink<StreamTerminalPreviewsResponse>,
         ctx: &RpcContext,
-        environment_id: String,
+        environment_id: EnvironmentId,
     ) -> Result<(), Trailer> {
         let (targets, max_lines) = validate_preview_request(&parsed.references, parsed.lines)?;
 
@@ -629,14 +666,17 @@ impl TerminalDirectoryManager {
         let mut watcher_tasks = tokio::task::JoinSet::new();
         for target_ref in targets
             .iter()
-            .filter(|r| r.environment_id == environment_id)
+            .filter(|r| r.environment_id == environment_id.as_str())
         {
             let mgr = self.clone();
             let ref_clone = target_ref.clone();
             let notify = Arc::clone(&invalidation);
             let mut stop = stop_rx.clone();
             watcher_tasks.spawn(async move {
-                let Some(core_target) = mgr.resolve_core_target(&ref_clone.core_id).await else {
+                let Some(core_target) = mgr
+                    .resolve_core_target(&ref_clone.core_id.parse().ok()?)
+                    .await
+                else {
                     return;
                 };
                 if !core_target.session.is_framed() {
@@ -737,10 +777,10 @@ impl TerminalDirectoryManager {
     pub async fn stage_screenshot(
         &self,
         req: StageScreenshotRequest,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> Result<StageScreenshotResponse, Trailer> {
         let target = validate_terminal_ref(req.target.as_ref())?;
-        if target.environment_id != environment_id || target.terminal_id.contains('/') {
+        if target.environment_id != environment_id.as_str() || target.terminal_id.contains('/') {
             return Err(invalid_request_trailer("Invalid screenshot target."));
         }
         if !is_valid_upload_name(&req.name) {
@@ -758,7 +798,15 @@ impl TerminalDirectoryManager {
             ));
         }
 
-        let Some((socket_path, session)) = self.streams.find_core_session(&target.core_id).await
+        let Some((socket_path, session)) = self
+            .streams
+            .find_core_session(
+                &target
+                    .core_id
+                    .parse()
+                    .map_err(|_| invalid_request_trailer("Invalid core ID."))?,
+            )
+            .await
         else {
             return Err(terminal_unavailable_trailer());
         };
@@ -780,7 +828,10 @@ impl TerminalDirectoryManager {
 
         let path = upload_local_core_file(
             &socket_path,
-            &target.core_id,
+            &target
+                .core_id
+                .parse()
+                .map_err(|_| invalid_request_trailer("Invalid core ID."))?,
             &target.terminal_id,
             &req.name,
             &req.data,
@@ -796,15 +847,18 @@ impl TerminalDirectoryManager {
     async fn fetch_preview_map(
         &self,
         targets: &[TerminalRef],
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         max_lines: usize,
     ) -> HashMap<String, String> {
         let mut previews = HashMap::new();
         for target_ref in targets {
-            if target_ref.environment_id != environment_id {
+            if target_ref.environment_id != environment_id.as_str() {
                 continue;
             }
-            let Some(core_target) = self.resolve_core_target(&target_ref.core_id).await else {
+            let Some(core_target) = self
+                .resolve_core_target(&target_ref.core_id.parse().ok()?)
+                .await
+            else {
                 continue;
             };
             let routed = core_target.route_address(&target_ref.terminal_id);
@@ -825,7 +879,7 @@ impl TerminalDirectoryManager {
         previews
     }
 
-    async fn resolve_core_target(&self, core_id: &str) -> Option<ResolvedCoreTarget> {
+    async fn resolve_core_target(&self, core_id: &CoreId) -> Option<ResolvedCoreTarget> {
         let cores = self.streams.live_core_sessions().await;
         if let Some((_, socket_path, session)) = cores.iter().find(|(id, _, _)| id == core_id) {
             return Some(ResolvedCoreTarget {

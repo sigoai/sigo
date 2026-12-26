@@ -71,6 +71,7 @@ fn make_rpc_wiring(
     let access = daemon_access(state_dir);
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
         env_id.to_owned(),
+        "This computer".to_owned(),
         state_dir,
         &streams,
         SupervisionRegistry::new(),

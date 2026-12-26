@@ -1,6 +1,5 @@
 //! What the Conversations domain needs from this computer: terminals, the Inbox, and who calls (ADR-0102).
 
-use std::any::Any;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -66,7 +65,7 @@ fn input_failure(error: &CoreError) -> InputFailure {
     }
 }
 
-use crate::inbox_wiring::{holder, session_device_id};
+use crate::inbox_wiring::holder;
 
 impl ConversationsPort {
     pub(crate) fn paths(&self) -> AdapterPaths {
@@ -323,7 +322,7 @@ impl InboxPort for ConversationsPort {
     fn answering<'a>(
         &'a self,
         terminal: &'a TerminalRef,
-        session_id: &'a str,
+        session_id: &'a sigo_types::id::WorkbenchSession,
     ) -> BoxFuture<'a, Box<dyn Send + 'a>> {
         Box::pin(async move {
             let guard: Box<dyn Send + 'a> = Box::new(
@@ -335,9 +334,13 @@ impl InboxPort for ConversationsPort {
         })
     }
 
-    fn typed<'a>(&'a self, terminal: &'a TerminalRef, session_id: &'a str) -> BoxFuture<'a, ()> {
+    fn typed<'a>(
+        &'a self,
+        terminal: &'a TerminalRef,
+        session_id: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            let holder = holder(&self.access, session_device_id(session_id)).await;
+            let holder = holder(&self.access, session_id.device_id().cloned()).await;
             self.inbox
                 .credit_chat_handler(&terminal.core_id, &terminal.terminal_id, holder);
         })
@@ -348,10 +351,10 @@ impl InboxPort for ConversationsPort {
         terminal: &'a TerminalRef,
         turn: u64,
         blocked_at: u64,
-        session_id: &'a str,
+        session_id: &'a sigo_types::id::WorkbenchSession,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            let holder = holder(&self.access, session_device_id(session_id)).await;
+            let holder = holder(&self.access, session_id.device_id().cloned()).await;
             self.inbox.credit_chat_handler(
                 &terminal.core_id,
                 &terminal.terminal_id,
@@ -369,18 +372,24 @@ impl InboxPort for ConversationsPort {
 }
 
 impl AccessPort for ConversationsPort {
-    fn may_type<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, bool> {
+    fn may_type<'a>(
+        &'a self,
+        session_id: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, bool> {
         Box::pin(async move {
-            match session_device_id(session_id) {
+            match session_id.device_id().cloned() {
                 Some(id) => self.allow_remote_writes && self.access.is_trusted_async(&id).await,
-                None => session_id == "local",
+                None => matches!(session_id, sigo_types::id::WorkbenchSession::Local),
             }
         })
     }
 
-    fn device_name<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, String> {
+    fn device_name<'a>(
+        &'a self,
+        session_id: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, String> {
         Box::pin(async move {
-            let Some(device_id) = session_device_id(session_id) else {
+            let Some(device_id) = session_id.device_id().cloned() else {
                 return EnvironmentStore::new(&self.state_dir).computer_name().await;
             };
             self.access
@@ -394,14 +403,9 @@ impl AccessPort for ConversationsPort {
 impl CallerContextPort for ConversationsPort {
     fn native_caller_input(
         &self,
-        peer: Arc<dyn Any + Send + Sync>,
+        peer: sigo_types::peer::PeerCredentials,
     ) -> BoxFuture<'_, NativeCallerInput> {
-        Box::pin(async move {
-            let Some(peer) = peer.downcast_ref::<PeerCredentials>() else {
-                return NativeCallerInput::default();
-            };
-            self.native_caller_input_for_peer(peer).await
-        })
+        Box::pin(async move { self.native_caller_input_for_peer(&peer).await })
     }
 }
 

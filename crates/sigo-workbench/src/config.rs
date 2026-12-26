@@ -1,6 +1,7 @@
 //! Constructor-injected configuration and narrow Port traits (ADR-0082 sections 3 and 4).
 
 use sigo_types::BoxFuture;
+use sigo_types::id::{CoreId, EnvironmentId};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use tokio_util::task::TaskTracker;
 /// Local Owner Environment identity read through the host daemon.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalEnvironment {
-    pub id: String,
+    pub id: EnvironmentId,
     pub name: String,
 }
 
@@ -33,7 +34,7 @@ pub trait EnvironmentScopePort: Send + Sync {
     /// Local environment identity used by TerminalDirectory and Workbench catalog projection.
     fn local_environment(&self) -> BoxFuture<'_, LocalEnvironment>;
     /// Active environment ID used by RPC scope checks.
-    fn environment_id(&self) -> BoxFuture<'_, String>;
+    fn environment_id(&self) -> BoxFuture<'_, EnvironmentId>;
 }
 
 /// Reason a shared core document was invalidated on the `events.subscribe` stream.
@@ -47,7 +48,7 @@ pub enum DocInvalidationReason {
 /// Document invalidation event fanned out from the shared per-core `events.subscribe` stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocInvalidatedEvent {
-    pub core_id: String,
+    pub core_id: CoreId,
     pub doc_name: String,
     pub version: Option<u64>,
     pub reason: DocInvalidationReason,
@@ -56,7 +57,7 @@ pub struct DocInvalidatedEvent {
 /// Narrow port over the daemon's Agent projection bookkeeping.
 pub trait AgentProjectionPort: Send + Sync {
     fn subscribe_doc_invalidations(&self) -> broadcast::Receiver<DocInvalidatedEvent>;
-    fn terminal_cwds(&self, core_id: &str) -> HashMap<String, String>;
+    fn terminal_cwds(&self, core_id: &CoreId) -> HashMap<String, String>;
 }
 
 /// Chat hook arguments and label returned by [`AgentLaunchHookPort`].

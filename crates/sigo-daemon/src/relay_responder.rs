@@ -676,6 +676,7 @@ mod tests {
         let access_mgr = daemon_access(state_dir.clone());
         let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             env_id.clone(),
+            "This computer".to_owned(),
             &state_dir,
             &streams,
             SupervisionRegistry::new(),
@@ -895,6 +896,7 @@ mod tests {
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
         let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             env_id.clone(),
+            "This computer".to_owned(),
             &state_dir,
             &streams,
             SupervisionRegistry::new(),
@@ -1047,6 +1049,7 @@ mod tests {
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
         let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             env_id.clone(),
+            "This computer".to_owned(),
             &state_dir,
             &streams,
             SupervisionRegistry::new(),
@@ -1250,6 +1253,7 @@ mod tests {
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
         let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             env_id.clone(),
+            "This computer".to_owned(),
             &state_dir,
             &streams,
             SupervisionRegistry::new(),

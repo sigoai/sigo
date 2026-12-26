@@ -1330,6 +1330,7 @@ mod tests {
         let access = crate::access_ports::daemon_access(dir.clone());
         let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             streams.local_environment_id().await,
+            "This computer".to_owned(),
             &dir,
             &streams,
             supervision.clone(),

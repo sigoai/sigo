@@ -59,7 +59,10 @@ fn forbidden() -> ChatRefusal {
 }
 
 impl Chats {
-    async fn may_type(&self, session_id: &str) -> Result<(), ChatRefusal> {
+    async fn may_type(
+        &self,
+        session_id: &sigo_types::id::WorkbenchSession,
+    ) -> Result<(), ChatRefusal> {
         if self.access.may_type(session_id).await {
             Ok(())
         } else {
@@ -69,7 +72,7 @@ impl Chats {
 
     async fn send_message(
         &self,
-        session_id: &str,
+        session_id: &sigo_types::id::WorkbenchSession,
         terminal: &TerminalRef,
         request: &ChatServiceSendRequest,
     ) -> Result<(), ChatRefusal> {
@@ -92,7 +95,7 @@ impl Chats {
 
     async fn answer_request(
         &self,
-        session_id: &str,
+        session_id: &sigo_types::id::WorkbenchSession,
         terminal: &TerminalRef,
         request: &ChatServiceAnswerRequest,
     ) -> Result<(), ChatRefusal> {

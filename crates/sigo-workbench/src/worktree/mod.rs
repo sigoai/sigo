@@ -129,7 +129,7 @@ struct LocalAvailabilityCache {
 
 type ScratchInFlightOutcome = Result<SummonScratchResponse, Trailer>;
 type ScratchInFlightMap =
-    HashMap<(String, String), watch::Receiver<Option<ScratchInFlightOutcome>>>;
+    HashMap<(sigo_types::id::CoreId, String), watch::Receiver<Option<ScratchInFlightOutcome>>>;
 
 /// Shared Worktree, Scratch, and Agent availability service owned by `sigo-daemon`.
 #[derive(Clone)]
@@ -137,11 +137,13 @@ pub struct WorktreeManager {
     config: Config,
     streams: TerminalStreams,
     layout: LayoutManager,
-    enter_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
-    uncertain_launches: Arc<Mutex<HashSet<(String, String)>>>,
+    enter_locks: Arc<Mutex<HashMap<sigo_types::id::CoreId, Arc<Mutex<()>>>>>,
+    uncertain_launches:
+        Arc<Mutex<HashSet<(sigo_types::id::CoreId, sigo_types::id::LayoutIntentId)>>>,
     scratch_in_flight: Arc<Mutex<ScratchInFlightMap>>,
     local_availability: Arc<Mutex<Option<LocalAvailabilityCache>>>,
-    remembered_availability: Arc<Mutex<HashMap<String, GetAgentAvailabilityResponse>>>,
+    remembered_availability:
+        Arc<Mutex<HashMap<sigo_types::id::CoreId, GetAgentAvailabilityResponse>>>,
 }
 
 mod availability;

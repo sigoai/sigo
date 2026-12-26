@@ -3,6 +3,7 @@
 //! This module keeps the daemon-owned `CoreManager`, `AccountLinker`, and
 //! `EnvironmentProjectionHub` and exposes their narrow `CoreHostPort` to the Layer 3 crate.
 
+use sigo_types::id::{CoreId, DaemonId, EnvironmentId, TerminalId};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -129,11 +130,11 @@ impl TerminalStreamManager {
         self.inner.clone()
     }
 
-    pub fn set_blocked_machines(&self, host_core_id: &str, names: HashSet<String>) {
+    pub fn set_blocked_machines(&self, host_core_id: &CoreId, names: HashSet<String>) {
         self.inner.set_blocked_machines(host_core_id, names);
     }
 
-    pub fn is_machine_blocked(&self, host_core_id: &str, machine_name: &str) -> bool {
+    pub fn is_machine_blocked(&self, host_core_id: &CoreId, machine_name: &str) -> bool {
         self.inner.is_machine_blocked(host_core_id, machine_name)
     }
 
@@ -156,9 +157,9 @@ impl TerminalStreamManager {
 
     pub async fn is_observed_by_device(
         &self,
-        environment_id: &str,
-        core_id: &str,
-        address: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        address: &TerminalId,
     ) -> bool {
         self.inner
             .is_observed_by_device(environment_id, core_id, address)
@@ -169,7 +170,7 @@ impl TerminalStreamManager {
         self.inner.subscribe_events()
     }
 
-    pub fn daemon_id(&self) -> String {
+    pub fn daemon_id(&self) -> DaemonId {
         self.inner.daemon_id()
     }
 
@@ -177,7 +178,7 @@ impl TerminalStreamManager {
         self.inner.generation()
     }
 
-    pub async fn local_environment_id(&self) -> String {
+    pub async fn local_environment_id(&self) -> EnvironmentId {
         self.inner.local_environment_id().await
     }
 
@@ -206,7 +207,7 @@ impl TerminalStreamManager {
 
     pub async fn find_core_session(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
     ) -> Option<(PathBuf, herdr_client::session::CoreSession)> {
         self.inner.find_core_session(core_id).await
     }
@@ -217,7 +218,7 @@ impl TerminalStreamManager {
         self.inner.live_core_sessions().await
     }
 
-    pub async fn is_machine_target(&self, core_id: &str, address: &str) -> bool {
+    pub async fn is_machine_target(&self, core_id: &CoreId, address: &TerminalId) -> bool {
         self.inner.is_machine_target(core_id, address).await
     }
 
@@ -263,20 +264,6 @@ impl DaemonTerminalApprovalPort {
     }
 }
 
-fn peer_from_port(
-    peer: &(dyn std::any::Any + Send + Sync),
-) -> Option<crate::peer::PeerCredentials> {
-    peer.downcast_ref::<crate::peer::PeerCredentials>().cloned()
-}
-
-fn unavailable_peer_trailer() -> sigo_rpc::Trailer {
-    sigo_rpc::Trailer::error(
-        sigo_rpc::StatusCode::FailedPrecondition,
-        sigo_types::error::codes::CALLER_IDENTITY_UNAVAILABLE,
-        "The Computer service could not verify the calling process.",
-    )
-}
-
 impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort {
     fn allow_remote_writes(&self) -> bool {
         self.allow_remote_writes
@@ -284,15 +271,12 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
 
     fn admit_send_input(
         &self,
-        peer: Arc<dyn std::any::Any + Send + Sync>,
+        peer: sigo_types::peer::PeerCredentials,
         streams: TerminalStreams,
         request: SendInputRequest,
     ) -> BoxFuture<'static, Result<SendInputResponse, sigo_rpc::Trailer>> {
         let approvals = self.approvals.clone();
         Box::pin(async move {
-            let Some(peer) = peer_from_port(peer.as_ref()) else {
-                return Err(unavailable_peer_trailer());
-            };
             let target_label = request.reference.as_ref().map_or_else(
                 || "Terminal".to_owned(),
                 |r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id),
@@ -329,15 +313,12 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
 
     fn admit_exec_program(
         &self,
-        peer: Arc<dyn std::any::Any + Send + Sync>,
+        peer: sigo_types::peer::PeerCredentials,
         streams: TerminalStreams,
         request: ExecProgramRequest,
     ) -> BoxFuture<'static, Result<ExecProgramResponse, sigo_rpc::Trailer>> {
         let approvals = self.approvals.clone();
         Box::pin(async move {
-            let Some(peer) = peer_from_port(peer.as_ref()) else {
-                return Err(unavailable_peer_trailer());
-            };
             let target_label = request.reference.as_ref().map_or_else(
                 || "Terminal".to_owned(),
                 |r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id),

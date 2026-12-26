@@ -2,6 +2,7 @@
 //! live read-only terminal previews, and owner-only Desktop screenshot staging
 //! (`sigo.terminals.v1.TerminalDirectoryService`, ADR-0072 / SIGO-842).
 
+use sigo_types::id::EnvironmentId;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
@@ -152,10 +153,14 @@ impl PreviewTopicReplay {
     }
 }
 
-fn preview_replay_key(targets: &[TerminalRef], environment_id: &str, max_lines: usize) -> String {
+fn preview_replay_key(
+    targets: &[TerminalRef],
+    environment_id: &EnvironmentId,
+    max_lines: usize,
+) -> String {
     let mut pairs: Vec<(&str, &str)> = targets
         .iter()
-        .filter(|r| r.environment_id == environment_id)
+        .filter(|r| r.environment_id == environment_id.as_str())
         .map(|r| (r.core_id.as_str(), r.terminal_id.as_str()))
         .collect();
     pairs.sort_unstable();

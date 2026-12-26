@@ -6,6 +6,7 @@ mod quick_reply;
 mod rpc;
 mod stream;
 
+use sigo_types::id::{CoreId, TerminalId};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -213,10 +214,7 @@ impl InboxService {
             else {
                 continue;
             };
-            let Ok(session) = self
-                .find_core_session(entry.reference.core_id.as_ref())
-                .await
-            else {
+            let Ok(session) = self.find_core_session(&entry.reference.core_id).await else {
                 continue;
             };
             let Ok(Ok(read)) = tokio::time::timeout(
@@ -277,7 +275,7 @@ impl InboxService {
             ));
         };
         let local_env_id = self.agents.local_environment_id().await;
-        if identity.reference.environment_id.to_string() != local_env_id {
+        if identity.reference.environment_id != local_env_id {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
                 codes::INVALID_REQUEST,
@@ -347,9 +345,14 @@ impl InboxService {
         })
     }
 
-    fn terminal_lock(&self, core_id: &str, address: &str) -> &Mutex<()> {
+    fn terminal_lock(&self, core_id: &CoreId, address: &TerminalId) -> &Mutex<()> {
         let mut hash = 0u64;
-        for byte in core_id.bytes().chain([0]).chain(address.bytes()) {
+        for byte in core_id
+            .as_str()
+            .bytes()
+            .chain([0])
+            .chain(address.as_str().bytes())
+        {
             hash = hash.wrapping_mul(31).wrapping_add(u64::from(byte));
         }
         #[expect(
@@ -366,7 +369,7 @@ impl InboxService {
 
     async fn find_core_session(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
     ) -> Result<herdr_client::session::CoreSession, Trailer> {
         self.agents
             .core()
@@ -385,15 +388,10 @@ impl InboxService {
     /// Sequentially verifies and writes `herdr.seen=<turn>` for a completed turn, matching
     /// `contexts/terminals/src/infrastructure/core-inbox.ts:markAgentSeen`.
     async fn mark_agent_seen(&self, identity: &InboxEntryIdentity) -> Result<(), Trailer> {
-        let lock = self.terminal_lock(
-            identity.reference.core_id.as_ref(),
-            identity.reference.address.as_ref(),
-        );
+        let lock = self.terminal_lock(&identity.reference.core_id, &identity.reference.address);
         let _guard = lock.lock().await;
 
-        let session = self
-            .find_core_session(identity.reference.core_id.as_ref())
-            .await?;
+        let session = self.find_core_session(&identity.reference.core_id).await?;
         let terminal = tokio::time::timeout(
             CORE_LABEL_TIMEOUT,
             session.terminal_get(&identity.reference.address.to_string()),
@@ -468,14 +466,9 @@ impl InboxService {
         let Some(patch) = mark_unread_patch(identity.turn) else {
             return Ok(());
         };
-        let lock = self.terminal_lock(
-            identity.reference.core_id.as_ref(),
-            identity.reference.address.as_ref(),
-        );
+        let lock = self.terminal_lock(&identity.reference.core_id, &identity.reference.address);
         let _guard = lock.lock().await;
-        let session = self
-            .find_core_session(identity.reference.core_id.as_ref())
-            .await?;
+        let session = self.find_core_session(&identity.reference.core_id).await?;
         let terminal = tokio::time::timeout(
             CORE_LABEL_TIMEOUT,
             session.terminal_get(&identity.reference.address.to_string()),
@@ -547,14 +540,9 @@ impl InboxService {
         identity: &InboxEntryIdentity,
         pinned: bool,
     ) -> Result<(), Trailer> {
-        let lock = self.terminal_lock(
-            identity.reference.core_id.as_ref(),
-            identity.reference.address.as_ref(),
-        );
+        let lock = self.terminal_lock(&identity.reference.core_id, &identity.reference.address);
         let _guard = lock.lock().await;
-        let session = self
-            .find_core_session(identity.reference.core_id.as_ref())
-            .await?;
+        let session = self.find_core_session(&identity.reference.core_id).await?;
         let terminal = tokio::time::timeout(
             CORE_LABEL_TIMEOUT,
             session.terminal_get(&identity.reference.address.to_string()),
@@ -617,8 +605,8 @@ impl InboxService {
     }
     fn handler_since(
         &self,
-        core_id: &str,
-        address: &str,
+        core_id: &CoreId,
+        address: &TerminalId,
         blocked_at: u64,
     ) -> Option<InboxHandlerInfo> {
         let key = format!("{core_id}\0{address}");
@@ -631,8 +619,8 @@ impl InboxService {
 
     fn record_handler(
         &self,
-        core_id: &str,
-        address: &str,
+        core_id: &CoreId,
+        address: &TerminalId,
         record: InboxHandlerRecord,
     ) -> Option<InboxHandlerRecord> {
         let key = format!("{core_id}\0{address}");
@@ -649,7 +637,12 @@ impl InboxService {
         guard.insert(key, record)
     }
 
-    fn restore_handler(&self, core_id: &str, address: &str, previous: Option<InboxHandlerRecord>) {
+    fn restore_handler(
+        &self,
+        core_id: &CoreId,
+        address: &TerminalId,
+        previous: Option<InboxHandlerRecord>,
+    ) {
         let key = format!("{core_id}\0{address}");
         let mut guard = self.handlers.lock_unpoisoned();
         match previous {
@@ -665,8 +658,8 @@ impl InboxService {
     /// Remembers who answered the request, so that a second answer finds it handled.
     pub fn record_answered_request(
         &self,
-        core_id: &str,
-        address: &str,
+        core_id: &CoreId,
+        address: &TerminalId,
         (turn, blocked_at): (u64, u64),
         holder: HandlerHolder,
         input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
@@ -698,8 +691,8 @@ impl InboxService {
 
     fn answered_request_handler(
         &self,
-        core_id: &str,
-        address: &str,
+        core_id: &CoreId,
+        address: &TerminalId,
         turn: u64,
         blocked_at: u64,
     ) -> Option<InboxHandlerInfo> {
@@ -715,9 +708,9 @@ impl InboxService {
     /// device is not told that somebody else handled the request.
     pub async fn hold_replies(
         &self,
-        core_id: &str,
-        address: &str,
-        session_id: &str,
+        core_id: &CoreId,
+        address: &TerminalId,
+        session_id: &sigo_types::id::WorkbenchSession,
     ) -> tokio::sync::MutexGuard<'_, ()> {
         let guard = self.terminal_lock(core_id, address).lock().await;
         let request = self.agents.current().and_then(|projected| {
@@ -726,8 +719,7 @@ impl InboxService {
                 .entries
                 .iter()
                 .find(|entry| {
-                    entry.reference.core_id.as_str() == core_id
-                        && entry.reference.address.as_str() == address
+                    &entry.reference.core_id == core_id && &entry.reference.address == address
                 })
                 .and_then(|entry| entry.request.clone())
         });
@@ -738,7 +730,12 @@ impl InboxService {
     }
 
     /// Credits Chat input so subsequent stale checks know `holder` interacted with this terminal.
-    pub fn credit_chat_handler(&self, core_id: &str, address: &str, holder: HandlerHolder) {
+    pub fn credit_chat_handler(
+        &self,
+        core_id: &CoreId,
+        address: &TerminalId,
+        holder: HandlerHolder,
+    ) {
         let _ = self.record_handler(
             core_id,
             address,
