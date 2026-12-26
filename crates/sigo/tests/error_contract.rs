@@ -34,7 +34,7 @@ use uuid::Uuid;
 const ACCOUNT: &str = "acct-1";
 const REMOTE: &str = "remote-1";
 const WORKSPACE: &str = "ws-1";
-const DEVICE: &str = "abcdef0123456789abcdef0123456789";
+const DEVICE: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
 const EXPLAINER: &str = "11111111-1111-4111-8111-111111111111";
 const DOCUMENT: &str = "22222222-2222-4222-8222-222222222222";
 
