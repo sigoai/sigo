@@ -3,7 +3,9 @@ import { isJsonRecord, parseJsonRecord } from "../platform/json-record.ts";
 // What native Settings reads about Connectors (ADR-0107, Decision 0209). The Web client has the same
 // rules in `contexts/connectors/src/headless`.
 
+// oxlint-disable-next-line sigo/derive-from-schema -- Desktop TSX imports no context package (coding-standards, Desktop on NSH); native Rust hands over this JSON
 export type ConnectionStatus = "active" | "unreviewed" | "changed" | "reauth_required";
+// oxlint-disable-next-line sigo/derive-from-schema -- Desktop TSX imports no context package (coding-standards, Desktop on NSH); native Rust hands over this JSON
 export type ConnectionLevel = "read" | "write";
 export type ConnectionState = "connected" | "expired" | "unreviewed" | "changed" | "offline";
 

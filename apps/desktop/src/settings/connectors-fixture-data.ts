@@ -12,7 +12,7 @@ import { makeSettingsSidebarBots } from "./settings-account-fixture-data.ts";
 // The sample data of the DeskConnectors board (docs/design/rules/sample-data.md).
 
 const MACBOOK = "env-macbook";
-const MINI = "env-mini";
+export const MINI = "env-mini";
 
 function bot(
   botId: string,
@@ -44,8 +44,8 @@ export function makeConnectorsBots(): SidebarBotsSliceVm {
     ...makeSettingsSidebarBots(),
     activeBots: [
       bot("iris", MACBOOK, "Iris", 1, 1),
-      bot("on-call", MINI, "Sentry on-call", 3, 2),
-      bot("acceptance", MACBOOK, "PR acceptance", 5, 3),
+      bot("on-call", MINI, "Sentry on-call", 3, 3),
+      bot("acceptance", MACBOOK, "PR acceptance", 5, 2),
       bot("nova", MACBOOK, "Nova", 7, 5),
     ],
   };
@@ -144,6 +144,7 @@ const never = () => new Promise<string>(() => undefined);
 export function createConnectorsSource(
   view: string,
   onCall: (call: string) => void,
+  onListed: (environmentId: string) => void,
 ): SigoConnectorsModule {
   const ended = new Set<string>();
   return {
@@ -153,6 +154,7 @@ export function createConnectorsSource(
       if (view === "empty") return Promise.resolve(NOTHING);
       const answer = answerOf(environmentId, view === "broken");
       const connections = answer.connections.filter(({ id }) => !ended.has(id));
+      setTimeout(() => onListed(environmentId), 0);
       return Promise.resolve(JSON.stringify({ ...answer, connections }));
     },
     disconnect(environmentId, connectionId) {

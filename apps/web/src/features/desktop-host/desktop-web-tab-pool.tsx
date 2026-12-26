@@ -75,10 +75,10 @@ function DesktopWebTabContent({
         botId={target.botId}
         environmentId={target.environmentId}
         panelHost={panelHost}
-        connectors={target.connectors}
-        onConnectorsShown={() =>
-          onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? ""))
-        }
+        request={{
+          connectors: target.connectors,
+          onTaken: () => onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? "")),
+        }}
       />
     );
   }
@@ -142,6 +142,11 @@ function DesktopWebTabContent({
   );
 }
 
+/** Where a tab is, as native hears it. */
+function reportOf({ requestId, tabId, route, peek }: MountedWebTab) {
+  return { requestId, tabId, route, title: document.title || "Sigo", peek };
+}
+
 /**
  * Embedded `host: "desktop"` content shell with a bounded mounted Web tab pool (ADR-0087 §5):
  * - Renders content only (no Web sidebar, no Web tabbar, no Web Command palette, no AccountHeader).
@@ -181,7 +186,17 @@ export function DesktopHostSurface({
     const offNavigate = desktopHost.onNavigate(restorePageRoute);
     const offClose = desktopHost.onCloseTab(restorePageRoute);
     const offHistory = history.subscribe(({ location }) => {
-      if (!fromNative && location.pathname === "/") desktopHost.updateActiveTabRoute(location.href);
+      if (fromNative || location.pathname !== "/") return;
+      // Settings are a native window: the page asks for them and stays where it is.
+      if (new URLSearchParams(location.search).has("settings")) {
+        const { tabs, activeTabId } = desktopHost.getTabPool();
+        const tab = tabs.find((item) => item.tabId === activeTabId);
+        if (!tab) return;
+        desktopHost.reportWebRoute({ ...reportOf(tab), route: location.href });
+        restorePageRoute();
+        return;
+      }
+      desktopHost.updateActiveTabRoute(location.href);
     });
     restorePageRoute();
     return () => {
@@ -212,13 +227,7 @@ export function DesktopHostSurface({
   useEffect(() => {
     const activeTab = pool.tabs.find((tab) => tab.tabId === pool.activeTabId);
     if (!activeTab) return;
-    desktopHost.reportWebRoute({
-      requestId: activeTab.requestId,
-      tabId: activeTab.tabId,
-      route: activeTab.route,
-      title: document.title || "Sigo",
-      peek: activeTab.peek,
-    });
+    desktopHost.reportWebRoute(reportOf(activeTab));
   }, [desktopHost, pool.activeTabId, pool.tabs]);
 
   // The tab that asked keeps its new route even if the user switched tabs meanwhile.
@@ -229,13 +238,7 @@ export function DesktopHostSurface({
       return;
     }
     // The effect above reports only the active tab; native reopens this one from its stored route.
-    desktopHost.reportWebRoute({
-      requestId: tab.requestId,
-      tabId: tab.tabId,
-      route,
-      title: document.title || "Sigo",
-      peek: tab.peek,
-    });
+    desktopHost.reportWebRoute({ ...reportOf(tab), route });
   }
 
   return (

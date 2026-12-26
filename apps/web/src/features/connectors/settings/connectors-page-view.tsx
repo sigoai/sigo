@@ -197,17 +197,18 @@ export function ConnectorsEmpty({
       {bots.length > 0 && (
         <div className="flex flex-col">
           {bots.map((bot) => (
-            <Link
-              key={`${bot.environmentId}:${bot.id}`}
-              {...botLink(bot.environmentId, bot.id)}
-              search={{ connectors: "add" }}
-              className="-mx-2 flex min-h-10 items-center gap-3.5 rounded-row px-2 text-fg! no-underline outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
-            >
-              <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="xs" />
-              <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-              <span className="flex-none text-fg-subtle">{bot.computerName}</span>
-              <ChevronRight aria-hidden="true" className="size-3.25 flex-none text-fg-subtle" />
-            </Link>
+            <div key={`${bot.environmentId}:${bot.id}`} className="border-line not-first:border-t">
+              <Link
+                {...botLink(bot.environmentId, bot.id)}
+                search={{ connectors: "add" }}
+                className="-mx-2 flex min-h-10 items-center gap-3.5 rounded-row px-2 text-fg! no-underline outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+              >
+                <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="xs" />
+                <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+                <span className="flex-none text-fg-subtle">{bot.computerName}</span>
+                <ChevronRight aria-hidden="true" className="size-3.25 flex-none text-fg-subtle" />
+              </Link>
+            </div>
           ))}
         </div>
       )}

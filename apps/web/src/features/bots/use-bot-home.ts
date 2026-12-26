@@ -1,6 +1,11 @@
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { firstBotHomeView, type BotConnectorsRequest, type BotHomeView } from "./bot-home-view.ts";
+import {
+  firstBotHomeView,
+  type BotConnectorsRequest,
+  type BotHomeRequest,
+  type BotHomeView,
+} from "./bot-home-view.ts";
 import { setBotHomeOpen, useBotHomeOpen } from "./bot-panel-store.ts";
 
 /**
@@ -10,11 +15,7 @@ import { setBotHomeOpen, useBotHomeOpen } from "./bot-panel-store.ts";
 export function useBotHome(
   /** Undefined until the Bot is loaded. */
   taskCount: number | undefined,
-  /** What the link to this page asked for, until it was done once. */
-  request?: {
-    readonly connectors: BotConnectorsRequest | undefined;
-    readonly onTaken: () => void;
-  },
+  request?: BotHomeRequest,
 ) {
   const open = useBotHomeOpen();
   const [shown, setView] = useState<BotHomeView>();
@@ -25,13 +26,18 @@ export function useBotHome(
     setBotHomeOpen(true);
   }
   const connectors = taskCount === undefined ? undefined : request?.connectors;
-  const take = useEffectEvent((asked: BotConnectorsRequest) => {
-    show({ tab: "settings", connectors: asked });
+  const [taken, setTaken] = useState<BotConnectorsRequest>();
+  if (connectors !== taken) {
+    setTaken(connectors);
+    if (connectors) setView({ tab: "settings", connectors });
+  }
+  const take = useEffectEvent(() => {
+    setBotHomeOpen(true);
     request?.onTaken();
   });
   // The address is outside of React, and it changes under a page that stays.
   useEffect(() => {
-    if (connectors) take(connectors);
+    if (connectors) take();
   }, [connectors]);
   return {
     open,

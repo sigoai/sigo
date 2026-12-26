@@ -70,9 +70,11 @@ export function ConnectorsComputerSection(props: ConnectorsComputerSectionProps)
       {reading === "ready" && rows?.length === 0 ? (
         <Text class="py-2.5 text-(--text-body) text-fg-subtle">No connectors yet</Text>
       ) : null}
-      {rows?.map((row) => (
-        <ConnectionItem {...props} row={row} offline={away} />
-      ))}
+      <View class="flex-col">
+        {rows?.map((row) => (
+          <ConnectionItem {...props} row={row} offline={away} />
+        ))}
+      </View>
     </SettingsSection>
   );
 }
@@ -116,11 +118,14 @@ function ConnectionItem(
             >
               {row.name}
             </Text>
-            <View class="flex-row">
+            <View class="flex-row gap-[3px]">
               {row.account ? (
                 <Text class="shrink min-w-0 truncate text-(--text-label) leading-[16px] text-fg-subtle">
-                  {`${row.account} · `}
+                  {row.account}
                 </Text>
+              ) : null}
+              {row.account ? (
+                <Text class="shrink-0 text-(--text-label) leading-[16px] text-fg-subtle">·</Text>
               ) : null}
               <Text class={`shrink-0 text-(--text-label) leading-[16px] ${STATE_TONES[state]}`}>
                 {label}

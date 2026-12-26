@@ -3,7 +3,7 @@ import {
   connectionStateOf,
   listConnectionRows,
 } from "@sigo/connectors/headless";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 import { Dialog, DialogContent } from "../../../ui/index.ts";
 import { useBotConnectors } from "../connectors-api.ts";
@@ -31,27 +31,27 @@ export function ConnectionFixDialog({
 }) {
   const api = useBotConnectors(environmentId, undefined);
   const { computerName } = useComputerFacts(environmentId);
-  const flow = useConnectorDialog({ api, bot: undefined, computerName, onMade: () => undefined });
-  const [begun, setBegun] = useState(false);
+  const flow = useConnectorDialog({
+    api,
+    bot: undefined,
+    computerName,
+    onMade: () => undefined,
+    onLeft: onClose,
+  });
   const ready = api.data !== undefined;
 
   const begin = useEffectEvent(() => {
     const row =
       api.data && listConnectionRows(api.data).find((item) => item.connection.id === connectionId);
-    setBegun(true);
-    if (row && CONNECTION_STATE_COPY[connectionStateOf(row)].fix === "Review") flow.review(row);
-    else if (row) flow.reconnect(row);
+    // It is gone, so there is nothing to sign in to.
+    if (!row) onClose();
+    else if (CONNECTION_STATE_COPY[connectionStateOf(row)].fix === "Review") flow.review(row);
+    else flow.reconnect(row);
   });
+  // The press that asked for this was in another window.
   useEffect(() => {
     if (ready) begin();
   }, [ready]);
-
-  // It closes by itself when it is done, and also when the connection is gone.
-  const over = begun && flow.step === undefined;
-  const close = useEffectEvent(onClose);
-  useEffect(() => {
-    if (over) close();
-  }, [over]);
 
   if (!ready && api.error)
     return (

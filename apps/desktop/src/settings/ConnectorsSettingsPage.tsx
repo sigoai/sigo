@@ -72,8 +72,15 @@ const SLOW_MS = 5_000;
 const FIX_TAB = "connector";
 
 /** What each computer answered last, so that its rows stay when it goes offline. */
-const lastRows = new Map<string, readonly ConnectionRowData[]>();
-let lastRowsOf = "";
+const last = { account: "", rows: new Map<string, readonly ConnectionRowData[]>() };
+
+/** Drops the rows of another account. Returns whether there was another one. */
+function forgetOthers(account: string): boolean {
+  if (account === last.account) return false;
+  last.rows.clear();
+  last.account = account;
+  return true;
+}
 
 function openInMainWindow(tabId: string, route: string, title: string): void {
   SigoWebSurface.openTab(tabId, route, title).then(
@@ -125,7 +132,7 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
   function update(environmentId: string, change: Partial<ConnectorsComputer>) {
     computers.set(
       untracked(computers).map((item) =>
-        item.environmentId === environmentId ? { ...item, ...change } : item,
+        item.environmentId === environmentId ? Object.assign({}, item, change) : item,
       ),
     );
   }
@@ -138,17 +145,17 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
     const account = untracked(accountId);
     const answer = await source.list(environmentId).then(parseConnections, () => undefined);
     if (reads.get(environmentId) !== turn || account !== untracked(accountId)) return;
-    if (answer) lastRows.set(environmentId, answer);
+    if (answer) last.rows.set(environmentId, answer);
     update(environmentId, answer ? { reading: "ready", rows: answer } : { reading: "failed" });
     if (answer) begin(environmentId, answer);
   }
 
-  let begun = false;
+  const once = { begun: false };
   function begin(environmentId: string, rows: readonly ConnectionRowData[]) {
     const row = rows.find(({ id }) => id === props.initial?.asking);
     const computer = untracked(computers).find((item) => item.environmentId === environmentId);
-    if (begun || !row || !computer) return;
-    begun = true;
+    if (once.begun || !row || !computer) return;
+    once.begun = true;
     asking.set({ computer, row });
     if (props.initial?.confirmed) void disconnect({ computer, row });
   }
@@ -162,9 +169,7 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
     const list = JSON.parse(listed()) as [string, string, boolean][];
     const account = accountId();
     // Another account sees nothing of this one.
-    if (account !== lastRowsOf) {
-      lastRows.clear();
-      lastRowsOf = account;
+    if (forgetOthers(account)) {
       leftover.set(undefined);
       asking.set(undefined);
     }
@@ -174,7 +179,7 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
             environmentId,
             name,
             reading: online ? "loading" : "offline",
-            rows: lastRows.get(environmentId),
+            rows: last.rows.get(environmentId),
           }))
         : [],
     );
@@ -212,8 +217,8 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
     try {
       const manual = parseManualRevocation(await source.disconnect(environmentId, row.id));
       leftover.set(manual && { service: row.name, computerName: name, ...manual });
-      const rows = lastRows.get(environmentId)?.filter(({ id }) => id !== row.id) ?? [];
-      lastRows.set(environmentId, rows);
+      const rows = last.rows.get(environmentId)?.filter(({ id }) => id !== row.id) ?? [];
+      last.rows.set(environmentId, rows);
       update(environmentId, { rows });
       asking.set(undefined);
     } catch {
@@ -347,8 +352,7 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
   /** Nothing is added here: a sign-in begins with the Bot that needs it. */
   function empty() {
     const choices = bots();
-    const place = (environmentId: string) =>
-      computers().find((computer) => computer.environmentId === environmentId)?.name;
+    const places = new Map(computers().map(({ environmentId, name }) => [environmentId, name]));
     const next = choices.length > 0 ? "Which Bot needs one first?" : "Create a Bot first.";
     return (
       <View testID="desk-settings-connectors-empty" class="flex-col gap-[26px]">
@@ -366,7 +370,7 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
               testID={`desk-settings-connectors-bot-${bot.botId}`}
               mark={<BotMark seed={bot.avatarSeed} tone={bot.avatarTone} />}
               title={bot.name}
-              value={place(bot.environmentId)}
+              value={places.get(bot.environmentId)}
               chevron="page"
               onPress={() => openBot(bot, "add")}
             />

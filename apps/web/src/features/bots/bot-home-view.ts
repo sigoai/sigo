@@ -10,6 +10,12 @@ export type BotMaterialsPage =
 export const BOT_CONNECTORS_REQUESTS = ["show", "add"] as const;
 export type BotConnectorsRequest = (typeof BOT_CONNECTORS_REQUESTS)[number];
 
+/** What the link to a Bot page asks for, until it was done once. */
+export interface BotHomeRequest {
+  readonly connectors: BotConnectorsRequest | undefined;
+  readonly onTaken: () => void;
+}
+
 /** What Bot home shows: one of its tabs, or a page over the tab it was opened from (decision 0203). */
 export type BotHomeView =
   | { readonly tab: "tasks" }

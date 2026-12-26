@@ -39,7 +39,7 @@ export function ConnectorDialog({
   readonly onTurnOn?: ((row: BotConnectionRow) => void) | undefined;
   /** The way out of a change that the owner does not want, for the Bot of the dialog. */
   readonly onTurnOff?: ((connectionId: string) => void) | undefined;
-  readonly onOpenSettings?: ((section: "plan") => void) | undefined;
+  readonly onOpenSettings?: ((section: "plan" | "connectors") => void) | undefined;
 }) {
   const { step, place } = flow;
   return (
@@ -97,7 +97,7 @@ function Step({
   readonly catalog: CatalogList;
   readonly onTurnOn: ((row: BotConnectionRow) => void) | undefined;
   readonly onTurnOff: ((connectionId: string) => void) | undefined;
-  readonly onOpenSettings: ((section: "plan") => void) | undefined;
+  readonly onOpenSettings: ((section: "plan" | "connectors") => void) | undefined;
 }) {
   const { api, place, close } = flow;
   switch (step.name) {
@@ -183,7 +183,13 @@ function Step({
             close();
             onOpenSettings?.("plan");
           }}
-          onOpenConnectors={undefined}
+          onOpenConnectors={
+            onOpenSettings &&
+            (() => {
+              close();
+              onOpenSettings("connectors");
+            })
+          }
           onCancel={close}
         />
       );

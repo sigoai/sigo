@@ -114,20 +114,22 @@ export function ComputerGroup({
       {reading === "ready" && connections?.length === 0 && (
         <p className="m-0 py-2.5 text-fg-subtle">No connectors yet</p>
       )}
-      {connections?.map((connection) => (
-        <ConnectionItem
-          key={connection.row.connection.id}
-          environmentId={environmentId}
-          connection={connection}
-          bots={bots}
-          offline={away}
-          fresh={fresh === connection.row.connection.id}
-          trouble={
-            trouble?.connectionId === connection.row.connection.id ? trouble.text : undefined
-          }
-          {...actions}
-        />
-      ))}
+      <div>
+        {connections?.map((connection) => (
+          <ConnectionItem
+            key={connection.row.connection.id}
+            environmentId={environmentId}
+            connection={connection}
+            bots={bots}
+            offline={away}
+            fresh={fresh === connection.row.connection.id}
+            trouble={
+              trouble?.connectionId === connection.row.connection.id ? trouble.text : undefined
+            }
+            {...actions}
+          />
+        ))}
+      </div>
     </section>
   );
 }
@@ -166,7 +168,7 @@ function ConnectionItem({
       data-connection-id={row.connection.id}
       data-state={state}
       className={cn(
-        "flex gap-3 border-line py-2.5 transition-colors duration-(--duration-slow) not-first-of-type:border-t",
+        "flex gap-3 border-line py-2.5 transition-colors duration-(--duration-slow) not-first:border-t",
         fresh && "bg-fill-selected",
       )}
     >

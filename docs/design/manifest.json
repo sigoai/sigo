@@ -1926,8 +1926,11 @@
         "signedIn": "true"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/settings/DeskSettingsNav.tsx#DeskSettingsNav"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx"
     },
     {
       "board": "DeskSettingsNav",
@@ -1937,8 +1940,11 @@
         "signedIn": "true"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
+      },
+      "status": "partial",
+      "fixture": "gallery:settings"
     },
     {
       "board": "MainCards",
@@ -10526,8 +10532,29 @@
         "view": "list|menu|broken|empty|loading|slow|error|disconnect|disconnecting|disconnectUnused|notConfirmed"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/settings/ConnectorsSettingsPage.tsx#ConnectorsSettingsPage"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskConnectors.fixture.tsx",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "view": "notConfirmed"
+          },
+          "what": "The note is titled `Linear is disconnected, with one thing left to do`, and its text comes from the computer",
+          "reason": "The service may also have refused, offer no way to end a sign-in, or still take a pasted token, so `did not confirm it` is not always true"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "view": "menu"
+          },
+          "what": "A native menu without the line `To change what Linear shares with Sigo`; a service with a page for what it shares (GitHub) has `Choose repositories…` instead",
+          "reason": "NSMenu has no room for a note (decisions 0156 and 0183), and signing in to GitHub again does not change what it shares (SIGO-1367)"
+        }
+      ]
     },
     {
       "board": "DeskConnectors",
@@ -10536,8 +10563,29 @@
         "view": "list|menu|broken|empty|loading|slow|error|disconnect|disconnecting|disconnectUnused|notConfirmed"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/connectors/settings/connectors-settings-page.tsx#ConnectorsSettingsPage"
+      },
+      "status": "partial",
+      "fixture": "gallery:connectors-page",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "view": "notConfirmed"
+          },
+          "what": "The note is titled `Linear is disconnected, with one thing left to do`, and its text comes from the computer",
+          "reason": "The service may also have refused, offer no way to end a sign-in, or still take a pasted token, so `did not confirm it` is not always true"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "view": "menu"
+          },
+          "what": "A service with a page for what it shares (GitHub) has `Choose repositories…` in place of `Sign in again`",
+          "reason": "Signing in to it again does not change what it shares (SIGO-1367)"
+        }
+      ]
     },
     {
       "board": "IOSModels",

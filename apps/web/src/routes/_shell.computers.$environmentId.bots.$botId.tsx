@@ -29,14 +29,15 @@ function BotRoutePage() {
       <BotPage
         environmentId={environmentId}
         botId={botId}
-        connectors={search.connectors}
-        onConnectorsShown={() =>
-          void navigate({
-            search: ({ connectors: _shown, ...rest }) => rest,
-            state: true,
-            replace: true,
-          })
-        }
+        request={{
+          connectors: search.connectors,
+          onTaken: () =>
+            void navigate({
+              search: ({ connectors: _shown, ...rest }) => rest,
+              state: true,
+              replace: true,
+            }),
+        }}
       />
     </div>
   );

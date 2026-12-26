@@ -1648,6 +1648,12 @@ impl WebSurfaceController {
         if guard.tab_requests.get(tab_id).map(String::as_str) != Some(request_id) {
             return false;
         }
+        // A page in a tab asks for Settings by its route, and stays where it is.
+        if let Some(section) = settings_section_of(&route) {
+            drop(guard);
+            self.shortcuts.set_settings_state(true, section);
+            return false;
+        }
         // `/` is My computers, which only a browser needs: here Settings has it. A page that goes
         // back there is done (New Bot was dismissed), so what was open before it is shown again.
         let was_elsewhere = |tab: &WebTabVm| tab.tab_id == tab_id && tab.route != "/";
@@ -2201,6 +2207,12 @@ fn settings_section_for_route(route: &str) -> Option<String> {
     }) {
         return None;
     }
+    settings_section_of(route)
+}
+
+/// The Settings page that a route names, whatever else is in it.
+fn settings_section_of(route: &str) -> Option<String> {
+    let url = url::Url::parse(&format!("https://desktop.local{route}")).ok()?;
     let section = url.query_pairs().find(|(key, _)| key == "settings")?.1;
     match section.as_ref() {
         // Settings knows which page holds an old section now, so those names pass through.
@@ -2398,6 +2410,11 @@ mod tests {
         let closed = report("bot:new", "/");
         assert_eq!(closed.presentation, WebSurfacePresentation::Page);
         assert_eq!(closed.active_route, BOT);
+
+        // A page that asks for Settings stays in front.
+        let asked = report("bot:b-1", "/?bot=b-1&env=e-1&settings=connectors");
+        assert_eq!(asked.active_route, BOT);
+        assert_eq!(web.shortcuts.snapshot().settings_section, "connectors");
 
         // Signing in to a connector again is a dialog too.
         const CONNECTOR: &str = "/?connector=conn-1&env=e-1";

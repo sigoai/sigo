@@ -5,6 +5,7 @@ import {
   createConnectorsSource,
   makeConnectorsBots,
   makeConnectorsComputers,
+  MINI,
 } from "./connectors-fixture-data.ts";
 import { ConnectorsSettingsPage } from "./index.ts";
 import { makeSettingsAccountSnap } from "./settings-account-fixture-data.ts";
@@ -39,7 +40,12 @@ const asking = {
 
 const calls = signal<readonly string[]>([]);
 const record = (call: string) => calls.set([...calls(), call]);
-const miniOnline = signal(view !== "broken");
+const miniOnline = signal(true);
+/** It went offline after it had answered once, so its rows are there. */
+const listed = (environmentId: string) => {
+  if (view === "broken" && environmentId === MINI) miniOnline.set(false);
+};
+const source = createConnectorsSource(view, record, listed);
 const account = signal(makeSettingsAccountSnap(signedIn));
 const bots = signal(makeConnectorsBots());
 
@@ -57,7 +63,7 @@ mount(() => (
               account={account}
               computers={() => makeConnectorsComputers(miniOnline())}
               sidebarBots={bots}
-              source={createConnectorsSource(view, record)}
+              source={source}
               onOpenPage={(tabId, route) => record(`open:${tabId}:${route}`)}
               onNavigateSection={(section) => record(`section:${section}`)}
               initial={{
