@@ -77,7 +77,6 @@ pub(crate) use sigo_runtime_supervisor::{RuntimeUnavailable, RuntimeWakeSource};
 /// Callback notified whenever Bot or Routine state changes inside `sigo-runtime`.
 pub(crate) type BotsChangedHook = Arc<dyn Fn() + Send + Sync>;
 type SharedHook = Arc<Mutex<Option<BotsChangedHook>>>;
-type StateCache = Arc<Mutex<Option<State>>>;
 
 fn notify_hook(hook: &SharedHook) {
     let callback = hook.lock_unpoisoned().clone();
@@ -223,7 +222,6 @@ enum ActorEvent {
 struct ActorState {
     active: Option<ActiveRuntime>,
     watch_stream: Option<StateStream>,
-    snapshot: Option<State>,
     consecutive_failures: u32,
     retry_not_before_ms: Option<i64>,
     idle_deadline: Option<Instant>,
@@ -236,7 +234,7 @@ struct RuntimeSupervisorActor {
     config: RuntimeSupervisorConfig,
     supervision: SupervisionRegistry,
     hook: SharedHook,
-    state_cache: StateCache,
+    state_tx: watch::Sender<Option<State>>,
     active_pid: Arc<AtomicU32>,
     activity_tx: watch::Sender<HostActivity>,
     commands_rx: mpsc::Receiver<Command>,
@@ -271,17 +269,16 @@ impl RuntimeSupervisorActor {
         config: RuntimeSupervisorConfig,
         supervision: SupervisionRegistry,
         hook: SharedHook,
-        state_cache: StateCache,
+        state_tx: watch::Sender<Option<State>>,
         active_pid: Arc<AtomicU32>,
         activity_tx: watch::Sender<HostActivity>,
         commands_rx: mpsc::Receiver<Command>,
     ) -> Self {
-        let snapshot = state_cache.lock_unpoisoned().clone();
         Self {
             config,
             supervision,
             hook,
-            state_cache,
+            state_tx,
             active_pid,
             activity_tx,
             commands_rx,
@@ -292,7 +289,6 @@ impl RuntimeSupervisorActor {
             state: ActorState {
                 active: None,
                 watch_stream: None,
-                snapshot,
                 consecutive_failures: 0,
                 retry_not_before_ms: None,
                 idle_deadline: None,
@@ -369,8 +365,8 @@ impl RuntimeSupervisorActor {
     fn publish_activity(&self) {
         let turn_running = self.state.active.is_some()
             && self
-                .state
-                .snapshot
+                .state_tx
+                .borrow()
                 .as_ref()
                 .is_some_and(State::turn_running);
         let activity = if turn_running {
@@ -419,7 +415,7 @@ impl RuntimeSupervisorActor {
             Command::ReconcileStartup => {
                 self.reload_snapshot_from_disk();
                 self.apply_wake_from_snapshot();
-                let wake_now = self.state.snapshot.as_ref().is_some_and(State::wake_now);
+                let wake_now = self.state_tx.borrow().as_ref().is_some_and(State::wake_now);
                 if wake_now && !self.state.shutting_down {
                     self.trigger_background_wake(RuntimeWakeSource::Schedule)
                         .await;
@@ -478,23 +474,22 @@ impl RuntimeSupervisorActor {
     }
 
     fn apply_wake_from_snapshot(&mut self) {
-        let target = self.state.snapshot.as_ref().and_then(State::next_wake);
+        let target = self.state_tx.borrow().as_ref().and_then(State::next_wake);
         self.apply_wake_target(target);
     }
 
     fn reload_snapshot_from_disk(&mut self) {
         if let Some(snapshot) = State::read(&self.config.state_dir) {
-            *self.state_cache.lock_unpoisoned() = Some(snapshot.clone());
-            self.state.snapshot = Some(snapshot);
+            self.state_tx.send_replace(Some(snapshot));
         }
     }
 
     fn handle_state_update(&mut self, update: Option<Result<Option<StateUpdate>, RpcError>>) {
         match update {
             Some(Ok(Some(update))) => {
-                let next = State::merge(self.state.snapshot.clone(), &update);
-                *self.state_cache.lock_unpoisoned() = Some(next.clone());
-                self.state.snapshot = Some(next);
+                self.state_tx.send_modify(|snapshot| {
+                    *snapshot = Some(State::merge(snapshot.take(), &update));
+                });
                 self.apply_wake_from_snapshot();
                 notify_hook(&self.hook);
             }
@@ -757,9 +752,13 @@ impl RuntimeSupervisorActor {
         };
         let handle = runtime.handle();
         // The previous process took its turn with it. This one reports its own state first.
-        if let Some(snapshot) = &mut self.state.snapshot {
+        self.state_tx.send_if_modified(|state| {
+            let Some(snapshot) = state.as_mut().filter(|snapshot| snapshot.turn_running()) else {
+                return false;
+            };
             snapshot.reset_turn();
-        }
+            true
+        });
         self.state.active = Some(runtime);
         self.state.watch_stream = watch_stream;
         self.state.consecutive_failures = 0;
@@ -877,7 +876,7 @@ struct SupervisorShared {
     hook: SharedHook,
     active_pid: Arc<AtomicU32>,
     activity_rx: watch::Receiver<HostActivity>,
-    state_cache: StateCache,
+    state_rx: watch::Receiver<Option<State>>,
     commands_tx: mpsc::Sender<Command>,
     pending_actor: Mutex<Option<RuntimeSupervisorActor>>,
     tracker: TaskTracker,
@@ -911,8 +910,9 @@ impl RuntimeSupervisor {
         live_preview_access: Option<sigo_access::AccessManager>,
     ) -> Self {
         let state_dir = config.state_dir.clone();
-        let initial_snapshot = State::read(&state_dir);
-        let state_cache: StateCache = Arc::new(Mutex::new(initial_snapshot));
+        // The actor is the sole writer. Subscribers see the latest state, even if
+        // several updates arrive before they read it.
+        let (state_tx, state_rx) = watch::channel(State::read(&state_dir));
         let active_pid = Arc::new(AtomicU32::new(0));
         let hook: SharedHook = Arc::new(Mutex::new(None));
         // Commands carry replies and forwarded streams. Backpressure preserves
@@ -923,7 +923,7 @@ impl RuntimeSupervisor {
             config,
             supervision,
             Arc::clone(&hook),
-            Arc::clone(&state_cache),
+            state_tx,
             Arc::clone(&active_pid),
             activity_tx,
             commands_rx,
@@ -937,7 +937,7 @@ impl RuntimeSupervisor {
             hook,
             active_pid,
             activity_rx,
-            state_cache,
+            state_rx,
             commands_tx,
             pending_actor: Mutex::new(Some(actor)),
             tracker: TaskTracker::new(),
@@ -978,10 +978,8 @@ impl RuntimeSupervisor {
 
     /// Latest Runtime state snapshot from the WatchRuntimeState push cache or the on-disk file.
     fn runtime_state(&self) -> Option<State> {
-        if let Some(snapshot) = self.inner.state_cache.lock_unpoisoned().clone() {
-            return Some(snapshot);
-        }
-        State::read(&self.inner.state_dir)
+        let snapshot = self.inner.state_rx.borrow().clone();
+        snapshot.or_else(|| State::read(&self.inner.state_dir))
     }
 
     /// Registers a zero-poll callback invoked whenever Bot DecisionCards, Tasks, or Routines
@@ -1299,7 +1297,7 @@ mod tests {
             },
             SupervisionRegistry::new(),
             Arc::new(Mutex::new(None)),
-            Arc::new(Mutex::new(None)),
+            watch::Sender::new(None),
             Arc::new(AtomicU32::new(0)),
             watch::Sender::new(HostActivity::Idle),
             rx,
@@ -1396,6 +1394,48 @@ mod tests {
             .await;
         assert_eq!(started.elapsed(), Duration::from_millis(120));
         assert_eq!(*signals.lock_unpoisoned(), vec![Signal::Terminate]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sim_runtime_state_watch_starts_from_disk_and_tracks_updates_without_polling() {
+        let dir = temp_state_dir("sigo-rt-sim-state");
+        let initial = RuntimeStateSnapshot {
+            revision: 1,
+            demand: Some(sigo_protocol::runtime::v1::RuntimeDemand {
+                wake_now: false,
+                next_wake_at_ms: Some(12345),
+            }),
+            ..Default::default()
+        };
+        sigo_protocol::runtime_state::write_runtime_state(&dir, &initial, None).unwrap();
+        let mut actor = test_actor(&dir);
+        let mut rx = actor.state_tx.subscribe();
+        actor.reload_snapshot_from_disk();
+        assert!(rx.has_changed().unwrap());
+        assert_eq!(
+            rx.borrow_and_update().as_ref().and_then(State::next_wake),
+            Some(12345)
+        );
+        fs::remove_file(dir.join("runtime-state.pb")).unwrap();
+        actor.handle_state_update(Some(Ok(Some(StateUpdate::turn(true)))));
+        assert!(rx.has_changed().unwrap());
+        assert!(
+            rx.borrow_and_update()
+                .as_ref()
+                .is_some_and(State::turn_running)
+        );
+        actor.handle_state_update(Some(Ok(None)));
+        assert!(!rx.has_changed().unwrap());
+        actor.handle_state_update(Some(Ok(Some(StateUpdate::turn(false)))));
+        assert!(rx.has_changed().unwrap());
+        assert!(
+            !rx.borrow_and_update()
+                .as_ref()
+                .is_some_and(State::turn_running)
+        );
+        drop(actor);
+        assert!(rx.changed().await.is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 
