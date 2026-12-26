@@ -16,14 +16,13 @@
 "crates/sigo-protocol/src/descriptor.rs" = { lines = 1102, ticket = "SIGO-1258" }
 "crates/sigo-records/src/records.rs" = { lines = 1735, ticket = "SIGO-1258" }
 "crates/sigo-service-client/src/workspaces.rs" = { lines = 1039, ticket = "SIGO-1258" }
-"crates/sigo-shell-client/src/files.rs" = { lines = 1178, ticket = "SIGO-1258" }
 "crates/sigo-shell-client/src/palette.rs" = { lines = 1561, ticket = "SIGO-1258" }
-"crates/sigo-shell-client/src/projection.rs" = { lines = 2065, ticket = "SIGO-1258" }
+"crates/sigo-shell-client/src/projection.rs" = { lines = 2029, ticket = "SIGO-1258" }
 "crates/sigo-terminal-client/src/pane.rs" = { lines = 1798, ticket = "SIGO-1258" }
 "crates/sigo-workbench/src/layout/edit.rs" = { lines = 1200, ticket = "SIGO-1258" }
 
 [shells]
-sigo-native = { lines = 29887, ticket = "SIGO-1257" }
+sigo-native = { lines = 27756, ticket = "SIGO-1257" }
 
 [functions]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs#render_loop" = { lines = 577, ticket = "SIGO-1257" }
