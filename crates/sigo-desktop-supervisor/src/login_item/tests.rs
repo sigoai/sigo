@@ -1,4 +1,4 @@
-use std::sync::MutexGuard;
+use std::sync::{Mutex, MutexGuard};
 
 use serde_json::json;
 
@@ -95,15 +95,15 @@ impl TestDir {
     }
 
     /// Starts Sigo on this directory: opens the store, then does what startup does.
-    fn launch(&self, macos: &FakeMacos) -> LoginItemStore {
-        let store = self.open(macos, false);
+    fn launch(&self, macos: &FakeMacos) -> LoginState {
+        let mut store = self.open(macos, false);
         store.refresh();
         store.remove_legacy_item();
         store
     }
 
-    fn open(&self, macos: &FakeMacos, started_hidden: bool) -> LoginItemStore {
-        LoginItemStore::with_port(
+    fn open(&self, macos: &FakeMacos, started_hidden: bool) -> LoginState {
+        LoginState::with_port(
             self.file(),
             Arc::new(macos.clone()),
             false,
@@ -125,7 +125,7 @@ fn follows_account_until_manual_override_and_rejects_non_boolean() {
     let macos = FakeMacos::new(LoginItemStatus::NotFound);
     let published = Arc::new(Mutex::new(Vec::new()));
     let changes = Arc::clone(&published);
-    let store = LoginItemStore::with_port(
+    let mut store = LoginState::with_port(
         dir.file(),
         Arc::new(macos.clone()),
         false,
@@ -157,7 +157,7 @@ fn follows_account_until_manual_override_and_rejects_non_boolean() {
     assert!(store.snapshot().open_at_login);
 
     // Persists across restart.
-    let reloaded = dir.open(&macos, true);
+    let mut reloaded = dir.open(&macos, true);
     assert!(reloaded.snapshot().open_at_login);
     assert_eq!(reloaded.snapshot().policy, LoginItemPolicy::ManualOverride);
     let wire = serde_json::to_value(reloaded.snapshot()).unwrap();
@@ -165,7 +165,7 @@ fn follows_account_until_manual_override_and_rejects_non_boolean() {
     assert_eq!(wire.get("issue"), Some(&json!("none")));
     assert!(reloaded.snapshot().started_hidden);
     assert!(!reloaded.snapshot().window_open);
-    assert!(reloaded.activate_window().window_open);
+    assert!(reloaded.window(true).window_open);
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn settings_shows_what_macos_says_and_never_registers_again() {
             );
             let before = dir.saved();
             let macos = FakeMacos::new(status);
-            let store = dir.launch(&macos);
+            let mut store = dir.launch(&macos);
             // The account of a signed-in user is ready after launch; that is not a new sign-in.
             if saved {
                 store.on_account_signed_in();
@@ -209,14 +209,14 @@ fn settings_shows_what_macos_says_and_never_registers_again() {
 fn turning_it_off_in_system_settings_shows_after_the_app_is_active_again() {
     let dir = TestDir::new();
     let macos = FakeMacos::new(LoginItemStatus::NotFound);
-    let store = dir.launch(&macos);
+    let mut store = dir.launch(&macos);
     assert!(store.set_manual(true).open_at_login);
 
     macos.state().status = LoginItemStatus::RequiresApproval;
     let snapshot = store.refresh();
     assert!(!snapshot.open_at_login);
     assert_eq!(snapshot.issue, LoginItemIssue::NeedsApproval);
-    store.open_system_settings();
+    store.port.open_system_settings();
     assert_eq!(macos.calls(), [Call::Register, Call::OpenSettings]);
 
     macos.state().status = LoginItemStatus::Enabled;
@@ -237,7 +237,7 @@ fn a_refused_change_shows_the_real_state_until_macos_agrees() {
     let dir = TestDir::new();
     let macos = FakeMacos::new(NotRegistered);
     macos.state().register = (NotRegistered, refusal());
-    let store = dir.launch(&macos);
+    let mut store = dir.launch(&macos);
     let snapshot = store.set_manual(true);
     assert!(!snapshot.open_at_login);
     assert_eq!(snapshot.issue, LoginItemIssue::TurnOnFailed);
@@ -318,7 +318,7 @@ fn a_failed_removal_says_so_and_stays_pending_through_a_change_of_choice() {
         "Not authorized to send Apple events",
     )));
 
-    let store = dir.launch(&macos);
+    let mut store = dir.launch(&macos);
     assert_eq!(store.snapshot().issue, LoginItemIssue::LegacyItemKept);
     store.set_manual(false);
 

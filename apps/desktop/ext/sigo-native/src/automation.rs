@@ -733,7 +733,7 @@ async fn dispatch_method(
             RpcResponse::ok(id, json!({ "notices": computer.interruption_notices() }))
         }
         "computer.clearInterruptionNotices" => {
-            computer.clear_interruption_notices();
+            computer.clear_interruption_notices().await;
             RpcResponse::ok(id, json!({ "ok": true }))
         }
         "computer.turnOff" => RpcResponse::ok(id, json!(computer.turn_off().await)),
@@ -743,8 +743,8 @@ async fn dispatch_method(
             Ok(snap) => RpcResponse::ok(id, json!(snap)),
             Err(err) => rpc_shell_error(id, &err),
         },
-        "computer.activateWindow" => RpcResponse::ok(id, json!(computer.activate_window())),
-        "computer.closeWindow" => RpcResponse::ok(id, json!(computer.close_window())),
+        "computer.activateWindow" => RpcResponse::ok(id, json!(computer.activate_window().await)),
+        "computer.closeWindow" => RpcResponse::ok(id, json!(computer.close_window().await)),
         "core.localEnvironment" => match computer.get_local_environment().await {
             Ok(env_info) => {
                 RpcResponse::ok(id, json!({ "id": env_info.id, "name": env_info.name }))
@@ -2755,6 +2755,7 @@ mod tests {
         );
         let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
         let computer = ComputerController::from_env(
+            &runtime,
             workbench.clone(),
             account.clone(),
             store.clone(),

@@ -1,30 +1,18 @@
 use super::{
-    ComputerController, ComputerSnapshot, LoginItemSnapshot, LoginItemStore, ShellError,
-    ShellRuntime, mpsc,
+    ComputerController, ComputerSnapshot, LoginItemSnapshot, ShellError, ShellRuntime, mpsc,
 };
 
 impl ComputerController {
-    pub(super) async fn change_login_item<T: Send + 'static>(
-        &self,
-        change: impl FnOnce(&LoginItemStore) -> T + Send + 'static,
-    ) -> Result<T, ShellError> {
-        let login = self.login_item.clone();
-        let snapshot = self
-            .login_worker
-            .run(move || change(&login))
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))?;
-        let _ = self.refresh_projection();
-        Ok(snapshot)
-    }
-
     /// Updates login-item preference from an explicit Settings toggle (DP-020).
     pub async fn set_login_item_manual(
         &self,
         enabled: bool,
     ) -> Result<ComputerSnapshot, ShellError> {
-        self.change_login_item(move |login| login.set_manual(enabled))
-            .await?;
+        self.login_item
+            .set_manual(enabled)
+            .await
+            .map_err(|error| ShellError::Workbench(error.to_string()))?;
+        self.supervisor.project().await;
         Ok(self.snapshot())
     }
 
@@ -33,10 +21,11 @@ impl ComputerController {
         &self,
         raw: &serde_json::Value,
     ) -> Result<LoginItemSnapshot, ShellError> {
-        let raw = raw.clone();
-        self.change_login_item(move |login| login.set_manual_json(&raw))
-            .await?
-            .map_err(|message| ShellError::InvalidIntent(message.to_owned()))
+        let enabled = raw.as_bool().ok_or_else(|| {
+            ShellError::InvalidIntent(crate::login_item::INVALID_LOGIN_ITEM_ERROR.to_owned())
+        })?;
+        self.set_login_item_manual(enabled).await?;
+        Ok(self.login_item.snapshot())
     }
 
     /// Reads the login item at launch and each time the app becomes active, because the user can
@@ -45,15 +34,10 @@ impl ComputerController {
     pub(super) fn spawn_login_item_observer(&self, runtime: &ShellRuntime) {
         let controller = self.clone();
         runtime.spawn_tracked(async move {
-            let login = controller.login_item.clone();
-            if let Err(err) = controller
-                .legacy_worker
-                .run(move || login.remove_legacy_item())
-                .await
-            {
+            if let Err(err) = controller.login_item.remove_legacy_item().await {
                 tracing::warn!(%err, "could not migrate the login item");
             }
-            let _ = controller.refresh_projection();
+            controller.supervisor.project().await;
         });
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
@@ -71,9 +55,10 @@ impl ComputerController {
                         break;
                     },
                 }
-                if let Err(err) = controller.change_login_item(LoginItemStore::refresh).await {
+                if let Err(err) = controller.login_item.refresh().await {
                     tracing::warn!(%err, "could not refresh the login item");
                 }
+                controller.supervisor.project().await;
             }
         });
     }
