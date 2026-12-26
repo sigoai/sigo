@@ -22,15 +22,18 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 - `delivery`: bulleted summary, acceptance criteria checklist, verification checks, media gallery thumbnails, Live Preview banner (`ready`, `asleep`, `unavailable`), file diff links, and `Request changes` / `Accept` / `Merge PR` actions.
 - `error` (`failed`): failure summary, diagnostic snippet, `"Open terminal"`, and `Retry` / `Cancel` actions.
 - `setting`: configuration prompt and primary/secondary confirmation buttons.
+- `reconnect`, `connect`, `turnOn` (decision 0208, no code yet): a connector the Bot needs. The head has the mark and name of the service instead of a kind. `Reconnect` and `Connect` open the sign-in in the browser; `Turn on` needs none. `Not now` lets the Bot go on without the service. A phone has no `Connect`: the card says where to add a new service.
 
 ## States
 
 - `platform`: desk / ios / android
-- `kind`: question / guardrail / delivery / failed / setting
-- `state`: open / longOptions / longText / outsideText / note / notSent / resolved / resolvedElsewhere / stale
+- `kind`: question / guardrail / delivery / failed / setting / reconnect / connect / turnOn
+- `state`: open / longOptions / longText / outsideText / note / notSent / signingIn / notSignedIn / resolved / resolvedElsewhere / stale
 - `preview`: ready / unavailable
 - `cause`: task / model / interrupted
 - `focused`: true / false
+
+`signingIn` and `notSignedIn` exist only for `reconnect` and `connect`: the sign-in is open in the browser, or it ended without one.
 
 ## Props mapping
 

@@ -1100,6 +1100,13 @@
       "w": 820,
       "h": 300,
       "title": "Component · DiffLines lines of a file"
+    },
+    "ConnectorMark.dc.html": {
+      "x": 16840,
+      "y": -3500,
+      "w": 48,
+      "h": 48,
+      "title": "Component · ConnectorMark services a Bot can use"
     }
   },
   "createdOnFiles": {
@@ -1314,7 +1321,8 @@
     "BrandMark.dc.html",
     "WebHome.dc.html",
     "WebHomePhone.dc.html",
-    "BrandField.dc.html"
+    "BrandField.dc.html",
+    "ConnectorMark.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"
