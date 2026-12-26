@@ -171,7 +171,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         &signer,
     )
     .await;
-    let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &signer)
+    let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &signer)
         .await
         .unwrap();
 
