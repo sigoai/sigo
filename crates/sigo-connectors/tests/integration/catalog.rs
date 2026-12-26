@@ -271,9 +271,11 @@ async fn an_account_that_is_not_confirmed_is_not_shown() {
 }
 
 #[tokio::test]
-async fn linear_connects_without_saying_whose_account_it_is() {
-    let tools = (0..150)
+async fn linear_says_whose_account_it_is_inside_the_user() {
+    let user = json!({ "user": { "id": "u-1", "name": "Ada" } });
+    let tools = (1..150)
         .map(|n| FakeTool::read(&format!("tool_{n}"), "ok"))
+        .chain([FakeTool::read("GetCurrentUser", user.to_string())])
         .collect();
     let service = FakeService::start(tools).await;
     service.list_in_pages_of(60);
@@ -284,7 +286,7 @@ async fn linear_connects_without_saying_whose_account_it_is() {
         .unwrap()
         .connection
         .unwrap();
-    assert_eq!(connected.display_name, "Linear");
-    assert_eq!(connected.external_account_label, "");
+    assert_eq!(connected.external_account_label, "Ada");
+    assert_eq!(connected.external_account_id, "linear:u-1");
     assert_eq!(fixture.tools(BOT).len(), 150);
 }
