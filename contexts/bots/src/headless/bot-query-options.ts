@@ -36,6 +36,11 @@ export const botQueryKeys: {
     key: string,
     botId: string,
   ): readonly ["environment", string, "bots", "local-tasks", string];
+  deliveryChange(
+    key: string,
+    attemptId: string,
+    path: string,
+  ): readonly ["environment", string, "bots", "delivery-change", string, string];
 } = {
   list: (environmentKey: string) => queryKeys.environment(environmentKey, "bots", "list"),
   inbox: (environmentKey: string) => queryKeys.environment(environmentKey, "bots", "inbox"),
@@ -43,6 +48,8 @@ export const botQueryKeys: {
     queryKeys.environment(environmentKey, "bots", "detail", botId),
   localTasks: (environmentKey: string, botId: string) =>
     queryKeys.environment(environmentKey, "bots", "local-tasks", botId),
+  deliveryChange: (environmentKey: string, attemptId: string, path: string) =>
+    queryKeys.environment(environmentKey, "bots", "delivery-change", attemptId, path),
 };
 
 export interface BotCatalogRead extends ListBotsResponse {

@@ -1,5 +1,7 @@
 import type { LocalTask } from "@sigo/bots/contract";
 import { localTaskDecisions } from "@sigo/bots/headless";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
@@ -50,16 +52,22 @@ function renderCards(task: LocalTask) {
   const tasks = localTasksOf([decision]);
   const onNotice = vi.fn();
   const root = createRoot();
-  act(() => root.render(<BotLocalTaskCards botName="Iris" tasks={tasks} onNotice={onNotice} />));
+  act(() =>
+    root.render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <BotLocalTaskCards botName="Iris" tasks={tasks} onNotice={onNotice} />
+      </QueryClientProvider>,
+    ),
+  );
   const find = (id: string) => {
     const node = root.container.queryAll(({ props }) => props.testID === id)[0];
     if (!node) throw new Error(`Missing testID=${id}`);
     return node;
   };
-  const texts = root.container
-    .queryAll(({ type }) => type === "Text")
-    .map(({ props }) => props.children);
-  return { decision, decide: vi.mocked(tasks.decide.mutate), onNotice, find, texts };
+  const readTexts = () =>
+    root.container.queryAll(({ type }) => type === "Text").map(({ props }) => props.children);
+  const texts = readTexts();
+  return { readTexts, decision, decide: vi.mocked(tasks.decide.mutate), onNotice, find, texts };
 }
 
 describe("BotLocalTaskCards", () => {
@@ -79,6 +87,49 @@ describe("BotLocalTaskCards", () => {
     expect(onNotice).toHaveBeenLastCalledWith(
       "Could not accept the result. Check it and try again.",
     );
+  });
+
+  it("shows the changes and findings of a result and asks for changes", async () => {
+    const [attempt] = review.attempts;
+    const { decision, decide, find, texts, readTexts } = renderCards({
+      ...review,
+      attempts: [
+        {
+          ...attempt!,
+          evidence: {
+            changes: {
+              kind: "captured",
+              files: [{ path: "login.ts", kind: "modified", lines: { added: 1, removed: 0 } }],
+              totalFiles: 1,
+              addedLines: 1,
+              removedLines: 0,
+              leftOut: [],
+            },
+            checks: [
+              { item: "Safari works", finding: "met", basis: { kind: "file", path: "login.ts" } },
+            ],
+          },
+        },
+      ],
+    });
+    expect(texts).toContain("Met: Safari works\nChanged file: login.ts");
+    expect(texts).toContain("1 file changed, +1 -0");
+    act(() => find("bot-changed-file-login.ts").props.onPress());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(readTexts()).toContain("+changed login.ts");
+
+    const request = () => find("bot-local-task-t1:r1-request-changes").props;
+    expect(request().disabled).toBe(true);
+    act(() => find("bot-local-task-t1:r1-feedback").props.onChangeText(" Add a test. "));
+    act(() => request().onPress());
+    expect(decide.mock.calls[0]?.[0]).toEqual({ decision, feedback: "Add a test." });
+  });
+
+  it("says when there is no repository", () => {
+    const [attempt] = review.attempts;
+    const evidence = { changes: { kind: "no_repository" }, checks: [] } as const;
+    const { texts } = renderCards({ ...review, attempts: [{ ...attempt!, evidence }] });
+    expect(texts).toContain("No repository: changes not captured");
   });
 
   it("shows why work did not finish and sends the owner's answer", () => {

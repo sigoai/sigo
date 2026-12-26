@@ -14,6 +14,7 @@ export {
   cancelLocalTask,
   editLocalTask,
   listLocalTasks,
+  readDeliveryChange,
   requestDeliveryChanges,
 } from "./client/local-tasks-rpc.ts";
 export {
