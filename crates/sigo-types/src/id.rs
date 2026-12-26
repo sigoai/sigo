@@ -297,6 +297,20 @@ define_ids! {
     DocumentId: 128, is_opaque;
 }
 
+// A pane or split can appear in a split's weight list. Both have the same
+// validity constraints as a child key, so conversion can share the allocation.
+impl From<&PaneId> for SplitChildId {
+    fn from(value: &PaneId) -> Self {
+        Self(value.0.clone())
+    }
+}
+
+impl From<&SplitId> for SplitChildId {
+    fn from(value: &SplitId) -> Self {
+        Self(value.0.clone())
+    }
+}
+
 /// A Terminal qualified by the core that owns it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
