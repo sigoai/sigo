@@ -7,17 +7,33 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sigo_environment_client::EnvironmentClientError;
+use sigo_environment_client::{CallError, ChannelError, EnvironmentClientError};
 use sigo_layout_machine::{ClosedEntry, LayoutMachineError, VersionedLayoutDocument};
 use sigo_types::id::{CoreId, IdError, LayoutIntentId, PaneId, SpaceId, TabId, TerminalId};
 use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum LayoutTransportError {
+    #[error(transparent)]
+    Call(#[from] CallError),
+    #[error(transparent)]
+    Channel(#[from] ChannelError),
+    #[error("decode {method}: {source}")]
+    Decode {
+        method: &'static str,
+        #[source]
+        source: prost::DecodeError,
+    },
+    #[error("{0}")]
+    InvalidResponse(&'static str),
+}
 
 /// Typed errors returned by `sigo-layout-client` operations.
 #[derive(Debug, Error)]
 pub enum LayoutClientError {
     /// Underlying environment transport or RPC failure.
     #[error("layout transport error: {0}")]
-    Transport(String),
+    Transport(#[source] LayoutTransportError),
 
     /// Structured domain error returned by the Host daemon.
     #[error("layout domain error ({code}): {message}")]
@@ -58,13 +74,13 @@ impl From<EnvironmentClientError> for LayoutClientError {
         match err {
             // Without an answer the edit may still have happened, as after a lost channel.
             EnvironmentClientError::Call(call) if call.is_unanswered() => {
-                Self::Transport(call.to_string())
+                Self::Transport(call.into())
             }
             EnvironmentClientError::Call(call) => Self::Domain {
                 code: call.code().to_owned(),
                 message: call.domain.message,
             },
-            EnvironmentClientError::Channel(channel) => Self::Transport(channel.to_string()),
+            EnvironmentClientError::Channel(channel) => Self::Transport(channel.into()),
             EnvironmentClientError::Closed => Self::Closed,
         }
     }

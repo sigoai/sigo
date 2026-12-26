@@ -30,8 +30,8 @@ use sigo_types::error::codes;
 
 use crate::port::{LayoutTransportPort, LayoutWatchStreamPort};
 use crate::types::{
-    LayoutClientError, LayoutEditResult, LayoutReadResult, LayoutTopicCursor, LayoutWatchFrame,
-    ReleaseFailureInfo, RestoredLocation, parse_repositories_json,
+    LayoutClientError, LayoutEditResult, LayoutReadResult, LayoutTopicCursor, LayoutTransportError,
+    LayoutWatchFrame, ReleaseFailureInfo, RestoredLocation, parse_repositories_json,
 };
 
 /// Production [`LayoutTransportPort`] talking to the Host daemon `LayoutService` over
@@ -65,8 +65,12 @@ impl EnvironmentLayoutTransport {
                     true,
                 )
                 .await?;
-            let resp = ReadLayoutResponse::decode(bytes.as_slice())
-                .map_err(|err| LayoutClientError::Transport(format!("decode ReadLayout: {err}")))?;
+            let resp = ReadLayoutResponse::decode(bytes.as_slice()).map_err(|err| {
+                LayoutClientError::Transport(LayoutTransportError::Decode {
+                    method: "ReadLayout",
+                    source: err,
+                })
+            })?;
             map_read_response(resp)
         })
     }
@@ -156,7 +160,10 @@ impl LayoutWatchStreamPort for ProtoWatchStream {
                 return Ok(None);
             };
             let msg = WatchLayoutResponse::decode(bytes.as_slice()).map_err(|err| {
-                LayoutClientError::Transport(format!("decode WatchLayoutResponse: {err}"))
+                LayoutClientError::Transport(LayoutTransportError::Decode {
+                    method: "WatchLayoutResponse",
+                    source: err,
+                })
             })?;
             Ok(Some(map_watch_frame(msg)?))
         })
@@ -224,8 +231,12 @@ fn decode_edit_reply(
         err.into()
     })?;
     let decoded = (|| {
-        let response = EditLayoutResponse::decode(bytes.as_slice())
-            .map_err(|err| LayoutClientError::Transport(format!("decode EditLayout: {err}")))?;
+        let response = EditLayoutResponse::decode(bytes.as_slice()).map_err(|err| {
+            LayoutClientError::Transport(LayoutTransportError::Decode {
+                method: "EditLayout",
+                source: err,
+            })
+        })?;
         if let Some(expected) = create_pane_id {
             let unproven_create = match &response.result {
                 Some(edit_layout_response::Result::TerminalCreated(created)) => {
@@ -237,9 +248,11 @@ fn decode_edit_reply(
                 _ => false,
             };
             if unproven_create {
-                return Err(LayoutClientError::Transport(String::from(
-                    "EditLayout returned a different terminal creation",
-                )));
+                return Err(LayoutClientError::Transport(
+                    LayoutTransportError::InvalidResponse(
+                        "EditLayout returned a different terminal creation",
+                    ),
+                ));
             }
         }
         map_edit_response(response)
@@ -305,9 +318,11 @@ fn map_edit_response(resp: EditLayoutResponse) -> Result<LayoutEditResult, Layou
                         space.id == space_id && tab.id == tab_id && pane.terminal_id().is_some()
                     });
             if !valid_position {
-                return Err(LayoutClientError::Transport(String::from(
-                    "EditLayout returned a terminal position missing from its snapshot",
-                )));
+                return Err(LayoutClientError::Transport(
+                    LayoutTransportError::InvalidResponse(
+                        "EditLayout returned a terminal position missing from its snapshot",
+                    ),
+                ));
             }
             Ok(LayoutEditResult::Settled {
                 document,
@@ -326,9 +341,9 @@ fn map_edit_response(resp: EditLayoutResponse) -> Result<LayoutEditResult, Layou
         Some(edit_layout_response::Result::Rejected(r)) => {
             Ok(LayoutEditResult::Rejected { code: r.code })
         }
-        None => Err(LayoutClientError::Transport(String::from(
-            "EditLayout returned empty result",
-        ))),
+        None => Err(LayoutClientError::Transport(
+            LayoutTransportError::InvalidResponse("EditLayout returned empty result"),
+        )),
     }
 }
 

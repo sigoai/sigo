@@ -249,6 +249,10 @@ impl CallError {
         Self::new(ErrorKind::Internal, message)
     }
 
+    pub fn invalid_decode(error: prost::DecodeError) -> Self {
+        Self::invalid_response(error.to_string()).with_source(CallSource::Decode(error))
+    }
+
     /// This connection does not offer the call.
     #[must_use]
     pub fn unsupported(call: &str) -> Self {

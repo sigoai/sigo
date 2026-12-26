@@ -34,8 +34,7 @@ pub(crate) async fn dispatch_bridge_frame(
     frame: &[u8],
     on_sign_in_started: impl FnOnce(SignInRequestId),
 ) -> Result<Vec<u8>, BridgeDecodeError> {
-    let incoming = WebToNative::decode(frame)
-        .map_err(|err| BridgeDecodeError::InvalidFrame(err.to_string()))?;
+    let incoming = WebToNative::decode(frame).map_err(BridgeDecodeError::Decode)?;
     let request_id = incoming.request_id;
     let active_origin = client.service_origin().as_str().to_owned();
 
@@ -527,8 +526,7 @@ fn from_proto_owner_access_action(
 /// Decodes a raw `sigo.desktop_bridge.v1.WebToNative` protobuf frame into a domain-neutral enum
 /// so Layer 4 (`sigo-native`) can route navigation/sync frames without importing `sigo_protocol`.
 pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDecodeError> {
-    let incoming = WebToNative::decode(frame)
-        .map_err(|err| BridgeDecodeError::InvalidFrame(err.to_string()))?;
+    let incoming = WebToNative::decode(frame).map_err(BridgeDecodeError::Decode)?;
     let request_id = optional_id(&incoming.request_id)?;
     let decoded = match incoming.payload {
         Some(web_to_native::Payload::RequestNativeSignIn(req)) => BridgeIncoming::AccountRequest {
@@ -952,6 +950,12 @@ fn origin_mismatch_payload(requested: &str, active: &str) -> native_to_web::Payl
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_frame_retains_protobuf_cause() {
+        let error = decode_bridge_incoming(&[0xff]).unwrap_err();
+        assert!(std::error::Error::source(&error).is_some());
+    }
 
     #[test]
     fn decodes_navigation_and_sync_incoming_frames() {

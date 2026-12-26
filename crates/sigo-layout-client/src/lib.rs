@@ -36,8 +36,8 @@ pub use sigo_layout_machine::{
 };
 pub use types::{
     ClosedHistoryStore, LayoutClientConfig, LayoutClientError, LayoutEditResult, LayoutReadResult,
-    LayoutTopicCursor, LayoutWatchFrame, MemoryClosedHistoryStore, ReleaseFailureInfo,
-    RepositoryCheckoutInfo, RepositoryWorktreeInfo, RestoredLocation, SpaceRepositoryInfo,
-    VerifiedCreatePlacement,
+    LayoutTopicCursor, LayoutTransportError, LayoutWatchFrame, MemoryClosedHistoryStore,
+    ReleaseFailureInfo, RepositoryCheckoutInfo, RepositoryWorktreeInfo, RestoredLocation,
+    SpaceRepositoryInfo, VerifiedCreatePlacement,
 };
 pub use watch_hub::{CoreLayout, CoreLayouts, LayoutWatchHub};
