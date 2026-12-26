@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::chat::{ChatCommand, ChatCommandKind, ChatCommandSource};
 use serde_json::{Value, json};
-use sigo_protocol::chat::v1::{ChatCommand, ChatCommandKind, ChatCommandSource};
 
 use crate::adapter::{AdapterPaths, TerminalFacts};
 use crate::commands::{Listed, built_in, entry, levels, without_doubles};

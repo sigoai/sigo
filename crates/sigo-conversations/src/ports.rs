@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 
-use sigo_protocol::terminals::v1::TerminalRef as WireTerminal;
 use sigo_types::BoxFuture;
 use sigo_types::id::{AccountId, CoreId, EnvironmentId, TerminalId};
 use tokio::sync::mpsc;
@@ -26,28 +25,6 @@ pub struct ChatTerminal {
     pub environment_id: EnvironmentId,
     pub core_id: CoreId,
     pub terminal_id: TerminalId,
-}
-
-impl TryFrom<WireTerminal> for ChatTerminal {
-    type Error = sigo_types::id::IdError;
-
-    fn try_from(value: WireTerminal) -> Result<Self, Self::Error> {
-        Ok(Self {
-            environment_id: value.environment_id.parse()?,
-            core_id: value.core_id.parse()?,
-            terminal_id: value.terminal_id.parse()?,
-        })
-    }
-}
-
-impl From<ChatTerminal> for WireTerminal {
-    fn from(value: ChatTerminal) -> Self {
-        Self {
-            environment_id: value.environment_id.into_inner(),
-            core_id: value.core_id.into_inner(),
-            terminal_id: value.terminal_id.into_inner(),
-        }
-    }
 }
 
 /// A terminal as Chat reads it and types into it.

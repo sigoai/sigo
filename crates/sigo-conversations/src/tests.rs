@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::ChatTerminal;
-use herdr_client::types::{AgentStatusState, BlockedKind};
-use sigo_protocol::chat::v1::{
-    ChatQuestionAnswer, ChatRefusalCode, ChatRequest, ChatRequestKind, ChatRow, ChatStatus,
-    chat_row::Kind, chat_service_press_request::Input, chat_status::Phase,
+use crate::chat::{
+    ChatQuestionAnswer, ChatRefusalCode, ChatRequest, ChatRequestKind, ChatRow, ChatStatus, Input,
+    Kind, StatusPhase as Phase,
 };
+use herdr_client::types::{AgentStatusState, BlockedKind};
 use sigo_types::BoxFuture;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -654,7 +654,7 @@ impl View {
     }
 
     async fn working(&mut self) {
-        self.until(|now| matches!(now.status.phase, Some(Phase::Working(_))).then_some(()))
+        self.until(|now| matches!(now.status.phase, Phase::Working(_)).then_some(()))
             .await;
     }
 
@@ -669,19 +669,19 @@ impl View {
             .zip(answers)
             .map(|(question, (options, text))| ChatQuestionAnswer {
                 question_id: question.id.clone(),
-                option_ids: options.iter().map(|id| (*id).to_owned()).collect(),
+                option_ids: options.iter().map(|id| id.parse().unwrap()).collect(),
                 text: (*text).to_owned(),
             })
             .collect();
         self.lease
             .with(async |session| {
                 session
-                    .answer(&request.id.parse().unwrap(), &answers, "MacBook Pro")
+                    .answer(&request.id, Ok(&answers), "MacBook Pro")
                     .await
                     .map(|_| ())
             })
             .await
-            .map_err(|refusal| refusal.code())
+            .map_err(|refusal| refusal.code)
     }
 
     async fn send(
@@ -693,20 +693,20 @@ impl View {
         self.lease
             .with(async |session| session.send(&id.parse().unwrap(), text, &[], replace).await)
             .await
-            .map_err(|refusal| (refusal.code(), refusal.draft))
+            .map_err(|refusal| (refusal.code, refusal.draft))
     }
 }
 
 fn asked(status: &ChatStatus) -> Option<ChatRequest> {
     match &status.phase {
-        Some(Phase::Asking(asking)) => asking.request.clone(),
+        Phase::Asking(request) => Some(request.clone()),
         _ => None,
     }
 }
 
 fn you(row: &ChatRow) -> Option<(&str, &str)> {
     match &row.kind {
-        Some(Kind::You(you)) => Some((&you.text, &you.send_id)),
+        Kind::You(you) => Some((&you.text, you.send_id.as_ref()?.as_str())),
         _ => None,
     }
 }
@@ -728,7 +728,7 @@ async fn a_message_goes_in_and_its_row_comes_back() {
     let mut view = open(&claude);
     let example = view
         .until(|now| match &now.status.phase {
-            Some(Phase::NotStarted(new)) => Some(new.example.clone()),
+            Phase::NotStarted(new) => Some(new.example.clone()),
             _ => None,
         })
         .await;
@@ -744,7 +744,7 @@ async fn a_message_goes_in_and_its_row_comes_back() {
     claude.reports(AgentStatusState::Idle);
     view.until(|now| {
         let ended = now.rows.last().is_some_and(|row| row.end.is_some());
-        (ended && matches!(now.status.phase, Some(Phase::Idle(_)))).then_some(())
+        (ended && matches!(now.status.phase, Phase::Idle(_))).then_some(())
     })
     .await;
 }
@@ -810,10 +810,13 @@ async fn a_command_or_skill_goes_before_the_pictures_and_words_after_them() {
         };
         claude.writes("u1", "user", &serde_json::Value::from(content).to_string());
         let row = view.until(|now| now.rows.first().cloned()).await;
-        let Some(Kind::You(you)) = row.kind else {
+        let Kind::You(you) = row.kind else {
             panic!("the message has a row");
         };
-        assert_eq!((you.text.as_str(), you.send_id.as_str()), (text, "s1"));
+        assert_eq!(
+            (you.text.as_str(), you.send_id.as_ref().unwrap().as_str()),
+            (text, "s1")
+        );
         assert_eq!(you.images, ["/tmp/a b.png", "/tmp/c.png"]);
     }
 }
@@ -841,7 +844,7 @@ async fn questions_are_answered_together_also_in_a_small_terminal() {
         claude.asks(&[SIZE, CHECKS]);
         let mut view = open(&claude);
         let request = view.request().await;
-        assert_eq!(request.kind(), ChatRequestKind::Question);
+        assert_eq!(request.kind, ChatRequestKind::Question);
         let texts: Vec<&str> = request.questions.iter().map(|q| q.text.as_str()).collect();
         assert_eq!(texts, ["Which size?", "Which checks should I run?"]);
         view.answer(&request, &[(&["3"], ""), (&["1", "3"], "")])
@@ -888,7 +891,7 @@ async fn a_permission_is_allowed_or_refused_with_a_reason() {
         claude.reports(AgentStatusState::Blocked);
         let mut view = open(&claude);
         let request = view.request().await;
-        assert_eq!(request.kind(), ChatRequestKind::Permission);
+        assert_eq!(request.kind, ChatRequestKind::Permission);
         assert_eq!(request.command, "touch probe");
         assert!(request.questions[0].own_words);
         view.answer(&request, &[(options, text)]).await.unwrap();
@@ -913,7 +916,7 @@ async fn an_answer_that_gets_stuck_is_finished_on_the_agents_screen() {
     assert!(!claude.state().pressed.contains(&"enter".to_owned()));
     let title = view
         .until(|now| match &now.status.phase {
-            Some(Phase::Panel(panel)) => Some(panel.title.clone()),
+            Phase::Panel(panel) => Some(panel.title.clone()),
             _ => None,
         })
         .await;
@@ -927,7 +930,7 @@ async fn a_panel_takes_keys_until_it_closes() {
     view.send("s1", "/config", false).await.unwrap();
     let panel = view
         .until(|now| match &now.status.phase {
-            Some(Phase::Panel(panel)) => Some(panel.clone()),
+            Phase::Panel(panel) => Some(panel.clone()),
             _ => None,
         })
         .await;
@@ -945,15 +948,15 @@ async fn a_panel_takes_keys_until_it_closes() {
                     .await
             })
             .await
-            .map_err(|refusal| refusal.code())
+            .map_err(|refusal| refusal.code)
     };
     assert_eq!(press("panel-9", "esc").await, Err(ChatRefusalCode::Stale));
     assert_eq!(
-        press(&panel.id, "ctrl+c").await,
+        press(panel.id.as_str(), "ctrl+c").await,
         Err(ChatRefusalCode::Stale)
     );
-    press(&panel.id, "esc").await.unwrap();
-    view.until(|now| matches!(now.status.phase, Some(Phase::NotStarted(_))).then_some(()))
+    press(panel.id.as_str(), "esc").await.unwrap();
+    view.until(|now| matches!(now.status.phase, Phase::NotStarted(_)).then_some(()))
         .await;
 }
 
@@ -1002,14 +1005,14 @@ async fn an_agent_that_does_not_stop_shows_its_own_keys() {
     stop(&view).await;
     let title = view
         .until(|now| match &now.status.phase {
-            Some(Phase::Panel(panel)) => Some(panel.title.clone()),
+            Phase::Panel(panel) => Some(panel.title.clone()),
             _ => None,
         })
         .await;
     assert_eq!(title, "Stop did not take effect");
     claude.state().stubborn = false;
     stop(&view).await;
-    view.until(|now| matches!(now.status.phase, Some(Phase::Idle(_))).then_some(()))
+    view.until(|now| matches!(now.status.phase, Phase::Idle(_)).then_some(()))
         .await;
 }
 
@@ -1052,14 +1055,22 @@ async fn older_rows_and_details_are_read_when_asked_for() {
     let before = rows[8].id.clone();
     let (page, older) = view
         .lease
-        .with(async |session| session.read_older(SESSION, &before, 3).await)
+        .with(async |session| {
+            session
+                .read_older(&SESSION.parse().unwrap(), &before, 3)
+                .await
+        })
         .await
         .unwrap();
     assert_eq!(page, rows[5..8]);
     assert!(older);
     let gone = view
         .lease
-        .with(async |session| session.read_older(SESSION, "not-there", 3).await)
+        .with(async |session| {
+            session
+                .read_older(&SESSION.parse().unwrap(), &"not-there".parse().unwrap(), 3)
+                .await
+        })
         .await;
     assert!(gone.is_none());
 }

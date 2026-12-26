@@ -200,7 +200,7 @@ impl Chats {
         *last = now;
         let (host, facts) = (Arc::clone(&self.host), facts.clone());
         self.tasks.spawn(async move {
-            host.commands_of(facts).await;
+            let _ = host.commands_of(facts).await;
         });
     }
 
@@ -226,7 +226,9 @@ impl Chats {
 
     /// Looks whenever something changed, for as long as anybody watches.
     async fn read(self, key: Address, chat: Arc<Chat>) {
-        let (done, mut late) = mpsc::unbounded_channel::<Late>();
+        // A burst of completed reads waits outside the session lock. Closing the reader
+        // releases blocked senders, and only an enqueued result wakes the reader.
+        let (done, mut late) = mpsc::channel::<Late>(8);
         let mut files = Files::default();
         let mut listed_for = None;
         let mut reports = self.host.port.changes(&chat.terminal).await;
@@ -258,7 +260,7 @@ impl Chats {
                         .await;
                     // The reader is gone when nobody watches any more.
                     if let Some(late) = result
-                        && done.send(late).is_ok()
+                        && done.send(late).await.is_ok()
                     {
                         wake.notify_one();
                     }

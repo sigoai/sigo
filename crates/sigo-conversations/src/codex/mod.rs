@@ -8,8 +8,8 @@ use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::chat::ChatChoice;
 use serde_json::Value;
-use sigo_protocol::chat::v1::ChatChoice;
 
 use self::transcript::{
     CodexLineParser, codex_base_history, codex_permission_entry, codex_session_meta,

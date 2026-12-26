@@ -43,7 +43,7 @@ pub(crate) struct CodexBaseRef {
 
 #[derive(Debug, Clone)]
 pub(crate) struct CodexSessionMeta {
-    pub id: String,
+    pub id: CliSessionId,
     pub cwd: Option<String>,
     pub version: Option<String>,
     pub base: Option<CodexBaseRef>,
@@ -87,7 +87,7 @@ pub(crate) fn codex_session_meta(line: &str) -> Option<CodexSessionMeta> {
             })
         });
     Some(CodexSessionMeta {
-        id: id.to_owned(),
+        id: id.parse().ok()?,
         cwd,
         version,
         base,

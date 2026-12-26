@@ -7,8 +7,8 @@ use std::fs::{self, File};
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
+use crate::chat::ChatCommandSource;
 use serde_json::Value;
-use sigo_protocol::chat::v1::ChatCommandSource;
 
 /// More than any front matter has. A file whose front matter does not end within it is left out.
 const HEAD_BYTES: u64 = 64 * 1024;

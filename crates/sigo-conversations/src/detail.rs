@@ -3,7 +3,7 @@
 use sigo_types::id::ProviderToolId;
 use std::collections::HashMap;
 
-use sigo_protocol::chat::v1::{ChatDetail, ChatLine, ChatLineKind, ChatStep, ChatWorkState};
+use crate::chat::{ChatDetail, ChatLine, ChatLineKind, ChatStep, ChatWorkState};
 
 use crate::model::{Entry, MessageKind, ToolCallEntry, ToolHunk, ToolKind, ToolResultEntry};
 use crate::words;
@@ -13,12 +13,12 @@ pub(crate) fn detail(
     id: &str,
     entries: &[Entry],
     nested: &HashMap<ProviderToolId, &[Entry]>,
-    groups: &HashMap<String, Vec<ChatStep>>,
+    groups: &HashMap<sigo_types::id::ChatRowId, Vec<ChatStep>>,
 ) -> Option<ChatDetail> {
     if let Some(steps) = groups.get(id) {
         // A row of one step opens to that step.
         if let [only] = steps.as_slice() {
-            return detail(&only.id, entries, nested, &HashMap::new());
+            return detail(only.id.as_str(), entries, nested, &HashMap::new());
         }
         return Some(ChatDetail {
             steps: steps.clone(),
@@ -100,7 +100,12 @@ fn agent(
                     }
                     _ => None,
                 });
-                Some(words::step(call, result, words::state_of(result, live)))
+                Some(words::step(
+                    call.id.parse().ok()?,
+                    call,
+                    result,
+                    words::state_of(result, live),
+                ))
             }
             _ => None,
         })
@@ -243,7 +248,7 @@ fn line(text: &str, number: u32, kind: ChatLineKind) -> ChatLine {
     ChatLine {
         text: text.to_owned(),
         number,
-        kind: kind as i32,
+        kind,
     }
 }
 
