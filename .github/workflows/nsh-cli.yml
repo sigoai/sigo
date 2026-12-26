@@ -63,6 +63,8 @@ jobs:
           merge-multiple: true
           path: nsh-cli
       # A prerelease never becomes the "Latest" release, which is where people download Sigo Desktop.
+      # The tag goes on the head of `main`: GITHUB_TOKEN may not create one on a commit whose workflow
+      # files differ from it, which happens when `main` moves while the archive is being built.
       # `gh release create` fails when the release exists, so a pinned archive is never replaced.
       - name: Publish the archive
         env:
@@ -74,6 +76,6 @@ jobs:
           archive="nsh-cli/nsh-cli-v$VERSION-macOS-ARM64.tar.gz"
           printf '%s  %s\n' "$SHA256" "$archive" | sha256sum --check --strict
           gh release create "nsh-cli-v$VERSION" "$archive" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --prerelease --latest=false \
             --title "NSH CLI $VERSION (build tool)" \
-            --notes "Build tool for Sigo Desktop, compiled from crates.io. SHA-256: $SHA256"
+            --notes "Build tool for Sigo Desktop, compiled from crates.io by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. SHA-256: $SHA256"
