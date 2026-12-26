@@ -218,6 +218,8 @@ define_ids! {
     ConversationItemId: 128, is_opaque;
     OperationId: 128, is_opaque;
     CliSessionId: 1024, is_opaque;
+    /// A detected coding CLI, distinct from its individual conversation sessions.
+    CliAgentId: 128, is_opaque;
     RunId: 128, is_opaque;
     DelegatedAnswerId: 128, is_opaque;
     TaskCriterionId: 128, is_opaque;
