@@ -1982,14 +1982,7 @@ pub(crate) fn write_private_file(path: &Path, content: &str) -> std::io::Result<
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, content)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
-    }
-    std::fs::rename(&tmp, path)
+    sigo_platform::private_file::write_private_file(path, content.as_bytes())
 }
 
 #[cfg(test)]
@@ -2110,7 +2103,20 @@ mod tests {
         let dir = temp_dir("persist");
         let controller = ShortcutsController::new(dir.clone());
         let custom = r#"{"version":3,"host":"desktop","platform":"macos","autoCopy":true,"bindings":[{"action":"toggle-sidebar","scope":"terminal","kind":"bind","trigger":{"kind":"physical","code":"KeyY","modifiers":["Control","Shift"]}}]}"#;
+        #[cfg(unix)]
+        let unrelated = {
+            let unrelated = dir.join("unrelated");
+            std::fs::write(&unrelated, "untouched").unwrap();
+            std::os::unix::fs::symlink(
+                &unrelated,
+                controller.preferences_path().with_extension("json.tmp"),
+            )
+            .unwrap();
+            unrelated
+        };
         let saved = controller.save_preferences(custom).unwrap();
+        #[cfg(unix)]
+        assert_eq!(std::fs::read_to_string(unrelated).unwrap(), "untouched");
         assert!(saved.preferences_json.contains("\"autoCopy\":true"));
 
         #[cfg(unix)]
