@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AnswerTaskFailureRequest, AttemptReportOutcome, BotTerminalRef,
     CancelLocalTaskRequest, CapturedChanges, ChangedFile, ChangedFileKind, CheckedCommand,
@@ -27,6 +27,7 @@ use sigo_types::report_command::ReportOutcome;
 use sigo_types::time::Clock;
 use uuid::Uuid;
 
+use crate::agent_requests::show_requests;
 use crate::attempt_machine::{
     Attempt, AttemptEnd, AttemptId, AttemptInput, AttemptOrigin, AttemptStatus, AttemptTerminal,
     EventId, Feedback, LossReason, OwnerCommand, OwnerDecision, ReviewStatus, RevisionNumber,
@@ -121,8 +122,12 @@ impl LocalTaskWork {
     pub(crate) fn accept(&self, request: AcceptDeliveryRequest) -> Result<LocalTask, Trailer> {
         let revision = RevisionNumber(request.revision);
         let command = OwnerCommand::Accept { revision };
-        let review = Some(revision);
-        self.decide(request.task_id, &request.operation_id, command, review)
+        self.decide(
+            task_id(request.task_id)?,
+            &request.operation_id,
+            command,
+            move |tx, task, now_ms| Attempts::note_answer(tx, task, revision, now_ms),
+        )
     }
 
     pub(crate) fn request_changes(
@@ -141,16 +146,20 @@ impl LocalTaskWork {
             feedback: Feedback::try_from(request.feedback)
                 .map_err(|error| invalid_request(error.to_string()))?,
         };
-        let review = Some(revision);
-        self.decide(request.task_id, &request.operation_id, command, review)
+        self.decide(
+            task_id(request.task_id)?,
+            &request.operation_id,
+            command,
+            move |tx, task, now_ms| Attempts::note_answer(tx, task, revision, now_ms),
+        )
     }
 
     pub(crate) fn cancel(&self, request: CancelLocalTaskRequest) -> Result<LocalTask, Trailer> {
         self.decide(
-            request.task_id,
+            task_id(request.task_id)?,
             &request.operation_id,
             OwnerCommand::CancelTask,
-            None,
+            |_, _, _| Ok(()),
         )
     }
 
@@ -181,7 +190,12 @@ impl LocalTaskWork {
                 text: text.to_owned(),
             }
         };
-        self.decide(request.task_id, &request.operation_id, command, None)
+        self.decide(
+            task_id(request.task_id)?,
+            &request.operation_id,
+            command,
+            |_, _, _| Ok(()),
+        )
     }
 
     /// Where the agent of `attempt` was asked to work.
@@ -252,21 +266,21 @@ impl LocalTaskWork {
             .ok_or_else(|| invalid_request("This Attempt has no result."))
     }
 
-    fn decide(
+    /// Applies `command` once, and `note` with it.
+    pub(crate) fn decide(
         &self,
-        task: String,
+        task: TaskId,
         operation: &str,
         command: OwnerCommand,
-        review: Option<RevisionNumber>,
+        note: impl FnOnce(&Transaction<'_>, &TaskId, i64) -> Result<(), AttemptsError> + Send + 'static,
     ) -> Result<LocalTask, Trailer> {
-        let task = task_id(task)?;
         let event = operation_event(operation)?;
         let work = self.clone();
         self.attempts
             .transaction(move |attempts, tx, now_ms| {
-                attempts.apply_in(tx, &task, event, AttemptInput::Owner(command), now_ms)?;
-                if let Some(revision) = review {
-                    Attempts::note_answer(tx, &task, revision, now_ms)?;
+                if !attempts.read_in(tx, &task)?.0.applied.contains(&event) {
+                    attempts.apply_in(tx, &task, event, AttemptInput::Owner(command), now_ms)?;
+                    note(tx, &task, now_ms)?;
                 }
                 work.show(tx, &task)
             })
@@ -354,6 +368,7 @@ impl LocalTaskWork {
                     }),
                 })
                 .collect(),
+            agent_requests: show_requests(conn, id, &work)?,
             // The owner may have removed it since.
             result_directory: Attempts::result_directory_in(conn, id)?
                 .filter(|(_, directory)| directory.is_dir())

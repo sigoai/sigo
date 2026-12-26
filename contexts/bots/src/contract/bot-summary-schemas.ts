@@ -13,7 +13,7 @@ import {
 } from "./core-schemas.ts";
 import { type BotAvatar, type BotPresetId } from "./presets.ts";
 import {
-  botAutonomyLevelSchema,
+  storedBotAutonomyLevelSchema,
   botGuardrailRuleSchema,
   botTerminalRefSchema,
   type BotAutonomyLevel,
@@ -76,7 +76,7 @@ export const botSummarySchema: z.ZodType<BotSummary> = z.object({
   memoryUpdatedAt: z.number().int(),
   memoryUpdatedBy: z.enum(["user", "bot"]),
   memoryNoteCount: z.number().int().nonnegative(),
-  autonomyLevel: botAutonomyLevelSchema,
+  autonomyLevel: storedBotAutonomyLevelSchema,
   guardrails: z.array(botGuardrailRuleSchema),
 });
 

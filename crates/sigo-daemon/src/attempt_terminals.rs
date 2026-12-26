@@ -215,7 +215,10 @@ where
             request_id: request.request_id,
             answers: request.answers,
         };
-        let answered = self.chats.answer_request(&bot, &terminal, &answer).await;
+        let answered = self
+            .chats
+            .answer_request(&bot, &terminal, &answer, false)
+            .await;
         Ok(AnswerAttemptResponse {
             refusal: answered.err(),
         })

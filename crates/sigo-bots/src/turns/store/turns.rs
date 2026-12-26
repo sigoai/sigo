@@ -249,8 +249,9 @@ impl TurnStore {
             if query_bot_by_id(&tx, &bot_id)?.is_none() {
                 return Ok(QuietTurnOutcome::NoBot);
             }
-            if query_turn_by_op(&tx, &operation_id)?.is_some() {
-                return Ok(QuietTurnOutcome::InsertedBefore);
+            if let Some(turn) = query_turn_by_op(&tx, &operation_id)? {
+                let over = !matches!(turn.status.as_str(), "running" | "compacting");
+                return Ok(QuietTurnOutcome::InsertedBefore { over });
             }
             let busy: bool = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM bot_turns

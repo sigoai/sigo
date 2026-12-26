@@ -11,9 +11,8 @@ import { Button, Callout, Icon, Toggle, useSheet } from "../ui/index.ts";
 import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
 
 const AUTONOMY_LABELS: Record<BotAutonomyLevel, string> = {
-  ask_everything: "Ask everything",
-  routine_questions: "Routine questions",
-  all_except_guardrails: "All except guardrails",
+  answer_for_me: "Answer for me",
+  ask_everything: "Ask me everything",
 };
 
 type FailurePlace = "autonomy" | "guardrails" | "actions";
@@ -65,7 +64,10 @@ export function BotHomeSettings({
     <View testID="bot-home-settings" className="gap-3">
       {modelSettings}
       <View className="gap-2 rounded-card bg-surface-card p-3.5">
-        <Text className="text-label font-semibold text-fg-muted">Autonomy level</Text>
+        <Text className="text-label font-semibold text-fg-muted">When an agent asks</Text>
+        <Text className="text-label text-fg-subtle">
+          {`${bot.name} answers this agent for you. The agent keeps your access; Sigo does not sandbox it.`}
+        </Text>
         {BOT_AUTONOMY_LEVELS.map((level) => (
           <Pressable
             key={level}

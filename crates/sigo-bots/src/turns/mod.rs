@@ -59,9 +59,9 @@ use self::provider::{
 };
 use self::store::{
     AnswerCardOutcome, CliCursorRecord, CliCursorResolution, DecisionCardView,
-    InsertQuietTurnInput, InsertUserTurnInput, ParkTurnDecisionInput, QuietTurnOutcome,
-    ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult, ToolIdempotencyRecord,
-    TurnRecord, TurnStore, WAKE_TURN_KIND, compute_cli_cursor_prefix_hash,
+    InsertQuietTurnInput, InsertUserTurnInput, JUDGE_TURN_KIND, ParkTurnDecisionInput,
+    QuietTurnOutcome, ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult,
+    ToolIdempotencyRecord, TurnRecord, TurnStore, WAKE_TURN_KIND, compute_cli_cursor_prefix_hash,
 };
 use self::taint::{
     ToolEffect, canonical_json, compute_intent_hash, compute_tool_args_hash, wrap_untrusted_content,
@@ -140,7 +140,10 @@ struct FinishedCliSession<'a> {
 pub(crate) enum WakeTurn {
     Started,
     /// The same wake-up started its turn earlier.
-    StartedBefore,
+    StartedBefore {
+        /// The turn is over, or it waits for a person.
+        over: bool,
+    },
     /// Another turn of the Bot runs.
     Busy,
     NoBot,

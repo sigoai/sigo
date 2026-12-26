@@ -11,8 +11,8 @@ use sigo_bots::{
     AttemptInput as Input, AttemptRefused as Refused, AttemptStatus as Status, AttemptTerminal,
     BotAnswer, BotCommand as Bot, CannotLend, DeliveryRevision, EventId, EvidenceId, Feedback,
     GuardrailDecision, Judge, LentTerminal, OwnerCommand as Owner, OwnerDecision, RequestClass,
-    RequestId, ReviewStatus, RevisionNumber, SystemEvent as System, TaskDisplay, TaskOutcome,
-    TaskWork, WorkDirectory, step_attempt,
+    RequestId, RequestStatus, ReviewStatus, RevisionNumber, SystemEvent as System, TaskDisplay,
+    TaskOutcome, TaskWork, WorkDirectory, step_attempt,
 };
 use sigo_types::id::TerminalRef;
 use sigo_types::test_support::PropTier;
@@ -34,6 +34,7 @@ enum Op {
     AnswerFailure,
     RestartFailed,
     DecideGuardrail,
+    CorrectAnswer,
     Accept,
     RequestChanges,
     TakeBack,
@@ -41,6 +42,10 @@ enum Op {
     Started,
     StartFailed,
     Asked,
+    NotJudged,
+    ReplySent,
+    ReplyFailed,
+    RequestGone,
     WentQuiet,
     RanLong,
     ReportedDone,
@@ -56,7 +61,7 @@ type Step = (Op, u8, u8);
 fn trace() -> impl Strategy<Value = Vec<Step>> {
     let op = prop_oneof![
         4 => Just(Op::Dispatch),
-        3 => Just(Op::Answer),
+        5 => Just(Op::Answer),
         5 => Just(Op::SendBack),
         3 => Just(Op::Present),
         4 => Just(Op::Restart),
@@ -65,6 +70,13 @@ fn trace() -> impl Strategy<Value = Vec<Step>> {
         2 => Just(Op::AnswerQuestion),
         2 => Just(Op::AnswerFailure),
         2 => Just(Op::DecideGuardrail),
+        6 => prop::strategy::Union::new_weighted(vec![
+            (3, Just(Op::CorrectAnswer)),
+            (4, Just(Op::ReplySent)),
+            (3, Just(Op::ReplyFailed)),
+            (1, Just(Op::RequestGone)),
+            (1, Just(Op::NotJudged)),
+        ]),
         1 => Just(Op::Accept),
         3 => Just(Op::RequestChanges),
         2 => Just(Op::TakeBack),
@@ -75,7 +87,7 @@ fn trace() -> impl Strategy<Value = Vec<Step>> {
         ]),
         6 => Just(Op::Started),
         1 => Just(Op::StartFailed),
-        6 => Just(Op::Asked),
+        8 => Just(Op::Asked),
         1 => Just(Op::RanLong),
         8 => Just(Op::ReportedDone),
         2 => Just(Op::ReportedGaveUp),
@@ -221,6 +233,24 @@ impl Walk {
                 request: request(),
                 decision: GuardrailDecision::Approve,
             }),
+            Op::CorrectAnswer => Input::Owner(Owner::CorrectAnswer {
+                request: request(),
+                text: "Use Redis.".to_owned(),
+            }),
+            Op::NotJudged => Input::System(System::NotJudged { request: request() }),
+            Op::ReplySent | Op::ReplyFailed => {
+                let sending = self
+                    .work
+                    .requests
+                    .iter()
+                    .find(|it| it.status == RequestStatus::Sending && detail >= 64)
+                    .map_or_else(request, |it| it.id.clone());
+                Input::System(match op {
+                    Op::ReplySent => System::ReplySent { request: sending },
+                    _ => System::ReplyFailed { request: sending },
+                })
+            }
+            Op::RequestGone => Input::System(System::RequestGone { request: request() }),
             Op::Accept => Input::Owner(Owner::Accept {
                 revision: revision(),
             }),
@@ -412,7 +442,8 @@ impl Ledger {
                 | Effect::Nudge { attempt }
                 | Effect::AllowReport { attempt, .. }
                 | Effect::SendReply { attempt, .. }
-                | Effect::SendGuardrailDecision { attempt, .. } => {
+                | Effect::SendGuardrailDecision { attempt, .. }
+                | Effect::SendCorrection { attempt, .. } => {
                     let attempt = after
                         .attempt(attempt)
                         .expect("typed for an unknown Attempt");
@@ -478,18 +509,31 @@ fn check_state(before: &TaskWork, after: &TaskWork, input: &Input) {
 
     let mut asks_owner = false;
     for request in &after.requests {
-        if request.status == AnswerStatus::Open {
+        let undecided = matches!(request.status, RequestStatus::Open | RequestStatus::Sending);
+        if undecided {
             assert!(
                 unfinished.iter().any(|a| a.id == request.attempt),
                 "an ended Attempt still asks"
             );
-            asks_owner |= request.asked_of != AskedOf::Bot;
+            asks_owner |= request.status == RequestStatus::Open && request.asked_of != AskedOf::Bot;
         }
         let was = before.requests.iter().find(|r| r.id == request.id);
-        let answered_now = request.status == AnswerStatus::Answered
-            && was.is_none_or(|r| r.status != AnswerStatus::Answered);
-        if answered_now {
-            let by_whom_it_was_asked_of = match request.asked_of {
+        if was.is_some_and(|was| was.asked_of != AskedOf::Bot) {
+            assert_ne!(
+                request.asked_of,
+                AskedOf::Bot,
+                "the owner's decision went to the Bot"
+            );
+        }
+        if was.map(|was| was.status) == Some(request.status) {
+            continue;
+        }
+        let allowed = match request.status {
+            RequestStatus::Open => matches!(
+                input,
+                Input::System(System::Asked { .. } | System::ReplyFailed { .. })
+            ),
+            RequestStatus::Sending => match request.asked_of {
                 AskedOf::Bot => matches!(input, Input::Bot(Bot::Answer { .. })),
                 AskedOf::OwnerQuestion => {
                     matches!(input, Input::Owner(Owner::AnswerQuestion { .. }))
@@ -497,9 +541,16 @@ fn check_state(before: &TaskWork, after: &TaskWork, input: &Input) {
                 AskedOf::OwnerGuardrail => {
                     matches!(input, Input::Owner(Owner::DecideGuardrail { .. }))
                 }
-            };
-            assert!(by_whom_it_was_asked_of, "{input:?} answered {request:?}");
-        }
+            },
+            RequestStatus::Answered => matches!(input, Input::System(System::ReplySent { .. })),
+            RequestStatus::Corrected => {
+                request.asked_of == AskedOf::Bot
+                    && matches!(input, Input::Owner(Owner::CorrectAnswer { .. }))
+            }
+            RequestStatus::Gone => matches!(input, Input::System(System::RequestGone { .. })),
+            RequestStatus::Expired => unfinished.iter().all(|a| a.id != request.attempt),
+        };
+        assert!(allowed, "{input:?} led to {request:?}");
     }
     asks_owner |= after
         .failure_questions
@@ -562,7 +613,7 @@ proptest! {
 fn prop_walks_reach_every_transition_and_refusal() {
     let mut runner = TestRunner::deterministic();
     let mut seen = BTreeSet::new();
-    for _ in 0..200 {
+    for _ in 0..600 {
         let mut walk = Walk::default();
         for step in trace().new_tree(&mut runner).expect("trace").current() {
             walk.run(step);
@@ -581,6 +632,13 @@ fn prop_walks_reach_every_transition_and_refusal() {
         "AnswerFailure",
         "RestartFailed",
         "DecideGuardrail",
+        "CorrectAnswer",
+        "NotJudged",
+        "ReplySent",
+        "ReplyFailed",
+        "RequestGone",
+        "NothingToCorrect",
+        "NothingSent",
         "Accept",
         "RequestChanges",
         "TakeBack",

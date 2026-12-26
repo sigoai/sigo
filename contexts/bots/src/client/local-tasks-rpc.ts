@@ -1,4 +1,6 @@
 import {
+  AgentRequestKind as ProtoRequestKind,
+  AgentRequestState as ProtoRequestState,
   BotsService,
   ChangedFileKind as ProtoChangedFileKind,
   ChecklistFinding as ProtoChecklistFinding,
@@ -7,6 +9,7 @@ import {
   LocalTaskState as ProtoTaskState,
   NoPatchReason as ProtoNoPatchReason,
   TaskAttemptState as ProtoAttemptState,
+  type AttemptRequest as ProtoAttemptRequest,
   type DaemonRpcClient,
   type LocalTask as ProtoLocalTask,
   type CapturedChanges as ProtoCapturedChanges,
@@ -18,12 +21,18 @@ import {
 
 import type {
   AcceptDeliveryRequest,
+  AgentRequest,
+  AgentRequestKind,
+  AgentRequestState,
+  AnswerAgentRequestRequest,
   AnswerTaskFailureRequest,
   CancelLocalTaskRequest,
   CapturedChanges,
   ChangedFile,
   ChecklistCheck,
   ChecklistFinding,
+  CorrectAgentAnswerRequest,
+  DecideAgentGuardrailRequest,
   DeliveryChange,
   DeliveryChanges,
   DeliveryEvidence,
@@ -63,6 +72,21 @@ const REVIEW_STATES: ReadonlyMap<ProtoReviewState, DeliveryReviewState> = new Ma
   [ProtoReviewState.CHANGES_REQUESTED, "changes_requested"],
   [ProtoReviewState.SUPERSEDED, "superseded"],
   [ProtoReviewState.EXPIRED, "expired"],
+]);
+
+const REQUEST_KINDS: ReadonlyMap<ProtoRequestKind, AgentRequestKind> = new Map([
+  [ProtoRequestKind.QUESTION, "question"],
+  [ProtoRequestKind.PERMISSION, "permission"],
+  [ProtoRequestKind.LIST, "list"],
+  [ProtoRequestKind.SCREEN, "screen"],
+]);
+
+const REQUEST_STATES: ReadonlyMap<ProtoRequestState, AgentRequestState> = new Map([
+  [ProtoRequestState.WITH_BOT, "with_bot"],
+  [ProtoRequestState.WAITS_FOR_OWNER, "waits_for_owner"],
+  [ProtoRequestState.SENDING, "sending"],
+  [ProtoRequestState.ANSWERED, "answered"],
+  [ProtoRequestState.CORRECTED, "corrected"],
 ]);
 
 const FILE_KINDS: ReadonlyMap<ProtoChangedFileKind, ChangedFile["kind"]> = new Map([
@@ -190,6 +214,30 @@ function decodeDecision({ decision }: ProtoOpenTaskDecision): OpenTaskDecision {
   }
 }
 
+function decodeRequest(proto: ProtoAttemptRequest): AgentRequest {
+  return {
+    id: proto.id,
+    attemptId: proto.attemptId,
+    kind: known(REQUEST_KINDS.get(proto.kind)),
+    state: known(REQUEST_STATES.get(proto.state)),
+    about: proto.about,
+    command: proto.command,
+    files: proto.files.map(({ path, added, removed, lines }) => ({ path, added, removed, lines })),
+    questions: proto.questions.map((question) => ({
+      text: question.text,
+      several: question.several,
+      options: question.options.map(({ label, description }) => ({ label, description })),
+      ownWords: question.ownWords,
+    })),
+    ...(proto.guardrail !== undefined && { guardrail: proto.guardrail }),
+    canApprove: proto.canApprove,
+    answeredByBot: proto.answeredByBot,
+    answer: proto.answer,
+    correction: proto.correction,
+    correctionWaiting: proto.correctionWaiting,
+  };
+}
+
 function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
   const proto = known(reply);
   return {
@@ -209,6 +257,7 @@ function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
       summary: revision.summary,
     })),
     openDecisions: proto.openDecisions.map(decodeDecision),
+    agentRequests: proto.agentRequests.map(decodeRequest),
   };
 }
 
@@ -283,6 +332,45 @@ export async function answerTaskFailure(
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
     BotsService.method.answerTaskFailure,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+export async function answerAgentRequest(
+  rpc: DaemonRpcClient,
+  { answers, ...request }: AnswerAgentRequestRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.answerAgentRequest,
+    { ...request, answers: answers.map(({ options, text }) => ({ options: [...options], text })) },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+export async function decideAgentGuardrail(
+  rpc: DaemonRpcClient,
+  request: DecideAgentGuardrailRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.decideAgentGuardrail,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+export async function correctAgentAnswer(
+  rpc: DaemonRpcClient,
+  request: CorrectAgentAnswerRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.correctAgentAnswer,
     { ...request },
     signal && { signal },
   );

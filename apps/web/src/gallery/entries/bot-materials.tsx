@@ -48,7 +48,7 @@ const IRIS: BotSummary = {
   memoryUpdatedAt: NOW - 5 * MIN,
   memoryUpdatedBy: "bot",
   memoryNoteCount: 14,
-  autonomyLevel: "routine_questions",
+  autonomyLevel: "answer_for_me",
   guardrails: [],
 };
 

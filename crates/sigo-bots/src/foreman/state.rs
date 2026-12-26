@@ -7,9 +7,10 @@ use std::path::Path;
 use rusqlite::Connection;
 use sigo_types::id::{BotId, TaskId};
 
+use super::requests::Records;
 use crate::attempt_machine::{
-    Attempt, AttemptEnd, AttemptStatus, AttemptTerminal, LossReason, ReviewStatus, TaskDisplay,
-    TaskOutcome, TaskWork, WorkDirectory,
+    AskedOf, Attempt, AttemptEnd, AttemptStatus, AttemptTerminal, LossReason, RequestStatus,
+    ReviewStatus, TaskDisplay, TaskOutcome, TaskWork, WorkDirectory,
 };
 use crate::attempts::{AttemptRecord, Attempts, AttemptsError};
 use crate::evidence::{Changes, Finding};
@@ -21,6 +22,8 @@ const MAX_BYTES: usize = 32_768;
 const MAX_LINES: usize = 800;
 /// Closed Tasks the Bot sees in a list, newest first.
 const MAX_CLOSED: usize = 10;
+const MAX_REQUESTS: usize = 20;
+const MAX_TITLE_CHARS: usize = 300;
 
 /// Everything about `task`, fenced as untrusted text.
 pub(super) fn describe_task(
@@ -66,6 +69,11 @@ pub(super) fn describe_tasks(
     Ok(fence(&text, "sigo:tasks"))
 }
 
+/// Whether [`fence`] shows all of `text`.
+pub(super) fn fits_fence(text: &str) -> bool {
+    !truncate_tool_output(text, MAX_BYTES, MAX_LINES).1
+}
+
 pub(super) fn fence(text: &str, source: &str) -> String {
     fence_up_to(text, source, MAX_BYTES, MAX_LINES)
 }
@@ -99,6 +107,7 @@ fn write_task(
     for (attempt, record) in work.attempts.iter().zip(&records) {
         write_attempt(text, conn, &work, attempt, record)?;
     }
+    write_requests(text, conn, &work, id)?;
     for revision in &work.revisions {
         let review = match revision.review {
             ReviewStatus::Open => "the owner has not decided",
@@ -113,6 +122,48 @@ fn write_task(
             revision.number.0,
             revision.attempt.as_str()
         );
+    }
+    Ok(())
+}
+
+/// What agents asked, the newest [`MAX_REQUESTS`]. The corrections are how the Bot learns what the
+/// owner wants.
+fn write_requests(
+    text: &mut String,
+    conn: &Connection,
+    work: &TaskWork,
+    task: &TaskId,
+) -> Result<(), AttemptsError> {
+    if work.requests.is_empty() {
+        return Ok(());
+    }
+    let records = Records { conn, task }.all()?;
+    let old = records.len().saturating_sub(MAX_REQUESTS);
+    for record in records.iter().skip(old) {
+        let Some(request) = work.request(&record.request) else {
+            continue;
+        };
+        let by_bot = request.asked_of == AskedOf::Bot;
+        let answer = record.answer.as_deref().unwrap_or_default();
+        let state = match request.status {
+            RequestStatus::Open if by_bot => "it waits for you".to_owned(),
+            RequestStatus::Open => "it waits for the owner".to_owned(),
+            RequestStatus::Sending | RequestStatus::Answered if by_bot => {
+                format!("you answered: {answer}")
+            }
+            RequestStatus::Sending | RequestStatus::Answered => {
+                format!("the owner answered: {answer}")
+            }
+            RequestStatus::Corrected => format!(
+                "you answered: {answer}. The owner corrected you: {}",
+                record.correction.as_deref().unwrap_or_default()
+            ),
+            RequestStatus::Gone => "it was answered in the terminal".to_owned(),
+            RequestStatus::Expired => "nobody answered it before the Attempt ended".to_owned(),
+        };
+        let title: String = record.asked.title().chars().take(MAX_TITLE_CHARS).collect();
+        let id = request.id.as_str();
+        let _ = writeln!(text, "Request {id}, \"{title}\": {state}");
     }
     Ok(())
 }

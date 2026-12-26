@@ -21,7 +21,38 @@ pub(crate) const MAX_BOT_RESPONSIBILITY_CHARS: usize = 2_000;
 pub(crate) const DEFAULT_MAX_RUN_DURATION_MS: i64 = 2 * 60 * 60 * 1000;
 
 /// Default autonomy level for newly created Bots.
-pub(crate) const DEFAULT_AUTONOMY_LEVEL: &str = "routine_questions";
+pub(crate) const DEFAULT_AUTONOMY_LEVEL: &str = "answer_for_me";
+
+/// How much a Bot decides for its owner. A Guardrail goes to the owner at both levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum AutonomyLevel {
+    AskEverything,
+    #[default]
+    AnswerForMe,
+}
+
+impl AutonomyLevel {
+    pub(crate) fn parse(level: &str) -> Option<Self> {
+        match level {
+            "ask_everything" => Some(Self::AskEverything),
+            "answer_for_me" => Some(Self::AnswerForMe),
+            _ => None,
+        }
+    }
+
+    /// Reads a stored level. SIGO-1330 moves the two levels from before ADR-0103, which both let
+    /// the Bot answer; until then this is the only place that knows them.
+    pub(crate) fn of_stored(level: &str) -> Self {
+        Self::parse(level).unwrap_or_default()
+    }
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::AskEverything => "ask_everything",
+            Self::AnswerForMe => DEFAULT_AUTONOMY_LEVEL,
+        }
+    }
+}
 
 /// Validates a Bot identifier against `^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$`.
 pub(crate) fn is_valid_bot_id(bot_id: &str) -> bool {

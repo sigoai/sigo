@@ -1,11 +1,7 @@
 //! What is left of the Tasks before ADR-0103: their stored rows, which clients still read until
 //! SIGO-1330 moves them, and a Bot's policy. Nothing starts or supervises an agent here.
 
-#[expect(
-    dead_code,
-    reason = "SIGO-1325 judges the requests of an Attempt's agent with these rules"
-)]
-pub(crate) mod guardrails;
+mod policy;
 pub(crate) mod store;
 
 mod service;
@@ -21,8 +17,8 @@ use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
 use sigo_types::error::codes;
 
-pub(crate) use self::guardrails::{RunPermission, answer_of_reply};
-use self::guardrails::{is_valid_autonomy_level, normalize_guardrails};
+pub(crate) use self::policy::answer_of_reply;
+use self::policy::{is_valid_autonomy_level, normalize_guardrails};
 use self::store::{BotDelegatedAnswer, BotTask, BotTaskCriterion, TaskPatch, TaskStore};
 use crate::core::BotCore;
 use crate::presets::is_valid_bot_id;

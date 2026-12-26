@@ -10,8 +10,8 @@ use std::time::Duration;
 use herdr_client::types::AgentStatusState;
 use sigo_protocol::chat::v1::{
     ChatAnswered, ChatAsking, ChatChoice, ChatDetail, ChatIdle, ChatNotStarted, ChatPanel,
-    ChatQuestionAnswer, ChatRefusal, ChatRefusalCode, ChatRequest, ChatRow, ChatSetting,
-    ChatStatus, ChatUnavailable, ChatUnavailableReason, ChatWorking, chat_row::Kind,
+    ChatQuestionAnswer, ChatRefusal, ChatRefusalCode, ChatRequest, ChatRequestKind, ChatRow,
+    ChatSetting, ChatStatus, ChatUnavailable, ChatUnavailableReason, ChatWorking, chat_row::Kind,
     chat_service_press_request::Input, chat_status::Phase as StatusPhase,
 };
 use sigo_protocol::runtime::v1::AttemptRecord;
@@ -21,7 +21,7 @@ use tokio::time::{Instant, sleep};
 use crate::adapter::{
     Adapter, AdapterPaths, Change, Choices, Setting, Settings, TerminalFacts, adapter,
 };
-use crate::constants::may_be_typed;
+use crate::constants::{CLAUDE_CHAT_LABEL, may_be_typed};
 use crate::fold::{Folded, Seed, with_images};
 use crate::keys::{Miss, Seat, still_there};
 use crate::limits::{Reading, to_chat};
@@ -37,6 +37,8 @@ use crate::record::NoRecord;
 use crate::updates::Snapshot;
 use crate::words::now_ms;
 
+/// Core knows which agent runs a moment before it knows its process, which leads to its files.
+const NAMED_WITHIN: Duration = Duration::from_secs(3);
 /// How often a screen is looked at that can change without a report.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 /// Some agents open a dialog just after a turn without saying that they wait.
@@ -98,6 +100,7 @@ struct Files {
     limits_at: Option<Instant>,
     /// The conversation whose earlier part was given out to be read.
     seeded: String,
+    made_at: Instant,
 }
 
 /// What one look found.
@@ -131,6 +134,7 @@ impl Files {
             limits_for: None,
             limits_at: None,
             seeded: String::new(),
+            made_at: Instant::now(),
         }
     }
 
@@ -154,8 +158,17 @@ impl Files {
             .asked
             .as_ref()
             .filter(|asked| Some(asked.id.as_str()) != done_with);
-        let report = self.reader.report(terminal);
-        let phase = phase::phase(terminal, &look, asked, folded.open_turn, report.as_ref());
+        let report = self.reader.report(terminal, &look);
+        let mut phase = phase::phase(terminal, &look, asked, folded.open_turn, report.as_ref());
+        // The screen alone wraps the command, and answers to it would be for another request than the one that the hook
+        // of this agent tells of.
+        if matches!(phase, Phase::Choose(ChatRequestKind::Permission, _))
+            && terminal.pid.is_none()
+            && terminal.label(CLAUDE_CHAT_LABEL).is_some()
+            && self.made_at.elapsed() < NAMED_WITHIN
+        {
+            phase = Phase::Working;
+        }
         if live && matches!(phase, Phase::Idle { .. }) {
             folded = self.fold(false);
         }
@@ -1015,11 +1028,13 @@ impl Session {
         Ok(())
     }
 
+    /// With `replace_draft` off it refuses while the row for own words holds some.
     pub(crate) async fn answer(
         &mut self,
         request_id: &str,
         answers: &[ChatQuestionAnswer],
         device: &str,
+        replace_draft: bool,
     ) -> Result<Ended, ChatRefusal> {
         self.refresh().await;
         let (host, terminal, adapter) = self.seat()?;
@@ -1042,6 +1057,15 @@ impl Session {
         let seat = seat(&host, &terminal, adapter);
         let pressed = match self.seen.as_ref().map(|seen| &seen.phase) {
             Some(Phase::Questions(asked)) => {
+                if !replace_draft && let Some(draft) = seat.words_typed(&asked.questions).await? {
+                    return Err(ChatRefusal {
+                        draft,
+                        ..refuse(
+                            ChatRefusalCode::Draft,
+                            "Somebody types an answer in the terminal.",
+                        )
+                    });
+                }
                 seat.answer_questions(&asked.questions, &replies).await
             }
             Some(Phase::Choose(_, list)) => {
