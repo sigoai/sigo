@@ -1239,7 +1239,7 @@ impl ShellProjectionController {
                                 .into_iter()
                                 .map(|w| sigo_shell_client::SidebarWorkspaceItemSlice {
                                     route: format!("/?workspaces={}", w.id),
-                                    workspace_id: w.id.into(),
+                                    workspace_id: w.id,
                                     name: w.name,
                                     shared: w.member_count > 1,
                                 })

@@ -1287,96 +1287,42 @@ impl SigoAccount {
         Ok(active.account.clear_service_switch_error())
     }
 
-    /// Approves or declines a pending device pairing code via native confirmation (`DP-048`, SIGO-1119).
+    /// Approves or declines a pending device pairing code via native confirmation (DP-048).
     pub async fn approve_device_code(
         user_code: String,
         approve: bool,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let account = active.account.clone();
-        let value = active
-            .runtime
-            .run_tracked(async move {
-                account
-                    .execute_sensitive_action(account::SensitiveActionRequest::ApproveDeviceCode {
-                        user_code,
-                        approve,
-                    })
-                    .await
-            })
-            .await??;
-        serde_json::to_string(&value).map_err(|err| {
-            ShellError::InvalidIntent(format!("serialize device-code response: {err}"))
-        })
+        sensitive_action(account::SensitiveActionRequest::ApproveDeviceCode { user_code, approve })
+            .await
     }
 
     /// Initiates native-confirmed account deletion using Keychain credentials (SIGO-1119).
     pub async fn delete_account() -> Result<String, ShellError> {
-        let active = root()?;
-        let account = active.account.clone();
-        let value = active
-            .runtime
-            .run_tracked(async move {
-                account
-                    .execute_sensitive_action(account::SensitiveActionRequest::DeleteAccount)
-                    .await
-            })
-            .await??;
-        serde_json::to_string(&value).map_err(|err| {
-            ShellError::InvalidIntent(format!("serialize delete-account response: {err}"))
-        })
+        sensitive_action(account::SensitiveActionRequest::DeleteAccount).await
     }
 
-    /// Fetches the zero-wake Cloud computer usage summary (`GET /v1/cloud/usage`, SIGO-1120).
+    /// Fetches the zero-wake Cloud computer usage summary.
     pub async fn fetch_cloud_usage() -> Result<String, ShellError> {
-        let active = root()?;
-        let account = active.account.clone();
-        let summary = active
-            .runtime
-            .run_tracked(async move { account.fetch_cloud_usage().await })
-            .await??;
-        serde_json::to_string(&summary)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize cloud usage: {err}")))
+        let account = root()?.account.clone();
+        json_response(async move { account.fetch_cloud_usage().await }).await
     }
 
-    /// Lists personal access token metadata for the signed-in account (SIGO-1120).
-    /// Never returns plaintext tokens.
+    /// Lists personal access token metadata for the signed-in account.
     pub async fn list_personal_access_tokens() -> Result<String, ShellError> {
-        let active = root()?;
-        let account = active.account.clone();
-        let tokens = active
-            .runtime
-            .run_tracked(async move { account.list_personal_access_tokens().await })
-            .await??;
-        serde_json::to_string(&tokens)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize PAT list: {err}")))
+        let account = root()?.account.clone();
+        json_response(async move { account.list_personal_access_tokens().await }).await
     }
 
-    /// Creates a personal access token through the native confirmation broker (SIGO-1120).
-    /// `expires_in_days <= 0` means no expiry. The plaintext token is returned once directly
-    /// and never written to any view-model slice, snapshot, or log.
+    /// Returns the plaintext token once, without storing it in a snapshot or log.
     pub async fn create_personal_access_token(
         name: String,
         expires_in_days: i32,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let account = active.account.clone();
-        let days = u32::try_from(expires_in_days).ok().filter(|days| *days > 0);
-        let value = active
-            .runtime
-            .run_tracked(async move {
-                account
-                    .execute_sensitive_action(
-                        account::SensitiveActionRequest::CreatePersonalAccessToken {
-                            name,
-                            expires_in_days: days,
-                        },
-                    )
-                    .await
-            })
-            .await??;
-        serde_json::to_string(&value)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize created PAT: {err}")))
+        sensitive_action(account::SensitiveActionRequest::CreatePersonalAccessToken {
+            name,
+            expires_in_days: u32::try_from(expires_in_days).ok().filter(|days| *days > 0),
+        })
+        .await
     }
 
     /// Revokes an active personal access token or deletes an expired one (SIGO-1120).
@@ -1391,6 +1337,22 @@ impl SigoAccount {
             .await??;
         Ok(r#"{"revoked":true}"#.to_owned())
     }
+}
+
+async fn sensitive_action(request: account::SensitiveActionRequest) -> Result<String, ShellError> {
+    let account = root()?.account.clone();
+    json_response(async move { account.execute_sensitive_action(request).await }).await
+}
+
+async fn json_response<T: serde::Serialize + Send + 'static>(
+    call: impl Future<Output = Result<T, ShellError>> + Send + 'static,
+) -> Result<String, ShellError> {
+    let response = root()?.runtime.run_tracked(call).await??;
+    serde_json::to_string(&response).map_err(|err| {
+        ShellError::InvalidIntent(format!(
+            "Cannot read the response. Refresh the view and try again. {err}"
+        ))
+    })
 }
 
 fn model_environment(value: &str) -> Result<Option<EnvironmentId>, ShellError> {
@@ -1413,14 +1375,7 @@ where
     F: Future<Output = Result<T, ShellError>> + Send + 'static,
 {
     let environment = model_environment(computer)?;
-    let active = root()?;
-    let response = active
-        .runtime
-        .run_tracked(call(active.computers.clone(), environment))
-        .await??;
-    serde_json::to_string(&response).map_err(|err| {
-        ShellError::InvalidIntent(format!("Cannot read model response. Try again. {err}"))
-    })
+    json_response(call(root()?.computers.clone(), environment)).await
 }
 
 /// Native `ModelAccessService` bridge exposed to TSX via `import { SigoModels } from "sigo-native"`
@@ -3033,7 +2988,7 @@ impl SigoProjection {
         let slices = root()
             .ok()
             .map(|r| r.projection.workbench().subscribe_window_chrome());
-        slice_signal(slices, Default::default())
+        slice_signal(slices, WindowChromeSliceVm::default())
     }
 
     /// Returns a read-only equality-checked accessor for the sidebar Spaces slice.
@@ -3041,7 +2996,7 @@ impl SigoProjection {
         let slices = root()
             .ok()
             .map(|r| r.projection.workbench().subscribe_sidebar_spaces());
-        slice_signal(slices, Default::default())
+        slice_signal(slices, SidebarSpacesSliceVm::default())
     }
 
     /// Returns a read-only equality-checked accessor for the sidebar Bots, Explainers, and Footer slice.
@@ -3049,7 +3004,7 @@ impl SigoProjection {
         let slices = root()
             .ok()
             .map(|r| r.projection.workbench().subscribe_sidebar_bots());
-        slice_signal(slices, Default::default())
+        slice_signal(slices, SidebarBotsSliceVm::default())
     }
 
     /// `Try again` of `Bots unavailable`.
@@ -3069,7 +3024,7 @@ impl SigoProjection {
         let slices = root()
             .ok()
             .map(|r| r.projection.workbench().subscribe_sidebar_inbox());
-        slice_signal(slices, Default::default())
+        slice_signal(slices, SidebarInboxSliceVm::default())
     }
 
     /// Returns a read-only equality-checked accessor for the tabs of the active Space.
@@ -3077,7 +3032,7 @@ impl SigoProjection {
         let slices = root()
             .ok()
             .map(|r| r.projection.workbench().subscribe_tab_bar());
-        slice_signal(slices, Default::default())
+        slice_signal(slices, TabBarSliceVm::default())
     }
 
     /// Returns a read-only equality-checked accessor for one pane's chrome slice keyed by `pane_id`.
@@ -3101,7 +3056,7 @@ impl SigoProjection {
         let slices = root()
             .ok()
             .map(|r| r.projection.workbench().subscribe_palette_index());
-        slice_signal(slices, Default::default())
+        slice_signal(slices, PaletteIndexSliceVm::default())
     }
 
     /// Executes a cross-type Command palette query against the Rust `sigo-shell-client` index.
@@ -3117,13 +3072,13 @@ impl SigoProjection {
     /// Returns a read-only equality-checked accessor for the on-demand `Files` right rail slice.
     pub fn files_rail(_cx: &mut ModuleCx) -> Signal<FilesRailSliceVm> {
         let slices = root().ok().map(|r| r.files.subscribe_files_rail());
-        slice_signal(slices, Default::default())
+        slice_signal(slices, FilesRailSliceVm::default())
     }
 
     /// Returns a read-only equality-checked accessor for the `FilePeek` floating viewer slice.
     pub fn file_peek(_cx: &mut ModuleCx) -> Signal<FilePeekSliceVm> {
         let slices = root().ok().map(|r| r.files.subscribe_file_peek());
-        slice_signal(slices, Default::default())
+        slice_signal(slices, FilePeekSliceVm::default())
     }
 }
 
@@ -3565,7 +3520,7 @@ impl SigoFiles {
     /// The live slices of an open file pane.
     pub fn file_pane(id: u64, _cx: &mut ModuleCx) -> Signal<FilePeekSliceVm> {
         let slices = root().ok().and_then(|r| r.files.subscribe_file_pane(id));
-        slice_signal(slices, Default::default())
+        slice_signal(slices, FilePeekSliceVm::default())
     }
 
     /// Ends the reads and the subscription of a file pane.
