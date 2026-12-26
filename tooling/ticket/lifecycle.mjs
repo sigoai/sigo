@@ -346,6 +346,7 @@ export function close(
     cwd,
     tracker,
     inReview = false,
+    deferCheck = false,
     blocked = /** @type {string | null} */ (null),
     processes = processTable,
     fastCheck = runFastCheck,
@@ -359,11 +360,14 @@ export function close(
     throw new Blocked(`Run close on the ticket branch, not on ${MAIN_BRANCH}`);
   }
 
-  // done and in-review share one gate: a local check record or a green CI run counts, otherwise
-  // close runs pnpm check; blocked needs none.
+  // A staged review can defer the integration gate. Completion still requires fresh proof.
+  if (deferCheck && (!inReview || blocked)) {
+    throw new Blocked("--defer-check requires --in-review");
+  }
   const proof = checkProof(dir);
-  const quickGate = !proof.ok && !blocked;
-  if (quickGate && dirtyPaths(dir).length > 0) throw new Blocked(proof.reason);
+  const deferred = deferCheck && !proof.ok;
+  const quickGate = !proof.ok && !blocked && !deferred;
+  if ((quickGate || deferred) && dirtyPaths(dir).length > 0) throw new Blocked(proof.reason);
 
   const issue = tracker.get(id);
   const parent = parentOf(tracker, issue);
@@ -420,6 +424,7 @@ export function close(
     commits,
     check: proof.ok ? proof.record : null,
     quickCheck: quickGate,
+    deferred,
     ci,
   });
   if (blocked)
@@ -458,6 +463,9 @@ export function close(
 
   const lines = [
     `${id} → ${status}${commits[0] ? ` (${commits[0].sha})` : ""}`,
+    ...(deferred
+      ? ["pnpm check deferred for integration review. Completion still requires verification."]
+      : []),
     ...(quickGate && quickProof.ok
       ? [`Reusing pnpm check record (tree ${quickProof.record.tree.slice(0, 10)})`]
       : []),
