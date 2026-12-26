@@ -1743,7 +1743,7 @@ mod tests {
         assert_eq!(projected.phase, CoreHealthKind::Connected);
         assert_eq!(
             controller.inner.read().unwrap().snapshot.core_phase,
-            "connected"
+            CorePhase::Connected
         );
     }
 }
