@@ -3,19 +3,18 @@
 use sigo_types::id::{ArchivePageId, BotId, SnapshotKeyId};
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use sigo_environment_store::{EnvironmentStore, LinkedEnvironmentSigner};
 use sigo_protocol::bots::v1::PublishSnapshotsResponse;
-use sigo_service_client::ServiceClient;
 use sigo_service_client::cloud::{
     BotMigrationSnapshotUpload, BotPresenceSnapshotUpload, BotReadArchivePageUpload,
     BotReadSnapshotUpload,
 };
+use sigo_service_client::runtime_relay::{RuntimeRelay, RuntimeRelayClient};
 use sigo_types::error::{DomainError, IntoDomainError};
 use sigo_types::sync::MutexExt;
 use thiserror::Error;
@@ -139,14 +138,6 @@ pub fn split_conversation_archive_pages(
     }
 }
 
-async fn read_linked_credentials(state_dir: &Path) -> Option<LinkedEnvironmentSigner> {
-    EnvironmentStore::new(state_dir)
-        .read_linked_signer()
-        .await
-        .ok()
-        .flatten()
-}
-
 #[derive(Debug, Clone)]
 pub struct SnapshotPublisherConfig {
     pub hot_window_size: usize,
@@ -208,6 +199,7 @@ struct PublisherInner {
     state_dir: PathBuf,
     key: Mutex<StoredSnapshotKey>,
     revocations: Arc<dyn RevocationEpochPort>,
+    relay: Arc<dyn RuntimeRelay>,
     config: SnapshotPublisherConfig,
     bots: Arc<BotsServiceState>,
     seqs: Mutex<SequenceState>,
@@ -227,6 +219,7 @@ impl BotSnapshotPublisher {
         bots: Arc<BotsServiceState>,
         config: SnapshotPublisherConfig,
         revocations: Arc<dyn RevocationEpochPort>,
+        relay: Arc<dyn RuntimeRelay>,
     ) -> Result<Self, DomainError> {
         let key = load_or_create_snapshot_key(&state_dir, revocations.revocation_epoch().await?)
             .await
@@ -236,6 +229,7 @@ impl BotSnapshotPublisher {
                 state_dir,
                 key: Mutex::new(key),
                 revocations,
+                relay,
                 config,
                 bots,
                 seqs: Mutex::new(SequenceState::default()),
@@ -397,29 +391,24 @@ impl BotSnapshotPublisher {
             return unpublished;
         }
 
-        let creds = read_linked_credentials(&self.inner.state_dir).await;
-        let Some(creds) = creds else {
+        let Ok(Some(client)) =
+            RuntimeRelayClient::linked(self.inner.relay.as_ref(), SNAPSHOT_HTTP_TIMEOUT).await
+        else {
             return unpublished;
         };
         // A new key has to reach the Service before the Runtime goes idle.
         let _lease = self
             .is_unpublished()
             .then(|| self.inner.bots.core.activity.acquire_lease());
-        let Ok(client) =
-            ServiceClient::with_timeout(creds.service_origin.clone(), SNAPSHOT_HTTP_TIMEOUT)
-        else {
-            return unpublished;
-        };
-
         loop {
             let Ok(key) = self.current_key().await else {
                 return unpublished;
             };
             // The presence upload also names who may read the other snapshots, so it goes first.
-            let Some(presence_seq) = self.publish_presence(&client, &creds, &key).await else {
+            let Some(presence_seq) = self.publish_presence(&client, &key).await else {
                 return unpublished;
             };
-            match self.publish_bots(&client, &creds, &key).await {
+            match self.publish_bots(&client, &key).await {
                 BotsPublished::KeyReplaced => {}
                 BotsPublished::Done { count, complete } => {
                     if complete {
@@ -438,8 +427,7 @@ impl BotSnapshotPublisher {
 
     async fn publish_bots(
         &self,
-        client: &ServiceClient,
-        creds: &LinkedEnvironmentSigner,
+        client: &RuntimeRelayClient<'_>,
         key: &SnapshotKeyMaterial,
     ) -> BotsPublished {
         let bots = self.inner.bots.core.bot_store.list_bots().await;
@@ -454,7 +442,7 @@ impl BotSnapshotPublisher {
                 complete = false;
                 continue;
             };
-            let published = self.publish_for_bot(client, creds, key, &bot_id).await;
+            let published = self.publish_for_bot(client, key, &bot_id).await;
             count += u32::from(published.read);
             complete &= published.read && published.pages && published.migration;
         }
@@ -463,8 +451,7 @@ impl BotSnapshotPublisher {
 
     async fn publish_presence(
         &self,
-        client: &ServiceClient,
-        creds: &LinkedEnvironmentSigner,
+        client: &RuntimeRelayClient<'_>,
         key: &SnapshotKeyMaterial,
     ) -> Option<i64> {
         let updated_at = self.inner.bots.core.now_ms();
@@ -475,7 +462,7 @@ impl BotSnapshotPublisher {
         };
         let bots = self.inner.bots.core.bot_store.list_bots().await.ok()?;
         let bots_json: Vec<Value> = bots.iter().map(bot_summary_to_json).collect();
-        let env_id = creds.environment_id.clone();
+        let env_id = client.environment_id().clone();
         let env_name = self
             .inner
             .bots
@@ -504,7 +491,7 @@ impl BotSnapshotPublisher {
             updated_at,
         };
         let ok = client
-            .put_bot_presence_snapshot(&creds.signer, &env_id, &upload)
+            .put_bot_presence_snapshot(&upload)
             .await
             .unwrap_or(false);
         ok.then_some(seq)
@@ -512,8 +499,7 @@ impl BotSnapshotPublisher {
 
     async fn publish_for_bot(
         &self,
-        client: &ServiceClient,
-        creds: &LinkedEnvironmentSigner,
+        client: &RuntimeRelayClient<'_>,
         key: &SnapshotKeyMaterial,
         bot_id: &BotId,
     ) -> BotPublished {
@@ -565,7 +551,7 @@ impl BotSnapshotPublisher {
             .await
             .unwrap_or_default();
 
-        let env_id = creds.environment_id.clone();
+        let env_id = client.environment_id().clone();
         let env_name = self
             .inner
             .bots
@@ -628,7 +614,7 @@ impl BotSnapshotPublisher {
                 updated_at,
             };
             let uploaded = client
-                .put_bot_read_archive_page(&creds.signer, &env_id, bot_id, &chunk.page_id, &upload)
+                .put_bot_read_archive_page(bot_id, &chunk.page_id, &upload)
                 .await
                 .unwrap_or(false);
             if uploaded {
@@ -686,7 +672,7 @@ impl BotSnapshotPublisher {
             updated_at,
         };
         published.read = client
-            .put_bot_read_snapshot(&creds.signer, &env_id, bot_id, &read_upload)
+            .put_bot_read_snapshot(bot_id, &read_upload)
             .await
             .unwrap_or(false);
 
@@ -707,7 +693,7 @@ impl BotSnapshotPublisher {
                     updated_at,
                 };
                 published.migration = client
-                    .put_bot_migration_snapshot(&creds.signer, &env_id, bot_id, &mig_upload)
+                    .put_bot_migration_snapshot(bot_id, &mig_upload)
                     .await
                     .unwrap_or(false);
             }

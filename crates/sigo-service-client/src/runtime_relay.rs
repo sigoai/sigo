@@ -1,6 +1,12 @@
 //! The Runtime asks its Host to authorize only these Relay requests.
 
-use http::Method;
+use std::time::Duration;
+
+use http::{
+    HeaderValue, Method,
+    header::{AUTHORIZATION, CONTENT_TYPE},
+};
+use sha2::{Digest, Sha256};
 use sigo_types::BoxFuture;
 use sigo_types::id::{ArchivePageId, BotId, EnvironmentId, WebhookDeliveryId};
 use sigo_types::secret::SecretString;
@@ -14,7 +20,7 @@ use crate::signing::{EnvironmentSigner, format_environment_auth_digest};
 use crate::webhooks::{
     WEBHOOK_ROUTES_PATH, environment_webhook_ack_path, environment_webhook_mailbox_path,
 };
-use crate::{ServiceError, ServiceOrigin, ServiceResult};
+use crate::{ServiceClient, ServiceError, ServiceOrigin, ServiceResult};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct RelayIdentity {
@@ -91,6 +97,60 @@ pub fn sign_relay_request(
     let (method, path) = operation.target(environment_id)?;
     format_environment_auth_digest(signer, method.as_str(), &path, digest, SystemClock.now().0)
         .map(SecretString::new)
+}
+
+/// One linked identity and HTTP destination for a batch. Each request needs fresh authorization.
+pub struct RuntimeRelayClient<'a> {
+    relay: &'a dyn RuntimeRelay,
+    identity: RelayIdentity,
+    client: ServiceClient,
+}
+
+impl<'a> RuntimeRelayClient<'a> {
+    pub async fn linked(
+        relay: &'a dyn RuntimeRelay,
+        timeout: Duration,
+    ) -> ServiceResult<Option<Self>> {
+        let Some(identity) = relay.linked_identity().await? else {
+            return Ok(None);
+        };
+        let client = ServiceClient::with_timeout(identity.service_origin.clone(), timeout)?;
+        Ok(Some(Self {
+            relay,
+            identity,
+            client,
+        }))
+    }
+
+    pub fn environment_id(&self) -> &EnvironmentId {
+        &self.identity.environment_id
+    }
+
+    pub(crate) async fn send(
+        &self,
+        operation: RelayOperation,
+        body: Vec<u8>,
+    ) -> ServiceResult<reqwest::Response> {
+        let (method, path) = operation.target(self.environment_id())?;
+        let url = self.client.endpoint(&path)?;
+        let digest = Sha256::digest(&body).into();
+        let secret = self
+            .relay
+            .authorize(self.identity.clone(), operation, digest)
+            .await?;
+        let mut auth = HeaderValue::from_str(secret.expose_secret())
+            .map_err(|_| ServiceError::InvalidResponse("invalid Relay authorization".into()))?;
+        auth.set_sensitive(true);
+        let mut request = self
+            .client
+            .http()
+            .request(method, url)
+            .header(AUTHORIZATION, auth);
+        if !body.is_empty() {
+            request = request.header(CONTENT_TYPE, "application/json").body(body);
+        }
+        Ok(request.send().await?)
+    }
 }
 
 #[cfg(test)]

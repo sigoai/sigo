@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use sigo_environment_store::EnvironmentStore;
 use sigo_protocol::bots::v1::{
     BotAvatar, CompactBotContextRequest, CreateBotRequest, ImportMigrationRequest,
     StartCleanBotContextRequest,
@@ -20,10 +19,15 @@ use sigo_routines::{
     AutomationError, BotRoutinesMigrationBundle, PreparedWebhookKeys, RepointedWebhookRoute,
     WebhookEndpointRecord,
 };
+use sigo_service_client::runtime_relay::{
+    RelayIdentity, RelayOperation, RuntimeRelay, sign_relay_request,
+};
 use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::{ServiceError, ServiceOrigin, ServiceResult};
 use sigo_store::StoreError;
 use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
+use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -167,6 +171,7 @@ impl RoutinesPort for SignedWebhookRoutine {
 struct Computer {
     dir: PathBuf,
     bots: Arc<BotsServiceState>,
+    host: Arc<Host>,
 }
 
 impl Computer {
@@ -182,10 +187,15 @@ impl Computer {
             CancellationToken::new(),
             CancellationToken::new(),
             TaskTracker::new(),
+            Arc::new(crate::config::NoSavedCore),
         )
         .with_routines(Arc::new(SignedWebhookRoutine));
         let bots = Arc::new(BotsServiceState::open(config).await.unwrap());
-        Self { dir, bots }
+        Self {
+            dir,
+            bots,
+            host: Arc::new(Host::new()),
+        }
     }
 
     async fn create_bot(&self) -> BotId {
@@ -381,18 +391,47 @@ impl Service {
     }
 }
 
-async fn link(state_dir: &Path, origin: &str) -> EnvironmentId {
-    let store = EnvironmentStore::new(state_dir);
-    let environment_id = store.load_or_create_environment_id().await.unwrap();
-    store
-        .save_relay_identity(&EnvironmentSigner::generate().unwrap())
-        .await
-        .unwrap();
-    store
-        .save_account_link(origin, &"account".parse().unwrap(), None)
-        .await
-        .unwrap();
-    environment_id
+struct Host {
+    identity: Mutex<Option<RelayIdentity>>,
+    signer: EnvironmentSigner,
+}
+
+impl Host {
+    fn new() -> Self {
+        Self {
+            identity: Mutex::new(None),
+            signer: EnvironmentSigner::generate().unwrap(),
+        }
+    }
+
+    fn link(&self, origin: &str) -> EnvironmentId {
+        let environment_id: EnvironmentId = "env-source".parse().unwrap();
+        *self.identity.lock_unpoisoned() = Some(RelayIdentity {
+            environment_id: environment_id.clone(),
+            service_origin: ServiceOrigin::parse(origin).unwrap(),
+        });
+        environment_id
+    }
+}
+
+impl RuntimeRelay for Host {
+    fn linked_identity(&self) -> BoxFuture<'_, ServiceResult<Option<RelayIdentity>>> {
+        Box::pin(async { Ok(self.identity.lock_unpoisoned().clone()) })
+    }
+
+    fn authorize(
+        &self,
+        identity: RelayIdentity,
+        operation: RelayOperation,
+        digest: [u8; 32],
+    ) -> BoxFuture<'_, ServiceResult<SecretString>> {
+        Box::pin(async move {
+            if self.identity.lock_unpoisoned().as_ref() != Some(&identity) {
+                return Err(ServiceError::Unauthorized);
+            }
+            sign_relay_request(&self.signer, &identity.environment_id, &operation, digest)
+        })
+    }
 }
 
 async fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSnapshotPublisher {
@@ -405,16 +444,33 @@ async fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSn
             debounce_ms: 10,
         },
         Arc::new(revocations.clone()),
+        computer.host.clone(),
     )
     .await
     .unwrap()
 }
 
 #[tokio::test]
+async fn a_publisher_refreshes_the_link_between_batches_and_stops_when_unlinked() {
+    let computer = Computer::new(&"env-source".parse().unwrap()).await;
+    let publisher = open_publisher(&computer, &Revocations::default()).await;
+    assert!(!publisher.publish_all_now().await.published);
+    let first = Service::default();
+    computer.host.link(&first.start().await);
+    assert!(publisher.publish_all_now().await.published);
+    let second = Service::default();
+    computer.host.link(&second.start().await);
+    assert!(publisher.publish_all_now().await.published);
+    assert!(!second.uploads.lock_unpoisoned().is_empty());
+    *computer.host.identity.lock_unpoisoned() = None;
+    assert!(!publisher.publish_all_now().await.published);
+}
+
+#[tokio::test]
 async fn a_revocation_uploads_every_snapshot_again_under_a_new_key() {
     let computer = Computer::new(&"env-source".parse().unwrap()).await;
     let service = Service::default();
-    let env = link(&computer.dir, &service.start().await).await;
+    let env = computer.host.link(&service.start().await);
     let bot = computer.create_bot().await;
     let revocations = Revocations::default();
     let publisher = open_publisher(&computer, &revocations).await;
@@ -496,7 +552,7 @@ async fn a_new_key_counts_as_published_only_after_every_upload() {
     };
     let computer = Computer::new(&"env-source".parse().unwrap()).await;
     let service = Service::default();
-    link(&computer.dir, &service.start().await).await;
+    computer.host.link(&service.start().await);
     computer.create_bot().await;
     let publisher = open_publisher(&computer, &Revocations::default()).await;
 

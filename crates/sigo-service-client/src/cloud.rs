@@ -16,6 +16,7 @@ use sigo_types::id::{
 
 use crate::ServiceClient;
 use crate::error::{ServiceError, ServiceResult};
+use crate::runtime_relay::{RelayOperation, RuntimeRelayClient};
 use crate::signing::EnvironmentSigner;
 
 pub const CLOUD_ENVIRONMENTS_PATH: &str = "/v1/cloud/environments";
@@ -360,19 +361,18 @@ impl ServiceClient {
         }
         Ok(response.json::<CloudEnvironmentStatus>().await.ok())
     }
+}
 
+impl RuntimeRelayClient<'_> {
     async fn signed_put_json<T: Serialize>(
         &self,
-        signer: &EnvironmentSigner,
-        path: &str,
+        operation: RelayOperation,
         payload: &T,
     ) -> ServiceResult<bool> {
         let body = serde_json::to_vec(payload).map_err(|err| {
             ServiceError::Protocol(format!("encode snapshot upload failed: {err}"))
         })?;
-        let response = self
-            .signed_environment_request(signer, Method::PUT, path, body)
-            .await?;
+        let response = self.send(operation, body).await?;
         let status = response.status().as_u16();
         if (200..300).contains(&status) {
             return Ok(true);
@@ -391,43 +391,31 @@ impl ServiceClient {
     /// Uploads an E2E-encrypted Bot presence snapshot (`PUT /v1/environments/:id/bot-presence`).
     pub async fn put_bot_presence_snapshot(
         &self,
-        signer: &EnvironmentSigner,
-        environment_id: &EnvironmentId,
         upload: &BotPresenceSnapshotUpload,
     ) -> ServiceResult<bool> {
-        self.signed_put_json(signer, &bot_presence_snapshot_path(environment_id), upload)
-            .await
+        self.signed_put_json(RelayOperation::Presence, upload).await
     }
 
     /// Uploads an E2E-encrypted Bot read snapshot (`PUT /v1/environments/:id/bots/:botId/read-snapshot`).
     pub async fn put_bot_read_snapshot(
         &self,
-        signer: &EnvironmentSigner,
-        environment_id: &EnvironmentId,
         bot_id: &BotId,
         upload: &BotReadSnapshotUpload,
     ) -> ServiceResult<bool> {
-        self.signed_put_json(
-            signer,
-            &bot_read_snapshot_path(environment_id, bot_id),
-            upload,
-        )
-        .await
+        self.signed_put_json(RelayOperation::Read(bot_id.clone()), upload)
+            .await
     }
 
     /// Uploads an E2E-encrypted Bot cold-archive page
     /// (`PUT /v1/environments/:id/bots/:botId/read-snapshot/pages/:pageId`).
     pub async fn put_bot_read_archive_page(
         &self,
-        signer: &EnvironmentSigner,
-        environment_id: &EnvironmentId,
         bot_id: &BotId,
         page_id: &ArchivePageId,
         upload: &BotReadArchivePageUpload,
     ) -> ServiceResult<bool> {
         self.signed_put_json(
-            signer,
-            &bot_read_archive_page_path(environment_id, bot_id, page_id),
+            RelayOperation::ArchivePage(bot_id.clone(), page_id.clone()),
             upload,
         )
         .await
@@ -437,17 +425,11 @@ impl ServiceClient {
     /// (`PUT /v1/environments/:id/bots/:botId/migration-snapshot`).
     pub async fn put_bot_migration_snapshot(
         &self,
-        signer: &EnvironmentSigner,
-        environment_id: &EnvironmentId,
         bot_id: &BotId,
         upload: &BotMigrationSnapshotUpload,
     ) -> ServiceResult<bool> {
-        self.signed_put_json(
-            signer,
-            &bot_migration_snapshot_path(environment_id, bot_id),
-            upload,
-        )
-        .await
+        self.signed_put_json(RelayOperation::Migration(bot_id.clone()), upload)
+            .await
     }
 }
 
@@ -460,8 +442,9 @@ mod tests {
 
     use super::*;
     use crate::ServiceOrigin;
+    use crate::runtime_relay::{RelayIdentity, RuntimeRelay, sign_relay_request};
 
-    #[derive(Debug, Clone)]
+    #[derive(Clone)]
     struct CapturedRequest {
         method: String,
         path: String,
@@ -546,6 +529,156 @@ mod tests {
 
         let origin = ServiceOrigin::parse(&format!("http://127.0.0.1:{port}")).unwrap();
         (origin, captured)
+    }
+
+    struct Host {
+        identity: RelayIdentity,
+        signer: EnvironmentSigner,
+    }
+
+    impl RuntimeRelay for Host {
+        fn linked_identity(
+            &self,
+        ) -> sigo_types::BoxFuture<'_, ServiceResult<Option<RelayIdentity>>> {
+            Box::pin(async { Ok(Some(self.identity.clone())) })
+        }
+
+        fn authorize(
+            &self,
+            identity: RelayIdentity,
+            operation: RelayOperation,
+            digest: [u8; 32],
+        ) -> sigo_types::BoxFuture<'_, ServiceResult<sigo_types::secret::SecretString>> {
+            Box::pin(async move {
+                if identity != self.identity {
+                    return Err(ServiceError::Unauthorized);
+                }
+                sign_relay_request(&self.signer, &identity.environment_id, &operation, digest)
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn runtime_relay_signs_the_exact_request_sent_to_the_linked_service() {
+        use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        use sha2::{Digest, Sha256};
+
+        let (origin, captured) =
+            spawn_mock_server(200, r#"{"queuedCount":0,"deliveries":[]}"#).await;
+        let host = Host {
+            identity: RelayIdentity {
+                environment_id: "env-1".parse().unwrap(),
+                service_origin: origin,
+            },
+            signer: EnvironmentSigner::generate().unwrap(),
+        };
+        let client = RuntimeRelayClient::linked(&host, std::time::Duration::from_secs(5))
+            .await
+            .unwrap()
+            .unwrap();
+        let upload = BotPresenceSnapshotUpload {
+            snapshot_seq: 1,
+            key_id: "key-1".parse().unwrap(),
+            read_token_hash: "hash".into(),
+            ciphertext: "sealed".into(),
+            updated_at: 1,
+        };
+        assert!(client.put_bot_presence_snapshot(&upload).await.unwrap());
+        let bot = "bot-1".parse().unwrap();
+        let read = BotReadSnapshotUpload {
+            snapshot_seq: 1,
+            content_hash: "hash".into(),
+            ciphertext: "sealed".into(),
+            updated_at: 1,
+        };
+        let page = BotReadArchivePageUpload {
+            content_hash: "hash".into(),
+            ciphertext: "sealed".into(),
+            updated_at: 1,
+        };
+        let migration = BotMigrationSnapshotUpload {
+            snapshot_seq: 1,
+            content_hash: "hash".into(),
+            ciphertext: "sealed".into(),
+            updated_at: 1,
+        };
+        assert!(client.put_bot_read_snapshot(&bot, &read).await.unwrap());
+        assert!(
+            client
+                .put_bot_read_archive_page(&bot, &"page-1".parse().unwrap(), &page)
+                .await
+                .unwrap()
+        );
+        assert!(
+            client
+                .put_bot_migration_snapshot(&bot, &migration)
+                .await
+                .unwrap()
+        );
+        let route = crate::webhooks::RegisterWebhookRouteRequest {
+            route_id: "route-1".parse().unwrap(),
+            bot_id: bot,
+            environment_id: host.identity.environment_id.clone(),
+            ingress_public_key: "public".into(),
+            token_hash: "hash".into(),
+        };
+        assert!(client.register_webhook_route(&route).await.unwrap());
+        assert!(
+            client
+                .list_pending_webhooks()
+                .await
+                .unwrap()
+                .deliveries
+                .is_empty()
+        );
+        assert!(
+            client
+                .ack_webhook_delivery(&"delivery-1".parse().unwrap())
+                .await
+                .unwrap()
+        );
+
+        let expected = [
+            ("PUT", "/v1/environments/env-1/bot-presence"),
+            ("PUT", "/v1/environments/env-1/bots/bot-1/read-snapshot"),
+            (
+                "PUT",
+                "/v1/environments/env-1/bots/bot-1/read-snapshot/pages/page-1",
+            ),
+            (
+                "PUT",
+                "/v1/environments/env-1/bots/bot-1/migration-snapshot",
+            ),
+            ("POST", "/v1/webhooks/routes"),
+            ("GET", "/v1/environments/env-1/webhooks"),
+            ("POST", "/v1/environments/env-1/webhooks/delivery-1/ack"),
+        ];
+        let requests = captured.lock().unwrap();
+        assert_eq!(requests.len(), expected.len());
+        for (request, (method, path)) in requests.iter().zip(expected) {
+            assert_eq!(request.method, method);
+            assert_eq!(request.path, path);
+            let (timestamp, signature) = request
+                .auth
+                .as_deref()
+                .unwrap()
+                .strip_prefix("Sigo-Environment ")
+                .unwrap()
+                .split_once('.')
+                .unwrap();
+            let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(request.body.as_bytes()));
+            let message = format!(
+                "Sigo environment request v1\0{}\0{}\0{timestamp}\0{digest}",
+                request.method, request.path
+            );
+            UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, host.signer.public_key_bytes())
+                .verify(
+                    message.as_bytes(),
+                    &URL_SAFE_NO_PAD.decode(signature).unwrap(),
+                )
+                .unwrap();
+        }
     }
 
     #[tokio::test]
