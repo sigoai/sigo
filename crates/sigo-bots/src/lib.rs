@@ -33,7 +33,8 @@ pub use config::{
 pub use error::BotsOpenError;
 pub use presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 pub use proofs::{
-    BotDeliveryProof, BotLivePreviewSpec, BotProofFileChange, BotProofMedia, ProofCoordinator,
+    BotDeliveryProof, BotLivePreviewSpec, BotProofFileChange, BotProofMedia, LivePreview,
+    ProofCoordinator, ProofError,
 };
 pub use records::{
     BotAvatar, BotConversationItem, BotDocument, BotGuardrailRule, BotReplyPart, BotSummary,
