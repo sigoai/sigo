@@ -117,8 +117,8 @@ pub(crate) fn root() -> Result<&'static CompositionRoot, ShellError> {
         scratch::install_global_capture(scratch.clone());
         scratch.start_watchers(&runtime, &computer);
         let explainer_ready = ExplainerReadyController::new(
-            store.clone(),
-            runtime.spawner(),
+            &store,
+            &runtime.spawner(),
             workbench.clone(),
             &account,
             web_surface.clone(),

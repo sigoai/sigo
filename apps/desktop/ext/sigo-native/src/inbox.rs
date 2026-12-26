@@ -173,15 +173,15 @@ fn project_layout(layout: &LayoutShellSnapshot) -> Layout {
                 pane.pane_id.as_ref().clone(),
             ))
         });
-    let peek = if !layout.peek.open {
-        Peek::Closed
-    } else {
+    let peek = if layout.peek.open {
         layout
             .peek
             .terminal_id
             .as_ref()
             .and_then(target)
             .map_or(Peek::OpenWithoutTarget, Peek::Open)
+    } else {
+        Peek::Closed
     };
     let mut visible = Vec::new();
     if layout.connected {
