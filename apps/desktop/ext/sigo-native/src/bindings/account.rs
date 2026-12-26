@@ -1,4 +1,5 @@
 use super::run;
+pub(crate) mod requests;
 mod results;
 pub(crate) mod snapshot;
 
@@ -84,7 +85,7 @@ impl SigoAccount {
 
     /// Clears any inline self-host server validation alert (`DP-047`).
     pub fn clear_service_switch_error(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
-        Ok(root()?.account.clear_service_switch_error())
+        root()?.account.clear_service_switch_error()
     }
 
     /// Approves or declines a pending device pairing code via native confirmation (DP-048).

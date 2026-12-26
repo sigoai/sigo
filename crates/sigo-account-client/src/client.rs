@@ -2,7 +2,7 @@
 //! 15-minute Account JWT caching/refresh, sign-out wipe, and native-confirmed sensitive actions.
 
 use sigo_types::id::{PersonalAccessTokenId, SignInRequestId};
-use std::sync::{Arc, OnceLock, RwLock as StdRwLock};
+use std::sync::{Arc, OnceLock};
 
 use sigo_service_client::CloudUsageSummary;
 use sigo_service_client::DeleteUserOutcome;
@@ -178,7 +178,7 @@ struct ServiceTarget {
 /// `KeychainPort`, mints and caches 15-minute Account JWTs in memory for Web surfaces, and gates
 /// every `SESSION_ONLY` sensitive operation behind explicit native confirmation.
 pub struct AccountClient {
-    target: StdRwLock<ServiceTarget>,
+    target: watch::Sender<ServiceTarget>,
     keychain: Arc<dyn KeychainPort>,
     browser: Arc<dyn ExternalBrowserPort>,
     confirmation: Arc<dyn ConfirmationPort>,
@@ -210,7 +210,7 @@ impl AccountClient {
         let (view_tx, _) = watch::channel(initial_view);
 
         Self {
-            target: StdRwLock::new(ServiceTarget {
+            target: watch::Sender::new(ServiceTarget {
                 origin: ports.service_origin,
                 official: ports.official,
                 port: ports.service,
@@ -258,10 +258,7 @@ impl AccountClient {
     }
 
     fn current_target(&self) -> (ServiceOrigin, bool, Arc<dyn ServiceAccountPort>) {
-        let guard = self
-            .target
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let guard = self.target.borrow();
         (
             guard.origin.clone(),
             guard.official,
@@ -271,11 +268,7 @@ impl AccountClient {
 
     /// Returns the configured canonical Service origin.
     pub fn service_origin(&self) -> ServiceOrigin {
-        self.target
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .origin
-            .clone()
+        self.target.borrow().origin.clone()
     }
 
     /// Signs in strictly in memory using an agent personal access token (`--agent`, `DP-040`).
@@ -334,15 +327,11 @@ impl AccountClient {
             self.publish(&guard);
             return Err(error);
         }
-        {
-            let mut target = self
-                .target
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            target.origin = new_origin.clone();
-            target.official = official;
-            target.port = new_service;
-        }
+        self.target.send_replace(ServiceTarget {
+            origin: new_origin,
+            official,
+            port: new_service,
+        });
         *guard = restored;
         Ok(self.publish(&guard))
     }
