@@ -90,7 +90,8 @@ use sigo_chat_client::{ChatPress, ChatTerminal};
 use sigo_shell_client::{FileLink, parse_file_link};
 use sigo_types::id::{
     ApprovalRequestId, BotId, ChatPanelId, ChatRequestId, ChatRowId, CoreId, CredentialId,
-    DeviceId, EnvironmentId, ModelId, PaneId, PersonalAccessTokenId, SpaceId, TabId, TerminalId,
+    DeviceId, EnvironmentId, ModelId, PaneId, PersonalAccessTokenId, PreviewWindowId, SpaceId,
+    TabId, TerminalId,
 };
 
 pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
@@ -558,6 +559,20 @@ pub(crate) fn web_surface_handles() -> Result<(RuntimeSpawner, WebSurfaceControl
 ///
 /// Uses `sig.set(next)` instead of `global::<T>()` or `update()` so identical snapshots emit zero
 /// QuickJS notifications (ADR-0087, SIGO-1104).
+fn root_signal<T>(
+    subscribe: impl FnOnce(&CompositionRoot) -> (T, tokio::sync::watch::Receiver<T>),
+) -> Signal<T>
+where
+    T: Default + Clone + PartialEq + Send + Sync + 'static,
+{
+    let Ok(active) = root() else {
+        return signal(T::default());
+    };
+    ensure_lifecycle_bridge(&active.store);
+    let (initial, rx) = subscribe(active);
+    watch_signal(initial, rx)
+}
+
 fn watch_signal<T>(initial: T, mut rx: tokio::sync::watch::Receiver<T>) -> Signal<T>
 where
     T: Clone + PartialEq + Send + Sync + 'static,
@@ -973,13 +988,7 @@ async fn dispatch_desktop_layout_intent(
 impl SigoLayout {
     /// Returns a read-only reactive signal of the desktop layout view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<LayoutShellSnapshot> {
-        match root() {
-            Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
-                watch_signal(active.layout.snapshot(), active.layout.subscribe())
-            }
-            Err(_) => signal(LayoutShellSnapshot::default()),
-        }
+        root_signal(|active| (active.layout.snapshot(), active.layout.subscribe()))
     }
 
     /// Dispatches a JSON-encoded typed `LayoutShellIntent` and returns the updated snapshot.
@@ -1182,13 +1191,7 @@ pub struct SigoAccount;
 impl SigoAccount {
     /// Returns a read-only reactive signal of the desktop account view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<AccountSnapshot> {
-        match root() {
-            Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
-                watch_signal(active.account.snapshot(), active.account.subscribe())
-            }
-            Err(_) => signal(AccountSnapshot::default()),
-        }
+        root_signal(|active| (active.account.snapshot(), active.account.subscribe()))
     }
 
     /// Starts system-browser sign-in on the selected Service.
@@ -1611,13 +1614,7 @@ pub struct SigoComputers;
 impl SigoComputers {
     /// Returns a read-only reactive signal of the multi-computer view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ComputersSnapshot> {
-        match root() {
-            Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
-                watch_signal(active.computers.snapshot(), active.computers.subscribe())
-            }
-            Err(_) => signal(ComputersSnapshot::default()),
-        }
+        root_signal(|active| (active.computers.snapshot(), active.computers.subscribe()))
     }
 
     /// Triggers an asynchronous refresh of `My computers` and remote Relay connections.
@@ -1850,13 +1847,7 @@ pub struct SigoComputer;
 impl SigoComputer {
     /// Returns a read-only reactive signal of the Host daemon service & core-health snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ComputerSnapshot> {
-        match root() {
-            Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
-                watch_signal(active.computer.snapshot(), active.computer.subscribe())
-            }
-            Err(_) => signal(ComputerSnapshot::default()),
-        }
+        root_signal(|active| (active.computer.snapshot(), active.computer.subscribe()))
     }
 
     /// Refreshes the current local service diagnostics when opening This computer.
@@ -2030,13 +2021,7 @@ fn shortcuts_root() -> Result<&'static CompositionRoot, ShortcutError> {
 impl SigoShortcuts {
     /// Returns a read-only reactive signal of `ShortcutsSnapshot` (decoupled from `ShellSnapshot`).
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ShortcutsSnapshot> {
-        match root() {
-            Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
-                watch_signal(active.shortcuts.snapshot(), active.shortcuts.subscribe())
-            }
-            Err(_) => signal(ShortcutsSnapshot::default()),
-        }
+        root_signal(|active| (active.shortcuts.snapshot(), active.shortcuts.subscribe()))
     }
 
     /// Returns workbench commands pressed while a native terminal owned the keyboard.
@@ -2733,16 +2718,12 @@ pub struct SigoWebSurface;
 impl SigoWebSurface {
     /// Returns a read-only reactive signal of the Web surface view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<WebSurfaceSnapshot> {
-        match root() {
-            Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
-                watch_signal(
-                    active.web_surface.snapshot(),
-                    active.web_surface.subscribe(),
-                )
-            }
-            Err(_) => signal(WebSurfaceSnapshot::default()),
-        }
+        root_signal(|active| {
+            (
+                active.web_surface.snapshot(),
+                active.web_surface.subscribe(),
+            )
+        })
     }
 
     /// Sends a `PaletteSearchRequest` to the embedded Web SPA when ready; returns `false` when
@@ -3206,7 +3187,7 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn close(id: JsId<sigo_types::id::PreviewWindowId>) -> Result<(), ShellError> {
+    pub fn close(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
         root()?.live_previews.close(id.as_ref());
         Ok(())
     }
@@ -3216,7 +3197,7 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn try_again(id: JsId<sigo_types::id::PreviewWindowId>) -> Result<(), ShellError> {
+    pub fn try_again(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
         root()?.live_previews.try_again(id.as_ref());
         Ok(())
     }
@@ -3226,7 +3207,7 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn reload(id: JsId<sigo_types::id::PreviewWindowId>) -> Result<(), ShellError> {
+    pub fn reload(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
         root()?.live_previews.reload(id.as_ref());
         Ok(())
     }
@@ -3236,7 +3217,7 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn back(id: JsId<sigo_types::id::PreviewWindowId>) -> Result<(), ShellError> {
+    pub fn back(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
         root()?.live_previews.go_back(id.as_ref());
         Ok(())
     }
@@ -3246,15 +3227,13 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn forward(id: JsId<sigo_types::id::PreviewWindowId>) -> Result<(), ShellError> {
+    pub fn forward(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
         root()?.live_previews.go_forward(id.as_ref());
         Ok(())
     }
 
     /// Opens the terminal that ran the site in the workbench.
-    pub async fn open_terminal(
-        id: JsId<sigo_types::id::PreviewWindowId>,
-    ) -> Result<(), ShellError> {
+    pub async fn open_terminal(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
         let active = root()?;
         let Some((environment_id, terminal)) = active.live_previews.terminal(id.as_ref()) else {
             return Ok(());
@@ -3272,7 +3251,7 @@ impl SigoLivePreview {
     }
 
     /// Opens the Bot in the workbench.
-    pub async fn open_bot(id: JsId<sigo_types::id::PreviewWindowId>) -> Result<(), ShellError> {
+    pub async fn open_bot(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
         let active = root()?;
         let Some((environment_id, bot_id)) = active.live_previews.bot(id.as_ref()) else {
             return Ok(());
@@ -3373,8 +3352,7 @@ impl SigoFiles {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn set_rail_tab(tab: String) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.set_rail_tab(&tab);
+        root()?.files.set_rail_tab(&tab);
         Ok(())
     }
 
@@ -3391,22 +3369,19 @@ impl SigoFiles {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn select_path(path: Option<String>) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.select_path(path.as_deref());
+        root()?.files.select_path(path.as_deref());
         Ok(())
     }
 
     /// Opens/closes the inline filter bar and triggers `FilesService/Search`.
     pub fn set_filter(open: bool, query: String) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.set_filter(open, query);
+        root()?.files.set_filter(open, query);
         Ok(())
     }
 
     /// Lazily expands or collapses a directory via `FilesService/ListDir`.
     pub fn toggle_dir(path: String) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.toggle_dir(path);
+        root()?.files.toggle_dir(path);
         Ok(())
     }
 
@@ -3416,8 +3391,7 @@ impl SigoFiles {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn open_file_peek(path: String, mode: Option<String>) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.open_file_peek(&path, mode.as_deref());
+        root()?.files.open_file_peek(&path, mode.as_deref());
         Ok(())
     }
 
@@ -3496,8 +3470,7 @@ impl SigoFiles {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn set_peek_view_mode(mode: String) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.set_peek_view_mode(&mode);
+        root()?.files.set_peek_view_mode(&mode);
         Ok(())
     }
 

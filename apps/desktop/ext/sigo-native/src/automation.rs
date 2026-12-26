@@ -2563,6 +2563,14 @@ async fn handle_tray_click(
     let Some(item_id) = params.get("id").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: id", None);
     };
+    let Ok(item) = item_id.parse::<crate::menu_probe::MenuItemId>() else {
+        return RpcResponse::err(
+            id,
+            -32602,
+            "Reopen the menu and select the item again.",
+            None,
+        );
+    };
     if item_id == "desktop-update-action"
         && let Ok(snap) = updater.snapshot()
     {
@@ -2581,15 +2589,7 @@ async fn handle_tray_click(
             }
         }
     }
-    if TrayCommand::parse(item_id).is_some() {
-        let Ok(item) = item_id.parse() else {
-            return RpcResponse::err(
-                id,
-                -32602,
-                "Reopen the menu and select the item again.",
-                None,
-            );
-        };
+    if TrayCommand::parse(&item).is_some() {
         return match computer.click_tray_item(&item).await {
             Ok(tray) => match store.dispatch(ShellIntent::TriggerTrayItem {
                 id: item_id.to_owned(),

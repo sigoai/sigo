@@ -16,8 +16,8 @@ pub(crate) enum TrayCommand {
 }
 
 impl TrayCommand {
-    pub(crate) fn parse(label_or_id: &str) -> Option<Self> {
-        Some(match label_or_id {
+    pub(crate) fn parse(selection: &MenuItemId) -> Option<Self> {
+        Some(match selection.as_ref() {
             "Open Sigo" | "open-sigo" => Self::Open,
             "Turn off on this computer" | tray_action::TURN_OFF => Self::TurnOff,
             "Turn on" | tray_action::TURN_ON => Self::TurnOn,
@@ -235,7 +235,7 @@ mod tests {
                 assert!(
                     !row.enabled
                         || of_tsx.contains(&row.action.as_str())
-                        || TrayCommand::parse(&row.id).is_some(),
+                        || TrayCommand::parse(&row.id.parse().unwrap()).is_some(),
                     "nothing runs {}",
                     row.id
                 );

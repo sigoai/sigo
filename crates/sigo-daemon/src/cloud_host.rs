@@ -189,11 +189,6 @@ impl CloudHostReporter {
         let _ = rx.wait_for(|&stopped| stopped).await;
     }
 
-    /// Reads the next scheduled Runtime wake timestamp (epoch ms) WITHOUT ever spawning Runtime.
-    pub(crate) fn next_scheduled_wake_at(&self) -> Option<i64> {
-        self.inner.runtime.next_wake_at()
-    }
-
     /// Spawns the periodic Cloud heartbeat & idle hibernation task.
     ///
     /// Strictly a no-op (zero tasks, zero timers, zero wakeups) when `is_enabled() == false`.
@@ -260,7 +255,6 @@ impl CloudHostReporter {
         let prev = self.inner.last_reported_at_ms.swap(now, Ordering::AcqRel);
         let delta_seconds = explicit_delta_seconds
             .unwrap_or_else(|| u64::try_from(now.saturating_sub(prev)).unwrap_or(0) / 1_000);
-        let next_wake_at = self.next_scheduled_wake_at();
 
         let Some((client, environment_id, signer)) = self.load_signed_client().await else {
             return CloudHeartbeatReport::default();
@@ -272,7 +266,7 @@ impl CloudHostReporter {
         let req = CloudHeartbeatRequest {
             runtime_seconds_delta: delta_seconds,
             settlement_id,
-            next_wake_at,
+            next_wake_at: self.inner.runtime.next_wake_at(),
         };
 
         match client
@@ -313,7 +307,6 @@ impl CloudHostReporter {
         let now = self.now_ms();
         let prev = self.inner.last_reported_at_ms.swap(now, Ordering::AcqRel);
         let elapsed_seconds = u64::try_from(now.saturating_sub(prev)).unwrap_or(0) / 1_000;
-        let next_wake_at = self.next_scheduled_wake_at();
 
         let Some((client, environment_id, signer)) = self.load_signed_client().await else {
             return false;
@@ -323,7 +316,7 @@ impl CloudHostReporter {
             return false;
         };
         let req = CloudHibernateRequest {
-            next_wake_at,
+            next_wake_at: self.inner.runtime.next_wake_at(),
             runtime_seconds_delta: elapsed_seconds,
             settlement_id,
         };
