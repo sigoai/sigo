@@ -31,7 +31,7 @@ impl UpdatePort for ShellStore {
         #[cfg(not(test))]
         if !self
             .snapshot()
-            .map_err(|_| UpdaterError::StatePoisoned)?
+            .map_err(|_| UpdaterError::Stopped)?
             .automation_active
         {
             crate::account::open_in_os_browser(url).map_err(|_| {

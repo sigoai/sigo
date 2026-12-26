@@ -3,128 +3,65 @@ use super::TestInstallBehavior;
 #[cfg(not(feature = "automation"))]
 use super::apply_packaged_macos_update;
 use super::{
-    Path, REDACTED_INSTALL_ERROR, Relaunch, UpdateHandoffReceipt, UpdaterError, UpdaterSnapshot,
-    UpdaterState, UpdaterStateKind, fs, handoff_path, install_error, write_handoff_receipt,
+    Arc, Attendance, Path, PathBuf, Relaunch, Unattended, UpdateHandoffReceipt, UpdaterError, fs,
+    handoff_path, install_error, write_handoff_receipt,
 };
 #[cfg(feature = "automation")]
 use std::io::Write as _;
 
-impl UpdaterState {
-    /// Installs the staged update. `still_wanted` decides once more after the slow preparation,
-    /// right before the app is replaced; `false` leaves everything as it was.
-    pub(super) fn install_locked(
-        &self,
-        silent: bool,
-        relaunch: Relaunch,
-        still_wanted: &dyn Fn() -> bool,
-    ) -> Result<UpdaterSnapshot, UpdaterError> {
-        let (receipt, staged_archive, data_dir) = {
-            let guard = self.read()?;
-            if guard.snapshot.kind() != UpdaterStateKind::ReadyToRestart
-                || guard.pending_handoff.is_some()
-            {
-                return Err(UpdaterError::NotReady);
-            }
-            let Some(candidate) = &guard.candidate else {
-                return Err(UpdaterError::NotReady);
-            };
-            let receipt = UpdateHandoffReceipt {
-                target_version: candidate.version.clone(),
-                release_notes_url: candidate.release_notes_url.clone(),
-                route: guard.active_route.clone(),
-                active_tab: guard.active_tab.clone(),
-                window_bounds: guard.window_placement.clone(),
-                silent,
-            };
-            (
-                receipt,
-                candidate.staged_archive_path.clone(),
-                guard.config.data_dir.clone(),
-            )
-        };
+/// A frozen handoff. The worker owns these inputs through swap or rollback, even if the caller leaves.
+pub(super) struct Install {
+    pub(super) data_dir: PathBuf,
+    pub(super) archive: Option<PathBuf>,
+    pub(super) receipt: UpdateHandoffReceipt,
+    pub(super) relaunch: Relaunch,
+    pub(super) unattended: Option<(Arc<Attendance>, Unattended)>,
+    #[cfg(feature = "automation")]
+    pub(super) behavior: TestInstallBehavior,
+}
 
-        // Mark restarting and suppress transient connection notices through exit (DP-128).
-        let installing = self.mutate(|inner| {
-            inner.pending_handoff = Some(receipt.clone());
-            inner.snapshot.restarting = relaunch != Relaunch::Never;
-            inner.snapshot.suppress_connection_notices = true;
-            inner.snapshot.error_message.clear();
-            #[cfg(feature = "automation")]
-            {
-                inner.install_attempts = inner.install_attempts.saturating_add(1);
-            }
-        })?;
-
-        let installed = staged_archive
+impl Install {
+    pub(super) fn run(self) -> Result<bool, UpdaterError> {
+        let archive = self
+            .archive
+            .as_deref()
             .filter(|path| path.is_file())
-            .ok_or_else(install_error)
-            .and_then(|archive| {
-                write_handoff_receipt(&data_dir, &receipt).map_err(|_| install_error())?;
-                self.apply_update(&archive, relaunch, still_wanted)
-            });
-        if matches!(installed, Ok(true)) {
-            if relaunch != Relaunch::Never {
-                // Skip quit confirmation dialogs and terminate cleanly so the new bundle runs.
-                self.port.request_app_quit();
-            }
-            return Ok(installing);
+            .ok_or_else(install_error)?;
+        write_handoff_receipt(&self.data_dir, &self.receipt).map_err(|_| install_error())?;
+        let result = self.apply_update(archive);
+        if !matches!(result, Ok(true)) {
+            let _ = fs::remove_file(handoff_path(&self.data_dir));
         }
+        result
+    }
 
-        let _ = fs::remove_file(handoff_path(&data_dir));
-        let restored = self.mutate(|inner| {
-            inner.pending_handoff = None;
-            inner.snapshot.restarting = false;
-            inner.snapshot.suppress_connection_notices = false;
-            if installed.is_err() {
-                if let Some(candidate) = &mut inner.candidate {
-                    candidate.install_failed = true;
-                }
-                REDACTED_INSTALL_ERROR.clone_into(&mut inner.snapshot.error_message);
-                inner.snapshot.toast_visible = true;
-            }
-        })?;
-        installed.map(|_| restored)
+    fn still_wanted(&self) -> bool {
+        self.unattended
+            .as_ref()
+            .is_none_or(|(attendance, reason)| attendance.unattended() == Some(*reason))
     }
 
     #[cfg(not(feature = "automation"))]
-    #[expect(
-        clippy::unused_self,
-        reason = "the automation build reads the scripted install behavior from the store"
-    )]
-    fn apply_update(
-        &self,
-        archive: &Path,
-        relaunch: Relaunch,
-        still_wanted: &dyn Fn() -> bool,
-    ) -> Result<bool, UpdaterError> {
-        apply_packaged_macos_update(archive, relaunch, still_wanted)
+    fn apply_update(&self, archive: &Path) -> Result<bool, UpdaterError> {
+        apply_packaged_macos_update(archive, self.relaunch, &|| self.still_wanted())
     }
 
     /// Records the install in `test-installs.log` instead of replacing the app under test, so a
     /// spec can read it after the app is gone.
     #[cfg(feature = "automation")]
-    fn apply_update(
-        &self,
-        _archive: &Path,
-        relaunch: Relaunch,
-        still_wanted: &dyn Fn() -> bool,
-    ) -> Result<bool, UpdaterError> {
-        let (behavior, data_dir) = {
-            let guard = self.read()?;
-            (guard.test_install_behavior, guard.config.data_dir.clone())
-        };
-        if behavior == TestInstallBehavior::Fail {
+    fn apply_update(&self, _archive: &Path) -> Result<bool, UpdaterError> {
+        if self.behavior == TestInstallBehavior::Fail {
             return Err(install_error());
         }
-        if !still_wanted() {
+        if !self.still_wanted() {
             return Ok(false);
         }
         let mut log = fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(data_dir.join("test-installs.log"))
+            .open(self.data_dir.join("test-installs.log"))
             .map_err(|_| install_error())?;
-        writeln!(log, "{relaunch:?}").map_err(|_| install_error())?;
+        writeln!(log, "{:?}", self.relaunch).map_err(|_| install_error())?;
         Ok(true)
     }
 }

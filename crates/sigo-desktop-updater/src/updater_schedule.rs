@@ -157,6 +157,7 @@ mod tests {
     }
 
     struct Harness {
+        tasks: tokio::task::JoinSet<()>,
         work: Arc<FakeWork>,
         power: PowerEvents,
         windows: Arc<AtomicUsize>,
@@ -165,7 +166,8 @@ mod tests {
 
     impl Harness {
         async fn start(ready: bool) -> Self {
-            let harness = Self {
+            let mut harness = Self {
+                tasks: tokio::task::JoinSet::new(),
                 work: Arc::new(FakeWork {
                     started: Instant::now(),
                     slept_secs: AtomicU64::new(0),
@@ -184,7 +186,7 @@ mod tests {
                 idle: Box::new(move || Duration::from_secs(idle.load(Ordering::Relaxed))),
             };
             let (work, power) = (Arc::clone(&harness.work), harness.power.subscribe());
-            tokio::spawn(async move {
+            harness.tasks.spawn(async move {
                 run(&*work, &attendance, power, STARTUP_CHECK_DELAY).await;
             });
             sleep(Duration::ZERO).await;

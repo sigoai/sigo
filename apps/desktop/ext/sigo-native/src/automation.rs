@@ -406,12 +406,10 @@ async fn accept_loop(
                         let deps_clone = deps.clone();
                         let token_clone = expected_token.clone();
                         let shutdown_clone = shutdown.clone();
-                        let conn_tracker_clone = conn_tracker.clone();
                         drop(conn_tracker.spawn(async move {
                             Box::pin(handle_connection(
                                 stream,
                                 deps_clone,
-                                conn_tracker_clone,
                                 token_clone,
                                 shutdown_clone,
                             ))
@@ -433,7 +431,6 @@ async fn accept_loop(
 async fn handle_connection(
     stream: UnixStream,
     deps: AutomationDeps,
-    tracker: tokio_util::task::TaskTracker,
     expected_token: Option<String>,
     shutdown: CancellationToken,
 ) {
@@ -450,13 +447,7 @@ async fn handle_connection(
         if line.trim().is_empty() {
             continue;
         }
-        let response = Box::pin(dispatch_rpc_line(
-            &line,
-            &deps,
-            &tracker,
-            expected_token.as_deref(),
-        ))
-        .await;
+        let response = Box::pin(dispatch_rpc_line(&line, &deps, expected_token.as_deref())).await;
         let Ok(mut payload) = serde_json::to_string(&response) else {
             break;
         };
@@ -473,7 +464,6 @@ async fn handle_connection(
 async fn dispatch_rpc_line(
     line: &str,
     deps: &AutomationDeps,
-    tracker: &tokio_util::task::TaskTracker,
     expected_token: Option<&str>,
 ) -> RpcResponse {
     let request: RpcRequest = match serde_json::from_str(line) {
@@ -495,7 +485,6 @@ async fn dispatch_rpc_line(
         &request.method,
         request.params,
         deps,
-        tracker,
     ))
     .await
 }
@@ -524,7 +513,6 @@ async fn dispatch_method(
     method: &str,
     params: Value,
     deps: &AutomationDeps,
-    tracker: &tokio_util::task::TaskTracker,
 ) -> RpcResponse {
     let store = &deps.store;
     let workbench = &deps.workbench;
@@ -1324,7 +1312,7 @@ async fn dispatch_method(
             Ok(tray) => RpcResponse::ok(id, json!(tray)),
             Err(err) => rpc_shell_error(id, &err),
         },
-        "test.tray.click" => handle_tray_click(id, params, store, updater, computer, tracker).await,
+        "test.tray.click" => handle_tray_click(id, params, store, updater, computer).await,
         "test.runtimeMetrics.snapshot" => match crate::native_metrics::snapshot_json() {
             Ok(json_text) => match serde_json::from_str::<Value>(&json_text) {
                 Ok(value) => RpcResponse::ok(id, value),
@@ -1347,29 +1335,37 @@ async fn dispatch_method(
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_updater_error(id, &err),
         },
-        "updater.check" => handle_updater_check(id, &params, updater, tracker),
-        "updater.download" => handle_updater_download(id, updater, tracker),
+        "updater.check" => {
+            let manual = params
+                .get("manual")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            updater_response(id, updater.start_check(manual).await)
+        }
+        "updater.download" => updater_response(id, updater.start_download().await),
         "updater.install" => handle_updater_install(id, &params, updater).await,
         "updater.dismiss" => handle_updater_dismiss(id, &params, updater).await,
         "updater.setAutoCheck" => set_auto_check(id, &params, updater).await,
-        "updater.clearComplete" => match updater.clear_update_complete() {
+        "updater.clearComplete" => match updater.clear_update_complete().await {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_updater_error(id, &err),
         },
-        "updater.openReleaseNotes" => match updater.open_release_notes() {
+        "updater.openReleaseNotes" => match updater.open_release_notes().await {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_updater_error(id, &err),
         },
-        "updater.openDownloadUrl" => match updater.open_download_url() {
+        "updater.openDownloadUrl" => match updater.open_download_url().await {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_updater_error(id, &err),
         },
-        "updater.recordWindowContext" => handle_updater_record_context(id, &params, updater),
+        "updater.recordWindowContext" => handle_updater_record_context(id, &params, updater).await,
         "updater.restoredHandoff" => match updater.restored_handoff() {
             Ok(handoff) => RpcResponse::ok(id, json!({ "handoff": handoff })),
             Err(err) => rpc_updater_error(id, &err),
         },
-        "updater.setInstallBehavior" => handle_updater_set_install_behavior(id, &params, updater),
+        "updater.setInstallBehavior" => {
+            handle_updater_set_install_behavior(id, &params, updater).await
+        }
         "updater.installAttempts" => match updater.test_install_attempts() {
             Ok(attempts) => RpcResponse::ok(id, json!({ "attempts": attempts })),
             Err(err) => rpc_updater_error(id, &err),
@@ -2477,7 +2473,6 @@ async fn handle_tray_click(
     store: &ShellStore,
     updater: &UpdaterStore,
     computer: &ComputerController,
-    tracker: &tokio_util::task::TaskTracker,
 ) -> RpcResponse {
     let Some(item_id) = params.get("id").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: id", None);
@@ -2495,16 +2490,13 @@ async fn handle_tray_click(
     {
         match snap.state.as_str() {
             "available" | "minimumVersionRequired" => {
-                let _ = updater.open_download_url();
+                let _ = updater.open_download_url().await;
             }
             "readyToRestart" => {
                 let _ = updater.install_and_restart(false).await;
             }
             _ => {
-                let updater_clone = updater.clone();
-                drop(tracker.spawn(async move {
-                    let _ = updater_clone.run_check(true).await;
-                }));
+                let _ = updater.start_check(true).await;
             }
         }
     }
@@ -2531,35 +2523,6 @@ fn updater_response(id: Value, result: Result<UpdaterSnapshot, UpdaterError>) ->
         Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
         Err(err) => rpc_updater_error(id, &err),
     }
-}
-
-fn handle_updater_check(
-    id: Value,
-    params: &Value,
-    updater: &UpdaterStore,
-    tracker: &tokio_util::task::TaskTracker,
-) -> RpcResponse {
-    let manual = params
-        .get("manual")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-    let updater_clone = updater.clone();
-    drop(tracker.spawn(async move {
-        let _ = updater_clone.run_check(manual).await;
-    }));
-    updater_response(id, updater.snapshot())
-}
-
-fn handle_updater_download(
-    id: Value,
-    updater: &UpdaterStore,
-    tracker: &tokio_util::task::TaskTracker,
-) -> RpcResponse {
-    let updater_clone = updater.clone();
-    drop(tracker.spawn(async move {
-        let _ = updater_clone.run_download().await;
-    }));
-    updater_response(id, updater.snapshot())
 }
 
 async fn handle_updater_install(id: Value, params: &Value, updater: &UpdaterStore) -> RpcResponse {
@@ -2595,7 +2558,11 @@ async fn set_auto_check(id: Value, params: &Value, updater: &UpdaterStore) -> Rp
     }
 }
 
-fn handle_updater_record_context(id: Value, params: &Value, updater: &UpdaterStore) -> RpcResponse {
+async fn handle_updater_record_context(
+    id: Value,
+    params: &Value,
+    updater: &UpdaterStore,
+) -> RpcResponse {
     let Some(route) = params.get("route").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: route", None);
     };
@@ -2611,13 +2578,16 @@ fn handle_updater_record_context(id: Value, params: &Value, updater: &UpdaterSto
         }
         _ => None,
     };
-    match updater.record_window_context(route.to_owned(), active_tab.to_owned(), bounds) {
+    match updater
+        .record_window_context(route.to_owned(), active_tab.to_owned(), bounds)
+        .await
+    {
         Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
         Err(err) => rpc_updater_error(id, &err),
     }
 }
 
-fn handle_updater_set_install_behavior(
+async fn handle_updater_set_install_behavior(
     id: Value,
     params: &Value,
     updater: &UpdaterStore,
@@ -2630,7 +2600,7 @@ fn handle_updater_set_install_behavior(
         "fail" => TestInstallBehavior::Fail,
         _ => return RpcResponse::err(id, -32602, "mode must be succeedAndQuit or fail", None),
     };
-    match updater.set_test_install_behavior(behavior) {
+    match updater.set_test_install_behavior(behavior).await {
         Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
         Err(err) => rpc_updater_error(id, &err),
     }
@@ -2655,7 +2625,7 @@ fn rpc_updater_error(id: Value, err: &UpdaterError) -> RpcResponse {
         UpdaterError::InvalidUrl => (-32602, "invalid_url"),
         UpdaterError::NotReady => (-32006, "update_not_ready"),
         UpdaterError::OperationFailed(_) => (-32007, "update_failed"),
-        UpdaterError::StatePoisoned => (-32000, "internal_error"),
+        UpdaterError::Stopped => (-32000, "internal_error"),
     };
     RpcResponse::err(id, code, err.to_string(), Some(json!({ "code": kind })))
 }
@@ -2752,6 +2722,7 @@ mod tests {
                 allow_loopback_http: true,
             },
             store.clone(),
+            &runtime,
         );
         let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
         let computer = ComputerController::from_env(
