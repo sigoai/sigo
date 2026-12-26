@@ -3,6 +3,7 @@
 //!
 //! Wire format matches `contexts/cloud-environments/src/domain/snapshot-crypto.ts` byte-for-byte:
 //! `base64url_no_pad( version_u8(1) || iv[12] || ciphertext || tag[16] )` using `aws-lc-rs`.
+use sigo_types::id::{ArchivePageId, BotId, EnvironmentId, MigrationId, SnapshotKeyId};
 
 use std::fmt::Write as _;
 use std::io;
@@ -73,7 +74,7 @@ const TAG_BYTES: usize = 16;
 /// A 256-bit AES-GCM key and its opaque identifier.
 #[derive(Debug, Clone)]
 pub struct SnapshotKeyMaterial {
-    pub key_id: String,
+    pub key_id: SnapshotKeyId,
     pub key_base64_url: SecretString,
 }
 
@@ -94,7 +95,7 @@ pub struct StoredSnapshotKey {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SnapshotKeyFile {
-    key_id: String,
+    key_id: SnapshotKeyId,
     key_base64_url: SecretString,
     #[serde(default)]
     revocation_epoch: i64,
@@ -106,7 +107,7 @@ struct SnapshotKeyFile {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SnapshotKeyFileRef<'a> {
-    key_id: &'a str,
+    key_id: &'a SnapshotKeyId,
     key_base64_url: &'a str,
     revocation_epoch: i64,
     published: bool,
@@ -137,7 +138,9 @@ pub fn generate_snapshot_key() -> Result<SnapshotKeyMaterial, SnapshotCryptoErro
     rng.fill(&mut id_bytes)
         .map_err(|_| SnapshotCryptoError::Operation("CSPRNG failure generating snapshot key ID"))?;
     Ok(SnapshotKeyMaterial {
-        key_id: format!("skey_{}", URL_SAFE_NO_PAD.encode(id_bytes)),
+        key_id: format!("skey_{}", URL_SAFE_NO_PAD.encode(id_bytes))
+            .parse()
+            .map_err(|_| SnapshotCryptoError::Operation("Invalid generated snapshot key ID"))?,
         key_base64_url: SecretString::new(URL_SAFE_NO_PAD.encode(key.expose_secret())),
     })
 }
@@ -186,10 +189,7 @@ async fn read_snapshot_key(
             action: "parse snapshot key",
             source,
         })?;
-    if parsed.key_id.is_empty()
-        || parsed.key_id.len() > 128
-        || !is_valid_snapshot_key(parsed.key_base64_url.expose_secret())
-    {
+    if !is_valid_snapshot_key(parsed.key_base64_url.expose_secret()) {
         return Err(SnapshotCryptoError::Invalid(
             "Corrupted snapshot-key.json material.",
         ));
@@ -255,7 +255,7 @@ pub(crate) async fn write_snapshot_key(
 /// it proves device trust without telling the Service the key. Matches TS `snapshotReadToken`.
 pub(crate) fn snapshot_read_token(
     key_base64_url: &str,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
 ) -> Result<SecretString, SnapshotCryptoError> {
     let key_bytes = URL_SAFE_NO_PAD
         .decode(key_base64_url)
@@ -269,27 +269,34 @@ pub(crate) fn snapshot_read_token(
     Ok(SecretString::new(URL_SAFE_NO_PAD.encode(tag.as_ref())))
 }
 
-pub(crate) fn bot_presence_snapshot_aad(environment_id: &str, snapshot_seq: i64) -> String {
+pub(crate) fn bot_presence_snapshot_aad(
+    environment_id: &EnvironmentId,
+    snapshot_seq: i64,
+) -> String {
     format!("Sigo bot-presence v1\0{environment_id}\0{snapshot_seq}")
 }
 
 pub(crate) fn bot_read_snapshot_aad(
-    environment_id: &str,
-    bot_id: &str,
+    environment_id: &EnvironmentId,
+    bot_id: &BotId,
     snapshot_seq: i64,
 ) -> String {
     format!("Sigo bot-read-snapshot v1\0{environment_id}\0{bot_id}\0{snapshot_seq}")
 }
 
-pub(crate) fn bot_archive_page_aad(environment_id: &str, bot_id: &str, page_id: &str) -> String {
+pub(crate) fn bot_archive_page_aad(
+    environment_id: &EnvironmentId,
+    bot_id: &BotId,
+    page_id: &ArchivePageId,
+) -> String {
     format!("Sigo bot-archive-page v1\0{environment_id}\0{bot_id}\0{page_id}")
 }
 
 pub(crate) fn bot_migration_bundle_aad(
-    migration_id: &str,
-    source_environment_id: &str,
-    target_environment_id: &str,
-    bot_id: &str,
+    migration_id: &MigrationId,
+    source_environment_id: &EnvironmentId,
+    target_environment_id: &EnvironmentId,
+    bot_id: &BotId,
 ) -> String {
     format!(
         "Sigo bot-migration-bundle v1\0{migration_id}\0{source_environment_id}\0{target_environment_id}\0{bot_id}"
@@ -297,8 +304,8 @@ pub(crate) fn bot_migration_bundle_aad(
 }
 
 pub(crate) fn bot_migration_snapshot_aad(
-    environment_id: &str,
-    bot_id: &str,
+    environment_id: &EnvironmentId,
+    bot_id: &BotId,
     snapshot_seq: i64,
 ) -> String {
     format!("Sigo bot-migration-snapshot v1\0{environment_id}\0{bot_id}\0{snapshot_seq}")
@@ -415,7 +422,7 @@ mod tests {
     async fn load_or_create_snapshot_key_persists_with_0600_and_reloads() {
         let dir = std::env::temp_dir().join(format!("sigo-snap-key-{}", uuid::Uuid::new_v4()));
         let first = load_or_create_snapshot_key(&dir, 0).await.unwrap();
-        assert!(first.material.key_id.starts_with("skey_"));
+        assert!(first.material.key_id.as_str().starts_with("skey_"));
         assert!(is_valid_snapshot_key(
             first.material.key_base64_url.expose_secret()
         ));
@@ -473,10 +480,10 @@ mod tests {
     #[test]
     fn the_read_token_matches_the_typescript_clients() {
         // The same vector is in contexts/cloud-environments/src/contract.test.ts.
-        let token = snapshot_read_token(&"A".repeat(43), "env-1").unwrap();
+        let token = snapshot_read_token(&"A".repeat(43), &"env-1".parse().unwrap()).unwrap();
         assert_eq!(token.expose_secret(), READ_TOKEN_VECTOR);
         assert_ne!(
-            snapshot_read_token(&"A".repeat(43), "env-2")
+            snapshot_read_token(&"A".repeat(43), &"env-2".parse().unwrap())
                 .unwrap()
                 .expose_secret(),
             READ_TOKEN_VECTOR
@@ -488,7 +495,7 @@ mod tests {
         let key = generate_snapshot_key().unwrap();
         let secret = "TOP_SECRET_SOUL_9921";
         let payload = serde_json::json!({ "version": 1, "secret": secret });
-        let aad = bot_read_snapshot_aad("env-1", "bot_abc", 42);
+        let aad = bot_read_snapshot_aad(&"env-1".parse().unwrap(), &"bot_abc".parse().unwrap(), 42);
 
         let ct = encrypt_e2e_json(key.key_base64_url.expose_secret(), &aad, &payload).unwrap();
         assert!(!ct.contains(secret));
@@ -499,7 +506,8 @@ mod tests {
         assert_eq!(dec, payload);
 
         // Wrong AAD fails closed.
-        let wrong_aad = bot_read_snapshot_aad("env-1", "bot_abc", 43);
+        let wrong_aad =
+            bot_read_snapshot_aad(&"env-1".parse().unwrap(), &"bot_abc".parse().unwrap(), 43);
         assert!(decrypt_e2e_json(key.key_base64_url.expose_secret(), &wrong_aad, &ct).is_err());
 
         // Wrong key fails closed.

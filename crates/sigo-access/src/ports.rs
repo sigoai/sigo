@@ -2,19 +2,20 @@
 
 use sigo_rpc::Trailer;
 use sigo_types::BoxFuture;
+use sigo_types::id::{AccountId, EnvironmentId};
 use sigo_types::peer::PeerCredentials;
 
 /// Linked Environment identity read from `environment.sqlite` without creating files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnvironmentLink {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub service_origin: String,
-    pub account_id: String,
+    pub account_id: AccountId,
 }
 
 /// Environment identity facts needed by Access services and grant verification.
 pub trait EnvironmentPort: Send + Sync + 'static {
-    fn environment_id(&self) -> BoxFuture<'_, String>;
+    fn environment_id(&self) -> BoxFuture<'_, EnvironmentId>;
     fn environment_name(&self) -> BoxFuture<'_, String>;
     fn active_link(&self) -> BoxFuture<'_, Option<EnvironmentLink>>;
     fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>>;

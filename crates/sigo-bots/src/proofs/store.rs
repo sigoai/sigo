@@ -1,5 +1,10 @@
 //! Authoritative SQLite repository for `bot_delivery_proofs` inside `<state_dir>/bots.sqlite`
 //! (ADR-0072, SIGO-866).
+use sigo_store::{row_id, row_optional_id};
+use sigo_types::id::{
+    BotId, ConversationItemId, CoreId, DecisionCardId, EnvironmentId, ProofId, RunId, SpaceId,
+    TaskId,
+};
 
 use std::fmt::Write as _;
 
@@ -23,9 +28,9 @@ use crate::turns::store::DecisionCardView;
 /// task, create the linked Delivery DecisionCard, append the conversation item, and update task
 /// status to `needs_you`.
 pub struct CommitDeliveryProofInput {
-    pub bot_id: String,
-    pub task_id: String,
-    pub run_id: Option<String>,
+    pub bot_id: BotId,
+    pub task_id: TaskId,
+    pub run_id: Option<RunId>,
     pub title: Option<String>,
     pub elapsed_ms: Option<i64>,
     pub summary: Vec<String>,
@@ -82,11 +87,11 @@ pub(crate) struct UpdatePreviewOutcome {
 #[derive(Clone)]
 pub(crate) struct ProofStore {
     sqlite: SqliteStore,
-    environment_id: String,
+    environment_id: EnvironmentId,
 }
 
 impl ProofStore {
-    pub(crate) fn new(sqlite: SqliteStore, environment_id: String) -> Self {
+    pub(crate) fn new(sqlite: SqliteStore, environment_id: EnvironmentId) -> Self {
         Self {
             sqlite,
             environment_id,
@@ -95,7 +100,7 @@ impl ProofStore {
 
     pub(crate) async fn get_proof(
         &self,
-        proof_id: &str,
+        proof_id: &ProofId,
     ) -> Result<Option<BotDeliveryProof>, StoreError> {
         let proof_id = proof_id.to_owned();
         let env_id = self.environment_id.clone();
@@ -106,8 +111,8 @@ impl ProofStore {
 
     pub(crate) async fn list_proofs(
         &self,
-        bot_id: &str,
-        task_id: Option<&str>,
+        bot_id: &BotId,
+        task_id: Option<&TaskId>,
     ) -> Result<Vec<BotDeliveryProof>, StoreError> {
         let bot_id = bot_id.to_owned();
         let task_id = task_id.map(ToOwned::to_owned);
@@ -126,8 +131,9 @@ impl ProofStore {
                      WHERE bot_id = ?1 AND task_id = ?2
                      ORDER BY created_at DESC, rowid DESC",
                 )?;
-                    let rows =
-                        stmt.query_map(params![bot_id, tid], |row| map_proof_row(row, &env_id))?;
+                    let rows = stmt.query_map(params![bot_id.as_str(), tid.as_str()], |row| {
+                        map_proof_row(row, &env_id)
+                    })?;
                     for r in rows {
                         out.push(r?);
                     }
@@ -142,8 +148,8 @@ impl ProofStore {
                      WHERE bot_id = ?1
                      ORDER BY created_at DESC, rowid DESC",
                 )?;
-                    let rows =
-                        stmt.query_map(params![bot_id], |row| map_proof_row(row, &env_id))?;
+                    let rows = stmt
+                        .query_map(params![bot_id.as_str()], |row| map_proof_row(row, &env_id))?;
                     for r in rows {
                         out.push(r?);
                     }
@@ -196,7 +202,7 @@ impl ProofStore {
                 let expired_cards = expire_pending_deliveries(&tx, &input.bot_id, &task.id, now_ms)?;
 
                 // 2. Build DeliveryDecisionPayload matching TS contract.
-                let proof_id = format!("proof_{}", short_hex_12());
+                let proof_id: ProofId = format!("proof_{}", short_hex_12()).parse().map_err(std::io::Error::other)?;
                 let card_files: Vec<Value> = input
                     .files
                     .iter()
@@ -238,7 +244,7 @@ impl ProofStore {
                 });
                 if let Some(map) = payload.as_object_mut() {
                     if let Some(ref rid) = input.run_id {
-                        map.insert("runId".to_owned(), Value::String(rid.clone()));
+                        map.insert("runId".to_owned(), Value::String(rid.to_string()));
                     }
                     if !input.media.is_empty() {
                         map.insert(
@@ -298,11 +304,11 @@ impl ProofStore {
                         ?22, ?22
                     )",
                     params![
-                        proof_id,
-                        input.bot_id,
-                        task.id,
+                        proof_id.as_str(),
+                        input.bot_id.as_str(),
+                        task.id.as_str(),
                         task.number,
-                        input.run_id,
+                        input.run_id.as_ref().map(RunId::as_str),
                         title,
                         elapsed_ms,
                         additions,
@@ -320,13 +326,13 @@ impl ProofStore {
                         terminal_ref.as_ref().map(|t| t.address.as_str()),
                         terminal_ref
                             .as_ref()
-                            .and_then(|t| t.space_id.as_deref()),
+                            .and_then(|t| t.space_id.as_ref().map(SpaceId::as_str)),
                         now_ms,
                     ],
                 )?;
 
                 // 4. Insert Delivery DecisionCard & link card_id back onto proof.
-                let card_id = format!("card_{}", short_hex_12());
+                let card_id: DecisionCardId = format!("card_{}", short_hex_12()).parse().map_err(std::io::Error::other)?;
                 let intent_hash =
                     sha256_hex(&format!("delivery:{}:delivery:{}", task.id, proof_id));
                 let payload_json = serde_json::to_string(&payload)
@@ -336,12 +342,12 @@ impl ProofStore {
                         id, scope_id, kind, intent_hash, status, version, payload_json,
                         created_at, updated_at, expires_at
                     ) VALUES (?1, ?2, 'delivery', ?3, 'pending', 1, ?4, ?5, ?5, NULL)",
-                    params![card_id, input.bot_id, intent_hash, payload_json, now_ms],
+                    params![card_id.as_str(), input.bot_id.as_str(), intent_hash, payload_json, now_ms],
                 )?;
 
                 tx.execute(
                     "UPDATE bot_delivery_proofs SET card_id = ?1, updated_at = ?2 WHERE id = ?3",
-                    params![card_id, now_ms, proof_id],
+                    params![card_id.as_str(), now_ms, proof_id.as_str()],
                 )?;
 
                 // 5. Update task status to `needs_you` with updated criteria and PR metadata.
@@ -354,16 +360,16 @@ impl ProofStore {
                          pr_label = COALESCE(?3, pr_label),
                          updated_at = ?4
                      WHERE id = ?5",
-                    params![criteria_json, pr_url, pr_label, now_ms, task.id],
+                    params![criteria_json, pr_url, pr_label, now_ms, task.id.as_str()],
                 )?;
 
                 // 6. Append `decision_card` conversation item.
                 let next_seq: u32 = tx.query_row(
                     "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_conversation_items WHERE bot_id = ?1",
-                    params![input.bot_id],
+                    params![input.bot_id.as_str()],
                     |r| r.get(0),
                 )?;
-                let item_id = format!("item_{}", short_hex_12());
+                let item_id: ConversationItemId = format!("item_{}", short_hex_12()).parse().map_err(std::io::Error::other)?;
                 let item_payload = serde_json::json!({
                     "kind": "decision_card",
                     "cardId": card_id,
@@ -375,7 +381,7 @@ impl ProofStore {
                 tx.execute(
                     "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
                      VALUES (?1, ?2, ?3, 'decision_card', NULL, ?4, ?5)",
-                    params![input.bot_id, next_seq, item_id, item_payload_json, now_ms],
+                    params![input.bot_id.as_str(), next_seq, item_id.as_str(), item_payload_json, now_ms],
                 )?;
                 let preview_text =
                     truncate_preview(&format!("To review #{}: {title}", task.number), 160);
@@ -386,7 +392,7 @@ impl ProofStore {
                          last_activity_at = MAX(last_activity_at, ?3),
                          updated_at = ?3
                      WHERE id = ?4",
-                    params![next_seq, preview_text, now_ms, input.bot_id],
+                    params![next_seq, preview_text, now_ms, input.bot_id.as_str()],
                 )?;
 
                 sync_bot_task_counts_tx(&tx, &input.bot_id)?;
@@ -398,7 +404,7 @@ impl ProofStore {
                 let item = tx.query_row(
                     "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
                      FROM bot_conversation_items WHERE bot_id = ?1 AND seq = ?2",
-                    params![input.bot_id, next_seq],
+                    params![input.bot_id.as_str(), next_seq],
                     map_item_row,
                 )?;
                 let updated_task = query_task_by_id_tx(&tx, &task.id, &env_id)?
@@ -423,8 +429,8 @@ impl ProofStore {
     /// / `previewNote` onto its pending Delivery DecisionCard (if still pending).
     pub(crate) async fn update_proof_preview(
         &self,
-        bot_id: &str,
-        proof_id: &str,
+        bot_id: &BotId,
+        proof_id: &ProofId,
         next_preview: BotLivePreviewSpec,
         now_ms: i64,
     ) -> Result<Option<UpdatePreviewOutcome>, StoreError> {
@@ -443,7 +449,7 @@ impl ProofStore {
                 .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
             tx.execute(
                 "UPDATE bot_delivery_proofs SET preview_json = ?1, updated_at = ?2 WHERE id = ?3",
-                params![preview_json, now_ms, proof_id],
+                params![preview_json, now_ms, proof_id.as_str()],
             )?;
 
             let mut updated_card = None;
@@ -469,7 +475,7 @@ impl ProofStore {
                     .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
                 tx.execute(
                     "UPDATE bot_decision_cards SET payload_json = ?1, updated_at = ?2 WHERE id = ?3",
-                    params![next_payload_json, now_ms, card_id],
+                    params![next_payload_json, now_ms, card_id.as_str()],
                 )?;
                 updated_card = query_card_by_id_tx(&tx, card_id)?;
             }
@@ -492,8 +498,8 @@ impl ProofStore {
 
 fn query_proof_by_id(
     conn: &Connection,
-    proof_id: &str,
-    environment_id: &str,
+    proof_id: &ProofId,
+    environment_id: &EnvironmentId,
 ) -> Result<Option<BotDeliveryProof>, StoreError> {
     conn.query_row(
         "SELECT id, bot_id, task_id, task_number, run_id, card_id, title, elapsed_ms,
@@ -503,14 +509,17 @@ fn query_proof_by_id(
                 created_at, updated_at
          FROM bot_delivery_proofs
          WHERE id = ?1",
-        params![proof_id],
+        params![proof_id.as_str()],
         |row| map_proof_row(row, environment_id),
     )
     .optional()
     .map_err(StoreError::from)
 }
 
-fn map_proof_row(row: &Row<'_>, environment_id: &str) -> rusqlite::Result<BotDeliveryProof> {
+fn map_proof_row(
+    row: &Row<'_>,
+    environment_id: &EnvironmentId,
+) -> rusqlite::Result<BotDeliveryProof> {
     let elapsed_ms: i64 = row.get(7)?;
     let summary_raw: String = row.get(10)?;
     let criteria_raw: String = row.get(11)?;
@@ -518,9 +527,9 @@ fn map_proof_row(row: &Row<'_>, environment_id: &str) -> rusqlite::Result<BotDel
     let media_raw: String = row.get(13)?;
     let preview_raw: String = row.get(14)?;
     let files_raw: String = row.get(15)?;
-    let core_id: Option<String> = row.get(19)?;
+    let core_id = row_optional_id::<CoreId>(row, 19)?;
     let address: Option<String> = row.get(20)?;
-    let space_id: Option<String> = row.get(21)?;
+    let space_id = row_optional_id::<SpaceId>(row, 21)?;
 
     let summary: Vec<String> = serde_json::from_str(&summary_raw).unwrap_or_default();
     let criteria: Vec<BotTaskCriterion> = serde_json::from_str(&criteria_raw).unwrap_or_default();
@@ -537,7 +546,7 @@ fn map_proof_row(row: &Row<'_>, environment_id: &str) -> rusqlite::Result<BotDel
         });
     let files: Vec<BotProofFileChange> = serde_json::from_str(&files_raw).unwrap_or_default();
     let terminal_ref = match (core_id, address) {
-        (Some(c), Some(a)) if !c.is_empty() && !a.is_empty() => Some(BotTerminalRef {
+        (Some(c), Some(a)) if !a.is_empty() => Some(BotTerminalRef {
             environment_id: environment_id.to_owned(),
             core_id: c,
             address: a,
@@ -547,12 +556,12 @@ fn map_proof_row(row: &Row<'_>, environment_id: &str) -> rusqlite::Result<BotDel
     };
 
     Ok(BotDeliveryProof {
-        id: row.get(0)?,
-        bot_id: row.get(1)?,
-        task_id: row.get(2)?,
+        id: row_id::<ProofId>(row, 0)?,
+        bot_id: row_id(row, 1)?,
+        task_id: row_id(row, 2)?,
         task_number: row.get(3)?,
-        run_id: row.get(4)?,
-        card_id: row.get(5)?,
+        run_id: row_optional_id(row, 4)?,
+        card_id: row_optional_id(row, 5)?,
         title: row.get(6)?,
         elapsed_ms,
         elapsed_label: format_delivery_elapsed(elapsed_ms),
@@ -575,8 +584,8 @@ fn map_proof_row(row: &Row<'_>, environment_id: &str) -> rusqlite::Result<BotDel
 
 fn query_task_by_id_tx(
     conn: &Connection,
-    task_id: &str,
-    environment_id: &str,
+    task_id: &TaskId,
+    environment_id: &EnvironmentId,
 ) -> Result<Option<BotTask>, StoreError> {
     conn.query_row(
         "SELECT id, bot_id, number, title, source, acceptance_criteria_json, status,
@@ -584,16 +593,16 @@ fn query_task_by_id_tx(
                 active_core_id, active_terminal_address, active_space_id,
                 pr_url, pr_label, read, created_at, updated_at, completed_at
          FROM bot_tasks WHERE id = ?1",
-        params![task_id],
+        params![task_id.as_str()],
         |row| {
             let criteria_raw: String = row.get(5)?;
             let acceptance_criteria: Vec<BotTaskCriterion> =
                 serde_json::from_str(&criteria_raw).unwrap_or_default();
-            let core_id: Option<String> = row.get(11)?;
+            let core_id = row_optional_id::<CoreId>(row, 11)?;
             let address: Option<String> = row.get(12)?;
-            let space_id: Option<String> = row.get(13)?;
+            let space_id = row_optional_id::<SpaceId>(row, 13)?;
             let active_terminal = match (core_id, address) {
-                (Some(c), Some(a)) if !c.is_empty() && !a.is_empty() => Some(BotTerminalRef {
+                (Some(c), Some(a)) if !a.is_empty() => Some(BotTerminalRef {
                     environment_id: environment_id.to_owned(),
                     core_id: c,
                     address: a,
@@ -602,8 +611,8 @@ fn query_task_by_id_tx(
                 _ => None,
             };
             Ok(BotTask {
-                id: row.get(0)?,
-                bot_id: row.get(1)?,
+                id: row_id::<TaskId>(row, 0)?,
+                bot_id: row_id(row, 1)?,
                 number: row.get(2)?,
                 title: row.get(3)?,
                 source: row.get(4)?,
@@ -629,7 +638,7 @@ fn query_task_by_id_tx(
 
 fn query_pending_delivery_cards_tx(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Vec<DecisionCardView>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
@@ -638,7 +647,7 @@ fn query_pending_delivery_cards_tx(
          WHERE scope_id = ?1 AND kind = 'delivery' AND status = 'pending'
          ORDER BY created_at ASC, id ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id], map_card_row)?;
+    let rows = stmt.query_map(params![bot_id.as_str()], map_card_row)?;
     let mut out = Vec::new();
     for r in rows {
         out.push(r?);
@@ -648,13 +657,13 @@ fn query_pending_delivery_cards_tx(
 
 fn query_card_by_id_tx(
     conn: &Connection,
-    card_id: &str,
+    card_id: &DecisionCardId,
 ) -> Result<Option<DecisionCardView>, StoreError> {
     conn.query_row(
         "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
                 answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
          FROM bot_decision_cards WHERE id = ?1",
-        params![card_id],
+        params![card_id.as_str()],
         map_card_row,
     )
     .optional()
@@ -671,14 +680,14 @@ fn map_card_row(row: &Row<'_>) -> rusqlite::Result<DecisionCardView> {
     let task_id = payload
         .get("taskId")
         .and_then(Value::as_str)
-        .map(ToOwned::to_owned);
+        .and_then(|id| id.parse().ok());
     let task_number = payload
         .get("taskNumber")
         .and_then(Value::as_u64)
         .and_then(|n| u32::try_from(n).ok());
     Ok(DecisionCardView {
-        id: row.get(0)?,
-        bot_id: row.get(1)?,
+        id: row_id::<DecisionCardId>(row, 0)?,
+        bot_id: row_id(row, 1)?,
         kind: row.get(2)?,
         status: row.get(3)?,
         version: row.get(4)?,
@@ -712,15 +721,15 @@ fn sha256_hex(input: &str) -> String {
 
 fn expire_pending_deliveries(
     tx: &Connection,
-    bot_id: &str,
-    task_id: &str,
+    bot_id: &BotId,
+    task_id: &TaskId,
     now_ms: i64,
 ) -> Result<Vec<DecisionCardView>, StoreError> {
     // 1. Expire any earlier pending Delivery DecisionCards for the same task.
     let mut expired_cards = Vec::new();
     let pending_delivery = query_pending_delivery_cards_tx(tx, bot_id)?;
     for pending in pending_delivery {
-        if pending.task_id.as_deref() != Some(task_id) {
+        if pending.task_id.as_ref() != Some(task_id) {
             continue;
         }
         let changed = tx.execute(
@@ -729,7 +738,7 @@ fn expire_pending_deliveries(
                              stale_reason = 'Stale request · new commits since, awaiting next delivery',
                              updated_at = ?1, settled_at = ?1
                          WHERE id = ?2 AND status = 'pending' AND version = ?3",
-                        params![now_ms, pending.id, pending.version],
+                        params![now_ms, pending.id.as_str(), pending.version],
                     )?;
         if changed == 1
             && let Some(updated) = query_card_by_id_tx(tx, &pending.id)?

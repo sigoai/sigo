@@ -2,6 +2,7 @@
 //!
 //! Uses `reqwest` + `rustls` (`aws-lc-rs`, `webpki-roots`, plus optional `NODE_EXTRA_CA_CERTS`
 //! PEM certificates for local HTTPS test fixtures) with automatic redirects disabled.
+use sigo_types::id::ModelId;
 
 use std::time::Duration;
 
@@ -30,7 +31,7 @@ const ANTHROPIC_API_VERSION: &str = "2023-06-01";
 
 #[derive(Debug, Clone)]
 pub(crate) struct ProviderProbeSuccess {
-    pub model_id: String,
+    pub model_id: ModelId,
     pub region: Option<String>,
 }
 
@@ -52,7 +53,7 @@ impl ProviderProbeFailure {
 #[derive(Debug, Clone)]
 pub(crate) struct CustomDiscoverySuccess {
     pub normalized_url: String,
-    pub models: Vec<String>,
+    pub models: Vec<ModelId>,
 }
 
 #[derive(Debug, Clone)]
@@ -103,7 +104,7 @@ pub(crate) fn build_custom_models_url(normalized_url: &str, protocol: &str) -> S
 
 fn build_probe_body(
     protocol: &str,
-    model_id: &str,
+    model_id: &ModelId,
     max_tokens: u32,
     use_completion_tokens: bool,
 ) -> Value {

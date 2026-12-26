@@ -9,6 +9,7 @@ use sigo_access::{
 };
 use sigo_rpc::Trailer;
 use sigo_types::BoxFuture;
+use sigo_types::id::EnvironmentId;
 use sigo_types::peer::PeerCredentials;
 
 use sigo_inbox::{ApprovalExecutionOutcome as OperationExecutionOutcome, OperationApprovals};
@@ -27,7 +28,7 @@ impl DaemonEnvironmentPort {
 }
 
 impl EnvironmentPort for DaemonEnvironmentPort {
-    fn environment_id(&self) -> BoxFuture<'_, String> {
+    fn environment_id(&self) -> BoxFuture<'_, EnvironmentId> {
         Box::pin(sigo_terminal_streams::resolve_local_environment_id(
             &self.state_dir,
         ))

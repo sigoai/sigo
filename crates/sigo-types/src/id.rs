@@ -93,6 +93,12 @@ macro_rules! define_ids {
         pub struct $name(Arc<str>);
 
         impl $name {
+            /// Construct a validated ID from a built-in catalog or constant.
+            #[expect(clippy::expect_used, reason = "an invalid built-in ID is a programming error")]
+            pub fn from_static(value: &'static str) -> Self {
+                Self::try_from(value).expect("valid built-in identifier")
+            }
+
             pub fn as_str(&self) -> &str {
                 &self.0
             }
@@ -185,6 +191,10 @@ define_ids! {
     BotId: 64, is_slug;
     /// A **Task**.
     TaskId: 128, is_opaque;
+    /// A Task status in a Workspace.
+    TaskStatusId: 128, is_opaque;
+    /// A comment on a Task.
+    TaskCommentId: 128, is_opaque;
     /// A **Project**.
     ProjectId: 128, is_opaque;
     /// A **Routine**.
@@ -208,6 +218,8 @@ define_ids! {
     ProofMediaId: 128, is_opaque;
     GuardrailRuleId: 128, is_opaque;
     ReplyPartId: 128, is_opaque;
+    ConstraintId: 128, is_opaque;
+    ProviderMessageId: 1024, is_opaque;
     RoutineProposalId: 128, is_opaque;
     WebhookRouteId: 128, is_opaque;
     WebhookDeliveryId: 128, is_opaque;
@@ -219,6 +231,7 @@ define_ids! {
     CredentialId: 128, is_opaque;
     ModelId: 200, is_opaque;
     ConnectorId: 128, is_opaque;
+    McpSessionId: 1024, is_opaque;
     ExternalAccountId: 1024, is_opaque;
     OAuthClientId: 1024, is_opaque;
     /// A layout operation, shared by the core client and Workbench.
@@ -239,6 +252,12 @@ define_ids! {
     ReceiptId: 256, is_opaque;
     /// A Workspace replica partition identified by service and account.
     WorkspaceScopeId: 4096, is_opaque;
+    /// An Explainer published by a Workspace participant.
+    ExplainerId: 128, is_opaque;
+    /// One idempotent Explainer publication.
+    ExplainerPublishId: 128, is_opaque;
+    /// The local owner's pending consent for queued publications.
+    ExplainerConsentId: 128, is_opaque;
     /// A **Document**.
     DocumentId: 128, is_opaque;
 }

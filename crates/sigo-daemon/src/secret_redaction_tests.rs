@@ -20,8 +20,8 @@ fn credential_carriers() -> Vec<Box<dyn std::fmt::Debug>> {
     vec![
         Box::new(StoredReplicaCredential {
             bearer: sentinel(),
-            account_id: "acc".to_owned(),
-            receipt_id: "receipt".to_owned(),
+            account_id: "acc".parse().unwrap(),
+            receipt_id: "receipt".parse().unwrap(),
         }),
         Box::new(PushRegistrationInput {
             registration: "reg".to_owned(),
@@ -80,9 +80,9 @@ fn environment_identity_key_debug_is_redacted() {
     let rendered = format!(
         "{:?}",
         LinkedEnvironmentSnapshot {
-            environment_id: "env".to_owned(),
+            environment_id: "env".parse().unwrap(),
             service_origin: "http://127.0.0.1".to_owned(),
-            account_id: "acc".to_owned(),
+            account_id: "acc".parse().unwrap(),
             linked_at: 1,
             ended: None,
             identity_pkcs8: Some(vec![0xA7; 4].into()),

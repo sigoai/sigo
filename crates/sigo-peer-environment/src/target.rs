@@ -21,6 +21,7 @@ use sigo_rpc::{
     ResponseSink, RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer, TrustedRelayCall,
 };
 use sigo_types::error::codes;
+use sigo_types::id::{DeviceId, EnvironmentId};
 
 use crate::config::Config;
 use crate::ports::{LocalStreamBridgePort, PeerIdentityPort};
@@ -51,7 +52,7 @@ impl PeerEnvironmentTargetRpc {
     pub async fn handle_target_terminal_records(
         &self,
         stream: Arc<MuxStream>,
-        device_id: Option<String>,
+        device_id: Option<DeviceId>,
         ctx: RpcContext,
     ) {
         self.bridge
@@ -83,7 +84,7 @@ where
             protocol_version: newest_protocol(),
             app_version: self.config.app_version.clone(),
             features: self.config.features.clone(),
-            environment_id: self.identity.local_environment_id().await,
+            environment_id: self.identity.local_environment_id().await.into_inner(),
             allow_remote_writes: self.config.allow_remote_writes,
         })
     }
@@ -262,10 +263,20 @@ where
             ));
         };
 
+        let source_environment_id = request
+            .source_environment_id
+            .parse::<EnvironmentId>()
+            .map_err(|_| {
+                Trailer::error(
+                    StatusCode::InvalidArgument,
+                    codes::INVALID_REQUEST,
+                    "Invalid ApplyRemoteUpdateRequest fields.",
+                )
+            })?;
         let verified_link = check_remote_computer_link(
             self.identity.as_ref(),
             &request.target_generation,
-            &request.source_environment_id,
+            &source_environment_id,
             &request.source_generation,
             &caller.relay_device_public_key(),
         )

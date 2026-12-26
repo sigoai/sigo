@@ -4,12 +4,14 @@ use crate::approval_text::{ApprovalText, mark_unreadable};
 use crate::turn_machine::{TurnEffect, reconcile_on_startup as reconcile_machine};
 use rusqlite::{Connection, params};
 use serde_json::Value;
+use sigo_store::row_id;
+use sigo_types::id::{BotId, ConnectionId, DecisionCardId};
 use sigo_types::time::UnixMs;
 
 /// The new version number makes the Host daemon refuse an answer to the old payload.
 fn replace_card_payload(
     conn: &Connection,
-    card_id: &str,
+    card_id: &DecisionCardId,
     payload: &Value,
     now_ms: i64,
 ) -> Result<(), StoreError> {
@@ -17,7 +19,7 @@ fn replace_card_payload(
         "UPDATE bot_decision_cards
          SET payload_json = ?1, version = version + 1, updated_at = ?2
          WHERE id = ?3",
-        params![payload.to_string(), now_ms, card_id],
+        params![payload.to_string(), now_ms, card_id.as_str()],
     )?;
     Ok(())
 }
@@ -26,7 +28,7 @@ fn replace_card_payload(
 /// hold silently cut text, so the new version number also refuses an approval from a device that
 /// still shows it.
 fn complete_old_approval_cards(conn: &Connection, now_ms: i64) -> Result<(), StoreError> {
-    let old: Vec<(String, String, String, String)> = {
+    let old: Vec<(DecisionCardId, String, String, String)> = {
         let mut stmt = conn.prepare(
             "SELECT c.id, c.payload_json, t.tool_name, t.args_json
              FROM bot_decision_cards c
@@ -36,7 +38,7 @@ fn complete_old_approval_cards(conn: &Connection, now_ms: i64) -> Result<(), Sto
                AND json_extract(c.payload_json, '$.fullTextRequired') IS NULL",
         )?;
         let rows = stmt.query_map([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            Ok((row_id(row, 0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         })?;
         rows.collect::<Result<_, _>>()?
     };
@@ -48,8 +50,13 @@ fn complete_old_approval_cards(conn: &Connection, now_ms: i64) -> Result<(), Sto
         let text = serde_json::from_str::<Value>(&args_json)
             .ok()
             .and_then(|args| {
-                let connection_id = payload.get("connectionId").and_then(Value::as_str);
-                ApprovalText::for_call(&tool_name, connection_id, &args).ok()
+                let connection_id = payload
+                    .get("connectionId")
+                    .and_then(Value::as_str)
+                    .map(ConnectionId::try_from)
+                    .transpose()
+                    .ok()?;
+                ApprovalText::for_call(&tool_name, connection_id.as_ref(), &args).ok()
             });
         match text {
             Some(text) => text.add_to(&mut payload),
@@ -63,7 +70,7 @@ fn complete_old_approval_cards(conn: &Connection, now_ms: i64) -> Result<(), Sto
 /// An open guardrail card of a Run that an older version made can show the words of the agent instead
 /// of its command, and the command is not stored. Its terminal still shows it.
 fn close_old_run_approvals(conn: &Connection, now_ms: i64) -> Result<(), StoreError> {
-    let old: Vec<(String, String)> = {
+    let old: Vec<(DecisionCardId, String)> = {
         let mut stmt = conn.prepare(
             "SELECT id, payload_json FROM bot_decision_cards
              WHERE kind = 'guardrail' AND status = 'pending'
@@ -71,7 +78,7 @@ fn close_old_run_approvals(conn: &Connection, now_ms: i64) -> Result<(), StoreEr
                AND json_extract(payload_json, '$.fields') IS NULL
                AND json_extract(payload_json, '$.fullTextRequired') IS NULL",
         )?;
-        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let rows = stmt.query_map([], |row| Ok((row_id(row, 0)?, row.get(1)?)))?;
         rows.collect::<Result<_, _>>()?
     };
     for (card_id, payload_json) in old {
@@ -108,10 +115,10 @@ impl TurnStore {
                 let mut report = StartupRecoveryReport::default();
                 complete_old_approval_cards(&tx, now_ms)?;
 
-                let bot_ids: Vec<String> = {
+                let bot_ids: Vec<BotId> = {
                     let mut stmt =
                         tx.prepare("SELECT id FROM bot_bots ORDER BY created_at ASC, id ASC")?;
-                    let rows = stmt.query_map([], |row| row.get(0))?;
+                    let rows = stmt.query_map([], |row| row_id(row, 0))?;
                     let mut ids = Vec::new();
                     for row in rows {
                         ids.push(row?);
@@ -147,13 +154,13 @@ impl TurnStore {
                     }
                 }
 
-                let preserved_parked: Vec<String> = {
+                let preserved_parked: Vec<sigo_types::id::TurnId> = {
                     let mut stmt = tx.prepare(
                         "SELECT id FROM bot_turns
                      WHERE status = 'parked_decision'
                      ORDER BY started_at ASC",
                     )?;
-                    let rows = stmt.query_map(params![], |row| row.get(0))?;
+                    let rows = stmt.query_map(params![], |row| row_id(row, 0))?;
                     let mut ids = Vec::new();
                     for row in rows {
                         ids.push(row?);

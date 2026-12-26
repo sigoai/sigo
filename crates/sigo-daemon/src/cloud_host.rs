@@ -274,7 +274,7 @@ impl CloudHostReporter {
         };
 
         match client
-            .report_cloud_heartbeat(&signer, &environment_id, &req)
+            .report_cloud_heartbeat(&signer, environment_id.as_str(), &req)
             .await
         {
             Ok(resp) => {
@@ -325,7 +325,7 @@ impl CloudHostReporter {
         };
 
         match client
-            .report_cloud_hibernate(&signer, &environment_id, &req)
+            .report_cloud_hibernate(&signer, environment_id.as_str(), &req)
             .await
         {
             Ok(_) => {
@@ -373,7 +373,13 @@ impl CloudHostReporter {
         self.inner.config.clock.now().0
     }
 
-    async fn load_signed_client(&self) -> Option<(ServiceClient, String, EnvironmentSigner)> {
+    async fn load_signed_client(
+        &self,
+    ) -> Option<(
+        ServiceClient,
+        sigo_types::id::EnvironmentId,
+        EnvironmentSigner,
+    )> {
         let snapshot = read_environment_snapshot(&self.inner.state_dir)
             .await
             .ok()
@@ -442,13 +448,22 @@ mod tests {
         dir
     }
 
-    async fn seed_linked_environment(state_dir: &Path, service_origin: &str) -> String {
-        let env_id = Uuid::new_v4().to_string();
+    async fn seed_linked_environment(
+        state_dir: &Path,
+        service_origin: &str,
+    ) -> sigo_types::id::EnvironmentId {
+        let env_id = Uuid::new_v4().to_string().parse().unwrap();
         let signer = EnvironmentSigner::generate().unwrap();
         let env_store = sigo_host_core::EnvironmentStore::new(state_dir);
         env_store.set_environment_id(&env_id).await.unwrap();
         env_store
-            .save_account_link_at(service_origin, "acc-1", 1_700_000_000_000, None, None)
+            .save_account_link_at(
+                service_origin,
+                &"acc-1".parse().unwrap(),
+                1_700_000_000_000,
+                None,
+                None,
+            )
             .await
             .unwrap();
         env_store.save_relay_identity(&signer).await.unwrap();
@@ -596,7 +611,7 @@ mod tests {
         let runtime = RuntimeSupervisor::new(
             RuntimeSupervisorConfig {
                 state_dir: state.clone(),
-                fallback_environment_id: "env-dormant".to_owned(),
+                fallback_environment_id: "env-dormant".parse().unwrap(),
                 executable: Some(state.join("nonexistent-runtime")),
                 idle_timeout: Duration::from_secs(60),
                 retry_base_ms: 500,
@@ -756,7 +771,7 @@ mod tests {
         let runtime = RuntimeSupervisor::new(
             RuntimeSupervisorConfig {
                 state_dir: state.clone(),
-                fallback_environment_id: "env-idle".to_owned(),
+                fallback_environment_id: "env-idle".parse().unwrap(),
                 executable: Some(state.join("must-never-spawn")),
                 idle_timeout: Duration::from_secs(60),
                 retry_base_ms: 500,

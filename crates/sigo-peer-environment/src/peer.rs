@@ -12,6 +12,7 @@ use sigo_protocol::environment::v1::{
     EnvironmentServiceClient, GetRemoteStatusResponse, PingRequest,
 };
 use sigo_rpc::{OpenHeader, RpcCallOptions, RpcClient, RpcError, encode_open_header, new_trace_id};
+use sigo_types::id::{AccountId, EnvironmentId};
 use sigo_types::sync::MutexExt;
 
 pub(crate) const MAX_CACHED_PEERS: usize = 32;
@@ -24,10 +25,18 @@ const PING_TIMEOUT_MS: u64 = 5_000;
 
 /// Cached session identity: `(service_origin, account, linked_at, source_gen, target_env,
 /// target_gen, target_public_key)`.
-pub(crate) type PeerScopeKey = (String, String, i64, String, String, String, String);
+pub(crate) type PeerScopeKey = (
+    String,
+    AccountId,
+    i64,
+    String,
+    EnvironmentId,
+    String,
+    String,
+);
 
 /// Serialization key for prepare: `(service_origin, target_environment_id)`.
-pub(crate) type PeerLockKey = (String, String);
+pub(crate) type PeerLockKey = (String, EnvironmentId);
 
 /// A cached outbound Noise NK Relay session and its RPC client.
 pub(crate) struct CachedRemotePeer {
@@ -100,7 +109,7 @@ impl CachedRemotePeer {
         let header = OpenHeader {
             method: METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS.to_owned(),
             deadline_ms: 0,
-            trace_id: new_trace_id(),
+            trace_id: new_trace_id().to_string(),
         };
         let metadata = encode_open_header(&header);
         self.session.open_stream(
@@ -115,7 +124,7 @@ pub(crate) struct ReadyRemotePeer {
     pub(crate) scope: PeerScopeKey,
     pub(crate) peer: Arc<CachedRemotePeer>,
     pub(crate) status: GetRemoteStatusResponse,
-    pub(crate) source_id: String,
+    pub(crate) source_id: EnvironmentId,
     pub(crate) source_generation: String,
     pub(crate) target_generation: String,
 }

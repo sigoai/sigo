@@ -124,7 +124,7 @@ async fn unary_streaming_bidi_structured_trailer_reset_cancel_and_server_push() 
         TestService::new(SERVICE)
             // 1. Unary echo + trace_id verification.
             .handle_unary_bytes("Echo", |req, ctx| async move {
-                assert_eq!(ctx.trace_id, "trace-echo");
+                assert_eq!(ctx.trace_id.as_str(), "trace-echo");
                 assert_eq!(ctx.deadline_ms, 5000);
                 let mut out = b"echo:".to_vec();
                 out.extend_from_slice(&req);

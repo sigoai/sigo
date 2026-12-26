@@ -73,7 +73,7 @@ pub(crate) fn make_test_wiring(state_dir: &Path) -> Arc<DaemonWiring> {
         worktree,
         workspace_replica: crate::new_workspace_replica_manager(state_dir, None),
         runtime: RuntimeSupervisor::new(
-            RuntimeSupervisorConfig::from_env(state_dir.to_path_buf(), "env-test".to_owned()),
+            RuntimeSupervisorConfig::from_env(state_dir.to_path_buf(), "env-test".parse().unwrap()),
             SupervisionRegistry::new(),
         ),
         restart_tx: None,

@@ -1,5 +1,6 @@
 //! CLI account commands: `sigo login`, `sigo whoami`, and `sigo logout`.
 
+use sigo_types::id::{AccountId, ReceiptId};
 use sigo_types::secret::SecretString;
 use std::io::{BufRead, IsTerminal};
 use std::path::Path;
@@ -39,10 +40,10 @@ pub(crate) struct AccountSummary<'a> {
     pub(crate) email: &'a str,
 }
 
-impl<'a> From<&'a AccountUser> for AccountSummary<'a> {
-    fn from(user: &'a AccountUser) -> Self {
+impl<'a> From<&'a ResolvedUser> for AccountSummary<'a> {
+    fn from(user: &'a ResolvedUser) -> Self {
         Self {
-            id: &user.id,
+            id: user.id.as_str(),
             name: &user.name,
             email: &user.email,
         }
@@ -76,12 +77,37 @@ pub(crate) struct ActiveCredential {
     pub(crate) bearer: SecretString,
 }
 
+#[derive(Clone)]
+pub(crate) struct ResolvedUser {
+    pub(crate) id: AccountId,
+    pub(crate) name: String,
+    pub(crate) email: String,
+}
+
+impl TryFrom<AccountUser> for ResolvedUser {
+    type Error = CliError;
+
+    fn try_from(user: AccountUser) -> Result<Self, Self::Error> {
+        Ok(Self {
+            id: user.id.parse().map_err(|_| {
+                CliError::new(
+                    ErrorCode::Failed,
+                    "Could not verify the account. Check that the Service is reachable.",
+                    "sigo whoami",
+                )
+            })?,
+            name: user.name,
+            email: user.email,
+        })
+    }
+}
+
 pub(crate) struct ResolvedAccount {
     pub(crate) service: ServiceOrigin,
     pub(crate) credential: ActiveCredential,
-    pub(crate) account: AccountUser,
+    pub(crate) account: ResolvedUser,
     pub(crate) source: CredentialSource,
-    pub(crate) receipt_id: Option<String>,
+    pub(crate) receipt_id: Option<ReceiptId>,
 }
 
 pub(crate) fn read_service_origin() -> Result<ServiceOrigin, CliError> {
@@ -156,12 +182,12 @@ fn map_store_error(err: KeychainError) -> CliError {
 pub(crate) async fn check_local_account(
     state_dir: &Path,
     service: &ServiceOrigin,
-    account_id: &str,
+    account_id: &AccountId,
 ) -> Result<Option<LocalAccountLink>, CliError> {
     let Some(link) = read_active_account_link(state_dir).await else {
         return Ok(None);
     };
-    if link.service != service.as_str() || link.account_id != account_id {
+    if link.service != service.as_str() || &link.account_id != account_id {
         return Err(CliError::new(
             ErrorCode::AccountMismatch,
             "This Computer is linked to a different account or Service. To keep that link, sign in with its account. To change it, unlink the current account first.",
@@ -233,7 +259,7 @@ pub(crate) async fn resolve_account(
                 "sigo login",
             ));
         };
-        let receipt = saved.receipt_id().to_owned();
+        let receipt = saved.receipt_id();
         (
             ActiveCredential {
                 kind: saved.kind,
@@ -252,13 +278,14 @@ pub(crate) async fn resolve_account(
         )
     })?;
     let session = fetch_account_identity(&client, &credential).await?;
+    let account = ResolvedUser::try_from(session.user)?;
     if check_local {
-        check_local_account(state_dir, &service, &session.user.id).await?;
+        check_local_account(state_dir, &service, &account.id).await?;
     }
     Ok(ResolvedAccount {
         service,
         credential,
-        account: session.user,
+        account,
         source,
         receipt_id,
     })
@@ -267,8 +294,8 @@ pub(crate) async fn resolve_account(
 async fn forget_local_replica_async(
     state_dir: &Path,
     service_origin: &str,
-    account_id: &str,
-    receipt_id: &str,
+    account_id: &AccountId,
+    receipt_id: &ReceiptId,
 ) {
     crate::workspace::forget_workspace_default(state_dir, service_origin, account_id);
     if let Ok(client) =
@@ -278,8 +305,8 @@ async fn forget_local_replica_async(
             .workspace_forget(
                 &sigo_protocol::workspaces::v1::ForgetRequest {
                     service: service_origin.to_owned(),
-                    account_id: account_id.to_owned(),
-                    receipt_id: receipt_id.to_owned(),
+                    account_id: account_id.to_string(),
+                    receipt_id: receipt_id.to_string(),
                 },
                 Duration::from_secs(5),
             )
@@ -354,6 +381,7 @@ pub async fn run_login(
     };
 
     let persist_result = async {
+        let account = ResolvedUser::try_from(account)?;
         let _linked = check_local_account(&state_dir, &service, &account.id).await?;
         if let Some(ref prev) = previous
             && prev.account_id != account.id
@@ -362,11 +390,20 @@ pub async fn run_login(
                 &state_dir,
                 service.as_str(),
                 &prev.account_id,
-                prev.receipt_id(),
+                &prev.receipt_id(),
             )
             .await;
         }
-        let receipt = Uuid::new_v4().to_string();
+        let receipt = Uuid::new_v4()
+            .to_string()
+            .parse::<ReceiptId>()
+            .map_err(|_| {
+                CliError::new(
+                    ErrorCode::Failed,
+                    "Could not save the account.",
+                    "sigo login",
+                )
+            })?;
         let to_store = StoredAccountCredential {
             kind: credential.kind,
             bearer: credential.bearer.clone(),
@@ -381,14 +418,14 @@ pub async fn run_login(
         {
             Ok(mode) => {
                 publish_completion_scope(&state_dir, service.as_str(), &account.id, &receipt);
-                Ok(mode)
+                Ok((mode, account))
             }
             Err(err) => Err(err),
         }
     }
     .await;
 
-    let mode = match persist_result {
+    let (mode, account) = match persist_result {
         Ok(mode) => mode,
         Err(err) => {
             if is_fresh_browser_session {
@@ -458,7 +495,7 @@ pub async fn run_logout(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
             &state_dir,
             service.as_str(),
             &prev.account_id,
-            prev.receipt_id(),
+            &prev.receipt_id(),
         )
         .await;
     }

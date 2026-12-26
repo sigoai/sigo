@@ -10,7 +10,9 @@ use super::{
     format_skill_markdown, get_official_skill, is_official_skill_slug, is_valid_skill_slug,
     normalize_skill_slug, parse_skill_markdown,
 };
+use super::{optional_id, parse_id};
 use crate::files::SkillFileStore;
+use sigo_types::id::BotId;
 
 impl SkillsServiceState {
     pub async fn fork_official_skill(
@@ -84,9 +86,8 @@ impl SkillsServiceState {
             .collect();
 
         let mut bindings = Vec::new();
-        if let Some(ref bid) = req.bot_id
-            && !bid.is_empty()
-        {
+        let bot_id = optional_id::<BotId>(req.bot_id.as_deref())?;
+        if let Some(bid) = &bot_id {
             bindings.push((bid.clone(), "__SELF__".to_owned(), true));
             bindings.push((bid.clone(), official.id.to_owned(), false));
         }
@@ -117,8 +118,8 @@ impl SkillsServiceState {
             .await?;
 
         self.sync_stored_skill_to_disk(&committed.skill).await?;
-        let bot_bindings = match req.bot_id.as_deref().filter(|s| !s.is_empty()) {
-            Some(bid) => Some(binding_map_for(&self.store.list_bot_bindings(bid).await?)),
+        let bot_bindings = match bot_id {
+            Some(bid) => Some(binding_map_for(&self.store.list_bot_bindings(&bid).await?)),
             None => None,
         };
         let detail = self
@@ -274,9 +275,8 @@ impl SkillsServiceState {
         };
 
         let mut bindings = Vec::new();
-        if let Some(ref bid) = req.bot_id
-            && !bid.is_empty()
-        {
+        let bot_id = optional_id::<BotId>(req.bot_id.as_deref())?;
+        if let Some(bid) = &bot_id {
             bindings.push((bid.clone(), "__SELF__".to_owned(), true));
         }
 
@@ -306,8 +306,8 @@ impl SkillsServiceState {
             .await?;
 
         self.sync_stored_skill_to_disk(&committed.skill).await?;
-        let bot_bindings = match req.bot_id.as_deref().filter(|s| !s.is_empty()) {
-            Some(bid) => Some(binding_map_for(&self.store.list_bot_bindings(bid).await?)),
+        let bot_bindings = match bot_id {
+            Some(bid) => Some(binding_map_for(&self.store.list_bot_bindings(&bid).await?)),
             None => None,
         };
         let detail = self
@@ -373,7 +373,7 @@ impl SkillsServiceState {
         if skill_id.is_empty() || skill_id.len() > 128 {
             return Err(SkillError::InvalidRequest("Invalid skillId.".to_owned()));
         }
-        let row = match self.store.get_skill_by_id(skill_id).await? {
+        let row = match self.store.get_skill_by_id(&parse_id(skill_id)?).await? {
             Some(r) => Some(r),
             None => self.store.get_skill_by_slug(skill_id).await?,
         };
@@ -382,10 +382,10 @@ impl SkillsServiceState {
                 "Skill \"{skill_id}\" not found."
             )));
         };
-        let version_id = req.version_id.as_deref().filter(|s| !s.is_empty());
+        let version_id = optional_id(req.version_id.as_deref())?;
         let Some(preview): Option<CascadeRevocationPreview> = self
             .store
-            .preview_cascade_revocation(&row.id, version_id)
+            .preview_cascade_revocation(&row.id, version_id.as_ref())
             .await?
         else {
             return Err(SkillError::NotFound(format!(
@@ -405,7 +405,7 @@ impl SkillsServiceState {
         if skill_id.is_empty() || skill_id.len() > 128 {
             return Err(SkillError::InvalidRequest("Invalid skillId.".to_owned()));
         }
-        let row = match self.store.get_skill_by_id(skill_id).await? {
+        let row = match self.store.get_skill_by_id(&parse_id(skill_id)?).await? {
             Some(r) => Some(r),
             None => self.store.get_skill_by_slug(skill_id).await?,
         };
@@ -414,7 +414,7 @@ impl SkillsServiceState {
                 "Skill \"{skill_id}\" not found."
             )));
         };
-        let version_id = req.version_id.as_deref().filter(|s| !s.is_empty());
+        let version_id = optional_id(req.version_id.as_deref())?;
         let reason = req
             .reason
             .as_deref()
@@ -423,7 +423,7 @@ impl SkillsServiceState {
             .unwrap_or("User-initiated cascade revocation");
         let Some(result): Option<CascadeRevocationResult> = self
             .store
-            .execute_cascade_revocation(&row.id, version_id, reason, self.now_ms())
+            .execute_cascade_revocation(&row.id, version_id.as_ref(), reason, self.now_ms())
             .await?
         else {
             return Err(SkillError::NotFound(format!(
@@ -433,7 +433,11 @@ impl SkillsServiceState {
 
         // Re-sync every affected skill on disk after single-transaction SQLite commit.
         for affected in &result.affected_skills {
-            if let Some(updated) = self.store.get_skill_by_id(&affected.skill_id).await? {
+            if let Some(updated) = self
+                .store
+                .get_skill_by_id(&parse_id(&affected.skill_id)?)
+                .await?
+            {
                 let _ = self.sync_stored_skill_to_disk(&updated).await;
             } else {
                 let _ = self.files.remove_synced_skill(&affected.slug).await;
@@ -452,7 +456,7 @@ impl SkillsServiceState {
         if skill_id.is_empty() || skill_id.len() > 128 {
             return Err(SkillError::InvalidRequest("Invalid skillId.".to_owned()));
         }
-        let versions = self.store.list_versions(skill_id).await?;
+        let versions = self.store.list_versions(&parse_id(skill_id)?).await?;
         Ok(ListSkillVersionsResponse { versions })
     }
 
@@ -479,7 +483,7 @@ impl SkillsServiceState {
 
     pub async fn get_skill_catalog(
         &self,
-        bot_id: Option<&str>,
+        bot_id: Option<&BotId>,
         checkout_root: Option<&str>,
         max_tokens: Option<u32>,
     ) -> Result<SkillCatalogSnapshot, SkillError> {
@@ -491,7 +495,7 @@ impl SkillsServiceState {
         &self,
         req: &GetSkillCatalogRequest,
     ) -> Result<GetSkillCatalogResponse, SkillError> {
-        let bot_id = req.bot_id.as_deref().filter(|s| !s.is_empty());
+        let bot_id = optional_id::<BotId>(req.bot_id.as_deref())?;
         let checkout_root = req.checkout_root.as_deref().filter(|s| !s.is_empty());
         if let Some(mt) = req.max_tokens
             && !(128..=8000).contains(&mt)
@@ -501,7 +505,7 @@ impl SkillsServiceState {
             ));
         }
         let catalog = self
-            .get_skill_catalog(bot_id, checkout_root, req.max_tokens)
+            .get_skill_catalog(bot_id.as_ref(), checkout_root, req.max_tokens)
             .await?;
         Ok(GetSkillCatalogResponse {
             catalog: Some(catalog),

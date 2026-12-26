@@ -2,6 +2,9 @@ use std::io::{self, Read as _};
 use std::time::Duration;
 
 use serde::Serialize;
+use sigo_records::WireId;
+
+enum FollowUp {}
 use sigo_host_core::LocalDaemonClient;
 
 use crate::codes::{ErrorCode, ExitCode};
@@ -15,7 +18,7 @@ const TIMEOUT: Duration = Duration::from_secs(8);
 struct AnswerReceipt {
     #[serde(rename = "type")]
     record_type: &'static str,
-    follow_up_id: String,
+    follow_up_id: WireId<FollowUp>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     needs_you: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -104,7 +107,7 @@ async fn save(
     output.result(
         &AnswerReceipt {
             record_type: "explainer_answer",
-            follow_up_id: result.follow_up_id,
+            follow_up_id: result.follow_up_id.into(),
             needs_you,
             checked,
         },

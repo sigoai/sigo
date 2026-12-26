@@ -10,6 +10,7 @@ use sigo_protocol::environment::v1::{
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
+use sigo_types::peer::PeerCredentials;
 
 use crate::initiator::PeerEnvironmentRpc;
 use crate::operations::{
@@ -29,7 +30,7 @@ fn missing_target() -> Trailer {
 impl PeerEnvironmentRpc {
     pub(crate) async fn reply_remote_agent_impl(
         &self,
-        caller_identity: Arc<dyn std::any::Any + Send + Sync>,
+        caller_identity: PeerCredentials,
         request: ReplyRemoteAgentRequest,
     ) -> Result<ReplyRemoteAgentResponse, Trailer> {
         let Some(target) = request.target else {
@@ -132,7 +133,7 @@ impl PeerEnvironmentRpc {
 
     pub(crate) async fn stop_remote_agent_impl(
         &self,
-        caller_identity: Arc<dyn std::any::Any + Send + Sync>,
+        caller_identity: PeerCredentials,
         request: StopRemoteAgentRequest,
     ) -> Result<StopRemoteAgentResponse, Trailer> {
         let Some(target) = request.target.clone() else {
@@ -234,7 +235,7 @@ impl PeerEnvironmentRpc {
 
     pub(crate) async fn send_remote_terminal_input_impl(
         &self,
-        caller_identity: Arc<dyn std::any::Any + Send + Sync>,
+        caller_identity: PeerCredentials,
         request: SendRemoteTerminalInputRequest,
     ) -> Result<SendRemoteTerminalInputResponse, Trailer> {
         let Some(target) = request.target else {
@@ -350,7 +351,7 @@ impl PeerEnvironmentRpc {
 
     pub(crate) async fn exec_remote_terminal_program_impl(
         &self,
-        caller_identity: Arc<dyn std::any::Any + Send + Sync>,
+        caller_identity: PeerCredentials,
         request: ExecRemoteTerminalProgramRequest,
     ) -> Result<ExecRemoteTerminalProgramResponse, Trailer> {
         let Some(target) = request.target else {
@@ -484,7 +485,7 @@ impl PeerEnvironmentRpc {
 
     pub(crate) async fn update_peer_environment_impl(
         &self,
-        caller_identity: Arc<dyn std::any::Any + Send + Sync>,
+        caller_identity: PeerCredentials,
         request: UpdatePeerEnvironmentRequest,
     ) -> Result<UpdatePeerEnvironmentResponse, Trailer> {
         let Some(target) = request.target else {

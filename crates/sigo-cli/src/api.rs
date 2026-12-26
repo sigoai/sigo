@@ -1,6 +1,8 @@
 //! Descriptor-driven `sigo api <procedure> [--yes]` calling any daemon Protobuf RPC
 //! dynamically using the compiled `FileDescriptorSet` from `proto/` (ADR-0063, ADR-0072).
 
+use sigo_types::id::DeviceId;
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use std::io::{self, IsTerminal, Read, Write};
 use std::time::Duration;
 
@@ -140,15 +142,9 @@ fn map_api_connect_error(err: LocalClientError) -> CliError {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ApiTerminalRef {
-    environment_id: String,
-    core_id: String,
-    address: String,
-}
-
-impl ApiTerminalRef {
-    fn is_valid(&self) -> bool {
-        !self.environment_id.is_empty() && !self.core_id.is_empty() && !self.address.is_empty()
-    }
+    environment_id: EnvironmentId,
+    core_id: CoreId,
+    address: TerminalId,
 }
 
 #[derive(Debug, Deserialize)]
@@ -350,16 +346,13 @@ fn validate_terminal_write_input(input: Value) -> Result<ApiTerminalWriteInput, 
         return Err(contract_usage_error());
     }
     match op {
-        ApiTerminalWriteOperation::Send { reference, text } => {
-            if !reference.is_valid()
-                || text.is_empty()
-                || text.len() > MAX_TERMINAL_INPUT_CHUNK_BYTES
-            {
+        ApiTerminalWriteOperation::Send { text, .. } => {
+            if text.is_empty() || text.len() > MAX_TERMINAL_INPUT_CHUNK_BYTES {
                 return Err(contract_usage_error());
             }
         }
-        ApiTerminalWriteOperation::Exec { reference, argv } => {
-            if !reference.is_valid() || argv.is_empty() || argv.iter().any(String::is_empty) {
+        ApiTerminalWriteOperation::Exec { argv, .. } => {
+            if argv.is_empty() || argv.iter().any(String::is_empty) {
                 return Err(contract_usage_error());
             }
         }
@@ -399,9 +392,9 @@ async fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<
             ApiTerminalWriteOperation::Send { reference, text } => {
                 let req = SendInputRequest {
                     reference: Some(TerminalRef {
-                        environment_id: reference.environment_id.clone(),
-                        core_id: reference.core_id.clone(),
-                        terminal_id: reference.address.clone(),
+                        environment_id: reference.environment_id.to_string(),
+                        core_id: reference.core_id.to_string(),
+                        terminal_id: reference.address.to_string(),
                     }),
                     data: text.into_bytes(),
                 };
@@ -435,9 +428,9 @@ async fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<
             ApiTerminalWriteOperation::Exec { reference, argv } => {
                 let req = ExecProgramRequest {
                     reference: Some(TerminalRef {
-                        environment_id: reference.environment_id.clone(),
-                        core_id: reference.core_id.clone(),
-                        terminal_id: reference.address.clone(),
+                        environment_id: reference.environment_id.to_string(),
+                        core_id: reference.core_id.to_string(),
+                        terminal_id: reference.address.to_string(),
                     }),
                     argv,
                     timeout_seconds: 10,
@@ -536,29 +529,21 @@ fn validate_agent_command_input(input: Value) -> Result<ApiAgentCommandInput, Cl
     }
     match op {
         ApiAgentOperation::List => {}
-        ApiAgentOperation::Wait { agent, timeout_ms } => {
-            if !agent.reference.is_valid() || *timeout_ms == 0 || *timeout_ms > MAX_AGENT_WAIT_MS {
+        ApiAgentOperation::Wait { timeout_ms, .. } => {
+            if *timeout_ms == 0 || *timeout_ms > MAX_AGENT_WAIT_MS {
                 return Err(contract_usage_error());
             }
         }
-        ApiAgentOperation::Reply { request, input } => {
-            if !request.reference.is_valid() {
+        ApiAgentOperation::Reply { input, .. } => match input {
+            ApiReplyInput::Text { text } if !is_valid_quick_reply_text(text) => {
                 return Err(contract_usage_error());
             }
-            match input {
-                ApiReplyInput::Text { text } if !is_valid_quick_reply_text(text) => {
-                    return Err(contract_usage_error());
-                }
-                ApiReplyInput::Key { key } if !is_valid_quick_reply_key(key) => {
-                    return Err(contract_usage_error());
-                }
-                _ => {}
+            ApiReplyInput::Key { key } if !is_valid_quick_reply_key(key) => {
+                return Err(contract_usage_error());
             }
-        }
+            _ => {}
+        },
         ApiAgentOperation::Stop { agent } => {
-            if !agent.reference.is_valid() {
-                return Err(contract_usage_error());
-            }
             if let Some(ref s) = agent.state
                 && parse_agent_state_str(s).is_none()
             {
@@ -670,9 +655,9 @@ async fn run_scoped_agent_command(
             ApiAgentOperation::Wait { agent, timeout_ms } => {
                 let req = WaitAgentRequest {
                     reference: Some(TerminalRef {
-                        environment_id: agent.reference.environment_id.clone(),
-                        core_id: agent.reference.core_id.clone(),
-                        terminal_id: agent.reference.address.clone(),
+                        environment_id: agent.reference.environment_id.to_string(),
+                        core_id: agent.reference.core_id.to_string(),
+                        terminal_id: agent.reference.address.to_string(),
                     }),
                     has_created_at: agent.created_at.is_some(),
                     created_at: agent.created_at.unwrap_or(0),
@@ -822,9 +807,9 @@ async fn run_scoped_agent_command(
                 let req = ReplyAgentRequest {
                     request: Some(ProtoAgentRequest {
                         reference: Some(TerminalRef {
-                            environment_id: request.reference.environment_id.clone(),
-                            core_id: request.reference.core_id.clone(),
-                            terminal_id: request.reference.address.clone(),
+                            environment_id: request.reference.environment_id.to_string(),
+                            core_id: request.reference.core_id.to_string(),
+                            terminal_id: request.reference.address.to_string(),
                         }),
                         created_at: request.created_at,
                         turn: request.turn,
@@ -874,9 +859,9 @@ async fn run_scoped_agent_command(
             ApiAgentOperation::Stop { agent } => {
                 let req = StopAgentRequest {
                     reference: Some(TerminalRef {
-                        environment_id: agent.reference.environment_id.clone(),
-                        core_id: agent.reference.core_id.clone(),
-                        terminal_id: agent.reference.address.clone(),
+                        environment_id: agent.reference.environment_id.to_string(),
+                        core_id: agent.reference.core_id.to_string(),
+                        terminal_id: agent.reference.address.to_string(),
                     }),
                     has_created_at: agent.created_at.is_some(),
                     created_at: agent.created_at.unwrap_or(0),
@@ -934,25 +919,25 @@ enum ApiOwnerDeviceInput {
     },
     #[serde(rename_all = "camelCase")]
     Approve {
-        device_id: String,
+        device_id: DeviceId,
         expected_code: Option<String>,
         expected_expires_at: Option<i64>,
     },
     #[serde(rename_all = "camelCase")]
     Deny {
-        device_id: String,
+        device_id: DeviceId,
     },
     #[serde(rename_all = "camelCase")]
     Confirm {
-        device_id: String,
+        device_id: DeviceId,
     },
     #[serde(rename_all = "camelCase")]
     Revoke {
-        device_id: String,
+        device_id: DeviceId,
     },
     #[serde(rename_all = "camelCase")]
     Restore {
-        device_id: String,
+        device_id: DeviceId,
     },
 }
 
@@ -1026,16 +1011,11 @@ async fn run_scoped_owner_device(
             }
             policy == "trust"
         }
-        ApiOwnerDeviceInput::Approve { device_id, .. }
-        | ApiOwnerDeviceInput::Deny { device_id }
-        | ApiOwnerDeviceInput::Confirm { device_id }
-        | ApiOwnerDeviceInput::Revoke { device_id }
-        | ApiOwnerDeviceInput::Restore { device_id } => {
-            if device_id.is_empty() {
-                return output.failure(&contract_usage_error());
-            }
-            true
-        }
+        ApiOwnerDeviceInput::Approve { .. }
+        | ApiOwnerDeviceInput::Deny { .. }
+        | ApiOwnerDeviceInput::Confirm { .. }
+        | ApiOwnerDeviceInput::Revoke { .. }
+        | ApiOwnerDeviceInput::Restore { .. } => true,
     };
 
     if mutating
@@ -1087,7 +1067,7 @@ async fn run_scoped_owner_device(
                 match client
                     .approve_owner_device(
                         &ApproveOwnerDeviceRequest {
-                            device_id,
+                            device_id: device_id.to_string(),
                             expected_code: code,
                             has_expected_approval,
                             expected_expires_at_ms: exp,

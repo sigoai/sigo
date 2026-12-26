@@ -5,6 +5,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
+use sigo_types::id::{
+    BotId, CliSessionId, DecisionCardId, OperationId, TaskId, ToolCallId, TurnId, TurnMessageId,
+};
 
 use crate::tasks::store::BotTask;
 use crate::turns::taint::ToolEffect;
@@ -12,9 +15,9 @@ use crate::turns::taint::ToolEffect;
 /// Durable row in `bot_turns`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnRecord {
-    pub id: String,
-    pub bot_id: String,
-    pub operation_id: String,
+    pub id: TurnId,
+    pub bot_id: BotId,
+    pub operation_id: OperationId,
     pub kind: String,
     pub status: String,
     pub tainted: bool,
@@ -22,8 +25,8 @@ pub struct TurnRecord {
     pub started_at: i64,
     pub finished_at: Option<i64>,
     pub steering_count: u32,
-    pub parked_card_id: Option<String>,
-    pub parked_call_id: Option<String>,
+    pub parked_card_id: Option<DecisionCardId>,
+    pub parked_call_id: Option<ToolCallId>,
     pub prompt_text: Option<String>,
     pub updated_at: i64,
 }
@@ -42,18 +45,18 @@ pub struct ToolExecutionResult {
 /// Durable row in `bot_tool_idempotency`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolIdempotencyRecord {
-    pub bot_id: String,
-    pub pi_tool_call_id: String,
-    pub turn_id: String,
+    pub bot_id: BotId,
+    pub pi_tool_call_id: ToolCallId,
+    pub turn_id: TurnId,
     pub tool_name: String,
     pub effect_class: ToolEffect,
     pub args_json: String,
     pub args_hash: String,
     pub status: String,
     pub result: Option<ToolExecutionResult>,
-    pub task_id: Option<String>,
+    pub task_id: Option<TaskId>,
     pub signal_key: Option<String>,
-    pub card_id: Option<String>,
+    pub card_id: Option<DecisionCardId>,
     pub tainted_at_call: bool,
     pub updated_at: i64,
 }
@@ -62,10 +65,10 @@ pub struct ToolIdempotencyRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DecisionCardView {
-    pub id: String,
-    pub bot_id: String,
+    pub id: DecisionCardId,
+    pub bot_id: BotId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub task_id: Option<String>,
+    pub task_id: Option<TaskId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_number: Option<u32>,
     pub kind: String,
@@ -89,13 +92,13 @@ pub struct DecisionCardView {
 /// Durable message row in `bot_turn_messages`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnMessageRecord {
-    pub id: String,
-    pub bot_id: String,
-    pub turn_id: String,
+    pub id: TurnMessageId,
+    pub bot_id: BotId,
+    pub turn_id: TurnId,
     pub seq: u32,
     pub role: String,
     pub tool_name: Option<String>,
-    pub tool_call_id: Option<String>,
+    pub tool_call_id: Option<ToolCallId>,
     pub content: String,
     pub tainted: bool,
     pub created_at: i64,
@@ -104,10 +107,10 @@ pub struct TurnMessageRecord {
 /// Persistent Coding plan session cursor in `bot_cli_cursors`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliCursorRecord {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub adapter: String,
     pub compaction_epoch: u32,
-    pub cli_session_id: String,
+    pub cli_session_id: CliSessionId,
     pub synced_message_count: u32,
     pub prefix_hash: String,
     pub updated_at: i64,
@@ -120,7 +123,7 @@ pub enum CliCursorResolution {
     Seed,
     /// Resume an existing provider session sending only messages starting at `delta_start_index`.
     Resume {
-        cli_session_id: String,
+        cli_session_id: CliSessionId,
         delta_start_index: usize,
     },
 }
@@ -138,15 +141,15 @@ pub struct InsertUserTurnOutcome {
 /// Parameters for creating a user turn and appending its `user_message` atomically.
 #[derive(Debug, Clone)]
 pub struct InsertUserTurnInput {
-    pub bot_id: String,
-    pub turn_id: String,
-    pub operation_id: String,
+    pub bot_id: BotId,
+    pub turn_id: TurnId,
+    pub operation_id: OperationId,
     pub display_text: String,
     pub prompt_text: String,
-    pub steered_turn_id: Option<String>,
+    pub steered_turn_id: Option<TurnId>,
     pub tainted: bool,
     pub taint_source: Option<String>,
-    pub reply_to_card_id: Option<String>,
+    pub reply_to_card_id: Option<DecisionCardId>,
     pub reply_to_title: Option<String>,
     pub now_ms: i64,
 }
@@ -154,9 +157,9 @@ pub struct InsertUserTurnInput {
 /// Parameters for atomically parking a turn behind a guardrail DecisionCard.
 #[derive(Debug, Clone)]
 pub struct ParkTurnDecisionInput {
-    pub bot_id: String,
-    pub turn_id: String,
-    pub call_id: String,
+    pub bot_id: BotId,
+    pub turn_id: TurnId,
+    pub call_id: ToolCallId,
     pub tool_name: String,
     pub effect: ToolEffect,
     pub args_json: String,
@@ -215,10 +218,10 @@ pub struct ResumedParkedTurn {
 /// Summary of startup crash recovery actions performed before accepting RPC traffic.
 #[derive(Debug, Clone, Default)]
 pub struct StartupRecoveryReport {
-    pub interrupted_turns: Vec<String>,
-    pub uncertain_tools: Vec<(String, String)>,
-    pub preserved_parked_turns: Vec<String>,
-    pub expired_cards: Vec<String>,
+    pub interrupted_turns: Vec<TurnId>,
+    pub uncertain_tools: Vec<(ToolCallId, String)>,
+    pub preserved_parked_turns: Vec<TurnId>,
+    pub expired_cards: Vec<DecisionCardId>,
 }
 
 pub struct OpenDecisionCardOutcome {

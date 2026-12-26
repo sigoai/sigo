@@ -1,12 +1,14 @@
 //! CLI Task commands: `sigo task list|view|create|edit|close|comment` (ADR-0063, SIGO-837).
 
+use sigo_types::id::{TaskCommentId, TaskId};
+use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_service_client::workspaces::WorkspaceRole;
 use sigo_workspace_replica::{
     COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, CacheInfo, ReplicaMutation, TaskComment,
     TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory,
@@ -20,10 +22,10 @@ use crate::codes::ErrorCode;
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
-    MutationData, PickerOption, TaskViewData, WorkspaceOperation, WorkspaceReply, cache_text,
-    can_choose_reference, choose_reference, open_workspace_web, preferred_workspace_selector,
-    read_catalog, resolve_live_task, sanitize_display, select_workspace, workspace_request,
-    workspace_role_text,
+    MutationData, PickerOption, TaskViewData, Workspace, WorkspaceOperation, WorkspaceReply,
+    cache_text, can_choose_reference, choose_reference, new_id, open_workspace_web,
+    preferred_workspace_selector, read_catalog, resolve_live_task, sanitize_display,
+    select_workspace, workspace_request, workspace_role_text,
 };
 
 #[derive(Debug, Default)]
@@ -87,8 +89,8 @@ struct TaskWriteQueuedRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
     operation: &'a str,
-    id: &'a str,
-    mutation_id: &'a str,
+    id: &'a WrittenId,
+    mutation_id: &'a WorkspaceMutationId,
     queued: bool,
 }
 
@@ -98,8 +100,8 @@ struct TaskWriteConfirmedTaskRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
     operation: &'a str,
-    id: &'a str,
-    mutation_id: &'a str,
+    id: &'a WrittenId,
+    mutation_id: &'a WorkspaceMutationId,
     queued: bool,
     task: &'a TaskRow,
 }
@@ -110,8 +112,8 @@ struct TaskWriteConfirmedCommentRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
     operation: &'a str,
-    id: &'a str,
-    mutation_id: &'a str,
+    id: &'a WrittenId,
+    mutation_id: &'a WorkspaceMutationId,
     queued: bool,
     comment: &'a TaskComment,
 }
@@ -147,7 +149,7 @@ fn assert_can_write(workspace: &Workspace) -> Result<(), CliError> {
 
 async fn read_statuses(
     state_dir: &Path,
-    workspace_id: &str,
+    workspace_id: &WorkspaceId,
 ) -> Result<Vec<TaskStatusRow>, CliError> {
     match workspace_request(
         state_dir,
@@ -205,7 +207,10 @@ async fn resolve_task_fields(
     if let Some(raw_status) = status {
         let statuses = read_statuses(state_dir, &workspace.id).await?;
         let resolved = resolve_status_argument(&statuses, raw_status)?;
-        map.insert("statusId".to_owned(), Value::String(resolved.id.clone()));
+        map.insert(
+            "statusId".to_owned(),
+            Value::String(resolved.id.to_string()),
+        );
     }
     if let Some(raw_owner) = owner {
         if raw_owner == "unassigned" {
@@ -253,13 +258,19 @@ async fn read_task_reference(
 ) -> Result<TaskViewData, CliError> {
     enum ParsedRef {
         Number { key: String, number: i64 },
-        Id(String),
+        Id(TaskId),
     }
 
     let parsed = if let Some((key, number)) = parse_task_identifier(selector) {
         ParsedRef::Number { key, number }
     } else if Uuid::parse_str(selector).is_ok() {
-        ParsedRef::Id(selector.to_owned())
+        ParsedRef::Id(selector.parse().map_err(|_| {
+            CliError::new(
+                ErrorCode::Usage,
+                "Use a Task number such as PAY-41 or its ID.",
+                "sigo task list",
+            )
+        })?)
     } else {
         return Err(CliError::new(
             ErrorCode::Usage,
@@ -300,7 +311,7 @@ async fn read_task_reference(
                 };
                 let identifier = format!("{key}-{number}");
                 let resolved =
-                    resolve_live_task(state_dir, &identifier, selected_id.as_deref()).await?;
+                    resolve_live_task(state_dir, &identifier, selected_id.as_ref()).await?;
                 match resolved {
                     Some(r) if r.status == "active" => (r.workspace_id, None, Some(r.task_id)),
                     _ => {
@@ -373,13 +384,13 @@ async fn choose_task(
         ));
     };
 
-    let options: Vec<PickerOption> = list
+    let options: Vec<_> = list
         .tasks
         .iter()
         .map(|row| PickerOption {
             value: row.id.clone(),
             label: sanitize_display(&row.title),
-            hint: Some(row.identifier.clone().unwrap_or_else(|| row.id.clone())),
+            hint: Some(row.identifier.clone().unwrap_or_else(|| row.id.to_string())),
         })
         .collect();
     let task_id = choose_reference("Task", &options, next)?;
@@ -402,13 +413,29 @@ async fn choose_task(
     }
 }
 
+#[derive(Serialize)]
+#[serde(untagged)]
+enum WrittenId {
+    Task(TaskId),
+    Comment(TaskCommentId),
+}
+
+impl std::fmt::Display for WrittenId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Task(id) => id.fmt(f),
+            Self::Comment(id) => id.fmt(f),
+        }
+    }
+}
+
 struct TaskWriteParams<'a> {
     state_dir: &'a Path,
     workspace: &'a Workspace,
     no_wait: bool,
     operation: &'static str,
     mutation_type: &'static str,
-    id: String,
+    id: WrittenId,
     payload: Value,
 }
 
@@ -425,7 +452,7 @@ async fn write_task(
         id,
         payload,
     } = params;
-    let mutation_id = Uuid::new_v4().to_string();
+    let mutation_id: WorkspaceMutationId = new_id()?;
     let mutation = ReplicaMutation {
         mutation_id: mutation_id.clone(),
         mutation_type: mutation_type.to_owned(),
@@ -454,7 +481,7 @@ async fn write_task(
             code: ErrorCode::Failed,
             message: "Could not confirm the Workspace write.".to_owned(),
             next: "sigo task list".to_owned(),
-            request_id: Some(mutation_id),
+            request_id: Some(mutation_id.to_string()),
             required_version: None,
         });
     };
@@ -468,7 +495,7 @@ async fn write_task(
                     code: ErrorCode::Failed,
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo task list".to_owned(),
-                    request_id: Some(mutation_id),
+                    request_id: Some(mutation_id.to_string()),
                     required_version: None,
                 });
             }
@@ -494,7 +521,7 @@ async fn write_task(
                     code: ErrorCode::Failed,
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo task list".to_owned(),
-                    request_id: Some(mutation_id),
+                    request_id: Some(mutation_id.to_string()),
                     required_version: None,
                 });
             }
@@ -533,7 +560,7 @@ async fn write_task(
                             "sigo task list",
                         )
                     })?;
-                let label = task.identifier.as_deref().unwrap_or(&task.id);
+                let label = task.identifier.as_deref().unwrap_or(task.id.as_str());
                 let text = format!("{label}  {}", sanitize_display(&task.title));
                 output.result(
                     &TaskWriteConfirmedTaskRecord {
@@ -635,7 +662,7 @@ pub async fn run_list(
         lines.push("No Tasks.".to_owned());
     } else {
         for row in &resolved_tasks {
-            let ident = row.identifier.as_deref().unwrap_or(&row.id);
+            let ident = row.identifier.as_deref().unwrap_or(row.id.as_str());
             let status_name = status_names
                 .get(row.status_id.as_str())
                 .map_or("", String::as_str);
@@ -696,7 +723,11 @@ pub async fn run_view(
     }
 
     let mut sections: Vec<String> = Vec::new();
-    let ident = result.task.identifier.as_deref().unwrap_or(&result.task.id);
+    let ident = result
+        .task
+        .identifier
+        .as_deref()
+        .unwrap_or(result.task.id.as_str());
     sections.push(format!("{ident}  {}", sanitize_display(&result.task.title)));
     sections.push(workspace_role_text(&result.workspace).to_owned());
     if let Some(ref st) = result.status {
@@ -764,7 +795,7 @@ pub async fn run_create(
     let workspace = select_workspace(&catalog.workspaces, selector, output.is_json())?;
     assert_can_write(&workspace)?;
 
-    let id = Uuid::new_v4().to_string();
+    let id: TaskId = new_id()?;
     let mut payload = resolve_task_fields(
         &state_dir,
         &workspace,
@@ -774,7 +805,7 @@ pub async fn run_create(
         opts.due_date.as_deref(),
     )
     .await?;
-    payload.insert("id".to_owned(), Value::String(id.clone()));
+    payload.insert("id".to_owned(), Value::String(id.to_string()));
     payload.insert("title".to_owned(), Value::String(title));
 
     write_task(
@@ -784,7 +815,7 @@ pub async fn run_create(
             no_wait: opts.no_wait,
             operation: "create",
             mutation_type: CREATE_TASK_MUTATION,
-            id,
+            id: WrittenId::Task(id),
             payload: Value::Object(payload),
         },
         output,
@@ -826,7 +857,7 @@ pub async fn run_edit(
             "sigo task edit --help",
         ));
     }
-    fields.insert("id".to_owned(), Value::String(viewed.task.id.clone()));
+    fields.insert("id".to_owned(), Value::String(viewed.task.id.to_string()));
 
     write_task(
         TaskWriteParams {
@@ -835,7 +866,7 @@ pub async fn run_edit(
             no_wait: opts.no_wait,
             operation: "edit",
             mutation_type: UPDATE_TASK_MUTATION,
-            id: viewed.task.id,
+            id: WrittenId::Task(viewed.task.id),
             payload: Value::Object(fields),
         },
         output,
@@ -873,7 +904,7 @@ pub async fn run_done(
             no_wait,
             operation: "done",
             mutation_type: UPDATE_TASK_MUTATION,
-            id: viewed.task.id,
+            id: WrittenId::Task(viewed.task.id),
             payload,
         },
         output,
@@ -893,7 +924,7 @@ pub async fn run_comment(
         read_task_reference(&state_dir, workspace_flag, &selector, output.is_json()).await?;
     assert_can_write(&viewed.workspace)?;
 
-    let id = Uuid::new_v4().to_string();
+    let id: TaskCommentId = new_id()?;
     let payload = json!({
         "id": id,
         "taskId": viewed.task.id,
@@ -906,7 +937,7 @@ pub async fn run_comment(
             no_wait,
             operation: "comment",
             mutation_type: COMMENT_TASK_MUTATION,
-            id,
+            id: WrittenId::Comment(id),
             payload,
         },
         output,
@@ -925,7 +956,8 @@ mod tests {
             .join("../../contexts/tasks/fixtures/resolve-task-statuses.json");
         let raw = std::fs::read_to_string(path).expect("read shared status fixture");
         let fixture: Value = serde_json::from_str(&raw).expect("parse shared status fixture");
-        serde_json::from_value(fixture["statuses"].clone()).expect("parse fixture statuses")
+        serde_json::from_value(fixture.get("statuses").expect("statuses").clone())
+            .expect("parse fixture statuses")
     }
 
     #[test]
@@ -933,14 +965,14 @@ mod tests {
         let mut statuses = default_task_statuses();
         let accepted = statuses
             .iter_mut()
-            .find(|status| status.id == "status_accepted")
+            .find(|status| status.id.as_str() == "status_accepted")
             .expect("accepted status");
         accepted.name = "Done".to_owned();
         accepted.name_key = "done".to_owned();
         accepted.description = "Work is finished".to_owned();
         accepted.position = 1;
         let mut closed = accepted.clone();
-        closed.id = "status_closed".to_owned();
+        closed.id = "status_closed".parse().unwrap();
         closed.name = "Closed".to_owned();
         closed.name_key = "closed".to_owned();
         closed.description = String::new();
@@ -950,7 +982,7 @@ mod tests {
         statuses.push(closed);
 
         let target = completed_status(&statuses).expect("accepted role target");
-        assert_eq!(target.id, "status_accepted");
+        assert_eq!(target.id.as_str(), "status_accepted");
         assert_eq!(target.name, "Done");
         assert_eq!(target.roles, vec![TaskStatusRole::Accepted]);
     }
@@ -968,7 +1000,8 @@ mod tests {
             let status = resolve_status_argument(&statuses, query)
                 .unwrap_or_else(|err| panic!("status {query} failed: {}", err.message));
             assert_eq!(
-                status.id, expected_id,
+                status.id.as_str(),
+                expected_id,
                 "status {query} resolved unexpectedly"
             );
         }

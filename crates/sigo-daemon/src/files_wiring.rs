@@ -63,7 +63,7 @@ async fn resolve_local_working_agents(
     if core_sessions.is_empty() {
         return Vec::new();
     }
-    let local_core_ids: std::collections::HashSet<String> =
+    let local_core_ids: std::collections::HashSet<sigo_types::id::CoreId> =
         core_sessions.iter().map(|(id, _, _)| id.clone()).collect();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut active = Vec::new();
@@ -83,7 +83,7 @@ async fn resolve_local_working_agents(
             }
             let cwd = entry.cwd.or_else(|| {
                 agents
-                    .terminal_cwds(entry.reference.core_id.as_str())
+                    .terminal_cwds(&entry.reference.core_id)
                     .remove(entry.reference.address.as_str())
             });
             let Some(cwd) = cwd.filter(|c| !c.is_empty()) else {
@@ -153,7 +153,7 @@ impl AgentActivityPort for DaemonAgentActivityPort {
 pub(crate) fn new_files_manager(
     streams: &TerminalStreamManager,
     agents: &AgentProjectionManager,
-    environment_id: impl Into<String>,
+    environment_id: sigo_types::id::EnvironmentId,
     tasks: TaskTracker,
 ) -> FilesManager {
     let config = Config::new(environment_id, tasks).with_clock(Arc::new(SystemClock));

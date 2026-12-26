@@ -24,7 +24,7 @@ pub enum EnqueueResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogSnapshot {
     pub workspaces: Vec<Workspace>,
-    pub default_id: Option<String>,
+    pub default_id: Option<sigo_types::id::WorkspaceId>,
     pub cache: CacheInfo,
 }
 

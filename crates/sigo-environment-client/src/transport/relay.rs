@@ -757,7 +757,7 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
         let header = OpenHeader {
             method: METHOD_TERMINAL_RECORDS.to_owned(),
             deadline_ms: 0,
-            trace_id: new_trace_id(),
+            trace_id: new_trace_id().to_string(),
         };
         let metadata = encode_open_header(&header);
         let stream = session
@@ -1474,7 +1474,7 @@ mod tests {
     ) {
         tokio::spawn(async move {
             let static_key = StaticEnvironmentKey {
-                environment_id: env_id,
+                environment_id: env_id.parse().unwrap(),
                 public_key: pub_point,
                 private_scalar: SecretKey32::new(priv_scalar),
             };

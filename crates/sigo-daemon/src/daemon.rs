@@ -263,7 +263,7 @@ impl RunningDaemon {
 
         let envelope = HandoffEnvelope {
             version: HANDOFF_FORMAT_VERSION,
-            daemon_id: self.streams.daemon_id(),
+            daemon_id: self.streams.daemon_id().into_inner(),
             generation: self.streams.generation().saturating_add(1),
             listener_fd,
             socket_path: socket_path.to_string_lossy().into_owned(),

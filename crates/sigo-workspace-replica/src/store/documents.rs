@@ -1,6 +1,8 @@
 use rusqlite::{OptionalExtension, params};
 use sigo_service_client::workspaces::WorkspaceRole;
 use sigo_store::StoreError;
+use sigo_types::id::DocumentId;
+use sigo_types::id::WorkspaceId;
 use sigo_types::time::UnixMs;
 use std::collections::HashMap;
 
@@ -19,7 +21,7 @@ impl WorkspaceReplicaStore {
     pub async fn read_document_list(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
     ) -> Result<Result<DocumentListSnapshot, ReadContentError>, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
@@ -27,13 +29,13 @@ impl WorkspaceReplicaStore {
         let now_ms = self.now_ms();
         self.backend
             .read(move |conn| {
-                if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 }
                 let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 };
-                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace_id)?
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
@@ -44,10 +46,10 @@ impl WorkspaceReplicaStore {
                 let overlay = if workspace.role == WorkspaceRole::Guest {
                     Vec::new()
                 } else {
-                    read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
+                    read_mutation_overlay(conn, &scope_id, &workspace_id, seq)?
                 };
                 let queued = queued_documents(&overlay, workspace.role);
-                let mut documents: HashMap<String, WorkspaceDocumentListItem> = HashMap::new();
+                let mut documents: HashMap<DocumentId, WorkspaceDocumentListItem> = HashMap::new();
                 for item in queued.into_values() {
                     if item.deleted_at.is_none() {
                         documents.insert(item.id.clone(), item);
@@ -86,8 +88,8 @@ impl WorkspaceReplicaStore {
     pub async fn read_document_view(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
-        document_id: &str,
+        workspace_id: &WorkspaceId,
+        document_id: &DocumentId,
     ) -> Result<Result<DocumentViewSnapshot, ReadContentError>, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
@@ -96,13 +98,13 @@ impl WorkspaceReplicaStore {
         let now_ms = self.now_ms();
         self.backend
             .read(move |conn| {
-                if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 }
                 let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 };
-                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace_id)?
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
@@ -114,7 +116,12 @@ impl WorkspaceReplicaStore {
                     .query_row(
                         "SELECT data FROM replica_entities
                      WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-                        params![scope_id, workspace.id, DOCUMENTS_COLLECTION, document_id],
+                        params![
+                            scope_id,
+                            workspace.id,
+                            DOCUMENTS_COLLECTION,
+                            document_id.as_str()
+                        ],
                         |r| r.get(0),
                     )
                     .optional()?;
@@ -128,7 +135,7 @@ impl WorkspaceReplicaStore {
                     let overlay = if workspace.role == WorkspaceRole::Guest {
                         Vec::new()
                     } else {
-                        read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
+                        read_mutation_overlay(conn, &scope_id, &workspace_id, seq)?
                     };
                     queued_documents(&overlay, workspace.role).remove(&document_id)
                 };

@@ -1,5 +1,7 @@
+use crate::types::WorkspaceScopeKey;
 use rusqlite::{TransactionBehavior, params};
 use sigo_store::StoreError;
+use sigo_types::id::WorkspaceId;
 
 use super::helpers::{
     apply_replica_change_tx, read_task_checkpoint, read_workspace_tx, update_workspace_metadata,
@@ -17,7 +19,7 @@ impl WorkspaceReplicaStore {
     pub(crate) async fn stage_pull(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &sigo_types::id::WorkspaceId,
+        workspace_id: &WorkspaceId,
         response: sigo_service_client::workspaces::StreamedPull,
         cancel: tokio::sync::watch::Receiver<bool>,
     ) -> Result<sigo_service_client::workspaces::StreamedPullHeader, crate::sync::PullOutcome> {
@@ -30,8 +32,8 @@ impl WorkspaceReplicaStore {
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())?
-                    || read_workspace_tx(&tx, &scope_id, workspace.as_str())?.is_none()
+                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())?
+                    || read_workspace_tx(&tx, &scope_id, &workspace)?.is_none()
                 {
                     return Ok(Err(PullOutcome::Unavailable));
                 }
@@ -53,7 +55,7 @@ impl WorkspaceReplicaStore {
                             SnapshotItemError::from(err.to_string())
                         })?;
                     if let Some(entity) = entity {
-                        insert_staging(&tx, &scope_id, workspace.as_str(), vec![entity])
+                        insert_staging(&tx, &scope_id, &workspace, vec![entity])
                             .map_err(|err| SnapshotItemError::from(err.to_string()))?;
                     }
                     Ok(())
@@ -73,7 +75,7 @@ impl WorkspaceReplicaStore {
     pub async fn begin_snapshot_staging(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
     ) -> Result<SyncResult, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
@@ -81,7 +83,7 @@ impl WorkspaceReplicaStore {
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
                     return Ok(SyncResult::Unavailable);
                 }
                 if read_workspace_tx(&tx, &scope_id, &workspace_id)?.is_none() {
@@ -89,7 +91,7 @@ impl WorkspaceReplicaStore {
                 }
                 tx.execute(
                 "DELETE FROM replica_snapshot_staging WHERE scope_id = ?1 AND workspace_id = ?2",
-                params![scope_id, workspace_id],
+                params![scope_id, workspace_id.as_str()],
             )?;
                 tx.commit()?;
                 Ok(SyncResult::Ok)
@@ -99,7 +101,7 @@ impl WorkspaceReplicaStore {
     pub async fn stage_snapshot_chunk(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         entries: Vec<ReplicaEntity>,
     ) -> Result<SyncResult, StoreError> {
         if entries.is_empty() {
@@ -111,7 +113,7 @@ impl WorkspaceReplicaStore {
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
                     return Ok(SyncResult::Unavailable);
                 }
                 if read_workspace_tx(&tx, &scope_id, &workspace_id)?.is_none() {
@@ -126,7 +128,7 @@ impl WorkspaceReplicaStore {
     pub async fn commit_staged_snapshot(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         seq: i64,
         metadata: WorkspaceSyncMetadata,
     ) -> Result<SyncResult, StoreError> {
@@ -137,7 +139,7 @@ impl WorkspaceReplicaStore {
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
                     return Ok(SyncResult::Unavailable);
                 }
                 let Some(workspace) = read_workspace_tx(&tx, &scope_id, &workspace_id)? else {
@@ -147,22 +149,22 @@ impl WorkspaceReplicaStore {
                 tx.execute(
                     "UPDATE replica_sync SET needs_content_snapshot = 0
                  WHERE scope_id = ?1 AND workspace_id = ?2",
-                    params![scope_id, workspace_id],
+                    params![scope_id, workspace_id.as_str()],
                 )?;
                 tx.execute(
                     "DELETE FROM replica_entities WHERE scope_id = ?1 AND workspace_id = ?2",
-                    params![scope_id, workspace_id],
+                    params![scope_id, workspace_id.as_str()],
                 )?;
                 tx.execute(
                 "INSERT INTO replica_entities (scope_id, workspace_id, collection, id, number, data)
                  SELECT scope_id, workspace_id, collection, id, number, data
                  FROM replica_snapshot_staging
                  WHERE scope_id = ?1 AND workspace_id = ?2",
-                params![scope_id, workspace_id],
+                params![scope_id, workspace_id.as_str()],
             )?;
                 tx.execute(
                 "DELETE FROM replica_snapshot_staging WHERE scope_id = ?1 AND workspace_id = ?2",
-                params![scope_id, workspace_id],
+                params![scope_id, workspace_id.as_str()],
             )?;
                 update_workspace_metadata(&tx, &scope_id, &workspace, &metadata)?;
                 tx.commit()?;
@@ -174,7 +176,7 @@ impl WorkspaceReplicaStore {
     pub async fn abort_snapshot_staging(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
     ) -> Result<(), StoreError> {
         let scope_id = scope.scope_key();
         let workspace_id = workspace_id.to_owned();
@@ -182,7 +184,7 @@ impl WorkspaceReplicaStore {
             .write(move |conn| {
                 conn.execute(
                 "DELETE FROM replica_snapshot_staging WHERE scope_id = ?1 AND workspace_id = ?2",
-                params![scope_id, workspace_id],
+                params![scope_id, workspace_id.as_str()],
             )?;
                 Ok(())
             })
@@ -191,7 +193,7 @@ impl WorkspaceReplicaStore {
     pub async fn apply_snapshot(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         seq: i64,
         entries: Vec<ReplicaEntity>,
         metadata: WorkspaceSyncMetadata,
@@ -221,7 +223,7 @@ impl WorkspaceReplicaStore {
     pub async fn apply_delta(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         seq: i64,
         change: Option<ReplicaChange>,
     ) -> Result<SyncResult, StoreError> {
@@ -232,7 +234,7 @@ impl WorkspaceReplicaStore {
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
                     return Ok(SyncResult::Unavailable);
                 }
                 if read_workspace_tx(&tx, &scope_id, &workspace_id)?.is_none() {
@@ -260,7 +262,7 @@ impl WorkspaceReplicaStore {
     pub async fn confirm_sync(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         metadata: WorkspaceSyncMetadata,
         seq: Option<i64>,
     ) -> Result<SyncResult, StoreError> {
@@ -271,7 +273,7 @@ impl WorkspaceReplicaStore {
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
                     return Ok(SyncResult::Unavailable);
                 }
                 let Some(workspace) = read_workspace_tx(&tx, &scope_id, &workspace_id)? else {
@@ -295,8 +297,8 @@ impl WorkspaceReplicaStore {
 
 fn insert_staging(
     tx: &rusqlite::Transaction<'_>,
-    scope_id: &str,
-    workspace_id: &str,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
     entries: Vec<ReplicaEntity>,
 ) -> Result<(), StoreError> {
     let mut stmt = tx.prepare_cached(
@@ -308,7 +310,7 @@ fn insert_staging(
     for entry in entries {
         stmt.execute(params![
             scope_id,
-            workspace_id,
+            workspace_id.as_str(),
             entry.collection,
             entry.id,
             entry.number,

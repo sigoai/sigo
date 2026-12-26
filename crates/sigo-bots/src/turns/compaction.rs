@@ -1,5 +1,6 @@
 //! Context compaction, verbatim ConstraintLedger verification, token budgeting, and
 //! UTF-8-safe tool output truncation.
+use sigo_types::id::{BotId, ConstraintId};
 
 use std::collections::BTreeMap;
 
@@ -11,7 +12,7 @@ use super::taint::sha256_hex;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConstraintLedgerEntry {
-    pub id: String,
+    pub id: ConstraintId,
     pub text: String,
     pub source_quote: String,
     pub recorded_at: i64,
@@ -22,7 +23,7 @@ pub struct ConstraintLedgerEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConstraintCandidate {
-    pub id: Option<String>,
+    pub id: Option<ConstraintId>,
     pub text: String,
     pub source_quote: String,
 }
@@ -31,7 +32,7 @@ pub struct ConstraintCandidate {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompactionMirrorRecord {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub compaction_epoch: u32,
     pub summary: String,
     pub constraints: Vec<ConstraintLedgerEntry>,
@@ -85,7 +86,7 @@ pub(crate) fn verify_constraint_candidates(
     now_ms: i64,
     existing: &[ConstraintLedgerEntry],
 ) -> Vec<ConstraintLedgerEntry> {
-    let mut merged: BTreeMap<String, ConstraintLedgerEntry> = BTreeMap::new();
+    let mut merged: BTreeMap<ConstraintId, ConstraintLedgerEntry> = BTreeMap::new();
     for entry in existing {
         merged.insert(entry.id.clone(), entry.clone());
     }
@@ -95,10 +96,12 @@ pub(crate) fn verify_constraint_candidates(
         if quote.is_empty() || text.is_empty() || !transcript_text.contains(quote) {
             continue;
         }
-        let id = candidate.id.clone().unwrap_or_else(|| {
+        let Some(id) = candidate.id.clone().or_else(|| {
             let digest = sha256_hex(quote.as_bytes());
-            format!("constraint_{}", &digest[..12])
-        });
+            format!("constraint_{}", &digest[..12]).parse().ok()
+        }) else {
+            continue;
+        };
         merged.insert(
             id.clone(),
             ConstraintLedgerEntry {

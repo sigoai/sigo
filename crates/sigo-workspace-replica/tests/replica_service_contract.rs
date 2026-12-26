@@ -115,8 +115,8 @@ impl ReplicaCredentialPort for FakeCredentialPort {
             self.reads.fetch_add(1, Ordering::SeqCst);
             (service == SERVICE).then(|| StoredReplicaCredential {
                 bearer: SecretString::new("fixture-bearer".to_owned()),
-                account_id: "acct-1".to_owned(),
-                receipt_id: "rcpt-1".to_owned(),
+                account_id: "acct-1".parse().unwrap(),
+                receipt_id: "rcpt-1".parse().unwrap(),
             })
         })
     }
@@ -145,7 +145,7 @@ fn scope() -> WorkspaceReplicaScope {
     WorkspaceReplicaScope {
         service: SERVICE.to_owned(),
         account_id: AccountId::try_from("acct-1".to_owned()).unwrap(),
-        receipt_id: Some("rcpt-1".to_owned()),
+        receipt_id: Some("rcpt-1".parse().unwrap()),
     }
 }
 
@@ -208,7 +208,7 @@ async fn seed_replica(dir: &Path, clock: Arc<FakeClock>) {
         .unwrap(),
     );
     store
-        .apply_snapshot(&scope, "ws-sim", 1, entities, slog_meta())
+        .apply_snapshot(&scope, &"ws-sim".parse().unwrap(), 1, entities, slog_meta())
         .await
         .unwrap();
     store.close().await;
@@ -369,9 +369,9 @@ async fn resume_pending_outbox_runs_in_owned_tracker_and_shutdown_waits() {
             store
                 .enqueue(
                     &scope,
-                    "ws-sim",
+                    &"ws-sim".parse().unwrap(),
                     sigo_workspace_replica::ReplicaMutation {
-                        mutation_id: Uuid::new_v4().to_string(),
+                        mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                         mutation_type: "tasks.create".to_owned(),
                         payload: serde_json::json!({
                             "id": Uuid::new_v4().to_string(),

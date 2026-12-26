@@ -135,3 +135,25 @@ where
         self.state.remove_mcp_server(request).await
     }
 }
+
+use super::{BotId, ConnectionId, invalid_request};
+pub(super) fn parse_bot_id(raw: Option<&str>) -> Result<Option<BotId>, Trailer> {
+    raw.map(BotId::try_from)
+        .transpose()
+        .map_err(|_| invalid_request("Invalid botId."))
+}
+
+pub(super) fn parse_connection_id(raw: &str) -> Result<ConnectionId, Trailer> {
+    raw.parse()
+        .map_err(|_| invalid_request("Invalid connectionId."))
+}
+
+pub(super) fn parse_tool_ids(
+    req: &ExecuteConnectorToolRequest,
+) -> Result<(BotId, ConnectionId), Trailer> {
+    let bot_id = req
+        .bot_id
+        .parse()
+        .map_err(|_| invalid_request("Invalid botId."))?;
+    Ok((bot_id, parse_connection_id(&req.connection_id)?))
+}

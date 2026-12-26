@@ -1,5 +1,7 @@
 //! Live catalog refresh, workspace stream, outbox and freshness coordination.
 
+use crate::types::WorkspaceScopeKey;
+use sigo_types::id::WorkspaceId;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -130,7 +132,7 @@ impl WorkspaceReplicaManager {
         &self,
         store: &WorkspaceReplicaStore,
         credential: &ReplicaCredential,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
     ) {
         if !self.ensure_live(store, credential).await {
             return;
@@ -414,10 +416,10 @@ impl WorkspaceReplicaManager {
             if let Some(scope) = guard.scopes.get_mut(&key)
                 && let Some(ref mut live) = scope.live
             {
-                let stale_ids: Vec<String> = live
+                let stale_ids: Vec<WorkspaceId> = live
                     .streams
                     .keys()
-                    .filter(|id| !retained.contains(*id))
+                    .filter(|id| !retained.contains(id.as_str()))
                     .cloned()
                     .collect();
                 for id in stale_ids {
@@ -475,7 +477,7 @@ impl WorkspaceReplicaManager {
         &self,
         store: &WorkspaceReplicaStore,
         credential: &ReplicaCredential,
-        scope_key: &str,
+        scope_key: &WorkspaceScopeKey,
     ) -> Result<(), ReplicaError> {
         let already_synced = {
             let guard = self.inner.state.lock_unpoisoned();
@@ -518,8 +520,8 @@ impl WorkspaceReplicaManager {
         &self,
         store: &WorkspaceReplicaStore,
         credential: &ReplicaCredential,
-        scope_key: &str,
-        workspace_id: &str,
+        scope_key: &WorkspaceScopeKey,
+        workspace_id: &WorkspaceId,
     ) -> Result<(), ReplicaError> {
         let stream_caught_up = {
             let guard = self.inner.state.lock_unpoisoned();

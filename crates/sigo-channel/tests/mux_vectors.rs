@@ -617,14 +617,14 @@ async fn noise_session_rekeys_after_one_hour_and_continues_working() {
     let (client, host) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
     let init_cfg = InitiatorConfig::new(
         EnvironmentKey {
-            environment_id: "rekey-time-env".into(),
+            environment_id: "rekey-time-env".parse().unwrap(),
             public_key: rs_pub,
         },
         device,
     );
     let mut resp_cfg = ResponderConfig::new(
         ResponderKeySelector::Static(StaticEnvironmentKey {
-            environment_id: "rekey-time-env".into(),
+            environment_id: "rekey-time-env".parse().unwrap(),
             public_key: rs_pub,
             private_scalar: rs_scalar.into(),
         }),

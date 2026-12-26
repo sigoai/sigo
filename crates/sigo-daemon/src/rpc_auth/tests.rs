@@ -55,11 +55,11 @@ use crate::rpc_server::serve_authenticated_mux_session;
 use sigo_access::{RelayDeviceContext, SessionCaller};
 use sigo_host_core::load_or_rotate_channel_keys;
 use sigo_host_core::{EnvironmentStore, ensure_private_socket_dir};
-use sigo_types::id::DeviceId;
+use sigo_types::id::{DeviceId, EnvironmentId};
 
 fn make_rpc_wiring(
     state_dir: &std::path::Path,
-    env_id: &str,
+    env_id: &EnvironmentId,
 ) -> Arc<crate::rpc_router::DaemonWiring> {
     use sigo_host_core::SupervisionRegistry;
 
@@ -96,7 +96,7 @@ fn make_rpc_wiring(
     let files = crate::files_wiring::new_files_manager(
         &streams,
         &agents,
-        env_id,
+        env_id.clone(),
         tokio_util::task::TaskTracker::new(),
     );
     Arc::new(crate::rpc_router::DaemonWiring {
@@ -336,7 +336,7 @@ struct Daemon {
     passed: Capabilities,
     live_streams: Arc<AtomicUsize>,
     state_dir: PathBuf,
-    environment_id: String,
+    environment_id: EnvironmentId,
     identity: Arc<EnvironmentSigner>,
     stop: watch::Sender<bool>,
 }
@@ -352,7 +352,7 @@ impl Daemon {
     fn start(allow_remote_writes: bool) -> Self {
         let state_dir = PathBuf::from("/tmp").join(format!("sigo-rpc-auth-{}", Uuid::new_v4()));
         ensure_private_socket_dir(&state_dir).unwrap();
-        let environment_id = Uuid::new_v4().to_string();
+        let environment_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
         let mut state = make_rpc_wiring(&state_dir, &environment_id);
         Arc::get_mut(&mut state).unwrap().allow_remote_writes = allow_remote_writes;
         let passed = Capabilities::default();
@@ -407,20 +407,15 @@ impl Daemon {
     /// Opens a Noise NK Relay channel and returns its client, mux session, and device ID.
     async fn connect_device_session(&self, trusted: bool) -> (RpcClient, MuxSession, DeviceId) {
         let signer = AwsLcDeviceSigner::generate().unwrap();
-        let device_id: DeviceId = identify_channel_device(&signer.public_key())
-            .parse()
-            .unwrap();
+        let device_id = identify_channel_device(&signer.public_key()).unwrap();
         let access = &self.router.host().access;
         if trusted {
             crate::test_support::trust_device(&self.state_dir, access, &device_id).await;
         }
-        let keys = load_or_rotate_channel_keys(
-            &self.state_dir,
-            &self.environment_id.parse().unwrap(),
-            &self.identity,
-        )
-        .await
-        .unwrap();
+        let keys =
+            load_or_rotate_channel_keys(&self.state_dir, &self.environment_id, &self.identity)
+                .await
+                .unwrap();
         let (client, server) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
         tokio::spawn(accept_relay_channel(
             server,
@@ -951,7 +946,7 @@ async fn runtime_internal_service_is_never_mounted_and_unconditionally_rejected_
     // 2. Even if mounted explicitly, DaemonAuthorizer unconditionally rejects every caller.
     let state_dir = PathBuf::from("/tmp").join(format!("sigo-rpc-internal-{}", Uuid::new_v4()));
     ensure_private_socket_dir(&state_dir).unwrap();
-    let environment_id = Uuid::new_v4().to_string();
+    let environment_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
     let state = make_rpc_wiring(&state_dir, &environment_id);
     let mounted = Daemon {
         router: DaemonRouter::new_with(
@@ -1507,7 +1502,13 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     let env_store = EnvironmentStore::new(&state_dir);
     let env_id = env_store.load_or_create_environment_id().await.unwrap();
     env_store
-        .save_account_link_at("https://service.example", "acct-1", 1, None, None)
+        .save_account_link_at(
+            "https://service.example",
+            &"acct-1".parse().unwrap(),
+            1,
+            None,
+            None,
+        )
         .await
         .unwrap();
 
@@ -1528,13 +1529,11 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     let router = DaemonRouter::new(&state);
 
     let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-    let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &identity)
+    let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
         .await
         .unwrap();
     let device = AwsLcDeviceSigner::generate().unwrap();
-    let device_id: DeviceId = identify_channel_device(&device.public_key())
-        .parse()
-        .unwrap();
+    let device_id = identify_channel_device(&device.public_key()).unwrap();
     crate::test_support::trust_device(&state_dir, &state.access, &device_id).await;
 
     let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
@@ -1572,7 +1571,13 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
 
     // Re-link the Computer to another Account while the old Relay session stays open.
     env_store
-        .save_account_link_at("https://service.example", "acct-2", 2, None, None)
+        .save_account_link_at(
+            "https://service.example",
+            &"acct-2".parse().unwrap(),
+            2,
+            None,
+            None,
+        )
         .await
         .unwrap();
 

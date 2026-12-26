@@ -1,5 +1,7 @@
 //! CLI Document commands: `sigo document list|view|create|edit` (ADR-0063, ADR-0069, SIGO-852).
 
+use sigo_types::id::DocumentId;
+use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
 use std::collections::BTreeMap;
 use std::io::{IsTerminal, Read, Write};
 use std::path::Path;
@@ -13,14 +15,13 @@ use sigo_service_client::documents::{
     ConflictChoice, DocumentBlockConflict, DocumentConflictDecision, DocumentEditErrorCode,
     SaveDocumentEditInput, SaveDocumentEditResult,
 };
-use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_service_client::workspaces::WorkspaceRole;
 use sigo_service_client::{ServiceClient, ServiceError};
 use sigo_workspace_replica::{
     CREATE_DOCUMENT_MUTATION, CacheInfo, ReplicaMutation, WorkspaceDocument,
     WorkspaceDocumentListItem, create_document_id, document_link_reference, find_linked_document,
     generate_trailing_sort_key, validate_replica_mutation,
 };
-use uuid::Uuid;
 
 use crate::account::resolve_account;
 use crate::child_env::{EditorError, MAX_DOCUMENT_MARKDOWN_BYTES, launch_editor};
@@ -29,9 +30,10 @@ use crate::failure::{FailureContext, service_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
-    DocumentListData, MutationData, PickerOption, WorkspaceOperation, WorkspaceReply, cache_text,
-    can_choose_reference, choose_reference, open_workspace_web, preferred_workspace_selector,
-    read_catalog, sanitize_display, select_workspace, workspace_request, workspace_role_text,
+    DocumentListData, MutationData, PickerOption, Workspace, WorkspaceOperation, WorkspaceReply,
+    cache_text, can_choose_reference, choose_reference, new_id, open_workspace_web,
+    preferred_workspace_selector, read_catalog, sanitize_display, select_workspace,
+    workspace_request, workspace_role_text,
 };
 
 const DOCUMENT_EDIT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -74,8 +76,8 @@ struct DocumentViewRecord<'a> {
 struct DocumentCreateRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
-    id: &'a str,
-    mutation_id: &'a str,
+    id: &'a DocumentId,
+    mutation_id: &'a WorkspaceMutationId,
     queued: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     document: Option<&'a WorkspaceDocumentListItem>,
@@ -86,7 +88,7 @@ struct DocumentCreateRecord<'a> {
 struct DocumentEditRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
-    id: &'a str,
+    id: &'a DocumentId,
     markdown: &'a str,
 }
 
@@ -103,7 +105,7 @@ async fn selected_workspace(
 
 async fn list_documents(
     state_dir: &Path,
-    workspace_id: &str,
+    workspace_id: &WorkspaceId,
 ) -> Result<DocumentListData, CliError> {
     match workspace_request(
         state_dir,
@@ -128,7 +130,7 @@ fn choose_document<'a>(
 ) -> Result<&'a WorkspaceDocumentListItem, CliError> {
     if let Some(exact) = documents
         .iter()
-        .find(|entry| entry.id == selector)
+        .find(|entry| entry.id.as_str() == selector)
         .or_else(|| find_linked_document(documents, selector))
     {
         return Ok(exact);
@@ -351,17 +353,17 @@ pub async fn run_view(
     let list = list_documents(&state_dir, &workspace.id).await?;
     let chosen = match selector {
         None => {
-            let options: Vec<PickerOption> = list
+            let options: Vec<_> = list
                 .documents
                 .iter()
                 .map(|entry| PickerOption {
                     value: entry.id.clone(),
                     label: sanitize_display(&entry.title),
-                    hint: Some(entry.id.clone()),
+                    hint: Some(entry.id.to_string()),
                 })
                 .collect();
             let picked = choose_reference("Document", &options, next)?;
-            choose_document(&list.documents, &picked)?.clone()
+            choose_document(&list.documents, picked.as_str())?.clone()
         }
         Some(raw) => choose_document(&list.documents, raw)?.clone(),
     };
@@ -478,7 +480,7 @@ async fn create_with_parent_id(
     workspace: Workspace,
     title: &str,
     opts: &DocumentCreateOptions,
-    parent_id: Option<String>,
+    parent_id: Option<DocumentId>,
     existing_docs: &[WorkspaceDocumentListItem],
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
@@ -501,15 +503,21 @@ async fn create_with_parent_id(
         }
     }
 
-    let id = create_document_id();
+    let id: DocumentId = create_document_id().parse().map_err(|_| {
+        CliError::new(
+            ErrorCode::Failed,
+            "Could not create the Document.",
+            "sigo document list",
+        )
+    })?;
     let sort_key = generate_trailing_sort_key(max_sort_key);
-    let mutation_id = Uuid::new_v4().to_string();
+    let mutation_id: WorkspaceMutationId = new_id()?;
     let mut payload = Map::new();
-    payload.insert("id".to_owned(), Value::String(id.clone()));
+    payload.insert("id".to_owned(), Value::String(id.to_string()));
     payload.insert("title".to_owned(), Value::String(trimmed_title.to_owned()));
     payload.insert("sortKey".to_owned(), Value::String(sort_key));
     if let Some(pid) = parent_id {
-        payload.insert("parentId".to_owned(), Value::String(pid));
+        payload.insert("parentId".to_owned(), Value::String(pid.into_inner()));
     }
 
     let mutation = ReplicaMutation {
@@ -540,7 +548,7 @@ async fn create_with_parent_id(
             code: ErrorCode::Failed,
             message: "Could not confirm the Workspace write.".to_owned(),
             next: "sigo document list".to_owned(),
-            request_id: Some(mutation_id),
+            request_id: Some(mutation_id.to_string()),
             required_version: None,
         });
     };
@@ -554,7 +562,7 @@ async fn create_with_parent_id(
                     code: ErrorCode::Failed,
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo document list".to_owned(),
-                    request_id: Some(mutation_id),
+                    request_id: Some(mutation_id.to_string()),
                     required_version: None,
                 });
             }
@@ -579,7 +587,7 @@ async fn create_with_parent_id(
                     code: ErrorCode::Failed,
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo document list".to_owned(),
-                    request_id: Some(mutation_id),
+                    request_id: Some(mutation_id.to_string()),
                     required_version: None,
                 });
             }
@@ -642,8 +650,8 @@ pub async fn run_edit(
     let snapshot = client
         .get_document_edit(
             account.credential.bearer.expose_secret(),
-            &workspace.id,
-            &id,
+            workspace.id.as_str(),
+            id.as_str(),
         )
         .await
         .map_err(|err| map_document_edit_service_error(err, &id, false))?;
@@ -683,8 +691,8 @@ pub async fn run_edit(
         let save_result = client
             .save_document_edit(
                 account.credential.bearer.expose_secret(),
-                &workspace.id,
-                &id,
+                workspace.id.as_str(),
+                id.as_str(),
                 &input,
             )
             .await
@@ -749,7 +757,7 @@ pub async fn run_edit(
     }
 }
 
-fn map_document_edit_service_error(err: ServiceError, id: &str, saving: bool) -> CliError {
+fn map_document_edit_service_error(err: ServiceError, id: &DocumentId, saving: bool) -> CliError {
     CliError::from_domain(
         service_failure(err),
         FailureContext::DocumentEditor {
@@ -765,7 +773,7 @@ mod tests {
 
     fn sample_doc(id: &str, title: &str) -> WorkspaceDocumentListItem {
         sigo_workspace_replica::create_workspace_document_list_item(
-            id.to_owned(),
+            id.parse().unwrap(),
             title.to_owned(),
             None,
             None,
@@ -794,19 +802,23 @@ mod tests {
         assert_eq!(
             choose_document(&docs, "field-guide-111111111111")
                 .unwrap()
-                .id,
+                .id
+                .as_str(),
             "11111111-1111-4111-8111-111111111111"
         );
         assert_eq!(
-            choose_document(&docs, "111111111111").unwrap().id,
+            choose_document(&docs, "111111111111").unwrap().id.as_str(),
             "11111111-1111-4111-8111-111111111111"
         );
         assert_eq!(
-            choose_document(&docs, "  FIELD GUIDE ").unwrap().id,
+            choose_document(&docs, "  FIELD GUIDE ")
+                .unwrap()
+                .id
+                .as_str(),
             "11111111-1111-4111-8111-111111111111"
         );
         assert_eq!(
-            choose_document(&docs, "中文操作手册").unwrap().id,
+            choose_document(&docs, "中文操作手册").unwrap().id.as_str(),
             "44444444-4444-4444-8444-444444444444"
         );
 

@@ -6,9 +6,7 @@
 
 use std::collections::VecDeque;
 
-use crate::WireId;
 use serde::{Deserialize, Serialize};
-use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use thiserror::Error;
 
 /// Terminal record-set revision announced in downstream `hello`. Peers must match it exactly.
@@ -82,13 +80,8 @@ impl TerminalRecordError {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TerminalReference {
-    pub environment_id: WireId<EnvironmentId>,
-    pub core_id: WireId<CoreId>,
-    pub address: WireId<TerminalId>,
-}
+mod terminal_reference;
+pub use terminal_reference::TerminalReference;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalGrid {

@@ -321,7 +321,9 @@ pub async fn open_noise_with_refresh(
             .ok_or(RelayInitiatorError::Signer)?;
         let mut cfg = InitiatorConfig::new(
             EnvironmentKey {
-                environment_id: target_id.to_owned(),
+                environment_id: target_id.parse().map_err(|_| {
+                    RelayInitiatorError::Failed(HandshakeError::InvalidIdentifier.to_string())
+                })?,
                 public_key: static_key,
             },
             signer,
@@ -665,7 +667,7 @@ mod tests {
         reply: Vec<u8>,
     ) -> ResponderConfig {
         let static_key = StaticEnvironmentKey {
-            environment_id: env_id.to_owned(),
+            environment_id: env_id.parse().unwrap(),
             private_scalar: sigo_types::secret::SecretKey32::new(private_key),
             public_key,
         };

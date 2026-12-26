@@ -4,6 +4,7 @@
 //! receipt revocation, Guest rejection, and optimistic read overlays with soft-delete tombstones
 //! (ADR-0085 section 2, P0 item 4).
 
+use sigo_types::id::{DocumentId, ProjectId, TaskId};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -34,7 +35,7 @@ fn scope(service: &str, account: &str, receipt: &str) -> WorkspaceReplicaScope {
     WorkspaceReplicaScope {
         service: service.to_owned(),
         account_id: AccountId::try_from(account.to_owned()).unwrap(),
-        receipt_id: Some(receipt.to_owned()),
+        receipt_id: Some(receipt.parse().unwrap()),
     }
 }
 
@@ -84,7 +85,7 @@ fn task_value(
 fn document_value(id: &str, title: &str, deleted: bool) -> Value {
     json!({
         "id": id,
-        "shortId": document_short_id_from_id(id),
+        "shortId": document_short_id_from_id(&id.parse().unwrap()),
         "title": title,
         "parentId": null,
         "projectId": null,
@@ -247,9 +248,9 @@ fn snapshot_entries(variant: u8) -> Vec<ReplicaEntity> {
 struct WsModel {
     key: String,
     role: WorkspaceRole,
-    tasks: HashMap<String, TaskRow>,
-    documents: HashMap<String, WorkspaceDocumentListItem>,
-    projects: HashMap<String, WorkspaceProject>,
+    tasks: HashMap<TaskId, TaskRow>,
+    documents: HashMap<DocumentId, WorkspaceDocumentListItem>,
+    projects: HashMap<ProjectId, WorkspaceProject>,
     statuses: Vec<TaskStatusRow>,
 }
 
@@ -306,7 +307,7 @@ enum ModelOutcome {
 
 #[derive(Debug, Clone)]
 struct ModelEntry {
-    scope_key: String,
+    scope_key: WorkspaceScopeKey,
     workspace_id: String,
     mutation: ReplicaMutation,
     queued_at: i64,
@@ -341,7 +342,7 @@ struct Model {
     checkpoints: HashMap<String, i64>,
     outbox: Vec<ModelEntry>,
     staged: HashMap<String, Vec<ReplicaEntity>>,
-    revoked: HashSet<String>,
+    revoked: HashSet<WorkspaceScopeKey>,
     account_by_ws: HashMap<String, String>,
 }
 
@@ -394,15 +395,15 @@ impl Model {
         }
     }
 
-    fn overlay_tasks(&self, workspace_id: &str) -> HashMap<String, TaskRow> {
+    fn overlay_tasks(&self, workspace_id: &str) -> HashMap<TaskId, TaskRow> {
         let ws = &self.workspaces[workspace_id];
-        let mut rows: HashMap<String, TaskRow> = ws.tasks.clone();
+        let mut rows: HashMap<TaskId, TaskRow> = ws.tasks.clone();
         let statuses = self.statuses(workspace_id);
         let default_status_id = statuses
             .iter()
             .find(|status| status.roles.contains(&TaskStatusRole::NewTask))
             .map(|status| status.id.clone())
-            .unwrap_or_default();
+            .unwrap();
         let account_id = self.account_for(workspace_id);
         for entry in self.overlay_entries(workspace_id) {
             let mutation = &entry.mutation;
@@ -424,9 +425,9 @@ impl Model {
                         .min();
                     let manual_order_key = leading_manual_order_key(first);
                     rows.insert(
-                        id.to_owned(),
+                        id.parse().unwrap(),
                         TaskRow {
-                            id: id.to_owned(),
+                            id: id.parse().unwrap(),
                             number: None,
                             identifier: None,
                             title: obj
@@ -437,8 +438,9 @@ impl Model {
                             status_id: obj
                                 .get("statusId")
                                 .and_then(Value::as_str)
-                                .unwrap_or(&default_status_id)
-                                .to_owned(),
+                                .unwrap_or(default_status_id.as_str())
+                                .parse()
+                                .unwrap(),
                             priority: obj
                                 .get("priority")
                                 .and_then(Value::as_str)
@@ -447,7 +449,7 @@ impl Model {
                             owner_id: obj
                                 .get("ownerId")
                                 .and_then(Value::as_str)
-                                .map(ToOwned::to_owned),
+                                .map(|id| id.parse().unwrap()),
                             due_date: obj
                                 .get("dueDate")
                                 .and_then(Value::as_str)
@@ -465,11 +467,11 @@ impl Model {
                             project_id: obj
                                 .get("projectId")
                                 .and_then(Value::as_str)
-                                .map(ToOwned::to_owned),
+                                .map(|id| id.parse().unwrap()),
                             parent_task_id: obj
                                 .get("parentTaskId")
                                 .and_then(Value::as_str)
-                                .map(ToOwned::to_owned),
+                                .map(|id| id.parse().unwrap()),
                             sub_task_order_key: None,
                             manual_order_key,
                             label_ids: vec![],
@@ -489,7 +491,7 @@ impl Model {
                             title.clone_into(&mut current.title);
                         }
                         if let Some(status_id) = obj.get("statusId").and_then(Value::as_str) {
-                            status_id.clone_into(&mut current.status_id);
+                            current.status_id = status_id.parse().unwrap();
                         }
                         if let Some(priority) = obj
                             .get("priority")
@@ -499,13 +501,13 @@ impl Model {
                             current.priority = priority;
                         }
                         if let Some(owner) = obj.get("ownerId") {
-                            current.owner_id = owner.as_str().map(ToOwned::to_owned);
+                            current.owner_id = owner.as_str().map(|id| id.parse().unwrap());
                         }
                         if let Some(due) = obj.get("dueDate") {
                             current.due_date = due.as_str().map(ToOwned::to_owned);
                         }
                         if let Some(project) = obj.get("projectId") {
-                            current.project_id = project.as_str().map(ToOwned::to_owned);
+                            current.project_id = project.as_str().map(|id| id.parse().unwrap());
                         }
                         current.updated_at = entry.queued_at;
                     }
@@ -577,19 +579,19 @@ impl Model {
             };
             if comments
                 .iter()
-                .any(|comment: &TaskComment| comment.id == id)
+                .any(|comment: &TaskComment| comment.id.as_str() == id)
             {
                 continue;
             }
             comments.push(TaskComment {
-                id: id.to_owned(),
-                task_id: task_id.to_owned(),
+                id: id.parse().unwrap(),
+                task_id: task_id.parse().unwrap(),
                 body: obj
                     .get("body")
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned(),
-                author_id: account_id.to_owned(),
+                author_id: account_id.parse().unwrap(),
                 created_at: entry.queued_at,
             });
         }
@@ -599,9 +601,9 @@ impl Model {
     fn expected_document_overlay(
         &self,
         workspace_id: &str,
-    ) -> HashMap<String, WorkspaceDocumentListItem> {
+    ) -> HashMap<DocumentId, WorkspaceDocumentListItem> {
         let ws = &self.workspaces[workspace_id];
-        let mut docs: HashMap<String, WorkspaceDocumentListItem> = HashMap::new();
+        let mut docs: HashMap<DocumentId, WorkspaceDocumentListItem> = HashMap::new();
         if ws.role != WorkspaceRole::Guest {
             for entry in self.overlay_entries(workspace_id) {
                 if entry.mutation.mutation_type != CREATE_DOCUMENT_MUTATION {
@@ -620,19 +622,20 @@ impl Model {
                     .trim()
                     .to_owned();
                 docs.insert(
-                    id.to_owned(),
+                    id.parse().unwrap(),
                     WorkspaceDocumentListItem {
-                        id: id.to_owned(),
-                        short_id: document_short_id_from_id(id).unwrap_or_default(),
+                        id: id.parse().unwrap(),
+                        short_id: document_short_id_from_id(&id.parse().unwrap())
+                            .unwrap_or_default(),
                         parent_id: obj
                             .get("parentId")
                             .and_then(Value::as_str)
-                            .map(ToOwned::to_owned),
+                            .map(|id| id.parse().unwrap()),
                         sort_key: String::new(),
                         project_id: obj
                             .get("projectId")
                             .and_then(Value::as_str)
-                            .map(ToOwned::to_owned),
+                            .map(|id| id.parse().unwrap()),
                         title,
                         icon: obj
                             .get("icon")
@@ -671,7 +674,11 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
             assert!(store.receipt_revoked(&scope).await.unwrap());
             assert_eq!(store.catalog(&scope).await.unwrap(), None);
             let result = store
-                .read_task_list(&scope, workspace_id, &TaskFilters::default())
+                .read_task_list(
+                    &scope,
+                    &workspace_id.parse().unwrap(),
+                    &TaskFilters::default(),
+                )
                 .await
                 .unwrap();
             assert_eq!(result, Err(ReadContentError::WorkspaceUnavailable));
@@ -681,7 +688,11 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
             continue;
         }
         let task_list = store
-            .read_task_list(&scope, workspace_id, &TaskFilters::default())
+            .read_task_list(
+                &scope,
+                &workspace_id.parse().unwrap(),
+                &TaskFilters::default(),
+            )
             .await
             .unwrap()
             .expect("synced workspace");
@@ -694,7 +705,7 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
         for task_id in overlay_tasks.keys() {
             let expected_task = overlay_tasks.get(task_id);
             let actual = store
-                .read_task_view(&scope, workspace_id, None, Some(task_id))
+                .read_task_view(&scope, &workspace_id.parse().unwrap(), None, Some(task_id))
                 .await
                 .unwrap();
             match expected_task {
@@ -706,9 +717,9 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
                     );
                     assert_eq!(
                         snapshot.comments,
-                        model.expected_comments(workspace_id, task_id)
+                        model.expected_comments(workspace_id, task_id.as_str())
                     );
-                    let expected_project = task.project_id.as_deref().and_then(|project_id| {
+                    let expected_project = task.project_id.as_ref().and_then(|project_id| {
                         model
                             .workspaces
                             .get(workspace_id)
@@ -732,7 +743,7 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
 
         let expected_docs = model.expected_document_overlay(workspace_id);
         let actual_docs = store
-            .read_document_list(&scope, workspace_id)
+            .read_document_list(&scope, &workspace_id.parse().unwrap())
             .await
             .unwrap()
             .expect("synced workspace");
@@ -772,13 +783,17 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
                 overlay.map(|doc| (doc.title.clone(), doc.short_id.clone()))
             };
             let actual = store
-                .read_document_view(&scope, workspace_id, doc_id)
+                .read_document_view(
+                    &scope,
+                    &workspace_id.parse().unwrap(),
+                    &doc_id.parse().unwrap(),
+                )
                 .await
                 .unwrap();
             match expected {
                 Some((title, short_id)) => {
                     let snapshot = actual.expect("active document");
-                    assert_eq!(snapshot.document.id, doc_id);
+                    assert_eq!(snapshot.document.id, doc_id.parse().unwrap());
                     assert_eq!(snapshot.document.title, title);
                     assert_eq!(snapshot.document.short_id, short_id);
                     assert_eq!(snapshot.document.markdown, "");
@@ -795,7 +810,7 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
             .collect();
         sort_workspace_projects(&mut expected_projects);
         let actual_projects = store
-            .read_project_list(&scope, workspace_id)
+            .read_project_list(&scope, &workspace_id.parse().unwrap())
             .await
             .unwrap()
             .expect("synced workspace");
@@ -805,7 +820,7 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
         );
         for base in model.workspaces[workspace_id].projects.values() {
             let view = store
-                .read_project_view(&scope, workspace_id, &base.id)
+                .read_project_view(&scope, &workspace_id.parse().unwrap(), base.id.as_str())
                 .await
                 .unwrap()
                 .expect("project view");
@@ -895,7 +910,7 @@ async fn setup() -> (WorkspaceReplicaStore, Model, Arc<FakeClock>) {
             store
                 .apply_snapshot(
                     &scope,
-                    id,
+                    &id.parse().unwrap(),
                     0,
                     entries.clone(),
                     WorkspaceSyncMetadata {
@@ -1116,7 +1131,7 @@ fn apply_change_to_model(model: &mut Model, workspace_id: &str, change: &Change)
             task.identifier = task
                 .number
                 .map(|number| format_task_identifier(&ws.key, number));
-            ws.tasks.insert(task_id.to_owned(), task);
+            ws.tasks.insert(task_id.parse().unwrap(), task);
         }
         Change::DeleteTask { id } => {
             ws.tasks.remove(TASK_IDS[id % TASK_IDS.len()]);
@@ -1141,7 +1156,7 @@ fn build_mutation(mid: u8, kind: u8, variant: u8) -> ReplicaMutation {
     let mutation_id = mutation_id(mid);
     match kind % 4 {
         0 => ReplicaMutation {
-            mutation_id: mutation_id.clone(),
+            mutation_id: mutation_id.clone().parse().unwrap(),
             mutation_type: CREATE_TASK_MUTATION.to_owned(),
             payload: json!({
                 "id": format!("task-{mutation_id}"),
@@ -1149,7 +1164,7 @@ fn build_mutation(mid: u8, kind: u8, variant: u8) -> ReplicaMutation {
             }),
         },
         1 => ReplicaMutation {
-            mutation_id,
+            mutation_id: mutation_id.parse().unwrap(),
             mutation_type: UPDATE_TASK_MUTATION.to_owned(),
             payload: json!({
                 "id": TASK_IDS[variant as usize % TASK_IDS.len()],
@@ -1157,7 +1172,7 @@ fn build_mutation(mid: u8, kind: u8, variant: u8) -> ReplicaMutation {
             }),
         },
         2 => ReplicaMutation {
-            mutation_id: mutation_id.clone(),
+            mutation_id: mutation_id.clone().parse().unwrap(),
             mutation_type: COMMENT_TASK_MUTATION.to_owned(),
             payload: json!({
                 "id": mutation_id,
@@ -1166,7 +1181,7 @@ fn build_mutation(mid: u8, kind: u8, variant: u8) -> ReplicaMutation {
             }),
         },
         _ => ReplicaMutation {
-            mutation_id,
+            mutation_id: mutation_id.parse().unwrap(),
             mutation_type: CREATE_DOCUMENT_MUTATION.to_owned(),
             payload: json!({
                 "id": DOC_IDS[variant as usize % DOC_IDS.len()],
@@ -1195,7 +1210,7 @@ proptest! {
                     let scope = Model::scope_for(target.workspace_id);
                     let (store_change, _entity, _collection) = build_change(change);
                     let actual = store
-                        .apply_delta(&scope, target.workspace_id, seq, store_change).await
+                        .apply_delta(&scope, &target.workspace_id.parse().unwrap(), seq, store_change).await
                         .unwrap();
                     let expected = if model.is_revoked(target.workspace_id) {
                         SyncResult::Unavailable
@@ -1218,7 +1233,7 @@ proptest! {
                     let scope = Model::scope_for(target.workspace_id);
                     let entries = snapshot_entries(variant);
                     let begin = store
-                        .begin_snapshot_staging(&scope, target.workspace_id).await
+                        .begin_snapshot_staging(&scope, &target.workspace_id.parse().unwrap()).await
                         .unwrap();
                     if model.is_revoked(target.workspace_id) {
                         prop_assert_eq!(begin, SyncResult::Unavailable);
@@ -1227,7 +1242,7 @@ proptest! {
                         for chunk in entries.chunks(3) {
                             prop_assert_eq!(
                                 store
-                                    .stage_snapshot_chunk(&scope, target.workspace_id, chunk.to_vec()).await
+                                    .stage_snapshot_chunk(&scope, &target.workspace_id.parse().unwrap(), chunk.to_vec()).await
                                     .unwrap(),
                                 SyncResult::Ok
                             );
@@ -1248,7 +1263,7 @@ proptest! {
                                     store
                                         .commit_staged_snapshot(
                                             &scope,
-                                            target.workspace_id,
+                                            &target.workspace_id.parse().unwrap(),
                                             commit_seq,
                                             metadata
                                         ).await
@@ -1264,7 +1279,7 @@ proptest! {
                             }
                             1 => {
                                 store
-                                    .abort_snapshot_staging(&scope, target.workspace_id).await
+                                    .abort_snapshot_staging(&scope, &target.workspace_id.parse().unwrap()).await
                                     .unwrap();
                                 model.staged.remove(target.workspace_id);
                             }
@@ -1277,7 +1292,7 @@ proptest! {
                     let scope = Model::scope_for(target.workspace_id);
                     let mutation = build_mutation(mid, kind, variant);
                     let actual = store
-                        .enqueue(&scope, target.workspace_id, mutation.clone()).await
+                        .enqueue(&scope, &target.workspace_id.parse().unwrap(), mutation.clone()).await
                         .unwrap();
                     let expected = if model.is_revoked(target.workspace_id) {
                         EnqueueResult::Unavailable
@@ -1328,7 +1343,7 @@ proptest! {
                                     expected_entry.mutation.mutation_id.clone()
                                 );
                                 prop_assert_eq!(
-                                    store_entry.workspace_id.clone(),
+                                    store_entry.workspace_id.to_string(),
                                     expected_entry.workspace_id.clone()
                                 );
                                 prop_assert_eq!(

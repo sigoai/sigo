@@ -1,6 +1,7 @@
 //! Protobuf `sigo.connectors.v1.ConnectorsService` RPC handlers inside `sigo-runtime` (ADR-0031,
 //! ADR-0072). Every handler acquires a `RuntimeActivityTracker` active lease so idle exit never
 //! interrupts in-flight OAuth exchanges, MCP inspections, or tool calls.
+use sigo_types::id::{BotId, ConnectionId, EnvironmentId};
 
 use std::sync::{Arc, Mutex};
 
@@ -49,10 +50,10 @@ const OAUTH_STATE_TTL_MS: i64 = 15 * 60 * 1000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BotConnectorToolRoute {
     FirstParty {
-        connection_id: String,
+        connection_id: ConnectionId,
     },
     RemoteMcpDirect {
-        connection_id: String,
+        connection_id: ConnectionId,
         remote_tool_name: String,
     },
 }
@@ -94,7 +95,7 @@ impl ConnectorsServiceState {
         sqlite: SqliteStore,
         activity: Arc<dyn ActivityPort>,
     ) -> Result<Self, ConnectorsError> {
-        let environment_id = config.environment_id.as_str().to_owned();
+        let environment_id = config.environment_id;
         let store = ConnectorStore::open(sqlite, &config.state_dir, environment_id).await?;
         let _ = store
             .quarantine_unreadable_connections(config.clock.now().0)
@@ -124,7 +125,7 @@ impl ConnectorsServiceState {
     /// Exports a Bot's Connector grants for a Bot migration bundle.
     pub fn export_bot_grants(
         conn: &rusqlite::Connection,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<Vec<crate::ConnectorMigrationGrant>, sigo_store::StoreError> {
         crate::migration::export_bot_grants(conn, bot_id)
     }
@@ -132,8 +133,8 @@ impl ConnectorsServiceState {
     /// Imports a Bot's Connector grants inside an existing Bot migration transaction.
     pub fn import_bot_grants(
         conn: &rusqlite::Connection,
-        environment_id: &str,
-        bot_id: &str,
+        environment_id: &EnvironmentId,
+        bot_id: &BotId,
         grants: &[crate::ConnectorMigrationGrant],
         now_ms: sigo_types::time::UnixMs,
     ) -> Result<(), sigo_store::StoreError> {
@@ -155,14 +156,14 @@ impl ConnectorsServiceState {
     }
 
     /// Returns the active first-party and approved remote MCP tools granted to `bot_id`.
-    pub async fn bot_tools(&self, bot_id: &str) -> Result<BotConnectorTools, ConnectorsError> {
+    pub async fn bot_tools(&self, bot_id: &BotId) -> Result<BotConnectorTools, ConnectorsError> {
         let Ok(connections) = self.store.list_connections().await else {
             return Ok(BotConnectorTools::default());
         };
         let Ok(grants) = self.store.list_grants(Some(bot_id)).await else {
             return Ok(BotConnectorTools::default());
         };
-        let active_grants: std::collections::HashSet<String> = grants
+        let active_grants: std::collections::HashSet<ConnectionId> = grants
             .into_iter()
             .filter(|g| g.level != "off")
             .map(|g| g.connection_id)
@@ -234,13 +235,7 @@ impl ConnectorsServiceState {
     }
 }
 
-fn is_valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-}
+use rpc::{parse_bot_id, parse_connection_id};
 
 fn is_valid_grant_level(level: &str) -> bool {
     matches!(level, "off" | "read" | "write")
@@ -250,7 +245,7 @@ fn invalid_request(message: impl Into<String>) -> Trailer {
     Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 
-fn connection_not_found(connection_id: &str) -> Trailer {
+fn connection_not_found(connection_id: &ConnectionId) -> Trailer {
     Trailer::error(
         StatusCode::NotFound,
         codes::CONNECTION_NOT_FOUND,

@@ -1,11 +1,12 @@
 //! Construction-time configuration and narrow constructor-injected Ports for `sigo-routines`.
 
+use sigo_types::id::{BotId, EnvironmentId};
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use sigo_store::SqliteStore;
 use sigo_types::error::DomainError;
-use sigo_types::id::BotId;
 use sigo_types::time::{Clock, SystemClock, UnixMs};
 
 /// RAII lease guard keeping the owning Runtime process from idle-exiting during routine work.
@@ -29,7 +30,7 @@ pub trait BotDirectoryPort: Send + Sync + 'static {
 #[derive(Clone)]
 pub struct Config {
     pub state_dir: PathBuf,
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub sqlite: SqliteStore,
     pub clock: Arc<dyn Clock>,
     pub activity: Arc<dyn RoutineActivityPort>,
@@ -39,14 +40,14 @@ pub struct Config {
 impl Config {
     pub fn new(
         state_dir: impl Into<PathBuf>,
-        environment_id: impl Into<String>,
+        environment_id: EnvironmentId,
         sqlite: SqliteStore,
         activity: Arc<dyn RoutineActivityPort>,
         bots: Arc<dyn BotDirectoryPort>,
     ) -> Self {
         Self {
             state_dir: state_dir.into(),
-            environment_id: environment_id.into(),
+            environment_id,
             sqlite,
             clock: Arc::new(SystemClock),
             activity,

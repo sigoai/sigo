@@ -1,3 +1,5 @@
+use crate::short_id::ProjectShortId;
+use sigo_types::id::{AccountId, ProjectId};
 use std::collections::HashSet;
 
 use serde_json::{Map, Value};
@@ -44,16 +46,17 @@ pub fn is_valid_short_id(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-pub fn project_short_id(id: &str) -> String {
+pub fn project_short_id(id: &ProjectId) -> ProjectShortId {
+    let id = id.as_str();
     if id.len() >= 13 && id.is_char_boundary(8) && id.is_char_boundary(9) && id.is_char_boundary(13)
     {
         let mut out = String::with_capacity(12);
         out.push_str(&id[0..8]);
         out.push_str(&id[9..13]);
         out.make_ascii_lowercase();
-        out
+        out.into()
     } else {
-        String::new()
+        ProjectShortId::default()
     }
 }
 
@@ -63,7 +66,7 @@ pub fn project_restore_deadline(deleted_at: i64) -> i64 {
 
 pub fn can_restore_project(
     project: &WorkspaceProject,
-    account_id: Option<&str>,
+    account_id: Option<&AccountId>,
     role: WorkspaceRole,
     now: i64,
 ) -> bool {
@@ -75,9 +78,7 @@ pub fn can_restore_project(
     }
     match role {
         WorkspaceRole::Owner => true,
-        WorkspaceRole::Member => {
-            account_id.is_some() && account_id == project.deleted_by.as_deref()
-        }
+        WorkspaceRole::Member => account_id.is_some() && account_id == project.deleted_by.as_ref(),
         WorkspaceRole::Guest => false,
     }
 }
@@ -556,12 +557,12 @@ pub fn validate_project_mutation(
 /// `createWorkspaceProject` in `project-contract.ts`.
 pub fn create_workspace_project_from_payload(
     payload: &Value,
-    actor_id: Option<&str>,
+    actor_id: Option<&AccountId>,
     now: i64,
 ) -> Option<WorkspaceProject> {
     let normalized = normalize_create_project_payload(payload).ok()?;
     let obj = normalized.as_object()?;
-    let id = obj.get("id")?.as_str()?.to_owned();
+    let id = obj.get("id")?.as_str()?.parse().ok()?;
     let short_id = project_short_id(&id);
     let name = obj.get("name")?.as_str()?.to_owned();
     let summary = obj
@@ -590,7 +591,7 @@ pub fn create_workspace_project_from_payload(
         .unwrap_or(ProjectStatus::Planned);
     let lead_account_id = match obj.get("leadAccountId") {
         None => actor_id.map(ToOwned::to_owned),
-        Some(Value::String(s)) => Some(s.clone()),
+        Some(Value::String(s)) => Some(s.parse().ok()?),
         Some(_) => None,
     };
     let target_date = obj
@@ -653,7 +654,7 @@ pub fn update_fields_from_payload(payload: &Value) -> Option<ProjectUpdateFields
         .and_then(ProjectStatus::parse);
     let lead_account_id = obj
         .get("leadAccountId")
-        .map(|v| v.as_str().map(ToOwned::to_owned));
+        .map(|v| v.as_str().and_then(|id| id.parse().ok()));
     let target_date = obj
         .get("targetDate")
         .map(|v| v.as_str().map(ToOwned::to_owned));

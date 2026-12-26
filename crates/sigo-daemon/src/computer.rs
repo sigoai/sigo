@@ -43,7 +43,10 @@ pub(crate) async fn handle_mutate_environment(
         return error_response(codes::ACCOUNT_MISMATCH);
     }
 
-    let is_local = req.environment_id == link.environment_id;
+    let Ok(environment_id) = req.environment_id.parse::<sigo_types::id::EnvironmentId>() else {
+        return error_response(codes::FAILED);
+    };
+    let is_local = environment_id == link.environment_id;
     if !is_local && !allow_remote_writes {
         return error_response(codes::REMOTE_WRITE_DISABLED);
     }
@@ -58,7 +61,7 @@ pub(crate) async fn handle_mutate_environment(
     // Verify caller's bearer token belongs to the same Account linked to this Computer.
     match client.get_session(&req.bearer).await {
         Ok(Some(session)) => {
-            if session.user.id != link.account_id {
+            if session.user.id != link.account_id.as_str() {
                 return error_response(codes::ACCOUNT_MISMATCH);
             }
         }
@@ -161,7 +164,7 @@ pub(crate) async fn handle_refresh_link(
         },
         Some(snap) => RefreshLinkResponse {
             link_state: EndedLink::link_state(snap.ended).to_owned(),
-            environment_id: snap.environment_id,
+            environment_id: snap.environment_id.into_inner(),
             service_origin: snap.service_origin,
         },
     }

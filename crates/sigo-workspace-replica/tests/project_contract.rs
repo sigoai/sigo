@@ -53,19 +53,19 @@ fn normalizes_and_rejects_git_repository_remotes() {
 #[test]
 fn project_link_reference_handles_uuid_shaped_names_and_diacritics() {
     assert_eq!(
-        project_link_reference("Payments v2", "000000000001"),
+        project_link_reference("Payments v2", &"000000000001".to_owned().into()),
         "payments-v2-000000000001"
     );
     assert_eq!(
-        project_link_reference("12345678-1234-4234-8234", "000000000001"),
+        project_link_reference("12345678-1234-4234-8234", &"000000000001".to_owned().into()),
         "project-12345678-1234-4234-8234-000000000001"
     );
     assert_eq!(
-        project_link_reference("Café résumé", "abcdef012345"),
+        project_link_reference("Café résumé", &"abcdef012345".to_owned().into()),
         "cafe-resume-abcdef012345"
     );
     assert_eq!(
-        project_link_reference("中文项目", "abcdef012345"),
+        project_link_reference("中文项目", &"abcdef012345".to_owned().into()),
         "project-abcdef012345"
     );
 }
@@ -75,13 +75,16 @@ fn overlay_handles_update_delete_restore_and_auto_start() {
     let id = "abcdef01-1234-4abc-8abc-123456789abc";
     let created = create_workspace_project_from_payload(
         &json!({ "id": id, "name": "Offline Project", "status": "backlog" }),
-        Some("acct_1"),
+        Some(&"acct_1".parse().unwrap()),
         1000,
     )
     .expect("valid create payload");
-    assert_eq!(created.short_id, "abcdef011234");
+    assert_eq!(created.short_id.as_str(), "abcdef011234");
     assert_eq!(created.status, ProjectStatus::Backlog);
-    assert_eq!(created.lead_account_id.as_deref(), Some("acct_1"));
+    assert_eq!(
+        created.lead_account_id.as_ref().map(|id| id.as_str()),
+        Some("acct_1")
+    );
 
     let auto_started = apply_project_overlay(&created, ProjectOverlay::AutoStart { now: 1500 });
     assert_eq!(auto_started.status, ProjectStatus::InProgress);
@@ -91,7 +94,7 @@ fn overlay_handles_update_delete_restore_and_auto_start() {
         &auto_started,
         ProjectOverlay::Delete {
             now: 2000,
-            actor_id: Some("acct_1".to_owned()),
+            actor_id: Some("acct_1".parse().unwrap()),
             actor_name: Some("Alice".to_owned()),
         },
     );
@@ -117,25 +120,25 @@ fn overlay_handles_update_delete_restore_and_auto_start() {
     // Restore rules
     assert!(can_restore_project(
         &deleted,
-        Some("acct_1"),
+        Some(&"acct_1".parse().unwrap()),
         WorkspaceRole::Member,
         2500
     ));
     assert!(!can_restore_project(
         &deleted,
-        Some("acct_2"),
+        Some(&"acct_2".parse().unwrap()),
         WorkspaceRole::Member,
         2500
     ));
     assert!(can_restore_project(
         &deleted,
-        Some("acct_2"),
+        Some(&"acct_2".parse().unwrap()),
         WorkspaceRole::Owner,
         2500
     ));
     assert!(!can_restore_project(
         &deleted,
-        Some("acct_1"),
+        Some(&"acct_1".parse().unwrap()),
         WorkspaceRole::Member,
         2000 + PROJECT_RESTORE_WINDOW_MS
     ));
@@ -150,17 +153,17 @@ fn calculates_project_progress_excluding_canceled_and_deleted_tasks() {
     let statuses = default_task_statuses();
     let pid = "11111111-1111-4111-8111-111111111111";
     let make_task = |id: &str, status_id: &str, deleted: Option<i64>| TaskRow {
-        id: id.to_owned(),
+        id: id.parse().unwrap(),
         number: Some(1),
         identifier: Some("PAY-1".to_owned()),
         title: "t".to_owned(),
-        status_id: status_id.to_owned(),
+        status_id: status_id.parse().unwrap(),
         priority: TaskPriority::None,
         owner_id: None,
         due_date: None,
         description_markdown: String::new(),
         description_source: "client".to_owned(),
-        project_id: Some(pid.to_owned()),
+        project_id: Some(pid.parse().unwrap()),
         parent_task_id: None,
         sub_task_order_key: None,
         manual_order_key: "aV".to_owned(),
@@ -177,7 +180,7 @@ fn calculates_project_progress_excluding_canceled_and_deleted_tasks() {
         make_task("t3", "status_duplicate", None),
         make_task("t4", "status_accepted", Some(999)),
     ];
-    let progress = task_project_progress(pid, &tasks, &statuses);
+    let progress = task_project_progress(&pid.parse().unwrap(), &tasks, &statuses);
     assert_eq!(progress.completed, 1);
     assert_eq!(progress.total, 2);
     assert_eq!(progress.ratio, Some(0.5));
@@ -197,10 +200,10 @@ fn proto_roundtrip_preserves_all_project_fields() {
             "repositories": ["git@github.com:acme/pay.git"],
             "briefMarkdown": "# Brief"
         }),
-        Some("acct_1"),
+        Some(&"acct_1".parse().unwrap()),
         1000,
     )
     .expect("project");
-    let roundtripped = project_from_proto(project_to_proto(&project));
+    let roundtripped = project_from_proto(project_to_proto(&project)).unwrap();
     assert_eq!(roundtripped, project);
 }

@@ -1,3 +1,4 @@
+use sigo_types::id::{ExplainerId, WorkspaceId};
 use std::io::{self, IsTerminal};
 use std::time::Duration;
 
@@ -22,7 +23,7 @@ pub(crate) async fn run(
     action: NativeExplainerAction,
     reference: Option<&str>,
     version: Option<u32>,
-    workspace_id: Option<String>,
+    workspace: Option<String>,
     confirmed: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -46,13 +47,23 @@ pub(crate) async fn run(
         let client = LocalDaemonClient::connect(&state_dir, TIMEOUT)
             .await
             .map_err(cli_error)?;
+        let workspace_id = workspace
+            .map(|id| id.parse::<WorkspaceId>())
+            .transpose()
+            .map_err(|_| {
+                CliError::new(
+                    ErrorCode::Usage,
+                    "Use a Workspace ID.",
+                    "sigo explainer share --help",
+                )
+            })?;
         let mut request = NativeExplainerServiceExecuteRequest {
             action: action as i32,
-            id,
+            id: id.map(ExplainerId::into_inner),
             version,
-            workspace_id,
+            workspace_id: workspace_id.map(WorkspaceId::into_inner),
             confirmed,
-            account_id: account.account.id,
+            account_id: account.account.id.to_string(),
             service_origin: account.service.as_str().to_owned(),
         };
         let operation = async {
@@ -112,9 +123,20 @@ async fn call(
     })
 }
 
-fn explainer_id(reference: &str, web: Option<&Url>, service: &str) -> Result<String, CliError> {
+fn explainer_id(
+    reference: &str,
+    web: Option<&Url>,
+    service: &str,
+) -> Result<ExplainerId, CliError> {
+    let invalid = || {
+        CliError::new(
+            ErrorCode::Usage,
+            "Use an Explainer ID or a private Explainer link for this Service.",
+            "sigo explainer view --help",
+        )
+    };
     if let Ok(id) = Uuid::parse_str(reference) {
-        return Ok(id.to_string());
+        return id.to_string().parse().map_err(|_| invalid());
     }
     if let Ok(url) = Url::parse(reference)
         && web.is_some_and(|web| web.origin() == url.origin())
@@ -132,14 +154,10 @@ fn explainer_id(reference: &str, web: Option<&Url>, service: &str) -> Result<Str
             && explainers.next().is_none()
             && let Ok(id) = Uuid::parse_str(&id)
         {
-            return Ok(id.to_string());
+            return id.to_string().parse().map_err(|_| invalid());
         }
     }
-    Err(CliError::new(
-        ErrorCode::Usage,
-        "Use an Explainer ID or a private Explainer link for this Service.",
-        "sigo explainer view --help",
-    ))
+    Err(invalid())
 }
 
 fn write_result(
@@ -270,11 +288,18 @@ mod tests {
         let id = "11111111-1111-4111-8111-111111111111";
         let web = Url::parse("https://app.sigo.sh").expect("web url");
         let service = "https://api.sigo.sh";
-        assert_eq!(explainer_id(id, Some(&web), service).expect("uuid"), id);
+        assert_eq!(
+            explainer_id(id, Some(&web), service)
+                .expect("uuid")
+                .as_str(),
+            id
+        );
         let link =
             format!("https://app.sigo.sh/?explainers={id}&service=https%3A%2F%2Fapi.sigo.sh");
         assert_eq!(
-            explainer_id(&link, Some(&web), service).expect("private link"),
+            explainer_id(&link, Some(&web), service)
+                .expect("private link")
+                .as_str(),
             id
         );
         let wrong_service =

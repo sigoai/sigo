@@ -1,5 +1,6 @@
 //! Durable explicit Explainer publications scoped to a linked Computer and Account.
 
+use sigo_types::id::{ExplainerConsentId, ExplainerPublishId};
 mod rpc;
 pub(crate) mod store;
 
@@ -104,7 +105,12 @@ impl ExplainerOutbox {
         self.0.store.pending(scope).await
     }
 
-    async fn decide(&self, scope: &Scope, id: &str, approve: bool) -> Result<bool, StoreError> {
+    async fn decide(
+        &self,
+        scope: &Scope,
+        id: &ExplainerConsentId,
+        approve: bool,
+    ) -> Result<bool, StoreError> {
         if self.scope().await.as_ref() != Some(scope) {
             return Ok(false);
         }
@@ -117,9 +123,15 @@ impl ExplainerOutbox {
         &self,
         scope: &Scope,
         input: Publication,
-        bound_publish_id: Option<String>,
-    ) -> Result<(String, PublicationStatus), QueueError> {
-        let id = bound_publish_id.unwrap_or_else(|| Uuid::new_v4().to_string());
+        bound_publish_id: Option<ExplainerPublishId>,
+    ) -> Result<(ExplainerPublishId, PublicationStatus), QueueError> {
+        let id = match bound_publish_id {
+            Some(id) => id,
+            None => Uuid::new_v4()
+                .to_string()
+                .parse()
+                .map_err(|err| StoreError::Io(std::io::Error::other(err)))?,
+        };
         let saved = self.0.store.submit(scope, &id, &input).await?;
         if saved == SubmitOutcome::Full {
             return Err(QueueError::Full);
@@ -136,7 +148,7 @@ impl ExplainerOutbox {
     async fn try_submit_now(
         &self,
         scope: &Scope,
-        id: &str,
+        id: &ExplainerPublishId,
         input: Publication,
         saved: SubmitOutcome,
     ) -> Result<PublicationStatus, QueueError> {
@@ -152,7 +164,7 @@ impl ExplainerOutbox {
             return Ok(waiting);
         }
         let entry = Entry {
-            id: id.to_owned(),
+            id: id.clone(),
             input,
             stage: Stage::Raw,
         };
@@ -169,7 +181,7 @@ impl ExplainerOutbox {
             .store
             .next(scope, SystemClock.now().0)
             .await?
-            .is_some_and(|head| head.id == id)
+            .is_some_and(|head| &head.id == id)
         {
             return self.deliver(scope, entry).await;
         }
@@ -336,7 +348,7 @@ impl ExplainerOutbox {
         }
     }
 
-    async fn defer(&self, scope: &Scope, id: &str) -> Result<(), StoreError> {
+    async fn defer(&self, scope: &Scope, id: &ExplainerPublishId) -> Result<(), StoreError> {
         self.0
             .store
             .defer(scope, id, SystemClock.now().0.saturating_add(RETRY_MS))
@@ -496,15 +508,15 @@ mod tests {
             let environment = sigo_host_core::EnvironmentStore::new(&dir);
             environment.load_or_create_environment_id().await.unwrap();
             environment
-                .save_account_link_at(&origin, "account-1", 1, None, None)
+                .save_account_link_at(&origin, &"account-1".parse().unwrap(), 1, None, None)
                 .await
                 .unwrap();
             let credential: ReplicaCredentialReader = Arc::new(|_| {
                 Box::pin(async {
                     Some(sigo_workspace_replica::StoredReplicaCredential {
-                        receipt_id: "receipt".into(),
+                        receipt_id: "receipt".parse().unwrap(),
                         bearer: "token".to_owned().into(),
-                        account_id: "account-1".into(),
+                        account_id: "account-1".parse().unwrap(),
                     })
                 })
             });

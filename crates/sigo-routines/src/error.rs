@@ -21,6 +21,9 @@ pub enum RoutinesOpenError {
 /// Failure of an automation proposal. The text is shown to the model or on the settings card.
 #[derive(Debug, Error)]
 pub enum AutomationError {
+    #[error(transparent)]
+    ToolArgument(#[from] sigo_types::tool_args::ToolArgumentError),
+
     /// Tool arguments or the stored proposal are incomplete or malformed.
     #[error("{0}")]
     Invalid(&'static str),
