@@ -303,6 +303,14 @@ struct Actor {
     approval: Option<BoxFuture<'static, ()>>,
 }
 
+async fn poll_work(work: &mut Option<BoxFuture<'static, ()>>) {
+    if let Some(task) = work {
+        task.await;
+    } else {
+        std::future::pending::<()>().await;
+    }
+}
+
 impl Actor {
     async fn run(
         mut self,
@@ -342,10 +350,10 @@ impl Actor {
                         self.handle(command);
                     }
                 }
-                () = async { self.active.as_mut().unwrap().await }, if self.active.is_some() => {
+                () = poll_work(&mut self.active) => {
                     self.active = self.next.take();
                 }
-                () = async { self.approval.as_mut().unwrap().await }, if self.approval.is_some() => {
+                () = poll_work(&mut self.approval) => {
                     self.approval = None;
                 }
             }
