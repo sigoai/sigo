@@ -24,13 +24,14 @@ impl Deref for LivePreviewController {
 
 impl LivePreviewController {
     pub(crate) fn new(port: impl PreviewPort, spawner: RuntimeSpawner) -> Self {
-        let tasks = spawner.clone();
+        let owner_spawner = spawner.clone();
+        let shutdown = spawner.shutdown_token();
         let (controller, owner) = sigo_live_preview_client::LivePreviewController::new(
             port,
-            move |future| tasks.spawn_tracked(future),
-            spawner.shutdown_token(),
+            move |future| spawner.spawn_tracked(future),
+            shutdown,
         );
-        spawner.spawn_tracked(owner);
+        owner_spawner.spawn_tracked(owner);
         Self(controller)
     }
 
