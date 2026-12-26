@@ -137,7 +137,10 @@ where
             .handle_get_task(
                 query(request.credential, &request.workspace_id)?,
                 request.has_number.then_some(request.number),
-                request.task_id,
+                (!request.task_id.is_empty())
+                    .then(|| request.task_id.parse())
+                    .transpose()
+                    .map_err(|_| ReplicaError::usage("Invalid Task ID.")),
             )
             .await
             .map_err(into_trailer)?;
@@ -178,14 +181,20 @@ where
         _caller: A::LocalOwnerCtx,
         request: GetDocumentRequest,
     ) -> Result<GetDocumentResponse, Trailer> {
-        let snapshot = self
-            .manager
-            .handle_get_document(
-                query(request.credential, &request.workspace_id)?,
-                request.document_id,
-            )
-            .await
-            .map_err(into_trailer)?;
+        let snapshot =
+            self.manager
+                .handle_get_document(
+                    query(request.credential, &request.workspace_id)?,
+                    uuid::Uuid::parse_str(&request.document_id)
+                        .map_err(|_| ReplicaError::usage("No Document matches that reference."))
+                        .and_then(|_| {
+                            request.document_id.parse().map_err(|_| {
+                                ReplicaError::usage("No Document matches that reference.")
+                            })
+                        }),
+                )
+                .await
+                .map_err(into_trailer)?;
         Ok(GetDocumentResponse {
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             document: Some(document_to_proto(&snapshot.document)),

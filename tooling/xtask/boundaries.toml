@@ -1,10 +1,6 @@
 # Exact production findings by rule, crate and file (ADR-0103 sections 6 and 8).
 # Lower counts as violations disappear, then remove empty groups. SIGO-1259 removes this file.
 
-[trailer.sigo-conversations]
-ticket = "SIGO-1246"
-"src/service.rs" = 19
-
 [trailer.sigo-daemon]
 ticket = "SIGO-1246"
 "src/environment_service.rs" = 16
@@ -42,10 +38,6 @@ ticket = "SIGO-1246"
 ticket = "SIGO-1246"
 "src/session.rs" = 1
 
-[unbounded.sigo-conversations]
-ticket = "SIGO-1246"
-"src/chats.rs" = 1
-
 [unbounded.sigo-daemon]
 ticket = "SIGO-1253"
 "src/daemon.rs" = 1
@@ -66,10 +58,6 @@ ticket = "SIGO-1257"
 "src/live_preview/controller.rs" = 1
 "src/presence.rs" = 1
 
-[unbounded.sigo-rpc]
-ticket = "SIGO-1246"
-"src/client.rs" = 1
-
 [unbounded.sigo-terminal-client]
 ticket = "SIGO-1248"
 "src/session.rs" = 2
@@ -83,29 +71,6 @@ ticket = "SIGO-1246"
 [unbounded.sigo-workbench]
 ticket = "SIGO-1246"
 "src/environment_projection/hub.rs" = 3
-
-[wire.sigo-conversations]
-ticket = "SIGO-1246"
-"src/adapter.rs" = 2
-"src/agy/commands.rs" = 2
-"src/agy/mod.rs" = 4
-"src/agy/skills.rs" = 9
-"src/claude/commands.rs" = 9
-"src/codex/commands.rs" = 8
-"src/codex/mod.rs" = 3
-"src/commands.rs" = 12
-"src/detail.rs" = 34
-"src/fold.rs" = 67
-"src/keys.rs" = 4
-"src/limits.rs" = 5
-"src/lists.rs" = 10
-"src/phase.rs" = 35
-"src/ports.rs" = 4
-"src/reader.rs" = 3
-"src/service.rs" = 62
-"src/session.rs" = 78
-"src/updates.rs" = 13
-"src/words.rs" = 35
 
 [wire.sigo-daemon]
 ticket = "SIGO-1246"

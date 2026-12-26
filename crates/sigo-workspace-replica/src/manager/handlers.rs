@@ -1,6 +1,6 @@
 //! RPC handler implementations over the Workspace replica manager.
 
-use sigo_types::id::{DocumentId, WorkspaceId};
+use sigo_types::id::{DocumentId, TaskId, WorkspaceId};
 use std::time::{Duration, Instant};
 
 use sigo_service_client::workspaces::WorkspaceQueryInput;
@@ -107,7 +107,7 @@ impl WorkspaceReplicaManager {
         &self,
         req: WorkspaceQuery,
         number: Option<i64>,
-        task_id: String,
+        task_id: Result<Option<TaskId>, ReplicaError>,
     ) -> Result<TaskViewSnapshot, ReplicaError> {
         let WorkspaceQuery {
             credential: cred,
@@ -118,10 +118,7 @@ impl WorkspaceReplicaManager {
             .await?;
         self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
-        let task_id = (!task_id.is_empty())
-            .then(|| task_id.parse())
-            .transpose()
-            .map_err(|_| ReplicaError::usage("Invalid Task ID."))?;
+        let task_id = task_id?;
         if number.is_some() == task_id.is_some() {
             return Err(ReplicaError::usage(
                 "Specify either a Task number or a Task ID.",
@@ -157,7 +154,7 @@ impl WorkspaceReplicaManager {
     pub(crate) async fn handle_get_document(
         &self,
         req: WorkspaceQuery,
-        document_id: String,
+        document_id: Result<DocumentId, ReplicaError>,
     ) -> Result<DocumentViewSnapshot, ReplicaError> {
         let WorkspaceQuery {
             credential: cred,
@@ -166,12 +163,7 @@ impl WorkspaceReplicaManager {
         let (store, credential, guard) = self
             .prepare_request(&cred.service, cred.token.expose_secret())
             .await?;
-        if uuid::Uuid::parse_str(&document_id).is_err() {
-            return Err(ReplicaError::usage("No Document matches that reference."));
-        }
-        let document_id: DocumentId = document_id
-            .parse()
-            .map_err(|_| ReplicaError::usage("No Document matches that reference."))?;
+        let document_id = document_id?;
         self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let read = store

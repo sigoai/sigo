@@ -210,26 +210,22 @@ async fn publication(
     .ok()
     .filter(|(context, _)| {
         context.service_origin.as_ref() == Some(&scope.service)
-            && context.account_id.as_deref() == Some(scope.account.as_str())
-            && context.environment_id == scope.environment.as_str()
+            && context.account_id.as_ref() == Some(&scope.account)
+            && context.environment_id.as_ref() == Some(&scope.environment)
     })
     .map_or((None, None), |(context, created)| (Some(context), created));
     let terminal = context
         .as_ref()
         .and_then(|context| context.terminal.as_ref())
-        .and_then(|terminal| {
-            Some(ExplainerTerminal {
-                core_id: terminal.core_id.parse().ok()?,
-                address: terminal.terminal_id.parse().ok()?,
-            })
+        .map(|terminal| ExplainerTerminal {
+            core_id: terminal.core_id.clone(),
+            address: terminal.terminal_id.clone(),
         });
     let conversation = context
         .and_then(|context| context.conversation)
-        .and_then(|conversation| {
-            Some(ExplainerConversation {
-                agent: conversation.agent,
-                id: conversation.id.parse().ok()?,
-            })
+        .map(|conversation| ExplainerConversation {
+            agent: conversation.agent,
+            id: conversation.id,
         });
     let file_key = conversation.as_ref().and(request.file_key);
     Ok(Publication {
