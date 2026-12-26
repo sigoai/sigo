@@ -94,7 +94,6 @@ macro_rules! define_ids {
 
         impl $name {
             /// Construct a validated ID from a built-in catalog or constant.
-            #[expect(clippy::expect_used, reason = "an invalid built-in ID is a programming error")]
             pub fn from_static(value: &'static str) -> Self {
                 Self::try_from(value).expect("valid built-in identifier")
             }
