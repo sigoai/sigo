@@ -5,10 +5,11 @@ pub use crate::bindings::shell::snapshot::{
     PaneSummarySnapshot, ShellConnectionSnapshot, ShellSnapshot, ShellWindowSnapshot,
     TerminalSettingsSnapshot, TrayItemProjection, TrayProjection,
 };
+use sigo_shell_client::state::{self, Effect, ShellState, ShellView, WindowCommand, WindowState};
 use sigo_types::id::{PaneId, TerminalId};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{ChannelError, EnvironmentClientError, ErrorKind};
@@ -123,15 +124,11 @@ impl ShellError {
 impl Default for ShellSnapshot {
     fn default() -> Self {
         Self {
-            window: ShellWindowSnapshot {
-                window_title: String::from("Sigo"),
-                status_label: String::from("Workbench ready"),
-                counter: 0,
-                reduced_motion: std::env::var("SIGO_TEST_REDUCED_MOTION")
+            window: WindowState::new(
+                std::env::var("SIGO_TEST_REDUCED_MOTION")
                     .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true")),
-                open_at_login: false,
-                last_external_url: String::new(),
-            },
+            )
+            .into(),
             runtime_ready: true,
             automation_active: cfg!(feature = "automation"),
             connection: ShellConnectionSnapshot {
@@ -478,26 +475,61 @@ struct InnerState {
     hooks: AutomationHooksState,
 }
 
-/// Thread-safe shell state store with a `tokio::sync::watch` publisher for reactive NSH updates.
-#[derive(Clone)]
-pub struct ShellStore {
-    inner: Arc<RwLock<InnerState>>,
-    window_tx: watch::Sender<ShellWindowSnapshot>,
-    connection_tx: watch::Sender<ShellConnectionSnapshot>,
-    terminal_tx: watch::Sender<TerminalSettingsSnapshot>,
-    panes_tx: watch::Sender<Vec<PaneSummarySnapshot>>,
-    quit_tx: watch::Sender<bool>,
-    tray_projection_tx: watch::Sender<TrayProjection>,
+impl ShellView for InnerState {
+    type Window = ShellWindowSnapshot;
+    type Connection = ShellConnectionSnapshot;
+    type Terminal = TerminalSettingsSnapshot;
+    type Panes = Vec<PaneSummarySnapshot>;
+    type Tray = TrayProjection;
+
+    fn window(&self) -> &Self::Window {
+        &self.snapshot.window
+    }
+    fn connection(&self) -> &Self::Connection {
+        &self.snapshot.connection
+    }
+    fn terminal(&self) -> &Self::Terminal {
+        &self.snapshot.terminal
+    }
+    fn panes(&self) -> &Self::Panes {
+        &self.snapshot.panes
+    }
+    fn tray(&self) -> Self::Tray {
+        TrayProjection::from(&self.hooks.tray)
+    }
 }
 
-fn publish_changed<T: Clone + PartialEq>(sender: &watch::Sender<T>, next: &T) {
-    sender.send_if_modified(|last| {
-        if last == next {
-            return false;
+impl From<WindowState> for ShellWindowSnapshot {
+    fn from(window: WindowState) -> Self {
+        Self {
+            window_title: window.window_title,
+            status_label: window.status_label,
+            counter: window.counter,
+            reduced_motion: window.reduced_motion,
+            open_at_login: window.open_at_login,
+            last_external_url: window.last_external_url,
         }
-        last.clone_from(next);
-        true
-    });
+    }
+}
+
+impl From<&ShellWindowSnapshot> for WindowState {
+    fn from(window: &ShellWindowSnapshot) -> Self {
+        Self {
+            window_title: window.window_title.clone(),
+            status_label: window.status_label.clone(),
+            counter: window.counter,
+            reduced_motion: window.reduced_motion,
+            open_at_login: window.open_at_login,
+            last_external_url: window.last_external_url.clone(),
+        }
+    }
+}
+
+/// Native shell snapshot and diagnostic hooks.
+#[derive(Clone)]
+pub struct ShellStore {
+    inner: Arc<ShellState<InnerState>>,
+    quit_tx: watch::Sender<bool>,
 }
 
 impl Default for ShellStore {
@@ -507,55 +539,35 @@ impl Default for ShellStore {
 }
 
 impl ShellStore {
-    /// Creates a new shell store initialized with default snapshot and capability hooks.
     pub fn new() -> Self {
-        let snapshot = ShellSnapshot::default();
-        let (window_tx, _) = watch::channel(snapshot.window.clone());
-        let (connection_tx, _) = watch::channel(snapshot.connection.clone());
-        let (terminal_tx, _) = watch::channel(snapshot.terminal.clone());
-        let (panes_tx, _) = watch::channel(snapshot.panes.clone());
-        let (quit_tx, _) = watch::channel(false);
-        let hooks = AutomationHooksState::default();
-        let (tray_projection_tx, _) = watch::channel(TrayProjection::from(&hooks.tray));
+        let initial = InnerState {
+            snapshot: ShellSnapshot::default(),
+            hooks: AutomationHooksState::default(),
+        };
         Self {
-            inner: Arc::new(RwLock::new(InnerState { snapshot, hooks })),
-            window_tx,
-            connection_tx,
-            terminal_tx,
-            panes_tx,
-            quit_tx,
-            tray_projection_tx,
+            inner: Arc::new(ShellState::new(initial)),
+            quit_tx: watch::channel(false).0,
         }
     }
 
-    /// Returns the latest view-model snapshot.
     pub fn snapshot(&self) -> Result<ShellSnapshot, ShellError> {
-        let guard = self.inner.read().map_err(|_| ShellError::StatePoisoned)?;
-        Ok(guard.snapshot.clone())
+        Ok(self.inner.read(|state| state.snapshot.clone()))
     }
 
     pub fn subscribe_window(&self) -> watch::Receiver<ShellWindowSnapshot> {
-        self.window_tx.subscribe()
+        self.inner.window.subscribe()
     }
 
     pub fn subscribe_connection(&self) -> watch::Receiver<ShellConnectionSnapshot> {
-        self.connection_tx.subscribe()
+        self.inner.connection.subscribe()
     }
 
     pub fn subscribe_terminal(&self) -> watch::Receiver<TerminalSettingsSnapshot> {
-        self.terminal_tx.subscribe()
+        self.inner.terminal.subscribe()
     }
 
     pub fn subscribe_panes(&self) -> watch::Receiver<Vec<PaneSummarySnapshot>> {
-        self.panes_tx.subscribe()
-    }
-
-    // Publish under the write guard so concurrent updates cannot arrive out of order.
-    fn publish(&self, snapshot: &ShellSnapshot) {
-        publish_changed(&self.window_tx, &snapshot.window);
-        publish_changed(&self.connection_tx, &snapshot.connection);
-        publish_changed(&self.terminal_tx, &snapshot.terminal);
-        publish_changed(&self.panes_tx, &snapshot.panes);
+        self.inner.panes.subscribe()
     }
 
     /// Subscribes to graceful app quit requests.
@@ -566,13 +578,13 @@ impl ShellStore {
     /// Returns the latest typed tray projection.
     #[must_use]
     pub fn tray_projection(&self) -> TrayProjection {
-        self.tray_projection_tx.borrow().clone()
+        self.inner.tray.borrow().clone()
     }
 
     /// Subscribes to typed tray projection changes (notified only when displayed state changes).
     #[must_use]
     pub fn subscribe_tray_projection(&self) -> watch::Receiver<TrayProjection> {
-        self.tray_projection_tx.subscribe()
+        self.inner.tray.subscribe()
     }
 
     /// Requests graceful application exit.
@@ -586,47 +598,33 @@ impl ShellStore {
         &self,
         f: impl FnOnce(&mut ShellSnapshot),
     ) -> Result<ShellSnapshot, ShellError> {
-        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        f(&mut guard.snapshot);
-        self.publish(&guard.snapshot);
-        Ok(guard.snapshot.clone())
+        self.inner
+            .update(|state| {
+                f(&mut state.snapshot);
+                state.snapshot.clone()
+            })
+            .ok_or(ShellError::StatePoisoned)
     }
 
-    /// Applies a pure shell intent and broadcasts the updated snapshot to NSH subscribers.
+    /// Convert the automation wire intent once, before applying it to the shell.
     pub fn dispatch(&self, intent: ShellIntent) -> Result<ShellSnapshot, ShellError> {
-        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        match intent {
-            ShellIntent::SetStatusLabel { label } => {
-                guard.snapshot.window.status_label = label;
-            }
-            ShellIntent::IncrementCounter => {
-                guard.snapshot.window.counter = guard.snapshot.window.counter.saturating_add(1);
-            }
-            ShellIntent::SetWindowTitle { title } => {
-                guard.snapshot.window.window_title = title;
-            }
-            ShellIntent::SetReducedMotion { enabled } => {
-                guard.snapshot.window.reduced_motion = enabled;
-            }
-            ShellIntent::OpenExternal { url } => {
-                validate_external_url(&url)?;
-                guard.hooks.opened_urls.push(url.clone());
-                guard.snapshot.window.last_external_url = url;
-            }
-            ShellIntent::OpenLink { url } => {
-                validate_link_url(&url)?;
-                guard.hooks.opened_urls.push(url.clone());
-                guard.snapshot.window.last_external_url = url;
-            }
-            ShellIntent::TriggerTrayItem { id } => {
-                guard.hooks.tray.clicked_ids.push(id.clone());
-                guard.snapshot.window.status_label = format!("Tray action: {}", id.as_str());
-            }
+        let command = match intent {
+            ShellIntent::SetStatusLabel { label } => WindowCommand::Status(label),
+            ShellIntent::IncrementCounter => WindowCommand::Increment,
+            ShellIntent::SetWindowTitle { title } => WindowCommand::Title(title),
+            ShellIntent::SetReducedMotion { enabled } => WindowCommand::ReducedMotion(enabled),
+            ShellIntent::OpenExternal { url } => WindowCommand::External(url),
+            ShellIntent::OpenLink { url } => WindowCommand::Link(url),
+            ShellIntent::TriggerTrayItem { id } => WindowCommand::TrayItem(id.as_str().to_owned()),
             ShellIntent::Reset => {
-                guard.snapshot = ShellSnapshot::default();
-                guard.hooks = AutomationHooksState::default();
-                let projection = TrayProjection::from(&guard.hooks.tray);
-                self.publish_tray_projection(projection);
+                return self
+                    .inner
+                    .update(|state| {
+                        state.snapshot = ShellSnapshot::default();
+                        state.hooks = AutomationHooksState::default();
+                        state.snapshot.clone()
+                    })
+                    .ok_or(ShellError::StatePoisoned);
             }
             ShellIntent::ConnectLocal { .. }
             | ShellIntent::MountPane { .. }
@@ -657,9 +655,27 @@ impl ShellStore {
                     "workbench intent must be dispatched through WorkbenchManager",
                 )));
             }
-        }
-        self.publish(&guard.snapshot);
-        Ok(guard.snapshot.clone())
+        };
+        self.inner
+            .update(|state| {
+                let mut window = WindowState::from(&state.snapshot.window);
+                match window
+                    .apply(command)
+                    .map_err(ShellError::InvalidExternalUrl)?
+                {
+                    Some(Effect::Open(url)) => state.hooks.opened_urls.push(url),
+                    Some(Effect::TrayClick(id)) => {
+                        let item = id
+                            .parse::<MenuItemId>()
+                            .map_err(|error| ShellError::InvalidIntent(error.to_string()))?;
+                        state.hooks.tray.clicked_ids.push(item.into());
+                    }
+                    None => {}
+                }
+                state.snapshot.window = window.into();
+                Ok(state.snapshot.clone())
+            })
+            .ok_or(ShellError::StatePoisoned)?
     }
 
     /// Parses a JSON-encoded `ShellIntent` and dispatches it.
@@ -672,20 +688,15 @@ impl ShellStore {
 
     /// Reads a pane grid snapshot by pane identifier.
     pub fn pane_grid_text(&self, pane_id: &PaneId) -> Result<PaneGridSnapshot, ShellError> {
-        let guard = self.inner.read().map_err(|_| ShellError::StatePoisoned)?;
-        guard
-            .hooks
-            .panes
-            .get(pane_id)
-            .cloned()
+        self.with_hooks(|hooks| hooks.panes.get(pane_id).cloned())?
             .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_string()))
     }
 
     /// Updates a pane grid snapshot (called by terminal pane mounts).
     pub fn set_pane_grid(&self, grid: PaneGridSnapshot) -> Result<(), ShellError> {
-        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        guard.hooks.panes.insert(grid.pane_id.clone(), grid);
-        Ok(())
+        self.with_hooks_mut(|hooks| {
+            hooks.panes.insert(grid.pane_id.clone(), grid);
+        })
     }
 
     /// Mutates tray state and publishes the typed projection only when displayed fields change.
@@ -693,22 +704,10 @@ impl ShellStore {
         &self,
         f: impl FnOnce(&mut TraySnapshot),
     ) -> Result<TraySnapshot, ShellError> {
-        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        f(&mut guard.hooks.tray);
-        let tray = guard.hooks.tray.clone();
-        self.publish_tray_projection(TrayProjection::from(&tray));
-        Ok(tray)
-    }
-
-    fn publish_tray_projection(&self, projection: TrayProjection) {
-        let _ = self.tray_projection_tx.send_if_modified(|current| {
-            if *current == projection {
-                false
-            } else {
-                *current = projection;
-                true
-            }
-        });
+        self.with_hooks_mut(|hooks| {
+            f(&mut hooks.tray);
+            hooks.tray.clone()
+        })
     }
 
     /// Runs a closure with mutable access to test capability hook state.
@@ -716,8 +715,9 @@ impl ShellStore {
         &self,
         f: impl FnOnce(&mut AutomationHooksState) -> R,
     ) -> Result<R, ShellError> {
-        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        Ok(f(&mut guard.hooks))
+        self.inner
+            .update(|state| f(&mut state.hooks))
+            .ok_or(ShellError::StatePoisoned)
     }
 
     /// Runs a closure with read access to test capability hook state.
@@ -725,30 +725,19 @@ impl ShellStore {
         &self,
         f: impl FnOnce(&AutomationHooksState) -> R,
     ) -> Result<R, ShellError> {
-        let guard = self.inner.read().map_err(|_| ShellError::StatePoisoned)?;
-        Ok(f(&guard.hooks))
+        Ok(self.inner.read(|state| f(&state.hooks)))
     }
 }
 
 /// Validates a URL the app opens by itself, such as account sign-in and update pages: `http` and
 /// `https` only (ADR-0087 section 5). Links the user clicks use [`validate_link_url`].
 pub fn validate_external_url(url: &str) -> Result<(), ShellError> {
-    let trimmed = url.trim();
-    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
-        Ok(())
-    } else {
-        Err(ShellError::InvalidExternalUrl(trimmed.to_owned()))
-    }
+    state::validate_external_url(url).map_err(ShellError::InvalidExternalUrl)
 }
 
-/// Validates a link the user clicked in a terminal or Web surface: `http`, `https`, or `mailto`
-/// (ADR-0087 section 5).
+/// User-clicked links also support mail addresses.
 pub fn validate_link_url(url: &str) -> Result<(), ShellError> {
-    if sigo_terminal_client::is_allowed_link_url(url) {
-        Ok(())
-    } else {
-        Err(ShellError::InvalidExternalUrl(url.trim().to_owned()))
-    }
+    state::validate_link_url(url).map_err(ShellError::InvalidExternalUrl)
 }
 
 #[cfg(test)]
