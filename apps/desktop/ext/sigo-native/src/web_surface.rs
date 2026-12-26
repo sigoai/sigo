@@ -127,6 +127,14 @@ pub struct WebSurfaceController {
     bridge: sigo_web_surface_client::BridgeRouter,
 }
 
+impl std::ops::Deref for WebSurfaceController {
+    type Target = WebSurface;
+
+    fn deref(&self) -> &Self::Target {
+        &self.surface
+    }
+}
+
 impl WebSurfaceController {
     #[cfg(test)]
     pub fn from_env(
@@ -537,10 +545,7 @@ impl WebSurfaceController {
     }
 
     pub fn select_tab(&self, tab_id: &TabId) -> WebSurfaceSnapshot {
-        self.surface
-            .apply(Command::Select(tab_id.clone()))
-            .snapshot
-            .into()
+        self.surface.select_tab(tab_id).into()
     }
 
     pub fn close_tab(&self, tab_id: &TabId) -> WebSurfaceSnapshot {
@@ -552,13 +557,7 @@ impl WebSurfaceController {
     }
 
     fn close_tab_at(&self, tab_id: &TabId, epoch: Option<u64>) -> WebSurfaceSnapshot {
-        self.surface
-            .apply(Command::Close {
-                id: tab_id.clone(),
-                epoch,
-            })
-            .snapshot
-            .into()
+        self.surface.close_tab_at(tab_id, epoch).into()
     }
 
     pub fn hide(&self) -> WebSurfaceSnapshot {
@@ -566,21 +565,15 @@ impl WebSurfaceController {
     }
 
     pub fn open_explainer_peek(&self, route: &str, title: Option<String>) -> WebSurfaceSnapshot {
-        self.surface
-            .apply(Command::OpenPeek {
-                route: route.into(),
-                title,
-            })
-            .snapshot
-            .into()
+        self.surface.open_explainer_peek(route, title).into()
     }
 
     pub fn pin_explainer_peek(&self) -> WebSurfaceSnapshot {
-        self.surface.apply(Command::PinPeek).snapshot.into()
+        self.surface.pin_explainer_peek().into()
     }
 
     pub fn close_explainer_peek(&self) -> WebSurfaceSnapshot {
-        self.surface.apply(Command::ClosePeek).snapshot.into()
+        self.surface.close_explainer_peek().into()
     }
 
     /// Routes a window close gesture to the foreground Web presentation, if any.
@@ -630,54 +623,6 @@ impl WebSurfaceController {
         }
     }
 
-    pub fn begin_workbench_navigation(&self) -> u64 {
-        self.surface
-            .apply(Command::BeginNavigation)
-            .snapshot
-            .navigation_epoch
-    }
-
-    pub fn complete_workbench_navigation(&self, epoch: u64) {
-        self.surface.apply(Command::CompleteNavigation(epoch));
-    }
-
-    /// Invalidates in-flight focus requests from the previous generation (SIGO-1189).
-    pub fn begin_focus_generation(&self) -> u64 {
-        let outcome = self.surface.apply(Command::BeginFocus);
-        if outcome.accepted {
-            outcome.snapshot.focus_generation
-        } else {
-            0
-        }
-    }
-
-    /// Advances the focus generation and tells the page that native (Scratch or its Space chooser)
-    /// now owns focus, so the page captures its selection/scroll state and suspends focus-restore
-    /// timers (`SIGO-1191`).
-    pub fn suspend_web_focus_for_native(&self) -> u64 {
-        let token = self.begin_focus_generation();
-        self.emit_web_focus_state(false, token);
-        token
-    }
-
-    /// Pushes a page focus-ownership update with the native focus generation token.
-    pub fn emit_web_focus_state(&self, page_focused: bool, generation: u64) {
-        self.emit_web_focus_state_guarded(page_focused, generation);
-    }
-
-    pub fn emit_web_focus_state_guarded(&self, page_focused: bool, generation: u64) -> bool {
-        self.surface
-            .apply(Command::FocusState {
-                page_focused,
-                generation,
-            })
-            .accepted
-    }
-
-    fn is_focus_generation_current(&self, token: u64) -> bool {
-        token != 0 && self.surface.snapshot().focus_generation == token
-    }
-
     /// Moves AppKit first responder into `sigo.webview` and notifies the SPA to restore caret.
     pub async fn focus_web(&self, restore_caret: bool) -> (bool, WebSurfaceSnapshot) {
         let token = self.begin_focus_generation();
@@ -696,18 +641,12 @@ impl WebSurfaceController {
         self.focus_web_with_token(token, None, restore_caret).await
     }
 
-    /// Resolves the foreground Web focus target while checking the navigation epoch and
-    /// presentation. Hidden workbench has no Web focus target.
-    fn focus_target(&self, expected: Option<u64>) -> Option<(u64, TabId, String)> {
-        self.surface.snapshot().focus_target(expected)
-    }
-
     async fn focus_web_for_navigation(
         &self,
         expected: Option<u64>,
         restore_caret: bool,
     ) -> (bool, WebSurfaceSnapshot) {
-        if self.focus_target(expected).is_none() {
+        if self.surface.snapshot().focus_target(expected).is_none() {
             return (false, self.snapshot());
         }
         let token = self.begin_focus_generation();
@@ -732,7 +671,9 @@ impl WebSurfaceController {
         if !self.is_focus_generation_current(token) {
             return (false, self.snapshot());
         }
-        let Some((epoch, active_tab_id, active_route)) = self.focus_target(expected) else {
+        let Some((epoch, active_tab_id, active_route)) =
+            self.surface.snapshot().focus_target(expected)
+        else {
             return (false, self.snapshot());
         };
         #[cfg(target_os = "macos")]
@@ -769,10 +710,6 @@ impl WebSurfaceController {
             self.focus_web_for_navigation(Some(snapshot.navigation_epoch), true)
                 .await;
         }
-    }
-
-    fn is_current_navigation(&self, epoch: u64) -> bool {
-        self.surface.snapshot().navigation_epoch == epoch
     }
 
     /// Moves AppKit first responder explicitly back to a native `sigo.pane`.
