@@ -3,6 +3,7 @@
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{BotId, EnvironmentId, WebhookDeliveryId, WebhookRouteId};
 use sigo_types::time::{Clock, SystemClock};
 
 use crate::ServiceClient;
@@ -18,9 +19,9 @@ pub const RELAY_WEBHOOK_DRAIN: &str = "webhook:drain";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RegisterWebhookRouteRequest {
-    pub route_id: String,
-    pub bot_id: String,
-    pub environment_id: String,
+    pub route_id: WebhookRouteId,
+    pub bot_id: BotId,
+    pub environment_id: EnvironmentId,
     pub ingress_public_key: String,
     pub token_hash: String,
 }
@@ -36,9 +37,9 @@ pub struct SealedWebhookBoxJson {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SealedWebhookDeliveryJson {
-    pub delivery_id: String,
-    pub route_id: String,
-    pub bot_id: String,
+    pub delivery_id: WebhookDeliveryId,
+    pub route_id: WebhookRouteId,
+    pub bot_id: BotId,
     pub received_at: i64,
     #[serde(rename = "box")]
     pub sealed_box: SealedWebhookBoxJson,
@@ -51,11 +52,14 @@ pub struct WebhookMailboxResponse {
     pub deliveries: Vec<SealedWebhookDeliveryJson>,
 }
 
-pub fn environment_webhook_mailbox_path(environment_id: &str) -> String {
+pub fn environment_webhook_mailbox_path(environment_id: &EnvironmentId) -> String {
     format!("/v1/environments/{environment_id}/webhooks")
 }
 
-pub fn environment_webhook_ack_path(environment_id: &str, delivery_id: &str) -> String {
+pub fn environment_webhook_ack_path(
+    environment_id: &EnvironmentId,
+    delivery_id: &WebhookDeliveryId,
+) -> String {
     format!("/v1/environments/{environment_id}/webhooks/{delivery_id}/ack")
 }
 
@@ -92,7 +96,7 @@ impl ServiceClient {
     pub async fn list_pending_webhooks(
         &self,
         signer: &EnvironmentSigner,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> ServiceResult<WebhookMailboxResponse> {
         let path = environment_webhook_mailbox_path(environment_id);
         let auth = format_environment_auth_header(signer, "GET", &path, b"", SystemClock.now().0)?;
@@ -119,8 +123,8 @@ impl ServiceClient {
     pub async fn ack_webhook_delivery(
         &self,
         signer: &EnvironmentSigner,
-        environment_id: &str,
-        delivery_id: &str,
+        environment_id: &EnvironmentId,
+        delivery_id: &WebhookDeliveryId,
     ) -> ServiceResult<bool> {
         let path = environment_webhook_ack_path(environment_id, delivery_id);
         let auth = format_environment_auth_header(signer, "POST", &path, b"", SystemClock.now().0)?;

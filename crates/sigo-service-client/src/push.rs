@@ -4,6 +4,7 @@
 //! Reuses `sigo-service-client`'s `reqwest` + `rustls` (`aws-lc-rs`) stack with redirects disabled
 //! so `sigo-daemon` never pulls a second HTTP/TLS implementation.
 
+use sigo_types::id::EnvironmentId;
 use std::time::Duration;
 
 pub use reqwest::Method as HttpMethod;
@@ -125,8 +126,11 @@ fn encode_segment(segment: &str) -> String {
 }
 
 /// Builds `/v1/push/environments/<environmentId>/<rest...>`.
-pub fn push_gateway_path(environment_id: &str, segments: &[&str]) -> String {
-    let mut path = format!("{PUSH_GATEWAY_PREFIX}{}", encode_segment(environment_id));
+pub fn push_gateway_path(environment_id: &EnvironmentId, segments: &[&str]) -> String {
+    let mut path = format!(
+        "{PUSH_GATEWAY_PREFIX}{}",
+        encode_segment(environment_id.as_str())
+    );
     for seg in segments {
         path.push('/');
         path.push_str(&encode_segment(seg));
@@ -302,11 +306,14 @@ mod tests {
     #[test]
     fn formats_gateway_and_credential_paths() {
         assert_eq!(
-            push_gateway_path("env-1", &["registrations", "dev_1"]),
+            push_gateway_path(
+                &EnvironmentId::from_static("env-1"),
+                &["registrations", "dev_1"]
+            ),
             "/v1/push/environments/env-1/registrations/dev_1"
         );
         assert_eq!(
-            push_gateway_path("env-1", &["send"]),
+            push_gateway_path(&EnvironmentId::from_static("env-1"), &["send"]),
             "/v1/push/environments/env-1/send"
         );
         assert_eq!(push_credential_path(None), "/v1/push/credential");
