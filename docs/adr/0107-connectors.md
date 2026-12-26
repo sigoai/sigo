@@ -25,7 +25,7 @@ The words of the glossary stay. What changes is marked.
 | **Connection grant** | What one Bot may do with one connection: `off`, `read` or `write`. **New:** the separate switch for automatic own writes is gone |
 
 - **UI:** the list in Bot settings is `Connectors`, no longer `Connected services` ([Design Decision 0051](../design/decisions/0051-bot-home-and-sidebar.md)). A row names the connection: the service and the account.
-- **Not `app`.** The glossary avoids it for connectors, and a **Chat app** is something else: where a Bot is reached, not what it uses ([ADR-0106](./0106-chat-apps.md)).
+- **Not `app`.** The glossary avoids it for connectors, and a **Chat app** is something else: where a Bot is reached, not what it uses ([ADR-0109](./0109-chat-apps.md)).
 
 ## Decision
 
@@ -83,7 +83,7 @@ The owner's computer is the OAuth client. Sigo's servers hold no client secret a
 - **A catalog server's tool is `read` when the server marks it read-only,** `own write` when the catalog entry lists it, and `external send` otherwise. Its tools follow the server as it changes them; the owner reviews nothing.
 - **An owner-added server is believed in nothing.** The owner reviews its tools once, each starts as `external send`, the reviewed list is frozen, and a tool that changes waits for a new review, as today.
 - **Every description a server sends is outside text** to the model, a catalog server's too.
-- **An Outside conversation gets less** ([ADR-0105](./0105-outside-conversations.md), [ADR-0106](./0106-chat-apps.md)): no connector tool in a group set to `Answer only`, every `read` the Bot is granted in a group set to `Can read`, and never a write. The policy takes the kind of conversation as one more input.
+- **An Outside conversation gets less** ([ADR-0105](./0105-outside-conversations.md), [ADR-0109](./0109-chat-apps.md)): no connector tool in a group set to `Answer only`, every `read` the Bot is granted in a group set to `Can read`, and never a write. The policy takes the kind of conversation as one more input.
 
 ### Tools are found, not listed
 
