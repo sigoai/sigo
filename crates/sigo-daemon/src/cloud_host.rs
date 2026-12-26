@@ -1,5 +1,5 @@
-use crate::runtime_supervisor::RuntimeSupervisor;
 use sigo_relay_host::{CloudHostConfig, CloudHostReporter, QuotaFlushHook};
+use sigo_runtime_supervisor::RuntimeSupervisor;
 use sigo_service_client::EnvironmentSigner;
 use sigo_types::time::{Clock, SystemClock};
 use std::path::PathBuf;
@@ -23,9 +23,9 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
-    use crate::runtime_supervisor::RuntimeSupervisorConfig;
     use sigo_host_state::SupervisionRegistry;
     use sigo_host_state::ensure_private_socket_dir;
+    use sigo_runtime_supervisor::RuntimeSupervisorConfig;
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(

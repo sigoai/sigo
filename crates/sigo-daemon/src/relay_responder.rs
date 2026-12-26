@@ -160,10 +160,10 @@ mod tests {
     use uuid::Uuid;
 
     use crate::access_ports::daemon_access;
-    use crate::core_probe::CoreConfig;
     use crate::rpc_router::{DaemonRouter, DaemonWiring};
     use crate::streams::TerminalStreamManager;
     use sigo_access::{AccessPolicy, Config, OfflineAccess};
+    use sigo_environment::CoreConfig;
     use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
     use sigo_relay_host::RelayState;
 
@@ -252,8 +252,8 @@ mod tests {
             terminal_directory,
             worktree,
             workspace_replica: crate::new_workspace_replica_manager(&state_dir, None),
-            runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
-                crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+            runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
+                sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state_dir.clone(),
                     env_id.clone(),
                 ),
@@ -469,8 +469,8 @@ mod tests {
             terminal_directory,
             worktree,
             workspace_replica: crate::new_workspace_replica_manager(&state_dir, None),
-            runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
-                crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+            runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
+                sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state_dir.clone(),
                     env_id.clone(),
                 ),
@@ -622,8 +622,8 @@ mod tests {
             terminal_directory,
             worktree,
             workspace_replica: crate::new_workspace_replica_manager(&state_dir, None),
-            runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
-                crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+            runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
+                sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state_dir.clone(),
                     env_id,
                 ),
@@ -785,8 +785,8 @@ mod tests {
             terminal_directory,
             worktree,
             workspace_replica: crate::new_workspace_replica_manager(&state_dir, None),
-            runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
-                crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+            runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
+                sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state_dir.clone(),
                     env_id.clone(),
                 ),

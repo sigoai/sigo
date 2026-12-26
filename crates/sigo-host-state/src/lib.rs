@@ -17,3 +17,10 @@ pub use paths::{
     installed_state_dir, now_ms_u64, resolve_socket_endpoint, runtime_store_dir,
 };
 pub use supervisor::{DegradedCapability, DegradedCode, SupervisionRegistry, degraded_code_str};
+
+/// Activity of the local Host, published by the runtime supervisor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostActivity {
+    Idle,
+    BotTurnRunning,
+}

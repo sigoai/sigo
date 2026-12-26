@@ -7,15 +7,14 @@ use std::sync::Arc;
 use sigo_conversations::AgentScreen;
 use sigo_inbox::{
     AgentContext, AgentProjectionManager, AgentScreenPort, ApprovalAuthority, ApprovalScope,
-    CallerClassifierPort, Config, CoreFeedEvent, CoreFeedOrigin, CoreSessionRef,
-    DesktopHandoffTracker, HandlerHolder, InboxAccessPort, InboxMarksStore, InboxNotificationsPort,
-    InboxPermissionOption, InboxPermissionPrompt, InboxScreen, InboxService, OperationApprovals,
-    TerminalCorePort,
+    CallerClassifierPort, Config, DesktopHandoffTracker, HandlerHolder, InboxAccessPort,
+    InboxMarksStore, InboxNotificationsPort, InboxPermissionOption, InboxPermissionPrompt,
+    InboxScreen, InboxService, OperationApprovals, TerminalCorePort,
 };
 use sigo_types::BoxFuture;
-use sigo_types::id::{CoreId, DeviceId, EnvironmentId, TerminalId};
+use sigo_types::id::{DeviceId, EnvironmentId};
 use sigo_types::time::SystemClock;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 
 use crate::peer::PeerCredentials;
@@ -24,159 +23,15 @@ use sigo_access::AccessManager;
 use sigo_host_state::SupervisionRegistry;
 use sigo_notifications::NotificationsManager;
 
-/// Host daemon narrow terminal-core port over `TerminalStreamManager`.
-#[derive(Clone)]
-pub(crate) struct DaemonTerminalCorePort {
-    streams: TerminalStreamManager,
-    tasks: TaskTracker,
-}
-
-impl DaemonTerminalCorePort {
-    pub(crate) fn new(streams: TerminalStreamManager, tasks: TaskTracker) -> Self {
-        Self { streams, tasks }
-    }
-}
-
-fn map_feed_event(event: sigo_workbench::SharedCoreFeedEvent) -> CoreFeedEvent {
-    use sigo_workbench::SharedCoreFeedEvent as E;
-    match event {
-        E::Snapshot {
-            core_id,
-            core_name,
-            session,
-            seq,
-            terminals,
-            machines,
-            machine_ids,
-            origin,
-        } => CoreFeedEvent::Snapshot {
-            core_id,
-            core_name,
-            session,
-            seq,
-            terminals,
-            machines,
-            machine_ids,
-            origin: match origin {
-                sigo_workbench::SharedFeedOrigin::Initial => CoreFeedOrigin::Initial,
-                sigo_workbench::SharedFeedOrigin::Missed => CoreFeedOrigin::Missed,
-            },
-        },
-        E::Event {
-            core_id,
-            session,
-            seq,
-            event_type,
-            terminal,
-            prefetched,
-        } => CoreFeedEvent::Event {
-            core_id,
-            session,
-            seq,
-            event_type,
-            terminal,
-            prefetched,
-        },
-        E::Removed { core_id } => CoreFeedEvent::Removed { core_id },
-    }
-}
-
-impl TerminalCorePort for DaemonTerminalCorePort {
-    fn local_environment_id(&self) -> BoxFuture<'_, EnvironmentId> {
-        Box::pin(async move { self.streams.local_environment_id().await })
-    }
-
-    fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
-        Box::pin(async move {
-            self.streams
-                .list_core_sessions()
-                .await
-                .into_iter()
-                .map(|(core_id, _, session)| CoreSessionRef { core_id, session })
-                .collect()
-        })
-    }
-
-    fn live_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
-        Box::pin(async move {
-            self.streams
-                .live_core_sessions()
-                .await
-                .into_iter()
-                .map(|(core_id, _, session)| CoreSessionRef { core_id, session })
-                .collect()
-        })
-    }
-
-    fn find_core_session<'a>(
-        &'a self,
-        core_id: &'a CoreId,
-    ) -> BoxFuture<'a, Option<CoreSessionRef>> {
-        Box::pin(async move {
-            self.streams
-                .find_core_session(core_id)
-                .await
-                .map(|(_, session)| CoreSessionRef {
-                    core_id: core_id.clone(),
-                    session,
-                })
-        })
-    }
-
-    fn subscribe_core_feed(
-        &self,
-        environment_id: EnvironmentId,
-        shutdown: watch::Receiver<bool>,
-    ) -> BoxFuture<'_, mpsc::Receiver<CoreFeedEvent>> {
-        let streams = self.streams.clone();
-        let tasks = self.tasks.clone();
-        Box::pin(async move {
-            let mut forward_shutdown = shutdown.clone();
-            let stream_handle = streams.stream_handle();
-            let mut source = streams
-                .environment_projection()
-                .subscribe_core_feed(&stream_handle, environment_id, shutdown)
-                .await;
-            // Preserve event order. Backpressure lets the source detect lag and
-            // recover with a fresh snapshot instead of dropping incremental updates.
-            let (tx, rx) = mpsc::channel(64);
-            tasks.spawn(async move {
-                loop {
-                    let event = tokio::select! {
-                        biased;
-                        _ = forward_shutdown.wait_for(|&v| v) => break,
-                        event = source.recv() => event,
-                    };
-                    let Some(event) = event else {
-                        break;
-                    };
-                    if tokio::select! {
-                        biased;
-                        _ = forward_shutdown.wait_for(|&v| v) => true,
-                        result = tx.send(map_feed_event(event)) => result.is_err(),
-                    } {
-                        break;
-                    }
-                }
-            });
-            rx
-        })
-    }
-
-    fn is_machine_target<'a>(
-        &'a self,
-        core_id: &'a CoreId,
-        terminal_id: &'a TerminalId,
-    ) -> BoxFuture<'a, bool> {
-        Box::pin(async move { self.streams.is_machine_target(core_id, terminal_id).await })
-    }
-}
-
 pub(crate) fn inbox_core_port(
     streams: &TerminalStreamManager,
     tasks: TaskTracker,
 ) -> Arc<dyn TerminalCorePort> {
-    Arc::new(DaemonTerminalCorePort::new(streams.clone(), tasks))
+    Arc::new(sigo_environment::InboxCore::new(
+        streams.stream_handle(),
+        streams.environment_projection().clone(),
+        tasks,
+    ))
 }
 
 struct DaemonCallerClassifier {

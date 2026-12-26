@@ -13,7 +13,11 @@ use crate::source::{Sources, line, path_text};
 fn environment_host(name: &str) -> bool {
     matches!(
         name,
-        "sigo-daemon" | "sigo-cli" | "sigo-environment-store" | "sigo-runtime-supervisor"
+        "sigo-daemon"
+            | "sigo-cli"
+            | "sigo-environment"
+            | "sigo-environment-store"
+            | "sigo-runtime-supervisor"
     )
 }
 
@@ -28,7 +32,13 @@ pub(crate) fn dependencies(workspace: &Workspace) -> Vec<Violation> {
             let allowed = match dep.name.as_str() {
                 "sigo-environment-store" => {
                     environment_host(krate)
-                        || matches!(krate, "sigo" | "sigo-terminal-streams" | "sigo-explainers" | "sigo-relay-host")
+                        || matches!(
+                            krate,
+                            "sigo"
+                                | "sigo-terminal-streams"
+                                | "sigo-explainers"
+                                | "sigo-relay-host"
+                        )
                 }
                 "rusqlite" => matches!(
                     krate,

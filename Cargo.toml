@@ -23,6 +23,7 @@ sigo-connectors = { version = "0.1.0", path = "crates/sigo-connectors" }
 sigo-conversations = { version = "0.1.0", path = "crates/sigo-conversations" }
 sigo-daemon = { version = "0.1.0", path = "crates/sigo-daemon" }
 sigo-daemon-client = { version = "0.1.0", path = "crates/sigo-daemon-client" }
+sigo-environment = { version = "0.1.0", path = "crates/sigo-environment" }
 sigo-environment-client = { version = "0.1.0", path = "crates/sigo-environment-client" }
 sigo-environment-machine = { version = "0.1.0", path = "crates/sigo-environment-machine" }
 sigo-environment-store = { version = "0.1.0", path = "crates/sigo-environment-store" }
