@@ -104,6 +104,8 @@ objc2-quartz-core = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+prost = { workspace = true }
+sigo-protocol = { workspace = true }
 quircs = { workspace = true }
 sigo-native = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "test-util"] }

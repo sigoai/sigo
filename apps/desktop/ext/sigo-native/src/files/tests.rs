@@ -4,13 +4,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use prost::Message;
 use sigo_account_client::HttpServiceAccountPort;
 use sigo_environment_client::{
-    CallError, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics,
-    DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
-    EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, ErrorKind,
-    HelloInfo, LayoutEditOutcome, LayoutSnapshot, LocalEnvironmentInfo, RecordsStreamPort,
-    TerminalStreamPriority, TransportTarget,
+    CallError, ChannelError, EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions,
+    EnvironmentConnectionPort, EnvironmentConnector, ErrorKind, LocalEnvironmentInfo,
+    TransportTarget,
+};
+use sigo_protocol::environment::v1::{
+    DaemonDescriptor, HelloRequest, HelloResponse, environment_service,
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::BoxFuture;
@@ -92,81 +94,32 @@ struct FakeHost {
 }
 
 impl EnvironmentConnectionPort for FakeHost {
-    fn hello<'a>(
-        &'a self,
-        app_version: &'a str,
-        features: &'a [String],
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
-        Box::pin(async move {
-            Ok(HelloInfo {
-                protocol_version: 1,
-                app_version: app_version.to_owned(),
-                features: features.to_vec(),
-                daemon: Some(DaemonDescriptorInfo {
-                    environment_id: EnvironmentId::from_static(ENV),
-                    app_version: String::from("0.1.0"),
-                    pid: 1,
-                    started_at_ms: 1,
-                    host: String::from("cli"),
-                }),
-                degraded: vec![],
-            })
-        })
-    }
-
-    fn status(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn diagnostics(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn get_catalog(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn read_layout<'a>(
-        &'a self,
-        _core_id: &'a CoreId,
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn create_terminal<'a>(
-        &'a self,
-        _core_id: &'a CoreId,
-        _version: u64,
-        _spec: CreateTerminalSpec,
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn open_terminal_records_stream(
-        &self,
-        _priority: TerminalStreamPriority,
-    ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-        Err(EnvironmentClientError::Channel(ChannelError::NotConnected))
-    }
-
     fn unary_rpc_bytes<'a>(
         &'a self,
         method: &'a str,
         request: Vec<u8>,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
+        if method == environment_service::methods::HELLO {
+            return Box::pin(async move {
+                let req = HelloRequest::decode(request.as_slice()).unwrap();
+                Ok(HelloResponse {
+                    protocol_version: 1,
+                    app_version: req.app_version,
+                    features: req.features,
+                    daemon: Some(DaemonDescriptor {
+                        environment_id: ENV.to_owned(),
+                        app_version: "0.1.0".into(),
+                        pid: 1,
+                        started_at_ms: 1,
+                        host: "cli".into(),
+                        ..Default::default()
+                    }),
+                    degraded: vec![],
+                }
+                .encode_to_vec())
+            });
+        }
         let _ = self.calls.send(Call {
             method: method.rsplit('/').next().unwrap_or_default().to_owned(),
             fields: decode(&request),
