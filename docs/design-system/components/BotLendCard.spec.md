@@ -36,8 +36,8 @@ What a Bot shows in its conversation about terminals it looks after: the ones it
 - `elevation-composer`: the card on the desk
 - `fill-regular`, `fill-strong`: the buttons
 - `fill-primary`, `fg-on-primary`: `Save`
-- `fill-faint`, `line`, `line-well`: the fields
-- `danger`: not lent, not saved, `Computer offline`
+- `fill-faint`, `line`, `line-well`: the fields; `Computer offline` is a block, as on the Review card
+- `danger`: not lent, not saved
 - `fg`, `fg-muted`, `fg-subtle`, `fg-disabled`: text
 
 ## Accessibility

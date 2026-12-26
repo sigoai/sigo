@@ -28,7 +28,19 @@ Chat includes the `/` menu with the commands and skills that Claude Code, Codex,
 | Push notifications               | Not planned      | Yes               | Local notices | Mobile owns push delivery.                            |
 | Shortcuts such as Command-W      | Other keys       | Hardware keyboard | Yes           | A page cannot safely claim keys the browser reserves. |
 
-## Lending a terminal to a Bot
+## Bots
+
+A Bot's Tasks are Local Tasks, kept on one computer. Web and Mobile read them through the relay. A `Review` card and a failed `Question` have the same content and actions on every client, and an answer on one settles them on the others ([decision 0208](./design/decisions/0208-one-review-card-and-the-failed-question.md)). SIGO-1328 builds this; until then the Bot conversation has a simpler card.
+
+| Where it is shown          | Web                          | Mobile        | Desktop                      |
+| -------------------------- | ---------------------------- | ------------- | ---------------------------- |
+| In the Bot conversation    | Yes                          | Yes           | Yes, the Web page            |
+| Away from the conversation | Over the page, from `Agents` | On `Home`     | Over the page, from `Agents` |
+| From a notification        | No push                      | Opens it only | Opens it only                |
+
+While the computer cannot be reached, all three say `Computer offline` and take no answer. Nothing is kept to be sent later.
+
+### Lending a terminal to a Bot
 
 Designed in [decision 0209](./design/decisions/0209-lent-terminals-stay-with-agents.md) and not implemented yet (SIGO-1326). All three clients are meant to do the same; the computer decides and holds the loan.
 

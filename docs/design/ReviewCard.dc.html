@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Review card</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.rc-quiet:hover{background:var(--fill-regular)!important;color:var(--fg)!important}
+</style>
+</helmet>
+<!-- One Delivery revision of a Local Task, put before the owner (decision 0208). The same card in the Bot conversation, from Needs you in Agents, and on the phone's Home: only the first line differs, because a chat already says who and where (rule A1).
+     In the order it is judged: what the agent says, what is not proven, each item of the checklist with what shows it, the changes, what Accept does, the buttons -->
+<section aria-label="{{ariaLabel}}" data-state="{{state}}" data-place="{{place}}" class="{{themeClass}}" style="{{s.root}}">
+
+  <!-- Settled: one line in the conversation. It opens the card again, without its buttons -->
+  <sc-if value="{{line}}" hint-placeholder-val="{{ false }}">
+    <button type="button" aria-expanded="false" class="rc-quiet" style="{{s.line}}">
+      <span style="{{s.lineBody}}"><span style="{{s.lineResult}}">{{line.result}}</span>
+      <span style="{{s.lineTitle}}">{{line.title}}</span>
+      <span style="{{s.lineNote}}">{{line.note}}</span></span>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg>
+    </button>
+  </sc-if>
+
+  <sc-if value="{{card}}" hint-placeholder-val="{{ true }}">
+    <header style="{{s.head}}">
+      <sc-if value="{{away}}" hint-placeholder-val="{{ false }}">
+        <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="iris" size="{{s.mark}}" hint-size="26px,26px"></dc-import>
+        <span style="{{s.who}}"><span style="{{s.whoName}}">Iris</span><span style="{{s.what}}">{{card.what}}</span></span>
+      </sc-if>
+      <sc-if value="{{inChat}}" hint-placeholder-val="{{ true }}"><span style="{{s.what}}">{{card.what}}</span></sc-if>
+      <time style="{{s.time}}">18m</time>
+      <sc-if value="{{closes}}" hint-placeholder-val="{{ false }}"><button type="button" class="rc-quiet" aria-label="Close" style="{{s.close}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
+    </header>
+    <!-- The name of the Task, not the claim that it is done: the claim is the agent's and says so -->
+    <h3 style="{{s.title}}">{{card.title}}</h3>
+    <h4 style="{{s.label}} margin-top: 6px">What the agent says</h4>
+    <p style="{{s.about}}">{{card.about}}</p>
+
+    <!-- Another revision arrived while this one was open. Nothing moves under the finger: the card turns gray where it is and leads on -->
+    <sc-if value="{{notice}}" hint-placeholder-val="{{ false }}">
+      <div role="status" style="{{s.notice}}"><p style="{{s.noticeTitle}}">{{notice.title}}</p><p style="{{s.noticeText}}">{{notice.text}}</p><sc-if value="{{notice.button}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.small}} margin-top: 10px">{{notice.button}}</button></sc-if></div>
+    </sc-if>
+
+    <sc-if value="{{mark}}" hint-placeholder-val="{{ true }}">
+      <p style="{{s.mark2}}"><sc-if value="{{markOpen}}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="3.500 3.200" aria-hidden="true" style="flex: none"><circle cx="12" cy="12" r="8.500"></circle></svg></sc-if><sc-if value="{{markFailed}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{s.cross}}" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="12" cy="12" r="10" fill="var(--fg)" stroke="none"></circle><path d="M8.500 8.500l7 7M15.500 8.500l-7 7"></path></svg></sc-if>{{mark}}</p>
+    </sc-if>
+
+    <sc-if value="{{checks}}" hint-placeholder-val="{{ true }}">
+      <h4 style="{{s.label}}">What you asked for</h4>
+      <ul style="{{s.checks}}">
+        <sc-for list="{{checks}}" as="c" hint-placeholder-count="3">
+          <li style="{{s.check}}">
+            <sc-if value="{{c.met}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--status-done)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.checkMark}}"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
+            <sc-if value="{{c.unverified}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--fg)" stroke-width="2.200" stroke-dasharray="3.500 3.200" aria-hidden="true" style="{{s.checkMark}}"><circle cx="12" cy="12" r="8.500"></circle></svg></sc-if>
+            <sc-if value="{{c.notMet}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{s.cross}}" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" style="{{s.checkMark}}"><circle cx="12" cy="12" r="10" fill="var(--fg)" stroke="none"></circle><path d="M8.500 8.500l7 7M15.500 8.500l-7 7"></path></svg></sc-if>
+            <span style="{{s.checkBody}}">
+              <span style="{{c.style}}">{{c.text}}</span>
+              <span style="{{s.how}}">{{c.how}}</span>
+              <sc-if value="{{c.below}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.small}} align-self: flex-start; margin-top: 10px">{{c.below}}</button></sc-if>
+            </span>
+            <span style="{{c.resultStyle}}">{{c.result}}</span>
+          </li>
+        </sc-for>
+      </ul>
+      <!-- What is not met or not verified is never folded; many items that are met are -->
+      <sc-if value="{{more}}" hint-placeholder-val="{{ false }}"><button type="button" aria-expanded="false" class="rc-quiet" style="{{s.more}}">{{more}}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg></button></sc-if>
+    </sc-if>
+    <sc-if value="{{noList}}" hint-placeholder-val="{{ false }}"><p style="{{s.none}}">{{noList}}</p></sc-if>
+
+    <sc-if value="{{shots}}" hint-placeholder-val="{{ false }}">
+      <div role="group" aria-label="Pictures" style="{{s.shots}}">
+        <sc-for list="{{shots}}" as="q" hint-placeholder-count="3">
+          <button type="button" aria-label="Open {{q.label}}" style="{{s.shotButton}}">
+            <span aria-hidden="true" style="{{s.shot}}">
+              <span style="{{s.shotPage}}"><span style="{{s.shotHead}}"></span><span style="{{s.shotText}}"></span><span style="{{s.shotText}}"></span><span style="{{s.shotPay}}"></span></span>
+              <sc-if value="{{q.video}}" hint-placeholder-val="{{ false }}"><span style="{{s.play}}"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M5 3l8 5-8 5z" fill="var(--fg-on-primary)"></path></svg></span></sc-if>
+            </span>
+            <span style="{{s.shotLabel}}">{{q.label}}</span>
+          </button>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{changes}}" hint-placeholder-val="{{ true }}">
+      <button type="button" class="rc-quiet" aria-label="View all changes" disabled="{{off}}" style="{{s.changes}}">
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+          <span>6 files <span style="color: var(--fg-diff-added)">+142</span> <span style="color: var(--fg-diff-removed)">−38</span></span>
+          <span style="{{s.files}}">{{changes}}</span>
+        </span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="m9 6 6 6-6 6"></path></svg>
+      </button>
+    </sc-if>
+    <sc-if value="{{noRepository}}" hint-placeholder-val="{{ false }}"><p style="{{s.none}}">No repository: changes not captured</p></sc-if>
+
+    <sc-if value="{{note}}" hint-placeholder-val="{{ false }}">
+      <label style="{{s.noteLabel}}">What should change?
+        <textarea rows="2" style="{{s.noteField}}">{{note}}</textarea>
+      </label>
+    </sc-if>
+
+    <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">{{problem}}</p></sc-if>
+    <sc-if value="{{effect}}" hint-placeholder-val="{{ true }}"><p style="{{s.effect}}">{{effect}}</p></sc-if>
+
+    <sc-if value="{{hasFoot}}" hint-placeholder-val="{{ true }}">
+      <footer style="{{s.foot}}">
+        <sc-if value="{{buttons}}" hint-placeholder-val="{{ true }}">
+          <span role="group" aria-label="Actions" style="{{s.buttons}}"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" disabled="{{b.disabled}}" aria-keyshortcuts="{{b.shortcut}}" style="{{b.style}}">{{b.text}}<sc-if value="{{b.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">{{b.key}}</span></sc-if></button></sc-for></span>
+        </sc-if>
+        <sc-if value="{{quiet}}" hint-placeholder-val="{{ false }}"><span style="{{s.quiets}}"><sc-for list="{{quiet}}" as="q" hint-placeholder-count="1"><button type="button" class="rc-quiet" style="{{s.quiet}}">{{q}}</button></sc-for></span></sc-if>
+      </footer>
+    </sc-if>
+  </sc-if>
+
+  <!-- All of the change: what was committed, what was not, and new files, in one diff that Sigo took itself. On the desk it is the sheet of Changes (decision 0187), on the phone the page of Changes -->
+  <sc-if value="{{diff}}" hint-placeholder-val="{{ false }}">
+    <header style="{{s.diffHead}}">
+      <h3 style="{{s.diffTitle}}">Changes in r1</h3>
+      <span style="font-variant-numeric: tabular-nums">6 files <span style="color: var(--fg-diff-added)">+142</span> <span style="color: var(--fg-diff-removed)">−38</span></span>
+      <span style="flex: 1"></span>
+      <button type="button" class="rc-quiet" aria-label="Close" style="{{s.close}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+    </header>
+    <p style="{{s.diffAbout}}">Everything that changed since the work started: committed, not committed, and new files.</p>
+    <sc-if value="{{diff.desk}}" hint-placeholder-val="{{ true }}"><div style="margin: 0 -22px"><dc-import name="DiffLines" theme="{{theme}}" lines="{{diff.desk}}" hint-size="100%,600px"></dc-import></div></sc-if>
+    <sc-if value="{{diff.phone}}" hint-placeholder-val="{{ false }}">
+      <sc-for list="{{diff.phone}}" as="f" hint-placeholder-count="3">
+        <section aria-label="{{f.name}}" style="padding: 14px 0 0">
+          <div style="display: flex; gap: 10px; font-size: 16px; line-height: 22px"><span style="flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere">{{f.name}}</span><sc-if value="{{f.add}}" hint-placeholder-val="{{ true }}"><span style="flex: none; font-size: 15px; font-variant-numeric: tabular-nums"><span style="color: var(--fg-diff-added)">+{{f.add}}</span> <span style="color: var(--fg-diff-removed)">−{{f.del}}</span></span></sc-if></div>
+          <sc-if value="{{f.lines}}" hint-placeholder-val="{{ true }}"><div role="table" aria-label="Changed lines" style="{{s.phoneLines}}"><sc-for list="{{f.lines}}" as="l" hint-placeholder-count="4"><div role="row" style="{{l.style}}"><span style="width: 24px; flex: none; text-align: right">{{l.no}}</span><span style="width: 10px; flex: none">{{l.sign}}</span><span style="flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg)">{{l.text}}</span></div></sc-for></div></sc-if>
+          <sc-if value="{{f.note}}" hint-placeholder-val="{{ false }}"><p style="margin: 2px 0 0; font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{f.note}}</p></sc-if>
+        </section>
+      </sc-for>
+    </sc-if>
+  </sc-if>
+
+  <!-- After Accept, and only when the Worktree holds more than what was accepted (ADR-0103). It is said once and nothing is deleted without an answer -->
+  <sc-if value="{{left}}" hint-placeholder-val="{{ false }}">
+    <h3 style="{{s.leftTitle}}">{{left.title}}</h3>
+    <p style="{{s.about}}">{{left.text}}</p>
+    <ul aria-label="Files that changed after r1" style="{{s.leftFiles}}"><sc-for list="{{left.files}}" as="f" hint-placeholder-count="2"><li style="{{s.leftFile}}"><span style="flex: 1; min-width: 0; overflow-wrap: anywhere">{{f.name}}</span><span style="flex: none"><span style="color: var(--fg-diff-added)">+{{f.add}}</span> <span style="color: var(--fg-diff-removed)">−{{f.del}}</span></span></li></sc-for></ul>
+    <footer style="{{s.foot}}"><span role="group" aria-label="Actions" style="{{s.buttons}}"><sc-for list="{{left.buttons}}" as="b" hint-placeholder-count="2"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></span></footer>
+  </sc-if>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"place":{"editor":"enum","options":["chat","needsYou","home"],"default":"chat"},"state":{"editor":"enum","options":["open","note","sending","notSent","offline","superseded","resolved","changesRequested","resolvedElsewhere","supersededLine","changes","leftover","discard"],"default":"open"},"checks":{"editor":"enum","options":["met","unverified","notMet","many","none"],"default":"unverified"},"repository":{"editor":"boolean","default":true},"pictures":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"when":{"editor":null},"revision":{"editor":null},"$preview":{"width":680,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const platform = this.props.platform ?? 'desk';
+    const phone = platform !== 'desk', ios = platform === 'ios';
+    const strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
+    // chat: in the Bot conversation. needsYou: opened from its row in Agents, over the page. home: on the phone's Home
+    const place = this.props.place ?? 'chat', away = place !== 'chat';
+    // note: Request changes was pressed. sending: Accept was pressed. notSent: the answer did not leave (rule A14). offline: the computer that keeps the Task cannot be reached.
+    // superseded: r2 arrived while r1 was on the screen; supersededLine: r1 afterwards. resolved, changesRequested, resolvedElsewhere: answered here or on another device.
+    // changes: the diff is open. leftover: the Worktree holds more than r1; discard: Discard changes was pressed
+    const state = this.props.state ?? 'open';
+    // met: all are; unverified: one has no proof; notMet: one failed as well; many: a long list; none: the Task has no checklist
+    const list = this.props.checks ?? 'unverified';
+    const repository = !(this.props.repository === false || this.props.repository === 'false');
+    // Pictures and a preview, when the agent left some; a card without them is complete
+    const pictures = this.props.pictures === true || this.props.pictures === 'true';
+    const settled = ['resolved', 'changesRequested', 'resolvedElsewhere', 'supersededLine'].includes(state);
+    const own = state === 'changes' || state === 'leftover' || state === 'discard';
+    const gray = state === 'superseded', offline = state === 'offline', sending = state === 'sending';
+    const focused = (this.props.focused === true || this.props.focused === 'true') && !phone && state === 'open';
+    const mono = phone ? "'JetBrains Mono', monospace" : 'var(--font-mono)';
+    const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)';
+
+    const z = phone
+      ? { body: 'font-size: 16px; line-height: 22px;', small: 'font-size: 13px; line-height: 18px;', mid: 'font-size: 15px; line-height: 20px;' }
+      : { body: 'font-size: 14px; line-height: 21px;', small: 'font-size: 12px; line-height: 16px;', mid: 'font-size: 13px; line-height: 20px;' };
+    const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+    // Small text on the phone keeps 4.5:1 (rule T13)
+    const quietText = phone ? 'var(--fg-muted)' : 'var(--fg-subtle)';
+    const surface = phone ? 'var(--surface-card)' : 'var(--surface-float)';
+    const s = {
+      mark: phone ? 26 : 22, cross: surface,
+      root: 'box-sizing: border-box; width: 100%; max-width: ' + (phone ? 390 : 680) + 'px; font-family: ' + font + '; ' + z.mid + ' color: ' + (gray ? 'var(--fg-muted)' : 'var(--fg)') + '; -webkit-font-smoothing: antialiased; '
+        + (settled ? '' : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + surface + ';'
+          + (phone ? '' : ' box-shadow: ' + (focused ? '0 0 0 2px var(--line-focus), ' : '') + (place === 'needsYou' ? 'var(--elevation-overlay), 0 0 0 .5px var(--line)' : 'var(--elevation-composer)') + ';')),
+      line: 'width: 100%; box-sizing: border-box; min-height: ' + (ios ? 44 : phone ? 48 : 32) + 'px; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: ' + quietText + '; font: inherit; text-align: left;',
+      lineBody: 'flex: 1; min-width: 0; display: flex; align-items: baseline; ' + (phone ? 'flex-wrap: wrap; gap: 0 8px; padding: 6px 0;' : 'gap: 8px;'),
+      lineResult: 'flex: none; font-weight: 500; color: var(--fg-muted);', lineTitle: 'flex: 1; ' + one,
+      lineNote: (phone && state === 'resolvedElsewhere' ? 'flex: 1 0 100%; ' : 'flex: none; ') + z.small,
+      head: 'display: flex; align-items: center; gap: 10px; color: ' + quietText + ';' + (phone ? ' min-height: 20px;' : ''),
+      who: 'flex: 1; min-width: 0; display: flex; ' + (phone ? 'flex-direction: column;' : 'align-items: baseline; gap: 8px;'),
+      whoName: (phone ? 'font-size: 15px; line-height: 20px; ' : '') + 'flex: none; font-weight: ' + strong + '; color: var(--fg);',
+      what: 'flex: 1; ' + one + (phone && away ? ' font-size: 13px; line-height: 18px;' : ''),
+      time: 'flex: none; ' + z.small + ' font-variant-numeric: tabular-nums;',
+      close: 'width: ' + (phone ? tap : 28) + 'px; height: ' + (phone ? tap : 28) + 'px; flex: none; display: grid; place-items: center; margin: ' + (phone ? '-8px -14px -8px 0' : '-4px -8px -4px 0') + '; padding: 0; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg-muted);',
+      title: 'margin: ' + (ios ? '12px 0 0; font-size: 20px;' : phone ? '12px 0 0; font-size: 22px;' : '12px 0 4px; font-size: 18px;') + ' line-height: ' + (phone && !ios ? 28 : 26) + 'px; font-weight: ' + strong + '; text-wrap: pretty;',
+      about: 'margin: ' + (phone ? 6 : 0) + 'px 0 0; max-width: 62ch; ' + z.body + ' color: var(--fg-muted); text-wrap: pretty;',
+      notice: 'margin: 14px 0 0; padding: ' + (phone ? '14px 16px' : '12px 14px') + '; border-radius: ' + (phone ? '16px' : 'var(--radius-card)') + '; background: ' + (phone ? 'var(--fill-regular)' : 'var(--fill-faint)') + '; color: var(--fg);',
+      noticeTitle: 'margin: 0; ' + z.body + ' font-weight: ' + strong + ';', noticeText: 'margin: 2px 0 0; ' + z.mid + ' color: var(--fg-muted); text-wrap: pretty;',
+      // Neutral on purpose: red says needs you, an error or destroying (rule A15). Weight and place make it stand out
+      mark2: 'align-self: flex-start; display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding: ' + (phone ? '7px 14px 7px 10px' : '5px 12px 5px 8px') + '; border-radius: var(--radius-capsule, 999px); background: var(--fill-strong); ' + z.mid + ' font-weight: ' + strong + ';',
+      label: 'margin: 18px 0 ' + (phone ? 4 : 2) + 'px; ' + z.small + ' font-weight: 500; color: var(--fg-muted);',
+      checks: 'margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column;',
+      check: 'display: flex; align-items: flex-start; gap: ' + (phone ? 12 : 10) + 'px; padding: ' + (phone ? 8 : 6) + 'px 0; ' + z.body,
+      checkMark: 'flex: none; margin-top: ' + (phone ? 2 : 1) + 'px;', checkBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column;',
+      how: z.mid + ' color: var(--fg-muted); overflow-wrap: anywhere;',
+      more: 'align-self: flex-start; min-height: ' + (phone ? tap : 32) + 'px; display: flex; align-items: center; gap: 6px; margin-left: ' + (phone ? 30 : 20) + 'px; padding: 0 8px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg-muted); font: inherit; ' + z.body,
+      none: 'margin: 16px 0 0; ' + z.body + ' color: var(--fg-muted);',
+      small: 'flex: none; height: ' + (ios ? 44 : phone ? 48 : 28) + 'px; padding: 0 ' + (phone ? 18 : 12) + 'px; border: 0; border-radius: var(--radius-capsule, 999px); background: ' + (phone ? 'var(--fill-strong)' : 'var(--fill-regular)') + '; color: var(--fg); font: inherit; font-size: ' + (phone ? 15 : 12) + 'px; font-weight: ' + (phone ? strong : 500) + '; white-space: nowrap;',
+      shots: 'display: flex; gap: ' + (phone ? 10 : 12) + 'px; margin: 14px ' + (phone ? '-18px 0 0' : '0 0') + ';' + (phone ? ' overflow: hidden;' : ''),
+      shotButton: 'flex: ' + (phone ? '0 0 190px' : '1 1 0') + '; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left;',
+      shot: 'position: relative; height: 112px; box-sizing: border-box; display: flex; justify-content: center; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; background: var(--fill-regular); overflow: hidden;',
+      shotPage: 'width: 66%; box-sizing: border-box; margin-top: 14px; display: flex; flex-direction: column; gap: 9px; padding: 13px 12px; border-radius: 6px 6px 0 0; background: ' + surface + ';',
+      shotHead: 'width: 44%; height: 6px; flex: none; border-radius: 3px; background: var(--fg-subtle);', shotText: 'width: 100%; height: 5px; flex: none; border-radius: 3px; background: var(--fill-strong);',
+      shotPay: 'width: 100%; height: 14px; flex: none; margin-top: 3px; border-radius: 7px; background: var(--fill-primary);',
+      play: 'position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 999px; background: var(--fill-primary);',
+      shotLabel: one + ' ' + z.small + ' color: var(--fg-muted);',
+      changes: 'width: ' + (phone ? '100%' : 'calc(100% + 20px)') + '; min-height: ' + (phone ? 60 : 52) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; margin: 10px ' + (phone ? '0 0' : '-10px 0') + '; padding: 6px ' + (phone ? 0 : 10) + 'px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: inherit; font: inherit; ' + z.body + ' font-variant-numeric: tabular-nums; text-align: left;',
+      files: one + ' ' + z.mid + ' color: var(--fg-muted);',
+      noteLabel: 'display: flex; flex-direction: column; gap: 6px; margin-top: 16px; ' + z.small + ' font-weight: 500; color: var(--fg-muted);',
+      noteField: 'box-sizing: border-box; width: 100%; height: ' + (phone ? 76 : 64) + 'px; resize: none; padding: ' + (phone ? '12px 14px' : '10px 12px') + '; border: 0; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; outline: none; background: var(--fill-faint); box-shadow: 0 0 0 2px var(--line-focus); color: var(--fg); font: inherit; font-weight: 400; ' + z.body,
+      problem: 'margin: 12px 0 0; ' + z.mid + ' color: var(--danger);',
+      effect: 'margin: 12px 0 0; ' + z.small + ' color: ' + quietText + ';',
+      foot: 'display: flex; ' + (phone ? 'flex-direction: column; gap: 4px; padding-top: 16px;' : 'align-items: center; gap: 8px; padding-top: 18px;'),
+      buttons: 'display: flex; gap: 8px;' + (phone ? ' flex-direction: column;' : ''),
+      quiets: 'display: flex; ' + (phone ? 'justify-content: space-between; margin: 0 -10px -10px;' : 'margin-left: auto; margin-right: -10px;'),
+      quiet: (phone ? 'height: ' + (ios ? 44 : 48) + 'px; font-size: 16px; font-weight: 500; color: var(--fg-muted);' : 'height: 30px; font: inherit; color: var(--fg-subtle);') + ' flex: none; padding: 0 10px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; white-space: nowrap;',
+      diffHead: 'display: flex; align-items: center; gap: 12px; ' + z.body, diffTitle: 'margin: 0; font-size: ' + (phone ? 20 : 17) + 'px; line-height: 26px; font-weight: ' + strong + ';',
+      diffAbout: 'margin: 4px 0 ' + (phone ? 0 : 2) + 'px; ' + z.mid + ' color: var(--fg-muted);',
+      phoneLines: 'display: flex; flex-direction: column; margin: 8px -18px 0; font-family: ' + mono + '; font-size: 13px; line-height: 20px;',
+      leftTitle: 'margin: 0 0 4px; font-size: ' + (phone ? 20 : 16) + 'px; line-height: ' + (phone ? 26 : 24) + 'px; font-weight: ' + strong + '; text-wrap: pretty;',
+      leftFiles: 'margin: 12px 0 0; padding: 0; list-style: none;', leftFile: 'display: flex; gap: 12px; padding: ' + (phone ? 6 : 3) + 'px 0; ' + z.mid + ' font-variant-numeric: tabular-nums;'
+    };
+    const button = (tone, off) => {
+      const [bg, fg] = off ? [phone ? 'var(--fill-strong)' : 'var(--fill-regular)', 'var(--fg-disabled)'] : { main: ['var(--fill-primary)', 'var(--fg-on-primary)'], danger: ['var(--danger)', 'var(--fg-on-danger)'], plain: ['transparent', 'var(--fg-muted)'], second: [phone ? 'var(--fill-strong)' : 'var(--fill-regular)', 'var(--fg)'] }[tone];
+      return (phone ? 'width: 100%; min-height: ' + tap + 'px; padding: 0 18px; justify-content: center; font: inherit; font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: ' + strong + ';' : 'height: 32px; flex: none; gap: 8px; padding: 0 14px; font: inherit; font-size: 13px; line-height: 18px; font-weight: 500;')
+        + ' display: flex; align-items: center; border: 0; border-radius: var(--radius-capsule, 999px); white-space: nowrap; background: ' + bg + '; color: ' + fg + ';';
+    };
+
+    // Words shared with the phone (rules/sample-data.md). A Local Task has no number, so its name stands alone (ADR-0103)
+    const title = 'Fix Safari pay click';
+    const item = (result, text, how, below) => ({ met: result === 'Met', unverified: result === 'Not verified', notMet: result === 'Not met', result, text, how, below: below ?? '',
+      style: result === 'Met' ? '' : 'font-weight: ' + strong + ';', resultStyle: 'flex: none; ' + z.small + ' margin-top: 2px; ' + (result === 'Met' ? 'color: ' + quietText + ';' : 'font-weight: ' + strong + '; color: var(--fg);') });
+    const failed = item('Not met', 'The label fits in German on a narrow phone', 'pnpm test pay-label: 1 of 6 failed');
+    const unproven = item('Not verified', 'VoiceOver reads the button label and the price', pictures ? 'No check covers this. Turn on VoiceOver in the preview.' : 'No check covers this. Try it yourself, or ask for proof.', pictures ? 'Open preview' : '');
+    const good = [item('Met', 'The pay window opens within 300 ms in Safari 17', 'pnpm test pay-safari: 14 passed'), item('Met', 'Chrome and Firefox behave as before', 'pnpm test:e2e checkout: 38 passed')];
+    const checks = { met: [item('Met', 'VoiceOver reads the button label and the price', 'pnpm test pay-label: 6 passed'), ...good], unverified: [unproven, ...good], notMet: [failed, unproven, ...good],
+      many: [failed, unproven, item('Not verified', 'The pay window opens when a pop-up blocker is on, also when the person has blocked pop-ups for this site only and opened it from a saved bookmark', 'No check covers this. Try it yourself, or ask for proof.'), item('Not verified', 'Yen amounts have no decimals', 'No check covers this. Try it yourself, or ask for proof.')], none: null }[list];
+    const mark = { met: '', none: '', unverified: '1 of 3 not verified', notMet: '1 not met, 1 not verified', many: '1 not met, 3 not verified' }[list];
+    const short = { met: '', none: ' without a checklist', unverified: ' with 1 item not verified', notMet: ' with 1 item not met and 1 not verified', many: ' with 1 item not met and 3 not verified' }[list];
+
+    const when = this.props.when ?? '2m';
+    const revision = 'r' + (this.props.revision ?? 1);
+    const next = 'r' + (Number(this.props.revision ?? 1) + 1);
+    const line = !settled ? null : { result: { resolved: 'Accepted ' + revision, changesRequested: 'Changes requested', resolvedElsewhere: 'Accepted ' + revision, supersededLine: 'Superseded by ' + next }[state], title, note: state === 'resolvedElsewhere' ? 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone') + ' · ' + when : when };
+    const noting = state === 'note';
+    const names = gray ? null : noting ? [['Request changes', 'main'], ['Cancel', 'plain']] : [[sending ? 'Accepting…' : 'Accept', 'main'], ['Request changes…', 'second']];
+    const buttons = names && names.map(([text, tone], i) => ({ text, disabled: offline || sending, style: button(tone, offline || sending), key: !i && !phone && (focused || noting) ? '⌘⏎' : '', shortcut: i ? '' : 'Meta+Enter' }));
+    const quiet = noting || gray ? null : place === 'home' ? ['Later', 'Open chat'] : place === 'needsYou' ? ['Open chat'] : offline ? null : ['Open terminal'];
+
+    const lines = [
+      { file: 'pay-button.tsx', add: 31, del: 12, dir: 'apps/checkout/src' },
+      [' ', 18, 'export function PayButton({ total }) {'], ['-', 19, '  return <button onClick={pay}>Pay</button>;'], ['+', 19, '  const press = usePayClick(pay);'], ['+', 20, '  return <button {...press}>Pay {total}</button>;'], [' ', 21, '}'],
+      { file: 'use-pay-click.ts', add: 48, del: 0, dir: 'apps/checkout/src' },
+      ['+', 1, 'export function usePayClick(pay) {'], ['+', 2, '  return { onPointerDown: pay, onKeyDown: onEnter(pay) };'], ['+', 3, '}'], { gap: '45 more new lines' },
+      { file: 'pay-safari.spec.ts', add: 57, del: 0, dir: 'apps/checkout/tests' },
+      ['+', 1, "test('opens within 300 ms', async ({ page }) => {"], ['+', 2, "  await page.getByRole('button', { name: /Pay/ }).press('Enter');"], { gap: '55 more new lines' },
+      { file: 'pnpm-lock.yaml', add: 6, del: 26, dir: '' }, { note: 'This file is long.', action: 'Show it' },
+      { file: 'pay-icon.png', dir: 'apps/checkout/src' }, { note: 'A picture. Its lines cannot be shown.' },
+      { file: 'pay-icon-dark.png', dir: 'apps/checkout/src' }, { note: 'A picture. Its lines cannot be shown.' }
+    ];
+    const files = [];
+    lines.forEach((l) => { if (l.file) files.push({ name: l.file, add: l.add ?? '', del: String(l.del ?? ''), lines: [], note: '' }); else if (l.note || l.gap) files.at(-1).note = l.action ? l.note + ' Tap to show it.' : l.note ?? l.gap;
+      else files.at(-1).lines.push({ no: String(l[1]), sign: l[0] === '-' ? '−' : l[0], text: l[2], style: 'display: flex; gap: 8px; padding: 0 18px 0 10px; color: ' + (l[0] === '+' ? 'var(--fg-diff-added)' : l[0] === '-' ? 'var(--fg-diff-removed)' : 'var(--fg-muted)') + ';' + (l[0] === ' ' ? '' : ' background: color-mix(in oklch, transparent, ' + (l[0] === '+' ? 'var(--status-done)' : 'var(--danger)') + ' 9%);') }); });
+    files.forEach((f) => { if (!f.lines.length) f.lines = null; });
+
+    const leftFiles = [{ name: 'apps/checkout/src/pay-button.tsx', add: 11, del: 3 }, { name: 'apps/checkout/src/pay-copy.ts', add: 7, del: 0 }];
+    const discard = state === 'discard';
+    return {
+      theme, platform, place, state, s, line, away, inChat: !away, closes: place === 'needsYou', off: offline,
+      themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
+      ariaLabel: own ? (state === 'changes' ? 'Changes in r1' : 'Changes after r1') : 'Review ' + revision + ': ' + title,
+      card: settled || own ? null : { what: away ? 'Review ' + revision + ' · Cloud computer' : 'Review ' + revision, title, about: 'Safari held the click back. The button now reacts to the press itself, and to the keyboard.' },
+      notice: gray ? { title: 'Superseded by ' + next, text: 'Iris has a newer result for this Task. This one can no longer be accepted.', button: 'Show ' + next }
+        : offline ? { title: 'Computer offline', text: 'The Cloud computer keeps this Task. You can accept it when the computer is back. What you see is from 4 minutes ago.', button: '' } : null,
+      mark: gray ? '' : mark, markOpen: list === 'unverified', markFailed: list === 'notMet' || list === 'many', checks: gray ? null : checks, more: !gray && list === 'many' ? '24 more are met' : '', noList: !gray && list === 'none' ? 'This Task has no checklist, so nothing was checked against one.' : '',
+      shots: pictures && !gray ? [{ label: 'Safari', video: false }, { label: 'Chrome', video: false }, { label: 'Recording, 0:42', video: true }] : null,
+      changes: repository ? (offline ? 'Shown when it is back' : 'pay-button.tsx, use-pay-click.ts, pay-safari.spec.ts and 3 more') : '', noRepository: !repository,
+      note: noting ? 'Show the total on the button too, so VoiceOver reads it.' : '',
+      problem: state === 'notSent' ? 'Not sent. The Cloud computer did not reply.' : '',
+      effect: noting ? 'Iris goes on in the same terminal and brings you ' + next + '.' : gray || offline ? '' : 'Accept finishes the Task' + short + '. It does not merge anything.',
+      buttons, quiet, hasFoot: !!(buttons || quiet),
+      diff: state === 'changes' ? { desk: phone ? null : lines, phone: phone ? files : null } : null,
+      left: state === 'leftover' || discard ? {
+        title: discard ? 'Discard the changes in 2 files?' : '2 files changed after r1',
+        text: discard ? 'They cannot be brought back. What you accepted stays.' : 'You accepted r1, and these are not in it. They stay in the Worktree until you decide.', files: leftFiles,
+        buttons: (discard ? [['Discard changes', 'danger'], ['Cancel', 'plain']] : [['Open follow-up Task', 'main'], ['Discard changes…', 'second']]).map(([text, tone]) => ({ text, style: button(tone) })) } : null
+    };
+  }
+}
+</script>
+</body>
+</html>

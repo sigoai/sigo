@@ -65,6 +65,7 @@ body{margin:0}
     <sc-if value="{{task.says}}" hint-placeholder-val="{{ true }}"><p role="status" style="{{s.effect}}">{{task.says}}</p></sc-if>
   </sc-if>
 
+  <sc-if value="{{offline}}" hint-placeholder-val="{{ false }}"><div role="status" style="{{s.offline}}"><p style="{{s.offlineTitle}}">Computer offline</p><p style="{{s.offlineText}}">{{offline}}</p></div></sc-if>
   <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">{{problem}}</p></sc-if>
   <sc-if value="{{hasFoot}}" hint-placeholder-val="{{ true }}">
     <footer style="{{s.foot}}">
@@ -104,7 +105,7 @@ class Component extends DCLogic {
     };
     const buttons = pick ? (is('candidatesNone') ? [button('New terminal…')] : []) : settled || is('reading') ? (is('reading') ? [button('Take back')] : [])
       : editing ? [button(is('editConflict') ? 'Save mine' : 'Save', true), is('editConflict') ? button('Show the other') : button('Cancel')]
-        : is('takenBack') ? [button('Lend again…'), button('Cancel Task')] : [button('Edit', false, offline), button('Take back', false, offline)];
+        : is('takenBack') ? [button('Lend again…'), button('Cancel Task…')] : [button('Edit', false, offline), button('Take back', false, offline)];
     const quiet = pick && !is('candidatesNone') ? 'None of these' : editing || is('candidatesNone') || settled ? '' : 'Open terminal';
     const line = ' resize: none; ' + (phone ? 'height: 66px; padding-top: 11px;' : 'height: 36px; padding-top: 7px;');
     const field = 'box-sizing: border-box; min-width: 0; width: 100%; padding: 0 ' + (phone ? 14 : 12) + 'px; border: 0; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; outline: none; background: var(--fill-faint); box-shadow: inset 0 0 0 1px var(' + (phone ? '--line' : '--line-well') + '); color: var(--fg); font: inherit; font-weight: 400; ' + body;
@@ -112,7 +113,8 @@ class Component extends DCLogic {
       theme, platform, lines: phone ? 2 : 1, mark: phone ? 24 : 18, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
       label: pick ? pick.title : task ? 'Task: ' + task.title : 'Lent SIGO-13 wrap-up', pick, task, buttons, quiet, hasFoot: buttons.length > 0 || !!quiet,
       line: settled ? { result: 'Lent', title: 'SIGO-13 wrap-up', note: is('lent') ? '2m' : 'on iPhone · 2m' } : null,
-      problem: is('candidatesOffline') ? 'Computer offline. You can lend a terminal when MacBook Pro is back.' : is('taskOffline') ? 'Computer offline. You can change this or take the terminal back when MacBook Pro is back.' : is('editConflict') ? 'This Task was changed on iPhone meanwhile. Your text is still here.' : '',
+      offline: is('candidatesOffline') ? 'You can lend a terminal when MacBook Pro is back.' : is('taskOffline') ? 'You can change this or take the terminal back when MacBook Pro is back.' : '',
+      problem: is('editConflict') ? 'This Task was changed on iPhone meanwhile. Your text is still here.' : '',
       s: {
         root: 'box-sizing: border-box; width: 100%; max-width: ' + (phone ? 390 : 680) + 'px; font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)') + '; ' + mid + ' color: var(--fg); -webkit-font-smoothing: antialiased; '
           + (settled ? '' : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float); box-shadow: var(--elevation-composer)') + ';'),
@@ -123,7 +125,8 @@ class Component extends DCLogic {
         warn: mid + ' color: var(--fg); text-wrap: pretty;', rowProblem: mid + ' color: var(--danger);',
         label: 'margin: 16px 0 ' + (phone ? 4 : 2) + 'px; ' + small + ' font-weight: 500; color: var(--fg-muted);', checks: 'margin: 0; padding: 0; list-style: none;',
         check: 'display: flex; align-items: flex-start; gap: ' + (phone ? 12 : 10) + 'px; padding: ' + (phone ? 6 : 4) + 'px 0; ' + body, checkMark: 'flex: none; margin-top: ' + (phone ? 3 : 2) + 'px;',
-        reading: 'margin: ' + (phone ? 12 : 10) + 'px 0 0; ' + body, effect: 'margin: 14px 0 0; ' + mid + ' color: var(--fg-muted); text-wrap: pretty;', problem: 'margin: 12px 0 0; ' + mid + ' color: var(--danger); text-wrap: pretty;',
+        reading: 'margin: ' + (phone ? 12 : 10) + 'px 0 0; ' + body, effect: 'margin: 14px 0 0; ' + mid + ' color: var(--fg-muted); text-wrap: pretty;', offline: 'margin: 14px 0 0; padding: ' + (phone ? '14px 16px' : '12px 14px') + '; border-radius: ' + (phone ? '16px' : 'var(--radius-card)') + '; background: ' + (phone ? 'var(--fill-regular)' : 'var(--fill-faint)') + ';',
+        offlineTitle: 'margin: 0; ' + body + ' font-weight: ' + strong + ';', offlineText: 'margin: 2px 0 0; ' + mid + ' color: var(--fg-muted); text-wrap: pretty;', problem: 'margin: 12px 0 0; ' + mid + ' color: var(--danger); text-wrap: pretty;',
         fieldLabel: 'display: flex; flex-direction: column; gap: 6px; margin-top: 14px; ' + small + ' font-weight: 500; color: var(--fg-muted);', titleField: field + line, itemField: field + ' flex: 1;' + line, area: field + ' height: ' + (phone ? 76 : 62) + 'px; resize: none; padding-top: ' + (phone ? 11 : 9) + 'px;',
         fields: 'min-width: 0; margin: 14px 0 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px;', legend: 'padding: 0 0 6px; ' + small + ' font-weight: 500; color: var(--fg-muted);', item: 'display: flex; align-items: center; gap: 4px;',
         remove: 'width: ' + (ios ? 44 : phone ? 48 : 28) + 'px; height: ' + (ios ? 44 : phone ? 48 : 28) + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg-muted);',

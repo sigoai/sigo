@@ -3000,7 +3000,7 @@
     {
       "board": "IOSInbox",
       "state": {
-        "state": "needsYou|longOptions|guardrail|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
+        "state": "needsYou|longOptions|guardrail|terminalOnly|review|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
         "handoff": "false",
         "scroll": "top"
       },
@@ -3866,9 +3866,7 @@
     },
     {
       "board": "IOSStateEmpty",
-      "state": {
-        "state": "welcome"
-      },
+      "state": { "state": "welcome" },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/account/welcome-screen.tsx#WelcomeScreen"
@@ -3877,7 +3875,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "welcome" },
+          "state": {
+            "state": "welcome"
+          },
           "what": "On a self-hosted server, one line pointing to Add phone replaces the sign-in buttons",
           "reason": "The browser callback does not name the Service that issued the session, so browser sign-in is limited to the official Service. The board draws the official Service only.",
           "ticket": "SIGO-1262"
@@ -3968,7 +3968,7 @@
     {
       "board": "AndroidInbox",
       "state": {
-        "state": "needsYou|longOptions|guardrail|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
+        "state": "needsYou|longOptions|guardrail|terminalOnly|review|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
         "handoff": "false",
         "scroll": "top"
       },
@@ -4628,7 +4628,7 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
-        "kind": "guardrail|delivery",
+        "kind": "guardrail",
         "state": "open",
         "focused": "true|false"
       },
@@ -4643,9 +4643,9 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
-        "kind": "question|guardrail|delivery|failed|setting",
+        "kind": "question|guardrail|setting",
         "state": "open",
-        "cause": "task"
+        "cause": "none"
       },
       "platform": "desktop",
       "target": {
@@ -4665,7 +4665,7 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
-        "kind": "guardrail|delivery",
+        "kind": "guardrail",
         "state": "resolved|resolvedElsewhere|stale"
       },
       "platform": "desktop",
@@ -4673,44 +4673,15 @@
         "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
       },
       "fixture": "gallery:bot-decision-card",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
-          "ticket": "SIGO-391"
-        }
-      ]
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "desk",
-        "kind": "delivery",
-        "state": "open",
-        "preview": "ready|unavailable"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
-      },
-      "fixture": "gallery:bot-decision-card",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
-          "ticket": "SIGO-391"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
       "state": {
         "platform": "ios",
-        "kind": "question|guardrail|delivery|failed|setting",
+        "kind": "question|guardrail|setting",
         "state": "open",
-        "cause": "task"
+        "cause": "none"
       },
       "platform": "ios",
       "target": {
@@ -4730,7 +4701,7 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "ios",
-        "kind": "guardrail|delivery",
+        "kind": "guardrail",
         "state": "resolved|resolvedElsewhere|stale"
       },
       "platform": "ios",
@@ -4738,42 +4709,13 @@
         "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
       },
       "fixture": "mobile-gallery:BotDecisionCard",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
-          "ticket": "SIGO-391"
-        }
-      ]
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "ios",
-        "kind": "delivery",
-        "state": "open",
-        "preview": "ready|unavailable"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
-      },
-      "fixture": "mobile-gallery:BotDecisionCard",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
-          "ticket": "SIGO-391"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
-        "kind": "failed",
+        "kind": "question",
         "state": "open",
         "cause": "model|interrupted"
       },
@@ -4791,6 +4733,14 @@
           "what": "An Error card about a Routine turn has no Retry: a model failure shows Use another model and Dismiss, an interrupted Routine shows Dismiss only, and the footer drops the Retry sentence.",
           "reason": "A Routine prompt is not stored, so it cannot be sent again; the board draws only user-message turns.",
           "ticket": "SIGO-631"
+        },
+        {
+          "state": {
+            "cause": "model|interrupted"
+          },
+          "what": "The header says Error instead of Failed",
+          "reason": "The board is ahead of the code: a failure is a Question in the error style (decision 0208)",
+          "ticket": "SIGO-1328"
         }
       ]
     },
@@ -4798,7 +4748,7 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "ios",
-        "kind": "failed",
+        "kind": "question",
         "state": "open",
         "cause": "model|interrupted"
       },
@@ -4816,6 +4766,14 @@
           "what": "An Error card about a Routine turn has no Retry: a model failure shows Use another model and Dismiss, an interrupted Routine shows Dismiss only, and the footer drops the Retry sentence.",
           "reason": "A Routine prompt is not stored, so it cannot be sent again; the board draws only user-message turns.",
           "ticket": "SIGO-631"
+        },
+        {
+          "state": {
+            "cause": "model|interrupted"
+          },
+          "what": "The header says Error instead of Failed",
+          "reason": "The board is ahead of the code: a failure is a Question in the error style (decision 0208)",
+          "ticket": "SIGO-1328"
         }
       ]
     },
@@ -4848,7 +4806,7 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
-        "kind": "guardrail|delivery",
+        "kind": "guardrail",
         "state": "note"
       },
       "platform": "desktop",
@@ -4895,7 +4853,7 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "ios",
-        "kind": "guardrail|delivery",
+        "kind": "guardrail",
         "state": "note"
       },
       "platform": "ios",
@@ -4917,9 +4875,9 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "android",
-        "kind": "question|guardrail|delivery|failed",
+        "kind": "question|guardrail",
         "state": "open",
-        "cause": "task"
+        "cause": "none"
       },
       "platform": "android",
       "target": {
@@ -4933,6 +4891,231 @@
         "platform": "android",
         "kind": "guardrail",
         "state": "resolvedElsewhere|note|notSent"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "question",
+        "cause": "worktree|gaveUp|lost",
+        "state": "open|note|confirm|offline|notSent|resolved|resolvedElsewhere"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "question",
+        "cause": "worktree|gaveUp|lost",
+        "state": "open|note|confirm|offline|notSent|resolved|resolvedElsewhere"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "android",
+        "kind": "question",
+        "cause": "worktree|gaveUp|lost",
+        "state": "open|note|confirm|offline|notSent|resolved|resolvedElsewhere"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat|needsYou",
+        "state": "open|offline|superseded",
+        "checks": "unverified"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat",
+        "state": "open",
+        "checks": "met|notMet|many|none"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat",
+        "state": "open",
+        "repository": "true|false"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat",
+        "state": "open",
+        "pictures": "true|false"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat",
+        "state": "note|sending|notSent|resolved|changesRequested|resolvedElsewhere|supersededLine|changes|leftover|discard"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat|needsYou",
+        "state": "open",
+        "focused": "true|false"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat|home",
+        "state": "open|offline|superseded",
+        "checks": "unverified"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat",
+        "state": "open",
+        "checks": "met|notMet|many|none"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat",
+        "state": "open",
+        "repository": "true|false"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat",
+        "state": "open",
+        "pictures": "true|false"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat",
+        "state": "note|sending|notSent|resolved|changesRequested|resolvedElsewhere|supersededLine|changes|leftover|discard"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat|home",
+        "state": "open|offline|superseded",
+        "checks": "unverified"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat",
+        "state": "open",
+        "checks": "met|notMet|many|none"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat",
+        "state": "open",
+        "repository": "true|false"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat",
+        "state": "open",
+        "pictures": "true|false"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat",
+        "state": "note|sending|notSent|resolved|changesRequested|resolvedElsewhere|supersededLine|changes|leftover|discard"
       },
       "platform": "android",
       "target": {},
@@ -5009,7 +5192,17 @@
         "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "panel": "settings"
+          },
+          "what": "Settings still says Decides by itself with three levels, and has neither the sentence about what Sigo guarantees nor the page behind it",
+          "reason": "The board is ahead of the code for decision 0208",
+          "ticket": "SIGO-1328"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -5030,7 +5223,7 @@
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "delivery|question|working|modelError|interrupted|loading|loadingLong",
+        "state": "question|working|modelError|interrupted|loading|loadingLong",
         "width": "wide"
       },
       "platform": "desktop",
@@ -5107,7 +5300,17 @@
         "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsView"
       },
       "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
-      "status": "implemented"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "panel": "settings"
+          },
+          "what": "Settings still says Decides by itself with three levels, and has neither the sentence about what Sigo guarantees nor the page behind it",
+          "reason": "The board is ahead of the code for decision 0208",
+          "ticket": "SIGO-1328"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -5157,6 +5360,50 @@
       },
       "fixture": "manual:verify-web",
       "status": "partial"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "review|reviewOffline|superseded|leftover|failure",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNeedsYou",
+      "state": {
+        "platform": "desktop",
+        "state": "review|reviewOffline|superseded|changes|failure"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "review|reviewOffline|superseded|leftover|failure",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNeedsYou",
+      "state": {
+        "platform": "web",
+        "state": "review|reviewOffline|superseded|changes|failure"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskBotMaterials",
@@ -5308,7 +5555,7 @@
         "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsView"
       },
       "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5323,8 +5570,25 @@
           },
           "what": "Connected has no Add…",
           "reason": "Every service that can be connected already has a row"
+        },
+        {
+          "state": {
+            "view": "settings|settingsFix"
+          },
+          "what": "Settings still says Decides by itself with three levels, and has neither the sentence about what Sigo guarantees nor the page behind it",
+          "reason": "The board is ahead of the code for decision 0208",
+          "ticket": "SIGO-1328"
         }
       ]
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "settingsLevel|settingsLimits"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskBotNew",
@@ -5498,26 +5762,6 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "delivery|deliveryEnd"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/bots/bot-decision-screen.tsx#BotDecisionScreen"
-      },
-      "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Review opens a separate full-screen card with an Open terminal button in its bar",
-          "reason": "The board shows the card in the chat, so there is one place to answer it; the code still has the earlier full-screen page",
-          "ticket": "SIGO-659"
-        }
-      ]
-    },
-    {
-      "board": "IOSBotChat",
-      "state": {
-        "platform": "ios",
         "state": "noModel|signIn|limitReached|keyRejected"
       },
       "platform": "ios",
@@ -5589,7 +5833,27 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "guardrail|delivery|question"
+        "state": "guardrail|question"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "review|reviewEnd|reviewNote|reviewOffline|superseded|leftover|failure|answers"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "review|reviewEnd|reviewNote|reviewOffline|superseded|leftover|failure|answers"
       },
       "platform": "android",
       "target": {},
@@ -11494,7 +11758,7 @@
       "board": "PhoneHome",
       "state": {
         "platform": "ios",
-        "state": "needsYou|longOptions|guardrail|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
+        "state": "needsYou|longOptions|guardrail|terminalOnly|review|reviewOffline|reviewAnswered|failure|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
         "handoff": "false"
       },
       "platform": "ios",
@@ -11515,7 +11779,7 @@
       "board": "PhoneHome",
       "state": {
         "platform": "android",
-        "state": "needsYou|longOptions|guardrail|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
+        "state": "needsYou|longOptions|guardrail|terminalOnly|review|reviewOffline|reviewAnswered|failure|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
         "handoff": "false"
       },
       "platform": "android",

@@ -3,7 +3,7 @@
 # Component · Lent terminal card (BotLendCard)
 
 - Source: [BotLendCard.dc.html](../BotLendCard.dc.html)
-- Source hash: `sha256:d43c0055bf648c0f`
+- Source hash: `sha256:2dc52ee22372ebac`
 - Page title: Component · Lent terminal card
 - Group: Shared components
 - Preview size: 680 × 740
@@ -97,7 +97,7 @@ State screenshots (run `pnpm design:render BotLendCard` into `docs/design/export
 
 ## Token
 
-`--danger`, `--elevation-composer`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--surface-card`, `--surface-float`
+`--danger`, `--elevation-composer`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-card`, `--surface-float`
 
 ## Structure
 
@@ -155,6 +155,10 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button type=“button” “Add a line”
     - if `{{task.says}}`
       - p role=“status” “{{task.says}}”
+  - if `{{offline}}`
+    - div role=“status”
+      - p “Computer offline”
+      - p “{{offline}}”
   - if `{{problem}}`
     - p role=“status” “{{problem}}”
   - if `{{hasFoot}}`
@@ -176,6 +180,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Thing to check”
 - “Remove {{c}}”
 - “Add a line”
+- “Computer offline”
 
 ### Script (default data and state-switched copy)
 
@@ -211,14 +216,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Show the other”
 - “Cancel”
 - “Lend again…”
-- “Cancel Task”
+- “Cancel Task…”
 - “Edit”
 - “None of these”
 - “Open terminal”
 - “Lent SIGO-13 wrap-up”
 - “Lent”
 - “on iPhone · 2m”
-- “Computer offline. You can lend a terminal when MacBook Pro is back.”
-- “Computer offline. You can change this or take the terminal back when MacBook Pro is back.”
+- “You can lend a terminal when MacBook Pro is back.”
+- “You can change this or take the terminal back when MacBook Pro is back.”
 - “This Task was changed on iPhone meanwhile. Your text is still here.”
 - “px 0”

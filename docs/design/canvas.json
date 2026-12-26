@@ -1121,6 +1121,20 @@
       "w": 390,
       "h": 844,
       "title": "iOS · Lend a terminal"
+    },
+    "ReviewCard.dc.html": {
+      "h": 1000,
+      "title": "Component · ReviewCard review card",
+      "w": 680,
+      "x": 8640,
+      "y": -2340
+    },
+    "DeskNeedsYou.dc.html": {
+      "h": 900,
+      "title": "Desktop · A Review opened from Needs you",
+      "w": 1440,
+      "x": 72640,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -1338,7 +1352,9 @@
     "LendDialog.dc.html",
     "BotLendCard.dc.html",
     "DeskLend.dc.html",
-    "IOSLend.dc.html"
+    "IOSLend.dc.html",
+    "ReviewCard.dc.html",
+    "DeskNeedsYou.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"
