@@ -10,6 +10,7 @@ mod error;
 mod files;
 mod model;
 mod official;
+mod records;
 mod service;
 mod store;
 

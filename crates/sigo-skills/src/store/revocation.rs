@@ -3,7 +3,7 @@ use super::{
     CascadeRevocationResult, Connection, HashMap, HashSet, SkillStore, StoreError, VecDeque,
     get_skill_by_id_conn, get_version_by_id_conn, params, short_id_12,
 };
-use sigo_types::id::{SkillId, SkillVersionId};
+use sigo_types::id::{SkillId, SkillRevocationId, SkillVersionId};
 
 impl SkillStore {
     pub(crate) async fn preview_cascade_revocation(
@@ -40,20 +40,21 @@ impl SkillStore {
             else {
                 return Ok(None);
             };
-            let revocation_id = format!("rev_{}", short_id_12());
+            let revocation_id: SkillRevocationId = format!("rev_{}", short_id_12()).parse().map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
+            })?;
             for version_id in &plan.versions_to_revoke {
                 tx.execute(
                     "UPDATE skill_versions SET revoked_at = ?1, revocation_id = ?2 WHERE id = ?3",
-                    params![now_ms, revocation_id, version_id.as_str()],
+                    params![now_ms, revocation_id.as_str(), version_id.as_str()],
                 )?;
             }
 
             let mut reverted_count = 0u32;
             let mut disabled_count = 0u32;
             for affected in &plan.preview.affected_skills {
-                if affected.action == "revert"
-                    && let Some(ref revert_id) = affected.revert_to_version_id
-                    && let Some(clean_version) = get_version_by_id_conn(&tx, &revert_id.parse().map_err(|err| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err)))?)?
+                if let Some((revert_id, _)) = &affected.revert_to
+                    && let Some(clean_version) = get_version_by_id_conn(&tx, revert_id)?
                 {
                     tx.execute(
                         "UPDATE skill_skills
@@ -68,10 +69,10 @@ impl SkillStore {
                             clean_version.source_kind,
                             i64::from(clean_version.tainted),
                             clean_version.taint_source.as_deref(),
-                            clean_version.id,
+                            clean_version.id.as_str(),
                             i64::from(clean_version.version_number),
                             now_ms,
-                            affected.skill_id,
+                            affected.skill_id.as_str(),
                         ],
                     )?;
                     reverted_count += 1;
@@ -80,7 +81,7 @@ impl SkillStore {
 
                 tx.execute(
                     "UPDATE skill_skills SET enabled = 0, updated_at = ?1 WHERE id = ?2",
-                    params![now_ms, affected.skill_id],
+                    params![now_ms, affected.skill_id.as_str()],
                 )?;
                 disabled_count += 1;
             }
@@ -90,14 +91,14 @@ impl SkillStore {
                 .affected_skills
                 .iter()
                 .map(|a| AffectedRevocationJson {
-                    skill_id: &a.skill_id,
+                    skill_id: a.skill_id.as_str(),
                     slug: &a.slug,
                     name: &a.name,
-                    current_version_id: &a.current_version_id,
+                    current_version_id: a.current_version_id.as_str(),
                     current_version_number: a.current_version_number,
-                    action: &a.action,
-                    revert_to_version_id: a.revert_to_version_id.as_deref(),
-                    revert_to_version_number: a.revert_to_version_number,
+                    action: a.action(),
+                    revert_to_version_id: a.revert_to.as_ref().map(|(id, _)| id.as_str()),
+                    revert_to_version_number: a.revert_to.as_ref().map(|(_, number)| *number),
                     depth: a.depth,
                     taint_source: a.taint_source.as_deref(),
                 })
@@ -109,9 +110,9 @@ impl SkillStore {
                 "INSERT INTO skill_revocations (id, root_skill_id, root_version_id, reason, affected_json, executed_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
-                    revocation_id,
-                    plan.preview.root_skill_id,
-                    plan.preview.root_version_id.as_deref(),
+                    revocation_id.as_str(),
+                    plan.preview.root_skill_id.as_str(),
+                    plan.preview.root_version_id.as_ref().map(SkillVersionId::as_str),
                     reason,
                     affected_json,
                     now_ms,
@@ -290,18 +291,12 @@ fn compute_revocation_plan(
             .find(|v| !v.has_revoked_at && !revoked_version_ids.contains(&v.id) && !v.tainted);
 
         affected_skills.push(AffectedRevocationSkill {
-            skill_id: skill.id.to_string(),
+            skill_id: skill.id,
             slug: skill.slug,
             name: skill.name,
-            current_version_id: active_version_id.into_inner(),
+            current_version_id: active_version_id,
             current_version_number: skill.active_version_number,
-            action: if revert_target.is_some() {
-                "revert".to_owned()
-            } else {
-                "disable".to_owned()
-            },
-            revert_to_version_id: revert_target.map(|v| v.id.to_string()),
-            revert_to_version_number: revert_target.map(|v| v.version_number),
+            revert_to: revert_target.map(|v| (v.id.clone(), v.version_number)),
             depth,
             taint_source: skill.taint_source,
         });
@@ -312,9 +307,9 @@ fn compute_revocation_plan(
 
     Ok(Some(RevocationPlan {
         preview: CascadeRevocationPreview {
-            root_skill_id: root_skill.id.into_inner(),
+            root_skill_id: root_skill.id,
             root_slug: root_skill.slug,
-            root_version_id: root_version_id.map(ToString::to_string),
+            root_version_id: root_version_id.cloned(),
             affected_skills,
             total_affected,
         },

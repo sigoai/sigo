@@ -1,7 +1,7 @@
 use sigo_types::id::{BotId, SkillId, SkillVersionId, TurnId};
 use sigo_types::tool_args::ToolArgumentError;
 
-use super::rpc::{binding_map_for, to_stored_summary};
+use super::projection::{binding_map_for, to_stored_summary};
 use super::{
     CommitSkillVersionInput, ExecutedSkillTool, MAX_SKILL_FILE_BYTES, MAX_SKILL_REFERENCE_FILES,
     MutexExt, SkillReferenceFile, SkillRuntimeEvent, SkillToolResult, SkillsServiceState,
@@ -156,17 +156,7 @@ impl SkillsServiceState {
                 };
             }
         };
-        let Some(summary) = detail.summary.as_ref() else {
-            return ExecutedSkillTool {
-                result: SkillToolResult {
-                    text: format!("Skill \"{slug}\" was not found."),
-                    is_error: true,
-                    details: None,
-                },
-                activity_receipt: None,
-                tainted_output: false,
-            };
-        };
+        let summary = &detail.summary;
         if !summary.enabled || !summary.enabled_for_bot {
             return ExecutedSkillTool {
                 result: SkillToolResult {
@@ -214,7 +204,8 @@ impl SkillsServiceState {
             let wrapped = self
                 .runtime_events
                 .wrap_untrusted_content(raw_text, Some(&format!("skill:{}", summary.slug)));
-            if let Ok(skill_id) = summary.id.parse::<SkillId>() {
+            {
+                let skill_id = summary.id.clone();
                 self.runtime_events
                     .on_event(SkillRuntimeEvent::UntrustedSkillRead {
                         bot_id: bot_id.clone(),
@@ -226,10 +217,7 @@ impl SkillsServiceState {
                     bot_id.clone(),
                     TurnTaintLineage {
                         skill_id,
-                        version_id: summary
-                            .active_version_id
-                            .as_deref()
-                            .and_then(|id| id.parse().ok()),
+                        version_id: summary.active_version_id.clone(),
                         taint_source: Some(taint_source.clone()),
                     },
                 );
@@ -239,13 +227,13 @@ impl SkillsServiceState {
                     text: wrapped.wrapped,
                     is_error: false,
                     details: Some(serde_json::json!({
-                        "skillId": summary.id,
+                        "skillId": summary.id.as_str(),
                         "slug": summary.slug,
                         "target": target_label,
                         "tainted": true,
                         "taintSource": taint_source,
                         "nonce": wrapped.nonce,
-                        "versionId": summary.active_version_id,
+                        "versionId": summary.active_version_id.as_ref().map(SkillVersionId::as_str),
                         "references": ref_paths,
                     })),
                 },
@@ -271,12 +259,12 @@ impl SkillsServiceState {
                 text: format!("{}{ref_list}", raw_text.trim_end()),
                 is_error: false,
                 details: Some(serde_json::json!({
-                    "skillId": summary.id,
+                    "skillId": summary.id.as_str(),
                     "slug": summary.slug,
                     "target": target_label,
                     "tainted": false,
                     "sourceKind": summary.source_kind,
-                    "versionId": summary.active_version_id,
+                    "versionId": summary.active_version_id.as_ref().map(SkillVersionId::as_str),
                     "references": ref_paths,
                 })),
             },
@@ -405,7 +393,8 @@ impl SkillsServiceState {
         };
 
         let _ = self.sync_stored_skill_to_disk(&committed.skill).await;
-        if let Ok(version_id) = committed.version.id.parse() {
+        {
+            let version_id = committed.version.id.clone();
             self.runtime_events.on_event(SkillRuntimeEvent::SkillSaved {
                 bot_id: bot_id.clone(),
                 skill_id: committed.skill.id.clone(),
@@ -453,9 +442,9 @@ impl SkillsServiceState {
                 ),
                 is_error: false,
                 details: Some(serde_json::json!({
-                    "skillId": summary.id,
+                    "skillId": summary.id.as_str(),
                     "slug": summary.slug,
-                    "versionId": committed.version.id,
+                    "versionId": committed.version.id.as_str(),
                     "versionNumber": committed.version.version_number,
                     "tainted": summary.tainted,
                     "inCatalog": summary.in_catalog,

@@ -74,11 +74,6 @@ ticket = "SIGO-1245"
 "src/runtime_ports.rs" = 2
 "src/server.rs" = 13
 
-[trailer.sigo-skills]
-ticket = "SIGO-1245"
-"src/error.rs" = 3
-"src/service/mod.rs" = 1
-
 [trailer.sigo-terminal-streams]
 ticket = "SIGO-1246"
 "src/config.rs" = 3
@@ -300,13 +295,6 @@ ticket = "SIGO-1245"
 "src/server.rs" = 46
 "src/state_publisher.rs" = 26
 "src/wake.rs" = 8
-
-[wire.sigo-skills]
-ticket = "SIGO-1245"
-"src/catalog.rs" = 7
-"src/files.rs" = 10
-"src/service/mod.rs" = 3
-"src/store/mod.rs" = 16
 
 [wire.sigo-terminal-streams]
 ticket = "SIGO-1246"

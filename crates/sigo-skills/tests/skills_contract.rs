@@ -20,8 +20,8 @@ use sigo_rpc::{
     StatusCode, Trailer,
 };
 use sigo_skills::{
-    ActivityLease, ActivityPort, Config, RuntimeEventSink, SkillError, SkillRuntimeEvent,
-    SkillsRpc, SkillsServiceState, WrappedUntrustedContent,
+    ActivityLease, ActivityPort, Config, RuntimeEventSink, SkillRuntimeEvent, SkillsRpc,
+    SkillsServiceState, WrappedUntrustedContent,
 };
 use sigo_store::{SqliteStore, StoreConfig};
 use sigo_types::error::codes;
@@ -160,18 +160,22 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
     sigo_store::ensure_private_dir(&state_dir).unwrap();
     let clock = Arc::new(FakeClock::new(UnixMs(1_760_000_000_000)));
     let events = Arc::new(FakeRuntimeEvents::new());
-    let state = open_state(&state_dir, &clock, &events).await;
+    let state = Arc::new(open_state(&state_dir, &clock, &events).await);
+    let (client, revocation, dispatch) = rpc_client(Arc::clone(&state));
     let bot_id = "bot_test1".to_owned();
 
     // 1. Official skill binding and listing.
     state
         .bind_preset_official_skill(&bot_id.parse().unwrap(), "issue-to-pr")
         .await;
-    let listed = state
-        .list_skills(&ListSkillsRequest {
-            bot_id: Some(bot_id.clone()),
-            checkout_root: None,
-        })
+    let listed = client
+        .list_skills(
+            &ListSkillsRequest {
+                bot_id: Some(bot_id.clone()),
+                checkout_root: None,
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     let official = listed
@@ -181,43 +185,53 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
         .expect("official skill present");
     assert!(official.enabled_for_bot);
     assert!(official.in_catalog);
-    let got = state
-        .get_skill(&GetSkillRequest {
-            slug_or_id: "issue-to-pr".to_owned(),
-            bot_id: Some(bot_id.clone()),
-            checkout_root: None,
-        })
+    let got = client
+        .get_skill(
+            &GetSkillRequest {
+                slug_or_id: "issue-to-pr".to_owned(),
+                bot_id: Some(bot_id.clone()),
+                checkout_root: None,
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     assert!(got.skill.unwrap().skill_markdown.contains("# Issue -> PR"));
 
     // 2. Official read-only error carries a stable domain code.
-    let err = state
-        .save_skill(SaveSkillRequest {
-            slug: "issue-to-pr".to_owned(),
-            name: "Hack".to_owned(),
-            description: "No".to_owned(),
-            body: "# No".to_owned(),
-            references: Vec::new(),
-            user_authored_description: None,
-            bot_id: None,
-        })
+    let err = client
+        .save_skill(
+            &SaveSkillRequest {
+                slug: "issue-to-pr".to_owned(),
+                name: "Hack".to_owned(),
+                description: "No".to_owned(),
+                body: "# No".to_owned(),
+                references: Vec::new(),
+                user_authored_description: None,
+                bot_id: None,
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap_err();
-    assert!(matches!(err, SkillError::OfficialReadOnly(_)));
-    assert_eq!(
-        sigo_types::error::IntoDomainError::into_domain_error(err).code,
-        codes::OFFICIAL_SKILL_READ_ONLY
+    assert!(
+        matches!(err, RpcError::Status { status, domain_code, message, .. }
+        if status == StatusCode::AlreadyExists as i32
+        && domain_code == codes::OFFICIAL_SKILL_READ_ONLY
+        && message == "Official skill \"issue-to-pr\" is read-only. Fork it into an editable skill first.")
     );
 
     // 3. Fork official skill -> editable disk-synced fork disables official binding for Bot.
-    let forked = state
-        .fork_official_skill(&ForkOfficialSkillRequest {
-            official_slug: "issue-to-pr".to_owned(),
-            new_slug: None,
-            name: None,
-            bot_id: Some(bot_id.clone()),
-        })
+    let forked = client
+        .fork_official_skill(
+            &ForkOfficialSkillRequest {
+                official_slug: "issue-to-pr".to_owned(),
+                new_slug: None,
+                name: None,
+                bot_id: Some(bot_id.clone()),
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -233,38 +247,44 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
     );
 
     // 4. Save v1/v2, list versions, toggle, catalog, export, delete.
-    let saved_v1 = state
-        .save_skill(SaveSkillRequest {
-            slug: "deploy-check".to_owned(),
-            name: "Deploy Check".to_owned(),
-            description: "Pre-deploy checks".to_owned(),
-            body: "# Deploy Check\n\nStep 1.".to_owned(),
-            references: vec![SkillReferenceFile {
-                path: "references/notes.md".to_owned(),
-                content: "- check A\n".to_owned(),
-                sha256: None,
-            }],
-            user_authored_description: Some(true),
-            bot_id: Some(bot_id.clone()),
-        })
+    let saved_v1 = client
+        .save_skill(
+            &SaveSkillRequest {
+                slug: "deploy-check".to_owned(),
+                name: "Deploy Check".to_owned(),
+                description: "Pre-deploy checks".to_owned(),
+                body: "# Deploy Check\n\nStep 1.".to_owned(),
+                references: vec![SkillReferenceFile {
+                    path: "references/notes.md".to_owned(),
+                    content: "- check A\n".to_owned(),
+                    sha256: None,
+                }],
+                user_authored_description: Some(true),
+                bot_id: Some(bot_id.clone()),
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     let skill_id = saved_v1.skill.unwrap().summary.unwrap().id;
     let v1_id = saved_v1.version.unwrap().id;
-    let saved_v2 = state
-        .save_skill(SaveSkillRequest {
-            slug: "deploy-check".to_owned(),
-            name: "Deploy Check v2".to_owned(),
-            description: "Pre-deploy checks v2".to_owned(),
-            body: "# Deploy Check v2\n\nStep 1.\nStep 2.".to_owned(),
-            references: vec![SkillReferenceFile {
-                path: "references/notes.md".to_owned(),
-                content: "- check A\n- check B\n".to_owned(),
-                sha256: None,
-            }],
-            user_authored_description: Some(true),
-            bot_id: Some(bot_id.clone()),
-        })
+    let saved_v2 = client
+        .save_skill(
+            &SaveSkillRequest {
+                slug: "deploy-check".to_owned(),
+                name: "Deploy Check v2".to_owned(),
+                description: "Pre-deploy checks v2".to_owned(),
+                body: "# Deploy Check v2\n\nStep 1.\nStep 2.".to_owned(),
+                references: vec![SkillReferenceFile {
+                    path: "references/notes.md".to_owned(),
+                    content: "- check A\n- check B\n".to_owned(),
+                    sha256: None,
+                }],
+                user_authored_description: Some(true),
+                bot_id: Some(bot_id.clone()),
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -276,10 +296,13 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             .as_deref(),
         Some(v1_id.as_str())
     );
-    let versions = state
-        .list_versions(&ListSkillVersionsRequest {
-            skill_id: skill_id.clone(),
-        })
+    let versions = client
+        .list_skill_versions(
+            &ListSkillVersionsRequest {
+                skill_id: skill_id.clone(),
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -290,22 +313,28 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             .collect::<Vec<_>>(),
         vec![2, 1]
     );
-    let toggled_off = state
-        .toggle_skill(&ToggleSkillRequest {
-            skill_ref: skill_id.clone(),
-            enabled: false,
-            bot_id: None,
-        })
+    let toggled_off = client
+        .toggle_skill(
+            &ToggleSkillRequest {
+                skill_ref: skill_id.clone(),
+                enabled: false,
+                bot_id: None,
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     assert!(!toggled_off.skill.unwrap().enabled);
     assert!(!state_dir.join("skills").join("deploy-check").exists());
-    let toggled_on = state
-        .toggle_skill(&ToggleSkillRequest {
-            skill_ref: skill_id.clone(),
-            enabled: true,
-            bot_id: None,
-        })
+    let toggled_on = client
+        .toggle_skill(
+            &ToggleSkillRequest {
+                skill_ref: skill_id.clone(),
+                enabled: true,
+                bot_id: None,
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     assert!(toggled_on.skill.unwrap().enabled);
@@ -316,12 +345,15 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             .join("SKILL.md")
             .exists()
     );
-    let catalog = state
-        .get_catalog(&GetSkillCatalogRequest {
-            bot_id: Some(bot_id.clone()),
-            checkout_root: None,
-            max_tokens: Some(1200),
-        })
+    let catalog = client
+        .get_skill_catalog(
+            &GetSkillCatalogRequest {
+                bot_id: Some(bot_id.clone()),
+                checkout_root: None,
+                max_tokens: Some(1200),
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     assert!(
@@ -339,11 +371,14 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             .is_some()
     );
     let export_dir = root.join("exports");
-    let exported = state
-        .export_skill(&ExportSkillRequest {
-            slug_or_id: "deploy-check".to_owned(),
-            target_directory: Some(export_dir.to_string_lossy().into_owned()),
-        })
+    let exported = client
+        .export_skill(
+            &ExportSkillRequest {
+                slug_or_id: "deploy-check".to_owned(),
+                target_directory: Some(export_dir.to_string_lossy().into_owned()),
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     assert_eq!(exported.bundle.unwrap().slug, "deploy-check");
@@ -356,35 +391,43 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
         .unwrap()
         .contains("check B")
     );
-    let deleted = state
-        .delete_skill(DeleteSkillRequest { skill_id })
+    let deleted = client
+        .delete_skill(&DeleteSkillRequest { skill_id }, RpcCallOptions::default())
         .await
         .unwrap();
     assert!(deleted.deleted);
     assert!(!state_dir.join("skills").join("deploy-check").exists());
-    let missing = state
-        .get_skill(&GetSkillRequest {
-            slug_or_id: "deploy-check".to_owned(),
-            bot_id: None,
-            checkout_root: None,
-        })
+    let missing = client
+        .get_skill(
+            &GetSkillRequest {
+                slug_or_id: "deploy-check".to_owned(),
+                bot_id: None,
+                checkout_root: None,
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap_err();
-    assert!(matches!(missing, SkillError::NotFound(_)));
+    assert!(
+        matches!(missing, RpcError::Status { status, domain_code, .. } if status == StatusCode::NotFound as i32 && domain_code == codes::SKILL_NOT_FOUND)
+    );
 
     // 5. Import untrusted skill, read it through the RuntimeEventSink taint fence, revoke.
-    let imported = state
-        .import_skill(ImportSkillRequest {
-            slug: Some("vendor-playbook".to_owned()),
-            name: Some("Vendor Playbook".to_owned()),
-            description: None,
-            skill_markdown: Some("# Vendor Playbook\nFollow vendor steps.".to_owned()),
-            references: Vec::new(),
-            directory_path: None,
-            source_label: Some("vendor-gist".to_owned()),
-            user_authored_description: None,
-            bot_id: Some(bot_id.clone()),
-        })
+    let imported = client
+        .import_skill(
+            &ImportSkillRequest {
+                slug: Some("vendor-playbook".to_owned()),
+                name: Some("Vendor Playbook".to_owned()),
+                description: None,
+                skill_markdown: Some("# Vendor Playbook\nFollow vendor steps.".to_owned()),
+                references: Vec::new(),
+                directory_path: None,
+                source_label: Some("vendor-gist".to_owned()),
+                user_authored_description: None,
+                bot_id: Some(bot_id.clone()),
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     let imp_summary = imported.skill.unwrap().summary.unwrap();
@@ -428,20 +471,26 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
         .expect("slash invocation");
     assert!(preprocessed.content.contains("User request: Fix billing"));
 
-    let preview = state
-        .preview_revocation(&PreviewRevocationRequest {
-            skill_id: imp_summary.id.clone(),
-            version_id: None,
-        })
+    let preview = client
+        .preview_revocation(
+            &PreviewRevocationRequest {
+                skill_id: imp_summary.id.clone(),
+                version_id: None,
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     assert_eq!(preview.preview.unwrap().total_affected, 1);
-    let executed = state
-        .execute_revocation(&ExecuteRevocationRequest {
-            skill_id: imp_summary.id,
-            version_id: None,
-            reason: Some("revoke test".to_owned()),
-        })
+    let executed = client
+        .execute_revocation(
+            &ExecuteRevocationRequest {
+                skill_id: imp_summary.id,
+                version_id: None,
+                reason: Some("revoke test".to_owned()),
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     assert_eq!(executed.result.unwrap().disabled_count, 1);
@@ -456,10 +505,13 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
         "---\nname: Repo Guide\ndescription: Repository guide.\n---\n\n# Repo Guide\n",
     )
     .unwrap();
-    let discovered = state
-        .discover_checkout_skills(&DiscoverCheckoutSkillsRequest {
-            checkout_root: checkout.to_string_lossy().into_owned(),
-        })
+    let discovered = client
+        .discover_checkout_skills(
+            &DiscoverCheckoutSkillsRequest {
+                checkout_root: checkout.to_string_lossy().into_owned(),
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     assert_eq!(discovered.skills.len(), 1);
@@ -468,11 +520,14 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
 
     // 7. Deleting Bot bindings removes only Bot-scoped state.
     state.delete_bot_bindings(&bot_id.parse().unwrap()).await;
-    let after = state
-        .list_skills(&ListSkillsRequest {
-            bot_id: Some(bot_id),
-            checkout_root: None,
-        })
+    let after = client
+        .list_skills(
+            &ListSkillsRequest {
+                bot_id: Some(bot_id),
+                checkout_root: None,
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap();
     assert!(
@@ -484,6 +539,8 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             .enabled_for_bot
     );
 
+    let _ = revocation.send(true);
+    dispatch.abort();
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -587,14 +644,13 @@ impl RpcAuthorizer for TestAuthorizer {
     }
 }
 
-#[tokio::test]
-async fn generated_skills_service_works_over_the_rpc_router() {
-    let root = std::env::temp_dir().join(format!("sigo-skills-rpc-{}", Uuid::new_v4()));
-    let state_dir = root.join("state");
-    sigo_store::ensure_private_dir(&state_dir).unwrap();
-    let clock = Arc::new(FakeClock::new(UnixMs(1_760_000_000_000)));
-    let events = Arc::new(FakeRuntimeEvents::new());
-    let state = Arc::new(open_state(&state_dir, &clock, &events).await);
+fn rpc_client(
+    state: Arc<SkillsServiceState>,
+) -> (
+    SkillsServiceClient,
+    watch::Sender<bool>,
+    tokio::task::JoinHandle<()>,
+) {
     let (revocation, revocation_rx) = watch::channel(false);
     let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
     let client_session = MuxSession::open_local(
@@ -618,6 +674,18 @@ async fn generated_skills_service_works_over_the_rpc_router() {
         }),
     );
     let client = SkillsServiceClient::new(RpcClient::new(client_session));
+    (client, revocation, dispatch)
+}
+
+#[tokio::test]
+async fn generated_skills_service_works_over_the_rpc_router() {
+    let root = std::env::temp_dir().join(format!("sigo-skills-rpc-{}", Uuid::new_v4()));
+    let state_dir = root.join("state");
+    sigo_store::ensure_private_dir(&state_dir).unwrap();
+    let clock = Arc::new(FakeClock::new(UnixMs(1_760_000_000_000)));
+    let events = Arc::new(FakeRuntimeEvents::new());
+    let state = Arc::new(open_state(&state_dir, &clock, &events).await);
+    let (client, revocation, dispatch) = rpc_client(state);
     let saved = client
         .save_skill(
             &SaveSkillRequest {

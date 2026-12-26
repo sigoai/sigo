@@ -11,7 +11,7 @@ use tokio::io::AsyncWriteExt;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-use sigo_protocol::skills::v1::{SkillBundle, SkillReferenceFile};
+use crate::records::{SkillBundle, SkillReferenceFile};
 use sigo_types::id::SkillId;
 
 use crate::error::SkillError;

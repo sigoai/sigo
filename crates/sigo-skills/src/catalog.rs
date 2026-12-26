@@ -1,6 +1,6 @@
 //! Bounded `SkillCatalog` projection for Bot system prompts (SIGO-375, SIGO-868).
 
-use sigo_protocol::skills::v1::{SkillCatalogEntry, SkillCatalogSnapshot, SkillSummary};
+use crate::records::{SkillCatalogEntry, SkillCatalogSnapshot, SkillSummary};
 
 use crate::model::estimate_tokens;
 
@@ -176,13 +176,12 @@ mod tests {
         user_authored: bool,
     ) -> SkillSummary {
         SkillSummary {
-            id: format!("skill_{slug}"),
+            id: format!("skill_{slug}").parse().unwrap(),
             slug: slug.to_owned(),
             name: slug.to_owned(),
             description: format!("Description for {slug}"),
             user_authored_description: user_authored,
             source_kind: source_kind.to_owned(),
-            trust_status: if tainted { "untrusted" } else { "trusted" }.to_owned(),
             tainted,
             taint_source: tainted.then(|| "import:manual".to_owned()),
             official_version: None,
@@ -190,7 +189,7 @@ mod tests {
             enabled: true,
             enabled_for_bot: true,
             in_catalog: is_skill_catalog_eligible(true, true, tainted, user_authored),
-            active_version_id: Some("skv_1".to_owned()),
+            active_version_id: Some("skv_1".parse().unwrap()),
             active_version_number: 1,
             version_count: 1,
             reference_count: 0,

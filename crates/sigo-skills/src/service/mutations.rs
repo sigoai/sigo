@@ -1,25 +1,23 @@
-use super::rpc::{binding_map_for, to_checkout_summary, validate_references};
+use super::projection::{binding_map_for, to_checkout_summary, validate_references};
 use super::{
     CascadeRevocationPreview, CascadeRevocationResult, CommitSkillVersionInput,
-    DiscoverCheckoutSkillsRequest, DiscoverCheckoutSkillsResponse, ExecuteRevocationRequest,
-    ExecuteRevocationResponse, ExportSkillRequest, ExportSkillResponse, ForkOfficialSkillRequest,
-    ForkOfficialSkillResponse, GetSkillCatalogRequest, GetSkillCatalogResponse, ImportSkillRequest,
-    ImportSkillResponse, ListSkillVersionsRequest, ListSkillVersionsResponse, MAX_SKILL_FILE_BYTES,
-    PreviewRevocationRequest, PreviewRevocationResponse, SkillBundle, SkillCatalogSnapshot,
-    SkillError, SkillReferenceFile, SkillsServiceState, build_skill_catalog, find_official_skill,
-    format_skill_markdown, get_official_skill, is_official_skill_slug, is_valid_skill_slug,
-    normalize_skill_slug, parse_skill_markdown,
+    MAX_SKILL_FILE_BYTES, SavedSkill, SkillBundle, SkillCatalogSnapshot, SkillError, SkillImport,
+    SkillReferenceFile, SkillSummary, SkillVersion, SkillsServiceState, build_skill_catalog,
+    find_official_skill, format_skill_markdown, get_official_skill, is_official_skill_slug,
+    is_valid_skill_slug, normalize_skill_slug, parse_id, parse_skill_markdown,
 };
-use super::{optional_id, parse_id};
 use crate::files::SkillFileStore;
-use sigo_types::id::BotId;
+use sigo_types::id::{BotId, SkillVersionId};
 
 impl SkillsServiceState {
-    pub async fn fork_official_skill(
+    pub(super) async fn fork_official_skill(
         &self,
-        req: &ForkOfficialSkillRequest,
-    ) -> Result<ForkOfficialSkillResponse, SkillError> {
-        let official_slug = req.official_slug.trim();
+        official_slug: &str,
+        new_slug: Option<&str>,
+        name: Option<&str>,
+        bot_id: Option<BotId>,
+    ) -> Result<SavedSkill, SkillError> {
+        let official_slug = official_slug.trim();
         let Some(official) =
             find_official_skill(official_slug).or_else(|| get_official_skill(official_slug))
         else {
@@ -28,7 +26,7 @@ impl SkillsServiceState {
             )));
         };
 
-        let target_slug = if let Some(ref custom) = req.new_slug {
+        let target_slug = if let Some(custom) = new_slug {
             let trimmed = custom.trim();
             if !is_valid_skill_slug(trimmed) {
                 return Err(SkillError::InvalidRequest("Invalid newSlug.".to_owned()));
@@ -62,9 +60,7 @@ impl SkillsServiceState {
         };
 
         let now_ms = self.now_ms();
-        let fork_name = req
-            .name
-            .as_deref()
+        let fork_name = name
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map_or_else(|| format!("{} (Custom)", official.name), ToOwned::to_owned);
@@ -86,7 +82,6 @@ impl SkillsServiceState {
             .collect();
 
         let mut bindings = Vec::new();
-        let bot_id = optional_id::<BotId>(req.bot_id.as_deref())?;
         if let Some(bid) = &bot_id {
             bindings.push((bid.clone(), "__SELF__".to_owned(), true));
             bindings.push((bid.clone(), official.id.to_owned(), false));
@@ -125,16 +120,13 @@ impl SkillsServiceState {
         let detail = self
             .to_stored_detail(&committed.skill, bot_bindings.as_ref())
             .await?;
-        Ok(ForkOfficialSkillResponse {
-            skill: Some(detail),
-            version: Some(committed.version),
+        Ok(SavedSkill {
+            detail,
+            version: committed.version,
         })
     }
 
-    pub async fn import_skill(
-        &self,
-        req: ImportSkillRequest,
-    ) -> Result<ImportSkillResponse, SkillError> {
+    pub(super) async fn import_skill(&self, req: SkillImport) -> Result<SavedSkill, SkillError> {
         validate_references(&req.references)?;
         let bundle = if let Some(ref dir_path) = req.directory_path
             && !dir_path.trim().is_empty()
@@ -275,7 +267,7 @@ impl SkillsServiceState {
         };
 
         let mut bindings = Vec::new();
-        let bot_id = optional_id::<BotId>(req.bot_id.as_deref())?;
+        let bot_id = req.bot_id;
         if let Some(bid) = &bot_id {
             bindings.push((bid.clone(), "__SELF__".to_owned(), true));
         }
@@ -313,17 +305,18 @@ impl SkillsServiceState {
         let detail = self
             .to_stored_detail(&committed.skill, bot_bindings.as_ref())
             .await?;
-        Ok(ImportSkillResponse {
-            skill: Some(detail),
-            version: Some(committed.version),
+        Ok(SavedSkill {
+            detail,
+            version: committed.version,
         })
     }
 
-    pub async fn export_skill(
+    pub(super) async fn export_skill(
         &self,
-        req: &ExportSkillRequest,
-    ) -> Result<ExportSkillResponse, SkillError> {
-        let slug_or_id = req.slug_or_id.trim();
+        slug_or_id: &str,
+        target_directory: Option<&str>,
+    ) -> Result<(SkillBundle, Option<String>), SkillError> {
+        let slug_or_id = slug_or_id.trim();
         if slug_or_id.is_empty() || slug_or_id.len() > 128 {
             return Err(SkillError::InvalidRequest("Invalid slugOrId.".to_owned()));
         }
@@ -332,11 +325,7 @@ impl SkillsServiceState {
                 "Skill \"{slug_or_id}\" not found."
             )));
         };
-        let Some(summary) = detail.summary else {
-            return Err(SkillError::NotFound(format!(
-                "Skill \"{slug_or_id}\" not found."
-            )));
-        };
+        let summary = detail.summary;
         let bundle = SkillBundle {
             format_version: 1,
             slug: summary.slug,
@@ -350,26 +339,19 @@ impl SkillsServiceState {
             user_authored_description: Some(summary.user_authored_description),
             forked_from_official_slug: summary.forked_from_official_slug,
         };
-        let exported_path = match req
-            .target_directory
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
+        let exported_path = match target_directory.map(str::trim).filter(|s| !s.is_empty()) {
             Some(dir) => Some(SkillFileStore::export_directory(&bundle, dir).await?),
             None => None,
         };
-        Ok(ExportSkillResponse {
-            bundle: Some(bundle),
-            exported_path,
-        })
+        Ok((bundle, exported_path))
     }
 
-    pub async fn preview_revocation(
+    pub(super) async fn preview_revocation(
         &self,
-        req: &PreviewRevocationRequest,
-    ) -> Result<PreviewRevocationResponse, SkillError> {
-        let skill_id = req.skill_id.trim();
+        reference: &str,
+        version_id: Option<&SkillVersionId>,
+    ) -> Result<CascadeRevocationPreview, SkillError> {
+        let skill_id = reference.trim();
         if skill_id.is_empty() || skill_id.len() > 128 {
             return Err(SkillError::InvalidRequest("Invalid skillId.".to_owned()));
         }
@@ -382,26 +364,25 @@ impl SkillsServiceState {
                 "Skill \"{skill_id}\" not found."
             )));
         };
-        let version_id = optional_id(req.version_id.as_deref())?;
         let Some(preview): Option<CascadeRevocationPreview> = self
             .store
-            .preview_cascade_revocation(&row.id, version_id.as_ref())
+            .preview_cascade_revocation(&row.id, version_id)
             .await?
         else {
             return Err(SkillError::NotFound(format!(
                 "Skill \"{skill_id}\" not found."
             )));
         };
-        Ok(PreviewRevocationResponse {
-            preview: Some(preview),
-        })
+        Ok(preview)
     }
 
-    pub async fn execute_revocation(
+    pub(super) async fn execute_revocation(
         &self,
-        req: &ExecuteRevocationRequest,
-    ) -> Result<ExecuteRevocationResponse, SkillError> {
-        let skill_id = req.skill_id.trim();
+        reference: &str,
+        version_id: Option<&SkillVersionId>,
+        reason: Option<&str>,
+    ) -> Result<CascadeRevocationResult, SkillError> {
+        let skill_id = reference.trim();
         if skill_id.is_empty() || skill_id.len() > 128 {
             return Err(SkillError::InvalidRequest("Invalid skillId.".to_owned()));
         }
@@ -414,16 +395,13 @@ impl SkillsServiceState {
                 "Skill \"{skill_id}\" not found."
             )));
         };
-        let version_id = optional_id(req.version_id.as_deref())?;
-        let reason = req
-            .reason
-            .as_deref()
+        let reason = reason
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or("User-initiated cascade revocation");
         let Some(result): Option<CascadeRevocationResult> = self
             .store
-            .execute_cascade_revocation(&row.id, version_id.as_ref(), reason, self.now_ms())
+            .execute_cascade_revocation(&row.id, version_id, reason, self.now_ms())
             .await?
         else {
             return Err(SkillError::NotFound(format!(
@@ -433,38 +411,31 @@ impl SkillsServiceState {
 
         // Re-sync every affected skill on disk after single-transaction SQLite commit.
         for affected in &result.affected_skills {
-            if let Some(updated) = self
-                .store
-                .get_skill_by_id(&parse_id(&affected.skill_id)?)
-                .await?
-            {
+            if let Some(updated) = self.store.get_skill_by_id(&affected.skill_id).await? {
                 let _ = self.sync_stored_skill_to_disk(&updated).await;
             } else {
                 let _ = self.files.remove_synced_skill(&affected.slug).await;
             }
         }
-        Ok(ExecuteRevocationResponse {
-            result: Some(result),
-        })
+        Ok(result)
     }
 
-    pub async fn list_versions(
+    pub(super) async fn list_versions(
         &self,
-        req: &ListSkillVersionsRequest,
-    ) -> Result<ListSkillVersionsResponse, SkillError> {
-        let skill_id = req.skill_id.trim();
+        reference: &str,
+    ) -> Result<Vec<SkillVersion>, SkillError> {
+        let skill_id = reference.trim();
         if skill_id.is_empty() || skill_id.len() > 128 {
             return Err(SkillError::InvalidRequest("Invalid skillId.".to_owned()));
         }
         let versions = self.store.list_versions(&parse_id(skill_id)?).await?;
-        Ok(ListSkillVersionsResponse { versions })
+        Ok(versions)
     }
 
-    pub async fn discover_checkout_skills(
+    pub(super) async fn discover_checkout_skills(
         &self,
-        req: &DiscoverCheckoutSkillsRequest,
-    ) -> Result<DiscoverCheckoutSkillsResponse, SkillError> {
-        let checkout_root = req.checkout_root.trim();
+        checkout_root: &str,
+    ) -> Result<Vec<SkillSummary>, SkillError> {
         if checkout_root.is_empty() || checkout_root.len() > 4096 {
             return Err(SkillError::InvalidRequest(
                 "Invalid checkoutRoot.".to_owned(),
@@ -475,13 +446,10 @@ impl SkillsServiceState {
             .iter()
             .map(to_checkout_summary)
             .collect();
-        Ok(DiscoverCheckoutSkillsResponse {
-            checkout_root: checkout_root.to_owned(),
-            skills,
-        })
+        Ok(skills)
     }
 
-    pub async fn get_skill_catalog(
+    pub(super) async fn get_skill_catalog(
         &self,
         bot_id: Option<&BotId>,
         checkout_root: Option<&str>,
@@ -489,26 +457,5 @@ impl SkillsServiceState {
     ) -> Result<SkillCatalogSnapshot, SkillError> {
         let skills = self.list_skills_summaries(bot_id, checkout_root).await?;
         Ok(build_skill_catalog(&skills, max_tokens, None))
-    }
-
-    pub async fn get_catalog(
-        &self,
-        req: &GetSkillCatalogRequest,
-    ) -> Result<GetSkillCatalogResponse, SkillError> {
-        let bot_id = optional_id::<BotId>(req.bot_id.as_deref())?;
-        let checkout_root = req.checkout_root.as_deref().filter(|s| !s.is_empty());
-        if let Some(mt) = req.max_tokens
-            && !(128..=8000).contains(&mt)
-        {
-            return Err(SkillError::InvalidRequest(
-                "maxTokens must be between 128 and 8000.".to_owned(),
-            ));
-        }
-        let catalog = self
-            .get_skill_catalog(bot_id.as_ref(), checkout_root, req.max_tokens)
-            .await?;
-        Ok(GetSkillCatalogResponse {
-            catalog: Some(catalog),
-        })
     }
 }
