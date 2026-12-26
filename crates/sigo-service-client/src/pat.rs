@@ -124,7 +124,7 @@ pub fn generate_personal_access_token() -> ServiceResult<SecretString> {
     let mut buf = [0u8; 32];
     while random.len() < RANDOM_LENGTH {
         rng.fill(&mut buf)
-            .map_err(|_| ServiceError::Crypto("system random source failed".to_owned()))?;
+            .map_err(|err| ServiceError::crypto_failure("system random source failed", err))?;
         for byte in buf {
             if byte >= 248 {
                 continue;
@@ -261,7 +261,7 @@ impl ServiceClient {
         let created: CreatedPersonalAccessToken = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         if parse_personal_access_token(created.token.expose_secret()).is_err() {
             return Err(ServiceError::InvalidResponse(
                 "invalid created personal access token payload".to_owned(),
@@ -306,7 +306,7 @@ impl ServiceClient {
         let body: PersonalAccessTokenListResponse = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         Ok(body.tokens)
     }
 

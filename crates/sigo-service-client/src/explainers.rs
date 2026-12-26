@@ -104,8 +104,7 @@ impl ServiceClient {
         command: &serde_json::Value,
     ) -> ServiceResult<serde_json::Value> {
         let path = format!("/v1/explainers/native/{environment_id}");
-        let body = serde_json::to_vec(command)
-            .map_err(|error| ServiceError::InvalidResponse(error.to_string()))?;
+        let body = serde_json::to_vec(command).map_err(ServiceError::InvalidJson)?;
         let response = self
             .signed_environment_request(signer, reqwest::Method::POST, &path, body)
             .await?;
@@ -198,8 +197,11 @@ impl ServiceClient {
             }
             body.extend_from_slice(&chunk);
         }
-        let picture: ThumbnailResponse = serde_json::from_slice(&body).map_err(|_| invalid())?;
-        let png = BASE64.decode(&picture.png).map_err(|_| invalid())?;
+        let picture: ThumbnailResponse = serde_json::from_slice(&body)
+            .map_err(|err| ServiceError::invalid_payload("Invalid Explainer thumbnail", err))?;
+        let png = BASE64
+            .decode(&picture.png)
+            .map_err(|err| ServiceError::invalid_payload("Invalid Explainer thumbnail", err))?;
         if !png.starts_with(PNG_SIGNATURE) {
             return Err(invalid());
         }
@@ -251,6 +253,19 @@ mod tests {
             request
                 .to_lowercase()
                 .contains("authorization: bearer session-token")
+        );
+    }
+
+    #[tokio::test]
+    async fn invalid_thumbnail_keeps_the_decoder_source_and_public_message() {
+        use std::error::Error;
+
+        let (picture, _) = thumbnail("200 OK", r#"{"png":"not base64"}"#.to_owned()).await;
+        let error = picture.unwrap_err();
+        assert!(error.source().unwrap().is::<base64::DecodeError>());
+        assert_eq!(
+            error.to_string(),
+            "invalid response payload: Invalid Explainer thumbnail"
         );
     }
 

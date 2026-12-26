@@ -236,7 +236,7 @@ impl ServiceClient {
         }
         let path = format!("/v1/explainers/delivery/{environment_id}/{operation}");
         let body = serde_json::to_vec(body)
-            .map_err(|_| ServiceError::InvalidResponse("Invalid follow-up message".into()))?;
+            .map_err(|err| ServiceError::invalid_payload("Invalid follow-up message", err))?;
         let timestamp = SystemClock.now().0;
         let header = format_environment_auth_header(signer, "POST", &path, &body, timestamp)?;
         let mut response = self
@@ -261,7 +261,7 @@ impl ServiceClient {
                     bytes.extend_from_slice(&chunk);
                 }
                 serde_json::from_slice(&bytes)
-                    .map_err(|_| ServiceError::InvalidResponse("Invalid follow-up message".into()))
+                    .map_err(|err| ServiceError::invalid_payload("Invalid follow-up message", err))
             }
             401 => Err(ServiceError::Unauthorized),
             429 => Err(ServiceError::RateLimited),

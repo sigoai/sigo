@@ -70,7 +70,10 @@ impl RuntimeRelayClient<'_> {
         if &req.environment_id != self.environment_id() {
             return Err(ServiceError::Unauthorized);
         }
-        let body = serde_json::to_vec(req).map_err(|e| ServiceError::Protocol(e.to_string()))?;
+        let body = serde_json::to_vec(req).map_err(|e| ServiceError::ProtocolJson {
+            context: "",
+            source: e,
+        })?;
         let response = self.send(RelayOperation::RegisterWebhook, body).await?;
         Ok(response.status().is_success())
     }

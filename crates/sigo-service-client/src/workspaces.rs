@@ -368,7 +368,7 @@ where
     let mut de = serde_json::Deserializer::from_slice(bytes);
     EnvelopeSeed(&mut on_snapshot_item)
         .deserialize(&mut de)
-        .map_err(|err| ServiceError::InvalidResponse(err.to_string()))
+        .map_err(ServiceError::InvalidJson)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -528,7 +528,7 @@ async fn parse_orpc_mutate_response<T: for<'de> Deserialize<'de>>(
     let envelope: OrpcResponseEnvelope<T> = response
         .json()
         .await
-        .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+        .map_err(ServiceError::invalid_http_response)?;
     Ok(envelope.json)
 }
 
@@ -563,7 +563,7 @@ async fn parse_orpc_response<T: for<'de> Deserialize<'de>>(
     let envelope: OrpcResponseEnvelope<T> = response
         .json()
         .await
-        .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+        .map_err(ServiceError::invalid_http_response)?;
     Ok(envelope.json)
 }
 
@@ -588,7 +588,7 @@ impl ServiceClient {
         response
             .json::<Vec<Workspace>>()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))
+            .map_err(ServiceError::invalid_http_response)
     }
 
     pub async fn get_workspace(
@@ -618,7 +618,7 @@ impl ServiceClient {
         response
             .json::<Workspace>()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))
+            .map_err(ServiceError::invalid_http_response)
     }
 
     pub async fn create_workspace(
@@ -651,7 +651,7 @@ impl ServiceClient {
         response
             .json::<Workspace>()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))
+            .map_err(ServiceError::invalid_http_response)
     }
 
     pub async fn update_workspace(
@@ -688,7 +688,7 @@ impl ServiceClient {
         response
             .json::<Workspace>()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))
+            .map_err(ServiceError::invalid_http_response)
     }
 
     pub async fn delete_workspace(
@@ -861,7 +861,7 @@ impl ServiceClient {
         let resolved: ResolvedTask = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         Ok(Some(resolved))
     }
 
@@ -891,20 +891,19 @@ impl ServiceClient {
         let mut request = url
             .as_str()
             .into_client_request()
-            .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
+            .map_err(ServiceError::WebSocketTransport)?;
         let subprotocol = format!(
             "{WORKSPACE_SYNC_PROTOCOL}, {}",
             encode_ws_subprotocol_token(bearer)
         );
         request.headers_mut().insert(
             "Sec-WebSocket-Protocol",
-            HeaderValue::from_str(&subprotocol)
-                .map_err(|err| ServiceError::WebSocket(err.to_string()))?,
+            HeaderValue::from_str(&subprotocol).map_err(ServiceError::WebSocketHeader)?,
         );
         request.headers_mut().insert(
             "Authorization",
             HeaderValue::from_str(&format!("Bearer {bearer}"))
-                .map_err(|err| ServiceError::WebSocket(err.to_string()))?,
+                .map_err(ServiceError::WebSocketHeader)?,
         );
 
         let (mut stream, response) =
@@ -923,7 +922,7 @@ impl ServiceClient {
                             },
                         }
                     }
-                    other => ServiceError::WebSocket(other.to_string()),
+                    other => ServiceError::WebSocketTransport(other),
                 })?;
 
         let negotiated = response
@@ -947,7 +946,7 @@ impl ServiceClient {
         stream
             .send(Message::Text(sync_request.to_string().into()))
             .await
-            .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
+            .map_err(ServiceError::WebSocketTransport)?;
 
         Ok(WorkspaceSyncStream {
             stream,
@@ -989,7 +988,7 @@ impl WorkspaceSyncStream {
     /// Reads the next `WorkspaceSyncEvent` emitted by the WorkspaceStore Durable Object.
     pub async fn next_event(&mut self) -> ServiceResult<Option<WorkspaceSyncEvent>> {
         while let Some(frame) = self.stream.next().await {
-            match frame.map_err(|err| ServiceError::WebSocket(err.to_string()))? {
+            match frame.map_err(ServiceError::WebSocketTransport)? {
                 Message::Text(text) => {
                     // Sent outside the RPC stream, before the socket closes.
                     if let Some(version) = parse_upgrade_required(&text) {
@@ -997,8 +996,8 @@ impl WorkspaceSyncStream {
                             required_version: Some(version),
                         });
                     }
-                    let parsed: OrpcPeerFrame = serde_json::from_str(&text)
-                        .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+                    let parsed: OrpcPeerFrame =
+                        serde_json::from_str(&text).map_err(ServiceError::InvalidJson)?;
                     if parsed.i != self.stream_id {
                         continue;
                     }
@@ -1032,7 +1031,7 @@ impl WorkspaceSyncStream {
                         // Type 3 -> EVENT_ITERATOR frame.
                         Some(3) => {
                             let payload: OrpcEventPayload = serde_json::from_value(parsed.p)
-                                .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+                                .map_err(ServiceError::InvalidJson)?;
                             match payload.e.as_str() {
                                 "message" => {
                                     let data = payload.d.ok_or_else(|| {
@@ -1041,9 +1040,8 @@ impl WorkspaceSyncStream {
                                         )
                                     })?;
                                     let event: WorkspaceSyncEvent =
-                                        serde_json::from_value(data.json).map_err(|err| {
-                                            ServiceError::InvalidResponse(err.to_string())
-                                        })?;
+                                        serde_json::from_value(data.json)
+                                            .map_err(ServiceError::InvalidJson)?;
                                     return Ok(Some(event));
                                 }
                                 "done" => return Ok(None),
@@ -1083,7 +1081,7 @@ impl WorkspaceSyncStream {
                     self.stream
                         .send(Message::Pong(payload))
                         .await
-                        .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
+                        .map_err(ServiceError::WebSocketTransport)?;
                 }
                 Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => {}
                 Message::Close(frame) => {

@@ -21,8 +21,7 @@ impl ServiceOrigin {
         if trimmed.is_empty() {
             return Err(ServiceError::InvalidOrigin("empty origin".to_owned()));
         }
-        let url = Url::parse(trimmed)
-            .map_err(|err| ServiceError::InvalidOrigin(format!("parse failed: {err}")))?;
+        let url = Url::parse(trimmed).map_err(ServiceError::OriginParse)?;
         let allowed_scheme = url.scheme() == "https"
             || (url.scheme() == "http" && url.host_str() == Some("127.0.0.1"));
         if !allowed_scheme
