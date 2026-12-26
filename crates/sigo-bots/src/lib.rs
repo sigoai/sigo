@@ -9,11 +9,13 @@ mod approval_text;
 mod bots_rpc;
 mod bots_service;
 mod config;
+mod conversions;
 mod core;
 mod error;
 mod files;
 mod presets;
 mod proofs;
+mod records;
 mod skills_sink;
 mod snapshots;
 mod store;
@@ -32,6 +34,9 @@ pub use error::BotsOpenError;
 pub use presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 pub use proofs::{
     BotDeliveryProof, BotLivePreviewSpec, BotProofFileChange, BotProofMedia, ProofCoordinator,
+};
+pub use records::{
+    BotAvatar, BotConversationItem, BotDocument, BotGuardrailRule, BotReplyPart, BotSummary,
 };
 pub use skills_sink::BotSkillsEventSink;
 pub use snapshots::crypto::{
