@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(bot.name, "Sentinel");
         assert_eq!(bot.status, "active");
         assert_eq!(bot.memory_note_count, 1);
-        assert_eq!(bot.guardrails.len(), 3);
+        assert_eq!(bot.guardrails.len(), 2);
         assert_eq!(created.items.len(), 2);
         assert_eq!(created.items[0].kind, "system_notice");
         assert!(created.items[0].text.contains("Dev Mac"));

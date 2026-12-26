@@ -49,7 +49,7 @@ pub use config::{
     RoutinesPort, SkillsPort,
 };
 pub use error::BotsOpenError;
-pub use foreman::{AttemptTerminalsPort, TerminalCallError, TerminalCallFuture};
+pub use foreman::{AttemptTerminalsPort, Patience, TerminalCallError, TerminalCallFuture};
 pub use local_tasks::LocalTaskWork;
 pub use presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 pub use proofs::{

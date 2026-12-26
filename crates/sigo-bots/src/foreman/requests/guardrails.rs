@@ -29,8 +29,6 @@ pub(super) fn hit<'a>(
             "merge_main" => request.prose.iter().any(|text| speaks_of_merging(text)),
             "signin_2fa" if acts => commands(&request.command).iter().any(signs_in),
             "signin_2fa" => request.prose.iter().any(|text| speaks_of_signing_in(text)),
-            // How long an Attempt ran is no Request (SIGO-1327 deletes the rule).
-            "max_run_duration" => false,
             _ => {
                 let texts = std::iter::once(&request.command)
                     .chain(&request.files)

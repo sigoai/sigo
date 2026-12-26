@@ -13,7 +13,7 @@ use thiserror::Error;
 use tokio::sync::mpsc;
 
 use super::state::fence;
-use crate::attempt_machine::{AttemptStatus, AttemptTerminal as WorksIn, TaskOutcome};
+use crate::attempt_machine::{AttemptTerminal as WorksIn, TaskOutcome};
 use crate::attempts::Attempts;
 use crate::local_tasks::LocalTaskWork;
 
@@ -119,7 +119,7 @@ fn running_attempts(
                 continue;
             }
             if let Some(attempt) = state.unfinished_attempt()
-                && attempt.status == AttemptStatus::Running
+                && attempt.has_agent()
                 && let WorksIn::Bot(terminal) = &attempt.terminal
             {
                 running.push((
@@ -133,6 +133,17 @@ fn running_attempts(
 }
 
 fn describe(status: &ChatStatus) -> String {
+    let doing = doing(status);
+    match &status.limits {
+        // The numbers may come from another agent of this computer, so this is a hint for the Bot.
+        Some(limits) if limits.used_up => {
+            format!("{doing}. Its usage limit seems used up: {}", limits.line)
+        }
+        _ => doing,
+    }
+}
+
+fn doing(status: &ChatStatus) -> String {
     match &status.phase {
         Some(Phase::NotStarted(_)) => "has not started".to_owned(),
         Some(Phase::Idle(_)) => "idle, with nothing reported".to_owned(),
