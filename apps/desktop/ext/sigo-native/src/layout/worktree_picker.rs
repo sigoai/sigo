@@ -11,7 +11,7 @@ use sigo_layout_client::{
     LayoutClient, PickerMode, WorktreeEntry, WorktreePicker, WorktreePickerSnapshot,
 };
 
-use super::targets::{refusal, select_new_space};
+use super::targets::refusal;
 use super::{
     LayoutController, LayoutShellSnapshot, LayoutTarget, WorktreeEntryVm, WorktreePickerVm,
 };
@@ -116,16 +116,13 @@ impl LayoutController {
             }
         };
         self.worktree_picker().close();
-        let target = LayoutTarget {
-            environment_id: core.environment_id,
-            core_id: core.core_id,
-        };
+        let target = LayoutTarget::from(&core);
         let client = self.open_target(Some(&target)).await?;
         client
             .refresh()
             .await
-            .map_err(|err| self.front_error(&err))?;
-        select_new_space(&client, &space_id).await;
+            .map_err(|err| self.front_error(err))?;
+        client.select_new_space(&space_id).await;
         Ok(self.reconcile_and_publish().await)
     }
 }

@@ -8,7 +8,9 @@ pub use crate::bindings::layout::snapshot::{
     PeekSnapshotVm, PeekTerminalVm, SpaceSummaryVm, StageDividerRectVm, StagePaneRectVm,
     TabSummaryVm, UndoToastVm, WorktreeEntryVm, WorktreePickerVm,
 };
-use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TerminalId};
+#[cfg(test)]
+use sigo_types::id::SpaceId;
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
 use std::collections::BTreeMap;
 #[cfg(test)]
 use std::path::{Path, PathBuf};
@@ -24,6 +26,7 @@ use crate::appkit::pane::viewport::PaneViewport;
 use crate::runtime::RuntimeSpawner;
 use crate::state::ShellError;
 use crate::workbench::{ConnectedCoreHandle, WorkbenchManager};
+use sigo_shell_client::layout::row_actions::WorktreeRemoval;
 #[cfg(test)]
 use sigo_shell_client::pane_to_close;
 use sigo_shell_client::{LayoutActionError, LayoutEffect, PaneAttention, terminal_launch};
@@ -111,7 +114,7 @@ struct LayoutControllerInner {
     worktree_picker: Mutex<sigo_layout_client::WorktreePicker>,
     sidebar: sigo_shell_client::layout::sidebar::LayoutSidebar,
     close_questions: Mutex<sigo_shell_client::CloseQuestions>,
-    worktree_paths: Mutex<BTreeMap<(LayoutTarget, SpaceId), String>>,
+    worktree_removal: WorktreeRemoval,
 }
 
 /// Process-wide layout controller coordinating `LayoutClient`, `WorkbenchManager`, native
@@ -168,7 +171,7 @@ impl LayoutController {
                 worktree_picker: Mutex::default(),
                 sidebar: sigo_shell_client::layout::sidebar::LayoutSidebar::new(projection),
                 close_questions: Mutex::default(),
-                worktree_paths: Mutex::default(),
+                worktree_removal: WorktreeRemoval::default(),
             }),
         }
     }
@@ -438,7 +441,7 @@ impl LayoutController {
             .apply_connected(&client)
             .await
             .map_err(|err| match err {
-                LayoutActionError::CreateTab(error) => self.front_error(&error),
+                LayoutActionError::CreateTab(error) => self.front_error(error),
                 other => ShellError::Workbench(other.to_string()),
             })? {
             LayoutEffect::Reconcile => return Ok(self.reconcile_and_publish().await),

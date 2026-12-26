@@ -1,4 +1,4 @@
-use super::row_actions::target_of;
+use super::LayoutTarget;
 use super::{INPUT_REFUSED, LayoutController, METADATA_COALESCE_INTERVAL, PEEK_PANE_ID};
 use crate::runtime::RuntimeSpawner;
 use crate::state::ShellError;
@@ -259,7 +259,7 @@ impl LayoutController {
         let preferred = self.inner.sessions.theme();
         client.set_theme(preferred);
         let names = Arc::downgrade(&self.inner);
-        let at = target_of(&handle);
+        let at = LayoutTarget::from(&handle);
         client.set_terminal_title(move |terminal_id| {
             let inner = names.upgrade()?;
             inner.sidebar.title_on_screen(&at, terminal_id)
@@ -301,8 +301,8 @@ impl LayoutController {
         };
         if let Some(old) = old {
             // Its notice goes with it. On the same core it only connected again.
-            let left = target_of(&old.handle);
-            if left != target_of(&handle) {
+            let left = LayoutTarget::from(&old.handle);
+            if left != LayoutTarget::from(&handle) {
                 old.client.dismiss_undo_toast(None);
                 self.end_closed_programs(left, old.handle.env.clone(), old.client.clone());
             }
