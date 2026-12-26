@@ -8,10 +8,13 @@
 mod bridge;
 mod bridge_types;
 mod client;
+mod confirm_dialog;
+mod desktop;
 mod error;
 mod jwt;
 mod lifecycle;
 mod ports;
+pub mod self_host;
 mod sensitive;
 
 pub use crate::bridge::{decode_bridge_incoming, encode_bridge_outgoing};
@@ -21,6 +24,10 @@ pub use crate::bridge_types::{
     BridgeRightPanel, BridgeSensitiveErrorCode, BridgeThemePreference,
 };
 pub use crate::client::{AccountClient, AccountClientPorts};
+pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
+pub use crate::desktop::{
+    DesktopAccount, DesktopAccountPorts, DesktopAccountSnapshot, LinkedNoticePort,
+};
 pub use crate::error::{AccountError, BridgeDecodeError};
 pub use crate::jwt::{
     ACCOUNT_JWT_REFRESH_LEAD_MS, AccountJwt, MAX_ACCOUNT_JWT_LIFETIME_MS,

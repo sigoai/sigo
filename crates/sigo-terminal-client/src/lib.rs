@@ -3,6 +3,7 @@
 //! (ADR-0087, SIGO-1049, SIGO-1068).
 
 mod control;
+mod desktop_presence;
 mod file_drop;
 mod interactions;
 mod links;
@@ -21,6 +22,9 @@ mod types;
 mod wheel;
 
 pub use control::PaneControlSnapshot;
+pub use desktop_presence::{
+    AwayTracker, PRESENCE_POLL, PresenceInput, PresenceSample, PresenceSources, ScreenLockEvent,
+};
 pub use file_drop::{
     FileDropPlan, is_macos_temp_screenshot, plan_file_drop, shell_escape_posix_path,
 };

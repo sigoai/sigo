@@ -1,11 +1,11 @@
 use super::run;
 pub(crate) mod snapshot;
 
-use super::signals::watch_signal;
+use super::signals::mapped_signal;
 use crate::binding_id::JsId;
 use crate::composition::root;
 use crate::{ShellError, add_phone};
-use nsh_core::prelude::{ModuleCx, Signal, module, signal};
+use nsh_core::prelude::{ModuleCx, Signal, module};
 use sigo_types::id::DeviceId;
 
 /// Shared Add phone controller for the workbench and Settings.
@@ -16,20 +16,16 @@ pub struct SigoAddPhone;
 impl SigoAddPhone {
     /// Observe the shared attempt and render its current state.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<add_phone::PhonePairingSnapshot> {
-        match root() {
-            Ok(active) => {
-                let receiver = active.add_phone.subscribe();
-                let initial = receiver.borrow().clone();
-                watch_signal(initial, receiver)
-            }
-            Err(_) => signal(add_phone::PhonePairingSnapshot::HostUnavailable),
+        if root().is_err() {
+            return nsh_core::prelude::signal(add_phone::PhonePairingSnapshot::HostUnavailable);
         }
+        mapped_signal(|active| active.add_phone.subscribe())
     }
 
     /// Attach an Add phone view.
     pub fn open(_cx: &mut ModuleCx) {
         if let Ok(active) = root() {
-            active.add_phone.open(&active.runtime);
+            active.add_phone.open();
         }
     }
 
@@ -43,7 +39,7 @@ impl SigoAddPhone {
     /// Recheck the Account and Computer prerequisites.
     pub fn refresh(_cx: &mut ModuleCx) {
         if let Ok(active) = root() {
-            active.add_phone.refresh(&active.runtime);
+            active.add_phone.refresh();
         }
     }
 
@@ -62,7 +58,7 @@ impl SigoAddPhone {
     /// Link this Computer to the signed-in Account.
     pub fn link_computer(_cx: &mut ModuleCx) {
         if let Ok(active) = root() {
-            active.add_phone.link(&active.runtime);
+            active.add_phone.link();
         }
     }
 
@@ -83,7 +79,7 @@ impl SigoAddPhone {
     /// Create a code for the confirmed Account and Computer.
     pub fn create_code(_cx: &mut ModuleCx) {
         if let Ok(active) = root() {
-            active.add_phone.create(&active.runtime);
+            active.add_phone.create();
         }
     }
 }

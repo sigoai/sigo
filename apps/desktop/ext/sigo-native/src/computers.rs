@@ -475,8 +475,8 @@ fn edit_response(outcome: LayoutEditOutcome, core: Option<CoreId>) -> serde_json
 mod tests {
 
     use super::*;
-    use crate::handoff::tests::fake_environment;
     use crate::state::ShellStore;
+    use sigo_environment_client::FakeHost;
 
     #[test]
     fn invalid_open_terminal_ids_are_rejected_before_routing() {
@@ -519,7 +519,7 @@ mod tests {
                 computers.add_remote_for_test(
                     &id.parse().unwrap(),
                     ComputerStatus::Online,
-                    Some(fake_environment().await),
+                    Some(FakeHost::connect("env-fake").await.client),
                 );
             }
             let first = computers.hold_while_windowless(&EnvironmentId::from_static("used"));
@@ -550,7 +550,7 @@ mod tests {
             computers.add_remote_for_test(
                 &EnvironmentId::from_static("used"),
                 ComputerStatus::Online,
-                Some(fake_environment().await),
+                Some(FakeHost::connect("env-fake").await.client),
             );
             let _hold = computers.hold_while_windowless(&EnvironmentId::from_static("used"));
             computers.client.sign_out_trust().forget_device().await;

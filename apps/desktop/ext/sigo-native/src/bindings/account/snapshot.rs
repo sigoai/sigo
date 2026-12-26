@@ -122,3 +122,118 @@ impl From<&str> for ConfirmationKind {
         }
     }
 }
+
+use sigo_account_client::{AccountPhase, CredentialSource, DesktopAccountSnapshot, SignInFailure};
+use sigo_service_client::{AccountProvider, DEFAULT_SERVICE_ORIGIN};
+impl Default for AccountSnapshot {
+    fn default() -> Self {
+        Self {
+            phase: AccountStatus::SignedOut,
+            service_origin: DEFAULT_SERVICE_ORIGIN.into(),
+            server_host: "api.sigo.sh".into(),
+            official: true,
+            account_id: OptionalJsId::default(),
+            account_name: String::new(),
+            account_email: String::new(),
+            provider: String::new(),
+            failure_code: String::new(),
+            linked_notice_server: String::new(),
+            linked_notice_account: String::new(),
+            credential_source: String::new(),
+            can_manage_personal_access_tokens: true,
+            service_switch_error: String::new(),
+            relay_origin: String::new(),
+            has_cached_jwt: false,
+            jwt_expires_at_ms: 0,
+            unreached_computers: Vec::new(),
+            confirmation: AccountConfirmationSnapshot::default(),
+        }
+    }
+}
+
+impl From<DesktopAccountSnapshot> for AccountSnapshot {
+    fn from(state: DesktopAccountSnapshot) -> Self {
+        let view = &state.view;
+        let phase = match view.phase {
+            AccountPhase::SignedOut => AccountStatus::SignedOut,
+            AccountPhase::SigningIn => AccountStatus::SigningIn,
+            AccountPhase::SignedIn => AccountStatus::SignedIn,
+            AccountPhase::Failed => AccountStatus::Failed,
+        };
+        let provider = match view.provider {
+            Some(AccountProvider::Github) => "github",
+            Some(AccountProvider::Google) => "google",
+            Some(AccountProvider::Apple) => "apple",
+            None => "",
+        };
+        let failure_code = match view.failure {
+            Some(SignInFailure::SignInFailed) => "sign_in_failed",
+            Some(SignInFailure::ServiceUnreachable) => "service_unreachable",
+            Some(SignInFailure::KeychainDenied) => "keychain_denied",
+            Some(SignInFailure::BrowserUnavailable) => "browser_unavailable",
+            Some(SignInFailure::RequestExpired) => "request_expired",
+            Some(SignInFailure::ServiceUpdateRequired) => "service_update_required",
+            Some(SignInFailure::DesktopUpdateRequired) => "desktop_update_required",
+            None => "",
+        };
+        let credential_source = match view.credential_source {
+            Some(CredentialSource::InteractiveSession) => "interactiveSession",
+            Some(CredentialSource::PersonalAccessToken) => "personalAccessToken",
+            None => "",
+        };
+
+        Self {
+            phase,
+            service_origin: view.service_origin.clone(),
+            server_host: view.server_host.clone(),
+            official: view.official,
+            account_id: view.account.as_ref().map(|a| a.id.clone()).into(),
+            account_name: view
+                .account
+                .as_ref()
+                .map(|a| a.name.clone())
+                .unwrap_or_default(),
+            account_email: view
+                .account
+                .as_ref()
+                .map(|a| a.email.clone())
+                .unwrap_or_default(),
+            provider: provider.into(),
+            failure_code: failure_code.into(),
+            linked_notice_server: view
+                .linked_notice
+                .as_ref()
+                .map(|n| n.server.clone())
+                .unwrap_or_default(),
+            linked_notice_account: view
+                .linked_notice
+                .as_ref()
+                .and_then(|n| n.account_name.clone())
+                .unwrap_or_default(),
+            credential_source: credential_source.into(),
+            can_manage_personal_access_tokens: view.can_manage_personal_access_tokens,
+            service_switch_error: state.service_switch_error.unwrap_or_default(),
+            relay_origin: state
+                .relay_origin
+                .map(|origin| origin.as_str().to_owned())
+                .unwrap_or_default(),
+            has_cached_jwt: view.has_cached_account_jwt,
+            jwt_expires_at_ms: view.account_jwt_expires_at_ms.unwrap_or(0),
+            unreached_computers: view.unreached_computers.clone(),
+            confirmation: state.pending.as_ref().map_or_else(
+                AccountConfirmationSnapshot::default,
+                |prompt| AccountConfirmationSnapshot {
+                    has_pending_confirmation: true,
+                    confirm_id: prompt.id,
+                    confirm_action_kind: prompt.prompt.action_kind.as_str().into(),
+                    confirm_title: prompt.prompt.title.clone(),
+                    confirm_message: prompt.prompt.message.clone(),
+                    confirm_target: prompt.prompt.target.clone(),
+                    confirm_label: prompt.prompt.confirm_label.clone(),
+                    confirm_cancel_label: prompt.prompt.cancel_label.clone(),
+                    confirm_destructive: prompt.prompt.destructive,
+                },
+            ),
+        }
+    }
+}

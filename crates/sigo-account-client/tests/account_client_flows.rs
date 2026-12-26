@@ -556,6 +556,54 @@ impl TestHarness {
 }
 
 #[tokio::test]
+async fn desktop_service_errors_publish_and_clear_without_replacing_the_active_origin() {
+    use sigo_account_client::{DesktopAccount, DesktopAccountPorts, LinkedNoticePort};
+
+    struct NoLink;
+    impl LinkedNoticePort for NoLink {
+        fn linked_notice<'a>(
+            &'a self,
+            _origin: &'a ServiceOrigin,
+        ) -> BoxFuture<'a, Option<LinkedAccountNotice>> {
+            Box::pin(async { None })
+        }
+    }
+
+    let h = TestHarness::new();
+    let origin = h.client.service_origin();
+    let (account, owner) = DesktopAccount::new(DesktopAccountPorts {
+        origin: origin.clone(),
+        official_origin: origin.clone(),
+        service_origin_file: std::env::temp_dir().join("sigo-unused-origin.json"),
+        service: h.service,
+        browser: h.browser,
+        keychain: h.keychain,
+        computer_name: None,
+        linked_notice: Arc::new(NoLink),
+    });
+    let (mut updates, projection) = account.observe(|snapshot| snapshot);
+    let exercise = async move {
+        assert!(account.switch_service_origin("invalid").await.is_err());
+        updates
+            .wait_for(|state| state.service_switch_error.is_some())
+            .await
+            .unwrap();
+        assert_eq!(account.client().service_origin(), origin);
+        account.clear_service_switch_error().unwrap();
+        updates
+            .wait_for(|state| state.service_switch_error.is_none())
+            .await
+            .unwrap();
+        assert!(account.snapshot().pending.is_none());
+    };
+    tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::join!(owner, projection, exercise);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn switching_service_clears_the_notice_and_discards_late_refreshes() {
     let h = TestHarness::new();
     let original = h.client.service_origin();

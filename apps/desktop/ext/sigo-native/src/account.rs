@@ -1,67 +1,28 @@
 //! Desktop Account controller and NSH `SigoAccount` module for `sigo-native` (SIGO-1050).
 
-use crate::binding_id::OptionalJsId;
-use crate::bindings::account::snapshot::AccountConfirmationSnapshot;
+pub use crate::bindings::account::requests::SensitiveActionRequest;
 pub use crate::bindings::account::snapshot::{AccountSnapshot, AccountStatus};
-use sigo_types::id::{AccountId, EnvironmentId, PersonalAccessTokenId, SignInRequestId};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD as BASE64_STD;
+use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord};
+use crate::keychain::DesktopKeychain;
+use crate::runtime::ShellRuntime;
+use crate::self_host::{read_service_override, resolve_service_origin_file};
+use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
 use serde::{Deserialize, Serialize};
 use sigo_account_client::{
-    AccountClient, AccountClientPorts, AccountError, AccountPhase, AccountProfile,
-    AccountViewModel, ConfirmationDecision, CredentialSource, DeviceTrustPort, ExternalBrowserPort,
-    HttpServiceAccountPort, LinkedAccountNotice, SensitiveAction, SensitiveActionResult,
-    ServiceAccountPort, SignInFailure, SignOutEvent, SignOutListenerPort, server_host_from_origin,
+    AccountError, AccountProfile, ConfirmationDecision, DesktopAccount, DesktopAccountPorts,
+    DeviceTrustPort, ExternalBrowserPort, HttpServiceAccountPort, LinkedAccountNotice,
+    LinkedNoticePort, SensitiveActionResult, ServiceAccountPort, server_host_from_origin,
 };
 use sigo_daemon_client::{LocalAccountLink, LocalHost};
-use sigo_service_client::AccountProvider;
-use sigo_service_client::EnvironmentLinkRequest;
-use sigo_service_client::ReportedEnvironmentOrigin;
 use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, ServiceClient, ServiceOrigin};
-use sigo_types::secret::SecretString;
-use sigo_types::time::SystemClock;
+use sigo_types::id::{AccountId, PersonalAccessTokenId};
+use sigo_types::{BoxFuture, secret::SecretString};
+use std::path::PathBuf;
+use std::sync::Arc;
 use tokio::sync::watch;
 
-use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
-use crate::keychain::DesktopKeychain;
-use crate::runtime::{RuntimeSpawner, ShellRuntime};
-use crate::self_host::{
-    clear_service_override, probe_self_hosted_service, read_service_override,
-    resolve_service_origin_file, write_service_override,
-};
-use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
-
-impl Default for AccountSnapshot {
-    fn default() -> Self {
-        Self {
-            phase: AccountStatus::SignedOut,
-            service_origin: DEFAULT_SERVICE_ORIGIN.into(),
-            server_host: "api.sigo.sh".into(),
-            official: true,
-            account_id: OptionalJsId::default(),
-            account_name: String::new(),
-            account_email: String::new(),
-            provider: String::new(),
-            failure_code: String::new(),
-            linked_notice_server: String::new(),
-            linked_notice_account: String::new(),
-            credential_source: String::new(),
-            can_manage_personal_access_tokens: true,
-            service_switch_error: String::new(),
-            relay_origin: String::new(),
-            has_cached_jwt: false,
-            jwt_expires_at_ms: 0,
-            unreached_computers: Vec::new(),
-            confirmation: AccountConfirmationSnapshot::default(),
-        }
-    }
-}
-
 /// Account JWT summary returned to automation or embedded Web surface bridge callers.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountJwtSummary {
     pub token: String,
@@ -69,66 +30,6 @@ pub struct AccountJwtSummary {
     pub service_origin: String,
     pub issued_at_ms: Option<i64>,
     pub expires_at_ms: i64,
-}
-
-/// Sensitive action input payload accepted by automation / native invocation.
-#[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum SensitiveActionRequest {
-    CreatePersonalAccessToken {
-        name: String,
-        #[serde(default)]
-        expires_in_days: Option<u32>,
-    },
-    LinkEnvironment {
-        environment_id: EnvironmentId,
-        name: String,
-        #[serde(default)]
-        public_key: Option<String>,
-        #[serde(default)]
-        proof: Option<String>,
-        /// Origin that `proof` signs (ADR-0100).
-        #[serde(default)]
-        origin: Option<ReportedEnvironmentOrigin>,
-    },
-    ApproveDeviceCode {
-        user_code: String,
-        approve: bool,
-    },
-    IssueAddDeviceLogin {
-        #[serde(default)]
-        cancel: bool,
-        #[serde(default)]
-        token: Option<String>,
-    },
-    DeleteAccount,
-}
-
-struct RecordingSignOutListener {
-    events: Mutex<Vec<SignOutEvent>>,
-}
-
-impl RecordingSignOutListener {
-    fn new() -> Self {
-        Self {
-            events: Mutex::new(Vec::new()),
-        }
-    }
-
-    fn snapshot(&self) -> Vec<SignOutEvent> {
-        self.events
-            .lock()
-            .map(|guard| guard.clone())
-            .unwrap_or_default()
-    }
-}
-
-impl SignOutListenerPort for RecordingSignOutListener {
-    fn on_signed_out(&self, event: SignOutEvent) {
-        if let Ok(mut guard) = self.events.lock() {
-            guard.push(event);
-        }
-    }
 }
 
 struct ShellExternalBrowser {
@@ -178,26 +79,12 @@ pub(crate) fn open_in_os_browser(url: &str) -> Result<(), AccountError> {
         .map_err(|err| AccountError::ExternalBrowser(err.to_string()))
 }
 
-/// Composition-root controller binding `sigo-account-client`, `DesktopKeychain`,
-/// `ConfirmationBroker`, self-host persistence, and reactive NSH snapshots.
+/// Native ports and the typed NSH projection of the account client.
 #[derive(Clone)]
 pub struct AccountController {
-    client: Arc<AccountClient>,
-    runtime: RuntimeSpawner,
-    official_origin: ServiceOrigin,
-    service_origin_file: PathBuf,
-    extra_state: Arc<Mutex<AccountExtraState>>,
+    account: DesktopAccount,
     keychain: DesktopKeychain,
-    confirmation: ConfirmationBroker,
-    sign_out_listener: Arc<RecordingSignOutListener>,
-    state_dir: Option<PathBuf>,
-    snapshot_tx: watch::Sender<AccountSnapshot>,
-}
-
-#[derive(Debug, Default, Clone)]
-struct AccountExtraState {
-    service_switch_error: String,
-    relay_origin: String,
+    snapshot_rx: watch::Receiver<AccountSnapshot>,
 }
 
 fn resolve_account_data_dir() -> PathBuf {
@@ -249,7 +136,6 @@ impl AccountController {
         let service_origin = agent_origin
             .or(persisted_override)
             .unwrap_or_else(|| official_origin.clone());
-        let official = service_origin == official_origin;
 
         let service_client = ServiceClient::new(service_origin.clone()).map_err(|err| {
             ShellError::RuntimeInit(format!("failed to create ServiceClient: {err}"))
@@ -293,7 +179,6 @@ impl AccountController {
             store,
             &service_origin,
             official_origin,
-            official,
             service_origin_file,
             service,
             keychain,
@@ -303,7 +188,8 @@ impl AccountController {
         ))
     }
 
-    /// Creates an `AccountController` with explicit ports (used by both `from_env` and unit tests).
+    /// Creates an `AccountController` with explicit ports for unit tests.
+    #[cfg(test)]
     #[expect(
         clippy::too_many_arguments,
         reason = "parameter struct waits for a second use"
@@ -311,14 +197,13 @@ impl AccountController {
     pub fn with_ports(
         runtime: &ShellRuntime,
         store: ShellStore,
-        service_origin: ServiceOrigin,
+        service_origin: &ServiceOrigin,
         service: Arc<dyn ServiceAccountPort>,
         keychain: DesktopKeychain,
         launch_system_browser: bool,
         computer_name: Option<String>,
         state_dir: Option<PathBuf>,
     ) -> Self {
-        let official = AccountClientPorts::is_official_origin(&service_origin);
         let service_origin_file = resolve_service_origin_file(
             state_dir
                 .as_deref()
@@ -327,9 +212,8 @@ impl AccountController {
         Self::with_ports_and_official(
             runtime,
             store,
-            &service_origin.clone(),
             service_origin,
-            official,
+            ServiceOrigin::parse(DEFAULT_SERVICE_ORIGIN).expect("valid default Service"),
             service_origin_file,
             service,
             keychain,
@@ -348,7 +232,6 @@ impl AccountController {
         store: ShellStore,
         service_origin: &ServiceOrigin,
         official_origin: ServiceOrigin,
-        official: bool,
         service_origin_file: PathBuf,
         service: Arc<dyn ServiceAccountPort>,
         keychain: DesktopKeychain,
@@ -356,115 +239,53 @@ impl AccountController {
         computer_name: Option<String>,
         state_dir: Option<PathBuf>,
     ) -> Self {
-        let confirmation = ConfirmationBroker::new();
-        let sign_out_listener = Arc::new(RecordingSignOutListener::new());
-        let extra_state = Arc::new(Mutex::new(AccountExtraState::default()));
-        let browser: Arc<dyn ExternalBrowserPort> = Arc::new(ShellExternalBrowser {
-            store,
-            launch_system_browser,
-        });
-
-        let client = Arc::new(AccountClient::new(AccountClientPorts {
-            service_origin: service_origin.clone(),
-            official,
-            keychain: keychain.port(),
-            service,
-            browser,
-            confirmation: Arc::new(confirmation.clone()),
-            sign_out_listener: Arc::<RecordingSignOutListener>::clone(&sign_out_listener),
-            clock: Arc::new(SystemClock),
-            computer_name,
-        }));
-
-        let initial_extra = extra_state.lock().map(|g| g.clone()).unwrap_or_default();
-        let initial_snapshot = build_snapshot(
-            &client.view_model(),
-            confirmation.pending().as_ref(),
-            &initial_extra,
-        );
-        let (snapshot_tx, _) = watch::channel(initial_snapshot);
-
-        // Background projection loop keeping AccountSnapshot synchronized with AccountClient
-        // and ConfirmationBroker updates without blocking the main AppKit thread.
-        let mut account_rx = client.subscribe();
-        let mut confirm_rx = confirmation.subscribe();
-        let shutdown = runtime.shutdown_token();
-        let tx_bg = snapshot_tx.clone();
-        let extra_bg = Arc::clone(&extra_state);
-        runtime.spawn_tracked(async move {
-            loop {
-                tokio::select! {
-                    () = shutdown.cancelled() => break,
-                    res = account_rx.changed() => {
-                        if res.is_err() {
-                            break;
-                        }
-                    }
-                    res = confirm_rx.changed() => {
-                        if res.is_err() {
-                            break;
-                        }
-                    }
-                }
-                let view = account_rx.borrow_and_update().clone();
-                let pending = confirm_rx.borrow_and_update().clone();
-                let extra = extra_bg.lock().map(|g| g.clone()).unwrap_or_default();
-                let snapshot = build_snapshot(&view, pending.as_ref(), &extra);
-                publish_changed(&tx_bg, &snapshot);
-            }
-        });
-
-        let controller = Self {
-            client,
-            runtime: runtime.spawner(),
+        let (account, owner) = DesktopAccount::new(DesktopAccountPorts {
+            origin: service_origin.clone(),
             official_origin,
             service_origin_file,
-            extra_state,
-            keychain,
-            confirmation,
-            sign_out_listener,
-            state_dir,
-            snapshot_tx,
-        };
-        let resumed = controller.clone();
-        runtime.spawn_tracked(async move {
-            if let Some(request_id) = resumed.client.pending_desktop_sign_in().await {
-                resumed.poll_sign_in_request(request_id);
-            }
-            if resumed.state_dir.is_some() {
-                resumed.refresh_linked_notice().await;
-            }
+            service,
+            browser: Arc::new(ShellExternalBrowser {
+                store,
+                launch_system_browser,
+            }),
+            keychain: keychain.port(),
+            computer_name,
+            linked_notice: Arc::new(HostNotice(state_dir)),
         });
-        let client = Arc::<AccountClient>::clone(&controller.client);
-        let shutdown = runtime.spawner().shutdown_token();
+        let (snapshot_rx, projection) = account.observe(AccountSnapshot::from);
+        let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
             tokio::select! {
                 () = shutdown.cancelled() => {}
-                () = client.reconcile_retired_desktop_sign_ins() => {}
+                () = async { tokio::join!(owner, projection); } => {}
             }
         });
-        controller
+        Self {
+            account,
+            keychain,
+            snapshot_rx,
+        }
     }
 
     /// Returns the latest acyclic, secret-free account snapshot.
     pub fn snapshot(&self) -> AccountSnapshot {
-        self.snapshot_tx.borrow().clone()
+        self.account.snapshot().into()
     }
 
     /// Subscribes to account snapshot updates.
     pub fn subscribe(&self) -> watch::Receiver<AccountSnapshot> {
-        self.snapshot_tx.subscribe()
+        self.snapshot_rx.clone()
     }
 
     /// Returns the configured canonical Service origin.
     pub fn service_origin(&self) -> ServiceOrigin {
-        self.client.service_origin()
+        self.account.client().service_origin()
     }
 
     /// Returns the path to `service-origin.json` (`DP-047`).
     #[must_use]
     pub fn service_origin_file(&self) -> &std::path::Path {
-        &self.service_origin_file
+        self.account.service_origin_file()
     }
 
     /// Signs in strictly in memory for `--agent` mode without persisting credentials (`DP-040`).
@@ -473,11 +294,11 @@ impl AccountController {
         bearer: SecretString,
         account: AccountProfile,
     ) -> AccountSnapshot {
-        let view = self
-            .client
+        self.account
+            .client()
             .sign_in_with_personal_access_token(bearer, account)
             .await;
-        self.publish_now(&view)
+        self.snapshot()
     }
 
     /// Probes `raw_address`, persists `service-origin.json` (`0o600`), and switches the active
@@ -486,83 +307,27 @@ impl AccountController {
         &self,
         raw_address: &str,
     ) -> Result<AccountSnapshot, ShellError> {
-        let probed = match probe_self_hosted_service(raw_address).await {
-            Ok(p) => p,
-            Err(err) => {
-                let msg = err.to_string();
-                if let Ok(mut guard) = self.extra_state.lock() {
-                    guard.service_switch_error.clone_from(&msg);
-                }
-                let _ = self.publish_now(&self.client.view_model());
-                return Err(ShellError::InvalidIntent(msg));
-            }
-        };
-
-        let is_official = probed.origin == self.official_origin;
-        let service_client = ServiceClient::new(probed.origin.clone())
-            .map_err(|err| ShellError::Account(err.to_string()))?;
-        let new_port: Arc<dyn ServiceAccountPort> =
-            Arc::new(HttpServiceAccountPort::new(service_client));
-
-        let view = self
-            .client
-            .switch_service_origin(probed.origin.clone(), new_port, is_official, || {
-                if is_official {
-                    clear_service_override(&self.service_origin_file)
-                } else {
-                    write_service_override(&self.service_origin_file, &probed.origin)
-                }
-                .map_err(|err| AccountError::InvalidRequest(err.to_string()))
-            })
+        self.account
+            .switch_service_origin(raw_address)
             .await
-            .map_err(map_account_error)?;
-
-        if let Ok(mut guard) = self.extra_state.lock() {
-            guard.service_switch_error.clear();
-            probed
-                .relay_origin
-                .as_str()
-                .clone_into(&mut guard.relay_origin);
-        }
-        Ok(self.publish_now(&view))
+            .map(Into::into)
+            .map_err(map_account_error)
     }
 
-    /// Removes `service-origin.json` and restores the official Service origin live (`DP-047`).
+    /// Removes the saved override and restores the official Service.
     pub async fn use_official_service(&self) -> Result<AccountSnapshot, ShellError> {
-        let service_client = ServiceClient::new(self.official_origin.clone())
-            .map_err(|err| ShellError::Account(err.to_string()))?;
-        let discovered_relay = service_client
-            .discover()
+        self.account
+            .use_official_service()
             .await
-            .ok()
-            .and_then(|meta| meta.relay_origin().ok())
-            .map(|origin| origin.as_str().to_owned())
-            .unwrap_or_default();
-        let new_port: Arc<dyn ServiceAccountPort> =
-            Arc::new(HttpServiceAccountPort::new(service_client));
-
-        let view = self
-            .client
-            .switch_service_origin(self.official_origin.clone(), new_port, true, || {
-                clear_service_override(&self.service_origin_file)
-                    .map_err(|err| AccountError::InvalidRequest(err.to_string()))
-            })
-            .await
-            .map_err(map_account_error)?;
-
-        if let Ok(mut guard) = self.extra_state.lock() {
-            guard.service_switch_error.clear();
-            guard.relay_origin = discovered_relay;
-        }
-        Ok(self.publish_now(&view))
+            .map(Into::into)
+            .map_err(map_account_error)
     }
 
-    /// Clears any inline self-host validation error message.
-    pub fn clear_service_switch_error(&self) -> AccountSnapshot {
-        if let Ok(mut guard) = self.extra_state.lock() {
-            guard.service_switch_error.clear();
-        }
-        self.publish_now(&self.client.view_model())
+    pub fn clear_service_switch_error(&self) -> Result<AccountSnapshot, ShellError> {
+        self.account
+            .clear_service_switch_error()
+            .map(Into::into)
+            .map_err(map_account_error)
     }
 
     pub(crate) async fn confirm_phone_pairing(
@@ -570,36 +335,16 @@ impl AccountController {
         expected_account: &AccountId,
         origin: &ServiceOrigin,
     ) -> bool {
-        use sigo_account_client::{ConfirmationPort, build_confirmation_prompt};
-
-        let view = self.client.view_model();
-        let Some(account) = view
-            .account
-            .filter(|account| &account.id == expected_account)
-        else {
-            return false;
-        };
-        if view.service_origin != origin.as_str() {
-            return false;
-        }
-        let prompt = build_confirmation_prompt(
-            &SensitiveAction::IssueAddDeviceLogin {
-                cancel: false,
-                token: None,
-            },
-            &account,
-            origin.host(),
-        );
-        matches!(
-            self.confirmation.confirm(prompt).await,
-            Ok(ConfirmationDecision::Confirmed)
-        )
+        self.account
+            .confirm_phone_pairing(expected_account, origin)
+            .await
     }
 
     /// Returns the Keychain-held session bearer for native composition-root operations
     /// (BootstrapGrant requests and local Host daemon Account linking). Never expose to JS/TSX.
     pub async fn session_bearer(&self) -> Result<SecretString, ShellError> {
-        self.client
+        self.account
+            .client()
             .session_bearer()
             .await
             .map_err(map_account_error)
@@ -610,27 +355,23 @@ impl AccountController {
         &self,
         force_refresh: bool,
     ) -> Result<SecretString, ShellError> {
-        let jwt = self
-            .client
+        self.account
+            .client()
             .account_jwt(force_refresh)
             .await
-            .map_err(map_account_error)?;
-        let _ = self.publish_now(&self.client.view_model());
-        Ok(jwt.token)
+            .map(|jwt| jwt.token)
+            .map_err(map_account_error)
     }
 
-    /// Mints or returns the cached Account JWT encoded as a base64 `NativeToWeb` push frame.
+    /// Mints or returns the cached Account JWT encoded as a base64 push frame.
     pub async fn account_jwt_push_frame_b64(
         &self,
         force_refresh: bool,
     ) -> Result<String, ShellError> {
-        let jwt = self
-            .client
-            .account_jwt(force_refresh)
+        self.account
+            .account_jwt_push_frame_b64(force_refresh)
             .await
-            .map_err(map_account_error)?;
-        let _ = self.publish_now(&self.client.view_model());
-        Ok(BASE64_STD.encode(AccountClient::encode_account_token_push_frame(&jwt)))
+            .map_err(map_account_error)
     }
 
     /// Returns the shared keychain wrapper.
@@ -640,80 +381,63 @@ impl AccountController {
 
     /// Returns the confirmation broker for `DF-05` inspection and resolution.
     pub fn confirmation(&self) -> &ConfirmationBroker {
-        &self.confirmation
+        self.account.confirmation()
     }
 
-    /// Returns recorded sign-out events (ready for `WKWebsiteDataStore` wipe in `SIGO-1059`).
-    pub fn sign_out_events(&self) -> Vec<SignOutEvent> {
-        self.sign_out_listener.snapshot()
+    #[cfg(feature = "automation")]
+    pub fn sign_out_events(&self) -> Vec<sigo_account_client::SignOutEvent> {
+        self.account.sign_out_events()
     }
 
-    /// Asks the running Host daemon for an active CLI `sigo computer link` notice (`DP-046`).
     pub async fn refresh_linked_notice(&self) -> AccountSnapshot {
-        let origin = self.client.service_origin();
-        let notice = read_cli_linked_notice(self.state_dir.as_deref(), &origin).await;
-        let view = self.client.set_linked_notice(&origin, notice).await;
-        self.publish_now(&view)
+        self.account.refresh_linked_notice().await;
+        self.snapshot()
     }
 
     /// Begins versioned system-browser Account sign-in on the selected Service.
     pub async fn begin_sign_in(&self) -> Result<AccountSnapshot, ShellError> {
-        let request = self
-            .client
-            .begin_desktop_sign_in_request()
+        self.account
+            .begin_sign_in()
             .await
             .map_err(map_account_error)?;
-        if let Some(request_id) = request {
-            self.poll_sign_in_request(request_id);
-        }
-        Ok(self.publish_now(&self.client.view_model()))
-    }
-
-    fn poll_sign_in_request(&self, request_id: SignInRequestId) {
-        let client = Arc::<AccountClient>::clone(&self.client);
-        let shutdown = self.runtime.shutdown_token();
-        self.runtime.spawn_tracked(async move {
-            tokio::select! {
-                () = shutdown.cancelled() => {}
-                () = client.complete_desktop_sign_in_request(&request_id) => {}
-            }
-        });
+        Ok(self.snapshot())
     }
 
     /// Reopens the exact pending browser sign-in URL (`DP-048`).
     pub async fn open_browser_again(&self) -> Result<AccountSnapshot, ShellError> {
-        let view = self
-            .client
+        self.account
+            .client()
             .open_browser_again()
             .await
             .map_err(map_account_error)?;
-        Ok(self.publish_now(&view))
+        Ok(self.snapshot())
     }
 
     /// Cancels an in-progress browser sign-in (`DP-048`).
     pub async fn cancel_sign_in(&self) -> AccountSnapshot {
-        let view = self.client.cancel_sign_in().await;
-        self.publish_now(&view)
+        self.account.client().cancel_sign_in().await;
+        self.snapshot()
     }
 
     /// Signs out, wipes Keychain, clears cached Account JWT, and notifies listeners.
     pub async fn sign_out(&self, reason: &str) -> Result<AccountSnapshot, ShellError> {
-        self.client
+        self.account
+            .client()
             .sign_out(reason)
             .await
             .map_err(map_account_error)?;
-        Ok(self.publish_now(&self.client.view_model()))
+        Ok(self.snapshot())
     }
 
     /// Binds the owner of this device's trust, which every explicit sign-out ends first.
     pub(crate) fn bind_device_trust(&self, port: Arc<dyn DeviceTrustPort>) {
-        self.client.bind_device_trust(port);
+        self.account.client().bind_device_trust(port);
     }
 
     /// Clears the notice about computers the last sign-out could not reach.
     pub async fn dismiss_unreached_computers(&self) -> AccountSnapshot {
-        let view = self.client.dismiss_unreached_computers().await;
-        self.publish_now(&view)
+        self.account.client().dismiss_unreached_computers().await;
+        self.snapshot()
     }
 
     /// Mints or returns a cached 15-minute Account JWT.
@@ -722,11 +446,11 @@ impl AccountController {
         force_refresh: bool,
     ) -> Result<AccountJwtSummary, ShellError> {
         let jwt = self
-            .client
+            .account
+            .client()
             .account_jwt(force_refresh)
             .await
             .map_err(map_account_error)?;
-        let _ = self.publish_now(&self.client.view_model());
         Ok(AccountJwtSummary {
             token: jwt.token.expose_secret().to_owned(),
             account_id: jwt.account_id,
@@ -741,56 +465,11 @@ impl AccountController {
         &self,
         request: SensitiveActionRequest,
     ) -> Result<SensitiveActionResult, ShellError> {
-        let action = match request {
-            SensitiveActionRequest::CreatePersonalAccessToken {
-                name,
-                expires_in_days,
-            } => SensitiveAction::CreatePersonalAccessToken {
-                name,
-                expires_in_days,
-            },
-            SensitiveActionRequest::LinkEnvironment {
-                environment_id,
-                name,
-                public_key,
-                proof,
-                origin,
-            } => {
-                let proof_request = match (public_key, proof, origin) {
-                    (Some(pk), Some(pr), Some(origin)) => Some(Box::new(EnvironmentLinkRequest {
-                        environment_id: environment_id.clone(),
-                        public_key: pk,
-                        name: name.clone(),
-                        proof: pr,
-                        origin,
-                        channel_key_certificate: None,
-                        replaces: None,
-                    })),
-                    _ => None,
-                };
-                SensitiveAction::LinkEnvironment {
-                    environment_id,
-                    name,
-                    proof_request,
-                }
-            }
-            SensitiveActionRequest::ApproveDeviceCode { user_code, approve } => {
-                SensitiveAction::ApproveDeviceCode { user_code, approve }
-            }
-            SensitiveActionRequest::IssueAddDeviceLogin { cancel, token } => {
-                SensitiveAction::IssueAddDeviceLogin { cancel, token }
-            }
-            SensitiveActionRequest::DeleteAccount => SensitiveAction::DeleteAccount,
-        };
-
-        let result = self
-            .client
-            .execute_sensitive_action(action)
+        self.account
+            .client()
+            .execute_sensitive_action(request.into())
             .await
-            .map_err(map_account_error)?;
-        let _ = self.publish_now(&self.client.view_model());
-
-        Ok(result)
+            .map_err(map_account_error)
     }
 
     /// Lists personal access token metadata for the signed-in account (never returns secrets).
@@ -798,11 +477,11 @@ impl AccountController {
         &self,
     ) -> Result<Vec<sigo_service_client::PersonalAccessTokenSummary>, ShellError> {
         let tokens = self
-            .client
+            .account
+            .client()
             .list_personal_access_tokens()
             .await
             .map_err(map_account_error)?;
-        let _ = self.publish_now(&self.client.view_model());
         Ok(tokens)
     }
 
@@ -811,25 +490,25 @@ impl AccountController {
         &self,
         id: &PersonalAccessTokenId,
     ) -> Result<(), ShellError> {
-        self.client
+        self.account
+            .client()
             .revoke_personal_access_token(id)
             .await
             .map_err(map_account_error)?;
-        let _ = self.publish_now(&self.client.view_model());
         Ok(())
     }
 
     /// Whether this app holds an interactive session, which alone can end the other ones.
     pub(crate) fn can_sign_out_other_sessions(&self) -> bool {
-        let snapshot = self.snapshot();
-        snapshot.phase == AccountStatus::SignedIn
-            && snapshot.credential_source == "interactiveSession"
+        let view = self.account.client().view_model();
+        view.phase == sigo_account_client::AccountPhase::SignedIn
+            && view.credential_source
+                == Some(sigo_account_client::CredentialSource::InteractiveSession)
     }
 
     /// Signs the account out everywhere except in this app.
     pub(crate) async fn sign_out_other_sessions(&self) -> Result<(), ShellError> {
-        let result = self.client.sign_out_other_sessions().await;
-        let _ = self.publish_now(&self.client.view_model());
+        let result = self.account.client().sign_out_other_sessions().await;
         result.map_err(map_account_error)
     }
 
@@ -838,27 +517,21 @@ impl AccountController {
         &self,
     ) -> Result<sigo_service_client::CloudUsageSummary, ShellError> {
         let summary = self
-            .client
+            .account
+            .client()
             .fetch_cloud_usage()
             .await
             .map_err(map_account_error)?;
-        let _ = self.publish_now(&self.client.view_model());
         Ok(summary)
     }
 
     /// Dispatches a base64-encoded `sigo.desktop_bridge.v1` `WebToNative` frame through
     /// `AccountClient` and returns the base64-encoded `NativeToWeb` response frame.
     pub async fn dispatch_bridge_frame_b64(&self, frame_b64: &str) -> Result<String, ShellError> {
-        let raw = BASE64_STD.decode(frame_b64).map_err(|err| {
-            ShellError::InvalidIntent(format!("invalid base64 bridge frame: {err}"))
-        })?;
-        let reply = self
-            .client
-            .handle_desktop_bridge_frame(&raw, |request_id| self.poll_sign_in_request(request_id))
+        self.account
+            .dispatch_bridge_frame_b64(frame_b64)
             .await
-            .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
-        let _ = self.publish_now(&self.client.view_model());
-        Ok(BASE64_STD.encode(reply))
+            .map_err(map_account_error)
     }
 
     /// Resolves the active native confirmation sheet (called by TSX buttons or `DF-05` automation).
@@ -872,114 +545,21 @@ impl AccountController {
         } else {
             ConfirmationDecision::Cancelled
         };
-        let record = self.confirmation.resolve(id, decision)?;
-        let _ = self.publish_now(&self.client.view_model());
-        Ok(record)
-    }
-
-    fn publish_now(&self, view: &AccountViewModel) -> AccountSnapshot {
-        let extra = self
-            .extra_state
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default();
-        let snap = build_snapshot(view, self.confirmation.pending().as_ref(), &extra);
-        publish_changed(&self.snapshot_tx, &snap);
-        snap
+        self.account
+            .confirmation()
+            .resolve(id, decision)
+            .map_err(map_account_error)
     }
 }
 
-fn publish_changed(sender: &watch::Sender<AccountSnapshot>, next: &AccountSnapshot) {
-    sender.send_if_modified(|published| {
-        if published == next {
-            return false;
-        }
-        published.clone_from(next);
-        true
-    });
-}
+struct HostNotice(Option<PathBuf>);
 
-fn build_snapshot(
-    view: &AccountViewModel,
-    pending: Option<&PendingConfirmation>,
-    extra: &AccountExtraState,
-) -> AccountSnapshot {
-    let phase = match view.phase {
-        AccountPhase::SignedOut => AccountStatus::SignedOut,
-        AccountPhase::SigningIn => AccountStatus::SigningIn,
-        AccountPhase::SignedIn => AccountStatus::SignedIn,
-        AccountPhase::Failed => AccountStatus::Failed,
-    };
-    let provider = match view.provider {
-        Some(AccountProvider::Github) => "github",
-        Some(AccountProvider::Google) => "google",
-        Some(AccountProvider::Apple) => "apple",
-        None => "",
-    };
-    let failure_code = match view.failure {
-        Some(SignInFailure::SignInFailed) => "sign_in_failed",
-        Some(SignInFailure::ServiceUnreachable) => "service_unreachable",
-        Some(SignInFailure::KeychainDenied) => "keychain_denied",
-        Some(SignInFailure::BrowserUnavailable) => "browser_unavailable",
-        Some(SignInFailure::RequestExpired) => "request_expired",
-        Some(SignInFailure::ServiceUpdateRequired) => "service_update_required",
-        Some(SignInFailure::DesktopUpdateRequired) => "desktop_update_required",
-        None => "",
-    };
-    let credential_source = match view.credential_source {
-        Some(CredentialSource::InteractiveSession) => "interactiveSession",
-        Some(CredentialSource::PersonalAccessToken) => "personalAccessToken",
-        None => "",
-    };
-
-    AccountSnapshot {
-        phase,
-        service_origin: view.service_origin.clone(),
-        server_host: view.server_host.clone(),
-        official: view.official,
-        account_id: view.account.as_ref().map(|a| a.id.clone()).into(),
-        account_name: view
-            .account
-            .as_ref()
-            .map(|a| a.name.clone())
-            .unwrap_or_default(),
-        account_email: view
-            .account
-            .as_ref()
-            .map(|a| a.email.clone())
-            .unwrap_or_default(),
-        provider: provider.into(),
-        failure_code: failure_code.into(),
-        linked_notice_server: view
-            .linked_notice
-            .as_ref()
-            .map(|n| n.server.clone())
-            .unwrap_or_default(),
-        linked_notice_account: view
-            .linked_notice
-            .as_ref()
-            .and_then(|n| n.account_name.clone())
-            .unwrap_or_default(),
-        credential_source: credential_source.into(),
-        can_manage_personal_access_tokens: view.can_manage_personal_access_tokens,
-        service_switch_error: extra.service_switch_error.clone(),
-        relay_origin: extra.relay_origin.clone(),
-        has_cached_jwt: view.has_cached_account_jwt,
-        jwt_expires_at_ms: view.account_jwt_expires_at_ms.unwrap_or(0),
-        unreached_computers: view.unreached_computers.clone(),
-        confirmation: pending.map_or_else(AccountConfirmationSnapshot::default, |prompt| {
-            AccountConfirmationSnapshot {
-                has_pending_confirmation: true,
-                confirm_id: prompt.id,
-                confirm_action_kind: prompt.action_kind.as_str().into(),
-                confirm_title: prompt.title.clone(),
-                confirm_message: prompt.message.clone(),
-                confirm_target: prompt.target.clone(),
-                confirm_label: prompt.confirm_label.clone(),
-                confirm_cancel_label: prompt.cancel_label.clone(),
-                confirm_destructive: prompt.destructive,
-            }
-        }),
+impl LinkedNoticePort for HostNotice {
+    fn linked_notice<'a>(
+        &'a self,
+        origin: &'a ServiceOrigin,
+    ) -> BoxFuture<'a, Option<LinkedAccountNotice>> {
+        Box::pin(read_cli_linked_notice(self.0.as_deref(), origin))
     }
 }
 
@@ -1004,7 +584,7 @@ fn linked_notice(
     })
 }
 
-fn map_account_error(err: AccountError) -> ShellError {
+pub(crate) fn map_account_error(err: AccountError) -> ShellError {
     match err {
         AccountError::ActionCancelled => ShellError::ActionCancelled,
         AccountError::Unauthenticated | AccountError::SessionExpired => {
