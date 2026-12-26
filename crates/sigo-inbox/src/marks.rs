@@ -17,7 +17,7 @@ use sigo_host_state::DegradedCode;
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError};
 use sigo_types::error::DomainError;
 use sigo_types::id::{CoreId, TerminalId};
-use tokio::sync::{Mutex, Notify, watch};
+use tokio::sync::{Mutex, Notify, OwnedMutexGuard, watch};
 
 use crate::config::{Config, INBOX_DB_FILE, InboxEvent};
 use crate::error::InboxError;
@@ -192,7 +192,7 @@ struct InboxMarksInner {
     environment_id: sigo_types::id::EnvironmentId,
     snooze_ms: u64,
     supervision: SupervisionRegistry,
-    state: Mutex<StoreState>,
+    state: Arc<Mutex<StoreState>>,
     version_tx: watch::Sender<u64>,
     loop_wake: Notify,
 }
@@ -229,10 +229,10 @@ impl InboxMarksStore {
                 environment_id,
                 snooze_ms: snooze_ms.max(1),
                 supervision,
-                state: Mutex::new(StoreState {
+                state: Arc::new(Mutex::new(StoreState {
                     store: None,
                     rows_cache: None,
-                }),
+                })),
                 version_tx,
                 loop_wake: Notify::new(),
             }),
@@ -369,6 +369,26 @@ impl InboxMarksStore {
         Ok(rows)
     }
 
+    // A caller can time out after the FIFO accepts a write. Keep exclusive access to
+    // the cached rows through commit and publish from the writer even if the reply is lost.
+    async fn write_change(
+        &self,
+        mut state: OwnedMutexGuard<StoreState>,
+        operation: impl FnOnce(&mut rusqlite::Connection) -> Result<(), StoreError> + Send + 'static,
+    ) -> Result<(), DomainError> {
+        let store = self.ensure_open(&mut state).await.map_err(domain_error)?;
+        let owner = self.clone();
+        store
+            .write_async(move |conn| {
+                operation(conn)?;
+                state.rows_cache = None;
+                owner.notify_changed();
+                Ok(())
+            })
+            .await
+            .map_err(domain_error)
+    }
+
     fn notify_changed(&self) {
         let next = self.inner.version_tx.borrow().wrapping_add(1);
         let _ = self.inner.version_tx.send(next);
@@ -382,8 +402,7 @@ impl InboxMarksStore {
         action: PersistedMarkAction,
         entry: &InboxEntryIdentity,
     ) -> Result<(), DomainError> {
-        let mut guard = self.inner.state.lock().await;
-        let store = self.ensure_open(&mut guard).await.map_err(domain_error)?;
+        let guard = Arc::clone(&self.inner.state).lock_owned().await;
         let core_id = entry.reference.core_id.clone();
         let address = entry.reference.address.clone();
         let now = self.now_ms();
@@ -393,8 +412,7 @@ impl InboxMarksStore {
         let state = entry.state.map(|s| state_to_str(s).to_owned());
         let since = to_sql_opt_u64(entry.since);
 
-        guard.rows_cache = None;
-        store.write_async(move |conn| {
+        self.write_change(guard, move |conn| {
             match action {
                 PersistedMarkAction::Unmute => {
                     conn.execute(
@@ -458,10 +476,7 @@ impl InboxMarksStore {
                 }
             }
             Ok(())
-        }).await.map_err(domain_error)?;
-
-        self.notify_changed();
-        Ok(())
+        }).await
     }
 
     /// Applies stored Environment-side marks onto a projected `TerminalInbox`.
@@ -514,7 +529,7 @@ impl InboxMarksStore {
     /// - When a terminal is gone (`TerminalUnavailable` with a connected core), deletes all marks
     ///   for that terminal (including `mute`). Leaves marks untouched while core is disconnected.
     pub async fn settle(&self, projected: &ProjectedInbox) -> Result<bool, DomainError> {
-        let mut state = self.inner.state.lock().await;
+        let mut state = Arc::clone(&self.inner.state).lock_owned().await;
         let rows = self.load_rows(&mut state).await.map_err(domain_error)?;
         if rows.is_empty() {
             return Ok(false);
@@ -579,9 +594,7 @@ impl InboxMarksStore {
             return Ok(false);
         }
 
-        let store = self.ensure_open(&mut state).await.map_err(domain_error)?;
-        state.rows_cache = None;
-        store.write_async(move |conn| {
+        self.write_change(state, move |conn| {
             let tx = conn.transaction()?;
             for (core_id, address, kind) in &deletions {
                 tx.execute(
@@ -597,9 +610,7 @@ impl InboxMarksStore {
             }
             tx.commit()?;
             Ok(())
-        }).await.map_err(domain_error)?;
-
-        self.notify_changed();
+        }).await?;
         Ok(true)
     }
 
@@ -773,6 +784,46 @@ mod tests {
                 machine: None,
             }],
         )
+    }
+
+    #[tokio::test]
+    async fn an_accepted_mark_invalidates_cached_rows_even_when_the_caller_is_cancelled() {
+        let dir = temp_dir("cancelled-mark");
+        let store = InboxMarksStore::new(
+            Config::new("env-1".parse().unwrap(), &dir, TaskTracker::new()),
+            SupervisionRegistry::new(),
+        );
+        let mut changed = store.subscribe();
+        let mut state = Arc::clone(&store.inner.state).lock_owned().await;
+        store.ensure_open(&mut state).await.unwrap();
+        assert!(store.load_rows(&mut state).await.unwrap().is_empty());
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let (release, resume) = std::sync::mpsc::sync_channel(1);
+        let owner = store.clone();
+        let task = tokio::spawn(async move {
+            owner.write_change(state, move |conn| {
+                let _ = started.send(());
+                resume.recv().unwrap();
+                conn.execute(
+                    "INSERT INTO inbox_marks (core_id, address, kind, marked_at) VALUES ('core-1', 't1', 'mute', 1)",
+                    [],
+                )?;
+                Ok(())
+            }).await
+        });
+        ready.await.unwrap();
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), changed.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut state = store.inner.state.lock().await;
+        assert_eq!(store.load_rows(&mut state).await.unwrap().len(), 1);
+        drop(state);
+        store.close().await;
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
