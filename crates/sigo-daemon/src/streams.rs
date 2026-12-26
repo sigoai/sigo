@@ -1,7 +1,6 @@
 //! Host daemon wiring and Port adapters for `sigo-terminal-streams` (ADR-0082 section 3).
 //!
-//! This module keeps the daemon-owned `CoreManager`, `AccountLinker`, and
-//! `EnvironmentProjectionHub` and exposes their narrow `CoreHostPort` to the Layer 3 crate.
+//! Assembles Environment services and the shared terminal stream handle.
 
 use sigo_types::id::{CoreId, DaemonId, EnvironmentId, TerminalId};
 use std::collections::HashSet;
@@ -19,57 +18,18 @@ use sigo_terminal_streams::HandoffStream;
 use sigo_terminal_streams::RecordsCaller;
 use sigo_terminal_streams::{CommandError, ExecProgram, ProgramOutput, SendInput};
 use sigo_terminal_streams::{
-    Config, CoreHostPort, CoreStreamEvent, LatencyTracer, PowerSignal, TerminalStreams,
+    Config, CoreHostPort, CoreStreamEvent, LatencyTracer, TerminalStreams,
 };
 use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
 use tokio::sync::watch;
 
-use crate::account_link::AccountLinker;
-use crate::core_manage::CoreManager;
-use crate::core_probe::CoreConfig;
+use sigo_environment::AccountLinker;
+use sigo_environment::CoreConfig;
+use sigo_environment::CoreManager;
 use sigo_host_state::SupervisionRegistry;
 use sigo_relay_host::RelayState;
 use sigo_workbench::EnvironmentProjectionHub;
-
-struct DaemonCoreHostPort {
-    core_manager: CoreManager,
-    environment_projection: EnvironmentProjectionHub,
-}
-
-impl CoreHostPort for DaemonCoreHostPort {
-    fn resolved_sockets(&self) -> Vec<PathBuf> {
-        self.core_manager.resolved_sockets()
-    }
-
-    fn is_suspended(&self) -> bool {
-        self.core_manager.is_suspended()
-    }
-
-    fn subscribe_power(&self) -> watch::Receiver<PowerSignal> {
-        self.core_manager.subscribe_power()
-    }
-
-    fn log_connected(&self, sockets: &[PathBuf]) {
-        self.core_manager.log().record_connected(sockets);
-    }
-
-    fn log_unreachable(
-        &self,
-        sockets: &[PathBuf],
-        stage: &'static str,
-        code: &str,
-        elapsed_ms: Option<u32>,
-    ) {
-        self.core_manager
-            .log()
-            .record_unreachable(sockets, stage, code, elapsed_ms);
-    }
-
-    fn notify_core_lost(&self, stage: &str, code: &str) {
-        self.environment_projection.notify_core_lost(stage, code);
-    }
-}
 
 /// Daemon-facing terminal stream handle with host services attached.
 #[derive(Clone)]
@@ -95,12 +55,11 @@ impl TerminalStreamManager {
         core_manager: CoreManager,
         account_linker: AccountLinker,
     ) -> Self {
-        let environment_projection = crate::workbench_wiring::new_environment_hub(
-            &state_dir,
-            &core_manager,
-            &account_linker,
+        let environment_projection = EnvironmentProjectionHub::new(
+            Arc::new(core_manager.clone()),
+            Arc::new(account_linker.clone()),
         );
-        let host: Arc<dyn CoreHostPort> = Arc::new(DaemonCoreHostPort {
+        let host: Arc<dyn CoreHostPort> = Arc::new(sigo_environment::CoreHost {
             core_manager: core_manager.clone(),
             environment_projection: environment_projection.clone(),
         });

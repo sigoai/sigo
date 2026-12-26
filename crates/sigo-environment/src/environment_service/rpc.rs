@@ -1,13 +1,13 @@
 use super::{Environment, EnvironmentDeps, EnvironmentStream, is_superseded};
-use crate::rpc_server::RestartRequest;
+use crate::RestartRequest;
 use sigo_environment_store::EndedLink;
 use sigo_inbox::{ApprovalExecutionOutcome, OperationApprovalFacts};
 use std::sync::Arc;
 use tokio::sync::{broadcast, oneshot};
 const ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
-fn activity_code(activity: crate::runtime_supervisor::HostActivity) -> i32 {
-    use crate::runtime_supervisor::HostActivity;
+fn activity_code(activity: sigo_host_state::HostActivity) -> i32 {
+    use sigo_host_state::HostActivity;
     use sigo_protocol::environment::v1::HostActivity as Wire;
     match activity {
         HostActivity::Idle => Wire::Idle as i32,
@@ -15,7 +15,7 @@ fn activity_code(activity: crate::runtime_supervisor::HostActivity) -> i32 {
     }
 }
 
-pub(crate) fn relay_health(
+pub fn relay_health(
     health: sigo_relay_host::RelayHealth,
 ) -> sigo_protocol::environment::v1::RelayHealthState {
     use sigo_protocol::environment::v1::RelayHealthState;
@@ -59,7 +59,7 @@ use sigo_types::error::{DomainError, codes};
 use sigo_types::time::{Clock, SystemClock};
 
 use crate::computer::{Action, Mutation, Outcome, handle_mutate_environment, handle_refresh_link};
-use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
+use sigo_access::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
 use sigo_explainers::sees_publications;
 
 fn mutation_response(result: Outcome) -> MutateEnvironmentResponse {
@@ -142,9 +142,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             Some(s) => (
                 EndedLink::link_state(s.ended),
                 s.service_origin,
-                sigo_access::OfflineAccess::new(sigo_access::Config::new(&state.state_dir))
-                    .trusted_device_count()
-                    .await,
+                state.offline_access.trusted_device_count().await,
             ),
         };
         Ok(StatusResponse {
@@ -190,10 +188,10 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         _request: DiagnosticsRequest,
     ) -> Result<DiagnosticsResponse, Trailer> {
         let state = &self.state;
-        let core = state.streams.core_manager().probe_diagnostics().await;
+        let core = state.core_manager.diagnostics().await;
         Ok(DiagnosticsResponse {
             daemon: Some(state.descriptor().await),
-            core: Some(core.into()),
+            core: Some(core),
             relay: relay_health(state.relay_state.get()) as i32,
             degraded: crate::supervision_rpc::degraded_snapshot(&state.supervision),
         })
@@ -387,14 +385,10 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
         self.state.agents.ensure_started();
 
         let environment_id = self.state.environment_id().await;
-        let hub = self.state.streams.environment_projection().clone();
+        let hub = self.state.environment_projection.clone();
         let cursor = request.resume_cursor.map(Into::into);
         let Some((initial_frames, mut last_revision, mut last_generation, mut event_rx)) = hub
-            .subscribe_with_resume(
-                &self.state.streams.stream_handle(),
-                &environment_id,
-                cursor.as_ref(),
-            )
+            .subscribe_with_resume(&self.state.streams, &environment_id, cursor.as_ref())
             .await
         else {
             return Err(Trailer::error(
@@ -413,11 +407,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
         let mut heartbeat = tokio::time::interval(ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL);
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         heartbeat.tick().await;
-        let mut selection_rx = self
-            .state
-            .streams
-            .core_manager()
-            .subscribe_selection_changes();
+        let mut selection_rx = self.state.core_manager.subscribe_selection_changes();
 
         loop {
             tokio::select! {

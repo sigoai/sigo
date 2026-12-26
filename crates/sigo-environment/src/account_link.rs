@@ -23,6 +23,7 @@ use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 #[cfg(test)]
+#[cfg(test)]
 use uuid::Uuid;
 
 use sigo_relay_host::RelayState;
@@ -41,7 +42,7 @@ pub(crate) async fn read_environment_id_if_exists(state_dir: &Path) -> Option<En
 }
 
 /// Loads or creates the canonical `environment.id` in `environment.sqlite`.
-pub(crate) async fn load_or_create_environment_id(
+pub async fn load_or_create_environment_id(
     state_dir: &Path,
 ) -> Result<EnvironmentId, EnvironmentStoreError> {
     EnvironmentStore::new(state_dir)
@@ -175,7 +176,7 @@ impl AccountLinker {
     }
 
     /// [`AccountLinker::new`] on a computer that the caller describes.
-    pub(crate) fn on_host(
+    pub fn on_host(
         state_dir: PathBuf,
         relay_state: RelayState,
         shutdown: watch::Receiver<bool>,
@@ -526,6 +527,18 @@ impl AccountLinker {
                 RegistrationResult::Failed
             }
         }
+    }
+}
+
+impl sigo_workbench::EnvironmentScopePort for AccountLinker {
+    fn local_environment(&self) -> sigo_types::BoxFuture<'_, sigo_workbench::LocalEnvironment> {
+        Box::pin(self.local_environment())
+    }
+
+    fn environment_id(&self) -> sigo_types::BoxFuture<'_, EnvironmentId> {
+        Box::pin(sigo_terminal_streams::resolve_local_environment_id(
+            &self.inner.state_dir,
+        ))
     }
 }
 

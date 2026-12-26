@@ -82,10 +82,7 @@ impl From<CoreDiagnostics> for WireDiagnostics {
     }
 }
 
-pub(crate) fn format_core_report_json(
-    config: &CoreConfig,
-    diag: WireDiagnostics,
-) -> CoreReportJson {
+pub fn format_core_report_json(config: &CoreConfig, diag: WireDiagnostics) -> CoreReportJson {
     let state = match CoreHealthState::try_from(diag.state) {
         Ok(CoreHealthState::Reachable) => "reachable",
         Ok(CoreHealthState::NotFound) => "not_found",
@@ -105,7 +102,7 @@ pub(crate) fn format_core_report_json(
     }
 }
 
-pub(crate) fn describe_core_human(config: &CoreConfig, diag: WireDiagnostics) -> String {
+pub fn describe_core_human(config: &CoreConfig, diag: WireDiagnostics) -> String {
     let source_name = match config.source {
         WireSourceKind::Explicit => "HC_SOCKET",
         WireSourceKind::Selected => "saved desktop selection",

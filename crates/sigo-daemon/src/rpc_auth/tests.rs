@@ -62,7 +62,7 @@ fn make_rpc_wiring(
 ) -> Arc<crate::rpc_router::DaemonWiring> {
     use sigo_host_state::SupervisionRegistry;
 
-    let core_config = crate::core_probe::CoreConfig {
+    let core_config = sigo_environment::CoreConfig {
         source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
         sockets: vec![],
     };
@@ -120,8 +120,8 @@ fn make_rpc_wiring(
         terminal_directory,
         worktree,
         workspace_replica: crate::new_workspace_replica_manager(state_dir, None),
-        runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
-            crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+        runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
+            sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
                 state_dir.to_path_buf(),
                 env_id.to_owned(),
             ),

@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use nsh_core::prelude::PropEnum;
 use serde::{Deserialize, Serialize};
+use sigo_desktop_supervisor::host_service_port::{ServiceError, SystemHostService};
 use sigo_environment_client::{
     BackoffConfig, CoreDisconnectCause, CoreHealthEvent, CoreHealthKind, CoreHealthSnapshot,
     CoreLogEntryInfo, CorePowerEvent, CorePowerReport, CoreSelectOutcomeInfo, CoreStateSnapshot,
@@ -27,7 +28,6 @@ use sigo_environment_client::{
     EnvironmentConnectionSnapshot, EnvironmentStreamEvent, HostDaemonStatusInfo,
     LocalEnvironmentInfo, PrepareRestartInfo, jitter_seed, resolve_local_socket_endpoint,
 };
-use sigo_os_service::ServiceError;
 use sigo_platform::fs_watch::{FsEvent, FsWatch, FsWatcherBackend, SystemFsWatcher, WatchScope};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
@@ -42,8 +42,8 @@ use crate::layout::LayoutController;
 use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 use crate::menu_bar::{MenuBarController, TrayCommand};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
-use sigo_desktop_supervisor::host_service_port::SystemHostService;
 use sigo_environment_client::{PowerEventStream, PowerMonitor};
+mod diagnostics;
 mod login;
 use crate::state::{ShellError, ShellStore, TraySnapshot};
 use crate::updater::UpdaterStore;
@@ -392,35 +392,6 @@ impl ComputerController {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .degraded
             .clone()
-    }
-
-    /// Returns recorded user-facing interruption notices (used to verify zero notices during
-    /// planned restarts in `DP-023`).
-    #[must_use]
-    pub fn interruption_notices(&self) -> Vec<String> {
-        self.inner
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .interruption_notices
-            .clone()
-    }
-
-    /// Clears recorded interruption notices before running a planned-restart test window.
-    pub fn clear_interruption_notices(&self) {
-        self.state_mut().interruption_notices.clear();
-    }
-
-    /// Returns process IDs for `DF-08` clean teardown verification.
-    #[must_use]
-    pub fn process_info(&self) -> ProcessInfoSnapshot {
-        ProcessInfoSnapshot {
-            app_pid: std::process::id(),
-            daemon_pid: self
-                .workbench
-                .active_environment()
-                .map(|env| env.snapshot().daemon_pid)
-                .filter(|&pid| pid > 0),
-        }
     }
 
     /// Syncs degraded modules and core state from a connected `EnvironmentClient`.

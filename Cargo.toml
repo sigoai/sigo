@@ -25,6 +25,7 @@ sigo-daemon = { version = "0.1.0", path = "crates/sigo-daemon" }
 sigo-daemon-client = { version = "0.1.0", path = "crates/sigo-daemon-client" }
 sigo-desktop-supervisor = { version = "0.1.0", path = "crates/sigo-desktop-supervisor" }
 sigo-desktop-updater = { version = "0.1.0", path = "crates/sigo-desktop-updater" }
+sigo-environment = { version = "0.1.0", path = "crates/sigo-environment" }
 sigo-environment-client = { version = "0.1.0", path = "crates/sigo-environment-client" }
 sigo-environment-machine = { version = "0.1.0", path = "crates/sigo-environment-machine" }
 sigo-environment-store = { version = "0.1.0", path = "crates/sigo-environment-store" }

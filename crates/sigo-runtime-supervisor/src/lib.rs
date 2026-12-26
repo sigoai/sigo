@@ -7,6 +7,11 @@ mod launch;
 #[cfg(unix)]
 pub use launch::{LaunchError, launch};
 mod rpc;
+mod snapshot_key_rotation;
+mod supervisor;
+
+pub use snapshot_key_rotation::rotate_snapshot_keys;
+pub use supervisor::{RUNTIME_MODULE_NAME, RuntimeSupervisor};
 
 pub use config::{RuntimeSupervisorConfig, drain_timeout, sigterm_grace};
 pub use rpc::{

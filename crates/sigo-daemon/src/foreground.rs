@@ -13,8 +13,8 @@ use sigo_store::HolderRecord;
 use sigo_types::time::{UnixMs, format_rfc3339_millis};
 use tokio::sync::watch;
 
-use crate::core_probe::{CoreConfig, CoreReportJson, describe_core_human, format_core_report_json};
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, start_daemon};
+use sigo_environment::{CoreConfig, CoreReportJson, describe_core_human, format_core_report_json};
 
 const DAEMON_RUN_NEXT: &str = "sigo daemon run";
 

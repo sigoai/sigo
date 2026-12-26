@@ -32,6 +32,7 @@ sigo-daemon-client = { workspace = true }
 sigo-desktop-supervisor.workspace = true
 sigo-desktop-updater.workspace = true
 sigo-environment-client = { workspace = true }
+sigo-host-state = { workspace = true }
 sigo-layout-client = { workspace = true }
 sigo-layout-machine = { workspace = true }
 sigo-live-preview-client = { workspace = true }

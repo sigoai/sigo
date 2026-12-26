@@ -12,9 +12,10 @@ use sigo_environment_client::{
     HostActivity, ServingDaemon,
 };
 use sigo_host_state::{StartupHealth, installed_state_dir, read_startup_health};
+pub use sigo_os_service::ServiceError;
 use sigo_os_service::{
-    ServiceController, ServiceError, ServiceState, ServiceStatus, daemon_registration,
-    install_command_shim, installed_runtime_version,
+    ServiceController, ServiceState, ServiceStatus, daemon_registration, install_command_shim,
+    installed_runtime_version,
 };
 use sigo_types::BoxFuture;
 use sigo_types::update_lines::{UpdateErrorCode, UpdateLine};

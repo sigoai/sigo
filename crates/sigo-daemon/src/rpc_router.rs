@@ -37,18 +37,17 @@ use tokio_util::sync::CancellationToken;
 
 use crate::access_ports::OperationApprovalGate;
 use crate::conversations_port::ConversationsPort;
-use crate::core_manage::CoreManagement;
-use crate::core_manage::CoreManagementDeps;
 use crate::drain::AdmissionGate;
-use crate::environment_service::EnvironmentDeps;
-use crate::environment_service::{Environment, EnvironmentStream};
+use sigo_environment::CoreManagement;
+use sigo_environment::CoreManagementDeps;
+use sigo_environment::EnvironmentDeps;
+use sigo_environment::{Environment, EnvironmentStream};
 use sigo_live_preview::LivePreview;
 
 use crate::peer::PeerCredentials;
 use crate::peer_environment_wiring::{PeerEnvironmentDeps, new_peer_environment};
 use crate::rpc_auth::DaemonAuthorizer;
 use crate::rpc_server::{HostRuntime, RestartRequest};
-use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::streams::TerminalStreamManager;
 use crate::workbench::Workbench;
 use sigo_access::AccessManager;
@@ -58,6 +57,7 @@ use sigo_inbox::{AgentProjectionManager, InboxService, OperationApprovals};
 use sigo_notifications::{NotificationsManager, NotificationsRpcService};
 use sigo_peer_environment::{PeerEnvironmentPool, PeerEnvironmentRpc, PeerEnvironmentTargetRpc};
 use sigo_relay_host::RelayState;
+use sigo_runtime_supervisor::RuntimeSupervisor;
 use sigo_workbench::{
     LayoutManager, LayoutRpcService, TerminalDirectoryManager, TerminalDirectoryRpcService,
     WorktreeManager, WorktreeRpcService,
@@ -248,6 +248,9 @@ impl DaemonRouter {
             shutdown,
         );
         let environment_deps = Arc::new(EnvironmentDeps {
+            offline_access: sigo_access::OfflineAccess::new(sigo_access::Config::new(
+                &wiring.state_dir,
+            )),
             state_dir: wiring.state_dir.clone(),
             app_version: wiring.app_version.clone(),
             host: wiring.host.clone(),
@@ -258,7 +261,9 @@ impl DaemonRouter {
             workbench_origin: wiring.workbench_origin.clone(),
             relay_state: wiring.relay_state.clone(),
             supervision: wiring.supervision.clone(),
-            streams: wiring.streams.clone(),
+            streams: wiring.streams.stream_handle(),
+            core_manager: wiring.streams.core_manager().clone(),
+            environment_projection: wiring.streams.environment_projection().clone(),
             operation_approvals: wiring.operation_approvals.clone(),
             restart_tx: wiring.restart_tx.clone(),
             allow_remote_writes: wiring.allow_remote_writes,
@@ -270,20 +275,12 @@ impl DaemonRouter {
             host: wiring.host.clone(),
             pid: wiring.pid,
             started_at_ms: wiring.started_at_ms,
-            streams: wiring.streams.clone(),
+            core_manager: wiring.streams.core_manager().clone(),
+            account_linker: wiring.streams.account_linker().clone(),
         });
-        let runtime = wiring.runtime.clone();
         let live_preview = LivePreview::new(
-            runtime.live_preview().clone(),
-            Arc::new(move |bot, proof, wake| {
-                let runtime = runtime.clone();
-                Box::pin(async move {
-                    runtime
-                        .prepare_live_preview(&bot, &proof, wake)
-                        .await
-                        .map_err(Into::into)
-                })
-            }),
+            wiring.runtime.live_preview().clone(),
+            Arc::new(wiring.runtime.clone()),
         );
         let authorizer = DaemonAuthorizer::new(wiring.access.clone(), wiring.allow_remote_writes);
         let router = RpcRouter::new(authorizer)

@@ -124,7 +124,7 @@ fn follows_account_until_manual_override_and_rejects_non_boolean() {
     let dir = TestDir::new();
     let macos = FakeMacos::new(LoginItemStatus::NotFound);
     let published = Arc::new(Mutex::new(Vec::new()));
-    let changes = published.clone();
+    let changes = Arc::clone(&published);
     let store = LoginItemStore::with_port(
         dir.file(),
         Arc::new(macos.clone()),
@@ -138,7 +138,8 @@ fn follows_account_until_manual_override_and_rejects_non_boolean() {
     assert!(!store.snapshot().open_at_login);
     assert!(store.on_account_signed_in().open_at_login);
     assert!(!store.on_account_signed_out().open_at_login);
-    assert_eq!(*published.lock().unwrap(), [false, true, false]);
+    // Construction publishes the saved choice, then refresh publishes the OS status.
+    assert_eq!(*published.lock().unwrap(), [false, false, true, false]);
     assert!(store.on_account_signed_in().open_at_login);
 
     // Manual disable sticks across sign-out and sign-in.
