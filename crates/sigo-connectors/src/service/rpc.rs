@@ -3,7 +3,7 @@
 use super::{
     ApproveMcpDriftRequest, ApproveMcpDriftResponse, Arc, CompleteConnectorOAuthRequest,
     CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
-    ConnectorsService, ConnectorsServiceState, DisconnectConnectorRequest,
+    ConnectorsService, ConnectorsServiceState, ConversationKind, DisconnectConnectorRequest,
     DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
     InspectMcpServerRequest, InspectMcpServerResponse, ListConnectorsRequest,
     ListConnectorsResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
@@ -96,7 +96,10 @@ where
         request: ExecuteConnectorToolRequest,
     ) -> Result<ExecuteConnectorToolResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.execute_tool(request).await
+        // An app that calls a tool itself acts for the owner.
+        self.state
+            .execute_tool(ConversationKind::Owner, request)
+            .await
     }
 
     async fn inspect_mcp_server(

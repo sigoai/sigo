@@ -1,8 +1,9 @@
 // `Connectors` in mobile Bot settings (ADR-0107): the owner's connections, their state, and what this
 // Bot may do with each. Signing in happens on the web or desktop.
 import {
-  connectorsProblem,
+  CONNECTORS_UNREADABLE,
   formatConnectionStatus,
+  grantLevelsOf,
   projectBotConnectors,
   useBotConnectors,
   type ConnectionGrant,
@@ -74,7 +75,7 @@ export function BotConnectorsSection({
         {data
           ? "To connect a service or sign in again, use Sigo on the web or desktop."
           : error
-            ? connectorsProblem(error)
+            ? CONNECTORS_UNREADABLE
             : "Loading Connectors…"}
       </Note>
     </View>
@@ -108,10 +109,10 @@ function ConnectorRow({
           {state}
         </Text>
       </View>
-      {connection.status === "active" && (
+      {(connection.status === "active" || connection.status === "changed") && (
         <Segmented
           small
-          options={LEVELS}
+          options={LEVELS.filter(({ value }) => grantLevelsOf(connection.kind).includes(value))}
           value={grant?.level ?? "off"}
           onChange={onChangeLevel}
           accessibilityLabel={`Access to ${name}`}

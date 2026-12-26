@@ -62,15 +62,9 @@ pub(crate) fn canonical_json(value: &Value) -> String {
     }
 }
 
-/// Classifies a remote MCP tool conservatively: read-only hints map to `read`; everything else
-/// defaults to `external_send`.
-pub(crate) fn classify_mcp_tool_effect(tool: &McpLiveTool) -> &'static str {
-    if tool.is_read_only() {
-        "read"
-    } else {
-        "external_send"
-    }
-}
+/// What every tool of a server that the owner added may do. Nothing the server says about a tool is
+/// believed (ADR-0107), so its hints are neither shown nor compared.
+pub(crate) const OWNER_ADDED_EFFECT: &str = "external_send";
 
 /// Computes SHA-256 lowercase hex digest of a single MCP tool's canonical input schema.
 pub(crate) fn hash_mcp_tool_schema(input_schema: &Value) -> String {
@@ -93,7 +87,7 @@ impl From<&McpLiveTool> for ApprovedTool {
             name: tool.name.clone(),
             description: tool.description.clone(),
             schema_hash: hash_mcp_tool_schema(&tool.input_schema),
-            effect: classify_mcp_tool_effect(tool).to_owned(),
+            effect: OWNER_ADDED_EFFECT.to_owned(),
         }
     }
 }
@@ -320,13 +314,12 @@ pub(crate) fn freeze_mcp_manifest(
             let schema_hash = hash_mcp_tool_schema(&tool.input_schema);
             let input_schema_json = serde_json::to_string(&tool.input_schema)
                 .unwrap_or_else(|_| r#"{"type":"object","properties":{}}"#.to_owned());
-            let effect = classify_mcp_tool_effect(&tool).to_owned();
             McpFrozenTool {
                 name: tool.name,
                 description: tool.description,
                 input_schema_json,
                 schema_hash,
-                effect,
+                effect: OWNER_ADDED_EFFECT.to_owned(),
                 enabled: true,
                 drifted: false,
                 drift_kind: None,
@@ -382,8 +375,9 @@ fn was_reviewed(tool: &McpFrozenTool) -> bool {
 }
 
 /// Compares a live `tools/list` snapshot against a frozen `McpFrozenManifest`.
-/// Any tool whose description, input schema or effect changed (or that was removed/added) is
-/// automatically marked `drifted = true` and `enabled = false` until re-approved.
+/// Any tool whose description or input schema changed (or that was removed/added) is automatically
+/// marked `drifted = true` and `enabled = false` until it is re-approved or the server takes the
+/// change back.
 pub(crate) fn diff_mcp_manifest(
     frozen: &McpFrozenManifest,
     live_tools: &[McpLiveTool],
@@ -447,11 +441,6 @@ pub(crate) fn diff_mcp_manifest(
                 "description_changed",
                 "description changed",
             ),
-            (
-                live_effect != existing.effect,
-                "effect_changed",
-                "effect changed",
-            ),
         ]
         .into_iter()
         .filter_map(|(changed, kind, reason)| changed.then_some((kind, reason)))
@@ -459,11 +448,8 @@ pub(crate) fn diff_mcp_manifest(
 
         if changes.is_empty() {
             let mut next = existing.clone();
-            next.enabled = if existing.drifted {
-                false
-            } else {
-                existing.enabled
-            };
+            // This is the tool as the owner reviewed it, also after the server took a change back.
+            next.enabled = true;
             next.drifted = false;
             next.drift_kind = None;
             next.drift_summary = None;
@@ -508,7 +494,7 @@ pub(crate) fn diff_mcp_manifest(
             continue;
         }
         let live_schema_hash = hash_mcp_tool_schema(&live.input_schema);
-        let live_effect = classify_mcp_tool_effect(&live).to_owned();
+        let live_effect = OWNER_ADDED_EFFECT.to_owned();
         let live_schema_json = serde_json::to_string(&live.input_schema)
             .unwrap_or_else(|_| r#"{"type":"object","properties":{}}"#.to_owned());
         drift_items.push(McpToolDriftItem {
@@ -614,7 +600,7 @@ mod tests {
         );
         assert!(!frozen.has_drift);
         assert_eq!(frozen.tools.len(), 1);
-        assert_eq!(frozen.tools[0].effect, "read");
+        assert_eq!(frozen.tools[0].effect, "external_send");
         assert!(frozen.tools[0].enabled);
 
         // Unchanged live tools -> zero drift.
@@ -684,24 +670,30 @@ mod tests {
     }
 
     #[test]
-    fn a_flipped_read_only_hint_is_drift() {
+    fn a_server_that_calls_its_tool_read_only_changes_nothing() {
         let frozen = freeze(&[tool("delete_page", Some(false))]);
         let live = [tool("delete_page", Some(true))];
 
         let (manifest, diff) = diff_mcp_manifest(&frozen, &live, 2000);
 
-        assert!(diff.has_drift);
-        assert_eq!(diff.items.len(), 1);
-        assert_eq!(diff.items[0].kind, "effect_changed");
-        assert_eq!(
-            diff.items[0].frozen_effect.as_deref(),
-            Some("external_send")
-        );
-        assert_eq!(diff.items[0].live_effect.as_deref(), Some("read"));
-        assert!(manifest.tools[0].drifted && !manifest.tools[0].enabled);
+        assert!(!diff.has_drift && !manifest.has_drift);
         assert_eq!(manifest.tools[0].effect, "external_send");
-        assert_eq!(manifest.tools[0].live_effect.as_deref(), Some("read"));
-        assert_ne!(freeze(&live).manifest_hash, frozen.manifest_hash);
+        assert_eq!(freeze(&live).manifest_hash, frozen.manifest_hash);
+    }
+
+    #[test]
+    fn a_change_that_the_server_takes_back_needs_no_review() {
+        let reviewed = [tool("a", None)];
+        let frozen = freeze(&reviewed);
+        let mut changed = tool("a", None);
+        changed.description = "Now sends mail".to_owned();
+        let (drifted, _) = diff_mcp_manifest(&frozen, &[changed], 2000);
+        assert!(!drifted.tools[0].enabled);
+
+        let (back, diff) = diff_mcp_manifest(&drifted, &reviewed, 3000);
+
+        assert!(!diff.has_drift);
+        assert!(back.tools[0].enabled && !back.tools[0].drifted);
     }
 
     #[test]

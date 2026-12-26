@@ -1,4 +1,4 @@
-import { connectorsProblem, projectBotConnectors } from "@sigo/connectors/headless";
+import { CONNECTORS_UNREADABLE, projectBotConnectors } from "@sigo/connectors/headless";
 
 import { BotSettingsNote, BotSettingsSection } from "../bots/bot-settings-section.tsx";
 import { ConnectorServiceRows } from "./connector-service-rows.tsx";
@@ -21,7 +21,7 @@ export function ConnectorsSection({
   if (!api.data) {
     return (
       <BotSettingsSection label="Connectors" data-slot="bot-connectors">
-        <BotSettingsNote>{api.error ? connectorsProblem(api.error) : "Loading…"}</BotSettingsNote>
+        <BotSettingsNote>{api.error ? CONNECTORS_UNREADABLE : "Loading…"}</BotSettingsNote>
       </BotSettingsSection>
     );
   }

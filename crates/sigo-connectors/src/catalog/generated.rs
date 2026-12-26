@@ -31,7 +31,13 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
         mark: "linear",
         server_url: Cow::Borrowed("https://mcp.linear.app/mcp"),
         sign_in: &["oauth", "token"],
-        own_write_tools: &[],
+        own_write_tools: &[
+            "save_comment",
+            "save_document",
+            "save_issue",
+            "save_milestone",
+            "save_project",
+        ],
         account: None,
     },
 ];

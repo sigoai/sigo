@@ -6,8 +6,8 @@ use super::{
     DisconnectConnectorResponse, ExternalAccount, ListConnectorsRequest, ListConnectorsResponse,
     McpListing, SecretString, SetConnectionGrantRequest, SetConnectionGrantResponse, SetGrantInput,
     SignInGrant, SignInRequest, SignedInConnection, StatusCode, StoredConnectionSecret, Trailer,
-    Value, codes, connection_not_found, internal_err, invalid_request, is_valid_grant_level,
-    is_valid_id, json, map_http_err,
+    Value, check_level_of_kind, codes, connection_not_found, internal_err, invalid_request,
+    is_valid_grant_level, is_valid_id, json, map_http_err,
 };
 
 pub(super) fn check_sign_in_request(request: &SignInRequest) -> Result<(), Trailer> {
@@ -263,14 +263,14 @@ impl ConnectorsServiceState {
         {
             return Err(invalid_request("Invalid grant request."));
         }
-        if self
+        let Some(connection) = self
             .store
             .get_connection(&req.connection_id)
             .map_err(internal_err)?
-            .is_none()
-        {
+        else {
             return Err(connection_not_found(&req.connection_id));
-        }
+        };
+        check_level_of_kind(&connection.kind, &req.level)?;
         let grant = self
             .store
             .set_grant(SetGrantInput {

@@ -5,8 +5,8 @@ import type { ConnectionGrant, ConnectionView, ListConnectorsResponse } from "..
 import {
   CONNECTOR_CATALOG,
   connectorErrorText,
-  connectorsProblem,
   formatConnectionStatus,
+  grantLevelsOf,
   projectBotConnectors,
 } from "./index.ts";
 
@@ -98,23 +98,16 @@ test("a server that the owner added is listed on its own", () => {
   expect(ownerAdded).toEqual([{ connection: added, grant: undefined, driftedCount: 0 }]);
 });
 
-test("names the state of a connection", () => {
-  expect(formatConnectionStatus("active")).toBe("Connected");
-  expect(formatConnectionStatus("reauth_required")).toBe("Sign-in expired");
-  expect(formatConnectionStatus("disconnected")).toBe("Not connected");
+test("a server that the owner added is on or off", () => {
+  expect(grantLevelsOf("owner_added")).toEqual(["off", "write"]);
+  expect(grantLevelsOf("catalog")).toEqual(["off", "read", "write"]);
 });
 
-test("tells which side is too old to talk about Connectors", () => {
-  const error = (status: StatusCode, code = "") => new DaemonRpcError(status, code, "text");
-  expect(connectorsProblem(error(StatusCode.FAILED_PRECONDITION, DOMAIN_CODES.UPDATE_CLIENT))).toBe(
-    "Update Sigo on this device to use Connectors.",
-  );
-  expect(connectorsProblem(error(StatusCode.UNIMPLEMENTED))).toBe(
-    "Update Sigo on the computer that runs this Bot to use Connectors.",
-  );
-  expect(connectorsProblem(new Error("offline"))).toBe(
-    "Could not load Connectors. Check the connection to the computer.",
-  );
+test("names the state of a connection", () => {
+  expect(formatConnectionStatus("active")).toBe("Connected");
+  expect(formatConnectionStatus("changed")).toBe("Changed");
+  expect(formatConnectionStatus("reauth_required")).toBe("Sign-in expired");
+  expect(formatConnectionStatus("disconnected")).toBe("Not connected");
 });
 
 test("shows the daemon's own words only when they name the next step", () => {

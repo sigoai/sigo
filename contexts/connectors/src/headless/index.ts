@@ -1,12 +1,14 @@
-import { DOMAIN_CODES, isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 
-import type {
-  ConnectionGrant,
-  ConnectionGrantLevel,
-  ConnectionStatus,
-  ConnectionView,
-  ConnectorCatalogEntry,
-  ListConnectorsResponse,
+import {
+  CONNECTION_GRANT_LEVELS,
+  type ConnectionGrant,
+  type ConnectionGrantLevel,
+  type ConnectionKind,
+  type ConnectionStatus,
+  type ConnectionView,
+  type ConnectorCatalogEntry,
+  type ListConnectorsResponse,
 } from "../contract.ts";
 
 export * from "../contract.ts";
@@ -80,6 +82,11 @@ export function projectBotConnectors(
   return { services, ownerAdded };
 }
 
+/** The levels a Bot can have on a connection. Every tool of an added server asks each time. */
+export function grantLevelsOf(kind: ConnectionKind): readonly ConnectionGrantLevel[] {
+  return kind === "owner_added" ? ["off", "write"] : CONNECTION_GRANT_LEVELS;
+}
+
 /** Human-readable label for a per-Bot ConnectionGrant level (Design Decision 0137). */
 export function formatGrantLevelLabel(level: ConnectionGrantLevel): string {
   switch (level) {
@@ -97,6 +104,8 @@ export function formatConnectionStatus(status: ConnectionStatus): string {
   switch (status) {
     case "active":
       return "Connected";
+    case "changed":
+      return "Changed";
     case "reauth_required":
       return "Sign-in expired";
     case "disconnected":
@@ -104,18 +113,9 @@ export function formatConnectionStatus(status: ConnectionStatus): string {
   }
 }
 
-/** Why the Connectors of a computer cannot be shown, with the next step. */
-export function connectorsProblem(error: unknown): string {
-  if (isDaemonRpcError(error)) {
-    if (error.domainCode === DOMAIN_CODES.UPDATE_CLIENT) {
-      return "Update Sigo on this device to use Connectors.";
-    }
-    if (error.status === StatusCode.UNIMPLEMENTED) {
-      return "Update Sigo on the computer that runs this Bot to use Connectors.";
-    }
-  }
-  return "Could not load Connectors. Check the connection to the computer.";
-}
+/** Shown when the Connectors of a computer cannot be read. */
+export const CONNECTORS_UNREADABLE =
+  "Could not load Connectors. Check the connection to the computer.";
 
 /** The Host daemon's message for a failure that it explains to the owner, or else `fallback`. */
 export function connectorErrorText(error: unknown, fallback: string): string {

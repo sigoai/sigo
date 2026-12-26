@@ -3,14 +3,15 @@
 use super::{
     ApproveMcpDriftRequest, ApproveMcpDriftResponse, ConnectionKind, ConnectorHttpError,
     ConnectorStoreError, ConnectorsServiceState, ExternalAccount, InspectMcpServerRequest,
-    InspectMcpServerResponse, InspectedMcpTool, McpListing, RefreshMcpServerRequest,
-    RefreshMcpServerResponse, RemoveMcpServerRequest, RemoveMcpServerResponse,
-    SaveMcpServerRequest, SaveMcpServerResponse, SecretString, SignInGrant, SignedInConnection,
-    StatusCode, StoredConnectionSecret, Trailer, UNREADABLE_CREDENTIAL, VaultError,
-    assert_allowed_connector_url, auth_failed, classify_mcp_tool_effect, codes,
-    connection_not_found, diff_mcp_manifest, format_untrusted_mcp_description, freeze_mcp_manifest,
-    hash_live_mcp_tools, hash_mcp_tool_schema, internal_err, invalid_request, is_valid_grant_level,
-    is_valid_id, map_http_err, reapprove_mcp_manifest,
+    InspectMcpServerResponse, InspectedMcpTool, McpListing, OWNER_ADDED_EFFECT,
+    RefreshMcpServerRequest, RefreshMcpServerResponse, RemoveMcpServerRequest,
+    RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse, SecretString,
+    SignInGrant, SignedInConnection, StatusCode, StoredConnectionSecret, Trailer,
+    UNREADABLE_CREDENTIAL, VaultError, assert_allowed_connector_url, auth_failed,
+    check_level_of_kind, codes, connection_not_found, diff_mcp_manifest,
+    format_untrusted_mcp_description, freeze_mcp_manifest, hash_live_mcp_tools,
+    hash_mcp_tool_schema, internal_err, invalid_request, is_valid_grant_level, is_valid_id,
+    map_http_err, reapprove_mcp_manifest,
 };
 
 impl ConnectorsServiceState {
@@ -52,7 +53,7 @@ impl ConnectorsServiceState {
                     )?,
                     input_schema_json,
                     schema_hash,
-                    effect: classify_mcp_tool_effect(tool).to_owned(),
+                    effect: OWNER_ADDED_EFFECT.to_owned(),
                 })
             })
             .collect::<Result<_, VaultError>>()
@@ -89,10 +90,11 @@ impl ConnectorsServiceState {
         {
             return Err(invalid_request("Invalid botId."));
         }
-        if let Some(ref level) = req.grant_level
-            && !is_valid_grant_level(level)
-        {
-            return Err(invalid_request("Invalid grantLevel."));
+        if let Some(ref level) = req.grant_level {
+            if !is_valid_grant_level(level) {
+                return Err(invalid_request("Invalid grantLevel."));
+            }
+            check_level_of_kind(ConnectionKind::OwnerAdded.as_str(), level)?;
         }
         let bearer = req
             .bearer_token
@@ -127,7 +129,7 @@ impl ConnectorsServiceState {
         let grant = req.bot_id.map(|bot_id| SignInGrant {
             bot_id,
             level: req.grant_level,
-            default_level: "read",
+            default_level: "write",
         });
         let input = SignedInConnection {
             // The store finds the connection of this address, if there is one.

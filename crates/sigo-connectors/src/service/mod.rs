@@ -30,14 +30,15 @@ use crate::http::{
     ConnectorHttpClient, ConnectorHttpError, McpListing, assert_allowed_connector_url,
 };
 use crate::mcp_manifest::{
-    FenceNonce, McpLiveTool, classify_mcp_tool_effect, diff_mcp_manifest,
+    FenceNonce, McpLiveTool, OWNER_ADDED_EFFECT, diff_mcp_manifest,
     format_untrusted_mcp_description, format_untrusted_mcp_output, freeze_mcp_manifest,
     hash_live_mcp_tools, hash_mcp_tool_schema, reapprove_mcp_manifest, schema_without_prose,
     wrap_untrusted_content,
 };
 use crate::migration::ConnectionKind;
 use crate::policy::{
-    PolicyDecision, PolicyInput, evaluate_connector_tool_access, refuse_connection,
+    ConversationKind, PolicyDecision, PolicyInput, evaluate_connector_tool_access,
+    refuse_connection,
 };
 use crate::store::{
     ConnectorStore, ConnectorStoreError, ExternalAccount, PendingSignIn, SetGrantInput,
@@ -143,7 +144,18 @@ impl ConnectorsServiceState {
         self.catalog.iter().find(|entry| entry.id == connector_id)
     }
 
-    /// The tools of every active connection this Bot has a grant for.
+    /// The connector of a connection in Sigo's or the owner's words, for text that reaches the model.
+    /// The name of the connection also holds the account, which is the service's text.
+    pub(crate) fn service_name<'a>(&'a self, connection: &'a ConnectionView) -> &'a str {
+        if connection.kind == ConnectionKind::OwnerAdded.as_str() {
+            return &connection.display_name;
+        }
+        self.catalog_entry(&connection.connector_id)
+            .map_or(connection.connector_id.as_str(), |entry| entry.name)
+    }
+
+    /// The tools of every active connection this Bot has a grant for. A `changed` server offers none
+    /// until the owner reviewed it.
     pub fn bot_tools(&self, bot_id: &str) -> Result<BotConnectorTools, ConnectorsError> {
         let Ok(connections) = self.store.list_connections() else {
             return Ok(BotConnectorTools::default());
@@ -241,6 +253,17 @@ fn is_valid_id(id: &str) -> bool {
 
 fn is_valid_grant_level(level: &str) -> bool {
     matches!(level, "off" | "read" | "write")
+}
+
+/// Whether a connection of this kind can have this level. Every tool of an added server asks each
+/// time, so `read` would leave nothing to use.
+fn check_level_of_kind(kind: &str, level: &str) -> Result<(), Trailer> {
+    if kind == ConnectionKind::OwnerAdded.as_str() && level == "read" {
+        return Err(invalid_request(
+            "Every tool of a server added by URL asks each time, so its access is on or off.",
+        ));
+    }
+    Ok(())
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {

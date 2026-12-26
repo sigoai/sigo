@@ -10,7 +10,9 @@ import type { useBotConnectors } from "./connectors-api.ts";
 
 test("GrantSelector offers the three levels and nothing else", async () => {
   const onChangeLevel = vi.fn();
-  render(<GrantSelector level="read" disabled={false} onChangeLevel={onChangeLevel} />);
+  render(
+    <GrantSelector kind="catalog" level="read" disabled={false} onChangeLevel={onChangeLevel} />,
+  );
   const group = screen.getByRole("radiogroup", { name: "Access" });
   expect(within(group).getAllByRole("radio")).toHaveLength(3);
   expect(screen.queryByRole("switch")).toBeNull();

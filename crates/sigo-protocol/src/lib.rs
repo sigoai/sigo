@@ -162,19 +162,6 @@ pub fn is_runtime_method(method: &str) -> bool {
         .is_some_and(|(service, _)| RUNTIME_SERVICE_NAMES.contains(&service))
 }
 
-/// Services that a newer version replaced, with the feature they served. A client that still calls
-/// one is told to update (ADR-0107).
-const RETIRED_SERVICES: &[(&str, &str)] = &[("sigo.connectors.v1.ConnectorsService", "Connectors")];
-
-/// The feature that `method` served, when its service was replaced by a newer version.
-pub fn retired_feature(method: &str) -> Option<&'static str> {
-    let (service, _) = method.trim_start_matches('/').rsplit_once('/')?;
-    RETIRED_SERVICES
-        .iter()
-        .find(|(retired, _)| *retired == service)
-        .map(|(_, feature)| *feature)
-}
-
 /// Dedicated raw local Unix socket stream for remote CLI terminal attach bridged over Relay.
 pub const METHOD_PEER_ENVIRONMENT_ATTACH: &str =
     "/sigo.environment.v1.PeerEnvironmentService/AttachTerminal";
@@ -190,7 +177,8 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 1: terminal records up to revision 8.
 /// - 2: terminal records revision 9, which older peers cannot decode (ADR-0095).
 /// - 3: terminal records revision 10, where every mount states its client's grid.
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[3];
+/// - 4: `sigo.connectors.v2` replaces v1, and a Routine condition reads a repository only (ADR-0107).
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[4];
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(
@@ -336,10 +324,10 @@ mod tests {
     }
 
     #[test]
-    fn peers_on_an_older_terminal_records_revision_are_told_to_update() {
+    fn peers_on_an_older_protocol_are_told_to_update() {
         // Desktop up to 0.1.29 speaks Environment protocol 1 (terminal records 8), 0.1.30 speaks 2
-        // (terminal records 9).
-        for older in [1, 2] {
+        // (terminal records 9), 0.1.31 speaks 3 (`sigo.connectors.v1`).
+        for older in [1, 2, 3] {
             assert_eq!(
                 negotiate_hello(&[older], &[], SUPPORTED_PROTOCOL_VERSIONS, &[]),
                 Err(codes::UPDATE_CLIENT)

@@ -1493,20 +1493,6 @@ async fn every_public_proto_method_is_served_by_singleton_router_and_internal_ru
 }
 
 #[tokio::test]
-async fn a_client_of_a_replaced_service_is_told_to_update() {
-    let daemon = Daemon::start(true);
-    let (client, _session) = daemon.connect(Caller::UnixOwner).await;
-    for method in ["ListConnectors", "ConnectConnectorToken"] {
-        let path = format!("/sigo.connectors.v1.ConnectorsService/{method}");
-        assert_eq!(
-            call(&client, &path).await,
-            (StatusCode::FailedPrecondition, "update_client".to_owned())
-        );
-    }
-    assert_eq!(daemon.router.host().runtime.active_pid(), None);
-}
-
-#[tokio::test]
 async fn explainer_publication_consent_rejects_stale_relay_session_after_account_relink() {
     use sigo_protocol::explainers::v1::{
         GetPublicationConsentRequest, GetPublicationConsentResponse, explainer_publication_service,
@@ -1600,6 +1586,31 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     client_session.close("done");
     let _ = tokio::time::timeout(Duration::from_secs(2), server_task).await;
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn a_client_that_speaks_the_replaced_connectors_is_told_to_update_at_the_hello() {
+    use sigo_protocol::environment::v1::{HelloRequest, HelloResponse, environment_service};
+
+    let daemon = Daemon::start(true);
+    let (phone, _session) = daemon.connect(Caller::TrustedDevice).await;
+    let refused = phone
+        .unary::<_, HelloResponse>(
+            environment_service::methods::HELLO,
+            &HelloRequest {
+                // Desktop 0.1.31 and the apps of its time, with `sigo.connectors.v1`.
+                protocol_versions: vec![3],
+                ..HelloRequest::default()
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        refused,
+        RpcError::Status { status, ref domain_code, .. }
+            if status == StatusCode::FailedPrecondition as i32 && domain_code == "update_client"
+    ));
 }
 
 #[tokio::test]

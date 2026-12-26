@@ -24,6 +24,7 @@ const FIELDS = new Set([
   "serverUrl",
   "signIn",
   "ownWriteTools",
+  "ownWriteBasis",
   "account",
 ]);
 
@@ -56,6 +57,10 @@ function entryProblem(entry) {
     return `signIn must list some of ${SIGN_IN_METHODS.join(", ")}`;
   }
   if (!isTextList(entry.ownWriteTools)) return "ownWriteTools must list tool names";
+  // These tools run without a question, so the entry says why each may.
+  if (isText(entry.ownWriteBasis) !== entry.ownWriteTools.length > 0) {
+    return "needs ownWriteBasis exactly when ownWriteTools names a tool";
+  }
   const { account } = entry;
   if (
     account !== undefined &&
@@ -66,7 +71,7 @@ function entryProblem(entry) {
   return null;
 }
 
-function readCatalog(root) {
+export function readCatalog(root) {
   const { connectors } = JSON.parse(readFileSync(join(root, CATALOG_JSON), "utf8"));
   if (!Array.isArray(connectors)) return { violations: [`${CATALOG_JSON}: needs "connectors"`] };
   const violations = [];
@@ -138,8 +143,8 @@ function renderRust(connectors) {
 }
 
 function renderTypeScript(connectors) {
-  // How the Host daemon learns the account is its own business.
-  const entries = connectors.map(({ account: _account, ...entry }) => entry);
+  // How the Host daemon learns the account is its own business, and the basis is for maintainers.
+  const entries = connectors.map(({ account: _account, ownWriteBasis: _basis, ...entry }) => entry);
   return [
     `// @generated from ${CATALOG_JSON} by tooling/check/connector-catalog.mjs.`,
     "// Do not edit by hand; run `pnpm connectors:generate`.",

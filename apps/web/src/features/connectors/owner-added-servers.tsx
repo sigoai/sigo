@@ -67,7 +67,6 @@ export function OwnerAddedServers({
         ...(mcpTokenDraft.trim() && { bearerToken: mcpTokenDraft.trim() }),
         expectedManifestHash: mcpPreview.manifestHash,
         botId,
-        grantLevel: "read",
       },
       {
         onSuccess(res) {
@@ -292,6 +291,7 @@ export function OwnerAddedServers({
               )}
 
               <GrantSelector
+                kind={row.connection.kind}
                 level={grantLevel}
                 disabled={setGrant.isPending}
                 onChangeLevel={(level) =>

@@ -5,9 +5,21 @@ use sigo_protocol::connectors::v2::{ConnectionGrant, ConnectionView};
 
 use crate::mcp_manifest::{canonical_json, sha256_hex};
 
+/// Who a Bot is talking with when it calls a tool. A caller always says so, and the policy matches
+/// every kind, so a new one does not compile until its rule is written (SIGO-1338).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConversationKind {
+    /// The conversation of the owner with the Bot, its Routines included.
+    Owner,
+}
+
 pub(crate) struct PolicyInput<'a> {
+    pub conversation: ConversationKind,
     pub bot_id: &'a str,
     pub connection: &'a ConnectionView,
+    /// Name of the connector in Sigo's or the owner's words. The account in the connection's own
+    /// name is outside text.
+    pub service: &'a str,
     pub grant: Option<&'a ConnectionGrant>,
     pub tool_name: &'a str,
     pub effect: &'a str,
@@ -35,36 +47,43 @@ pub(crate) fn compute_intent_hash(value: &Value) -> String {
 }
 
 /// Refuses a call that no tool of the connection may answer: its sign-in is gone, or this Bot has no
-/// grant. Checked before the service is contacted.
+/// grant. Checked before the service is contacted. A `changed` server passes: the live list then
+/// tells whether it is back to what the owner reviewed.
 pub(crate) fn refuse_connection(
     connection: &ConnectionView,
+    service: &str,
     grant: Option<&ConnectionGrant>,
 ) -> Option<(&'static str, String)> {
-    let name = &connection.display_name;
     if connection.status == "reauth_required" {
         return Some((
             "connection_reauth_required",
-            format!("The sign-in to {name} expired. Reconnect it in Connectors."),
+            format!("The sign-in to {service} expired. Reconnect it in Connectors."),
         ));
     }
-    if connection.status != "active" {
+    if !matches!(connection.status.as_str(), "active" | "changed") {
         return Some((
             "connection_not_active",
-            format!("{name} is {}.", connection.status),
+            format!("{service} is {}.", connection.status),
         ));
     }
     grant.is_none_or(|grant| grant.level == "off").then(|| {
         (
             "grant_off",
-            format!("This Bot does not have access to {name}."),
+            format!("This Bot does not have access to {service}."),
         )
     })
 }
 
-/// Decides one tool call from the connection's status, the Bot's grant, the effect of the tool, and
-/// whether the turn holds outside text.
+/// Decides one tool call from the kind of conversation, the connection's status, the Bot's grant, the
+/// effect of the tool, and whether the turn holds outside text.
 pub(crate) fn evaluate_connector_tool_access(input: &PolicyInput<'_>) -> PolicyDecision {
-    if let Some((code, reason)) = refuse_connection(input.connection, input.grant) {
+    match input.conversation {
+        ConversationKind::Owner => evaluate_for_owner(input),
+    }
+}
+
+fn evaluate_for_owner(input: &PolicyInput<'_>) -> PolicyDecision {
+    if let Some((code, reason)) = refuse_connection(input.connection, input.service, input.grant) {
         return PolicyDecision::Deny { code, reason };
     }
 
@@ -77,7 +96,7 @@ pub(crate) fn evaluate_connector_tool_access(input: &PolicyInput<'_>) -> PolicyD
             code: "grant_read_only",
             reason: format!(
                 "This Bot has read-only access to {}; write permission is required for {}.",
-                input.connection.display_name, input.tool_name
+                input.service, input.tool_name
             ),
         };
     }

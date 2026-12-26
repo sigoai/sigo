@@ -2,16 +2,18 @@
 
 use super::{
     CatalogEntry, ConnectionKind, ConnectionView, ConnectorHttpError, ConnectorStoreError,
-    ConnectorsServiceState, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, FenceNonce,
-    McpFrozenManifest, McpLiveTool, PolicyDecision, PolicyInput, StoredConnectionSecret, Trailer,
-    UNREADABLE_CREDENTIAL, Value, diff_mcp_manifest, evaluate_connector_tool_access, exec_fail,
-    format_untrusted_mcp_output, internal_err, invalid_request, is_valid_id, json,
-    refuse_connection, wrap_untrusted_content,
+    ConnectorsServiceState, ConversationKind, ExecuteConnectorToolRequest,
+    ExecuteConnectorToolResponse, FenceNonce, McpFrozenManifest, McpLiveTool, PolicyDecision,
+    PolicyInput, StoredConnectionSecret, Trailer, UNREADABLE_CREDENTIAL, Value, diff_mcp_manifest,
+    evaluate_connector_tool_access, exec_fail, format_untrusted_mcp_output, internal_err,
+    invalid_request, is_valid_id, json, refuse_connection, wrap_untrusted_content,
 };
 
 impl ConnectorsServiceState {
+    /// Runs one tool for a Bot in a conversation of this kind, or says why it may not run.
     pub async fn execute_tool(
         &self,
+        conversation: ConversationKind,
         req: ExecuteConnectorToolRequest,
     ) -> Result<ExecuteConnectorToolResponse, Trailer> {
         if !is_valid_id(&req.bot_id)
@@ -52,7 +54,8 @@ impl ConnectorsServiceState {
             ));
         };
 
-        if let Some((code, reason)) = refuse_connection(&connection, grant.as_ref()) {
+        let service = self.service_name(&connection);
+        if let Some((code, reason)) = refuse_connection(&connection, service, grant.as_ref()) {
             return Ok(exec_fail("denied", code, reason));
         }
 
@@ -92,8 +95,10 @@ impl ConnectorsServiceState {
         };
 
         let decision = evaluate_connector_tool_access(&PolicyInput {
+            conversation,
             bot_id: &req.bot_id,
             connection: &connection,
+            service,
             grant: grant.as_ref(),
             tool_name: &req.tool_name,
             effect: &effect,
@@ -190,7 +195,7 @@ impl ConnectorsServiceState {
                     "connection_not_active",
                     format!(
                         "This version of Sigo does not connect to {}.",
-                        connection.display_name
+                        connection.connector_id
                     ),
                 )));
             };
@@ -245,32 +250,38 @@ impl ConnectorsServiceState {
             }
             ToolRule::Frozen(manifest) => {
                 let (compared, diff) = diff_mcp_manifest(manifest, &live, now_ms);
-                if diff.has_drift {
+                if diff.has_drift || manifest.has_drift {
                     let to_save = compared.clone();
-                    let _ = tokio::task::spawn_blocking(move || {
-                        store.save_mcp_manifest(to_save, now_ms)
-                    })
-                    .await;
+                    tokio::task::spawn_blocking(move || store.save_mcp_manifest(to_save, now_ms))
+                        .await
+                        .map_err(internal_err)?
+                        .map_err(internal_err)?;
                 }
-                let entry = compared.tools.iter().find(|tool| tool.name == tool_name);
-                if let Some(tool) = entry.filter(|tool| tool.enabled && !tool.drifted) {
-                    return Ok(Ok(tool.effect.clone()));
+                if diff.has_drift {
+                    return Ok(Err(Box::new(ExecuteConnectorToolResponse {
+                        diff: Some(diff),
+                        ..after_remote_contact(exec_fail(
+                            "drift_blocked",
+                            "mcp_manifest_drifted",
+                            format!(
+                                "{} changed its tools. None of them runs until the owner reviews them in Connectors.",
+                                manifest.server_name
+                            ),
+                        ))
+                    })));
                 }
-                let message = entry
-                    .and_then(|tool| tool.drift_summary.clone())
-                    .unwrap_or_else(|| {
-                        format!(
-                            "Remote MCP tool \"{tool_name}\" drifted from its frozen manifest and was disabled until re-approved."
-                        )
-                    });
-                Ok(Err(Box::new(ExecuteConnectorToolResponse {
-                    diff: Some(diff),
-                    ..after_remote_contact(exec_fail(
-                        "drift_blocked",
-                        "mcp_manifest_drifted",
-                        message,
-                    ))
-                })))
+                Ok(compared
+                    .tools
+                    .iter()
+                    .find(|tool| tool.name == tool_name)
+                    .map(|tool| tool.effect.clone())
+                    .ok_or_else(|| {
+                        Box::new(after_remote_contact(exec_fail(
+                            "denied",
+                            "unknown_tool",
+                            format!("{} has no tool \"{tool_name}\".", manifest.server_name),
+                        )))
+                    }))
             }
         }
     }

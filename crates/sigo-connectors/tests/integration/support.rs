@@ -13,7 +13,7 @@ use sigo_connectors::{
 use sigo_protocol::connectors::v2::{
     ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectionGrant,
     ConnectorsService, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
-    ListConnectorsRequest, ListConnectorsResponse,
+    InspectMcpServerRequest, ListConnectorsRequest, ListConnectorsResponse, SaveMcpServerRequest,
 };
 use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, Trailer};
 use sigo_store::{SqliteStore, StoreConfig, ensure_private_dir};
@@ -258,6 +258,38 @@ impl Fixture {
 
     pub(crate) fn tools(&self, bot_id: &str) -> Vec<BotConnectorTool> {
         self.state.bot_tools(bot_id).unwrap().tools
+    }
+
+    pub(crate) fn database(&self) -> PathBuf {
+        self.dir.database()
+    }
+
+    /// Adds the server at `server_url` for `bot` after a review of its tools.
+    pub(crate) async fn add_server(&self, server_url: &str, bot: &str) -> String {
+        let inspected = ConnectorsService::<TestAuthorizer>::inspect_mcp_server(
+            &self.rpc,
+            TestCaller,
+            InspectMcpServerRequest {
+                server_url: server_url.to_owned(),
+                bearer_token: None,
+            },
+        )
+        .await
+        .unwrap();
+        let saved = ConnectorsService::<TestAuthorizer>::save_mcp_server(
+            &self.rpc,
+            TestCaller,
+            SaveMcpServerRequest {
+                server_url: server_url.to_owned(),
+                server_name: inspected.server_name,
+                expected_manifest_hash: inspected.manifest_hash,
+                bot_id: Some(bot.to_owned()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        saved.connection.unwrap().id
     }
 
     /// Runs a tool for [`BOT`] in a turn that holds no outside text.

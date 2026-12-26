@@ -114,13 +114,13 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
               }
               if (isHello) {
                 yield encodeMessageFrame(EnvironmentService.method.hello.output, {
-                  protocolVersion: 3,
+                  protocolVersion: 4,
                   appVersion: "2.0.0",
                   features: [],
                   daemon: {
                     environmentId: "env-1",
                     appVersion: "2.0.0",
-                    protocolVersions: [3],
+                    protocolVersions: [4],
                     features: [],
                     pid: 888,
                     startedAtMs: 1_790_000_000_000,
