@@ -1,6 +1,7 @@
 //! Per-account `WKWebsiteDataStore` selection and sign-out wipe (`removeDataStoreForIdentifier:`)
 //! for `sigo.webview` (ADR-0087 §5, SIGO-1059).
 
+use sigo_types::id::AccountId;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,10 +27,10 @@ const MAX_REMOVE_ATTEMPTS: u8 = 4;
 /// Must be called on the macOS AppKit main thread with a valid `WKWebViewConfiguration` object.
 pub(crate) unsafe fn configure_website_data_store(
     config: &AnyObject,
-    account_id: &str,
+    account_id: Option<&AccountId>,
 ) -> Option<String> {
     let store_cls = AnyClass::get(c"WKWebsiteDataStore")?;
-    let store_uuid = crate::launch::current().web_data.store_uuid(account_id);
+    let store_uuid = account_id.and_then(|id| crate::launch::current().web_data.store_uuid(id));
 
     // The caller guarantees the main thread and a valid `WKWebViewConfiguration`.
     let store: Option<Retained<AnyObject>> = if let Some(uuid) = &store_uuid {
@@ -66,10 +67,10 @@ pub(crate) unsafe fn configure_website_data_store(
 /// been destroyed, retrying with short Tokio delays if WebKit's NetworkProcess is still closing.
 pub(crate) fn remove_data_store_with_retry(
     spawner: &crate::runtime::RuntimeSpawner,
-    account_id: String,
+    account_id: AccountId,
     uuid: String,
     attempt: u8,
-    on_complete: Arc<dyn Fn(String, String, bool, Option<String>) + Send + Sync>,
+    on_complete: Arc<dyn Fn(AccountId, String, bool, Option<String>) + Send + Sync>,
 ) {
     let delay_ms: u64 = if attempt == 0 { 80 } else { 200 };
     let spawner_next = spawner.clone();

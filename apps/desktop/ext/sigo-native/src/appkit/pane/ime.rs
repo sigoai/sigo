@@ -6,6 +6,7 @@
 //! coordinates so the macOS candidate window follows the cursor, and every composition commits
 //! exactly once with zero duplicate commits in vim or Claude Code.
 
+use sigo_types::id::PaneId;
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
@@ -257,7 +258,7 @@ impl ImeSession {
 
 enum CompositionOwner {
     Live,
-    Pending { pane_id: String, secure: bool },
+    Pending { pane_id: PaneId, secure: bool },
 }
 
 pub(crate) struct ImeIvars {
@@ -588,7 +589,7 @@ impl SigoPaneImeView {
                 && !scratch_target
                 && let Ok((_, layout)) = crate::layout_handles()
                 && layout.selected_pane().is_some_and(|id| {
-                    pane.pane_id() != crate::layout::PEEK_PANE_ID && id != pane.pane_id()
+                    pane.pane_id().as_str() != crate::layout::PEEK_PANE_ID && id != pane.pane_id()
                         || super::holds_split_composition(pane.pane_id())
                 })
             {
@@ -623,7 +624,7 @@ impl SigoPaneImeView {
         })
     }
 
-    pub(super) fn holds_composition_for(&self, id: &str) -> bool {
+    pub(super) fn holds_composition_for(&self, id: &PaneId) -> bool {
         self.ivars().session.borrow().has_marked_text()
             && matches!(&*self.ivars().composition_owner.borrow(),
                 Some(CompositionOwner::Pending { pane_id, .. }) if pane_id == id)
@@ -764,6 +765,7 @@ pub(super) fn accepts_terminal_input(pane: &TerminalPane) -> bool {
 /// real `NSTextInputClient` selectors on live `SigoPaneImeView` instances and inspect screen rects.
 #[cfg(feature = "automation")]
 pub(crate) mod automation_bridge {
+    use sigo_types::id::PaneId;
     use std::collections::HashMap;
     use std::ffi::c_void;
     use std::ptr;
@@ -778,11 +780,11 @@ pub(crate) mod automation_bridge {
 
     use super::{ImeKeyContext, SigoPaneImeView};
 
-    static LIVE_IME_VIEWS: LazyLock<Mutex<HashMap<String, usize>>> =
+    static LIVE_IME_VIEWS: LazyLock<Mutex<HashMap<PaneId, usize>>> =
         LazyLock::new(|| Mutex::new(HashMap::new()));
 
     /// Registers a live main-thread `SigoPaneImeView` pointer for `pane_id`.
-    pub(crate) fn register(pane_id: &str, view: &SigoPaneImeView) {
+    pub(crate) fn register(pane_id: &PaneId, view: &SigoPaneImeView) {
         let ptr_addr = ptr::from_ref(view) as usize;
         LIVE_IME_VIEWS
             .lock()
@@ -791,7 +793,7 @@ pub(crate) mod automation_bridge {
     }
 
     /// Unregisters `pane_id` before the owning `SigoPaneImeView` drops on the main thread.
-    pub(crate) fn unregister(pane_id: &str, view: &SigoPaneImeView) {
+    pub(crate) fn unregister(pane_id: &PaneId, view: &SigoPaneImeView) {
         let ptr_addr = ptr::from_ref(view) as usize;
         let mut map = LIVE_IME_VIEWS
             .lock()
@@ -921,7 +923,7 @@ pub(crate) mod automation_bridge {
 
     /// Executes `command` against the live `SigoPaneImeView` for `pane_id` on the AppKit main thread.
     pub(crate) fn dispatch(
-        pane_id: String,
+        pane_id: PaneId,
         command: ImeAutomationCommand,
     ) -> Option<ImeAutomationSnapshot> {
         run_on_main_thread(move || {

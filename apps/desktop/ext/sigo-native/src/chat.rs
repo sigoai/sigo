@@ -65,6 +65,12 @@ impl From<&ChatRow> for ChatRowVm {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatViewId(Arc<str>);
 
+impl AsRef<str> for ChatViewId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
 impl std::str::FromStr for ChatViewId {
     type Err = IdError;
 

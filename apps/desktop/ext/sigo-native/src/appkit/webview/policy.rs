@@ -559,8 +559,8 @@ fn is_valid_uuid(s: &str) -> bool {
 /// Derives a deterministic RFC 4122 UUIDv5 string from `account_id` for per-account
 /// `WKWebsiteDataStore.dataStoreForIdentifier:`. Canonical UUIDs are normalized to lowercase.
 #[must_use]
-pub(crate) fn account_store_uuid(account_id: &str) -> String {
-    let trimmed = account_id.trim();
+pub(crate) fn account_store_uuid(seed: &str) -> String {
+    let trimmed = seed.trim();
     if is_valid_uuid(trimmed) {
         return trimmed.to_ascii_lowercase();
     }

@@ -755,9 +755,12 @@ impl ComputerController {
     }
 
     /// Handles a tray item click by its label or id.
-    pub async fn click_tray_item(&self, selection: &str) -> Result<TraySnapshot, ShellError> {
+    pub async fn click_tray_item(
+        &self,
+        selection: &crate::menu_probe::MenuItemId,
+    ) -> Result<TraySnapshot, ShellError> {
         let _ = self.menu_bar.record_click(selection);
-        match TrayCommand::parse(selection) {
+        match TrayCommand::parse(selection.as_str()) {
             Some(TrayCommand::Open) => {
                 let _ = self.login_item.activate_window();
                 self.workbench.window_demand().set_open(true);

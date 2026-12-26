@@ -15,6 +15,7 @@ use crate::computers::{ComputersManager, OpenComputerTerminalRequest};
 use crate::layout::{LayoutController, LayoutShellIntent, LayoutTarget};
 use crate::state::ShellError;
 use crate::web_surface::WebSurfaceController;
+use sigo_types::id::{CoreId, EnvironmentId, SpaceId, TerminalId};
 
 /// Parsed, validated workbench navigation target from an incoming `sigo://` deep link.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -25,25 +26,25 @@ pub enum WorkbenchDeepLink {
     /// Focus a Computer in the workbench.
     Computer {
         #[serde(rename = "environmentId")]
-        environment_id: String,
+        environment_id: EnvironmentId,
     },
     /// Focus a Space on a Computer.
     Space {
         #[serde(rename = "environmentId")]
-        environment_id: String,
+        environment_id: EnvironmentId,
         #[serde(rename = "coreId")]
-        core_id: Option<String>,
+        core_id: Option<CoreId>,
         #[serde(rename = "spaceId")]
-        space_id: String,
+        space_id: SpaceId,
     },
     /// Focus a specific Terminal pane on a Computer.
     Terminal {
         #[serde(rename = "environmentId")]
-        environment_id: String,
+        environment_id: EnvironmentId,
         #[serde(rename = "coreId")]
-        core_id: String,
+        core_id: CoreId,
         #[serde(rename = "terminalId")]
-        terminal_id: String,
+        terminal_id: TerminalId,
     },
 }
 
@@ -125,16 +126,16 @@ pub fn parse_workbench_deep_link(raw: &str) -> Option<WorkbenchDeepLink> {
 
     match segments.as_slice() {
         ["computers", env_raw] => {
-            let environment_id = decode_segment(env_raw)?;
-            let mut core_id: Option<String> = None;
-            let mut space_id: Option<String> = None;
+            let environment_id = decode_segment(env_raw)?.parse().ok()?;
+            let mut core_id: Option<CoreId> = None;
+            let mut space_id: Option<SpaceId> = None;
             for (k, v) in parsed.query_pairs() {
                 if v.trim().is_empty() || v.chars().any(char::is_control) {
                     continue;
                 }
                 match k.as_ref() {
-                    "core" => core_id = Some(v.into_owned()),
-                    "space" => space_id = Some(v.into_owned()),
+                    "core" => core_id = Some(v.parse().ok()?),
+                    "space" => space_id = Some(v.parse().ok()?),
                     _ => {}
                 }
             }
@@ -149,9 +150,9 @@ pub fn parse_workbench_deep_link(raw: &str) -> Option<WorkbenchDeepLink> {
             }
         }
         ["computers", env_raw, "terminals", core_raw, term_raw] => {
-            let environment_id = decode_segment(env_raw)?;
-            let core_id = decode_segment(core_raw)?;
-            let terminal_id = decode_segment(term_raw)?;
+            let environment_id = decode_segment(env_raw)?.parse().ok()?;
+            let core_id = decode_segment(core_raw)?.parse().ok()?;
+            let terminal_id = decode_segment(term_raw)?.parse().ok()?;
             Some(WorkbenchDeepLink::Terminal {
                 environment_id,
                 core_id,
@@ -184,7 +185,7 @@ pub async fn handle_workbench_deep_link(
         .computers
         .into_iter()
         .find(|entry| entry.is_self)
-        .map(|entry| entry.environment_id);
+        .map(|entry| entry.environment_id.into_inner());
 
     match &target {
         // The sidebar lists every computer, so the window alone is the target (Decision 0168).
@@ -194,8 +195,7 @@ pub async fn handle_workbench_deep_link(
             core_id,
             space_id,
         } => {
-            let is_local =
-                local_env_id.is_none() || local_env_id.as_deref() == Some(environment_id.as_str());
+            let is_local = local_env_id.is_none() || local_env_id.as_ref() == Some(environment_id);
             if is_local {
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::SelectSpace {
@@ -227,8 +227,7 @@ pub async fn handle_workbench_deep_link(
             core_id,
             terminal_id,
         } => {
-            let is_local =
-                local_env_id.is_none() || local_env_id.as_deref() == Some(environment_id.as_str());
+            let is_local = local_env_id.is_none() || local_env_id.as_ref() == Some(environment_id);
             if is_local {
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::FocusTerminal {
@@ -280,7 +279,7 @@ mod tests {
         assert_eq!(
             parse_workbench_deep_link("sigo://workbench/computers/env-1"),
             Some(WorkbenchDeepLink::Computer {
-                environment_id: "env-1".to_owned(),
+                environment_id: EnvironmentId::from_static("env-1"),
             })
         );
         assert_eq!(
@@ -288,17 +287,17 @@ mod tests {
                 "sigo://workbench/computers/env-1?core=core-local&space=space%2Fa"
             ),
             Some(WorkbenchDeepLink::Space {
-                environment_id: "env-1".to_owned(),
-                core_id: Some("core-local".to_owned()),
-                space_id: "space/a".to_owned(),
+                environment_id: EnvironmentId::from_static("env-1"),
+                core_id: Some(CoreId::from_static("core-local")),
+                space_id: SpaceId::from_static("space/a"),
             })
         );
         assert_eq!(
             parse_workbench_deep_link("sigo://workbench/computers/env%2F1/terminals/core-1/t7"),
             Some(WorkbenchDeepLink::Terminal {
-                environment_id: "env/1".to_owned(),
-                core_id: "core-1".to_owned(),
-                terminal_id: "t7".to_owned(),
+                environment_id: EnvironmentId::from_static("env/1"),
+                core_id: CoreId::from_static("core-1"),
+                terminal_id: TerminalId::from_static("t7"),
             })
         );
     }
@@ -351,7 +350,11 @@ mod tests {
             shortcuts,
         );
 
-        let _ = web_surface.open_tab(Some("tab-1".into()), "/workspaces", None);
+        let _ = web_surface.open_tab(
+            Some(sigo_types::id::TabId::from_static("tab-1")),
+            "/workspaces",
+            None,
+        );
         assert_eq!(
             web_surface.snapshot().presentation,
             crate::web_surface::WebSurfacePresentation::Page

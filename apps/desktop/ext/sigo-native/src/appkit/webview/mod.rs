@@ -24,6 +24,7 @@ pub(crate) mod policy;
 mod scheme_handler;
 mod window_drag;
 
+use sigo_types::id::{AccountId, TabId};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -388,7 +389,7 @@ fn build_live_webview(
     // SAFETY: `+new` on WKWebViewConfiguration returns a retained configuration.
     let config: Retained<AnyObject> = unsafe { msg_send![config_cls, new] };
     // SAFETY: main thread, and `config` is a live WKWebViewConfiguration.
-    let store_uuid = unsafe { configure_website_data_store(&config, &account_id) };
+    let store_uuid = unsafe { configure_website_data_store(&config, account_id.as_ref()) };
 
     // SAFETY: `preferences` returns the configuration's retained WKPreferences.
     let preferences: Retained<AnyObject> = unsafe { msg_send![&config, preferences] };
@@ -482,7 +483,7 @@ fn build_live_webview(
     tracing::info!(
         url = %policy::url_for_log(&target_url),
         bundled = is_bundled,
-        account_id = %account_id,
+        account_id = account_id.as_str(),
         store_uuid = store_uuid.as_deref().unwrap_or("non-persistent"),
         "sigo.webview mounted long-lived WKWebView"
     );
@@ -918,7 +919,7 @@ pub(crate) async fn click_page(x: f64, y: f64) -> bool {
 
 /// Lets the active Web page veto a native close while it has edits to protect.
 pub(crate) async fn can_close_active_webview(
-    tab_id: String,
+    tab_id: TabId,
     is_current: impl FnOnce() -> bool + Send + 'static,
 ) -> bool {
     let (tx, rx) = oneshot::channel();
@@ -949,7 +950,7 @@ pub(crate) async fn can_close_active_webview(
         });
         let script = NSString::from_str(&format!(
             "window.dispatchEvent(new CustomEvent('sigo:before-close-web-surface', {{ cancelable: true, detail: {} }})) || window.confirm('Close this page and discard unsaved changes?')",
-            js_string_literal(&tab_id),
+            js_string_literal(tab_id.as_str()),
         ));
         // SAFETY: The retained Web view is on the AppKit main thread. WebKit copies the callback.
         unsafe {
@@ -987,7 +988,7 @@ pub(crate) fn replace(
             return;
         };
         let on_done = Arc::new(
-            move |account: String, uuid: String, removed: bool, _: Option<String>| {
+            move |account: AccountId, uuid: String, removed: bool, _: Option<String>| {
                 if removed {
                     web_surface.record_store_wiped(account, uuid);
                 }

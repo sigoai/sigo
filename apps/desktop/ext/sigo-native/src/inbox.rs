@@ -236,7 +236,7 @@ impl InboxController {
         }
         let projection = self.inner.projection.workbench();
         let _ = self.inner.web_surface.open_tab(
-            Some(format!("bot:{bot_id}")),
+            format!("bot:{bot_id}").parse().ok(),
             &bot_route(bot_id.as_str(), environment_id.as_str()),
             projection.bot_name(environment_id, bot_id),
         );

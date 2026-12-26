@@ -24,6 +24,7 @@ mod submitter;
 pub(crate) mod viewport;
 mod vsync;
 
+use sigo_types::id::PaneId;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -55,7 +56,7 @@ pub(crate) const NAME: &str = "sigo.pane";
 thread_local! {
     /// Main-thread registry of active pane IME/input responders for bidirectional focus handoff
     /// between `sigo.webview` and `sigo.pane` (`makeFirstResponder`).
-    static LIVE_PANE_RESPONDERS: RefCell<BTreeMap<String, Retained<SigoPaneImeView>>> =
+    static LIVE_PANE_RESPONDERS: RefCell<BTreeMap<PaneId, Retained<SigoPaneImeView>>> =
         const { RefCell::new(BTreeMap::new()) };
     /// Hidden capture responder that receives keys/IME/paste while Scratch is `opening`
     /// (`SIGO-1189` input isolation).
@@ -114,7 +115,7 @@ pub(crate) fn focus_scratch_capture_if_current(generation: u64) -> bool {
     })
 }
 
-fn holds_split_composition(pane_id: &str) -> bool {
+fn holds_split_composition(pane_id: &PaneId) -> bool {
     LIVE_PANE_RESPONDERS.with(|cell| {
         cell.borrow()
             .values()
@@ -122,7 +123,7 @@ fn holds_split_composition(pane_id: &str) -> bool {
     })
 }
 
-fn resume_split_responder(pane_id: &str) {
+fn resume_split_responder(pane_id: &PaneId) {
     let view = LIVE_PANE_RESPONDERS.with(|cell| cell.borrow().get(pane_id).cloned());
     if let Some(view) = view {
         view.request_focus();
@@ -131,16 +132,15 @@ fn resume_split_responder(pane_id: &str) {
 
 /// Makes the target `sigo.pane` (or the first live pane when `pane_id` is empty) the window's
 /// first responder on the AppKit main queue.
-pub(crate) async fn focus_pane_by_id(pane_id: String) -> bool {
+pub(crate) async fn focus_pane_by_id(pane_id: Option<PaneId>) -> bool {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         let focused = LIVE_PANE_RESPONDERS.with(|cell| {
             let map = cell.borrow();
-            let target = if pane_id.is_empty() {
-                map.values().next()
-            } else {
-                map.get(&pane_id).or_else(|| map.values().next())
-            };
+            let target = pane_id
+                .as_ref()
+                .and_then(|id| map.get(id))
+                .or_else(|| map.values().next());
             let Some(ime_view) = target else {
                 return false;
             };
@@ -186,7 +186,7 @@ struct PaneComponent {
     input_view: Retained<SigoPaneInputView>,
     ime_view: Retained<SigoPaneImeView>,
     shared: Arc<PaneRenderShared>,
-    pane_id: Option<String>,
+    pane_id: Option<PaneId>,
     /// The mount this view draws and types into. One `pane_id` gets a new mount when its terminal
     /// is replaced (rerun, core restart).
     attached: Option<Arc<TerminalPane>>,
@@ -237,7 +237,7 @@ impl PaneComponent {
 
     /// Takes this view out of the registries, unless a newer view of the pane replaced it there.
     fn unregister_views(&self) {
-        let Some(pane_id) = self.pane_id.as_deref() else {
+        let Some(pane_id) = self.pane_id.as_ref() else {
             return;
         };
         resize_tx::unregister_surface(pane_id, &self.surface_view);
@@ -246,13 +246,13 @@ impl PaneComponent {
         });
     }
 
-    fn attach_pane(&mut self, pane_id: &str) {
+    fn attach_pane(&mut self, pane_id: &PaneId) {
         let handles = crate::workbench_handles();
         let mounted = handles
             .as_ref()
             .ok()
             .and_then(|(_, workbench)| workbench.terminal_pane(pane_id));
-        if self.pane_id.as_deref() == Some(pane_id)
+        if self.pane_id.as_ref() == Some(pane_id)
             && self.render_handle.is_some()
             && match (&self.attached, &mounted) {
                 (Some(attached), Some(mounted)) => Arc::ptr_eq(attached, mounted),
@@ -274,7 +274,7 @@ impl PaneComponent {
             return;
         };
         let Some(pane) = mounted else {
-            tracing::debug!(pane_id, "sigo.pane mounted before terminal pane registered");
+            tracing::debug!(%pane_id, "sigo.pane mounted before terminal pane registered");
             return;
         };
         if let Some(colors) = self.default_colors {
@@ -307,7 +307,7 @@ impl PaneComponent {
                 self.render_handle = Some(handle);
             }
             Err(err) => {
-                tracing::error!(pane_id, error = %err, "failed to start sigo.pane render thread");
+                tracing::error!(%pane_id, error = %err, "failed to start sigo.pane render thread");
             }
         }
     }
@@ -351,8 +351,11 @@ impl NativeComponent for PaneComponent {
                 });
             }
             "paneId" => {
-                if let Some(id) = value.and_then(JsonValue::as_str) {
-                    self.attach_pane(id);
+                if let Some(id) = value
+                    .and_then(JsonValue::as_str)
+                    .and_then(|v| v.parse().ok())
+                {
+                    self.attach_pane(&id);
                 } else {
                     self.detach_ime_automation();
                     self.input_view.set_pane(None);

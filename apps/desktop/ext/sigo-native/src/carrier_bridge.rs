@@ -23,6 +23,7 @@ use sigo_environment_client::{
 
 use crate::account::AccountController;
 use crate::computers::ComputersManager;
+use sigo_types::id::{DeviceId, EnvironmentId, OperationId};
 
 /// Acyclic snapshot of Environment carrier & OwnerAccess activity exposed to test automation.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,7 +139,7 @@ impl CarrierBridge {
     pub async fn handle_open_stream(
         &self,
         stream_id: u32,
-        environment_id: String,
+        environment_id: EnvironmentId,
         priority: u32,
         compressible: bool,
         open_header: Vec<u8>,
@@ -167,7 +168,7 @@ impl CarrierBridge {
 
         let client = match self
             .computers
-            .resolve_environment_client(&environment_id)
+            .resolve_environment_client(Some(&environment_id))
             .await
         {
             Ok((client, _is_local)) => client,
@@ -243,8 +244,8 @@ impl CarrierBridge {
     /// local Host daemon; every mutating action requires native confirmation via `ConfirmationBroker`.
     pub async fn handle_owner_access_action(
         &self,
-        request_id: String,
-        environment_id: String,
+        request_id: Option<OperationId>,
+        environment_id: EnvironmentId,
         action: Option<BridgeOwnerAccessAction>,
     ) -> String {
         let outgoing = self
@@ -257,8 +258,8 @@ impl CarrierBridge {
 
     async fn execute_owner_access_action(
         &self,
-        request_id: String,
-        environment_id: String,
+        request_id: Option<OperationId>,
+        environment_id: EnvironmentId,
         action: Option<BridgeOwnerAccessAction>,
     ) -> BridgeOutgoing {
         let Some(action) = action else {
@@ -282,7 +283,7 @@ impl CarrierBridge {
 
         let (client, is_local) = match self
             .computers
-            .resolve_environment_client(&environment_id)
+            .resolve_environment_client(Some(&environment_id))
             .await
         {
             Ok(resolved) => resolved,
@@ -464,7 +465,7 @@ fn encode_outgoing_b64(outgoing: &BridgeOutgoing) -> String {
 }
 
 fn owner_error(
-    request_id: String,
+    request_id: Option<OperationId>,
     code: BridgeSensitiveErrorCode,
     message: impl Into<String>,
     http_status: u32,
@@ -477,7 +478,7 @@ fn owner_error(
     }
 }
 
-fn owner_json_ok(request_id: String, value: &serde_json::Value) -> BridgeOutgoing {
+fn owner_json_ok(request_id: Option<OperationId>, value: &serde_json::Value) -> BridgeOutgoing {
     match serde_json::to_vec(&value) {
         Ok(payload_json) => BridgeOutgoing::OwnerAccessActionPayload {
             request_id,
@@ -492,7 +493,10 @@ fn owner_json_ok(request_id: String, value: &serde_json::Value) -> BridgeOutgoin
     }
 }
 
-fn map_env_owner_error(request_id: String, err: EnvironmentClientError) -> BridgeOutgoing {
+fn map_env_owner_error(
+    request_id: Option<OperationId>,
+    err: EnvironmentClientError,
+) -> BridgeOutgoing {
     match err {
         EnvironmentClientError::Channel(ChannelError::PermissionDenied(msg)) => {
             owner_error(request_id, BridgeSensitiveErrorCode::Forbidden, msg, 403)
@@ -521,18 +525,6 @@ fn map_env_owner_error(request_id: String, err: EnvironmentClientError) -> Bridg
 
 fn validate_owner_action(action: &BridgeOwnerAccessAction) -> Result<(), &'static str> {
     match action {
-        BridgeOwnerAccessAction::ListOwnerDevices => Ok(()),
-        BridgeOwnerAccessAction::ApproveOwnerDevice { device_id, .. }
-        | BridgeOwnerAccessAction::DenyOwnerDevice { device_id }
-        | BridgeOwnerAccessAction::ConfirmOwnerDevice { device_id }
-        | BridgeOwnerAccessAction::RevokeOwnerDevice { device_id }
-        | BridgeOwnerAccessAction::RestoreOwnerDevice { device_id } => {
-            if device_id.trim().is_empty() {
-                Err("Device ID must not be empty.")
-            } else {
-                Ok(())
-            }
-        }
         BridgeOwnerAccessAction::SetOwnerPolicy { policy } => {
             if policy == "trust" || policy == "approve" {
                 Ok(())
@@ -540,6 +532,7 @@ fn validate_owner_action(action: &BridgeOwnerAccessAction) -> Result<(), &'stati
                 Err("Access policy must be \"trust\" or \"approve\".")
             }
         }
+        _ => Ok(()),
     }
 }
 
@@ -607,28 +600,28 @@ fn owner_devices_json(info: &EnvironmentDevicesInfo) -> serde_json::Value {
 }
 
 fn device_label<'a>(
-    device_id: &'a str,
+    device_id: &'a DeviceId,
     info: Option<&'a EnvironmentDevicesInfo>,
 ) -> (&'a str, Option<&'a str>) {
     if let Some(devices) = info {
-        if let Some(approval) = devices.approvals.iter().find(|a| a.device_id == device_id) {
+        if let Some(approval) = devices.approvals.iter().find(|a| &a.device_id == device_id) {
             let label = approval
                 .name
                 .as_deref()
                 .filter(|name| !name.is_empty())
-                .unwrap_or(device_id);
+                .unwrap_or(device_id.as_str());
             return (label, Some(approval.code.as_str()));
         }
-        if let Some(device) = devices.devices.iter().find(|d| d.id == device_id) {
+        if let Some(device) = devices.devices.iter().find(|d| &d.id == device_id) {
             let label = device
                 .name
                 .as_deref()
                 .filter(|name| !name.is_empty())
-                .unwrap_or(device_id);
+                .unwrap_or(device_id.as_str());
             return (label, None);
         }
     }
-    (device_id, None)
+    (device_id.as_str(), None)
 }
 
 fn build_owner_confirmation_prompt(

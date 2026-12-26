@@ -29,7 +29,7 @@ pub(crate) enum WebDataScope {
 impl WebDataScope {
     /// Identifier of the persistent store for `account_id`, or `None` for in-memory storage.
     pub(crate) fn store_uuid(&self, account_id: &AccountId) -> Option<String> {
-        let account = account_id.trim();
+        let account = account_id.as_str().trim();
         if account.is_empty() || account == "ephemeral" {
             return None;
         }
@@ -192,7 +192,7 @@ mod tests {
 
     #[test]
     fn instances_never_share_a_store() {
-        let store = |scope: WebDataScope| scope.store_uuid("acct-1");
+        let store = |scope: WebDataScope| scope.store_uuid(&AccountId::from_static("acct-1"));
         let installed = store(WebDataScope::Installed);
         let first = store(WebDataScope::Instance("/tmp/a".into()));
         let second = store(WebDataScope::Instance("/tmp/b".into()));
@@ -200,6 +200,9 @@ mod tests {
         assert_ne!(first, second);
         assert_eq!(first, store(WebDataScope::Instance("/tmp/a".into())));
         assert_eq!(store(WebDataScope::Ephemeral), None);
-        assert_eq!(WebDataScope::Installed.store_uuid(" "), None);
+        assert_eq!(
+            WebDataScope::Installed.store_uuid(&AccountId::from_static(" ")),
+            None
+        );
     }
 }
