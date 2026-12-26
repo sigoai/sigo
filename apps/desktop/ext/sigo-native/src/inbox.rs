@@ -14,12 +14,12 @@ use sigo_daemon_client::LocalHost;
 use sigo_environment_client::{InboxEntryDetail, InboxMarkActionKind, InboxMarkTarget};
 use sigo_layout_client::AgentState as LayoutAgentState;
 use sigo_shell_client::{
-    BotTaskTarget, InboxTarget, TerminalTarget, WorkbenchProjection, bot_route, shown_agent_state,
+    BotTaskTarget, HandoffSnapshot, InboxTarget, TerminalTarget, WorkbenchProjection, bot_route,
+    shown_agent_state,
 };
 use tokio::sync::watch;
 
 use crate::computers::ComputersManager;
-use crate::handoff::HandoffStateVm;
 use crate::layout::{
     LayoutController, LayoutShellIntent, LayoutShellSnapshot, LayoutTarget, PEEK_PANE_ID,
 };
@@ -133,7 +133,7 @@ impl InboxController {
         &self,
         runtime: &ShellRuntime,
         mut foreground: watch::Receiver<bool>,
-        mut handoff: watch::Receiver<HandoffStateVm>,
+        mut handoff: watch::Receiver<HandoffSnapshot>,
     ) {
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
@@ -144,7 +144,7 @@ impl InboxController {
             loop {
                 let _ = inbox.borrow_and_update_clone();
                 let in_front = *foreground.borrow_and_update()
-                    && !handoff.borrow_and_update().away
+                    && !handoff.borrow_and_update().phase.is_away()
                     && web.borrow_and_update().presentation.shows_terminals();
                 let targets = {
                     let layout = layout.borrow_and_update();

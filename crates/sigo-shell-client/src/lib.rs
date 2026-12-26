@@ -12,6 +12,7 @@ pub mod deep_link;
 mod error;
 mod features;
 pub mod files;
+mod handoff;
 mod inbox;
 mod layout;
 pub mod operation_approvals;
@@ -40,6 +41,7 @@ pub use files::{
     ShellFilesPort, build_direct_chat_patch_peek, build_failed_file_slice,
     build_loading_file_slice, parse_file_link,
 };
+pub use handoff::{HandoffController, HandoffSnapshot, HandoffSources};
 pub use inbox::{
     INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, operation_approval_state,
     project_unified_inbox, shown_agent_state,

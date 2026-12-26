@@ -10,10 +10,10 @@ use crate::live_preview::port::DesktopPreviewPort;
 use crate::{
     AccountController, ChatController, ComputerController, ComputersManager,
     ExplainerReadyController, FilesController, HandoffController, InboxController,
-    LayoutController, PowerEvents, PresenceSources, ScratchController, ShellError,
-    ShellProjectionController, ShellRuntime, ShellStore, ShortcutsController,
-    SidebarChromeController, UpdaterConfig, UpdaterStore, WebSurfaceController, WorkbenchManager,
-    add_phone, agent_mode, agent_output, files, handle_workbench_deep_link, runtime, scratch,
+    LayoutController, PowerEvents, ScratchController, ShellError, ShellProjectionController,
+    ShellRuntime, ShellStore, ShortcutsController, SidebarChromeController, UpdaterConfig,
+    UpdaterStore, WebSurfaceController, WorkbenchManager, add_phone, agent_mode, agent_output,
+    files, handle_workbench_deep_link, runtime, scratch,
 };
 use nsh_core::prelude::{next_url_scheme_open, spawn};
 use sigo_desktop_updater::Attendance;
@@ -150,9 +150,12 @@ pub(crate) fn root() -> Result<&'static CompositionRoot, ShellError> {
             power_events.subscribe(),
             desktop_attendance(&workbench, &shortcuts, &live_previews),
         );
-        let handoff = HandoffController::new(workbench.clone(), layout.clone());
-        handoff.start_presence_watch(&runtime, PresenceSources::system(power_events.subscribe()));
-        handoff.start_auto_watch(&runtime);
+        let handoff = HandoffController::start(
+            &runtime,
+            &workbench,
+            &layout,
+            crate::presence::system_sources(power_events.subscribe()),
+        );
         let projection = ShellProjectionController::new(
             store.clone(),
             account.clone(),
