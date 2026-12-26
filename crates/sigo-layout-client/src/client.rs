@@ -17,6 +17,7 @@ use sigo_layout_machine::{
     ThemeMode, UndoToastState, VersionedLayoutDocument, WindowChromeMetrics, WorkbenchSceneMachine,
     apply_topic_patch, capture_closed_entry, plan_pane_to_new_tab, plan_pane_to_tab,
 };
+use sigo_types::id::{CoreId, LayoutIntentId, PaneId, SpaceId, SplitId, TabId, TerminalId};
 use tokio::sync::{Mutex, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -39,22 +40,22 @@ use topic_view::{
 /// Acyclic observable workbench scene snapshot broadcast by [`LayoutClient`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutSceneView {
-    pub core_id: String,
+    pub core_id: CoreId,
     pub version: u64,
     pub model: LayoutModel,
-    pub places: BTreeMap<String, String>,
+    pub places: BTreeMap<SpaceId, String>,
     pub home: Option<String>,
-    pub pending_repositories: Vec<String>,
-    pub repositories: BTreeMap<String, SpaceRepositoryInfo>,
-    pub active_space_id: Option<String>,
-    pub active_tab_id: Option<String>,
-    pub focused_pane_id: Option<String>,
-    pub zoomed_pane_id: Option<String>,
-    pub waiting_pane_ids: Vec<String>,
-    pub closing_pane_ids: Vec<String>,
+    pub pending_repositories: Vec<SpaceId>,
+    pub repositories: BTreeMap<SpaceId, SpaceRepositoryInfo>,
+    pub active_space_id: Option<SpaceId>,
+    pub active_tab_id: Option<TabId>,
+    pub focused_pane_id: Option<PaneId>,
+    pub zoomed_pane_id: Option<PaneId>,
+    pub waiting_pane_ids: Vec<PaneId>,
+    pub closing_pane_ids: Vec<PaneId>,
     /// Orders native pane-edit frames against the NSH scene handoff.
     pub pane_edit_frame: u64,
-    pub visible_pane_ids: Vec<String>,
+    pub visible_pane_ids: Vec<PaneId>,
     pub peek: Option<PeekSession>,
     pub divider_drag: Option<DividerDragSession>,
     pub pane_resize: Option<PaneResizeSession>,
@@ -64,7 +65,7 @@ pub struct LayoutSceneView {
     pub undo_toast: Option<UndoToastState>,
     pub closed_history_len: usize,
     /// Terminals of closes, from the close on. No list shows them any more.
-    pub closing_terminal_ids: Vec<String>,
+    pub closing_terminal_ids: Vec<TerminalId>,
     pub chrome: WindowChromeMetrics,
     pub theme: ThemeMode,
     pub window_title: String,
@@ -77,10 +78,10 @@ const KEEP_FOCUS: u64 = u64::MAX;
 
 struct ClientState {
     machine: WorkbenchSceneMachine,
-    places: BTreeMap<String, String>,
+    places: BTreeMap<SpaceId, String>,
     home: Option<String>,
-    pending_repositories: Vec<String>,
-    repositories: BTreeMap<String, SpaceRepositoryInfo>,
+    pending_repositories: Vec<SpaceId>,
+    repositories: BTreeMap<SpaceId, SpaceRepositoryInfo>,
     topic_view: Option<Value>,
     cursor: Option<LayoutTopicCursor>,
     coalescer: CloseCoalescer,
@@ -91,17 +92,17 @@ struct ClientState {
 /// What a close needs to be undone and to say which Space went with it.
 struct CapturedClose {
     entry: ClosedEntry,
-    space_id: String,
+    space_id: SpaceId,
     space_name: String,
 }
 
 static NEXT_PANE_EDIT_FRAME: AtomicU64 = AtomicU64::new(1);
 
 type PaneEditPresenter = Box<dyn Fn(&LayoutSceneView) + Send + Sync>;
-type TerminalTitle = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
+type TerminalTitle = Box<dyn Fn(&TerminalId) -> Option<String> + Send + Sync>;
 
 struct ClientInner {
-    core_id: String,
+    core_id: CoreId,
     config: LayoutClientConfig,
     transport: Arc<dyn LayoutTransportPort>,
     history_store: Arc<dyn ClosedHistoryStore>,
@@ -121,15 +122,21 @@ pub struct LayoutClient {
     inner: Arc<ClientInner>,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+enum PreviewKey {
+    Split(PaneId),
+    Close(Uuid),
+}
+
 struct PendingPaneEdit {
-    key: String,
+    key: PreviewKey,
     intent: LayoutIntent,
     focus_revision: u64,
     target_binding: Option<PaneContent>,
 }
 
 /// Clears the local projection even when the caller cancels its edit future.
-struct PendingPaneEditGuard<'a>(&'a LayoutClient, String);
+struct PendingPaneEditGuard<'a>(&'a LayoutClient, PreviewKey);
 
 impl Drop for PendingPaneEditGuard<'_> {
     fn drop(&mut self) {
@@ -153,7 +160,7 @@ impl Drop for PendingPaneEditGuard<'_> {
                 || matches!(&edit.intent, LayoutIntent::CreateTerminal {
                     placement: CreateTerminalPlacement::SplitCurrentDirectory { pane_id, .. },
                     ..
-                } if invalidated.contains(pane_id));
+                } if invalidated.iter().any(|key| matches!(key, PreviewKey::Split(id) if id == pane_id)));
             // Descendants necessarily appear after their predecessor.
             if rejected {
                 invalidated.push(edit.key.clone());
@@ -170,7 +177,7 @@ impl LayoutClient {
     /// Connects a `LayoutClient` backed by `EnvironmentClient` (production path).
     pub async fn connect_environment(
         env: EnvironmentClient,
-        core_id: String,
+        core_id: CoreId,
         history_store: Arc<dyn ClosedHistoryStore>,
         config: LayoutClientConfig,
     ) -> Result<Self, LayoutClientError> {
@@ -181,7 +188,7 @@ impl LayoutClient {
 
     /// Creates a `LayoutClient` with injected transport & history ports (S2 fake-port seam).
     pub async fn connect_with_ports(
-        core_id: String,
+        core_id: CoreId,
         transport: Arc<dyn LayoutTransportPort>,
         history_store: Arc<dyn ClosedHistoryStore>,
         config: LayoutClientConfig,
@@ -228,7 +235,7 @@ impl LayoutClient {
 
     /// Creates an in-memory offline/standalone `LayoutClient` helper with default memory history store.
     pub async fn connect_with_transport(
-        core_id: String,
+        core_id: CoreId,
         transport: Arc<dyn LayoutTransportPort>,
         config: LayoutClientConfig,
     ) -> Result<Self, LayoutClientError> {
@@ -242,7 +249,7 @@ impl LayoutClient {
     }
 
     #[must_use]
-    pub fn core_id(&self) -> &str {
+    pub fn core_id(&self) -> &CoreId {
         &self.inner.core_id
     }
 
@@ -275,25 +282,25 @@ impl LayoutClient {
     /// Tells the notice of a close what the terminals are called on screen.
     pub fn set_terminal_title(
         &self,
-        title_of: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
+        title_of: impl Fn(&TerminalId) -> Option<String> + Send + Sync + 'static,
     ) {
         let _ = self.inner.terminal_title.set(Box::new(title_of));
     }
 
-    fn terminal_title(&self, terminal_id: &str) -> Option<String> {
+    fn terminal_title(&self, terminal_id: &TerminalId) -> Option<String> {
         self.inner.terminal_title.get()?(terminal_id)
     }
 
     /// Returns the terminal ID currently eligible for `Copy terminal ID` (`DP-049`).
     #[must_use]
-    pub fn active_copy_terminal_id(&self) -> Option<String> {
+    pub fn active_copy_terminal_id(&self) -> Option<TerminalId> {
         self.inner
             .state
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .machine
             .active_copy_terminal_id()
-            .map(str::to_owned)
+            .cloned()
     }
 
     /// Refreshes the layout snapshot via `LayoutService/ReadLayout`.
@@ -385,7 +392,7 @@ impl LayoutClient {
             None
         };
         _serial = self.inner.edit_lock.lock().await;
-        let preview_key = preview.as_ref().map(|preview| preview.1.as_str());
+        let preview_key = preview.as_ref().map(|preview| &preview.1);
         if self.inner.shutdown.is_cancelled() {
             return Err(LayoutClientError::Closed);
         }
@@ -408,7 +415,7 @@ impl LayoutClient {
         &self,
         intent: LayoutIntent,
         version: Option<u64>,
-        preview_key: Option<&str>,
+        preview_key: Option<&PreviewKey>,
         focus_revision: Option<u64>,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         if self.inner.shutdown.is_cancelled() {
@@ -458,7 +465,7 @@ impl LayoutClient {
                         let index = guard
                             .pending_pane_edits
                             .iter()
-                            .position(|edit| edit.key == key)?;
+                            .position(|edit| edit.key == *key)?;
                         (!obsolete).then(|| guard.pending_pane_edits.remove(index))
                     });
                     let selection_changed = settled
@@ -486,7 +493,7 @@ impl LayoutClient {
                     if let Some(restored_loc) = restored {
                         let target = match &intent {
                             LayoutIntent::RestoreClosed { entry } => {
-                                entry.focused_pane_id.as_deref().filter(|id| {
+                                entry.focused_pane_id.as_ref().filter(|id| {
                                     guard
                                         .machine
                                         .model()
@@ -501,13 +508,13 @@ impl LayoutClient {
                             .machine
                             .focus_pane(target.unwrap_or(&restored_loc.pane_id));
                     } else if let Some(pane_id) =
-                        focused_pane_id.as_deref().or(created_pane_id.as_deref())
+                        focused_pane_id.as_ref().or(created_pane_id.as_ref())
                     {
                         if guard.machine.focus_pane(pane_id) && split_settled {
                             guard.machine.clear_pane_zoom();
                         }
-                    } else if let Some(tab_id) = created_tab_id.as_deref()
-                        && let Some(space_id) = guard.machine.active_space_id().map(str::to_owned)
+                    } else if let Some(tab_id) = created_tab_id.as_ref()
+                        && let Some(space_id) = guard.machine.active_space_id().cloned()
                     {
                         let _ = guard.machine.select_tab(&space_id, tab_id);
                     }
@@ -546,7 +553,7 @@ impl LayoutClient {
         run: TerminalLaunch,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         let intent = LayoutIntent::CreateTerminal {
-            id: Uuid::new_v4().to_string(),
+            id: new_intent_id(),
             placement: CreateTerminalPlacement::Space {
                 name: name.clone(),
                 folder,
@@ -563,7 +570,7 @@ impl LayoutClient {
     /// an agent preset (`DP-063`).
     pub async fn create_tab(
         &self,
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         run: TerminalLaunch,
         name: Option<String>,
     ) -> Result<LayoutEditResult, LayoutClientError> {
@@ -579,7 +586,7 @@ impl LayoutClient {
             },
         };
         let intent = LayoutIntent::CreateTerminal {
-            id: Uuid::new_v4().to_string(),
+            id: new_intent_id(),
             placement,
             run,
             worktree: None,
@@ -592,7 +599,7 @@ impl LayoutClient {
     /// Splits the named pane or the current terminal pane in the active tab.
     pub async fn create_split(
         &self,
-        target_pane_id: Option<&str>,
+        target_pane_id: Option<&PaneId>,
         direction: SplitDirection,
         run: TerminalLaunch,
         name: Option<String>,
@@ -605,15 +612,15 @@ impl LayoutClient {
     /// belong to the edit from its first visible frame. The callback must not call this client.
     pub async fn create_split_with_preview(
         &self,
-        target_pane_id: Option<&str>,
+        target_pane_id: Option<&PaneId>,
         direction: SplitDirection,
         run: TerminalLaunch,
         name: Option<String>,
-        on_queued: impl FnOnce(&str),
+        on_queued: impl FnOnce(&PaneId),
     ) -> Result<Option<LayoutEditResult>, LayoutClientError> {
         // Drop the projection before releasing the writer, including on cancellation.
         let _serial;
-        let (mut intent, preview, operation_id) = {
+        let (mut intent, preview, operation_id, predicted_pane) = {
             let mut state = self
                 .inner
                 .state
@@ -632,14 +639,10 @@ impl LayoutClient {
             {
                 return Ok(None);
             }
-            let id = Uuid::new_v4().to_string();
-            let key = id
-                .parse()
-                .ok()
-                .and_then(|id| core_layout::layout_ids(&id))
+            let id = new_intent_id();
+            let key = core_layout::layout_ids(&id)
                 .ok_or_else(split_target_changed)?
-                .pane_id
-                .into_inner();
+                .pane_id;
             let intent = LayoutIntent::CreateTerminal {
                 id: id.clone(),
                 placement: CreateTerminalPlacement::SplitCurrentDirectory {
@@ -647,7 +650,7 @@ impl LayoutClient {
                     tab_id: tab.id.clone(),
                     pane_id: pane.id.clone(),
                     direction,
-                    terminal: pane.terminal_id().map(str::to_owned),
+                    terminal: pane.terminal_id().cloned(),
                 },
                 run,
                 worktree: None,
@@ -657,13 +660,18 @@ impl LayoutClient {
             on_queued(&key);
             let focus_revision = state.focus_revision;
             state.pending_pane_edits.push(PendingPaneEdit {
-                key: key.clone(),
+                key: PreviewKey::Split(key.clone()),
                 intent: intent.clone(),
                 focus_revision,
                 target_binding: None,
             });
             self.publish_locked(&state);
-            (intent, PendingPaneEditGuard(self, key), id)
+            (
+                intent,
+                PendingPaneEditGuard(self, PreviewKey::Split(key.clone())),
+                id,
+                key,
+            )
         };
         _serial = self.inner.edit_lock.lock().await;
         if let LayoutIntent::CreateTerminal {
@@ -694,17 +702,20 @@ impl LayoutClient {
                 .iter()
                 .any(|edit| edit.key == preview.1)
                 || source.is_none()
-                || terminal.as_deref().is_some_and(|id| source != Some(id))
+                || terminal.as_ref().is_some_and(|id| source != Some(id))
             {
                 return Err(split_target_changed());
             }
-            *terminal = source.map(str::to_owned);
+            *terminal = source.cloned();
         }
         let outcome = match self.edit_locked(intent, None, Some(&preview.1), None).await {
             Err(error) if is_unconfirmed_edit(&error) => {
                 // Keep this separate from a write receipt: pending input still requires
                 // the normal confirmation path.
-                if self.verify_split_placement(&operation_id, &preview.1).await {
+                if self
+                    .verify_split_placement(&operation_id, &predicted_pane)
+                    .await
+                {
                     return Err(LayoutClientError::SplitPlacementVerified);
                 }
                 return Err(error);
@@ -717,7 +728,11 @@ impl LayoutClient {
         Ok(Some(outcome))
     }
 
-    async fn verify_split_placement(&self, operation_id: &str, pane_id: &str) -> bool {
+    async fn verify_split_placement(
+        &self,
+        operation_id: &LayoutIntentId,
+        pane_id: &PaneId,
+    ) -> bool {
         let Ok(mut read) = self
             .inner
             .transport
@@ -727,14 +742,14 @@ impl LayoutClient {
             return false;
         };
         let verified = read.verified_create_placement.take().filter(|proof| {
-            proof.operation_id == operation_id
-                && proof.pane_id == pane_id
+            proof.operation_id == *operation_id
+                && proof.pane_id == *pane_id
                 && read
                     .document
                     .model
                     .locate_pane(pane_id)
                     .and_then(|(_, _, pane)| pane.terminal_id())
-                    == Some(proof.terminal_id.as_str())
+                    == Some(&proof.terminal_id)
         });
         let scene = self.apply_layout_read(read);
         verified.is_some_and(|proof| {
@@ -742,14 +757,14 @@ impl LayoutClient {
                 .model
                 .locate_pane(pane_id)
                 .and_then(|(_, _, pane)| pane.terminal_id())
-                == Some(proof.terminal_id.as_str())
+                == Some(&proof.terminal_id)
         })
     }
 
     /// Starts an agent preset terminal from the Create menu (`DP-063`).
     pub async fn create_agent_tab(
         &self,
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         preset: AgentPreset,
         prompt: String,
         name: Option<String>,
@@ -766,7 +781,7 @@ impl LayoutClient {
             },
         };
         self.edit_cas(LayoutIntent::CreateTerminal {
-            id: Uuid::new_v4().to_string(),
+            id: new_intent_id(),
             placement,
             run: TerminalLaunch::AgentPreset { preset, prompt },
             worktree: None,
@@ -779,15 +794,15 @@ impl LayoutClient {
     /// Places an existing `terminal` into a split next to `pane_id`.
     pub async fn split_existing_terminal(
         &self,
-        target: (String, String, String),
-        terminal: String,
+        target: (SpaceId, TabId, PaneId),
+        terminal: TerminalId,
         direction: SplitDirection,
         title: Option<String>,
-        on_queued: impl FnOnce(&str),
+        on_queued: impl FnOnce(&PaneId),
     ) -> Result<LayoutEditResult, LayoutClientError> {
         let _serial;
         let (space_id, tab_id, pane_id) = target;
-        let id = Uuid::new_v4().to_string();
+        let id = new_intent_id();
         let (intent, preview) = {
             let mut state = self
                 .inner
@@ -812,15 +827,16 @@ impl LayoutClient {
                 direction,
                 title,
             };
-            let key = id
-                .parse()
-                .ok()
-                .and_then(|id| core_layout::layout_ids(&id))
+            let key = core_layout::layout_ids(&id)
                 .ok_or_else(split_target_changed)?
-                .pane_id
-                .into_inner();
+                .pane_id;
             on_queued(&key);
-            let preview = self.queue_bound_preview(&mut state, intent.clone(), key, Some(target));
+            let preview = self.queue_bound_preview(
+                &mut state,
+                intent.clone(),
+                PreviewKey::Split(key),
+                Some(target),
+            );
             (intent, preview)
         };
         _serial = self.inner.edit_lock.lock().await;
@@ -837,14 +853,14 @@ impl LayoutClient {
     /// that Tab that already shows it (Decision 0081).
     pub async fn open_file_pane(
         &self,
-        target: (String, String, String),
+        target: (SpaceId, TabId, PaneId),
         path: String,
         direction: SplitDirection,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         let (space_id, tab_id, pane_id) = target;
         let outcome = self
             .edit_cas(LayoutIntent::OpenFilePane {
-                id: Uuid::new_v4().to_string(),
+                id: new_intent_id(),
                 space_id,
                 tab_id,
                 pane_id,
@@ -861,9 +877,9 @@ impl LayoutClient {
     /// Closes a pane, recording a persisted `ClosedEntry` when `disposition == Keep` (`DP-060`).
     pub async fn close_pane(
         &self,
-        space_id: String,
-        tab_id: String,
-        pane_id: String,
+        space_id: SpaceId,
+        tab_id: TabId,
+        pane_id: PaneId,
         disposition: CloseDisposition,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         let _serial;
@@ -889,7 +905,7 @@ impl LayoutClient {
             .edit_locked(
                 intent,
                 None,
-                preview.as_ref().map(|preview| preview.1.as_str()),
+                preview.as_ref().map(|preview| &preview.1),
                 None,
             )
             .await?;
@@ -906,8 +922,8 @@ impl LayoutClient {
     /// Closes a tab, recording a persisted `ClosedEntry` when `disposition == Keep` (`DP-060`).
     pub async fn close_tab(
         &self,
-        space_id: String,
-        tab_id: String,
+        space_id: SpaceId,
+        tab_id: TabId,
         disposition: CloseDisposition,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         let _serial = self.inner.edit_lock.lock().await;
@@ -943,8 +959,8 @@ impl LayoutClient {
     /// When a tab does not close, the ones before it stay closed and can be undone.
     pub async fn close_space(
         &self,
-        space_id: String,
-        is_agent: impl Fn(&str) -> bool,
+        space_id: SpaceId,
+        is_agent: impl Fn(&TerminalId) -> bool,
     ) -> Result<(), LayoutClientError> {
         let _serial = self.inner.edit_lock.lock().await;
         let tabs = {
@@ -959,12 +975,12 @@ impl LayoutClient {
                     message: String::from("This Space is no longer open."),
                 });
             };
-            let mut tabs: Vec<String> = space.tabs.iter().map(|tab| tab.id.clone()).collect();
+            let mut tabs: Vec<TabId> = space.tabs.iter().map(|tab| tab.id.clone()).collect();
             // The tab in front goes last, so nothing flashes by and an undo starts with it.
             let front = guard.machine.front_tab_in_space(&space_id);
             let front = tabs
                 .iter()
-                .position(|id| Some(id.as_str()) == front)
+                .position(|id| Some(id) == front)
                 .unwrap_or_default();
             if front < tabs.len() {
                 let front = tabs.remove(front);
@@ -1156,8 +1172,8 @@ impl LayoutClient {
     /// Renames a Space or Tab.
     pub async fn rename_space_or_tab(
         &self,
-        space_id: String,
-        tab_id: Option<String>,
+        space_id: SpaceId,
+        tab_id: Option<TabId>,
         name: String,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         self.edit_cas(LayoutIntent::Rename {
@@ -1171,9 +1187,9 @@ impl LayoutClient {
     /// Renames a Pane without mutating the native window title (`DP-059`).
     pub async fn rename_pane(
         &self,
-        space_id: String,
-        tab_id: String,
-        pane_id: String,
+        space_id: SpaceId,
+        tab_id: TabId,
+        pane_id: PaneId,
         name: String,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         self.edit_cas(LayoutIntent::RenamePane {
@@ -1189,7 +1205,7 @@ impl LayoutClient {
     /// empty name lets it follow its program again. Nothing else comes to the front.
     pub async fn rename_terminal(
         &self,
-        terminal_id: &str,
+        terminal_id: &TerminalId,
         name: String,
     ) -> Result<(), LayoutClientError> {
         let place = self.with_current_view(|view| {
@@ -1231,8 +1247,8 @@ impl LayoutClient {
 
     /// Ends a program through the panes that show it, so its place goes with it. Returns `false`
     /// when no tab shows it.
-    pub async fn end_terminal(&self, terminal_id: &str) -> Result<bool, LayoutClientError> {
-        let places: Vec<(String, String, String)> = self.with_current_view(|view| {
+    pub async fn end_terminal(&self, terminal_id: &TerminalId) -> Result<bool, LayoutClientError> {
+        let places: Vec<(SpaceId, TabId, PaneId)> = self.with_current_view(|view| {
             let tabs = view
                 .model
                 .spaces
@@ -1270,8 +1286,8 @@ impl LayoutClient {
     /// Reorders a Tab inside a Space.
     pub async fn move_tab(
         &self,
-        space_id: String,
-        tab_id: String,
+        space_id: SpaceId,
+        tab_id: TabId,
         index: usize,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         self.edit_cas(LayoutIntent::MoveTab {
@@ -1285,13 +1301,13 @@ impl LayoutClient {
     /// Moves or swaps a pane inside a Tab.
     pub async fn move_pane(
         &self,
-        space_id: String,
-        tab_id: String,
-        pane_id: String,
+        space_id: SpaceId,
+        tab_id: TabId,
+        pane_id: PaneId,
         target: MovePaneTarget,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         self.edit_cas(LayoutIntent::MovePane {
-            id: Some(Uuid::new_v4().to_string()),
+            id: Some(new_intent_id()),
             space_id,
             tab_id,
             pane_id,
@@ -1304,10 +1320,10 @@ impl LayoutClient {
     /// terminal process or recording an undo-close toast (SIGO-1110).
     pub async fn move_pane_to_tab(
         &self,
-        space_id: String,
-        source_tab_id: String,
-        pane_id: String,
-        target_tab_id: String,
+        space_id: SpaceId,
+        source_tab_id: TabId,
+        pane_id: PaneId,
+        target_tab_id: TabId,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         let source = PaneSource {
             space_id: &space_id,
@@ -1324,9 +1340,9 @@ impl LayoutClient {
     /// its terminal process or recording an undo-close toast (SIGO-1110).
     pub async fn detach_pane_to_new_tab(
         &self,
-        space_id: String,
-        source_tab_id: String,
-        pane_id: String,
+        space_id: SpaceId,
+        source_tab_id: TabId,
+        pane_id: PaneId,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         let source = PaneSource {
             space_id: &space_id,
@@ -1341,8 +1357,8 @@ impl LayoutClient {
 
     async fn transfer_pane(
         &self,
-        space_id: &str,
-        plan: impl FnOnce(&LayoutModel, &str) -> Result<PaneTransfer, PaneTransferError>,
+        space_id: &SpaceId,
+        plan: impl FnOnce(&LayoutModel, &LayoutIntentId) -> Result<PaneTransfer, PaneTransferError>,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         let invalid = |message: String| LayoutClientError::Domain {
             code: String::from("invalid_input"),
@@ -1354,7 +1370,7 @@ impl LayoutClient {
                 .state
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            plan(guard.machine.model(), &Uuid::new_v4().to_string())
+            plan(guard.machine.model(), &new_intent_id())
         }
         .map_err(|err| invalid(err.to_string()))?;
         let mut last = None;
@@ -1381,9 +1397,9 @@ impl LayoutClient {
     /// Persists explicit split weights via `LayoutService/EditLayout`.
     pub async fn resize_split(
         &self,
-        space_id: String,
-        tab_id: String,
-        split_id: String,
+        space_id: SpaceId,
+        tab_id: TabId,
+        split_id: SplitId,
         sizes: Vec<SplitChildSize>,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         self.edit_cas(LayoutIntent::ResizeSplit {
@@ -1398,7 +1414,7 @@ impl LayoutClient {
     /// Begins a live divider drag without issuing any RPC (`DP-052`, `DP-073`, `DP-074`).
     pub fn begin_divider_drag(
         &self,
-        split_id: &str,
+        split_id: &SplitId,
         divider_index: usize,
         writer_mode: bool,
     ) -> bool {
@@ -1447,7 +1463,7 @@ impl LayoutClient {
     }
 
     /// Starts keyboard Resize mode on `pane_id`, or on the focused pane (decision 0183).
-    pub fn begin_pane_resize(&self, pane_id: Option<&str>, writer_mode: bool) -> bool {
+    pub fn begin_pane_resize(&self, pane_id: Option<&PaneId>, writer_mode: bool) -> bool {
         let mut started = false;
         self.mutate_scene(|m| started = m.begin_pane_resize(pane_id, writer_mode));
         started
@@ -1495,7 +1511,7 @@ impl LayoutClient {
     }
 
     /// Local scene selection / navigation mutations (synchronous, zero RPCs).
-    pub fn select_space(&self, space_id: &str) -> LayoutSceneView {
+    pub fn select_space(&self, space_id: &SpaceId) -> LayoutSceneView {
         let mut state = self
             .inner
             .state
@@ -1507,7 +1523,7 @@ impl LayoutClient {
         self.publish_locked(&state)
     }
 
-    pub fn select_tab(&self, space_id: &str, tab_id: &str) -> LayoutSceneView {
+    pub fn select_tab(&self, space_id: &SpaceId, tab_id: &TabId) -> LayoutSceneView {
         let mut state = self
             .inner
             .state
@@ -1525,7 +1541,7 @@ impl LayoutClient {
         })
     }
 
-    pub fn focus_pane(&self, pane_id: &str) -> LayoutSceneView {
+    pub fn focus_pane(&self, pane_id: &PaneId) -> LayoutSceneView {
         let mut state = self
             .inner
             .state
@@ -1533,22 +1549,22 @@ impl LayoutClient {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let waiting = self.with_current_view(|view| {
             view.waiting_pane_ids.iter().any(|id| id == pane_id)
-                && view.active_tab_id.as_deref().is_some_and(|tab| {
+                && view.active_tab_id.as_ref().is_some_and(|tab| {
                     view.model
                         .locate_pane(pane_id)
-                        .is_some_and(|(_, owner, _)| owner.id == tab)
+                        .is_some_and(|(_, owner, _)| owner.id == *tab)
                 })
         });
         Self::apply_pane_focus(&mut state, pane_id, waiting);
         self.publish_locked(&state)
     }
 
-    fn apply_pane_focus(state: &mut ClientState, pane_id: &str, waiting: bool) {
+    fn apply_pane_focus(state: &mut ClientState, pane_id: &PaneId, waiting: bool) {
         if waiting {
             if let Some(pending) = state
                 .pending_pane_edits
                 .iter_mut()
-                .find(|edit| edit.key == pane_id)
+                .find(|edit| matches!(&edit.key, PreviewKey::Split(id) if id == pane_id))
             {
                 state.focus_revision += 1;
                 pending.focus_revision = state.focus_revision;
@@ -1559,7 +1575,7 @@ impl LayoutClient {
     }
 
     /// Records a pointer focus change from the visible native terminal surface.
-    pub fn focus_visible_pane(&self, pane_id: &str) {
+    pub fn focus_visible_pane(&self, pane_id: &PaneId) {
         let mut guard = self
             .inner
             .state
@@ -1581,7 +1597,7 @@ impl LayoutClient {
         }
     }
 
-    pub fn focus_terminal(&self, terminal_id: &str) -> LayoutSceneView {
+    pub fn focus_terminal(&self, terminal_id: &TerminalId) -> LayoutSceneView {
         self.mutate_scene(|m| {
             let _ = m.focus_terminal(terminal_id);
         })
@@ -1597,7 +1613,7 @@ impl LayoutClient {
 
     fn navigate_pane_focus(
         &self,
-        navigate: impl FnOnce(&mut WorkbenchSceneMachine) -> Option<String>,
+        navigate: impl FnOnce(&mut WorkbenchSceneMachine) -> Option<PaneId>,
     ) -> LayoutSceneView {
         let mut state = self
             .inner
@@ -1627,9 +1643,9 @@ impl LayoutClient {
     )]
     pub fn open_peek(
         &self,
-        terminal_id: String,
+        terminal_id: TerminalId,
         title: String,
-        parent: Option<(String, String)>,
+        parent: Option<(TerminalId, String)>,
         status: AgentState,
         initial_cols: u16,
         initial_rows: u16,
@@ -1680,7 +1696,7 @@ impl LayoutClient {
 
     pub fn peek_browse_helper(
         &self,
-        helper_terminal_id: String,
+        helper_terminal_id: TerminalId,
         helper_title: String,
         helper_status: AgentState,
     ) -> LayoutSceneView {
@@ -1708,7 +1724,7 @@ impl LayoutClient {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let intent = guard
                 .machine
-                .pin_peek_into_workbench(Uuid::new_v4().to_string(), direction);
+                .pin_peek_into_workbench(new_intent_id(), direction);
             let _ = self.publish_locked(&guard);
             intent
         };
@@ -1745,7 +1761,7 @@ impl LayoutClient {
     /// Takes the terminals that closes left to end. Call [`Self::ending_failed`] for those that
     /// did not.
     #[must_use]
-    pub fn start_ending(&self) -> Vec<String> {
+    pub fn start_ending(&self) -> Vec<TerminalId> {
         self.inner
             .state
             .write()
@@ -1755,7 +1771,7 @@ impl LayoutClient {
     }
 
     /// Puts `terminals` back on the lists, because ending them did not work.
-    pub fn ending_failed(&self, terminals: &[String]) -> LayoutSceneView {
+    pub fn ending_failed(&self, terminals: &[TerminalId]) -> LayoutSceneView {
         self.mutate_scene(|machine| machine.ending_failed(terminals))
     }
 
@@ -1778,9 +1794,9 @@ impl LayoutClient {
 
     fn capture_entry(
         &self,
-        space_id: &str,
-        tab_id: &str,
-        pane_id: Option<&str>,
+        space_id: &SpaceId,
+        tab_id: &TabId,
+        pane_id: Option<&PaneId>,
     ) -> Option<CapturedClose> {
         let guard = self
             .inner
@@ -1790,14 +1806,14 @@ impl LayoutClient {
         let raw = guard.machine.document().raw.as_ref()?;
         let mut entry = capture_closed_entry(
             raw,
-            Uuid::new_v4().to_string(),
+            new_intent_id(),
             space_id,
             tab_id,
             pane_id,
             |terminal_id| self.terminal_title(terminal_id),
         )?;
         if entry.is_tab {
-            entry.focused_pane_id = guard.machine.focused_pane_in_tab(tab_id).map(str::to_owned);
+            entry.focused_pane_id = guard.machine.focused_pane_in_tab(tab_id).cloned();
         }
         let index = entry.space_index;
         let space = guard.machine.model().spaces.get(index)?;
@@ -1877,7 +1893,7 @@ impl LayoutClient {
         Some(self.queue_bound_preview(
             &mut state,
             intent,
-            Uuid::new_v4().to_string(),
+            PreviewKey::Close(Uuid::new_v4()),
             target_binding,
         ))
     }
@@ -1886,7 +1902,7 @@ impl LayoutClient {
         &self,
         state: &mut ClientState,
         intent: LayoutIntent,
-        key: String,
+        key: PreviewKey,
         target_binding: Option<PaneContent>,
     ) -> PendingPaneEditGuard<'_> {
         state.pending_pane_edits.push(PendingPaneEdit {
@@ -1899,7 +1915,7 @@ impl LayoutClient {
         PendingPaneEditGuard(self, key)
     }
 
-    fn version_for_edit(&self, preview_key: Option<&str>) -> Option<u64> {
+    fn version_for_edit(&self, preview_key: Option<&PreviewKey>) -> Option<u64> {
         let state = self
             .inner
             .state
@@ -1909,7 +1925,7 @@ impl LayoutClient {
             let edit = state
                 .pending_pane_edits
                 .iter()
-                .find(|edit| edit.key == key)?;
+                .find(|edit| edit.key == *key)?;
             if !edit.matches_target(state.machine.model()) {
                 return None;
             }
@@ -2036,7 +2052,7 @@ impl LayoutClient {
         if frame.caught_up && frame.document.is_none() && frame.patch_json.is_none() {
             return;
         }
-        if !frame.core_id.is_empty() && frame.core_id != self.inner.core_id {
+        if frame.core_id.is_some_and(|core| core != self.inner.core_id) {
             return;
         }
         if let Some(doc) = frame.document {
@@ -2083,11 +2099,22 @@ impl LayoutClient {
     }
 }
 
-fn selection(scene: &WorkbenchSceneMachine) -> (Option<String>, Option<String>, Option<String>) {
+#[expect(
+    clippy::expect_used,
+    reason = "a UUID is a valid opaque layout intent identifier"
+)]
+fn new_intent_id() -> LayoutIntentId {
+    Uuid::new_v4()
+        .to_string()
+        .parse()
+        .expect("valid layout intent UUID")
+}
+
+fn selection(scene: &WorkbenchSceneMachine) -> (Option<SpaceId>, Option<TabId>, Option<PaneId>) {
     (
-        scene.active_space_id().map(str::to_owned),
-        scene.active_tab_id().map(str::to_owned),
-        scene.focused_pane_id().map(str::to_owned),
+        scene.active_space_id().cloned(),
+        scene.active_tab_id().cloned(),
+        scene.focused_pane_id().cloned(),
     )
 }
 
@@ -2121,7 +2148,7 @@ impl PendingPaneEdit {
     }
 }
 
-fn bound_target(intent: &LayoutIntent) -> Option<(&str, &str, &str)> {
+fn bound_target(intent: &LayoutIntent) -> Option<(&SpaceId, &TabId, &PaneId)> {
     match intent {
         LayoutIntent::ClosePane {
             space_id,
@@ -2154,7 +2181,7 @@ fn is_close(intent: &LayoutIntent) -> bool {
 
 fn project_pending_pane_edits(
     state: &ClientState,
-) -> (Option<WorkbenchSceneMachine>, Vec<String>, Vec<String>) {
+) -> (Option<WorkbenchSceneMachine>, Vec<PaneId>, Vec<PaneId>) {
     if state.pending_pane_edits.is_empty() {
         return (None, Vec::new(), Vec::new());
     }
@@ -2182,14 +2209,7 @@ fn project_pending_pane_edits(
                         terminal,
                     },
                 ..
-            } => Some((
-                id,
-                space_id,
-                tab_id,
-                pane_id,
-                direction,
-                terminal.as_deref(),
-            )),
+            } => Some((id, space_id, tab_id, pane_id, direction, terminal.as_ref())),
             LayoutIntent::SplitPane {
                 id,
                 space_id,
@@ -2200,22 +2220,16 @@ fn project_pending_pane_edits(
             } => Some((id, space_id, tab_id, pane_id, direction, None)),
             _ => None,
         };
-        if let Some((id, space_id, tab_id, pane_id, direction, terminal)) = split {
-            if document.model.locate_pane(&pending.key).is_some() {
+        if let Some((id, space_id, tab_id, pane_id, direction, terminal)) = split
+            && let PreviewKey::Split(key) = &pending.key
+        {
+            if document.model.locate_pane(key).is_some() {
                 continue;
             }
-            let (Ok(intent_id), Ok(space), Ok(tab), Ok(pane)) = (
-                id.parse(),
-                space_id.parse(),
-                tab_id.parse(),
-                pane_id.parse(),
-            ) else {
-                continue;
-            };
             let placement = core_layout::CreateTerminalPlacement::SplitCurrentDirectory {
-                space_id: space,
-                tab_id: tab,
-                pane_id: pane,
+                space_id: space_id.clone(),
+                tab_id: tab_id.clone(),
+                pane_id: pane_id.clone(),
                 direction: match direction {
                     SplitDirection::Right => core_layout::SplitDirection::Right,
                     SplitDirection::Down => core_layout::SplitDirection::Down,
@@ -2231,39 +2245,34 @@ fn project_pending_pane_edits(
                             .find_pane(pane_id)?
                             .terminal_id()
                     })
-                    .and_then(|terminal| terminal.parse().ok()),
+                    .cloned(),
             };
-            if let Some((raw, _)) = core_layout::preview_terminal_split(raw, &intent_id, &placement)
+            if let Some((raw, _)) = core_layout::preview_terminal_split(raw, id, &placement)
                 && let Ok(preview) =
                     VersionedLayoutDocument::from_value(document.version, Some(raw))
             {
                 projected.apply_document(preview);
             }
-            if projected.model().locate_pane(&pending.key).is_some() {
+            if projected.model().locate_pane(key).is_some() {
                 if follow_focus {
-                    projected.focus_pane(&pending.key);
+                    projected.focus_pane(key);
                     projected.clear_pane_zoom();
                 }
-                waiting.push(pending.key.clone());
+                waiting.push(key.clone());
             }
             continue;
         }
         if is_close(&pending.intent)
             && let Some((space_id, tab_id, pane_id)) = bound_target(&pending.intent)
         {
-            let (Ok(space), Ok(tab), Ok(pane)) =
-                (space_id.parse(), tab_id.parse(), pane_id.parse())
-            else {
-                continue;
-            };
             let result = core_layout::edit_layout_document(
                 document.version,
                 Some(raw),
                 document.version,
                 &core_layout::LayoutIntent::ClosePane {
-                    space_id: space,
-                    tab_id: tab,
-                    pane_id: pane,
+                    space_id: space_id.clone(),
+                    tab_id: tab_id.clone(),
+                    pane_id: pane_id.clone(),
                     disposition: None,
                 },
                 None,
@@ -2280,7 +2289,7 @@ fn project_pending_pane_edits(
     (Some(projected), waiting, closing)
 }
 
-fn build_view(core_id: &str, state: &ClientState, edit_write_count: u64) -> LayoutSceneView {
+fn build_view(core_id: &CoreId, state: &ClientState, edit_write_count: u64) -> LayoutSceneView {
     let (machine, waiting_pane_ids, closing_pane_ids) = project_pending_pane_edits(state);
     let machine = machine.as_ref().unwrap_or(&state.machine);
     LayoutSceneView {
@@ -2291,10 +2300,10 @@ fn build_view(core_id: &str, state: &ClientState, edit_write_count: u64) -> Layo
         home: state.home.clone(),
         pending_repositories: state.pending_repositories.clone(),
         repositories: state.repositories.clone(),
-        active_space_id: machine.active_space_id().map(str::to_owned),
-        active_tab_id: machine.active_tab_id().map(str::to_owned),
-        focused_pane_id: machine.focused_pane_id().map(str::to_owned),
-        zoomed_pane_id: machine.zoomed_pane_id().map(str::to_owned),
+        active_space_id: machine.active_space_id().cloned(),
+        active_tab_id: machine.active_tab_id().cloned(),
+        focused_pane_id: machine.focused_pane_id().cloned(),
+        zoomed_pane_id: machine.zoomed_pane_id().cloned(),
         waiting_pane_ids,
         closing_pane_ids,
         pane_edit_frame: 0,
@@ -2416,7 +2425,7 @@ mod tests {
     impl LayoutTransportPort for FakeLayoutServer {
         fn read_layout<'a>(
             &'a self,
-            _core_id: &'a str,
+            _core_id: &'a CoreId,
         ) -> BoxFuture<'a, Result<LayoutReadResult, LayoutClientError>> {
             self.read_count.fetch_add(1, AtomicOrdering::Relaxed);
             let doc = self.snapshot();
@@ -2434,16 +2443,13 @@ mod tests {
 
         fn read_create_placement<'a>(
             &'a self,
-            core_id: &'a str,
-            operation_id: &'a str,
+            core_id: &'a CoreId,
+            operation_id: &'a LayoutIntentId,
         ) -> BoxFuture<'a, Result<LayoutReadResult, LayoutClientError>> {
             Box::pin(async move {
                 let mut read = self.read_layout(core_id).await?;
                 if self.provide_create_proof {
-                    let pane_id = core_layout::layout_ids(&operation_id.parse().unwrap())
-                        .unwrap()
-                        .pane_id
-                        .into_inner();
+                    let pane_id = core_layout::layout_ids(operation_id).unwrap().pane_id;
                     if let Some(terminal) = read
                         .document
                         .model
@@ -2463,7 +2469,7 @@ mod tests {
 
         fn edit_layout<'a>(
             &'a self,
-            core_id: &'a str,
+            core_id: &'a CoreId,
             expected_version: u64,
             intent: LayoutIntent,
         ) -> BoxFuture<'a, Result<LayoutEditResult, LayoutClientError>> {
@@ -2493,7 +2499,7 @@ mod tests {
                 let started = matches!(intent, LayoutIntent::CreateTerminal { .. }).then(|| {
                     let n = self.next_terminal.fetch_add(1, AtomicOrdering::Relaxed);
                     StartedTerminal {
-                        address: format!("t{n}"),
+                        address: format!("t{n}").parse().unwrap(),
                         cwd: Some(String::from("/tmp")),
                     }
                 });
@@ -2529,9 +2535,9 @@ mod tests {
                         let snap = VersionedLayoutDocument::from_value(*v, d.clone()).unwrap();
                         let restored = matches!(intent, LayoutIntent::RestoreClosed { .. })
                             .then(|| {
-                                let pid = focused_pane_id.clone().unwrap_or_default();
+                                let pid = focused_pane_id.as_ref()?;
                                 snap.model
-                                    .locate_pane(&pid)
+                                    .locate_pane(pid)
                                     .map(|(sp, tb, p)| RestoredLocation {
                                         space_id: sp.id.clone(),
                                         tab_id: tb.id.clone(),
@@ -2543,7 +2549,7 @@ mod tests {
                             })
                             .flatten();
                         let _ = self.watch_tx.send(LayoutWatchFrame {
-                            core_id,
+                            core_id: Some(core_id),
                             document: Some(snap.clone()),
                             places: BTreeMap::new(),
                             home: Some(String::from("/tmp")),
@@ -2573,7 +2579,7 @@ mod tests {
 
         fn watch_layout(
             &self,
-            _core_ids: Vec<String>,
+            _core_ids: Vec<CoreId>,
             _resume_cursor: Option<LayoutTopicCursor>,
         ) -> BoxFuture<'_, Result<Box<dyn LayoutWatchStreamPort>, LayoutClientError>> {
             let rx = self.watch_tx.subscribe();
@@ -2617,21 +2623,21 @@ mod tests {
         fixture.provide_create_proof = provide_create_proof;
         let server = Arc::new(fixture);
         let client = LayoutClient::connect_with_transport(
-            "core-1".into(),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await
         .unwrap();
         server.lose_reply_once.store(1, AtomicOrdering::Release);
-        let mut pane_id = String::new();
+        let mut pane_id = None;
         let result = client
             .create_split_with_preview(
-                Some("p-right"),
+                Some(&PaneId::from_static("p-right")),
                 SplitDirection::Down,
                 TerminalLaunch::Shell,
                 None,
-                |id| pane_id = id.to_owned(),
+                |id| pane_id = Some(id.clone()),
             )
             .await;
         if provide_create_proof {
@@ -2646,10 +2652,15 @@ mod tests {
         }
         let view = client.snapshot();
         assert_eq!(
-            view.model.locate_pane(&pane_id).unwrap().2.terminal_id(),
+            view.model
+                .locate_pane(pane_id.as_ref().unwrap())
+                .unwrap()
+                .2
+                .terminal_id()
+                .map(TerminalId::as_str),
             Some("t10")
         );
-        assert_eq!(view.waiting_pane_ids, Vec::<String>::new());
+        assert_eq!(view.waiting_pane_ids, Vec::<PaneId>::new());
         assert_eq!(server.read_count.load(AtomicOrdering::Relaxed), 2);
         assert_eq!(server.next_terminal.load(AtomicOrdering::Relaxed), 11);
         assert_eq!(server.snapshot().version, 2);
@@ -2660,13 +2671,13 @@ mod tests {
     async fn keyboard_navigation_uses_the_pending_split_and_preserves_later_focus() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
-            "core-1".into(),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await
         .unwrap();
-        client.focus_pane("p-right");
+        client.focus_pane(&PaneId::from_static("p-right"));
         let (entered, resume) = server.pause_next_edit();
         let split_client = client.clone();
         let splitting = tokio::spawn(async move {
@@ -2677,26 +2688,45 @@ mod tests {
         entered.await.unwrap();
         let view = client.snapshot();
         let waiting = view.waiting_pane_ids[0].as_str();
-        assert_eq!(view.focused_pane_id.as_deref(), Some(waiting));
+        assert_eq!(
+            view.focused_pane_id.as_ref().map(PaneId::as_str),
+            Some(waiting)
+        );
         assert_eq!(view.focus_directions, [SplitDirection::Left]);
         assert_eq!(
             client
                 .focus_pane_direction(SplitDirection::Left)
                 .focused_pane_id
-                .as_deref(),
+                .as_ref()
+                .map(PaneId::as_str),
             Some("p-right")
         );
         assert_eq!(
-            client.step_pane_focus(1).focused_pane_id.as_deref(),
+            client
+                .step_pane_focus(1)
+                .focused_pane_id
+                .as_ref()
+                .map(PaneId::as_str),
             Some(waiting)
         );
         assert_eq!(
-            client.step_pane_focus(1).focused_pane_id.as_deref(),
+            client
+                .step_pane_focus(1)
+                .focused_pane_id
+                .as_ref()
+                .map(PaneId::as_str),
             Some("p-left")
         );
         resume.send(()).unwrap();
         splitting.await.unwrap().unwrap();
-        assert_eq!(client.snapshot().focused_pane_id.as_deref(), Some("p-left"));
+        assert_eq!(
+            client
+                .snapshot()
+                .focused_pane_id
+                .as_ref()
+                .map(PaneId::as_str),
+            Some("p-left")
+        );
         client.shutdown().await;
     }
 
@@ -2709,7 +2739,7 @@ mod tests {
         }));
         let server = Arc::new(FakeLayoutServer::new(document));
         let client = LayoutClient::connect_with_transport(
-            "core-1".into(),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
@@ -2720,7 +2750,7 @@ mod tests {
         let splitting = tokio::spawn(async move {
             split_client
                 .create_split(
-                    Some("p-left"),
+                    Some(&PaneId::from_static("p-left")),
                     SplitDirection::Right,
                     TerminalLaunch::Shell,
                     None,
@@ -2734,22 +2764,36 @@ mod tests {
             collapse_client
                 .collapse_finished_shell_if(
                     LayoutIntent::CollapseFinishedShell {
-                        space_id: "sp-1".into(),
-                        tab_id: "tb-1".into(),
-                        pane_id: "p-right".into(),
-                        terminal: "t2".into(),
+                        space_id: SpaceId::from_static("sp-1"),
+                        tab_id: TabId::from_static("tb-1"),
+                        pane_id: PaneId::from_static("p-right"),
+                        terminal: TerminalId::from_static("t2"),
                         created_ms: 10,
                         finished_ms: 20,
                     },
-                    || collapse_client.snapshot().active_tab_id.as_deref() == Some("tb-1"),
+                    || {
+                        collapse_client
+                            .snapshot()
+                            .active_tab_id
+                            .as_ref()
+                            .map(TabId::as_str)
+                            == Some("tb-1")
+                    },
                 )
                 .await
         });
         scenes
-            .wait_for(|view| view.closing_pane_ids.iter().any(|id| id == "p-right"))
+            .wait_for(|view| {
+                view.closing_pane_ids
+                    .iter()
+                    .any(|id| id.as_str() == "p-right")
+            })
             .await
             .unwrap();
-        client.select_tab("sp-1", "other-tab");
+        client.select_tab(
+            &SpaceId::from_static("sp-1"),
+            &TabId::from_static("other-tab"),
+        );
         resume.send(()).unwrap();
         splitting.await.unwrap().unwrap();
         assert!(matches!(
@@ -2757,7 +2801,13 @@ mod tests {
             LayoutEditResult::Settled { obsolete: true, .. }
         ));
         assert_eq!(server.snapshot().version, 2);
-        assert!(server.snapshot().model.locate_pane("p-right").is_some());
+        assert!(
+            server
+                .snapshot()
+                .model
+                .locate_pane(&PaneId::from_static("p-right"))
+                .is_some()
+        );
         client.shutdown().await;
     }
 
@@ -2765,7 +2815,7 @@ mod tests {
     async fn native_presenter_delivers_independent_closes_during_held_existing_split() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
@@ -2781,8 +2831,12 @@ mod tests {
         let splitting = tokio::spawn(async move {
             split_client
                 .split_existing_terminal(
-                    ("sp-1".into(), "tb-1".into(), "p-right".into()),
-                    "t3".into(),
+                    (
+                        SpaceId::from_static("sp-1"),
+                        TabId::from_static("tb-1"),
+                        PaneId::from_static("p-right"),
+                    ),
+                    TerminalId::from_static("t3"),
                     SplitDirection::Down,
                     None,
                     |_| {},
@@ -2802,9 +2856,9 @@ mod tests {
         let closing = tokio::spawn(async move {
             close_client
                 .close_pane(
-                    "sp-1".into(),
-                    "tb-1".into(),
-                    "p-left".into(),
+                    SpaceId::from_static("sp-1"),
+                    TabId::from_static("tb-1"),
+                    PaneId::from_static("p-left"),
                     CloseDisposition::Keep,
                 )
                 .await
@@ -2813,15 +2867,15 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(second.closing_pane_ids, ["p-left"]);
+        assert_eq!(second.closing_pane_ids, [PaneId::from_static("p-left")]);
         let collapse_client = client.clone();
         let collapsing = tokio::spawn(async move {
             collapse_client
                 .edit_cas(LayoutIntent::CollapseFinishedShell {
-                    space_id: "sp-1".into(),
-                    tab_id: "tb-1".into(),
-                    pane_id: "p-right".into(),
-                    terminal: "t2".into(),
+                    space_id: SpaceId::from_static("sp-1"),
+                    tab_id: TabId::from_static("tb-1"),
+                    pane_id: PaneId::from_static("p-right"),
+                    terminal: TerminalId::from_static("t2"),
                     created_ms: 123,
                     finished_ms: 456,
                 })
@@ -2831,7 +2885,13 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(third.closing_pane_ids, ["p-left", "p-right"]);
+        assert_eq!(
+            third.closing_pane_ids,
+            [
+                PaneId::from_static("p-left"),
+                PaneId::from_static("p-right")
+            ]
+        );
         assert_eq!(third.visible_pane_ids, std::slice::from_ref(waiting));
         assert_eq!(server.snapshot().version, 1);
         assert_eq!(third.closed_history_len, 0);
@@ -2847,11 +2907,12 @@ mod tests {
                 .locate_pane(waiting)
                 .unwrap()
                 .2
-                .terminal_id(),
+                .terminal_id()
+                .map(TerminalId::as_str),
             Some("t3")
         );
         assert_eq!(confirmed.closed_history_len, 1);
-        assert_eq!(confirmed.closing_pane_ids, Vec::<String>::new());
+        assert_eq!(confirmed.closing_pane_ids, Vec::<PaneId>::new());
         client.shutdown().await;
     }
 
@@ -2859,7 +2920,7 @@ mod tests {
     async fn finished_shell_preview_withdraws_when_cas_rebinds_its_pane() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
@@ -2871,10 +2932,10 @@ mod tests {
         let closing = tokio::spawn(async move {
             closing_client
                 .edit_cas(LayoutIntent::CollapseFinishedShell {
-                    space_id: String::from("sp-1"),
-                    tab_id: String::from("tb-1"),
-                    pane_id: String::from("p-left"),
-                    terminal: String::from("t1"),
+                    space_id: SpaceId::from_static("sp-1"),
+                    tab_id: TabId::from_static("tb-1"),
+                    pane_id: PaneId::from_static("p-left"),
+                    terminal: TerminalId::from_static("t1"),
                     created_ms: 123,
                     finished_ms: 456,
                 })
@@ -2882,8 +2943,8 @@ mod tests {
         });
         entered.await.unwrap();
         let preview = client.snapshot();
-        assert_eq!(preview.closing_pane_ids, ["p-left"]);
-        assert_eq!(preview.visible_pane_ids, ["p-right"]);
+        assert_eq!(preview.closing_pane_ids, [PaneId::from_static("p-left")]);
+        assert_eq!(preview.visible_pane_ids, [PaneId::from_static("p-right")]);
         assert_eq!(preview.closed_history_len, 0);
         assert!(preview.undo_toast.is_none());
 
@@ -2900,10 +2961,16 @@ mod tests {
         closing.await.unwrap().unwrap();
         let confirmed = client.snapshot();
         assert_eq!(confirmed.version, 2);
-        assert_eq!(confirmed.visible_pane_ids, ["p-left", "p-right"]);
+        assert_eq!(
+            confirmed.visible_pane_ids,
+            [
+                PaneId::from_static("p-left"),
+                PaneId::from_static("p-right")
+            ]
+        );
         assert_eq!(confirmed.closed_history_len, 0);
         assert!(confirmed.undo_toast.is_none());
-        assert_eq!(confirmed.closing_pane_ids, Vec::<String>::new());
+        assert_eq!(confirmed.closing_pane_ids, Vec::<PaneId>::new());
         assert_eq!(confirmed.edit_write_count, 0);
         client.shutdown().await;
     }
@@ -2912,7 +2979,7 @@ mod tests {
     async fn rejected_splits_restore_the_confirmed_scene() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
@@ -2936,9 +3003,18 @@ mod tests {
         ));
         let restored = client.snapshot();
         assert_eq!(restored.version, 1);
-        assert_eq!(restored.focused_pane_id.as_deref(), Some("p-left"));
-        assert_eq!(restored.visible_pane_ids, ["p-left", "p-right"]);
-        assert_eq!(restored.waiting_pane_ids, Vec::<String>::new());
+        assert_eq!(
+            restored.focused_pane_id.as_ref().map(PaneId::as_str),
+            Some("p-left")
+        );
+        assert_eq!(
+            restored.visible_pane_ids,
+            [
+                PaneId::from_static("p-left"),
+                PaneId::from_static("p-right")
+            ]
+        );
+        assert_eq!(restored.waiting_pane_ids, Vec::<PaneId>::new());
         assert_eq!(server.next_terminal.load(AtomicOrdering::Relaxed), 10);
     }
 
@@ -2946,7 +3022,7 @@ mod tests {
     async fn kept_close_collapses_locally_and_records_undo_only_after_confirmation() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
@@ -2957,46 +3033,58 @@ mod tests {
         let closing = tokio::spawn(async move {
             closing_client
                 .close_pane(
-                    String::from("sp-1"),
-                    String::from("tb-1"),
-                    String::from("p-left"),
+                    SpaceId::from_static("sp-1"),
+                    TabId::from_static("tb-1"),
+                    PaneId::from_static("p-left"),
                     CloseDisposition::Keep,
                 )
                 .await
         });
         entered.await.unwrap();
         let preview = client.snapshot();
-        assert_eq!(preview.visible_pane_ids, ["p-right"]);
+        assert_eq!(preview.visible_pane_ids, [PaneId::from_static("p-right")]);
         assert_eq!(preview.closed_history_len, 0);
         assert_eq!(preview.version, 1);
-        assert!(server.snapshot().model.locate_pane("p-left").is_some());
+        assert!(
+            server
+                .snapshot()
+                .model
+                .locate_pane(&PaneId::from_static("p-left"))
+                .is_some()
+        );
         confirm.send(()).unwrap();
         closing.await.unwrap().unwrap();
         let confirmed = client.snapshot();
-        assert_eq!(confirmed.visible_pane_ids, ["p-right"]);
+        assert_eq!(confirmed.visible_pane_ids, [PaneId::from_static("p-right")]);
         assert_eq!(confirmed.closed_history_len, 1);
-        assert_eq!(confirmed.closing_pane_ids, Vec::<String>::new());
-        assert!(server.snapshot().model.locate_pane("p-left").is_none());
+        assert_eq!(confirmed.closing_pane_ids, Vec::<PaneId>::new());
+        assert!(
+            server
+                .snapshot()
+                .model
+                .locate_pane(&PaneId::from_static("p-left"))
+                .is_none()
+        );
     }
 
     #[tokio::test]
     async fn reopen_waits_for_the_close_and_focuses_the_tabs_last_pane() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await
         .unwrap();
-        client.focus_pane("p-right");
+        client.focus_pane(&PaneId::from_static("p-right"));
         let (entered, confirm) = server.pause_next_edit();
         let closing_client = client.clone();
         let closing = tokio::spawn(async move {
             closing_client
                 .close_tab(
-                    String::from("sp-1"),
-                    String::from("tb-1"),
+                    SpaceId::from_static("sp-1"),
+                    TabId::from_static("tb-1"),
                     CloseDisposition::Keep,
                 )
                 .await
@@ -3013,7 +3101,11 @@ mod tests {
         closing.await.unwrap().unwrap();
         assert!(reopening.await.unwrap().is_some());
         assert_eq!(
-            client.snapshot().focused_pane_id.as_deref(),
+            client
+                .snapshot()
+                .focused_pane_id
+                .as_ref()
+                .map(PaneId::as_str),
             Some("p-right")
         );
         assert_eq!(client.snapshot().closed_history_len, 0);
@@ -3026,7 +3118,7 @@ mod tests {
         tabs[1].as_object_mut().unwrap().remove("name");
         tabs[2].as_object_mut().unwrap().remove("name");
         let client = connect(&Arc::new(FakeLayoutServer::new(doc))).await;
-        client.set_terminal_title(|id| (id == "t2").then(|| String::from("Fix login")));
+        client.set_terminal_title(|id| (id.as_str() == "t2").then(|| String::from("Fix login")));
         for (tab, text) in [
             ("tb-1", "Closed tb-1"),
             ("tb-2", "Closed Fix login"),
@@ -3034,7 +3126,11 @@ mod tests {
         ] {
             client.dismiss_undo_toast(None);
             client
-                .close_tab("sp-1".into(), tab.into(), CloseDisposition::Keep)
+                .close_tab(
+                    SpaceId::from_static("sp-1"),
+                    tab.parse().unwrap(),
+                    CloseDisposition::Keep,
+                )
                 .await
                 .unwrap();
             assert_eq!(client.snapshot().undo_toast.unwrap().text, text);
@@ -3062,7 +3158,7 @@ mod tests {
 
     async fn connect(server: &Arc<FakeLayoutServer>) -> LayoutClient {
         LayoutClient::connect_with_transport(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(server),
             LayoutClientConfig::default(),
         )
@@ -3075,23 +3171,23 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed_two_spaces()));
         let client = connect(&server).await;
         let in_front = CreateTerminalPlacement::TabCurrentDirectory {
-            space_id: String::from("sp-1"),
-            terminal: Some(String::from("t2")),
+            space_id: SpaceId::from_static("sp-1"),
+            terminal: Some(TerminalId::from_static("t2")),
         };
         let placed = || match server.last_edit.lock().unwrap().take() {
             Some(LayoutIntent::CreateTerminal { placement, .. }) => placement,
             other => panic!("no terminal was created: {other:?}"),
         };
-        let space = || Some(String::from("sp-1"));
+        let space = || Some(SpaceId::from_static("sp-1"));
 
-        client.select_tab("sp-1", "tb-2");
+        client.select_tab(&SpaceId::from_static("sp-1"), &TabId::from_static("tb-2"));
         client
             .create_agent_tab(space(), AgentPreset::Claude, String::new(), None)
             .await
             .unwrap();
         assert_eq!(placed(), in_front);
 
-        client.select_tab("sp-1", "tb-2");
+        client.select_tab(&SpaceId::from_static("sp-1"), &TabId::from_static("tb-2"));
         client
             .create_tab(space(), TerminalLaunch::Shell, None)
             .await
@@ -3103,31 +3199,41 @@ mod tests {
     async fn a_closed_space_comes_back_whole_with_one_undo() {
         let server = Arc::new(FakeLayoutServer::new(seed_two_spaces()));
         let client = connect(&server).await;
-        client.select_tab("sp-1", "tb-2");
+        client.select_tab(&SpaceId::from_static("sp-1"), &TabId::from_static("tb-2"));
         let before = server.snapshot().model.spaces;
 
         client
-            .close_space(String::from("sp-1"), |id| id != "t3")
+            .close_space(SpaceId::from_static("sp-1"), |id| id.as_str() != "t3")
             .await
             .unwrap();
         let view = client.snapshot();
-        assert!(view.model.space("sp-1").is_none());
+        assert!(view.model.space(&SpaceId::from_static("sp-1")).is_none());
         let toast = view.undo_toast.unwrap();
         assert_eq!(toast.variant, "space");
         assert_eq!(toast.text, "Closed sigo and its 2 agents");
         assert_eq!(toast.detail, None);
         let mut terminals = view.closing_terminal_ids;
         terminals.sort();
-        assert_eq!(terminals, ["t1", "t2", "t3"]);
+        assert_eq!(
+            terminals,
+            [
+                TerminalId::from_static("t1"),
+                TerminalId::from_static("t2"),
+                TerminalId::from_static("t3")
+            ]
+        );
 
         client.reopen_closed().await.unwrap();
         let view = client.snapshot();
         assert_eq!(server.snapshot().model.spaces, before);
-        assert_eq!(view.active_space_id.as_deref(), Some("sp-1"));
-        assert_eq!(view.active_tab_id.as_deref(), Some("tb-2"));
+        assert_eq!(
+            view.active_space_id.as_ref().map(SpaceId::as_str),
+            Some("sp-1")
+        );
+        assert_eq!(view.active_tab_id.as_ref().map(TabId::as_str), Some("tb-2"));
         assert_eq!(view.undo_toast, None);
         assert_eq!(view.closed_history_len, 0);
-        assert_eq!(view.closing_terminal_ids, [""; 0]);
+        assert_eq!(view.closing_terminal_ids.len(), 0);
         client.dismiss_undo_toast(None);
         assert!(client.start_ending().is_empty(), "what came back runs on");
     }
@@ -3138,7 +3244,7 @@ mod tests {
         seed["spaces"][1]["tabs"][0]["root"]["title"] = json!("Old name");
         let server = Arc::new(FakeLayoutServer::new(seed));
         let client = connect(&server).await;
-        client.select_space("sp-0");
+        client.select_space(&SpaceId::from_static("sp-0"));
         let front = |view: &LayoutSceneView| {
             (
                 view.active_space_id.clone(),
@@ -3149,24 +3255,41 @@ mod tests {
         let before = front(&client.snapshot());
 
         client
-            .rename_terminal("t1", String::from("Payments"))
+            .rename_terminal(&TerminalId::from_static("t1"), String::from("Payments"))
             .await
             .unwrap();
         let view = client.snapshot();
-        let (_, tab, pane) = view.model.locate_terminal("t1").unwrap();
+        let (_, tab, pane) = view
+            .model
+            .locate_terminal(&TerminalId::from_static("t1"))
+            .unwrap();
         assert_eq!(tab.name.as_deref(), Some("Payments"));
         assert_eq!(pane.title, None, "the older name would hide the new one");
         assert_eq!(front(&view), before);
 
-        assert!(client.end_terminal("t2").await.unwrap());
+        assert!(
+            client
+                .end_terminal(&TerminalId::from_static("t2"))
+                .await
+                .unwrap()
+        );
         let view = client.snapshot();
-        assert!(view.model.locate_terminal("t2").is_none());
+        assert!(
+            view.model
+                .locate_terminal(&TerminalId::from_static("t2"))
+                .is_none()
+        );
         assert_eq!(front(&view), before);
         assert_eq!(view.undo_toast, None, "an ended program cannot come back");
 
-        assert!(!client.end_terminal("t2").await.unwrap());
+        assert!(
+            !client
+                .end_terminal(&TerminalId::from_static("t2"))
+                .await
+                .unwrap()
+        );
         client
-            .rename_terminal("t2", String::from("Gone"))
+            .rename_terminal(&TerminalId::from_static("t2"), String::from("Gone"))
             .await
             .unwrap_err();
     }
@@ -3176,20 +3299,27 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed_two_spaces()));
         let client = connect(&server).await;
         client
-            .close_space(String::from("sp-1"), |_| false)
+            .close_space(SpaceId::from_static("sp-1"), |_| false)
             .await
             .unwrap();
         assert_eq!(
             client.snapshot().undo_toast.unwrap().text,
             "Closed sigo and its 3 terminals"
         );
-        assert_eq!(client.start_ending(), [""; 0]);
+        assert_eq!(client.start_ending().len(), 0);
 
         let view = client.dismiss_undo_toast(None);
         assert_eq!(view.closed_history_len, 0);
         let mut ending = client.start_ending();
         ending.sort();
-        assert_eq!(ending, ["t1", "t2", "t3"]);
+        assert_eq!(
+            ending,
+            [
+                TerminalId::from_static("t1"),
+                TerminalId::from_static("t2"),
+                TerminalId::from_static("t3")
+            ]
+        );
         assert_eq!(client.snapshot().closing_terminal_ids.len(), 3);
         let view = client.ending_failed(&ending);
         assert!(
@@ -3207,7 +3337,7 @@ mod tests {
         let closing_client = client.clone();
         let closing = tokio::spawn(async move {
             closing_client
-                .close_space(String::from("sp-1"), |_| true)
+                .close_space(SpaceId::from_static("sp-1"), |_| true)
                 .await
         });
         entered.await.unwrap();
@@ -3217,11 +3347,27 @@ mod tests {
         drop(reject);
         assert!(closing.await.unwrap().is_err());
         let view = client.snapshot();
-        assert_eq!(view.model.space("sp-1").unwrap().tabs.len(), 2);
+        assert_eq!(
+            view.model
+                .space(&SpaceId::from_static("sp-1"))
+                .unwrap()
+                .tabs
+                .len(),
+            2
+        );
         assert_eq!(view.closed_history_len, 1);
         assert!(view.undo_toast.unwrap().can_undo);
         client.reopen_closed().await.unwrap();
-        assert_eq!(client.snapshot().model.space("sp-1").unwrap().tabs.len(), 3);
+        assert_eq!(
+            client
+                .snapshot()
+                .model
+                .space(&SpaceId::from_static("sp-1"))
+                .unwrap()
+                .tabs
+                .len(),
+            3
+        );
     }
 
     #[tokio::test]
@@ -3229,12 +3375,16 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed_two_spaces()));
         let client = connect(&server).await;
         let close = |space: &str, tab: &str| {
-            client.close_tab(space.into(), tab.into(), CloseDisposition::Keep)
+            client.close_tab(
+                space.parse().unwrap(),
+                tab.parse().unwrap(),
+                CloseDisposition::Keep,
+            )
         };
         close("sp-1", "tb-1").await.unwrap();
         let view = client.snapshot();
         assert_eq!(view.undo_toast.unwrap().detail, None);
-        assert_eq!(view.closing_terminal_ids, ["t1"]);
+        assert_eq!(view.closing_terminal_ids, [TerminalId::from_static("t1")]);
         client.dismiss_undo_toast(None);
         close("sp-0", "tb-0").await.unwrap();
         let toast = client.snapshot().undo_toast.unwrap();
@@ -3249,7 +3399,7 @@ mod tests {
     async fn open_file_pane_splits_the_origin_and_focuses_the_pane_that_already_shows_the_file() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
@@ -3257,9 +3407,9 @@ mod tests {
         .unwrap();
         let target = |pane: &str| {
             (
-                String::from("sp-1"),
-                String::from("tb-1"),
-                String::from(pane),
+                SpaceId::from_static("sp-1"),
+                TabId::from_static("tb-1"),
+                pane.parse().unwrap(),
             )
         };
         let open = |pane: &str| {
@@ -3273,23 +3423,23 @@ mod tests {
             server
                 .snapshot()
                 .model
-                .tab("sp-1", "tb-1")
+                .tab(&SpaceId::from_static("sp-1"), &TabId::from_static("tb-1"))
                 .unwrap()
                 .panes()
                 .iter()
                 .map(|pane| match &pane.content {
                     PaneContent::File { path } => path.clone(),
-                    _ => pane.id.clone(),
+                    _ => pane.id.to_string(),
                 })
                 .collect::<Vec<_>>()
         };
 
-        client.focus_pane("p-left");
+        client.focus_pane(&PaneId::from_static("p-left"));
         open("p-left").await.unwrap();
         assert_eq!(file_panes(), ["p-left", "/tmp/notes.md", "p-right"]);
         let opened = client.snapshot().focused_pane_id.unwrap();
 
-        client.focus_pane("p-right");
+        client.focus_pane(&PaneId::from_static("p-right"));
         open("p-right").await.unwrap();
         assert_eq!(file_panes(), ["p-left", "/tmp/notes.md", "p-right"]);
         assert_eq!(client.snapshot().focused_pane_id, Some(opened));
@@ -3311,7 +3461,7 @@ mod tests {
     async fn rejecting_a_split_prunes_only_its_dependent_requests() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
@@ -3334,8 +3484,9 @@ mod tests {
             _ = &mut dependent => panic!("dependent must wait for its source"),
             () = std::future::ready(()) => {}
         }
+        let right = PaneId::from_static("p-right");
         let independent = client.create_split(
-            Some("p-right"),
+            Some(&right),
             SplitDirection::Down,
             TerminalLaunch::Shell,
             None,
@@ -3391,7 +3542,7 @@ mod tests {
             }));
             let server = Arc::new(FakeLayoutServer::new(document));
             let client = LayoutClient::connect_with_transport(
-                String::from("core-1"),
+                CoreId::from_static("core-1"),
                 Arc::<FakeLayoutServer>::clone(&server),
                 LayoutClientConfig::default(),
             )
@@ -3415,12 +3566,12 @@ mod tests {
                 () = std::future::ready(()) => {}
             }
             match pane {
-                "p-right" => client.focus_visible_pane(pane),
+                "p-right" => client.focus_visible_pane(&pane.parse().unwrap()),
                 "p-other-tab" => {
-                    client.select_tab(space, tab);
+                    client.select_tab(&space.parse().unwrap(), &tab.parse().unwrap());
                 }
                 _ => {
-                    client.select_space(space);
+                    client.select_space(&space.parse().unwrap());
                 }
             }
             resume.send(()).unwrap();
@@ -3428,10 +3579,23 @@ mod tests {
             assert!(queued.await.unwrap().is_some());
 
             let view = client.snapshot();
-            assert_eq!(view.active_space_id.as_deref(), Some(space));
-            assert_eq!(view.active_tab_id.as_deref(), Some(tab));
-            assert_eq!(view.focused_pane_id.as_deref(), Some(pane));
-            assert_eq!(view.model.tab("sp-1", "tb-1").unwrap().panes().len(), 4);
+            assert_eq!(
+                view.active_space_id.as_ref().map(SpaceId::as_str),
+                Some(space)
+            );
+            assert_eq!(view.active_tab_id.as_ref().map(TabId::as_str), Some(tab));
+            assert_eq!(
+                view.focused_pane_id.as_ref().map(PaneId::as_str),
+                Some(pane)
+            );
+            assert_eq!(
+                view.model
+                    .tab(&SpaceId::from_static("sp-1"), &TabId::from_static("tb-1"))
+                    .unwrap()
+                    .panes()
+                    .len(),
+                4
+            );
             assert_eq!(view.edit_write_count, 2);
         }
     }
@@ -3440,7 +3604,7 @@ mod tests {
     async fn a_queued_split_uses_the_pane_created_by_the_previous_edit() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
@@ -3466,7 +3630,7 @@ mod tests {
             server
                 .snapshot()
                 .model
-                .tab("sp-1", "tb-1")
+                .tab(&SpaceId::from_static("sp-1"), &TabId::from_static("tb-1"))
                 .unwrap()
                 .panes()
                 .len(),
@@ -3482,7 +3646,11 @@ mod tests {
         }
         assert_eq!(client.snapshot().visible_pane_ids.len(), 4);
         assert_ne!(
-            client.snapshot().focused_pane_id.as_deref(),
+            client
+                .snapshot()
+                .focused_pane_id
+                .as_ref()
+                .map(PaneId::as_str),
             Some(pending_id.as_str())
         );
         resume.send(()).unwrap();
@@ -3494,7 +3662,8 @@ mod tests {
                 .locate_pane(&pending_id)
                 .unwrap()
                 .2
-                .terminal_id(),
+                .terminal_id()
+                .map(TerminalId::as_str),
             Some("t10")
         );
         second.await.unwrap().unwrap();
@@ -3502,10 +3671,13 @@ mod tests {
         let view = client.snapshot();
         let (_, _, new_pane) = view
             .model
-            .locate_pane(view.focused_pane_id.as_deref().unwrap())
+            .locate_pane(view.focused_pane_id.as_ref().unwrap())
             .unwrap();
-        assert_eq!(new_pane.terminal_id(), Some("t11"));
-        let tab = view.model.tab("sp-1", "tb-1").unwrap();
+        assert_eq!(new_pane.terminal_id().map(TerminalId::as_str), Some("t11"));
+        let tab = view
+            .model
+            .tab(&SpaceId::from_static("sp-1"), &TabId::from_static("tb-1"))
+            .unwrap();
         let document = server.snapshot();
         let child = &document.raw.as_ref().unwrap()["spaces"][0]["tabs"][0]["root"]["children"][0];
         assert_eq!(
@@ -3523,7 +3695,7 @@ mod tests {
     async fn isolated_divider_preview_does_not_publish_or_overwrite_a_concurrent_edit() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_ports(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             Arc::new(MemoryClosedHistoryStore::default()),
             LayoutClientConfig::default(),
@@ -3533,9 +3705,19 @@ mod tests {
 
         let receiver = client.subscribe();
         let scene = client.snapshot();
-        let tab = scene.model.tab("sp-1", "tb-1").unwrap();
-        let mut drag =
-            DividerDragSession::for_split("sp-1", "tb-1", &tab.root, "row-1", 0, true).unwrap();
+        let tab = scene
+            .model
+            .tab(&SpaceId::from_static("sp-1"), &TabId::from_static("tb-1"))
+            .unwrap();
+        let mut drag = DividerDragSession::for_split(
+            &SpaceId::from_static("sp-1"),
+            &TabId::from_static("tb-1"),
+            &tab.root,
+            &SplitId::from_static("row-1"),
+            0,
+            true,
+        )
+        .unwrap();
         for step in [0.05, 0.1, 0.15, 0.2] {
             drag.apply_delta(step);
         }
@@ -3570,7 +3752,7 @@ mod tests {
     async fn pane_resize_saves_once_and_never_over_another_device() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_ports(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             Arc::new(MemoryClosedHistoryStore::default()),
             LayoutClientConfig::default(),
@@ -3579,7 +3761,11 @@ mod tests {
         .unwrap();
         let share = |client: &LayoutClient| {
             let view = client.snapshot();
-            let tab = view.model.tab("sp-1", "tb-1").unwrap().clone();
+            let tab = view
+                .model
+                .tab(&SpaceId::from_static("sp-1"), &TabId::from_static("tb-1"))
+                .unwrap()
+                .clone();
             let sigo_layout_machine::SplitNode::Split { children, .. } = tab.root else {
                 panic!("expected a split");
             };
@@ -3629,7 +3815,7 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let history = Arc::new(MemoryClosedHistoryStore::default());
         let client = LayoutClient::connect_with_ports(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             Arc::<MemoryClosedHistoryStore>::clone(&history),
             LayoutClientConfig::default(),
@@ -3638,15 +3824,22 @@ mod tests {
         .unwrap();
 
         assert_eq!(client.snapshot().version, 1);
-        assert_eq!(client.snapshot().focused_pane_id.as_deref(), Some("p-left"));
+        assert_eq!(
+            client
+                .snapshot()
+                .focused_pane_id
+                .as_ref()
+                .map(PaneId::as_str),
+            Some("p-left")
+        );
 
         // Inject a CAS conflict on rename: client automatically retries and converges cleanly.
         server.inject_conflict_once();
         let _ = client
             .rename_pane(
-                String::from("sp-1"),
-                String::from("tb-1"),
-                String::from("p-left"),
+                SpaceId::from_static("sp-1"),
+                TabId::from_static("tb-1"),
+                PaneId::from_static("p-left"),
                 String::from("Build"),
             )
             .await
@@ -3656,7 +3849,7 @@ mod tests {
 
         // Continuous divider drag emits 0 writes during drag and exactly 1 write on release (`DP-074`).
         let writes_before_drag = client.snapshot().edit_write_count;
-        assert!(client.begin_divider_drag("row-1", 0, true));
+        assert!(client.begin_divider_drag(&SplitId::from_static("row-1"), 0, true));
         for step in [0.05, 0.1, 0.15, 0.2] {
             let _ = client.update_divider_drag(step);
         }
@@ -3667,15 +3860,15 @@ mod tests {
         // Rapidly closing both panes coalesces into a single `CloseTab` write (`DP-062`).
         let writes_before_close = client.snapshot().edit_write_count;
         client.queue_rapid_close(LayoutIntent::ClosePane {
-            space_id: String::from("sp-1"),
-            tab_id: String::from("tb-1"),
-            pane_id: String::from("p-left"),
+            space_id: SpaceId::from_static("sp-1"),
+            tab_id: TabId::from_static("tb-1"),
+            pane_id: PaneId::from_static("p-left"),
             disposition: CloseDisposition::Keep,
         });
         client.queue_rapid_close(LayoutIntent::ClosePane {
-            space_id: String::from("sp-1"),
-            tab_id: String::from("tb-1"),
-            pane_id: String::from("p-right"),
+            space_id: SpaceId::from_static("sp-1"),
+            tab_id: TabId::from_static("tb-1"),
+            pane_id: PaneId::from_static("p-right"),
             disposition: CloseDisposition::Keep,
         });
         let flushed = client.flush_coalesced_closes().await.unwrap();
@@ -3689,7 +3882,7 @@ mod tests {
         // Simulate app restart: new client hydrates closed history from store and restores closed tab (`DP-060`).
         client.shutdown().await;
         let reopened_client = LayoutClient::connect_with_ports(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             server,
             history,
             LayoutClientConfig::default(),
@@ -3713,7 +3906,7 @@ mod tests {
     async fn watch_patch_frame_refreshes_places_home_and_repositories() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
@@ -3768,7 +3961,7 @@ mod tests {
             { "op": "set", "path": ["pendingRepositories"], "value": ["sp-pending"] }
         ]);
         let _ = server.watch_tx.send(LayoutWatchFrame {
-            core_id: String::from("core-1"),
+            core_id: Some(CoreId::from_static("core-1")),
             document: None,
             places: BTreeMap::new(),
             home: None,
@@ -3794,7 +3987,10 @@ mod tests {
             Some("/Users/dev/sigo")
         );
         assert_eq!(view.home.as_deref(), Some("/Users/dev"));
-        assert_eq!(view.pending_repositories, vec![String::from("sp-pending")]);
+        assert_eq!(
+            view.pending_repositories,
+            vec![SpaceId::from_static("sp-pending")]
+        );
         let repo = view.repositories.get("sp-1").expect("sp-1 repo refreshed");
         assert_eq!(repo.common_dir, "/Users/dev/sigo/.git");
         assert_eq!(repo.checkout.branch.as_deref(), Some("main"));
@@ -3829,7 +4025,7 @@ mod tests {
         });
         let server = Arc::new(FakeLayoutServer::new(doc));
         let client = LayoutClient::connect_with_transport(
-            String::from("core-1"),
+            CoreId::from_static("core-1"),
             server,
             LayoutClientConfig::default(),
         )
@@ -3839,40 +4035,51 @@ mod tests {
         // Move p-2 from tab-1 into tab-2.
         let _ = client
             .move_pane_to_tab(
-                String::from("sp-1"),
-                String::from("tab-1"),
-                String::from("p-2"),
-                String::from("tab-2"),
+                SpaceId::from_static("sp-1"),
+                TabId::from_static("tab-1"),
+                PaneId::from_static("p-2"),
+                TabId::from_static("tab-2"),
             )
             .await
             .unwrap();
         let snap = client.snapshot();
-        assert_eq!(snap.active_tab_id.as_deref(), Some("tab-2"));
+        assert_eq!(
+            snap.active_tab_id.as_ref().map(TabId::as_str),
+            Some("tab-2")
+        );
         assert_eq!(snap.closed_history_len, 0);
         let tab1 = snap.model.spaces[0]
             .tabs
             .iter()
-            .find(|t| t.id == "tab-1")
+            .find(|t| t.id.as_str() == "tab-1")
             .unwrap();
         let tab2 = snap.model.spaces[0]
             .tabs
             .iter()
-            .find(|t| t.id == "tab-2")
+            .find(|t| t.id.as_str() == "tab-2")
             .unwrap();
         assert_eq!(tab1.panes().len(), 1);
         assert_eq!(tab2.panes().len(), 2);
-        assert!(tab2.panes().iter().any(|p| p.terminal_id() == Some("t-2")));
+        assert!(
+            tab2.panes()
+                .iter()
+                .any(|p| p.terminal_id().map(TerminalId::as_str) == Some("t-2"))
+        );
 
         // Detach the moved pane from tab-2 into a brand new tab.
         let moved_pane_id = tab2
             .panes()
             .into_iter()
-            .find(|p| p.terminal_id() == Some("t-2"))
+            .find(|p| p.terminal_id().map(TerminalId::as_str) == Some("t-2"))
             .unwrap()
             .id
             .clone();
         let _ = client
-            .detach_pane_to_new_tab(String::from("sp-1"), String::from("tab-2"), moved_pane_id)
+            .detach_pane_to_new_tab(
+                SpaceId::from_static("sp-1"),
+                TabId::from_static("tab-2"),
+                moved_pane_id,
+            )
             .await
             .unwrap();
         let snap2 = client.snapshot();
@@ -3880,7 +4087,12 @@ mod tests {
         assert_eq!(snap2.closed_history_len, 0);
         let detached_tab = &snap2.model.spaces[0].tabs[2];
         assert_eq!(detached_tab.panes().len(), 1);
-        assert_eq!(detached_tab.panes()[0].terminal_id(), Some("t-2"));
+        assert_eq!(
+            detached_tab.panes()[0]
+                .terminal_id()
+                .map(TerminalId::as_str),
+            Some("t-2")
+        );
 
         client.shutdown().await;
     }
