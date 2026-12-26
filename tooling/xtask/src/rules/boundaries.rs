@@ -1,19 +1,15 @@
 //! Production boundary checks (ADR-0103 section 6).
 
-mod baseline;
+mod futures;
 
 use crate::Violation;
 use crate::source::{SourceFile, Sources, line, path_text};
-use baseline::Baseline;
 use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{Expr, ExprCall, FnArg, Pat, Signature, Stmt, Type, UseTree, Visibility};
 
 pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
-    let mut baseline = match Baseline::load(&sources.root) {
-        Ok(baseline) => baseline,
-        Err(error) => return vec![error],
-    };
+    let mut violations = Vec::new();
     for krate in &sources.crates {
         for file in &krate.files {
             if let Some(ast) = &file.production {
@@ -30,24 +26,16 @@ pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
                     krate: &krate.name,
                     module,
                     file,
-                    violations: BTreeMap::new(),
+                    violations: &mut violations,
                     statement: 0,
                     imports: Vec::new(),
                     reasons: BTreeSet::new(),
                 };
                 checks.visit_file(ast);
-                let relative = file
-                    .path
-                    .strip_prefix(&krate.dir)
-                    .unwrap_or(&file.path)
-                    .trim_start_matches('/');
-                for (rule, findings) in checks.violations {
-                    baseline.check(rule, &krate.name, relative, findings);
-                }
             }
         }
     }
-    baseline.finish()
+    violations
 }
 
 #[derive(Default, Clone, Copy)]
@@ -104,7 +92,7 @@ struct Checks<'a> {
     module: Module,
     imports: Vec<BTreeMap<String, String>>,
     file: &'a SourceFile,
-    violations: BTreeMap<&'static str, Vec<Violation>>,
+    violations: &'a mut Vec<Violation>,
     statement: usize,
     reasons: BTreeSet<usize>,
 }
@@ -152,10 +140,8 @@ impl Checks<'_> {
         }
     }
 
-    fn report(&mut self, rule: &'static str, at: usize, message: impl Into<String>) {
+    fn report(&mut self, at: usize, message: impl Into<String>) {
         self.violations
-            .entry(rule)
-            .or_default()
             .push(Violation::new(&self.file.path, at, message));
     }
 
@@ -171,7 +157,7 @@ impl Checks<'_> {
                             .is_some_and(|rest| rest.starts_with("::"))
                 })
         {
-            self.report("trailer", at, "sigo_rpc::Trailer outside an RPC adapter; use a domain error and convert in rpc (ADR-0103 section 6)");
+            self.report(at, "sigo_rpc::Trailer outside an RPC adapter; use a domain error and convert in rpc (ADR-0103 section 6)");
         }
         if !self.module.rpc
             && !self.module.conversion
@@ -182,13 +168,13 @@ impl Checks<'_> {
             )
             && !self.krate.ends_with("-client")
         {
-            self.report("wire", at, "sigo_protocol outside an adapter; move wire types into rpc or a dedicated conversion module (ADR-0103 section 6)");
+            self.report(at, "sigo_protocol outside an adapter; move wire types into rpc or a dedicated conversion module (ADR-0103 section 6)");
         }
     }
 
     fn blocking(&mut self, at: usize, resolved: &str) {
         if self.krate != "sigo-store" && resolved.starts_with("spawn_blocking") {
-            self.report("blocking", at, format!("{resolved} outside sigo-store; use the async store or a thread joined by its owner (ADR-0103 section 6)"));
+            self.report(at, format!("{resolved} outside sigo-store; use the async store or a thread joined by its owner (ADR-0103 section 6)"));
         }
     }
 
@@ -208,7 +194,7 @@ impl Checks<'_> {
             _ => false,
         };
         if string {
-            self.report("ids", line(name.span()), format!("{name} is a string ID; use a sigo-types newtype and parse at the boundary (ADR-0103 section 6)"));
+            self.report(line(name.span()), format!("{name} is a string ID; use a sigo-types newtype and parse at the boundary (ADR-0103 section 6)"));
         }
     }
 
@@ -266,6 +252,13 @@ impl<'ast> Visit<'ast> for Checks<'_> {
             self.imports.pop();
         }
         self.module = previous;
+    }
+
+    fn visit_item_type(&mut self, item: &'ast syn::ItemType) {
+        if futures::duplicates(self, item) {
+            self.report(line(item.ident.span()), "duplicate boxed future alias; use sigo_types::BoxFuture directly (ADR-0103 section 7)");
+        }
+        visit::visit_item_type(self, item);
     }
 
     fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
@@ -364,7 +357,7 @@ impl<'ast> Visit<'ast> for Checks<'_> {
         {
             let at = line(name.ident.span());
             if !self.reason(at) && !self.reason(self.statement) {
-                self.report("unbounded", at, format!("{} has no reason; bound the queue or add // Unbounded: <reason> immediately above it (ADR-0103 section 6)", name.ident));
+                self.report(at, format!("{} has no reason; bound the queue or add // Unbounded: <reason> immediately above it (ADR-0103 section 6)", name.ident));
             }
         }
         visit::visit_expr_call(self, call);

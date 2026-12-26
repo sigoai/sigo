@@ -3,12 +3,11 @@
 use crate::support::Fixture;
 use xtask::Rule;
 
-const BASELINE: &str = "tooling/xtask/boundaries.toml";
 const FILE: &str = "crates/sigo-files/src/lib.rs";
 
 fn fixture(name: &str) -> Fixture {
     let fixture = Fixture::new(name);
-    fixture.member("sigo-files", "").write(BASELINE, "");
+    fixture.member("sigo-files", "");
     fixture
 }
 
@@ -194,66 +193,26 @@ mod rpc { fn handle(_: sigo_rpc::Trailer) {} }
 }
 
 #[test]
-fn a_committed_baseline_can_only_shrink_and_must_match_the_code() {
-    let fixture = fixture("boundaries-ratchet");
-    let entry = |count| {
-        format!("[blocking.sigo-files]\nticket = \"SIGO-1238\"\n\"src/lib.rs\" = {count}\n")
-    };
-    let source = "fn run() { tokio::task::spawn_blocking(work); }\n";
-    fixture.write(FILE, source).write(BASELINE, &entry(1));
-    assert_eq!(violations(&fixture), Vec::<String>::new());
-    let git = |args: &[&str]| {
-        let result = std::process::Command::new("git")
-            .args(args)
-            .current_dir(fixture.root())
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "{result:?}");
-    };
-    git(&["init", "-q"]);
-    git(&["add", "--", BASELINE]);
-    git(&[
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=fixture@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        "commit",
-        "-qm",
-        "initial baseline",
-    ]);
-    fixture
-        .write(FILE, &source.repeat(2))
-        .write(BASELINE, &entry(2));
+fn boxed_future_aliases_have_one_owner() {
+    let fixture = fixture("boundaries-future");
+    fixture.write(FILE, r"
+use sigo_types::BoxFuture as Shared;
+use std::{future::Future as Work, pin::Pin as Fixed};
+type Alias<'a, T> = Shared<'a, T>;
+type Duplicate<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
+type Renamed<'a> = Fixed<Box<dyn Work<Output = ()> + Send + 'a>>;
+type Callback = Box<dyn Fn() -> Shared<'static, ()>>;
+#[cfg(test)] type TestFuture = Shared<'static, ()>;
+")
+    .write("crates/sigo-types/src/lib.rs", "pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;")
+    .member("sigo-rpc", "")
+    .write("crates/sigo-rpc/src/lib.rs", "use sigo_types::BoxFuture; pub type RawStreamFuture = BoxFuture<'static, ()>; pub type RpcHandlerFuture = BoxFuture<'static, Result<(), Trailer>>;");
     let errors = violations(&fixture);
+    assert_eq!(errors.len(), 3, "{errors:?}");
     assert!(
         errors
             .iter()
-            .any(|error| error.contains("committed limit 1")),
-        "{errors:?}"
-    );
-    fixture.write(FILE, "").write(BASELINE, &entry(1));
-    assert!(
-        violations(&fixture)
-            .iter()
-            .any(|error| error.contains("stale"))
-    );
-    fixture.write(BASELINE, "");
-    assert_eq!(violations(&fixture), Vec::<String>::new());
-    fixture
-        .write("crates/sigo-files/src/new.rs", source)
-        .write(BASELINE, &entry(1).replace("lib.rs", "new.rs"));
-    assert!(
-        violations(&fixture)
-            .iter()
-            .any(|error| error.contains("committed limit 0"))
-    );
-    fixture.write(BASELINE, &entry(1).replace("SIGO-1238", "later"));
-    assert!(
-        violations(&fixture)
-            .iter()
-            .any(|error| error.contains("ticket"))
+            .all(|error| error.contains("sigo_types::BoxFuture"))
     );
 }
 

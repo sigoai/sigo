@@ -35,7 +35,11 @@ fn downward_and_allowlisted_same_layer_edges_pass() {
             ("sigo-channel", &["sigo-types"]),
             ("sigo-rpc", &["sigo-channel"]),
             ("sigo-protocol", &["sigo-rpc"]),
-            ("sigo-daemon-client", &["sigo-protocol", "sigo-platform"]),
+            (
+                "sigo-daemon-client",
+                &["sigo-protocol", "sigo-service-client"],
+            ),
+            ("sigo-service-client", &[]),
             ("sigo-inbox", &["sigo-daemon-client"]),
             ("sigo-access", &["sigo-protocol"]),
             ("sigo-git", &[]),
@@ -201,4 +205,50 @@ fn desktop_client_cannot_reach_sqlite_through_a_lower_layer() {
     assert!(findings.iter().any(|finding| {
         finding.contains("sigo-environment-client -> sigo-environment-store -> sigo-store")
     }));
+}
+
+#[test]
+fn owner_dependencies_reject_unapproved_downward_edges_only_in_production() {
+    let fixture = graph(
+        "layers-owner-dependencies",
+        &[
+            ("sigo-live-preview", &["sigo-inbox"]),
+            ("sigo-inbox", &[]),
+            ("sigo-logging", &["sigo-terminal-input"]),
+            ("sigo-terminal-input", &[]),
+            ("sigo-command-client", &["sigo-account-client"]),
+            ("sigo-account-client", &[]),
+        ],
+    );
+    let failures = fixture.violations(RULES);
+    assert_eq!(failures.len(), 3, "{failures:?}");
+    assert!(
+        failures
+            .iter()
+            .all(|error| error.contains("forbidden production edge"))
+    );
+    fixture.member(
+        "sigo-live-preview",
+        "[dev-dependencies]\nsigo-inbox.workspace = true",
+    );
+    assert_eq!(fixture.violations(RULES).len(), 2);
+}
+
+#[test]
+fn desktop_domain_cannot_reach_sqlite_through_the_supervisor() {
+    let fixture = graph(
+        "layers-supervisor-store",
+        &[
+            ("sigo-shell-client", &["sigo-desktop-supervisor"]),
+            ("sigo-desktop-supervisor", &["sigo-store"]),
+            ("sigo-store", &[]),
+        ],
+    );
+    let failures = fixture.violations(RULES);
+    assert!(
+        failures
+            .iter()
+            .any(|error| error
+                .contains("sigo-shell-client -> sigo-desktop-supervisor -> sigo-store"))
+    );
 }

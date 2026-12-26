@@ -173,10 +173,83 @@ fn only_explainers_can_open_the_explainer_outbox_and_ledger() {
         );
         member.write(
             &format!("crates/{name}/src/explainer_outbox/store.rs"),
-            r#"fn open() { sigo_store::SqliteStore::open(path, None, config); }"#,
+            r#"async fn open() { sigo_store::SqliteStore::open_async(path, None, config).await; }"#,
         );
     }
     let errors = fixture.violations(&[Rule::SqliteOwnership]);
     assert_eq!(errors.len(), 2, "{errors:?}");
     assert!(errors.iter().all(|error| error.contains("sigo-daemon")));
+}
+
+#[test]
+fn synchronous_store_access_fails_even_through_aliases_and_typed_receivers() {
+    let fixture = Fixture::new("sqlite-sync");
+    fixture.member("sigo-inbox", "").write(
+        "crates/sigo-inbox/src/marks.rs",
+        r"
+use sigo_store::{self as storage, SqliteStore as Pool};
+use storage::SqliteStore::read as query;
+type Database = Pool;
+struct Marks { db: Option<Database> }
+impl Marks {
+    fn open_sync() { Database::open(path, None, config); }
+    fn write(&self, sql: &Pool, file: File) {
+        query(sql, f);
+        Database::write(sql, f);
+        self.db.take().unwrap().close();
+        let alias = sql.clone();
+        alias.read(f);
+        file.read(buf);
+    }
+    async fn ensure_open() {
+        let db = Pool::open_async(path, None, config).await?;
+        db.write(f);
+        db.close_async().await;
+    }
+}
+#[cfg(test)] fn setup() { Pool::open(path, None, config); }
+",
+    );
+    fixture
+        .write(
+            "crates/sigo-inbox/src/state.rs",
+            "struct State { sqlite: SqliteStore }",
+        )
+        .write(
+            "crates/sigo-inbox/src/service.rs",
+            r"
+fn save(state: State) {
+    let db = match cache { None => state.sqlite, Some(db) => db };
+    db.read(f);
+    let pool = state.sqlite;
+    pool.close();
+}
+",
+        );
+    let errors = fixture.violations(&[Rule::SqliteOwnership]);
+    assert_eq!(errors.len(), 8, "{errors:?}");
+    assert!(
+        errors
+            .iter()
+            .all(|error| error.contains("synchronous SQLite"))
+    );
+}
+
+#[test]
+fn offline_cli_and_store_rehearsal_allow_sync_access_but_tokio_does_not() {
+    let fixture = Fixture::new("sqlite-offline");
+    let source = r"
+use sigo_store::SqliteStore as Pool;
+fn offline(db: &Pool) { db.read(f); }
+async fn online(db: &Pool) { db.write(f); }
+fn runtime(db: &Pool) { tokio::runtime::Runtime::new(); db.close(); }
+";
+    fixture
+        .member("sigo-cli", "")
+        .write("crates/sigo-cli/src/lib.rs", source)
+        .member("sigo-store", "")
+        .write("crates/sigo-store/src/maintenance.rs", source);
+    let errors = fixture.violations(&[Rule::SqliteOwnership]);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors.iter().all(|error| error.contains("sigo-cli")));
 }
