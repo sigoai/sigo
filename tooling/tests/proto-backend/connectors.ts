@@ -8,7 +8,6 @@ import {
   listConnectors,
   pollConnectorDeviceSignIn,
   refreshMcpServer,
-  removeMcpServer,
   setConnectionGrant,
   startConnectorDeviceSignIn,
   startConnectorOAuth,
@@ -23,7 +22,6 @@ import {
   listConnectorsRequestSchema,
   pollConnectorDeviceSignInRequestSchema,
   refreshMcpServerRequestSchema,
-  removeMcpServerRequestSchema,
   setConnectionGrantRequestSchema,
   startConnectorDeviceSignInRequestSchema,
   startConnectorOAuthRequestSchema,
@@ -105,7 +103,6 @@ const CONNECTOR_ROUTES = {
   "/api/connectors/mcp/add": typedRoute(addMcpServerRequestSchema, addMcpServer),
   "/api/connectors/mcp/refresh": typedRoute(refreshMcpServerRequestSchema, refreshMcpServer),
   "/api/connectors/mcp/approve-drift": typedRoute(approveMcpDriftRequestSchema, approveMcpDrift),
-  "/api/connectors/mcp/remove": typedRoute(removeMcpServerRequestSchema, removeMcpServer),
   "/api/connectors/execute": typedRoute(executeConnectorToolRequestSchema, executeConnectorTool),
 };
 

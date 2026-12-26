@@ -6,7 +6,9 @@ use serde::de::DeserializeOwned;
 use url::Url;
 
 use super::OAuthError;
-use crate::http::{ConnectorHttpClient, ConnectorHttpError, assert_allowed_connector_url};
+use crate::http::{
+    BearerChallenge, ConnectorHttpClient, ConnectorHttpError, assert_allowed_connector_url,
+};
 
 /// How to sign in to one server.
 #[derive(Debug, Clone)]
@@ -54,7 +56,23 @@ pub(crate) async fn discover(
         .sign_in_challenge(&server_url)
         .await?
         .ok_or(OAuthError::NotNeeded)?;
+    read_offer(http, server_url, challenge).await
+}
 
+/// The offer of a server that did not ask for a sign-in, from the addresses that RFC 9728 gives it.
+pub(crate) async fn discover_unasked(
+    http: &ConnectorHttpClient,
+    server_url: &str,
+) -> Result<SignInOffer, OAuthError> {
+    let server_url = assert_allowed_connector_url(server_url)?;
+    read_offer(http, server_url, BearerChallenge::default()).await
+}
+
+async fn read_offer(
+    http: &ConnectorHttpClient,
+    server_url: Url,
+    challenge: BearerChallenge,
+) -> Result<SignInOffer, OAuthError> {
     let described_at = match challenge.resource_metadata {
         Some(address) => vec![follow(&server_url, &address)?],
         None => vec![

@@ -144,18 +144,18 @@ describe("attachWebChannel protoSession", () => {
     openRawStream = () => Promise.reject(new Error("offline"));
     const write = channel
       .protoSession()
-      .rpc.unary(ConnectorsService.method.removeMcpServer, { connectionId: "conn-1" });
+      .rpc.unary(ConnectorsService.method.disconnectConnector, { connectionId: "conn-1" });
     await expect(write).rejects.toBeInstanceOf(EnvironmentRequestUnsent);
   });
 
   it("does not report a write as unsent once the live stream received it", async () => {
-    server.handleUnary(ConnectorsService.method.removeMcpServer, () => {
+    server.handleUnary(ConnectorsService.method.disconnectConnector, () => {
       raw.close(new Error("channel lost"));
       return new Promise(() => {});
     });
     const error = await channel
       .protoSession()
-      .rpc.unary(ConnectorsService.method.removeMcpServer, { connectionId: "conn-1" })
+      .rpc.unary(ConnectorsService.method.disconnectConnector, { connectionId: "conn-1" })
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(EnvironmentRequestUnsent);

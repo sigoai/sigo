@@ -1,13 +1,14 @@
 // `Connectors` in mobile Bot settings (ADR-0107): the owner's connections, their state, and what this
 // Bot may do with each. Signing in happens on the web or desktop.
 import {
+  CONNECTION_STATE_COPY,
+  connectionStateOf,
   CONNECTORS_UNREADABLE,
-  formatConnectionStatus,
   grantLevelsOf,
-  projectBotConnectors,
+  listBotConnections,
   useBotConnectors,
-  type ConnectionGrant,
-  type ConnectionView,
+  type BotConnectionRow,
+  type ConnectionGrantLevel,
 } from "@sigo/connectors/headless";
 import type { ReactNode } from "react";
 import { Text, View } from "react-native";
@@ -44,17 +45,7 @@ export function BotConnectorsSection({
 }) {
   const relay = relayConnectionFor(service, environmentId);
   const { data, error, setGrant } = useBotConnectors(relay.id, relay.rpc, botId);
-  const rows = data ? projectBotConnectors(data, botId) : undefined;
-  const connections = rows && [
-    ...rows.services.flatMap((row) =>
-      row.connection ? [{ name: row.name, connection: row.connection, grant: row.grant }] : [],
-    ),
-    ...rows.ownerAdded.map(({ connection, grant }) => ({
-      name: connection.displayName,
-      connection,
-      grant,
-    })),
-  ];
+  const connections = data && listBotConnections(data, botId);
 
   return (
     <View className="gap-2" testID="bot-connectors">
@@ -62,7 +53,7 @@ export function BotConnectorsSection({
       {connections?.map((row) => (
         <ConnectorRow
           key={row.connection.id}
-          {...row}
+          row={row}
           onChangeLevel={(level) => setGrant.mutate({ connectionId: row.connection.id, level })}
         />
       ))}
@@ -83,17 +74,14 @@ export function BotConnectorsSection({
 }
 
 function ConnectorRow({
-  name,
-  connection,
-  grant,
+  row,
   onChangeLevel,
 }: {
-  readonly name: string;
-  readonly connection: ConnectionView;
-  readonly grant: ConnectionGrant | undefined;
-  readonly onChangeLevel: (level: ConnectionGrant["level"]) => void;
+  readonly row: BotConnectionRow;
+  readonly onChangeLevel: (level: ConnectionGrantLevel) => void;
 }) {
-  const state = [connection.externalAccountLabel, formatConnectionStatus(connection.status)]
+  const { name, account, connection, level } = row;
+  const state = [account, CONNECTION_STATE_COPY[connectionStateOf(row)].label]
     .filter(Boolean)
     .join(" · ");
   return (
@@ -113,7 +101,7 @@ function ConnectorRow({
         <Segmented
           small
           options={LEVELS.filter(({ value }) => grantLevelsOf(connection.kind).includes(value))}
-          value={grant?.level ?? "off"}
+          value={level}
           onChange={onChangeLevel}
           accessibilityLabel={`Access to ${name}`}
           testID={`bot-connector-level-${connection.id}`}

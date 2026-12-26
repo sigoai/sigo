@@ -8,10 +8,9 @@ use super::{
     DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
     ListConnectorsRequest, ListConnectorsResponse, PollConnectorDeviceSignInRequest,
     PollConnectorDeviceSignInResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
-    RemoveMcpServerRequest, RemoveMcpServerResponse, RpcAuthorizer, SetConnectionGrantRequest,
-    SetConnectionGrantResponse, StartConnectorDeviceSignInRequest,
-    StartConnectorDeviceSignInResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
-    Trailer, WorkbenchCall, internal_err,
+    RpcAuthorizer, SetConnectionGrantRequest, SetConnectionGrantResponse,
+    StartConnectorDeviceSignInRequest, StartConnectorDeviceSignInResponse,
+    StartConnectorOAuthRequest, StartConnectorOAuthResponse, Trailer, WorkbenchCall, internal_err,
 };
 
 /// Generated RPC service adapter for `sigo.connectors.v2.ConnectorsService`.
@@ -144,14 +143,5 @@ where
     ) -> Result<ApproveMcpDriftResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
         self.state.approve_mcp_drift(request).await
-    }
-
-    async fn remove_mcp_server(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: RemoveMcpServerRequest,
-    ) -> Result<RemoveMcpServerResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state.remove_mcp_server(request).await
     }
 }

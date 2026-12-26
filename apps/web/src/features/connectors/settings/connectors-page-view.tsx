@@ -115,18 +115,19 @@ export function LeftoverNote({
 const BARS = ["w-[34%]", "w-[26%]", "w-[40%]"] as const;
 
 export function ConnectorsLoading({
-  slow: startsSlow = false,
+  slow: drawn,
   onTryAgain,
 }: {
-  /** Draws the state after a long wait, for the Gallery. */
+  /** Whether the wait was long. The Gallery draws both; the page finds out by itself. */
   readonly slow?: boolean | undefined;
   readonly onTryAgain: () => void;
 }) {
-  const [slow, setSlow] = useState(startsSlow);
+  const [slow, setSlow] = useState(drawn ?? false);
   useEffect(() => {
+    if (drawn !== undefined) return undefined;
     const timer = setTimeout(() => setSlow(true), SLOW_MS);
     return () => clearTimeout(timer);
-  }, []);
+  }, [drawn]);
   return (
     <>
       {slow && (

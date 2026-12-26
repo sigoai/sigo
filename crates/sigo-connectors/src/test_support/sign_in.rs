@@ -197,7 +197,7 @@ impl AuthorizationServer {
         };
         assert_eq!(of("response_type"), "code");
         assert_eq!(of("code_challenge_method"), "S256");
-        assert_eq!(of("scope"), "read write");
+        assert!(matches!(of("scope").as_str(), "read write" | "read"));
         let client_id = of("client_id");
         assert!(
             self.clients.contains_key(&client_id)

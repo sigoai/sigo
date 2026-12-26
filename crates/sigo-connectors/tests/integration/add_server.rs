@@ -2,7 +2,7 @@
 //! what the owner reads when it does not work.
 
 use serde_json::json;
-use sigo_connectors::test_support::{FakeService, FakeSignIn, FakeTool, catalog_at};
+use sigo_connectors::test_support::{FakeGuard, FakeService, FakeSignIn, FakeTool, catalog_at};
 use sigo_protocol::connectors::v2::add_mcp_server_request::SignIn;
 use sigo_protocol::connectors::v2::add_mcp_server_response::Outcome;
 use sigo_protocol::connectors::v2::{
@@ -166,6 +166,55 @@ async fn a_server_that_does_not_say_how_takes_a_token_or_nobody() {
     half.offer_sign_in(FakeSignIn::registering().without_registration());
     let refused = fixture.ask_to_add(half.url(), discover()).await;
     assert_eq!(refused.unwrap_err().domain_code, codes::TOKEN_REQUIRED);
+}
+
+/// Some servers show what they have to everybody and ask who calls only later.
+#[tokio::test]
+async fn a_server_that_opens_its_door_and_asks_later_is_signed_in_to() {
+    for guard in [FakeGuard::Tools, FakeGuard::Calls] {
+        let service = wiki().await;
+        service.offer_sign_in(FakeSignIn::registering());
+        service.guard_only(guard);
+        let fixture = Fixture::new(catalog_at(&[]));
+        let started = page(&fixture, &service).await;
+        assert_eq!(fixture.list().await.connections, []);
+        come_back(&fixture, &service, &started).await.unwrap();
+
+        let silent = wiki().await;
+        silent.accept_only(&["t0ken"]);
+        silent.guard_only(guard);
+        let refused = fixture.ask_to_add(silent.url(), discover()).await;
+        assert_eq!(refused.unwrap_err().domain_code, codes::TOKEN_REQUIRED);
+    }
+}
+
+/// Nothing but a real call shows that this server wants a sign-in, so the first one ends the
+/// connection. Reconnecting must not add it without a sign-in once more.
+#[tokio::test]
+async fn a_server_that_refused_a_call_is_signed_in_to_when_it_is_reconnected() {
+    let service = wiki().await;
+    service.offer_sign_in(FakeSignIn::registering());
+    service.guard_only(FakeGuard::KnownTools);
+    let fixture = Fixture::new(catalog_at(&[]));
+    let first = added(fixture.ask_to_add(service.url(), discover()).await.unwrap());
+    fixture.allow_tools(&first).await;
+    let read = async || {
+        fixture
+            .execute_request(ExecuteConnectorToolRequest {
+                bot_id: BOT.to_owned(),
+                connection_id: first.id.clone(),
+                tool_name: "search_pages".to_owned(),
+                guardrail_approved: Some(true),
+                ..Default::default()
+            })
+            .await
+    };
+    assert_eq!(read().await.code, "connection_reauth_required");
+
+    let started = page(&fixture, &service).await;
+    let again = come_back(&fixture, &service, &started).await.unwrap();
+    assert_eq!((&again.id, again.status.as_str()), (&first.id, "active"));
+    assert!(read().await.ok);
 }
 
 #[tokio::test]

@@ -54,6 +54,12 @@ export interface ConnectorsSettingsPageProps {
   };
 }
 
+interface ListedComputer {
+  readonly environmentId: string;
+  readonly name: string;
+  readonly online: boolean;
+}
+
 interface Asking {
   readonly computer: ConnectorsComputer;
   readonly row: ConnectionRowData;
@@ -119,15 +125,24 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
     withUsesByName(row, (botId) => botOf(environmentId)(botId)?.name);
 
   /** Changes only when a computer comes, goes, or is renamed, not with every ping. */
-  const listed = computed(() =>
-    JSON.stringify(
-      (props.computers?.().computers ?? []).map(({ environmentId, name, status }) => [
-        environmentId,
-        name,
-        status === "online",
-      ]),
-    ),
-  );
+  const listed = computed<readonly ListedComputer[]>((before = []) => {
+    const now = (props.computers?.().computers ?? []).map(({ environmentId, name, status }) => ({
+      environmentId,
+      name,
+      online: status === "online",
+    }));
+    const same =
+      now.length === before.length &&
+      now.every((computer, index) => {
+        const old = before[index];
+        return (
+          old?.environmentId === computer.environmentId &&
+          old.name === computer.name &&
+          old.online === computer.online
+        );
+      });
+    return same ? before : now;
+  });
 
   function update(environmentId: string, change: Partial<ConnectorsComputer>) {
     computers.set(
@@ -166,7 +181,7 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
   }
 
   effect(() => {
-    const list = JSON.parse(listed()) as [string, string, boolean][];
+    const list = listed();
     const account = accountId();
     // Another account sees nothing of this one.
     if (forgetOthers(account)) {
@@ -175,7 +190,7 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
     }
     computers.set(
       account
-        ? list.map(([environmentId, name, online]) => ({
+        ? list.map(({ environmentId, name, online }) => ({
             environmentId,
             name,
             reading: online ? "loading" : "offline",

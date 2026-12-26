@@ -86,10 +86,10 @@ describe("Bot settings public queries", () => {
           createFakeRpcClient(postJson),
           bot,
           false,
-        ).removeMcp;
+        ).disconnect;
         return () => mutateAsync("conn-1");
       },
-      response: { removed: true, connectionId: "conn-1" },
+      response: { connectionId: "conn-1", endedGrants: [] },
       data: { environmentId: "same-id", catalog: [], connections: [], grants: [] },
     },
     {

@@ -8,6 +8,7 @@ use sigo_store::StoreError;
 
 use super::{ConnectorStore, ConnectorStoreError};
 use crate::oauth::{Authorization, DeviceAuthorization, OAuthClient, Registration};
+use crate::policy::GrantLevel;
 use crate::store::rows::short_hex_12;
 use crate::vault::ConnectorVault;
 
@@ -16,7 +17,7 @@ use crate::vault::ConnectorVault;
 pub(crate) struct SignInRequest {
     pub connector_id: String,
     pub bot_id: Option<String>,
-    pub grant_level: Option<String>,
+    pub grant_level: Option<GrantLevel>,
     pub reconnect: Option<String>,
 }
 

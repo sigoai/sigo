@@ -25,7 +25,7 @@ Sidebar of the native Settings window (Decision 0167).
 - `signedIn`: true / false
 - `platform`: desktop / web
 
-`connectors` (decision 0209) has no page in code yet.
+`connectors` (decision 0209) is `ConnectorsSettingsPage`.
 
 ## Props mapping
 

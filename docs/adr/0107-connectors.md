@@ -4,7 +4,7 @@ status: accepted
 
 # Connectors: Shared Sign-ins, a Catalog of Remote MCP Servers, and Tools Found on Demand
 
-Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Not implemented yet. Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (what the `connectors` context holds) and [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md) (what the MCP server limit counts). Keeps [ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md): tokens live only on the computer.
+Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Built by SIGO-1351, except that the model is still handed every tool (`Tools are found, not listed`, SIGO-1360), a broken connection raises no card (SIGO-1363), and the phone has only the list with its levels (SIGO-1365). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (what the `connectors` context holds) and [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md) (what the MCP server limit counts). Keeps [ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md): tokens live only on the computer.
 
 A Bot can use GitHub, Linear, Sentry and Slack through tools written by hand in `sigo-connectors`, and remote MCP servers the owner adds by address. Read on 2026-12-26, the code has three faults:
 
@@ -67,6 +67,7 @@ The owner's computer is the OAuth client. Sigo's servers hold no client secret a
 
 - **Refreshed before use** when it is about to expire, by one request at a time for a connection. A new refresh token replaces the old one in the same write.
 - **A `401` forces one refresh and one retry.**
+- **`Reconnect` never keeps the name of an account that was not confirmed.** Where the service can say whose account a sign-in is and does not, the sign-in is refused; where it cannot, the connection has no account name.
 - **Only the service saying the sign-in is gone** ends a connection in `reauth_required`: `invalid_grant`, or a `401` after the retry. A failed network request changes nothing.
 - **A broken connection keeps its tools.** A call answers that the connection needs the owner, and the Bot does not lose the grant.
 
@@ -107,12 +108,13 @@ Each state names what to do next (P1).
 - **A Routine that meets it with nobody there** sends one push, and none again for 24 hours.
 - **A Bot that needs a service it does not have** shows a card to connect it, in the conversation.
 - **`Turn off`, in a Bot,** sets that Bot's grant to `off`. The connection and the other Bots are untouched.
-- **`Disconnect`, in computer settings,** deletes the tokens from the computer, asks the service to revoke them, and removes every grant. It first names the Bots that use the connection.
+- **`Disconnect`, in computer settings,** deletes the tokens from the computer with every grant, and then asks the service to revoke them. No answer of the service, or none, keeps a token on the computer. It first names the Bots that use the connection.
 - **A moved Bot leaves its tokens behind,** as its webhook secret does (ADR-0030). Its connections wait in `Sign-in expired` on the new computer.
 
 ### Add by URL
 
-- It signs in by the discovery above, by one pasted bearer token, or not at all.
+- It signs in by the discovery above, by one pasted bearer token, or not at all. A server may let everybody in and ask who calls only when its tools are listed or called, so the Host daemon looks that far; it calls a tool that no server has.
+- **The Bot knows it by the host of its address.** What a server calls itself is outside text, and only the owner reads it.
 - **It is saved before its review,** as `Not reviewed`, because signing in leaves the page that would hold it. No tool runs until the owner allows them, and `Cancel` removes it (SIGO-1361).
 - **The same address is the same connector.** Adding it again signs in again and keeps its grants and its review.
 - **Not in it:** request headers the owner sets, and servers started as a local command.

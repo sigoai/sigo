@@ -25,8 +25,7 @@ service ConnectorsService {
   rpc ConnectConnectorToken(ConnectConnectorTokenRequest) returns (ConnectConnectorTokenResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
-  // Ends a sign-in for every Bot: asks the service to revoke it, and deletes it from the computer
-  // whatever the service answers.
+  // Ends a sign-in for every Bot: deletes it from the computer, then asks the service to revoke it.
   rpc DisconnectConnector(DisconnectConnectorRequest) returns (DisconnectConnectorResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
@@ -35,7 +34,7 @@ service ConnectorsService {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
   // Adds a server by its address, or signs in again to one that was added. It is `unreviewed` until
-  // the owner approves its tools with ApproveMcpDrift; RemoveMcpServer takes it back.
+  // the owner approves its tools with ApproveMcpDrift; DisconnectConnector takes it back.
   rpc AddMcpServer(AddMcpServerRequest) returns (AddMcpServerResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
@@ -45,7 +44,6 @@ service ConnectorsService {
   rpc ApproveMcpDrift(ApproveMcpDriftRequest) returns (ApproveMcpDriftResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
-  rpc RemoveMcpServer(RemoveMcpServerRequest) returns (RemoveMcpServerResponse);
 }
 
 // One service of the catalog that ships with the Host daemon.
@@ -396,13 +394,4 @@ message ApproveMcpDriftRequest {
 message ApproveMcpDriftResponse {
   ConnectionView connection = 1;
   McpFrozenManifest manifest = 2;
-}
-
-message RemoveMcpServerRequest {
-  string connection_id = 1;
-}
-
-message RemoveMcpServerResponse {
-  bool removed = 1;
-  string connection_id = 2;
 }

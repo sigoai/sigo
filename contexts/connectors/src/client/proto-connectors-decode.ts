@@ -13,7 +13,6 @@ import type {
   McpManifestDiff as ProtoMcpManifestDiff,
   PollConnectorDeviceSignInResponse as ProtoPollConnectorDeviceSignInResponse,
   RefreshMcpServerResponse as ProtoRefreshMcpServerResponse,
-  RemoveMcpServerResponse as ProtoRemoveMcpServerResponse,
   SetConnectionGrantResponse as ProtoSetConnectionGrantResponse,
   StartConnectorDeviceSignInResponse as ProtoStartConnectorDeviceSignInResponse,
   StartConnectorOAuthResponse as ProtoStartConnectorOAuthResponse,
@@ -30,7 +29,6 @@ import {
   mcpFrozenManifestSchema,
   mcpManifestDiffSchema,
   pollConnectorDeviceSignInResponseSchema,
-  removeMcpServerResponseSchema,
   startConnectorDeviceSignInResponseSchema,
   startConnectorOAuthResponseSchema,
   type AddMcpServerResponse,
@@ -47,7 +45,6 @@ import {
   type McpManifestDiff,
   type PollConnectorDeviceSignInResponse,
   type RefreshMcpServerResponse,
-  type RemoveMcpServerResponse,
   type SetConnectionGrantResponse,
   type StartConnectorDeviceSignInResponse,
   type StartConnectorOAuthResponse,
@@ -295,15 +292,6 @@ export function decodeProtoApproveMcpDriftResponse(
     connection: decodeProtoConnectionView(proto.connection),
     manifest: decodeProtoMcpManifest(proto.manifest),
   };
-}
-
-export function decodeProtoRemoveMcpResponse(
-  proto: ProtoRemoveMcpServerResponse,
-): RemoveMcpServerResponse {
-  return removeMcpServerResponseSchema.parse({
-    removed: proto.removed,
-    connectionId: proto.connectionId,
-  });
 }
 
 export function decodeProtoExecuteToolResponse(

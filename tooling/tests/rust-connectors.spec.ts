@@ -14,7 +14,6 @@ import {
   executeConnectorToolResponseSchema,
   listConnectorsResponseSchema,
   refreshMcpServerResponseSchema,
-  removeMcpServerResponseSchema,
 } from "../../contexts/connectors/src/contract.ts";
 import { DegradedCapabilityCode } from "../../packages/daemon-protocol/src/index.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
@@ -198,9 +197,11 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
         false,
       );
 
-      const removeRes = await owner("/api/connectors/mcp/remove", { connectionId: mcpId });
+      const removeRes = await owner("/api/connectors/disconnect", { connectionId: mcpId });
       expect(removeRes.status).toBe(200);
-      expect(removeMcpServerResponseSchema.parse(await removeRes.json()).removed).toBe(true);
+      expect(disconnectConnectorResponseSchema.parse(await removeRes.json())).toMatchObject({
+        connectionId: mcpId,
+      });
 
       const afterRemove = listConnectorsResponseSchema.parse(
         await (await owner("/api/connectors/list", { botId })).json(),

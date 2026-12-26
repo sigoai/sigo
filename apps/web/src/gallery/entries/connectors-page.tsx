@@ -91,7 +91,7 @@ function Question({ id, busy = false }: { readonly id: string; readonly busy?: b
   const found = used(SAMPLE.macbook).find(({ row }) => row.connection.id === id);
   if (!found) throw new Error(`No sample connection ${id}.`);
   return (
-    <div className="bg-surface-float w-100 rounded-panel p-6 ring-1 ring-line-hair">
+    <div className="w-100 rounded-panel bg-surface-popover p-6 ring-1 ring-line-hair">
       <InDialog value={false}>
         <DisconnectQuestion
           {...found}
@@ -134,7 +134,7 @@ function ConnectorsPageGallery() {
         </GalleryState>
         <GalleryState title="Loading" code="view=loading">
           <Page>
-            <ConnectorsLoading onTryAgain={noop} />
+            <ConnectorsLoading slow={false} onTryAgain={noop} />
           </Page>
         </GalleryState>
         <GalleryState title="Loading for too long" code="view=slow">

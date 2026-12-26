@@ -66,7 +66,7 @@ export function ConnectionFixDialog({
           data-slot="connector-dialog"
           showCloseButton={false}
           aria-describedby={undefined}
-          className="bg-surface-float gap-0 p-6"
+          className="gap-0 bg-surface-popover p-6"
         >
           <StepFrame
             title={`${atStart(computerName)} did not answer`}

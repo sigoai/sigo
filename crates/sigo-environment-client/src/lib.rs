@@ -34,7 +34,7 @@ pub use carrier::{
 };
 pub use client::{EnvironmentClient, jitter_seed};
 pub use connectors::{
-    ConnectionGrantInfo, ConnectionInfo, ConnectorServiceInfo, ConnectorsInfo,
+    ConnectionInfo, ConnectionLevel, ConnectionState, ConnectionUseInfo, ConnectorsInfo,
     DisconnectConnectorInfo, ManualRevocationInfo,
 };
 pub use core_mgmt::{

@@ -4,9 +4,12 @@
 //! the service ends a sign-in: with `invalid_grant`, or with a `401` that no refresh cures. A request
 //! that failed on the way changes nothing.
 //!
-//! One gate for each connection lets one refresh or `Disconnect` run at a time. What a refresh brings
-//! replaces the old credential in one write, and only while the old one is still stored, so a crash,
-//! `Reconnect` or `Disconnect` at any point leaves one whole credential or none.
+//! One gate for each connection lets one refresh run at a time. What a refresh brings replaces the old
+//! credential in one write, and only while the old one is still stored, so a crash, `Reconnect` or
+//! `Disconnect` at any point leaves one whole credential or none.
+//!
+//! `Disconnect` deletes first and asks the service afterwards, in work that goes on without the
+//! caller: no network keeps a credential on the computer.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,7 +19,7 @@ use std::time::Duration;
 use sigo_types::sync::MutexExt;
 
 use super::{
-    ConnectionKind, ConnectionView, ConnectorHttpError, ConnectorStore, ConnectorStoreError,
+    ConnectionKind, ConnectionView, ConnectorHttpError, ConnectorStoreError,
     ConnectorsServiceState, DisconnectConnectorRequest, DisconnectConnectorResponse,
     ManualRevocation, SecretString, StatusCode, StoredConnectionSecret, Trailer,
     UNREADABLE_CREDENTIAL, auth_failed, codes, connection_not_found, internal_err, invalid_request,
@@ -24,13 +27,13 @@ use super::{
 };
 use crate::oauth::{OAuthError, refresh, revoke};
 use crate::policy::sign_in_expired;
-use crate::store::{Credential, CredentialRevision};
+use crate::store::{Credential, CredentialRevision, RemovedConnection};
 
 /// A credential with less time left than this is refreshed before it is used. It covers the few
 /// requests of one call.
 const REFRESH_AHEAD_MS: i64 = 60 * 1000;
 
-/// The owner waits for `Disconnect`, so a service that does not answer is not waited for long.
+/// The owner waits this long to read whether the service ended a sign-in.
 const REVOCATION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Why a request could not be made with the sign-in of a connection.
@@ -97,8 +100,15 @@ impl From<NoRefresh> for SignedInError {
 struct Gate {
     /// Refreshes that ended, so that one who waited knows that the last one ended meanwhile.
     ended: AtomicU64,
-    /// How the last refresh failed.
-    last_failure: tokio::sync::Mutex<Option<NoRefresh>>,
+    /// Held while a refresh runs.
+    last: tokio::sync::Mutex<LastRefresh>,
+}
+
+#[derive(Default)]
+struct LastRefresh {
+    failure: Option<NoRefresh>,
+    /// What it brought for a connection that was disconnected meanwhile, for `Disconnect` to revoke.
+    unsaved: Option<StoredConnectionSecret>,
 }
 
 /// The gates of every connection that was refreshed or disconnected since the Runtime started.
@@ -123,29 +133,7 @@ impl Credential {
 }
 
 impl ConnectorsServiceState {
-    async fn on_store<T: Send + 'static, E: std::fmt::Display + Send + 'static>(
-        &self,
-        run: impl FnOnce(&ConnectorStore) -> Result<T, E> + Send + 'static,
-    ) -> Result<T, Trailer> {
-        let store = self.store.clone();
-        tokio::task::spawn_blocking(move || run(&store))
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)
-    }
-
-    pub(super) async fn require_connection(
-        &self,
-        connection_id: &str,
-    ) -> Result<ConnectionView, Trailer> {
-        let id = connection_id.to_owned();
-        self.on_store(move |store| store.get_connection(&id))
-            .await?
-            .ok_or_else(|| connection_not_found(connection_id))
-    }
-
-    /// The stored credential. One that cannot be read ends the
-    /// sign-in.
+    /// The stored credential. One that cannot be read ends the sign-in.
     async fn stored_credential(&self, connection_id: &str) -> Result<Credential, NoRefresh> {
         let id = connection_id.to_owned();
         let now_ms = self.clock.now().0;
@@ -240,18 +228,20 @@ impl ConnectorsServiceState {
         self.tasks
             .spawn(async move {
                 let _lease = lease;
-                let mut last_failure = gate.last_failure.lock().await;
+                let mut last = gate.last.lock().await;
                 let stored = state.stored_credential(&connection.id).await?;
                 if stored.revision != used.revision {
                     return Ok(stored);
                 }
                 if gate.ended.load(Ordering::Acquire) != seen
-                    && let Some(failure) = &*last_failure
+                    && let Some(failure) = &last.failure
                 {
                     return Err(failure.clone());
                 }
-                let result = state.refresh_stored(&connection, stored).await;
-                *last_failure = result.as_ref().err().cloned();
+                let result = state
+                    .refresh_stored(&connection, stored, &mut last.unsaved)
+                    .await;
+                last.failure = result.as_ref().err().cloned();
                 gate.ended.fetch_add(1, Ordering::Release);
                 result
             })
@@ -264,6 +254,7 @@ impl ConnectorsServiceState {
         &self,
         connection: &ConnectionView,
         stored: Credential,
+        unsaved: &mut Option<StoredConnectionSecret>,
     ) -> Result<Credential, NoRefresh> {
         let Credential { secret, revision } = stored;
         let (Some(session), Some(refresh_token)) = (secret.oauth, secret.refresh_token) else {
@@ -272,7 +263,7 @@ impl ConnectorsServiceState {
         let tokens = match refresh(&self.http, &session, &refresh_token).await {
             Ok(tokens) => tokens,
             Err(error) if error.is_sign_in_gone() => {
-                let reason = sign_in_expired(self.service_name(connection));
+                let reason = sign_in_expired(&self.service_name(connection));
                 self.record_end(&connection.id, &revision, &reason)
                     .await
                     .map_err(|trailer| NoRefresh::Internal(trailer.message))?;
@@ -299,15 +290,20 @@ impl ConnectorsServiceState {
             oauth: Some(session),
         };
         let id = connection.id.clone();
+        let brought = renewed.clone();
         let saved = self
             .on_store(move |store| store.replace_credential(&id, &revision, renewed, tokens.scopes))
             .await
             .map_err(|trailer| NoRefresh::Internal(trailer.message))?;
-        match saved {
-            Some(credential) => Ok(credential),
-            // The owner signed in again meanwhile.
-            None => self.stored_credential(&connection.id).await,
+        if let Some(credential) = saved {
+            return Ok(credential);
         }
+        // The owner signed in again meanwhile, or disconnected.
+        let stored = self.stored_credential(&connection.id).await;
+        if matches!(stored, Err(NoRefresh::NotFound)) {
+            *unsaved = Some(brought);
+        }
+        stored
     }
 
     /// Ends the sign-in after the service refused `credential` for good, and says so.
@@ -316,7 +312,7 @@ impl ConnectorsServiceState {
         connection: &ConnectionView,
         credential: &Credential,
     ) -> Result<String, Trailer> {
-        let reason = sign_in_expired(self.service_name(connection));
+        let reason = sign_in_expired(&self.service_name(connection));
         self.record_end(&connection.id, &credential.revision, &reason)
             .await?;
         Ok(reason)
@@ -339,101 +335,114 @@ impl ConnectorsServiceState {
         Ok(())
     }
 
+    /// Deletes a connection from the computer, then asks its service to end the sign-in.
     pub async fn disconnect(
         &self,
         req: DisconnectConnectorRequest,
     ) -> Result<DisconnectConnectorResponse, Trailer> {
-        if !is_valid_id(&req.connection_id) {
+        let id = req.connection_id;
+        if !is_valid_id(&id) {
             return Err(invalid_request("Invalid connectionId."));
         }
-        let connection = self.require_connection(&req.connection_id).await?;
-        self.end_connection(&connection).await
-    }
-
-    /// Asks the service to end the sign-in, then deletes the connection whatever it answered.
-    pub(super) async fn end_connection(
-        &self,
-        connection: &ConnectionView,
-    ) -> Result<DisconnectConnectorResponse, Trailer> {
-        let gate = self.gates.of(&connection.id);
-        // A refresh that runs ends first, so that what it brings is revoked too.
-        let _gate = gate.last_failure.lock().await;
-        let manual_revocation = self.revoke_sign_in(connection).await;
-        let id = connection.id.clone();
-        let ended_grants = self
-            .on_store(move |store| store.delete_connection(&id))
+        let key = id.clone();
+        let RemovedConnection {
+            connection,
+            secret,
+            ended_grants,
+        } = self
+            .on_store(move |store| store.delete_connection(&key))
             .await?
-            .ok_or_else(|| connection_not_found(&connection.id))?;
+            .ok_or_else(|| connection_not_found(&id))?;
         self.notify_changed();
+
+        let state = self.clone();
+        let lease = self.activity.acquire_lease();
+        let revoked = connection.clone();
+        let revocation = self.tasks.spawn(async move {
+            let _lease = lease;
+            state.revoke_sign_in(&revoked, secret).await
+        });
+        let manual_revocation = match tokio::time::timeout(REVOCATION_TIMEOUT, revocation).await {
+            Ok(Ok(manual_revocation)) => manual_revocation,
+            _ => Some(self.not_confirmed(&connection)),
+        };
         Ok(DisconnectConnectorResponse {
-            connection_id: connection.id.clone(),
+            connection_id: id,
             ended_grants,
             manual_revocation,
         })
     }
 
-    /// Asks the service to end the sign-in. Returns what the owner can do when it did not confirm.
-    async fn revoke_sign_in(&self, connection: &ConnectionView) -> Option<ManualRevocation> {
-        let service = self.service_name(connection);
-        let remove = format!("remove Sigo in the settings of {service}");
-        let by_hand = |message: String, url: Option<&str>| {
-            Some(ManualRevocation {
-                message,
-                url: url.map(ToOwned::to_owned),
-            })
-        };
-        let page = (connection.kind == ConnectionKind::Catalog.as_str())
-            .then(|| self.catalog_entry(&connection.connector_id)?.manage_url)
-            .flatten();
+    /// Asks the service to end a sign-in that was just deleted. Returns what the owner can do when it
+    /// did not confirm.
+    async fn revoke_sign_in(
+        &self,
+        connection: &ConnectionView,
+        secret: Option<StoredConnectionSecret>,
+    ) -> Option<ManualRevocation> {
+        // A refresh that runs ends first: what it brings is what is left to revoke then.
+        let gate = self.gates.of(&connection.id);
+        let brought = gate.last.lock().await.unsaved.take();
 
-        let secret = match self.stored_credential(&connection.id).await {
-            Ok(credential) => credential.secret,
-            Err(_) => {
-                return by_hand(
-                    format!(
-                        "This computer could not read the sign-in, so {service} was not asked to end it. To end it there, {remove}."
-                    ),
-                    page,
-                );
-            }
+        let service = self.service_name(connection);
+        let Some(secret) = brought.or(secret) else {
+            return Some(self.by_hand(
+                connection,
+                &format!(
+                    "This computer could not read the sign-in, so {service} was not asked to end it. To end it there,"
+                ),
+            ));
         };
         let Some(session) = &secret.oauth else {
             // A pasted token is the owner's own, and it may be in use elsewhere.
             secret.token()?;
-            return by_hand(
-                format!(
+            return Some(ManualRevocation {
+                message: format!(
                     "The token you pasted still works at {service}. To end it, delete it in the settings of {service}."
                 ),
-                None,
-            );
+                url: None,
+            });
         };
         let Some(endpoint) = session.revocation_endpoint.as_deref() else {
-            return by_hand(
-                format!("Sigo cannot end the sign-in at {service}. To end it there, {remove}."),
-                page,
-            );
+            return Some(self.by_hand(
+                connection,
+                &format!("Sigo cannot end the sign-in at {service}. To end it there,"),
+            ));
         };
-        let end = async {
-            // Ending the refresh token should end the access tokens too (RFC 7009), but a server may
-            // leave them until they run out.
-            let mut confirmed: Result<(), OAuthError> = Ok(());
-            if let Some(token) = &secret.refresh_token {
-                confirmed = revoke(&self.http, session, endpoint, "refresh_token", token).await;
+        // Ending the refresh token should end the access tokens too (RFC 7009), but a server may
+        // leave them until they run out.
+        let mut confirmed: Result<(), OAuthError> = Ok(());
+        if let Some(token) = &secret.refresh_token {
+            confirmed = revoke(&self.http, session, endpoint, "refresh_token", token).await;
+        }
+        if let Some(token) = &secret.access_token {
+            let access = revoke(&self.http, session, endpoint, "access_token", token).await;
+            if secret.refresh_token.is_none() {
+                confirmed = access;
             }
-            if let Some(token) = &secret.access_token {
-                let access = revoke(&self.http, session, endpoint, "access_token", token).await;
-                if secret.refresh_token.is_none() {
-                    confirmed = access;
-                }
-            }
-            confirmed
-        };
-        match tokio::time::timeout(REVOCATION_TIMEOUT, end).await {
-            Ok(Ok(())) => None,
-            _ => by_hand(
-                format!("{service} did not confirm that the sign-in ended. To be sure, {remove}."),
-                page,
+        }
+        confirmed.err().map(|_| self.not_confirmed(connection))
+    }
+
+    fn not_confirmed(&self, connection: &ConnectionView) -> ManualRevocation {
+        let service = self.service_name(connection);
+        self.by_hand(
+            connection,
+            &format!("{service} did not confirm that the sign-in ended. To be sure,"),
+        )
+    }
+
+    /// Where the owner ends a sign-in without Sigo. `why` leads up to it.
+    fn by_hand(&self, connection: &ConnectionView, why: &str) -> ManualRevocation {
+        let page = (connection.kind == ConnectionKind::Catalog.as_str())
+            .then(|| self.catalog_entry(&connection.connector_id)?.manage_url)
+            .flatten();
+        ManualRevocation {
+            message: format!(
+                "{why} remove Sigo in the settings of {}.",
+                self.service_name(connection)
             ),
+            url: page.map(ToOwned::to_owned),
         }
     }
 }

@@ -7,13 +7,13 @@ use super::server_address::parse_server_address;
 use super::sign_in::{Service, begin_failed, parse_return_address};
 use super::{
     AddMcpServerRequest, AddMcpServerResponse, AddedServer, ConnectionGrant, ConnectionView,
-    ConnectorHttpError, ConnectorsServiceState, McpListing, McpServerAdded, SecretString,
-    ServerToAdd, SignInGrant, SignInTarget, StatusCode, StoredConnectionSecret, Trailer,
-    add_mcp_server_request, add_mcp_server_response, auth_failed, codes, internal_err,
+    ConnectorHttpError, ConnectorsServiceState, GrantLevel, McpListing, McpServerAdded,
+    SecretString, ServerToAdd, SignInGrant, SignInTarget, StatusCode, StoredConnectionSecret,
+    Trailer, add_mcp_server_request, add_mcp_server_response, auth_failed, codes, internal_err,
     invalid_request, is_valid_id,
 };
 use crate::http::ServerProbe;
-use crate::oauth::discover;
+use crate::oauth::{OAuthError, discover, discover_unasked};
 
 /// Longest name kept from a server.
 const MAX_NAME_CHARS: usize = 80;
@@ -70,25 +70,47 @@ impl ConnectorsServiceState {
             Some(SignIn::Discover(sign_in)) => {
                 let return_to = parse_return_address(&sign_in.return_to)?;
                 match self.probe(&address, None).await? {
-                    Door::Open => self.add(server, None, token_required()).await,
                     Door::Closed => Err(token_required()),
-                    Door::AsksForSignIn => {
-                        let named = Service::Server {
-                            host: host_of(&address),
-                        };
-                        let offer = discover(&self.http, &server.server_url)
-                            .await
-                            .map_err(|error| begin_failed(named, &error))?;
-                        let started = self
-                            .begin_sign_in(named, offer, SignInTarget::Server(server), return_to)
-                            .await?;
-                        Ok(AddMcpServerResponse {
-                            outcome: Some(add_mcp_server_response::Outcome::SignIn(started)),
-                        })
+                    Door::Open | Door::AsksForSignIn => {
+                        self.add_as_it_says(server, &address, return_to).await
                     }
                 }
             }
         }
+    }
+
+    /// Starts the sign-in that the server asks for, or adds it when it asks for none.
+    async fn add_as_it_says(
+        &self,
+        server: ServerToAdd,
+        address: &Url,
+        return_to: &str,
+    ) -> Result<AddMcpServerResponse, Trailer> {
+        let url = server.server_url.clone();
+        let offer = match discover(&self.http, &url).await {
+            Err(OAuthError::NotNeeded) => {
+                let key = url.clone();
+                if !self
+                    .on_store(move |store| store.was_refused_by(&key))
+                    .await?
+                {
+                    return self.add(server, None, token_required()).await;
+                }
+                // It asks only for some of its tools, and one of them ended the connection.
+                discover_unasked(&self.http, &url).await
+            }
+            found => found,
+        };
+        let named = Service::Server {
+            host: host_of(address),
+        };
+        let offer = offer.map_err(|error| begin_failed(named, &error))?;
+        let started = self
+            .begin_sign_in(named, offer, SignInTarget::Server(server), return_to)
+            .await?;
+        Ok(AddMcpServerResponse {
+            outcome: Some(add_mcp_server_response::Outcome::SignIn(started)),
+        })
     }
 
     /// Adds a server that let the caller in. `refused` answers when it does not after all.
@@ -162,7 +184,7 @@ impl ConnectorsServiceState {
         let grant = bot_id.map(|bot_id| SignInGrant {
             bot_id,
             level: None,
-            default_level: "write",
+            default_level: GrantLevel::Write,
         });
         let (store, plan) = (self.store.clone(), std::sync::Arc::clone(&self.plan));
         let saved = tokio::task::spawn_blocking(move || {

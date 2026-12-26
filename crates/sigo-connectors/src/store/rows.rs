@@ -13,6 +13,8 @@ use zeroize::Zeroizing;
 
 use crate::mcp_manifest::{McpLiveTool, NEVER_APPROVED, live_manifest_hash};
 
+use crate::policy::GrantLevel;
+
 use super::{
     ConnectionSecretPayload, ConnectorStoreError, ConnectorVault, EncryptedSecretEnvelope,
     SetGrantInput, SignInGrant, SignedInConnection, StoredConnectionSecret, StoredMcpFrozenTool,
@@ -31,6 +33,10 @@ pub(super) struct SecretRow {
     pub(super) secret_iv: Option<String>,
     pub(super) secret_tag: Option<String>,
 }
+
+/// What [`read_secret_columns`] reads.
+pub(super) const SECRET_COLUMNS: &str = "id, environment_id, connector_id, key_version,
+    wrapped_dek, dek_iv, dek_tag, secret_ciphertext, secret_iv, secret_tag";
 
 pub(super) fn read_secret_columns(row: &Row<'_>) -> rusqlite::Result<SecretRow> {
     Ok(SecretRow {
@@ -165,9 +171,9 @@ pub(super) fn save_connection_tx(
             ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16, ?16
          )
          ON CONFLICT (id) DO UPDATE SET
-            display_name = CASE WHEN ?6 IS NULL THEN display_name ELSE excluded.display_name END,
-            external_account_id = COALESCE(?6, external_account_id),
-            external_account_label = COALESCE(?7, external_account_label),
+            display_name = excluded.display_name,
+            external_account_id = excluded.external_account_id,
+            external_account_label = excluded.external_account_label,
             server_url = excluded.server_url,
             scopes_json = excluded.scopes_json,
             status = 'active',
@@ -276,14 +282,16 @@ pub(super) fn grant_sign_in_tx(
     let level = if let Some(level) = grant.level {
         level
     } else {
-        conn.query_row(
-            "SELECT level FROM conn_grants
+        let kept: Option<String> = conn
+            .query_row(
+                "SELECT level FROM conn_grants
              WHERE bot_id = ?1 AND connection_id = ?2 AND level != 'off'",
-            params![grant.bot_id, connection_id],
-            |row| row.get(0),
-        )
-        .optional()?
-        .unwrap_or_else(|| grant.default_level.to_owned())
+                params![grant.bot_id, connection_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        kept.and_then(|level| GrantLevel::parse(&level))
+            .unwrap_or(grant.default_level)
     };
     upsert_grant_tx(
         conn,
@@ -303,7 +311,7 @@ pub(crate) fn upsert_grant_tx(
     conn: &Connection,
     input: SetGrantInput,
 ) -> Result<ConnectionGrant, StoreError> {
-    if input.level != "off" {
+    if input.level != GrantLevel::Off {
         conn.execute(
             "UPDATE conn_grants SET level = 'off', updated_at = ?3
              WHERE bot_id = ?1 AND connection_id != ?2 AND level != 'off'
@@ -317,14 +325,52 @@ pub(crate) fn upsert_grant_tx(
          ON CONFLICT (bot_id, connection_id) DO UPDATE SET
            level = excluded.level,
            updated_at = excluded.updated_at",
-        params![input.bot_id, input.connection_id, input.level, input.now_ms],
+        params![
+            input.bot_id,
+            input.connection_id,
+            input.level.as_str(),
+            input.now_ms
+        ],
     )?;
     Ok(ConnectionGrant {
         bot_id: input.bot_id,
         connection_id: input.connection_id,
-        level: input.level,
+        level: input.level.as_str().to_owned(),
         updated_at: input.now_ms,
     })
+}
+
+fn tools_json(manifest: &McpFrozenManifest) -> Result<String, StoreError> {
+    let tools: Vec<StoredMcpFrozenTool> = manifest
+        .tools
+        .iter()
+        .map(StoredMcpFrozenTool::from)
+        .collect();
+    serde_json::to_string(&tools).map_err(|e| StoreError::Io(std::io::Error::other(e)))
+}
+
+/// Writes the result of a check beside the review that it was made against. Returns `false` when the
+/// stored review is another one by now.
+pub(super) fn save_manifest_check_tx(
+    conn: &Connection,
+    checked: &McpFrozenManifest,
+    now_ms: i64,
+) -> Result<bool, StoreError> {
+    let changed = conn.execute(
+        "UPDATE conn_mcp_manifests
+         SET tools_json = ?4, has_drift = ?5, last_checked_at = ?6, updated_at = ?7
+         WHERE connection_id = ?1 AND manifest_hash = ?2 AND approved_at = ?3",
+        params![
+            checked.connection_id,
+            checked.manifest_hash,
+            checked.approved_at,
+            tools_json(checked)?,
+            i32::from(checked.has_drift),
+            checked.last_checked_at,
+            now_ms,
+        ],
+    )?;
+    Ok(changed > 0)
 }
 
 /// Does nothing for a connection that the owner disconnected meanwhile.
@@ -333,13 +379,7 @@ pub(super) fn save_mcp_manifest_tx(
     manifest: &McpFrozenManifest,
     now_ms: i64,
 ) -> Result<(), StoreError> {
-    let stored_tools: Vec<StoredMcpFrozenTool> = manifest
-        .tools
-        .iter()
-        .map(StoredMcpFrozenTool::from)
-        .collect();
-    let tools_json = serde_json::to_string(&stored_tools)
-        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+    let tools_json = tools_json(manifest)?;
     conn.execute(
         "INSERT INTO conn_mcp_manifests (
             connection_id, server_url, server_name, manifest_hash, tools_json,

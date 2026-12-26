@@ -152,6 +152,56 @@ test("an entry with dynamic registration alone passes", async () => {
   expect(await probe(entry())).toEqual([{ id: "example", failure: null }]);
 });
 
+const CODE = "/login/device/code";
+
+/** A service that signs in with a code, as GitHub does. */
+async function deviceService(routes = {}, overrides = {}) {
+  const service = await fakeService({
+    [METADATA]: (origin) => ({
+      body: authorizationServer(origin, {
+        registration_endpoint: undefined,
+        device_authorization_endpoint: `${origin}${CODE}`,
+        ...overrides,
+      }),
+    }),
+    // As GitHub answered on 2026-12-26.
+    [CODE]: () => ({ status: 404, body: { error: "Not Found" } }),
+    ...routes,
+  });
+  const entry = service.entry({
+    signIn: ["device_code", "token"],
+    deviceSignIn: {
+      clientId: "public-client",
+      codeUrl: `${service.origin}${CODE}`,
+      tokenUrl: `${service.origin}/token`,
+    },
+  });
+  return { entry, requests: service.requests };
+}
+
+test("an entry that signs in with a code is asked for one without naming a client", async () => {
+  const { entry, requests } = await deviceService();
+  expect(await probe(entry)).toEqual([{ id: "example", failure: null }]);
+  const [asked, ...more] = requests.filter(({ method }) => method !== "GET");
+  expect(more).toEqual([]);
+  expect(asked).toMatchObject({ method: "POST", path: CODE, headers: { "content-length": "0" } });
+  expect(JSON.stringify(requests)).not.toContain("public-client");
+});
+
+test("a code address that moved or died fails", async () => {
+  const cases = [
+    [{ [CODE]: () => ({ status: 422, body: "<html>" }) }, {}, "device code address"],
+    [{ [CODE]: () => ({ status: 404 }) }, {}, "device code address"],
+    [{}, { device_authorization_endpoint: undefined }, "authorization server metadata"],
+    [{}, { token_endpoint: "https://other.example/token" }, "authorization server metadata"],
+    [{ "/mcp": () => ({ status: 401 }) }, {}, "server answers 401 and names its metadata"],
+  ];
+  for (const [routes, overrides, step] of cases) {
+    const { entry } = await deviceService(routes, overrides);
+    expect(await probe(entry)).toMatchObject([{ failure: { step } }]);
+  }
+});
+
 test("a temporary error is tried again before it counts", async () => {
   let answers = 0;
   const { entry } = await fakeService({

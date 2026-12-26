@@ -74,70 +74,46 @@ export function makeConnectorsComputers(miniOnline: boolean): ComputersSnapshot 
   };
 }
 
-const CATALOG = ["GitHub", "Linear", "Sentry", "Notion", "Vercel"].map((name) => ({
-  id: name.toLowerCase(),
+type Use = readonly [botId: string, level: "read" | "write"];
+
+const signIn = (id: string, name: string, account: string, ...uses: readonly Use[]) => ({
+  id,
   name,
   mark: name.toLowerCase(),
-  accessUrl: name === "GitHub" ? "https://github.com/apps/sigoai/installations/new" : null,
-}));
-
-const signIn = (id: string, connectorId: string, account: string, status = "active") => ({
-  id,
-  connectorId,
-  kind: "catalog",
-  displayName: account,
   account,
-  status,
-  authorizedAt: null,
-  serverUrl: null,
-});
-const grant = (botId: string, connectionId: string, level: string) => ({
-  botId,
-  connectionId,
-  level,
+  since: null,
+  state: "connected",
+  accessUrl: name === "GitHub" ? "https://github.com/apps/sigoai/installations/new" : null,
+  addedByUrl: false,
+  canSignIn: true,
+  uses: uses.map(([botId, level]) => ({ botId, level })),
 });
 
-function answerOf(environmentId: string, broken: boolean) {
+function rowsOf(environmentId: string, broken: boolean) {
   if (environmentId === MINI)
-    return {
-      catalog: CATALOG,
-      connections: [
-        signIn("mini-sentry", "sentry", "acme-app"),
-        signIn("mini-linear", "linear", "Payments"),
-      ],
-      grants: [grant("on-call", "mini-sentry", "write"), grant("on-call", "mini-linear", "read")],
-    };
-  return {
-    catalog: CATALOG,
-    connections: [
-      signIn("github", "github", "zio-314"),
-      signIn("github-one", "github", "zio-314, only acme-app"),
-      signIn("linear", "linear", "Payments", broken ? "reauth_required" : "active"),
-      signIn("sentry", "sentry", "acme-app"),
-      signIn("notion", "notion", "Payments wiki"),
-      signIn("vercel", "vercel", "zio-314"),
-      {
-        ...signIn("wiki", "mcp", "", broken ? "changed" : "active"),
-        kind: "owner_added",
-        displayName: "Acme wiki",
-        serverUrl: "https://wiki.acme.example/mcp",
-      },
-    ],
-    grants: [
-      grant("iris", "github", "write"),
-      grant("acceptance", "github", "write"),
-      grant("nova", "github-one", "read"),
-      grant("nova", "linear", "read"),
-      grant("iris", "linear", "write"),
-      grant("iris", "sentry", "read"),
-      grant("nova", "notion", "write"),
-      grant("iris", "wiki", "write"),
-      grant("iris", "vercel", "off"),
-    ],
-  };
+    return [
+      signIn("mini-linear", "Linear", "Payments", ["on-call", "read"]),
+      signIn("mini-sentry", "Sentry", "acme-app", ["on-call", "write"]),
+    ];
+  return [
+    signIn("github", "GitHub", "zio-314", ["iris", "write"], ["acceptance", "write"]),
+    signIn("github-one", "GitHub", "zio-314, only acme-app", ["nova", "read"]),
+    {
+      ...signIn("linear", "Linear", "Payments", ["nova", "read"], ["iris", "write"]),
+      state: broken ? "expired" : "connected",
+    },
+    signIn("sentry", "Sentry", "acme-app", ["iris", "read"]),
+    signIn("notion", "Notion", "Payments wiki", ["nova", "write"]),
+    signIn("vercel", "Vercel", "zio-314"),
+    {
+      ...signIn("wiki", "Acme wiki", "wiki.acme.example", ["iris", "write"]),
+      mark: null,
+      state: broken ? "changed" : "connected",
+      addedByUrl: true,
+    },
+  ];
 }
 
-const NOTHING = JSON.stringify({ catalog: CATALOG, connections: [], grants: [] });
 const never = () => new Promise<string>(() => undefined);
 
 /** Answers as the computers of a board view would, and remembers what was asked. */
@@ -151,11 +127,12 @@ export function createConnectorsSource(
     list(environmentId) {
       if (view === "loading" || view === "slow") return never();
       if (view === "error") return Promise.reject(new Error("offline"));
-      if (view === "empty") return Promise.resolve(NOTHING);
-      const answer = answerOf(environmentId, view === "broken");
-      const connections = answer.connections.filter(({ id }) => !ended.has(id));
+      if (view === "empty") return Promise.resolve(JSON.stringify({ connections: [] }));
+      const connections = rowsOf(environmentId, view === "broken").filter(
+        ({ id }) => !ended.has(id),
+      );
       setTimeout(() => onListed(environmentId), 0);
-      return Promise.resolve(JSON.stringify({ ...answer, connections }));
+      return Promise.resolve(JSON.stringify({ connections }));
     },
     disconnect(environmentId, connectionId) {
       onCall(`disconnect:${environmentId}:${connectionId}`);

@@ -6,13 +6,13 @@ use super::{
     CatalogEntry, ConnectionGrant, ConnectionView, ConnectorDeviceSignInDone,
     ConnectorDeviceSignInWaiting, ConnectorsServiceState, DeviceSignInState, Outcome,
     PendingDeviceSignIn, PollConnectorDeviceSignInRequest, PollConnectorDeviceSignInResponse,
-    SignInRequest, SignInTarget, StartConnectorDeviceSignInRequest,
-    StartConnectorDeviceSignInResponse, Trailer, connection_not_found, internal_err,
+    SignInTarget, StartConnectorDeviceSignInRequest, StartConnectorDeviceSignInResponse, Trailer,
+    internal_err,
 };
 use crate::oauth::{
     DeviceAnswer, DeviceAuthorization, DeviceCode, OAuthError, generate_secret, request_device_code,
 };
-use crate::service::connections::check_sign_in_request;
+use crate::service::connections::sign_in_request;
 
 /// Time between two looks at what the owner chose on the page of the service.
 const LOOK_INTERVAL_MS: i64 = 5000;
@@ -26,13 +26,12 @@ impl ConnectorsServiceState {
         req: StartConnectorDeviceSignInRequest,
     ) -> Result<StartConnectorDeviceSignInResponse, Trailer> {
         let entry = self.require_catalog_entry(&req.connector_id)?;
-        let request = SignInRequest {
-            connector_id: req.connector_id,
-            bot_id: req.bot_id,
-            grant_level: req.grant_level,
-            reconnect: req.reconnect_connection_id,
-        };
-        check_sign_in_request(&request)?;
+        let request = sign_in_request(
+            req.connector_id,
+            req.bot_id,
+            req.grant_level.as_deref(),
+            req.reconnect_connection_id,
+        )?;
         let service = entry
             .device_sign_in
             .as_ref()
@@ -61,12 +60,9 @@ impl ConnectorsServiceState {
                 authorization,
             },
         };
-        let store = self.store.clone();
         let key = sign_in_id.clone();
-        tokio::task::spawn_blocking(move || store.add_device_sign_in(&key, &pending, now_ms))
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?;
+        self.on_store(move |store| store.add_device_sign_in(&key, &pending, now_ms))
+            .await?;
         Ok(StartConnectorDeviceSignInResponse {
             sign_in_id,
             user_code,
@@ -83,30 +79,28 @@ impl ConnectorsServiceState {
         // One at a time: a code brings one token, and whoever asks second gets the saved answer.
         let _asking = self.device_sign_ins.lock().await;
         let id = req.sign_in_id;
-        let store = self.store.clone();
         let key = id.clone();
-        let mut pending = tokio::task::spawn_blocking(move || store.device_sign_in(&key))
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?
+        let mut pending = self
+            .on_store(move |store| store.device_sign_in(&key))
+            .await?
             .ok_or_else(|| {
                 invalid_state("This sign-in has ended. Get a new code to sign in again.")
             })?;
         let (mut authorization, next_ask_at) = match pending.state {
             DeviceSignInState::Done {
-                connection_id,
+                ref connection_id,
                 next_look_at,
             } => {
-                let next_look_at = self
-                    .look_again(
-                        &id,
-                        (&pending.request, pending.expires_at),
-                        &connection_id,
-                        next_look_at,
-                    )
-                    .await?;
+                let connection_id = connection_id.clone();
+                let bot_id = pending.request.bot_id.clone();
+                let next_look_at = match next_look_at {
+                    Some(at) if at <= self.clock.now().0 => {
+                        self.look_again(id, pending, &connection_id).await?
+                    }
+                    not_yet => not_yet,
+                };
                 return self
-                    .finished_device_sign_in(connection_id, pending.request.bot_id, next_look_at)
+                    .finished_device_sign_in(connection_id, bot_id, next_look_at)
                     .await;
             }
             DeviceSignInState::Waiting {
@@ -170,34 +164,21 @@ impl ConnectorsServiceState {
         Ok(waiting(retry_after_ms))
     }
 
-    /// Looks whether the owner has chosen what Sigo may see, when it is time to. Returns when to
-    /// look next.
+    /// Looks whether the owner has chosen what Sigo may see. Returns when to look next.
     async fn look_again(
         &self,
-        id: &str,
-        (request, expires_at): (&SignInRequest, i64),
+        id: String,
+        mut pending: PendingDeviceSignIn,
         connection_id: &str,
-        next_look_at: Option<i64>,
     ) -> Result<Option<i64>, Trailer> {
-        let now_ms = self.clock.now().0;
-        if next_look_at.is_none_or(|at| now_ms < at) {
-            return Ok(next_look_at);
-        }
-        let entry = self.require_catalog_entry(&request.connector_id)?;
+        let entry = self.require_catalog_entry(&pending.request.connector_id)?;
         let chosen = self.has_no_installation(entry, connection_id).await == Some(false);
-        let next_look_at = (!chosen).then(|| now_ms.saturating_add(LOOK_INTERVAL_MS));
-        self.save_device_sign_in(
-            id.to_owned(),
-            PendingDeviceSignIn {
-                request: request.clone(),
-                expires_at,
-                state: DeviceSignInState::Done {
-                    connection_id: connection_id.to_owned(),
-                    next_look_at,
-                },
-            },
-        )
-        .await?;
+        let next_look_at = (!chosen).then(|| self.clock.now().0.saturating_add(LOOK_INTERVAL_MS));
+        pending.state = DeviceSignInState::Done {
+            connection_id: connection_id.to_owned(),
+            next_look_at,
+        };
+        self.save_device_sign_in(id, pending).await?;
         Ok(next_look_at)
     }
 
@@ -221,22 +202,14 @@ impl ConnectorsServiceState {
         bot_id: Option<String>,
         next_look_at: Option<i64>,
     ) -> Result<PollConnectorDeviceSignInResponse, Trailer> {
-        let store = self.store.clone();
-        let id = connection_id.clone();
-        let (connection, grants) = tokio::task::spawn_blocking(move || {
-            let grants = match bot_id {
-                Some(bot_id) => store.list_grants(Some(&bot_id))?,
-                None => Vec::new(),
-            };
-            Ok::<_, sigo_store::StoreError>((store.get_connection(&id)?, grants))
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
-        let connection = connection.ok_or_else(|| connection_not_found(&connection_id))?;
-        let grant = grants
-            .into_iter()
-            .find(|grant| grant.connection_id == connection_id);
+        let connection = self.require_connection(&connection_id).await?;
+        let grant = match bot_id {
+            Some(bot_id) => {
+                self.on_store(move |store| store.get_grant(&bot_id, &connection_id))
+                    .await?
+            }
+            None => None,
+        };
         let look_after_ms = next_look_at.map(|at| at.saturating_sub(self.clock.now().0).max(0));
         Ok(done(connection, grant, look_after_ms))
     }
@@ -246,19 +219,13 @@ impl ConnectorsServiceState {
         id: String,
         pending: PendingDeviceSignIn,
     ) -> Result<(), Trailer> {
-        let store = self.store.clone();
-        tokio::task::spawn_blocking(move || store.save_device_sign_in(&id, &pending))
+        self.on_store(move |store| store.save_device_sign_in(&id, &pending))
             .await
-            .map_err(internal_err)?
-            .map_err(internal_err)
     }
 
     async fn end_device_sign_in(&self, id: String) -> Result<(), Trailer> {
-        let store = self.store.clone();
-        tokio::task::spawn_blocking(move || store.end_device_sign_in(&id))
+        self.on_store(move |store| store.end_device_sign_in(&id))
             .await
-            .map_err(internal_err)?
-            .map_err(internal_err)
     }
 }
 

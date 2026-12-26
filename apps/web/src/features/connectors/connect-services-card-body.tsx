@@ -2,12 +2,10 @@ import { connectServicesSettingDetailsSchema } from "@sigo/connectors/contract";
 import {
   connectorErrorText,
   CONNECTORS_UNREADABLE,
-  formatConnectionStatus,
-  listConnectionRows,
-  projectBotConnectors,
+  CONNECTION_STATE_COPY,
+  connectionStateOf,
+  listBotServices,
   type BotServiceRow,
-  type ConnectionView,
-  type ConnectorCatalogEntry,
 } from "@sigo/connectors/headless";
 import { Check, ExternalLink, KeyRound } from "lucide-react";
 import { useState } from "react";
@@ -60,28 +58,20 @@ export function ConnectServicesCardBody({
     );
   }
 
-  const { services } = projectBotConnectors(data, botId, filterIds);
+  const services = listBotServices(data, botId, filterIds);
 
   /** A connection that is signed in again keeps the grants of every Bot. */
-  const signInRequest = (row: BotServiceRow) => ({
-    connectorId: row.connectorId,
+  const signInRequest = ({ connectorId, row }: BotServiceRow) => ({
+    connectorId,
     botId,
-    ...(row.connection && { reconnectConnectionId: row.connection.id }),
+    ...(row && { reconnectConnectionId: row.connection.id }),
   });
 
-  function signIn(entry: ConnectorCatalogEntry, connection: ConnectionView | undefined) {
-    const reconnect =
-      connection &&
-      data &&
-      listConnectionRows(data).find((item) => item.connection.id === connection.id);
-    dialog.signIn({ entry, reconnect });
-  }
-
-  function handleTokenSubmit(row: BotServiceRow) {
+  function handleTokenSubmit(service: BotServiceRow) {
     const token = tokenDraft.trim();
     if (!token) return;
     connectToken.mutate(
-      { ...signInRequest(row), token },
+      { ...signInRequest(service), token },
       {
         onSuccess(res) {
           setTokenDraft("");
@@ -92,7 +82,7 @@ export function ConnectServicesCardBody({
           toast.error(
             connectorErrorText(
               failure,
-              `${row.name} did not accept this token. Check it and retry.`,
+              `${service.name} did not accept this token. Check it and retry.`,
             ),
           );
         },
@@ -106,35 +96,34 @@ export function ConnectServicesCardBody({
         data-slot="connect-services-list"
         className="flex flex-col overflow-hidden rounded-inner bg-surface-card-dim ring-1 ring-line-hair"
       >
-        {services.map((row, index) => {
-          const key = row.connection?.id ?? row.connectorId;
+        {services.map((service, index) => {
+          const { name, entry, row, connectorId } = service;
+          const key = row?.connection.id ?? connectorId;
           const isOpen = activeKey === key;
-          const envHasActive = row.connection !== undefined && row.connection.status === "active";
+          const state = row && connectionStateOf(row);
 
           return (
             <div
               key={key}
               data-slot="connect-service-row"
-              data-connector-id={row.connectorId}
+              data-connector-id={connectorId}
               className={cn("flex flex-col", index > 0 && "border-t border-line-hair")}
             >
               <div className="flex items-center gap-2.5 px-2.5 py-2">
                 <span className="grid size-6 flex-none place-items-center rounded-tile bg-fill-segment text-label font-semibold text-fg-muted">
-                  {row.name.slice(0, 1)}
+                  {name.slice(0, 1)}
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-medium text-fg">{row.name}</span>
+                  <span className="truncate font-medium text-fg">{name}</span>
                   <span className="truncate text-label text-fg-subtle">
-                    {row.connection && row.connection.status === "active"
-                      ? [row.connection.externalAccountLabel, "encrypted on this computer"]
-                          .filter(Boolean)
-                          .join(" · ")
-                      : row.connection?.status === "reauth_required"
-                        ? formatConnectionStatus(row.connection.status)
-                        : row.entry?.description}
+                    {row && state === "connected"
+                      ? [row.account, "encrypted on this computer"].filter(Boolean).join(" · ")
+                      : state === "expired"
+                        ? CONNECTION_STATE_COPY.expired.label
+                        : entry?.description}
                   </span>
                 </span>
-                {row.connectedForBot ? (
+                {state === "connected" && row?.level !== "off" ? (
                   <span
                     data-slot="connect-service-connected"
                     className="inline-flex flex-none items-center gap-1 text-label text-fg-muted"
@@ -142,7 +131,7 @@ export function ConnectServicesCardBody({
                     <Check aria-hidden="true" className="size-3.5 text-status-done" />
                     <span>Connected</span>
                   </span>
-                ) : envHasActive && row.connection ? (
+                ) : row && state === "connected" ? (
                   <button
                     type="button"
                     disabled={disabled || setGrant.isPending}
@@ -150,12 +139,12 @@ export function ConnectServicesCardBody({
                     onClick={() =>
                       setGrant.mutate(
                         {
-                          connectionId: row.connection!.id,
+                          connectionId: row.connection.id,
                           level: "write",
                         },
                         {
                           onSuccess() {
-                            toast.success(`Granted ${row.name} access to this Bot.`);
+                            toast.success(`Granted ${name} access to this Bot.`);
                           },
                         },
                       )
@@ -164,7 +153,7 @@ export function ConnectServicesCardBody({
                   >
                     Enable
                   </button>
-                ) : row.entry ? (
+                ) : entry ? (
                   <button
                     type="button"
                     disabled={disabled}
@@ -185,17 +174,17 @@ export function ConnectServicesCardBody({
                   data-slot="connect-service-form"
                   className="flex flex-col gap-2 border-t border-line-hair bg-surface-card px-3 py-2.5"
                 >
-                  {row.entry?.signIn.includes("oauth") && (
+                  {entry?.signIn.includes("oauth") && (
                     <div className="flex flex-wrap items-center gap-2">
                       <Button
                         type="button"
                         size="small"
                         variant="secondary"
                         data-slot="connect-oauth-button"
-                        onClick={() => row.entry && signIn(row.entry, row.connection)}
+                        onClick={() => dialog.signIn({ entry, reconnect: row })}
                       >
                         <ExternalLink aria-hidden="true" className="size-3.5" />
-                        <span>Authorize with {row.name} OAuth</span>
+                        <span>Authorize with {name} OAuth</span>
                       </Button>
                       <span className="text-caption text-fg-subtle">
                         or paste an API token stored encrypted on this computer
@@ -207,8 +196,8 @@ export function ConnectServicesCardBody({
                       type="password"
                       value={tokenDraft}
                       onChange={(event) => setTokenDraft(event.target.value)}
-                      aria-label={`${row.name} API token`}
-                      placeholder={`Paste ${row.name} token…`}
+                      aria-label={`${name} API token`}
+                      placeholder={`Paste ${name} token…`}
                       data-slot="connect-token-input"
                       className="h-7 min-w-0 flex-1 rounded-capsule border-0 bg-surface-popover px-3 text-body-sm text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
                     />
@@ -218,7 +207,7 @@ export function ConnectServicesCardBody({
                       variant="primary"
                       disabled={connectToken.isPending || !tokenDraft.trim()}
                       data-slot="connect-token-submit"
-                      onClick={() => handleTokenSubmit(row)}
+                      onClick={() => handleTokenSubmit(service)}
                     >
                       <KeyRound aria-hidden="true" className="size-3.5" />
                       <span>Connect</span>

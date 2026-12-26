@@ -75,11 +75,40 @@ pub(crate) struct McpToolResult {
 /// Largest answer read from the endpoints of a sign-in. Metadata and tokens are a few kilobytes.
 const MAX_SIGN_IN_REPLY_BYTES: usize = 256 * 1024;
 
+/// Largest answer read from an MCP server. The longest known list of tools is 540 KB.
+const MAX_MCP_REPLY_BYTES: usize = 16 * 1024 * 1024;
+
+/// As much of the body of an HTTP error as could hold its first words.
+const MAX_ERROR_BYTES: usize = 4 * 1024;
+
+/// A tool that no server has. Calling it does nothing, but a server that asks who calls says so.
+const NO_TOOL: &str = "sigo_sign_in_check";
+
 /// What a server says when it answers `401` (RFC 6750, RFC 9728).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct BearerChallenge {
     pub resource_metadata: Option<String>,
     pub scope: Option<String>,
+}
+
+impl BearerChallenge {
+    /// `None` for an answer that is no `401`.
+    fn of(response: &reqwest::Response) -> Option<Self> {
+        if response.status().as_u16() != 401 {
+            return None;
+        }
+        let header = response
+            .headers()
+            .get_all(WWW_AUTHENTICATE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .collect::<Vec<_>>()
+            .join(", ");
+        Some(Self {
+            resource_metadata: auth_param(&header, "resource_metadata"),
+            scope: auth_param(&header, "scope"),
+        })
+    }
 }
 
 /// What answers at an address that the owner entered.
@@ -186,7 +215,7 @@ impl ConnectorHttpClient {
         let speaks_mcp = if response.status().is_success() {
             parse_mcp_json_or_sse(response).await.ok()
         } else {
-            read_capped(response)
+            read_capped(response, MAX_SIGN_IN_REPLY_BYTES)
                 .await
                 .ok()
                 .and_then(|body| serde_json::from_slice(&body).ok())
@@ -203,38 +232,61 @@ impl ConnectorHttpClient {
     }
 
     /// What the server says about signing in to a caller without a token, or `None` when it answers
-    /// that caller.
+    /// that caller. Some servers open the session or list their tools for everybody and ask who calls
+    /// only then, so it goes as far as a call.
     pub(crate) async fn sign_in_challenge(
         &self,
         url: &Url,
     ) -> Result<Option<BearerChallenge>, ConnectorHttpError> {
-        let response = self
+        let opened = self
             .build_mcp_request(url, None, None)
             .json(&initialize_request())
             .send()
             .await
             .map_err(unreachable)?;
-        if response.status().as_u16() != 401 {
-            return if response.status().is_success() {
-                Ok(None)
-            } else {
-                Err(ConnectorHttpError::Upstream(format!(
-                    "The service answered with HTTP {}.",
-                    response.status().as_u16()
-                )))
-            };
+        if let Some(challenge) = BearerChallenge::of(&opened) {
+            return Ok(Some(challenge));
         }
-        let header = response
-            .headers()
-            .get_all(WWW_AUTHENTICATE)
-            .iter()
-            .filter_map(|value| value.to_str().ok())
-            .collect::<Vec<_>>()
-            .join(", ");
-        Ok(Some(BearerChallenge {
-            resource_metadata: auth_param(&header, "resource_metadata"),
-            scope: auth_param(&header, "scope"),
-        }))
+        let first_status = opened.status();
+        let session_id = session_id_of(&opened);
+        let session_id = session_id.as_deref();
+        if let Some(session_id) = session_id {
+            self.end_handshake(url, None, session_id).await;
+        }
+        let mut answers = first_status.is_success();
+        for (method, params) in [
+            ("tools/list", json!({})),
+            ("tools/call", json!({ "name": NO_TOOL, "arguments": {} })),
+        ] {
+            let response = self
+                .build_mcp_request(url, None, session_id)
+                .json(&method_request(method, &params))
+                .send()
+                .await
+                .map_err(unreachable)?;
+            if let Some(challenge) = BearerChallenge::of(&response) {
+                return Ok(Some(challenge));
+            }
+            answers |= response.status().is_success();
+        }
+        if answers {
+            Ok(None)
+        } else {
+            Err(ConnectorHttpError::Upstream(format!(
+                "The service answered with HTTP {}.",
+                first_status.as_u16()
+            )))
+        }
+    }
+
+    /// Tells a server that keeps sessions that the handshake is over. It may refuse every request
+    /// until then.
+    async fn end_handshake(&self, url: &Url, token: Option<&str>, session_id: &str) {
+        let _ = self
+            .build_mcp_request(url, token, Some(session_id))
+            .json(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
+            .send()
+            .await;
     }
 
     pub(crate) async fn get_json(&self, url: &Url) -> Result<JsonReply, ConnectorHttpError> {
@@ -318,11 +370,7 @@ impl ConnectorHttpClient {
             .build_mcp_request(&url, token, None)
             .json(&initialize_request());
         if let Ok(init_res) = init_req.send().await {
-            listing.session_id = init_res
-                .headers()
-                .get("mcp-session-id")
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned);
+            listing.session_id = session_id_of(&init_res);
             if init_res.status().is_success()
                 && let Ok(init_json) = parse_mcp_json_or_sse(init_res).await
                 && let Some(name) = init_json
@@ -332,13 +380,8 @@ impl ConnectorHttpClient {
             {
                 name.clone_into(&mut listing.server_name);
             }
-            // A server that keeps sessions may refuse every request until this arrives.
             if let Some(session_id) = listing.session_id.as_deref() {
-                let _ = self
-                    .build_mcp_request(&url, token, Some(session_id))
-                    .json(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
-                    .send()
-                    .await;
+                self.end_handshake(&url, token, session_id).await;
             }
         }
 
@@ -420,7 +463,7 @@ impl ConnectorHttpClient {
             |reason: &str| ConnectorHttpError::Upstream(format!("MCP {method} failed: {reason}"));
         let response = self
             .build_mcp_request(url, token, session_id)
-            .json(&json!({ "jsonrpc": "2.0", "id": 2, "method": method, "params": params }))
+            .json(&method_request(method, params))
             .send()
             .await
             .map_err(|err| failed(&err.to_string()))?;
@@ -467,6 +510,15 @@ fn initialize_request() -> Value {
     })
 }
 
+fn method_request(method: &str, params: &Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": 2, "method": method, "params": params })
+}
+
+fn session_id_of(response: &reqwest::Response) -> Option<String> {
+    let id = response.headers().get("mcp-session-id")?;
+    id.to_str().ok().map(str::to_owned)
+}
+
 /// A request that got no answer. The address in the error of `reqwest` may hold a query, so it is
 /// left out.
 fn unreachable(error: reqwest::Error) -> ConnectorHttpError {
@@ -484,19 +536,36 @@ async fn read_json(request: reqwest::RequestBuilder) -> Result<JsonReply, Connec
         .map_err(unreachable)?;
     Ok(JsonReply {
         status: response.status().as_u16(),
-        body: serde_json::from_slice(&read_capped(response).await?).unwrap_or_default(),
+        body: serde_json::from_slice(&read_capped(response, MAX_SIGN_IN_REPLY_BYTES).await?)
+            .unwrap_or_default(),
     })
 }
 
-async fn read_capped(mut response: reqwest::Response) -> Result<Vec<u8>, ConnectorHttpError> {
+/// Reads a body to its end, or refuses one that is longer than `limit`.
+async fn read_capped(
+    response: reqwest::Response,
+    limit: usize,
+) -> Result<Vec<u8>, ConnectorHttpError> {
+    let body = read_start(response, limit).await?;
+    if body.len() > limit {
+        return Err(ConnectorHttpError::Upstream(format!(
+            "The service sent more than {} KB.",
+            limit / 1024
+        )));
+    }
+    Ok(body)
+}
+
+/// Reads a body until it ends or is longer than `limit`.
+async fn read_start(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> Result<Vec<u8>, ConnectorHttpError> {
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
+    while body.len() <= limit
+        && let Some(chunk) = response.chunk().await.map_err(unreachable)?
+    {
         body.extend_from_slice(&chunk);
-        if body.len() > MAX_SIGN_IN_REPLY_BYTES {
-            return Err(ConnectorHttpError::Upstream(
-                "The service sent too much for a sign-in.".to_owned(),
-            ));
-        }
     }
     Ok(body)
 }
@@ -552,8 +621,8 @@ async fn parse_mcp_json_or_sse(resp: reqwest::Response) -> Result<Value, Connect
         });
     }
     if !resp.status().is_success() {
-        let body = resp.text().await.unwrap_or_default();
-        let snippet: String = body.chars().take(240).collect();
+        let body = read_start(resp, MAX_ERROR_BYTES).await.unwrap_or_default();
+        let snippet: String = String::from_utf8_lossy(&body).chars().take(240).collect();
         return Err(ConnectorHttpError::Upstream(format!(
             "Upstream HTTP {status}: {snippet}"
         )));
@@ -564,10 +633,8 @@ async fn parse_mcp_json_or_sse(resp: reqwest::Response) -> Result<Value, Connect
         .get(CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|ct| ct.to_ascii_lowercase().starts_with("text/event-stream"));
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| ConnectorHttpError::Upstream(format!("Failed reading MCP body: {e}")))?;
+    let body = read_capped(resp, MAX_MCP_REPLY_BYTES).await?;
+    let body = String::from_utf8_lossy(&body);
 
     if !is_sse {
         return serde_json::from_str(&body)

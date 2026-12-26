@@ -8,6 +8,7 @@ use sigo_protocol::connectors::v2::ConnectorCatalogEntry;
 use url::Url;
 
 use crate::mcp_manifest::McpLiveTool;
+use crate::policy::ToolEffect;
 
 mod generated;
 
@@ -85,13 +86,13 @@ impl CatalogEntry {
 
     /// What a tool of this server may do. A server that marks a tool read-only is believed; every
     /// tool that nobody has looked at asks each time.
-    pub(crate) fn tool_effect(&self, tool: &McpLiveTool) -> &'static str {
+    pub(crate) fn tool_effect(&self, tool: &McpLiveTool) -> ToolEffect {
         if tool.is_read_only() {
-            "read"
+            ToolEffect::Read
         } else if self.own_write_tools.contains(&tool.name.as_str()) {
-            "own_write"
+            ToolEffect::OwnWrite
         } else {
-            "external_send"
+            ToolEffect::ExternalSend
         }
     }
 }

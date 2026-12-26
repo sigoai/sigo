@@ -8,6 +8,7 @@ import { useState } from "react";
 
 import type { ConnectorsApi } from "./connectors-api.ts";
 import type { MadeConnection } from "./dialog/use-connector-dialog.ts";
+import { useFreshRow } from "./use-fresh-row.ts";
 
 /** What was just changed on a row. It can be taken back until the page is left. */
 export type ConnectorChange =
@@ -19,15 +20,11 @@ interface Moment {
   readonly changes: ReadonlyMap<string, ConnectorChange>;
   /** The row whose last change was not kept. */
   readonly failed: string | undefined;
-  /** The row that a sign-in or `Turn on` has just added. */
-  readonly fresh: string | undefined;
   /** Said by a screen reader; there is no toast. */
   readonly said: string;
 }
 
-const NOTHING: Moment = { changes: new Map(), failed: undefined, fresh: undefined, said: "" };
-
-const FRESH_MS = 2_000;
+const NOTHING: Moment = { changes: new Map(), failed: undefined, said: "" };
 
 /**
  * Changes of what a Bot may do with the connections of its computer. Each happens at once and its
@@ -39,6 +36,8 @@ export function useConnectorChanges(
   botName: string,
 ) {
   const [moment, setMoment] = useState(NOTHING);
+  /** The row that a sign-in or `Turn on` has just added. */
+  const [fresh, setFresh] = useFreshRow();
 
   function apply(
     connectionId: string,
@@ -46,6 +45,7 @@ export function useConnectorChanges(
     change: ConnectorChange | undefined,
   ) {
     const before = moment;
+    setFresh(undefined);
     setMoment({
       ...NOTHING,
       changes: withChange(moment.changes, connectionId, change),
@@ -53,7 +53,12 @@ export function useConnectorChanges(
     });
     api.setGrant.mutate(
       { connectionId, level },
-      { onError: () => setMoment({ ...before, fresh: undefined, failed: connectionId }) },
+      {
+        onError() {
+          setFresh(undefined);
+          setMoment({ ...before, failed: connectionId });
+        },
+      },
     );
   }
 
@@ -102,14 +107,11 @@ export function useConnectorChanges(
   }
 
   function light(connectionId: string, said: string) {
-    setMoment((now) => ({ ...now, fresh: connectionId, said }));
-    setTimeout(
-      () => setMoment((now) => (now.fresh === connectionId ? { ...now, fresh: undefined } : now)),
-      FRESH_MS,
-    );
+    setMoment((now) => ({ ...now, said }));
+    setFresh(connectionId);
   }
 
-  return { ...moment, changeLevel, turnOn, undo, made };
+  return { ...moment, fresh, changeLevel, turnOn, undo, made };
 }
 
 function withChange(
