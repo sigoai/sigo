@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::BotGuardrailRule;
 
-use crate::presets::{AutonomyLevel, create_default_bot_guardrails};
+use crate::presets::{AutonomyLevel, RETIRED_GUARDRAIL, create_default_bot_guardrails};
 use crate::turns::store::DecisionCardView;
 
 /// Returns `true` when `level` is a canonical `BotAutonomyLevel`.
@@ -13,11 +13,12 @@ pub(crate) fn is_valid_autonomy_level(level: &str) -> bool {
     AutonomyLevel::parse(level).is_some()
 }
 
-/// Merges incoming policy guardrails while ensuring the 3 default guardrails remain present
+/// Merges incoming policy guardrails while ensuring the default guardrails remain present
 /// and every rule is strictly `non_delegable = true`.
 pub(crate) fn normalize_guardrails(incoming: &[BotGuardrailRule]) -> Vec<BotGuardrailRule> {
     let mut ordered = create_default_bot_guardrails();
-    for rule in incoming {
+    // An older client sends back every rule it once read.
+    for rule in incoming.iter().filter(|rule| rule.id != RETIRED_GUARDRAIL) {
         let mut normalized = rule.clone();
         normalized.non_delegable = true;
         if let Some(slot) = ordered.iter_mut().find(|existing| existing.id == rule.id) {
@@ -62,8 +63,13 @@ mod tests {
             max_duration_ms: 0,
             pattern: "deploy prod".to_owned(),
         };
-        let merged = normalize_guardrails(&[custom]);
-        assert_eq!(merged.len(), 4);
+        let time_limit = BotGuardrailRule {
+            id: "max_run_duration".to_owned(),
+            ..custom.clone()
+        };
+        let merged = normalize_guardrails(&[time_limit, custom]);
+        let ids: Vec<_> = merged.iter().map(|rule| rule.id.as_str()).collect();
+        assert_eq!(ids, ["merge_main", "signin_2fa", "prod_deploy"]);
         assert!(merged.iter().all(|r| r.non_delegable));
     }
 

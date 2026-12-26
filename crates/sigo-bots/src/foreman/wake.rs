@@ -12,7 +12,7 @@ use super::requests::{self, Records};
 use super::state::{describe_task, fence};
 use super::terminals::{AttemptTerminalsPort, reach};
 use crate::attempt_machine::{
-    Attempt, AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, BotWake, MAX_SEND_BACKS,
+    AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, AttemptTerminal, BotWake, MAX_SEND_BACKS,
     RequestId, SystemEvent, TaskOutcome, TaskWork,
 };
 use crate::attempts::{AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect};
@@ -26,6 +26,18 @@ const JUDGED_WITHIN_MS: i64 = 180_000;
 const DRAFTED_WITHIN_MS: i64 = 300_000;
 /// What the owner wrote last says most about what is still to do.
 const MAX_MESSAGES: usize = 40;
+
+/// Sigo stops no agent because of the time.
+const LOOK_AND_DECIDE: &str = "Sigo stops nothing by itself. See with bot_read_tasks what the agent \
+    does now, and decide. A long build or a big change needs its time, and an agent at its usage limit \
+    can go on after the reset: leave those alone. If it is stuck or works on something else, stop it \
+    with bot_stop_task.";
+
+/// The same for a lent agent, which is the owner's to stop.
+const LOOK_AND_TELL: &str = "The owner lent you this terminal, so you cannot stop its agent. See with \
+    bot_read_tasks what it does now. A long build or a big change needs its time, and an agent at its \
+    usage limit can go on after the reset: leave those alone. If it is stuck or works on something \
+    else, tell the owner what you see. They can look at the terminal or take it back.";
 
 /// Carries out [`AttemptEffect::WakeBot`] and [`AttemptEffect::AskOwner`].
 ///
@@ -61,6 +73,8 @@ impl AttemptExecutor for BotWaker {
             AttemptEffect::WakeBot(
                 BotWake::AttemptEnded(_)
                 | BotWake::WentQuiet(_)
+                | BotWake::StoodStill(_)
+                | BotWake::RanLong(_)
                 | BotWake::OwnerAnsweredFailure { .. },
             ) => self.turns.is_bot_active(effect.bot.as_str()),
             // The agent stands still, so a paused Bot passes it on instead of keeping it.
@@ -231,6 +245,11 @@ fn prompt(
     if state.outcome != TaskOutcome::Open {
         return Ok(None);
     }
+    let lent = matches!(
+        why,
+        BotWake::WentQuiet(it) | BotWake::StoodStill(it) | BotWake::RanLong(it) if is_lent(&state, it)
+    );
+    let look = if lent { LOOK_AND_TELL } else { LOOK_AND_DECIDE };
     let (what, next) = match why {
         BotWake::AttemptEnded(attempt) => {
             let what = format!(
@@ -249,8 +268,7 @@ fn prompt(
             "Do what the owner says. You can start again once more with bot_restart_task.",
         ),
         BotWake::WentQuiet(attempt) => {
-            let runs = state.attempt(attempt).is_some_and(Attempt::is_unfinished);
-            if !runs {
+            if !runs(&state, attempt) {
                 return Ok(None);
             }
             (
@@ -259,12 +277,45 @@ fn prompt(
                      asked it for one already.",
                     attempt.as_str()
                 ),
-                "There is no result, so there is nothing to present. See with bot_read_tasks what the \
-                 agent does now. Tell the owner that the work is not finished and what it seems to \
-                 wait for. If it cannot go on, stop it with bot_stop_task.",
+                if lent {
+                    "There is no result, so there is nothing to present. See with bot_read_tasks what \
+                     the agent does now. Tell the owner that the work is not finished and what the \
+                     agent seems to wait for. The owner lent you this terminal, so you cannot stop its \
+                     agent; they can take the terminal back."
+                } else {
+                    "There is no result, so there is nothing to present. See with bot_read_tasks what \
+                     the agent does now. Tell the owner that the work is not finished and what it seems \
+                     to wait for. An agent at its usage limit can go on after the reset, so leave it. \
+                     If it cannot go on, stop it with bot_stop_task."
+                },
             )
         }
-        BotWake::Lent(_) | BotWake::Asked(_) | BotWake::RanLong(_) => return Ok(None),
+        BotWake::StoodStill(attempt) => {
+            if !runs(&state, attempt) {
+                return Ok(None);
+            }
+            (
+                format!(
+                    "The agent of Attempt {} on Task {task} says that it works, and Sigo has seen no \
+                     progress for a long time.",
+                    attempt.as_str()
+                ),
+                look,
+            )
+        }
+        BotWake::RanLong(attempt) => {
+            if !runs(&state, attempt) {
+                return Ok(None);
+            }
+            (
+                format!(
+                    "The agent of Attempt {} on Task {task} has worked for a long time.",
+                    attempt.as_str()
+                ),
+                look,
+            )
+        }
+        BotWake::Asked(_) | BotWake::Lent(_) => return Ok(None),
     };
     let described = describe_task(work, conn, task)?;
     Ok(Some(format!(
@@ -300,6 +351,17 @@ fn draft_prompt(task: &TaskId, said: &str) -> String {
          what done means, write down what you know and ask the owner about that in your reply.\n\n{}",
         fence(said, "sigo:conversation")
     )
+}
+
+/// One that waits for its limit goes on by itself.
+fn runs(work: &TaskWork, attempt: &AttemptId) -> bool {
+    work.attempt(attempt)
+        .is_some_and(|it| it.status == AttemptStatus::Running)
+}
+
+fn is_lent(work: &TaskWork, attempt: &AttemptId) -> bool {
+    work.attempt(attempt)
+        .is_some_and(|it| matches!(it.terminal, AttemptTerminal::Lent(_)))
 }
 
 fn ending(work: &TaskWork, attempt: &AttemptId) -> &'static str {

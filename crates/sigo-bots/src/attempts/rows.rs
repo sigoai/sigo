@@ -157,6 +157,20 @@ CREATE TABLE bot_attempt_asked (
 CREATE INDEX bot_attempt_asked_attempt_idx ON bot_attempt_asked (attempt_id, chat_id);
 ";
 
+/// Migration 9 of the `bots` namespace: how many Attempts run at once, and Agent limits.
+///
+/// `placed` is set once a computer has made room for the Attempt. `limit_resets_at` is set while a
+/// running Attempt waits for its agent's limit, since `limit_since`. `limit_waited_ms` adds up the
+/// waits that are over. An Attempt that was being started has its place.
+pub(crate) const LIMIT_ATTEMPTS: &str = "
+ALTER TABLE bot_attempts ADD COLUMN placed INTEGER NOT NULL DEFAULT 0 CHECK (placed IN (0, 1));
+ALTER TABLE bot_attempts ADD COLUMN limit_resets_at INTEGER;
+ALTER TABLE bot_attempts ADD COLUMN limit_since INTEGER;
+ALTER TABLE bot_attempts ADD COLUMN limit_waited_ms INTEGER NOT NULL DEFAULT 0;
+
+UPDATE bot_attempts SET placed = 1 WHERE id IN (SELECT attempt_id FROM bot_attempt_launches);
+";
+
 /// Reads and writes the rows of one Task.
 pub(super) struct Rows<'a> {
     pub conn: &'a Connection,
@@ -224,11 +238,14 @@ impl Rows<'_> {
                 .ending
                 .map(|ending| self.json::<AttemptEnd>("ending", &ending))
                 .transpose()?;
-            let status = match (row.status.as_str(), ending) {
-                ("queued", None) => AttemptStatus::Queued,
-                ("running", None) => AttemptStatus::Running,
-                ("ended", Some(ending)) => AttemptStatus::Ended(ending),
-                (status, ending) => {
+            let status = match (row.status.as_str(), ending, row.limit_resets_at) {
+                ("queued", None, None) => AttemptStatus::Queued,
+                ("running", None, None) => AttemptStatus::Running,
+                ("running", None, Some(resets_at_ms)) => {
+                    AttemptStatus::WaitingForLimit { resets_at_ms }
+                }
+                ("ended", Some(ending), None) => AttemptStatus::Ended(ending),
+                (status, ending, _) => {
                     return Err(self.unreadable(&format!("status {status:?} with {ending:?}")));
                 }
             };
@@ -248,6 +265,7 @@ impl Rows<'_> {
                 created_at_ms: row.created_at,
                 started_at_ms: row.started_at,
                 ended_at_ms: row.ended_at,
+                limit_waited_ms: row.limit_waited_ms,
             });
             if row.nudged {
                 work.nudged.insert(id.clone());
@@ -267,7 +285,8 @@ impl Rows<'_> {
     fn attempts(&self) -> Result<Vec<AttemptRow>, AttemptsError> {
         self.query(
             "SELECT id, terminal, origin, requirements_version, status, ending,
-                failure_question, created_at, started_at, ended_at, directory, nudged
+                failure_question, created_at, started_at, ended_at, directory, nudged,
+                limit_resets_at, limit_waited_ms
              FROM bot_attempts WHERE task_id = ?1 ORDER BY position",
             |row| {
                 Ok(AttemptRow {
@@ -283,6 +302,8 @@ impl Rows<'_> {
                     ended_at: row.get(9)?,
                     directory: row.get(10)?,
                     nudged: row.get(11)?,
+                    limit_resets_at: row.get(12)?,
+                    limit_waited_ms: row.get(13)?,
                 })
             },
         )
@@ -370,19 +391,35 @@ impl Rows<'_> {
             if old == Some(attempt) && question == failure_question(before, &attempt.id)? {
                 continue;
             }
-            let (status, ending) = match &attempt.status {
-                AttemptStatus::Queued => ("queued", None),
-                AttemptStatus::Running => ("running", None),
-                AttemptStatus::Ended(ending) => ("ended", Some(json(ending)?)),
+            let (status, ending, resets_at) = match &attempt.status {
+                AttemptStatus::Queued => ("queued", None, None),
+                AttemptStatus::Running => ("running", None, None),
+                AttemptStatus::WaitingForLimit { resets_at_ms } => {
+                    ("running", None, Some(*resets_at_ms))
+                }
+                AttemptStatus::Ended(ending) => ("ended", Some(json(ending)?), None),
             };
             if old.is_some() {
                 self.conn.execute(
                     "UPDATE bot_attempts SET status = ?2, ending = ?3, failure_question = ?4,
                         started_at = CASE WHEN ?2 = 'running'
                             THEN COALESCE(started_at, ?5) ELSE started_at END,
-                        ended_at = CASE WHEN ?2 = 'ended' THEN COALESCE(ended_at, ?5) END
+                        ended_at = CASE WHEN ?2 = 'ended' THEN COALESCE(ended_at, ?5) END,
+                        limit_resets_at = ?6,
+                        limit_since = CASE WHEN ?6 IS NOT NULL
+                            THEN COALESCE(limit_since, ?5) END,
+                        limit_waited_ms = limit_waited_ms + CASE
+                            WHEN ?6 IS NULL AND limit_since IS NOT NULL
+                            THEN MAX(0, ?5 - limit_since) ELSE 0 END
                      WHERE id = ?1",
-                    params![attempt.id.as_str(), status, ending, question, now_ms],
+                    params![
+                        attempt.id.as_str(),
+                        status,
+                        ending,
+                        question,
+                        now_ms,
+                        resets_at
+                    ],
                 )?;
                 continue;
             }
@@ -541,6 +578,8 @@ struct AttemptRow {
     started_at: Option<i64>,
     ended_at: Option<i64>,
     nudged: bool,
+    limit_resets_at: Option<i64>,
+    limit_waited_ms: i64,
 }
 
 fn failure_question(work: &TaskWork, attempt: &AttemptId) -> Result<Option<String>, AttemptsError> {

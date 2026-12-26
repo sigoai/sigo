@@ -27,6 +27,7 @@ struct Bench {
     store: BotsStore,
     tasks: LocalTasks,
     attempts: Attempts,
+    clock: Arc<FakeClock>,
 }
 
 impl Drop for Bench {
@@ -40,12 +41,17 @@ impl Bench {
         let store = BotsStore::open_in_state_dir(dir).unwrap();
         let tasks = LocalTasks::open(store.sqlite()).unwrap();
         let clock = Arc::new(FakeClock::new(UnixMs(1_000)));
-        let attempts = Attempts::new(store.sqlite().clone(), Arc::new(tasks), clock);
+        let attempts = Attempts::new(
+            store.sqlite().clone(),
+            Arc::new(tasks),
+            Arc::<FakeClock>::clone(&clock),
+        );
         Self {
             dir: dir.to_owned(),
             store,
             tasks,
             attempts,
+            clock,
         }
     }
 
@@ -106,6 +112,11 @@ impl Bench {
 
     fn apply(&self, id: &str, event: &str, input: Input) -> Result<TaskWork, AttemptsError> {
         self.attempts.apply(&task(id), EventId::new(event), input)
+    }
+
+    /// How many effects of the Task have to wait.
+    async fn carry_out(&self, id: &str, executor: &dyn AttemptExecutor) -> usize {
+        self.attempts.carry_out(&task(id), executor).await.unwrap()
     }
 
     fn work(&self, id: &str) -> TaskWork {
@@ -174,6 +185,13 @@ fn lend(id: &str) -> Input {
 fn started(id: &str) -> Input {
     Input::System(System::Started {
         attempt: attempt(id),
+    })
+}
+
+fn limit_reached(id: &str, resets_at_ms: i64) -> Input {
+    Input::System(System::LimitReached {
+        attempt: attempt(id),
+        resets_at_ms,
     })
 }
 
@@ -260,6 +278,10 @@ fn everything_the_machine_decided_reads_back_after_a_restart() {
     let steps = [
         dispatch("a1"),
         started("a1"),
+        limit_reached("a1", 9_000),
+        Input::System(System::LimitReset {
+            attempt: attempt("a1"),
+        }),
         Input::System(System::Asked {
             attempt: attempt("a1"),
             request: RequestId::new("q1"),
@@ -422,6 +444,156 @@ async fn a_new_agent_waits_until_the_old_one_has_ended() {
     ));
 }
 
+/// Three Attempts that run in Bot terminals, on `t1` to `t3`, and the Tasks `t4` and `t5`.
+async fn three_at_work() -> Bench {
+    let bench = Bench::new();
+    for id in ["t3", "t4", "t5"] {
+        bench.take_on(id);
+    }
+    for (id, name) in [("t1", "a1"), ("t2", "a2"), ("t3", "a3")] {
+        bench.apply(id, "e1", dispatch(name)).unwrap();
+        assert_eq!(bench.carry_out(id, &working_executor()).await, 0);
+        assert_eq!(bench.work(id).attempts[0].status, Status::Running);
+    }
+    bench
+}
+
+#[tokio::test]
+async fn the_fourth_attempt_waits_for_a_place_and_the_oldest_goes_first() {
+    let bench = three_at_work().await;
+    bench.apply("t4", "e1", dispatch("a4")).unwrap();
+    bench.apply("t5", "e1", dispatch("a5")).unwrap();
+    let executor = working_executor();
+    for id in ["t4", "t5"] {
+        assert_eq!(bench.carry_out(id, &executor).await, 1);
+        assert_eq!(bench.work(id).attempts[0].status, Status::Queued);
+    }
+    assert_eq!(executor.effects(), []);
+
+    // One that waits for its limit is not over.
+    bench
+        .apply("t2", "limit", limit_reached("a2", 9_000))
+        .unwrap();
+    assert_eq!(bench.carry_out("t4", &executor).await, 1);
+
+    bench.apply("t1", "e3", reported("a1")).unwrap();
+    assert_eq!(bench.carry_out("t5", &executor).await, 1, "it came later");
+    assert_eq!(bench.carry_out("t4", &executor).await, 0);
+    assert_eq!(bench.work("t4").attempts[0].status, Status::Running);
+    assert_eq!(bench.carry_out("t5", &executor).await, 1);
+
+    // A place that nobody waits for any more is not held.
+    let bench = bench.restart();
+    bench
+        .apply("t2", "stop", Input::Owner(Owner::CancelTask))
+        .unwrap();
+    assert_eq!(bench.carry_out("t5", &executor).await, 0);
+    assert_eq!(bench.work("t5").attempts[0].status, Status::Running);
+}
+
+#[tokio::test]
+async fn an_attempt_that_is_being_started_has_its_place() {
+    let bench = Bench::new();
+    for id in ["t3", "t4"] {
+        bench.take_on(id);
+    }
+    let core_is_away = FakeExecutor::new(|_: &Effect| EffectOutcome::NotYet);
+    for (id, name) in [("t1", "a1"), ("t2", "a2"), ("t3", "a3"), ("t4", "a4")] {
+        bench.apply(id, "e1", dispatch(name)).unwrap();
+        assert_eq!(bench.carry_out(id, &core_is_away).await, 1);
+    }
+    assert_eq!(core_is_away.effects().len(), 3);
+    let fails = FakeExecutor::new(|effect: &Effect| match effect {
+        Effect::StartTerminal { terminal, .. } => EffectOutcome::Saw(System::StartFailed {
+            attempt: terminal.label().clone(),
+            reason: "No disk space.".to_owned(),
+        }),
+        _ => EffectOutcome::Done,
+    });
+    assert_eq!(bench.carry_out("t1", &fails).await, 0);
+    assert_eq!(bench.carry_out("t4", &working_executor()).await, 0);
+    assert_eq!(bench.work("t4").attempts[0].status, Status::Running);
+}
+
+#[tokio::test]
+async fn a_lent_terminal_needs_no_place_and_takes_none() {
+    let bench = three_at_work().await;
+    bench.apply("t4", "e1", lend("b1")).unwrap();
+    assert_eq!(bench.work("t4").attempts[0].status, Status::Running);
+    assert_eq!(bench.carry_out("t4", &working_executor()).await, 0);
+
+    let bench = Bench::new();
+    for id in ["t3", "t4"] {
+        bench.take_on(id);
+    }
+    bench.apply("t1", "e1", lend("b1")).unwrap();
+    for (id, name) in [("t2", "a2"), ("t3", "a3"), ("t4", "a4")] {
+        bench.apply(id, "e1", dispatch(name)).unwrap();
+        assert_eq!(bench.carry_out(id, &working_executor()).await, 0, "{id}");
+    }
+}
+
+#[tokio::test]
+async fn work_that_goes_on_waits_for_a_place_and_then_gets_its_feedback() {
+    let bench = Bench::new();
+    for id in ["t3", "t4"] {
+        bench.take_on(id);
+    }
+    bench.presented();
+    assert_eq!(bench.carry_out("t1", &working_executor()).await, 0);
+    for (id, name) in [("t2", "b1"), ("t3", "b2"), ("t4", "b3")] {
+        bench.apply(id, "e1", dispatch(name)).unwrap();
+        assert_eq!(bench.carry_out(id, &working_executor()).await, 0);
+    }
+    bench
+        .apply("t1", "changes", request_changes(1, "a2"))
+        .unwrap();
+    let executor = working_executor();
+    assert_eq!(bench.carry_out("t1", &executor).await, 1);
+    assert_eq!(executor.effects(), []);
+    assert_eq!(bench.work("t1").attempts[1].status, Status::Queued);
+
+    bench.apply("t2", "e3", reported("b1")).unwrap();
+    assert_eq!(bench.carry_out("t1", &executor).await, 0);
+    assert!(matches!(
+        executor.effects()[..],
+        [Effect::SendFeedback { .. }]
+    ));
+    let (work, records) = bench.attempts.read(&task("t1")).unwrap();
+    assert_eq!(work.attempts[1].status, Status::Running);
+    assert_eq!(records[1].started_at_ms, Some(1_000));
+}
+
+#[test]
+fn time_spent_waiting_for_a_limit_is_kept_apart() {
+    let bench = Bench::new();
+    bench.apply("t1", "e1", dispatch("a1")).unwrap();
+    bench.apply("t1", "e2", started("a1")).unwrap();
+    let waited = |bench: &Bench| bench.attempts.read(&task("t1")).unwrap().1[0].limit_waited_ms;
+    let reset = || {
+        Input::System(System::LimitReset {
+            attempt: attempt("a1"),
+        })
+    };
+    let second = std::time::Duration::from_secs(1);
+
+    bench.clock.advance(second);
+    bench.apply("t1", "e3", limit_reached("a1", 5_000)).unwrap();
+    bench.clock.advance(second);
+    // The same wait, with a reset that moved.
+    bench.apply("t1", "e4", limit_reached("a1", 6_000)).unwrap();
+    bench.clock.advance(second);
+    assert_eq!(waited(&bench), 0);
+    bench.apply("t1", "e5", reset()).unwrap();
+    assert_eq!(waited(&bench), 2_000);
+
+    bench.clock.advance(second);
+    bench.apply("t1", "e6", limit_reached("a1", 9_000)).unwrap();
+    bench.clock.advance(second);
+    bench.apply("t1", "e7", reset()).unwrap();
+    assert_eq!(waited(&bench), 3_000);
+}
+
 #[tokio::test]
 async fn two_callers_never_carry_out_one_effect_twice() {
     let bench = Bench::new();
@@ -504,6 +676,7 @@ fn an_older_revision_cannot_be_accepted() {
     bench
         .apply("t1", "changes", request_changes(1, "a2"))
         .unwrap();
+    bench.apply("t1", "go", started("a2")).unwrap();
     bench.apply("t1", "e5", reported("a2")).unwrap();
     bench.apply("t1", "e6", present("a2")).unwrap();
 
@@ -709,7 +882,7 @@ fn the_stored_form_is_pinned() {
         rows,
         [
             r#"a1 {"bot":"a1"} "dispatched" ended {"delivered":"evidence"} {"new_worktree":{"repository":"/repo"}}"#,
-            r#"a2 {"bot":"a1"} {"changes_requested":1} running - -"#,
+            r#"a2 {"bot":"a1"} {"changes_requested":1} queued - -"#,
             r#"b1 {"lent":{"coreId":"core","terminalId":"term"}} "lent" running - -"#,
             r#"{"bot":"a1"} held"#,
             r#"{"lent":{"coreId":"core","terminalId":"term"}} held"#,

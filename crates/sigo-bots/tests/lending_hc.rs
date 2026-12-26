@@ -11,7 +11,9 @@ use std::time::Duration;
 
 use common::{open_state_with_terminals, start_rpc};
 use serde_json::{Value, json};
-use sigo_bots::{AttemptTerminalsPort, BotsServiceState, TerminalCallError, TerminalCallFuture};
+use sigo_bots::{
+    AttemptTerminalsPort, BotsServiceState, Patience, TerminalCallError, TerminalCallFuture,
+};
 use sigo_protocol::bots::v1::{
     AgentPermissionMode, AgentRequestState, BotAvatar, BotsServiceClient, CancelLocalTaskRequest,
     CannotLendReason, CheckLendableRequest, CheckLendableResponse, CreateBotRequest,
@@ -22,14 +24,14 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{
-    ChatAnswered, ChatAsking, ChatIdle, ChatOption, ChatQuestion, ChatQuestionAnswer, ChatRequest,
-    ChatRequestKind, ChatStatus, ChatWorking,
+    ChatAnswered, ChatAsking, ChatIdle, ChatLimitGroup, ChatLimitWindow, ChatLimits, ChatOption,
+    ChatQuestion, ChatQuestionAnswer, ChatRequest, ChatRequestKind, ChatStatus, ChatWorking,
 };
 use sigo_protocol::runtime::v1::{
     AgentTerminal, AttemptRecord, AttemptTerminal, ExamineTerminalResponse,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
-use sigo_types::time::FakeClock;
+use sigo_types::time::{Clock, FakeClock};
 use test_bench::{Reply, TestBench, eventually, isolated};
 use tokio::sync::{mpsc, watch};
 
@@ -75,6 +77,31 @@ impl Desk {
             unsent_text,
             ..ChatIdle::default()
         }));
+    }
+
+    /// It stopped at its own limit, which resets at `resets_at`.
+    fn at_limit(&self, resets_at: i64, unsent_text: bool) {
+        let window = ChatLimitWindow {
+            used_percent: Some(100),
+            resets_at,
+            ..ChatLimitWindow::default()
+        };
+        self.status.send_replace(ChatStatus {
+            phase: Some(Phase::Idle(ChatIdle {
+                unsent_text,
+                ..ChatIdle::default()
+            })),
+            limits: Some(ChatLimits {
+                groups: vec![ChatLimitGroup {
+                    windows: vec![window],
+                    ..ChatLimitGroup::default()
+                }],
+                used_up: true,
+                own: true,
+                ..ChatLimits::default()
+            }),
+            ..ChatStatus::default()
+        });
     }
 
     fn asks(&self, id: &str, text: &str) {
@@ -177,6 +204,8 @@ impl AttemptTerminalsPort for Desk {
         let sent = self.reach(terminal);
         if sent.is_ok() {
             self.said.lock().unwrap().push(text);
+            // An agent that gets a message takes it up.
+            self.works();
         }
         Box::pin(async { sent })
     }
@@ -268,19 +297,25 @@ struct Office {
     client: BotsServiceClient,
     bot: String,
     desk: Arc<Desk>,
+    clock: Arc<FakeClock>,
     _session: sigo_channel::session::MuxSession,
     _revocation: watch::Sender<bool>,
 }
 
 impl Office {
     async fn open(bench: &TestBench) -> Self {
+        Self::open_with(bench, Patience::default()).await
+    }
+
+    async fn open_with(bench: &TestBench, patience: Patience) -> Self {
         let desk = Desk::new();
         let clock: Arc<FakeClock> = common::clock();
         let state = open_state_with_terminals(
             &bench.state_dir(),
             bench.brain_program(),
             Arc::<Desk>::clone(&desk),
-            clock,
+            Arc::clone(&clock),
+            patience,
         );
         let (client, session, revocation, _dispatch) = start_rpc(&state);
         let request = CreateBotRequest {
@@ -296,6 +331,7 @@ impl Office {
             client,
             bot: created.bot.unwrap().id,
             desk,
+            clock,
             _session: session,
             _revocation: revocation,
         }
@@ -345,6 +381,13 @@ impl Office {
     async fn task(&self, id: &str) -> LocalTask {
         let tasks = self.list().await.tasks;
         tasks.into_iter().find(|task| task.id == id).unwrap()
+    }
+
+    async fn until_attempt(&self, id: &str, state: TaskAttemptState) {
+        eventually(&format!("an Attempt in {state:?}"), async || {
+            (self.task(id).await.attempts[0].state() == state).then_some(())
+        })
+        .await;
     }
 
     async fn giving(&self, id: &str, giving: Giving) -> LocalTask {
@@ -642,6 +685,117 @@ fn a_canceled_task_returns_the_terminal_and_an_ended_one_is_lost() {
             let task = office.task(&second.id).await;
             assert_eq!(task.attempts[0].state(), TaskAttemptState::Lost);
             assert!(!task.lent.unwrap().in_use);
+            assert_eq!(office.desk.sent(), [""; 0]);
+            office.stop();
+        },
+    );
+}
+
+/// Looks at the clock all the time and asks a quiet agent soon.
+fn hasty() -> Patience {
+    Patience {
+        quiet_after: Duration::from_millis(100),
+        look_every: Duration::from_millis(50),
+        ..Patience::default()
+    }
+}
+
+#[test]
+fn a_lent_agent_goes_on_after_its_limit_and_unsent_words_stay() {
+    isolated(
+        a_lent_agent_goes_on_after_its_limit_and_unsent_words_stay,
+        async |bench| {
+            let office = Office::open_with(&bench, hasty()).await;
+            office.desk.works();
+            bench.brain_replies(&drafts());
+            let lent = office.lend(&office.click("click")).await.unwrap();
+            office.giving(&lent.id, Giving::WaitsForAgent).await;
+            office.desk.waits(false);
+            office.giving(&lent.id, Giving::Given).await;
+            let typed = office.desk.sent().len();
+
+            // A Bot turn would find no script here and fail the test.
+            let hour = Duration::from_hours(1);
+            let resets_at = office.clock.now().0 + 3_600_000;
+            office.desk.at_limit(resets_at, false);
+            office
+                .until_attempt(&lent.id, TaskAttemptState::WaitingForLimit)
+                .await;
+            settle().await;
+            assert_eq!(office.desk.sent().len(), typed);
+
+            // The owner began to write meanwhile.
+            office.desk.at_limit(resets_at, true);
+            office.clock.advance(hour);
+            office
+                .until_attempt(&lent.id, TaskAttemptState::Running)
+                .await;
+            settle().await;
+            assert_eq!(office.desk.sent().len(), typed);
+
+            office.desk.waits(false);
+            let sent = eventually("the message to go on", async || {
+                office.desk.sent().get(typed).cloned()
+            })
+            .await;
+            assert!(sent.contains("your usage limit has reset"), "{sent}");
+            settle().await;
+            assert_eq!(office.desk.sent().len(), typed + 1);
+            office.stop();
+        },
+    );
+}
+
+#[test]
+fn a_terminal_taken_back_at_the_limit_gets_no_message_at_the_reset() {
+    isolated(
+        a_terminal_taken_back_at_the_limit_gets_no_message_at_the_reset,
+        async |bench| {
+            let office = Office::open_with(&bench, hasty()).await;
+            office.desk.works();
+            bench.brain_replies(&drafts());
+            let lent = office.lend(&office.click("click")).await.unwrap();
+            office.giving(&lent.id, Giving::WaitsForAgent).await;
+            office.desk.waits(false);
+            office.giving(&lent.id, Giving::Given).await;
+            let typed = office.desk.sent().len();
+            let resets_at = office.clock.now().0 + 3_600_000;
+            office.desk.at_limit(resets_at, false);
+            office
+                .until_attempt(&lent.id, TaskAttemptState::WaitingForLimit)
+                .await;
+
+            let back = office.take_back("back").await.unwrap();
+            assert_eq!(back.attempts[0].state(), TaskAttemptState::Canceled);
+            office.clock.advance(Duration::from_hours(1));
+            settle().await;
+            assert_eq!(office.desk.sent().len(), typed);
+            office.stop();
+        },
+    );
+}
+
+#[test]
+fn a_lent_agent_without_progress_is_reported_and_not_stopped() {
+    isolated(
+        a_lent_agent_without_progress_is_reported_and_not_stopped,
+        async |bench| {
+            let patience = Patience {
+                still_after: Duration::from_millis(100),
+                ..hasty()
+            };
+            let office = Office::open_with(&bench, patience).await;
+            bench.brain_replies(&drafts());
+            let woken = bench.brain_replies(
+                &Reply::when("has seen no progress for a long time").say("It seems stuck."),
+            );
+            office.desk.works();
+            let lent = office.lend(&office.click("click")).await.unwrap();
+            let prompt = woken.event("prompted").await["prompt"].to_string();
+            assert!(prompt.contains("you cannot stop its agent"), "{prompt}");
+            assert!(!prompt.contains("bot_stop_task"), "{prompt}");
+            settle().await;
+            assert!(office.task(&lent.id).await.lent.unwrap().in_use);
             assert_eq!(office.desk.sent(), [""; 0]);
             office.stop();
         },

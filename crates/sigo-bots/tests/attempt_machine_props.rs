@@ -48,6 +48,10 @@ enum Op {
     RequestGone,
     WentQuiet,
     RanLong,
+    StoodStill,
+    LimitReached,
+    LimitReset,
+    WentOn,
     ReportedDone,
     ReportedGaveUp,
     TerminalLost,
@@ -88,7 +92,13 @@ fn trace() -> impl Strategy<Value = Vec<Step>> {
         6 => Just(Op::Started),
         1 => Just(Op::StartFailed),
         8 => Just(Op::Asked),
-        1 => Just(Op::RanLong),
+        3 => prop::strategy::Union::new_weighted(vec![
+            (1, Just(Op::RanLong)),
+            (1, Just(Op::StoodStill)),
+            (3, Just(Op::LimitReached)),
+            (2, Just(Op::LimitReset)),
+            (1, Just(Op::WentOn)),
+        ]),
         8 => Just(Op::ReportedDone),
         2 => Just(Op::ReportedGaveUp),
         2 => Just(Op::TerminalLost),
@@ -287,6 +297,13 @@ impl Walk {
             }),
             Op::WentQuiet => Input::System(System::WentQuiet { attempt: old }),
             Op::RanLong => Input::System(System::RanLong { attempt: old }),
+            Op::StoodStill => Input::System(System::StoodStill { attempt: old }),
+            Op::LimitReached => Input::System(System::LimitReached {
+                attempt: old,
+                resets_at_ms: i64::from(detail),
+            }),
+            Op::LimitReset => Input::System(System::LimitReset { attempt: old }),
+            Op::WentOn => Input::System(System::WentOn { attempt: old }),
             Op::ReportedDone => Input::System(System::ReportedDone {
                 evidence: EvidenceId::new(old.as_str()),
                 attempt: old,
@@ -426,6 +443,9 @@ impl Ledger {
         input: &Input,
         effects: &[Effect],
     ) {
+        if matches!(input, Input::System(System::LimitReached { .. })) {
+            assert_eq!(effects, [], "somebody was told of a limit");
+        }
         for effect in effects {
             match effect {
                 Effect::StopTerminal(terminal) => assert!(
@@ -441,6 +461,7 @@ impl Ledger {
                 Effect::GiveRequirements { attempt }
                 | Effect::SendFeedback { attempt, .. }
                 | Effect::Nudge { attempt }
+                | Effect::Continue { attempt, .. }
                 | Effect::AllowReport { attempt, .. }
                 | Effect::SendReply { attempt, .. }
                 | Effect::SendGuardrailDecision { attempt, .. }
@@ -487,7 +508,7 @@ impl Ledger {
                     let first = self.ends.entry(attempt.id.clone()).or_insert(end.clone());
                     assert_eq!(first, end, "an ended Attempt changed");
                 }
-                Status::Queued | Status::Running => assert!(
+                Status::Queued | Status::Running | Status::WaitingForLimit { .. } => assert!(
                     !self.ends.contains_key(&attempt.id),
                     "an ended Attempt came back"
                 ),
@@ -649,6 +670,11 @@ fn prop_walks_reach_every_transition_and_refusal() {
         "Asked",
         "WentQuiet",
         "RanLong",
+        "StoodStill",
+        "LimitReached",
+        "LimitReset",
+        "WentOn",
+        "NotAtLimit",
         "ReportedDone",
         "ReportedGaveUp",
         "TerminalLost",

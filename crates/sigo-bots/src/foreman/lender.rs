@@ -8,6 +8,7 @@ use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{ChatRefusalCode, ChatStatus};
 use sigo_protocol::runtime::v1::AttemptTerminal;
 use sigo_tasks::TaskRequirements;
+use sigo_types::id::TaskId;
 use sigo_types::report_command::ReportCommand;
 use uuid::Uuid;
 
@@ -140,9 +141,8 @@ impl Lender {
             return Ok(true);
         }
         // What was stored may be old by now, and a message must not interrupt the agent.
-        let agent = agent_is(&terminals.look(terms.terminal.clone()).await?);
-        if agent != AgentIs::Waits {
-            self.note(effect, agent).await?;
+        let agent = look(&self.attempts, terminals, &effect.task, &terms.terminal).await?;
+        if !agent.lets_type(false) {
             return Ok(false);
         }
         let version = terms.task.version;
@@ -165,15 +165,16 @@ impl Lender {
                 token: token.as_str().to_owned(),
             };
             let text = lent_text(&terms.task, &report);
-            let send_id = Uuid::new_v4().to_string();
-            match terminals.send(terms.terminal, send_id, text).await {
-                Err(TerminalCallError::Refused(refusal))
-                    if refusal.code() == ChatRefusalCode::Draft =>
-                {
-                    self.note(effect, AgentIs::HasUnsentText).await?;
-                    return Ok(false);
-                }
-                sent => sent?,
+            if !send(
+                &self.attempts,
+                terminals,
+                &effect.task,
+                terms.terminal,
+                text,
+            )
+            .await?
+            {
+                return Ok(false);
             }
         }
         let (attempts, task, id) = (self.attempts.clone(), effect.task.clone(), attempt.clone());
@@ -184,11 +185,45 @@ impl Lender {
                 .map_err(AttemptsError::from)??,
         )
     }
+}
 
-    async fn note(&self, effect: &PendingEffect, agent: AgentIs) -> Result<(), AttemptsError> {
-        let (attempts, task) = (self.attempts.clone(), effect.task.clone());
-        tokio::task::spawn_blocking(move || attempts.note_agent(&task, agent)).await?
+/// Looks at a lent agent and stores what it does.
+pub(super) async fn look(
+    attempts: &Attempts,
+    terminals: &dyn AttemptTerminalsPort,
+    task: &TaskId,
+    terminal: &AttemptTerminal,
+) -> Result<AgentIs, NotSent> {
+    let agent = agent_is(&terminals.look(terminal.clone()).await?);
+    note(attempts, task, agent).await?;
+    Ok(agent)
+}
+
+/// Types `text` in the terminal of an Attempt. Says whether the agent got it: the owner may have
+/// begun to write in a Lent terminal, and those words stay.
+pub(super) async fn send(
+    attempts: &Attempts,
+    terminals: &dyn AttemptTerminalsPort,
+    task: &TaskId,
+    terminal: AttemptTerminal,
+    text: String,
+) -> Result<bool, NotSent> {
+    let lent = terminal.lent.is_some();
+    let send_id = Uuid::new_v4().to_string();
+    match terminals.send(terminal, send_id, text).await {
+        Err(TerminalCallError::Refused(refusal))
+            if lent && refusal.code() == ChatRefusalCode::Draft =>
+        {
+            note(attempts, task, AgentIs::HasUnsentText).await?;
+            Ok(false)
+        }
+        sent => Ok(sent.map(|()| true)?),
     }
+}
+
+async fn note(attempts: &Attempts, task: &TaskId, agent: AgentIs) -> Result<(), AttemptsError> {
+    let (attempts, task) = (attempts.clone(), task.clone());
+    tokio::task::spawn_blocking(move || attempts.note_agent(&task, agent)).await?
 }
 
 /// Whether an agent with this status can be told something.

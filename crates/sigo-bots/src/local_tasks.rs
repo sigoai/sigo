@@ -426,6 +426,7 @@ fn show_attempt(
     let state = match &attempt.status {
         AttemptStatus::Queued => TaskAttemptState::Queued,
         AttemptStatus::Running => TaskAttemptState::Running,
+        AttemptStatus::WaitingForLimit { .. } => TaskAttemptState::WaitingForLimit,
         AttemptStatus::Ended(AttemptEnd::Delivered(_)) => TaskAttemptState::Delivered,
         AttemptStatus::Ended(AttemptEnd::Canceled) => TaskAttemptState::Canceled,
         AttemptStatus::Ended(AttemptEnd::GaveUp { summary }) => {
@@ -472,6 +473,10 @@ fn show_attempt(
         created_at: record.created_at_ms,
         started_at: record.started_at_ms,
         ended_at: record.ended_at_ms,
+        limit_resets_at: match attempt.status {
+            AttemptStatus::WaitingForLimit { resets_at_ms } => Some(resets_at_ms),
+            _ => None,
+        },
         evidence: Attempts::evidence_in(conn, &attempt.id)?.map(show_evidence),
         feedback: Attempts::feedback_in(conn, &attempt.id)?.unwrap_or_default(),
         failure: failure.map(Into::into),

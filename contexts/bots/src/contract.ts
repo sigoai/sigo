@@ -92,6 +92,7 @@ export {
   type ProposalView,
   type TerminalOnScreen,
 } from "./contract/lending-view.ts";
+export { attemptWaits, type AttemptWait } from "./contract/attempt-waits.ts";
 export {
   BOT_CONVERSATION_STARTERS,
   BOT_PRESET_IDS,
@@ -127,7 +128,6 @@ export {
   BOT_TASK_STATUSES,
   BOT_TASK_WAITING_REASONS,
   DEFAULT_GUARDRAIL_IDS,
-  DEFAULT_MAX_RUN_DURATION_MS,
   botAutonomyLevelSchema,
   botDecisionCardViewSchema,
   botDecisionKindSchema,

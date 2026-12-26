@@ -221,10 +221,10 @@ fn a_rule_of_the_owner_looks_at_every_word_and_only_while_it_is_on() {
     assert_eq!(id(&rules, &command("NPM publish")).as_deref(), Some("own"));
     assert_eq!(id(&rules, &file).as_deref(), Some("own"));
     assert_eq!(id(&rules, &command("npm test")), None);
-    rules[3].enabled = false;
+    rules[2].enabled = false;
     assert_eq!(id(&rules, &command("npm publish")), None);
-    rules[3].enabled = true;
-    " | ".clone_into(&mut rules[3].pattern);
+    rules[2].enabled = true;
+    " | ".clone_into(&mut rules[2].pattern);
     assert_eq!(
         id(&rules, &command("npm publish")),
         None,

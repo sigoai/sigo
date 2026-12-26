@@ -1,4 +1,4 @@
-import type { AgentRequest, LocalTask } from "@sigo/bots/contract";
+import { attemptWaits, type AgentRequest, type LocalTask } from "@sigo/bots/contract";
 import { delegatedAnswers, localTaskDecisions } from "@sigo/bots/headless";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -83,7 +83,11 @@ const failure: LocalTask = {
 function renderCards(task: LocalTask) {
   const [decision] = localTaskDecisions([task]);
   const [answer] = delegatedAnswers([task]);
-  const tasks = localTasksOf(decision ? [decision] : [], answer ? [answer] : []);
+  const tasks = localTasksOf(
+    decision ? [decision] : [],
+    answer ? [answer] : [],
+    attemptWaits([task], 0),
+  );
   const onNotice = vi.fn();
   const root = createRoot();
   act(() =>
@@ -169,6 +173,22 @@ describe("BotLocalTaskCards", () => {
       decision,
       feedback: "Add a test.",
     });
+  });
+
+  it("says when the agent of a Task waits for a place or for its limit", () => {
+    const waiting = (state: "queued" | "waiting_for_limit"): LocalTask => ({
+      ...review,
+      attempts: [{ id: "a1", state, requirementsVersion: 1, createdAt: 1 }],
+      revisions: [],
+      openDecisions: [],
+    });
+    expect(renderCards(waiting("queued")).texts).toEqual([
+      "Fix the login page",
+      "Queued \u00b7 Starts when another agent is finished",
+    ]);
+    expect(renderCards(waiting("waiting_for_limit")).texts).toContain(
+      "Waiting for agent limit \u00b7 Goes on when the limit resets",
+    );
   });
 
   it("says when there is no repository", () => {

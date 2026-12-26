@@ -200,6 +200,8 @@ export interface ChatLimits {
   readonly line: string;
   readonly usedPercent: number | null;
   readonly usedUp: boolean;
+  /** This very session reported the numbers. */
+  readonly own: boolean;
 }
 
 export interface ChatAnswered {

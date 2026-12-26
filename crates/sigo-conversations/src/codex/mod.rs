@@ -337,7 +337,8 @@ const LIMIT_FILES: usize = 8;
 const LIMIT_TAIL_BYTES: u64 = 512 * 1024;
 
 fn limits(_: &TerminalFacts, paths: &AdapterPaths, transcript: &Path) -> Option<Reading> {
-    read_limits(transcript).or_else(|| {
+    let own = read_limits(transcript).map(|own| Reading { own: true, ..own });
+    own.or_else(|| {
         recent_rollouts(&paths.codex_home.join("sessions"))
             .iter()
             .find_map(|path| read_limits(path))
@@ -409,6 +410,7 @@ fn read_limit_line(line: &str) -> Option<Reading> {
         groups: vec![(String::new(), windows)],
         credits: has("/credits/has_credits") || has("/credits/unlimited"),
         from_another: false,
+        own: false,
     })
 }
 
@@ -495,6 +497,37 @@ mod tests {
         );
         assert_eq!(settings.change("model", "gpt-6-luna; rm"), None);
         assert_eq!(settings.change("effort", "max"), None);
+    }
+
+    /// Lines that Codex writes, without anything a person or a model said.
+    #[test]
+    fn a_limit_of_another_session_is_not_its_own() {
+        const BEGAN: &str = r#"{"timestamp":"2026-12-25T01:00:00.000Z","type":"event_msg","payload":{"type":"task_started","model_context_window":258400}}"#;
+        const USED_UP: &str = r#"{"timestamp":"2026-12-25T01:02:03.004Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","primary":{"used_percent":100.0,"window_minutes":300,"resets_at":1798171200},"secondary":{"used_percent":41.0,"window_minutes":10080,"resets_at":1798761600},"credits":{"has_credits":false,"unlimited":false}}}}"#;
+        let home = TestDir::new();
+        let sessions = home.join("sessions/2026/12/25");
+        fs::create_dir_all(&sessions).unwrap();
+        let other = sessions.join("rollout-2026-12-25T01-00-00-a.jsonl");
+        let mine = sessions.join("rollout-2026-12-25T01-01-00-b.jsonl");
+        fs::write(&other, format!("{BEGAN}\n{USED_UP}\n")).unwrap();
+        fs::write(&mine, format!("{BEGAN}\n")).unwrap();
+        let paths = AdapterPaths {
+            claude_home: home.join("claude"),
+            codex_home: home.to_path_buf(),
+            agy_home: home.join("agy"),
+            reports: home.join("reports"),
+        };
+        let read = || {
+            let reading = limits(&TerminalFacts::default(), &paths, &mine).unwrap();
+            crate::limits::to_chat(&reading, 1_798_160_600_000)
+        };
+        let borrowed = read();
+        assert!(borrowed.used_up, "it is still shown");
+        assert!(!borrowed.own);
+
+        fs::write(&mine, format!("{BEGAN}\n{USED_UP}\n")).unwrap();
+        let own = read();
+        assert!(own.used_up && own.own);
     }
 
     #[test]

@@ -152,7 +152,7 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
             let terminal = find(work, &asked_in)?.terminal.clone();
             let attempt = work
                 .unfinished_attempt()
-                .filter(|it| it.terminal == terminal && it.status == AttemptStatus::Running)
+                .filter(|it| it.terminal == terminal)
                 .ok_or(AttemptRefused::AttemptNotRunning { attempt: asked_in })?
                 .id
                 .clone();
@@ -241,12 +241,32 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
                 AttemptEffect::WakeBot(BotWake::WentQuiet(attempt))
             }])
         }
+        SystemEvent::StoodStill { attempt } => {
+            running(work, &attempt)?;
+            Ok(vec![AttemptEffect::WakeBot(BotWake::StoodStill(attempt))])
+        }
         SystemEvent::RanLong { attempt } => {
             running(work, &attempt)?;
             Ok(vec![AttemptEffect::WakeBot(BotWake::RanLong(attempt))])
         }
+        // Neither the owner nor the Bot can do anything about a limit, so nobody is told.
+        SystemEvent::LimitReached {
+            attempt,
+            resets_at_ms,
+        } => {
+            with_agent(work, &attempt)?.status = AttemptStatus::WaitingForLimit { resets_at_ms };
+            Ok(Vec::new())
+        }
+        SystemEvent::LimitReset { attempt } => {
+            let since_ms = end_wait(work, &attempt)?;
+            Ok(vec![AttemptEffect::Continue { attempt, since_ms }])
+        }
+        SystemEvent::WentOn { attempt } => {
+            end_wait(work, &attempt)?;
+            Ok(Vec::new())
+        }
         SystemEvent::ReportedDone { attempt, evidence } => {
-            running(work, &attempt)?;
+            with_agent(work, &attempt)?;
             Ok(end_and_wake(
                 work,
                 &attempt,
@@ -254,11 +274,17 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
             ))
         }
         SystemEvent::ReportedGaveUp { attempt, summary } => {
-            running(work, &attempt)?;
+            with_agent(work, &attempt)?;
             Ok(end_and_wake(work, &attempt, AttemptEnd::GaveUp { summary }))
         }
         SystemEvent::TerminalLost { attempt } => {
-            let terminal = running(work, &attempt)?.terminal.clone();
+            let lost = find(work, &attempt)?;
+            // An agent that waits for a place with its feedback can go away too.
+            let waits_with_feedback = lost.status == AttemptStatus::Queued && lost.goes_on();
+            if !lost.has_agent() && !waits_with_feedback {
+                return Err(AttemptRefused::AttemptNotRunning { attempt });
+            }
+            let terminal = lost.terminal.clone();
             work.terminals.insert(terminal, TerminalHold::LetGo);
             Ok(end_and_wake(
                 work,
@@ -272,8 +298,11 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
             class,
             judge,
         } => {
-            running(work, &attempt)?;
-            decide_asked(work, attempt, request, class, judge)
+            with_agent(work, &attempt)?;
+            let asked = decide_asked(work, attempt.clone(), request, class, judge)?;
+            // It asks, so it works again.
+            with_agent(work, &attempt)?.status = AttemptStatus::Running;
+            Ok(asked)
         }
         SystemEvent::NotJudged { request } => {
             let request = open_request(work, &request, AskedOf::Bot)?;
@@ -415,8 +444,8 @@ fn let_go(work: &mut TaskWork, terminal: AttemptTerminal) -> Option<AttemptEffec
     })
 }
 
-/// Starts an Attempt in the terminal and Conversation of an earlier one. The agent is there and may
-/// ask at once, so the Attempt is `Running` from the start.
+/// Starts an Attempt in the terminal and Conversation of an earlier one. In a Bot terminal it needs a
+/// place like any other, so it is `Queued` first.
 fn continue_in(
     work: &mut TaskWork,
     terminal: AttemptTerminal,
@@ -430,13 +459,17 @@ fn continue_in(
             AttemptTerminal::Lent(terminal) => AttemptRefused::NotLent { terminal },
         });
     }
+    let status = match terminal {
+        AttemptTerminal::Bot(_) => AttemptStatus::Queued,
+        AttemptTerminal::Lent(_) => AttemptStatus::Running,
+    };
     begin(
         work,
         Attempt {
             id: attempt.clone(),
             terminal,
             origin,
-            status: AttemptStatus::Running,
+            status,
         },
     )?;
     Ok(vec![AttemptEffect::SendFeedback { attempt, feedback }])
@@ -650,4 +683,30 @@ fn running<'a>(work: &'a mut TaskWork, id: &AttemptId) -> Result<&'a mut Attempt
         });
     }
     Ok(attempt)
+}
+
+/// An Attempt with an agent at it, also one that waits for its limit.
+fn with_agent<'a>(
+    work: &'a mut TaskWork,
+    id: &AttemptId,
+) -> Result<&'a mut Attempt, AttemptRefused> {
+    let attempt = find(work, id)?;
+    if !attempt.has_agent() {
+        return Err(AttemptRefused::AttemptNotRunning {
+            attempt: id.clone(),
+        });
+    }
+    Ok(attempt)
+}
+
+/// Has an Attempt that waits for a limit run again. Returns when the limit resets.
+fn end_wait(work: &mut TaskWork, id: &AttemptId) -> Result<i64, AttemptRefused> {
+    let attempt = find(work, id)?;
+    let AttemptStatus::WaitingForLimit { resets_at_ms } = attempt.status else {
+        return Err(AttemptRefused::NotAtLimit {
+            attempt: id.clone(),
+        });
+    };
+    attempt.status = AttemptStatus::Running;
+    Ok(resets_at_ms)
 }

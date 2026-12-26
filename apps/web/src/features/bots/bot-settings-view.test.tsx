@@ -172,13 +172,13 @@ describe("BotHomePanel settings view (DeskBotMaterials view=settings)", () => {
     renderSettings();
 
     const toggle = screen.getByRole("button", { name: /^Always asks you first/ });
-    expect(toggle.textContent).toContain("3 things");
+    expect(toggle.textContent).toContain("2 things");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(document.querySelectorAll('[data-slot="bot-guardrail-row"]')).toHaveLength(0);
 
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(document.querySelectorAll('[data-slot="bot-guardrail-row"]')).toHaveLength(3);
+    expect(document.querySelectorAll('[data-slot="bot-guardrail-row"]')).toHaveLength(2);
     expect(screen.getByText("No unapproved merge to main branch")).toBeTruthy();
   });
 

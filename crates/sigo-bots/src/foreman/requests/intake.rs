@@ -13,7 +13,7 @@ use tokio::time::Instant;
 use super::record::{Asked, AskedKind, Record, Records};
 use super::{Sorted, sort};
 use crate::attempt_machine::{
-    AskedOf, AttemptInput, AttemptStatus, EventId, Judge, RequestId, RequestStatus, SystemEvent,
+    AskedOf, Attempt, AttemptInput, EventId, Judge, RequestId, RequestStatus, SystemEvent,
     TaskOutcome,
 };
 use crate::attempts::{Attempts, AttemptsError, RunningAttempt};
@@ -209,9 +209,7 @@ impl Step {
     ) -> Result<Option<Self>, AttemptsError> {
         let (work, _) = attempts.read_in(conn, &it.task)?;
         let runs = work.outcome == TaskOutcome::Open
-            && work
-                .attempt(&it.attempt)
-                .is_some_and(|attempt| attempt.status == AttemptStatus::Running);
+            && work.attempt(&it.attempt).is_some_and(Attempt::has_agent);
         if !runs {
             return Ok(None);
         }

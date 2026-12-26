@@ -25,4 +25,5 @@ pub use self::terminals::{AttemptTerminalsPort, TerminalCallError, TerminalCallF
 pub(crate) use self::terminals::{describe_agents, lent_ref, reach};
 pub(crate) use self::tools::{PLACE_QUESTION, run_tool, tool_specs};
 pub(crate) use self::wake::BotWaker;
-pub(crate) use self::watcher::{QUIET_AFTER, TerminalWatcher};
+pub use self::watcher::Patience;
+pub(crate) use self::watcher::TerminalWatcher;

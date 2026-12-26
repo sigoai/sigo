@@ -65,6 +65,17 @@ pub(crate) enum AgentIs {
     Waits,
 }
 
+impl AgentIs {
+    /// Whether Sigo may type now. A correction is worth it while the agent works.
+    pub(crate) const fn lets_type(self, while_working: bool) -> bool {
+        match self {
+            Self::Waits => true,
+            Self::Busy => while_working,
+            Self::HasUnsentText => false,
+        }
+    }
+}
+
 /// Whether the agent has the Task as it reads now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Giving {
@@ -360,6 +371,24 @@ impl Attempts {
             rows.add_effects(&[give], now_ms)?;
         }
         Ok(())
+    }
+
+    /// What was last seen of the agent of `attempt`, if it works in a Lent terminal.
+    pub(crate) fn lent_agent(
+        &self,
+        task: &TaskId,
+        attempt: &AttemptId,
+    ) -> Result<Option<AgentIs>, AttemptsError> {
+        self.snapshot(|conn| {
+            let (work, _) = self.read_in(conn, task)?;
+            let lent = work
+                .attempt(attempt)
+                .is_some_and(|it| matches!(it.terminal, AttemptTerminal::Lent(_)));
+            if !lent {
+                return Ok(None);
+            }
+            Ok(Self::loan_for(conn, task)?.map(|loan| loan.agent))
+        })
     }
 
     /// Notes what the agent in the Lent terminal of `task` does. Pending words are tried again when

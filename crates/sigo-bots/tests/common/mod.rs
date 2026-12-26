@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sigo_bots::{
     ActivityLease, ActivityPort, AttemptEffect, AttemptExecutor, AttemptTerminalsPort, BotsRpc,
-    BotsServiceState, BotsStore, Config, EffectOutcome, ModelAccessPort, PendingEffect,
+    BotsServiceState, BotsStore, Config, EffectOutcome, ModelAccessPort, Patience, PendingEffect,
 };
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
@@ -96,6 +96,7 @@ pub(crate) fn open_state_with_terminals(
     executable: PathBuf,
     terminals: Arc<dyn AttemptTerminalsPort>,
     clock: Arc<FakeClock>,
+    patience: Patience,
 ) -> Arc<BotsServiceState> {
     let activity = FakeActivity::new();
     let mut config = config(
@@ -107,7 +108,8 @@ pub(crate) fn open_state_with_terminals(
     )
     .with_sigo_program(executable.with_file_name("sigo"))
     .with_model_access(Arc::new(CliModelAccess { executable }))
-    .with_attempt_terminals(terminals);
+    .with_attempt_terminals(terminals)
+    .with_patience(patience);
     config.attempt_executor = None;
     Arc::new(BotsServiceState::open(config).unwrap())
 }
