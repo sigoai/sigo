@@ -527,7 +527,7 @@ fn invalid_request(message: impl Into<String>) -> Trailer {
     Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 
-fn store_err(err: ModelStoreError) -> Trailer {
+fn store_err(err: impl std::fmt::Display) -> Trailer {
     Trailer::error(StatusCode::Internal, "", err.to_string())
 }
 

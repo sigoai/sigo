@@ -49,38 +49,51 @@ struct CliModelAccess {
 }
 
 impl ModelAccessPort for CliModelAccess {
-    fn auto_assign_ready_coding_plan(&self, _bot_id: &BotId) {}
-
-    fn model_readiness(&self, _bot_id: &BotId) -> ModelReadiness {
-        ModelReadiness {
-            state: "ready".to_owned(),
-            ..Default::default()
-        }
+    fn auto_assign_ready_coding_plan<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
     }
 
-    fn resolve_model_target(
-        &self,
-        _bot_id: &BotId,
-    ) -> Result<ResolvedModelTarget, ModelTargetError> {
-        Ok(ResolvedModelTarget::SubscriptionCli {
-            adapter: "codex-app-server".to_owned(),
-            cli_kind: "codex".to_owned(),
-            executable_path: self.executable.to_string_lossy().into_owned(),
-            model_id: "gpt-5-codex".to_owned(),
-            effort: None,
+    fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
+        Box::pin(async move {
+            ModelReadiness {
+                state: "ready".to_owned(),
+                ..Default::default()
+            }
         })
     }
 
-    fn report_cli_quota_exhausted(
-        &self,
-        _cli_kind: &str,
-        _summary: &str,
-        _resets_at: Option<UnixMs>,
-        _affected_bot_ids: Vec<String>,
-    ) {
+    fn resolve_model_target<'a>(
+        &'a self,
+        _bot_id: &'a BotId,
+    ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
+        Box::pin(async move {
+            Ok(ResolvedModelTarget::SubscriptionCli {
+                adapter: "codex-app-server".to_owned(),
+                cli_kind: "codex".to_owned(),
+                executable_path: self.executable.to_string_lossy().into_owned(),
+                model_id: "gpt-5-codex".to_owned(),
+                effort: None,
+            })
+        })
     }
 
-    fn report_credential_runtime_failure(&self, _credential_id: &str, _status: &str) {}
+    fn report_cli_quota_exhausted<'a>(
+        &'a self,
+        _cli_kind: &'a str,
+        _summary: &'a str,
+        _resets_at: Option<UnixMs>,
+        _affected_bot_ids: Vec<String>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
+    }
+
+    fn report_credential_runtime_failure<'a>(
+        &'a self,
+        _credential_id: &'a str,
+        _status: &'a str,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
+    }
 
     fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
         Box::pin(async {})
@@ -100,24 +113,29 @@ impl FakeConnectors {
 }
 
 impl ConnectorsPort for FakeConnectors {
-    fn bot_tools(&self, _bot_id: &str) -> Result<BotConnectorTools, ConnectorsError> {
-        let tool = |name: &str| BotConnectorTool {
-            name: name.to_owned(),
-            description: name.to_owned(),
-            input_schema_json: r#"{"type":"object"}"#.to_owned(),
-            effect: if name == WRITE_TOOL {
-                "own_write"
-            } else {
-                "read"
-            }
-            .to_owned(),
-            route: BotConnectorToolRoute::FirstParty {
-                connection_id: CONNECTION.to_owned(),
-            },
-        };
-        Ok(BotConnectorTools {
-            tools: vec![tool(WRITE_TOOL), tool(READ_TOOL), tool(FAILING_TOOL)],
-            has_mcp_connection: false,
+    fn bot_tools<'a>(
+        &'a self,
+        _bot_id: &'a str,
+    ) -> BoxFuture<'a, Result<BotConnectorTools, ConnectorsError>> {
+        Box::pin(async move {
+            let tool = |name: &str| BotConnectorTool {
+                name: name.to_owned(),
+                description: name.to_owned(),
+                input_schema_json: r#"{"type":"object"}"#.to_owned(),
+                effect: if name == WRITE_TOOL {
+                    "own_write"
+                } else {
+                    "read"
+                }
+                .to_owned(),
+                route: BotConnectorToolRoute::FirstParty {
+                    connection_id: CONNECTION.to_owned(),
+                },
+            };
+            Ok(BotConnectorTools {
+                tools: vec![tool(WRITE_TOOL), tool(READ_TOOL), tool(FAILING_TOOL)],
+                has_mcp_connection: false,
+            })
         })
     }
 
@@ -164,7 +182,7 @@ struct Fixture {
     bot_id: String,
 }
 
-fn open_bots(root: &Path, connectors: &Arc<FakeConnectors>) -> Arc<BotsServiceState> {
+async fn open_bots(root: &Path, connectors: &Arc<FakeConnectors>) -> Arc<BotsServiceState> {
     let state_dir = root.join("state");
     let port: Arc<dyn ConnectorsPort> = Arc::<FakeConnectors>::clone(connectors);
     let config = Config::new(
@@ -182,12 +200,12 @@ fn open_bots(root: &Path, connectors: &Arc<FakeConnectors>) -> Arc<BotsServiceSt
         executable: root.join("codex"),
     }))
     .with_connectors(port);
-    Arc::new(BotsServiceState::open(config).unwrap())
+    Arc::new(BotsServiceState::open(config).await.unwrap())
 }
 
 impl Fixture {
     /// `first_run` is the shell body the fake CLI runs until a tool result reaches its prompt.
-    fn new(first_run: &str) -> Self {
+    async fn new(first_run: &str) -> Self {
         let root = std::env::temp_dir().join(format!("sigo-bots-approve-{}", Uuid::new_v4()));
         sigo_store::ensure_private_dir(&root.join("state")).unwrap();
         let script = format!(
@@ -215,7 +233,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
 
         let connectors = Arc::new(FakeConnectors::default());
-        let state = open_bots(&root, &connectors);
+        let state = open_bots(&root, &connectors).await;
         let bot_id = state
             .create_bot(CreateBotRequest {
                 name: "Approver".to_owned(),
@@ -226,6 +244,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
                 agent_driver: "codex".to_owned(),
                 imports: None,
             })
+            .await
             .unwrap()
             .bot
             .expect("created bot")
@@ -256,17 +275,19 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             .turn_id
     }
 
-    fn bot(&self) -> GetBotResponse {
+    async fn bot(&self) -> GetBotResponse {
         self.state
             .get_bot(&GetBotRequest {
                 bot_id: self.bot_id.clone(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
             })
+            .await
             .unwrap()
     }
 
-    fn cards(&self, kind: &str) -> Vec<Value> {
+    async fn cards(&self, kind: &str) -> Vec<Value> {
         self.bot()
+            .await
             .decision_cards_json
             .iter()
             .map(|raw| serde_json::from_str::<Value>(raw).unwrap())
@@ -275,8 +296,9 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     }
 
     async fn pending_guardrail(&self) -> String {
-        eventually("a pending guardrail card", || {
+        eventually("a pending guardrail card", async || {
             self.cards("guardrail")
+                .await
                 .into_iter()
                 .find(|card| card["status"] == "pending")
                 .map(|card| card["id"].as_str().unwrap().to_owned())
@@ -298,25 +320,32 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             .unwrap()
     }
 
-    fn turn_status(&self, turn_id: &str) -> String {
+    async fn turn_status(&self, turn_id: &str) -> String {
         let store = self.state.turns.turn_store();
-        store.get_turn(turn_id).unwrap().expect("turn row").status
+        store
+            .get_turn(turn_id)
+            .await
+            .unwrap()
+            .expect("turn row")
+            .status
     }
 
     async fn turn_reaches(&self, turn_id: &str, status: &str) {
-        eventually(&format!("turn status {status}"), || {
-            (self.turn_status(turn_id) == status && self.bot().active_turn_json.is_empty())
-                .then_some(())
+        eventually(&format!("turn status {status}"), async || {
+            (self.turn_status(turn_id).await == status
+                && self.bot().await.active_turn_json.is_empty())
+            .then_some(())
         })
         .await;
     }
 
     /// `(tool, status, result is an error)` for every write-ahead row of the turn.
-    fn journal(&self, turn_id: &str) -> Vec<(String, String, Option<bool>)> {
+    async fn journal(&self, turn_id: &str) -> Vec<(String, String, Option<bool>)> {
         self.state
             .turns
             .turn_store()
             .list_tool_calls_for_turn(&self.bot_id, turn_id)
+            .await
             .unwrap()
             .into_iter()
             .map(|row| (row.tool_name, row.status, row.result.map(|r| r.is_error)))
@@ -349,10 +378,10 @@ impl Drop for Fixture {
     }
 }
 
-async fn eventually<T>(what: &str, mut probe: impl FnMut() -> Option<T>) -> T {
+async fn eventually<T>(what: &str, mut probe: impl AsyncFnMut() -> Option<T>) -> T {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     loop {
-        if let Some(value) = probe() {
+        if let Some(value) = probe().await {
             return value;
         }
         assert!(
@@ -369,7 +398,7 @@ fn request_issue() -> String {
 
 #[tokio::test]
 async fn approving_a_connector_action_runs_it_exactly_once() {
-    let fixture = Fixture::new(&request_issue());
+    let fixture = Fixture::new(&request_issue()).await;
     let turn_id = fixture.send().await;
     let card_id = fixture.pending_guardrail().await;
     fixture.turn_reaches(&turn_id, "parked_decision").await;
@@ -390,7 +419,7 @@ async fn approving_a_connector_action_runs_it_exactly_once() {
     assert_eq!(executed[0].args_json, r#"{"title":"Fix checkout"}"#);
     assert_eq!(executed[0].guardrail_approved, Some(true));
     assert_eq!(
-        fixture.journal(&turn_id),
+        fixture.journal(&turn_id).await,
         [(WRITE_TOOL.to_owned(), "committed".to_owned(), Some(false))]
     );
 
@@ -406,7 +435,7 @@ async fn approving_a_connector_action_runs_it_exactly_once() {
 
 #[tokio::test]
 async fn declining_a_connector_action_never_runs_it() {
-    let fixture = Fixture::new(&request_issue());
+    let fixture = Fixture::new(&request_issue()).await;
     let turn_id = fixture.send().await;
     let card_id = fixture.pending_guardrail().await;
 
@@ -420,22 +449,22 @@ async fn declining_a_connector_action_never_runs_it() {
 
     assert_eq!(fixture.connectors.executed(), []);
     assert_eq!(
-        fixture.journal(&turn_id),
+        fixture.journal(&turn_id).await,
         [(WRITE_TOOL.to_owned(), "committed".to_owned(), Some(true))]
     );
 }
 
 #[tokio::test]
 async fn approving_after_a_restart_runs_the_parked_connector_action_once() {
-    let mut fixture = Fixture::new(&request_issue());
+    let mut fixture = Fixture::new(&request_issue()).await;
     let turn_id = fixture.send().await;
     let card_id = fixture.pending_guardrail().await;
     fixture.turn_reaches(&turn_id, "parked_decision").await;
 
     fixture.state.shutdown();
     fixture.state.close();
-    fixture.state = open_bots(&fixture.root, &fixture.connectors);
-    assert_eq!(fixture.turn_status(&turn_id), "parked_decision");
+    fixture.state = open_bots(&fixture.root, &fixture.connectors).await;
+    assert_eq!(fixture.turn_status(&turn_id).await, "parked_decision");
 
     assert!(
         fixture
@@ -449,11 +478,11 @@ async fn approving_after_a_restart_runs_the_parked_connector_action_once() {
 
 #[tokio::test]
 async fn approving_while_the_cli_is_still_finishing_runs_the_action_once() {
-    let fixture = Fixture::new(&format!("{}; sleep 1", request_issue()));
+    let fixture = Fixture::new(&format!("{}; sleep 1", request_issue())).await;
     let turn_id = fixture.send().await;
     let card_id = fixture.pending_guardrail().await;
     assert!(
-        !fixture.bot().active_turn_json.is_empty(),
+        !fixture.bot().await.active_turn_json.is_empty(),
         "the CLI must still be running when the card is answered"
     );
 
@@ -468,6 +497,7 @@ async fn approving_while_the_cli_is_still_finishing_runs_the_action_once() {
     assert_eq!(fixture.connectors.executed().len(), 1);
     let replies: Vec<String> = fixture
         .bot()
+        .await
         .items
         .iter()
         .filter(|item| item.kind == "assistant_message" && item.turn_id == turn_id)
@@ -481,12 +511,12 @@ async fn approving_while_the_cli_is_still_finishing_runs_the_action_once() {
 async fn a_turn_waiting_for_approval_runs_no_further_tool() {
     let fixture = Fixture::new(&format!(
         r#"call {WRITE_TOOL} '{{"title":"First"}}'; call {WRITE_TOOL} '{{"title":"Second"}}'; call {READ_TOOL} '{{}}'; say "Waiting.""#
-    ));
+    )).await;
     let turn_id = fixture.send().await;
     let card_id = fixture.pending_guardrail().await;
     fixture.turn_reaches(&turn_id, "parked_decision").await;
 
-    assert_eq!(fixture.cards("guardrail").len(), 1);
+    assert_eq!(fixture.cards("guardrail").await.len(), 1);
     assert_eq!(fixture.connectors.executed(), []);
 
     assert!(
@@ -503,13 +533,13 @@ async fn a_turn_waiting_for_approval_runs_no_further_tool() {
 
 #[tokio::test]
 async fn two_turns_asking_for_the_same_action_each_get_their_own_card() {
-    let fixture = Fixture::new(&request_issue());
+    let fixture = Fixture::new(&request_issue()).await;
     let first = fixture.send_as("op_first").await;
     fixture.turn_reaches(&first, "parked_decision").await;
     let second = fixture.send_as("op_second").await;
     fixture.turn_reaches(&second, "parked_decision").await;
 
-    let cards = fixture.cards("guardrail");
+    let cards = fixture.cards("guardrail").await;
     assert_eq!(cards.len(), 2);
     for (index, card) in cards.iter().enumerate() {
         let card_id = card["id"].as_str().unwrap();
@@ -519,7 +549,7 @@ async fn two_turns_asking_for_the_same_action_each_get_their_own_card() {
                 .await
                 .ok
         );
-        eventually("the approved action", || {
+        eventually("the approved action", async || {
             (fixture.connectors.executed().len() == index + 1).then_some(())
         })
         .await;
@@ -531,7 +561,7 @@ async fn two_turns_asking_for_the_same_action_each_get_their_own_card() {
 
 #[tokio::test]
 async fn an_approved_action_does_not_run_when_its_record_cannot_be_saved() {
-    let fixture = Fixture::new(&request_issue());
+    let fixture = Fixture::new(&request_issue()).await;
     let turn_id = fixture.send().await;
     let card_id = fixture.pending_guardrail().await;
     fixture.turn_reaches(&turn_id, "parked_decision").await;
@@ -546,7 +576,7 @@ async fn an_approved_action_does_not_run_when_its_record_cannot_be_saved() {
     fixture.turn_reaches(&turn_id, "failed").await;
 
     assert_eq!(fixture.connectors.executed(), []);
-    let errors = fixture.cards("error");
+    let errors = fixture.cards("error").await;
     assert_eq!(errors.len(), 1);
     let summary = errors[0]["payload"]["summary"].as_str().unwrap();
     assert!(
@@ -557,13 +587,13 @@ async fn an_approved_action_does_not_run_when_its_record_cannot_be_saved() {
 
 #[tokio::test]
 async fn a_connector_action_that_needs_no_approval_is_recorded() {
-    let fixture = Fixture::new(&format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#));
+    let fixture = Fixture::new(&format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#)).await;
     let turn_id = fixture.send().await;
     fixture.turn_reaches(&turn_id, "done").await;
 
     assert_eq!(fixture.connectors.executed().len(), 1);
     assert_eq!(
-        fixture.journal(&turn_id),
+        fixture.journal(&turn_id).await,
         [(READ_TOOL.to_owned(), "committed".to_owned(), Some(false))]
     );
     assert!(fixture.cli_saw().contains("linear_list_issues finished"));
@@ -573,7 +603,7 @@ async fn a_connector_action_that_needs_no_approval_is_recorded() {
 async fn no_bridge_tool_runs_when_its_record_cannot_be_saved() {
     let fixture = Fixture::new(&format!(
         r#"call {READ_TOOL} '{{}}'; call bot_update_memory '{{"entry":"Unrecorded note"}}'; say "Tried.""#
-    ));
+    )).await;
     fixture.refuse_in_flight_records();
     let turn_id = fixture.send().await;
     fixture.turn_reaches(&turn_id, "done").await;
@@ -581,6 +611,7 @@ async fn no_bridge_tool_runs_when_its_record_cannot_be_saved() {
     assert_eq!(fixture.connectors.executed(), []);
     let memory = fixture
         .bot()
+        .await
         .documents
         .into_iter()
         .find(|doc| doc.kind == "memory")
@@ -594,7 +625,7 @@ async fn no_bridge_tool_runs_when_its_record_cannot_be_saved() {
 /// a card cannot run anything, so the user has to hear that instead of a silent "approved".
 #[tokio::test]
 async fn approving_a_card_whose_turn_already_ended_says_so() {
-    let fixture = Fixture::new(&request_issue());
+    let fixture = Fixture::new(&request_issue()).await;
     let turn_id = fixture.send().await;
     let card_id = fixture.pending_guardrail().await;
     fixture.turn_reaches(&turn_id, "parked_decision").await;
@@ -611,7 +642,7 @@ async fn approving_a_card_whose_turn_already_ended_says_so() {
     assert!(!answered.ok);
     assert_eq!(answered.reason, "stale");
     assert!(answered.detail.contains("Ask the Bot again"));
-    assert_eq!(fixture.cards("guardrail")[0]["status"], "superseded");
+    assert_eq!(fixture.cards("guardrail").await[0]["status"], "superseded");
     assert_eq!(fixture.connectors.executed(), []);
 }
 
@@ -622,9 +653,14 @@ fn first_then(first: &str, later: &str) -> String {
     )
 }
 
-fn turn_tainted(fixture: &Fixture, turn_id: &str) -> bool {
+async fn turn_tainted(fixture: &Fixture, turn_id: &str) -> bool {
     let store = fixture.state.turns.turn_store();
-    store.get_turn(turn_id).unwrap().expect("turn row").tainted
+    store
+        .get_turn(turn_id)
+        .await
+        .unwrap()
+        .expect("turn row")
+        .tainted
 }
 
 #[tokio::test]
@@ -632,17 +668,18 @@ async fn untrusted_content_from_an_earlier_turn_still_gates_the_next_turn() {
     let fixture = Fixture::new(&first_then(
         &format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#),
         r#"call bot_create_task '{"title":"Injected task"}'; say "Waiting.""#,
-    ));
+    ))
+    .await;
     let first = fixture.send_as("op_first").await;
     fixture.turn_reaches(&first, "done").await;
 
     let second = fixture.send_as("op_second").await;
     fixture.turn_reaches(&second, "parked_decision").await;
 
-    let cards = fixture.cards("guardrail");
+    let cards = fixture.cards("guardrail").await;
     assert_eq!(cards.len(), 1);
     assert_eq!(cards[0]["payload"]["ruleId"], "tainted_write");
-    assert!(turn_tainted(&fixture, &second));
+    assert!(turn_tainted(&fixture, &second).await);
 }
 
 #[tokio::test]
@@ -650,10 +687,10 @@ async fn a_clean_context_start_ends_the_taint_and_drops_the_old_conversation() {
     let fixture = Fixture::new(&first_then(
         &format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#),
         r#"echo "$input" > "$(dirname "$0")/prompt"; call bot_update_memory '{"entry":"Prefers tabs"}'; say "Noted.""#,
-    ));
+    )).await;
     let first = fixture.send_as("op_first").await;
     fixture.turn_reaches(&first, "done").await;
-    let items_before = fixture.bot().items.len();
+    let items_before = fixture.bot().await.items.len();
 
     fixture
         .state
@@ -663,12 +700,12 @@ async fn a_clean_context_start_ends_the_taint_and_drops_the_old_conversation() {
         })
         .await
         .unwrap();
-    assert_eq!(fixture.bot().items.len(), items_before);
+    assert_eq!(fixture.bot().await.items.len(), items_before);
 
     let second = fixture.send_as("op_second").await;
     fixture.turn_reaches(&second, "done").await;
-    assert_eq!(fixture.cards("guardrail"), Vec::<Value>::new());
-    assert!(!turn_tainted(&fixture, &second));
+    assert_eq!(fixture.cards("guardrail").await, Vec::<Value>::new());
+    assert!(!turn_tainted(&fixture, &second).await);
     let prompt = fs::read_to_string(fixture.root.join("prompt")).unwrap();
     assert!(prompt.contains("File the checkout bug"));
     assert!(
@@ -679,7 +716,7 @@ async fn a_clean_context_start_ends_the_taint_and_drops_the_old_conversation() {
 
 #[tokio::test]
 async fn a_clean_context_start_waits_for_a_parked_turn() {
-    let fixture = Fixture::new(&request_issue());
+    let fixture = Fixture::new(&request_issue()).await;
     let turn_id = fixture.send().await;
     fixture.turn_reaches(&turn_id, "parked_decision").await;
 
@@ -693,23 +730,23 @@ async fn a_clean_context_start_waits_for_a_parked_turn() {
         .unwrap_err();
 
     assert_eq!(refused.domain_code, "bot_turn_active");
-    assert_eq!(fixture.turn_status(&turn_id), "parked_decision");
+    assert_eq!(fixture.turn_status(&turn_id).await, "parked_decision");
 }
 
 #[tokio::test]
 async fn a_remote_error_reaches_the_model_fenced_and_taints_the_turn() {
-    let fixture = Fixture::new(&format!(r#"call {FAILING_TOOL} '{{}}'; say "It failed.""#));
+    let fixture = Fixture::new(&format!(r#"call {FAILING_TOOL} '{{}}'; say "It failed.""#)).await;
     let turn_id = fixture.send().await;
     fixture.turn_reaches(&turn_id, "done").await;
 
-    assert!(turn_tainted(&fixture, &turn_id));
+    assert!(turn_tainted(&fixture, &turn_id).await);
     assert!(
         fixture
             .cli_saw()
             .contains("<untrusted_content>remote error text</untrusted_content>")
     );
     assert_eq!(
-        fixture.journal(&turn_id),
+        fixture.journal(&turn_id).await,
         [(FAILING_TOOL.to_owned(), "committed".to_owned(), Some(true))]
     );
 }
@@ -718,12 +755,13 @@ async fn a_remote_error_reaches_the_model_fenced_and_taints_the_turn() {
 async fn a_task_command_the_model_wrote_always_needs_approval() {
     let fixture = Fixture::new(
         r#"call bot_create_task '{"title":"Run it","command":"make deploy"}'; say "Waiting.""#,
-    );
+    )
+    .await;
     let turn_id = fixture.send().await;
     fixture.turn_reaches(&turn_id, "parked_decision").await;
 
-    assert!(!turn_tainted(&fixture, &turn_id));
-    let card = &fixture.cards("guardrail")[0];
+    assert!(!turn_tainted(&fixture, &turn_id).await);
+    let card = &fixture.cards("guardrail").await[0];
     assert_eq!(card["payload"]["ruleId"], "model_command");
     assert_eq!(
         card["payload"]["actionCommand"],
@@ -744,12 +782,12 @@ fn long_issue() -> String {
 
 #[tokio::test]
 async fn a_long_action_is_approved_only_by_a_device_that_opened_all_of_it() {
-    let fixture = Fixture::new(&long_issue());
+    let fixture = Fixture::new(&long_issue()).await;
     let turn_id = fixture.send().await;
     let card_id = fixture.pending_guardrail().await;
     fixture.turn_reaches(&turn_id, "parked_decision").await;
 
-    let payload = fixture.cards("guardrail")[0]["payload"].clone();
+    let payload = fixture.cards("guardrail").await[0]["payload"].clone();
     assert!(
         payload["actionCommand"]
             .as_str()
@@ -768,7 +806,10 @@ async fn a_long_action_is_approved_only_by_a_device_that_opened_all_of_it() {
     assert!(fixture.answer(&card_id, opened).await.ok);
     fixture.turn_reaches(&turn_id, "done").await;
     assert_eq!(fixture.connectors.executed().len(), 1);
-    assert_eq!(fixture.cards("guardrail")[0]["payload"].get("fields"), None);
+    assert_eq!(
+        fixture.cards("guardrail").await[0]["payload"].get("fields"),
+        None
+    );
 }
 
 #[tokio::test]
@@ -779,18 +820,18 @@ head -c 140000 /dev/zero | tr '\0' b >> "$0.body"
 printf '"}}}}}}' >> "$0.body"
 curl -sS -X POST "$SIGO_MCP_URL" -H "Authorization: Bearer $SIGO_MCP_TOKEN" -H 'Content-Type: application/json' -d @"$0.body" >> "$(dirname "$0")/replies"
 say "Too long.""#
-    ));
+    )).await;
     let turn_id = fixture.send().await;
     fixture.turn_reaches(&turn_id, "done").await;
 
     assert!(fixture.cli_saw().contains("too long to show"));
-    assert_eq!(fixture.cards("guardrail"), Vec::<Value>::new());
+    assert_eq!(fixture.cards("guardrail").await, Vec::<Value>::new());
     assert_eq!(fixture.connectors.executed(), []);
 }
 
 #[tokio::test]
 async fn an_approval_opened_before_the_upgrade_shows_its_whole_text_after_it() {
-    let fixture = Fixture::new(&request_issue());
+    let fixture = Fixture::new(&request_issue()).await;
     let turn_id = fixture.send().await;
     let card_id = fixture.pending_guardrail().await;
     fixture.turn_reaches(&turn_id, "parked_decision").await;
@@ -808,9 +849,10 @@ async fn an_approval_opened_before_the_upgrade_shows_its_whole_text_after_it() {
         .turns
         .turn_store()
         .reconcile_on_startup(1, "Approval Mac")
+        .await
         .unwrap();
 
-    let card = &fixture.cards("guardrail")[0];
+    let card = &fixture.cards("guardrail").await[0];
     assert_eq!(card["version"], 2);
     assert_eq!(card["status"], "pending");
     assert_eq!(

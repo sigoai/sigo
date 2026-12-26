@@ -205,10 +205,45 @@ impl TurnEngine {
         self.core.emit_bot_deleted(bot_id).await;
     }
 
+    pub(crate) async fn load_documents(
+        &self,
+        bot: &BotSummary,
+    ) -> Result<Vec<BotDocument>, Trailer> {
+        let soul = self
+            .core
+            .files
+            .read_document(&bot.id, "soul")
+            .await
+            .map_err(internal_err)?
+            .unwrap_or_default();
+        let memory = self
+            .core
+            .files
+            .read_document(&bot.id, "memory")
+            .await
+            .map_err(internal_err)?
+            .unwrap_or_default();
+        Ok(vec![
+            BotDocument {
+                kind: "soul".to_owned(),
+                file_name: "SOUL.md".to_owned(),
+                content: soul,
+                updated_at: bot.soul_updated_at,
+                updated_by: bot.soul_updated_by.clone(),
+            },
+            BotDocument {
+                kind: "memory".to_owned(),
+                file_name: "MEMORY.md".to_owned(),
+                content: memory,
+                updated_at: bot.memory_updated_at,
+                updated_by: bot.memory_updated_by.clone(),
+            },
+        ])
+    }
+
     pub async fn build_snapshot_event(
         &self,
         bot_id: Option<&str>,
-        documents_builder: impl Fn(&BotSummary) -> Result<Vec<BotDocument>, Trailer>,
     ) -> Result<StreamEventEnvelope, Trailer> {
         let bots = self
             .core
@@ -235,7 +270,7 @@ impl TurnEngine {
                 .list_items(target_id)
                 .await
                 .map_err(internal_err)?;
-            let documents = documents_builder(&bot)?;
+            let documents = self.load_documents(&bot).await?;
             let cards = self
                 .core
                 .turn_store

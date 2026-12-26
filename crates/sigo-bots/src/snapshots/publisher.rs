@@ -515,7 +515,7 @@ impl BotSnapshotPublisher {
         let Ok(items_proto) = self.inner.bots.core.bot_store.list_items(bot_id).await else {
             return published;
         };
-        let Ok(docs_proto) = self.inner.bots.build_documents(&bot) else {
+        let Ok(docs_proto) = self.inner.bots.build_documents(&bot).await else {
             return published;
         };
         let tasks = self

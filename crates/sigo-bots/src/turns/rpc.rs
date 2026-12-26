@@ -163,9 +163,7 @@ impl TurnEngine {
         let _ = self
             .supervisor
             .spawn_task(Box::pin(async move {
-                engine
-                    .execute_turn_async(turn_for_bg, Some(user_item_id), None)
-                    .await;
+                Box::pin(engine.execute_turn_async(turn_for_bg, Some(user_item_id), None)).await;
             }))
             .await;
 
@@ -226,14 +224,11 @@ impl TurnEngine {
             let now_ms = self.core.now_ms();
             let duration = (now_ms - turn.started_at).max(0);
             let ts = &self.core.turn_store;
-            let bid = bot_id.to_owned();
-            let tid = turn_id.to_owned();
-            let settled = async {
-                ts.settle_turn_aborted(&bid, &tid, "", &[], duration, now_ms)
-                    .await
-            }
-            .await
-            .map_err(internal_err)?;
+
+            let settled = ts
+                .settle_turn_aborted(bot_id, turn_id, "", &[], duration, now_ms)
+                .await
+                .map_err(internal_err)?;
             if let Some((items, cards, bot)) = settled {
                 for item in items {
                     let rev = self.next_revision();
@@ -417,24 +412,19 @@ impl TurnEngine {
         };
         let now_ms = self.core.now_ms();
         let ts = &self.core.turn_store;
-        let env_id = self.core.environment_id.clone();
-        let bid = bot_id.to_owned();
-        let cid = card_id.to_owned();
-        let ans_clone = answer.clone();
-        let outcome = async {
-            ts.answer_decision_card(
-                &env_id,
-                &bid,
-                &cid,
+
+        let outcome = ts
+            .answer_decision_card(
+                &self.core.environment_id,
+                bot_id,
+                card_id,
                 req.expected_version,
-                &ans_clone,
+                &answer,
                 &answered_by,
                 now_ms,
             )
             .await
-        }
-        .await
-        .map_err(internal_err)?;
+            .map_err(internal_err)?;
 
         match outcome {
             AnswerCardOutcome::Rejected {
@@ -566,15 +556,12 @@ impl TurnEngine {
         stale_reason: String,
     ) -> Result<AnswerDecisionCardResponse, Trailer> {
         let store = &self.core.turn_store;
-        let (bid, cid, reason) = (bot_id.to_owned(), card_id.to_owned(), stale_reason.clone());
+
         let now_ms = self.core.now_ms();
-        let updated = async {
-            store
-                .mark_decision_card_stale(&bid, &cid, expected_version, &reason, now_ms)
-                .await
-        }
-        .await
-        .map_err(internal_err)?;
+        let updated = store
+            .mark_decision_card_stale(bot_id, card_id, expected_version, &stale_reason, now_ms)
+            .await
+            .map_err(internal_err)?;
         let mut card_json = String::new();
         if let Some((stale_card, stale_bot)) = updated {
             let rev = self.next_revision();
@@ -641,17 +628,12 @@ impl TurnEngine {
         // live Run (decision 0141).
         if let Some(answer) = answer_of_reply(&card, text) {
             let has_terminal = self.ports.tasks.has_terminal_for_card(&card).await;
-            let task_store = self.core.task_store.clone();
-            let bid = bot_id.to_owned();
-            let card_clone = card.clone();
-            let text_owned = text.to_owned();
-            let user_item_and_bot = async {
-                task_store
-                    .append_decision_reply_item(&bid, &card_clone, &text_owned, now_ms)
-                    .await
-            }
-            .await
-            .map_err(internal_err)?;
+            let task_store = &self.core.task_store;
+
+            let user_item_and_bot = task_store
+                .append_decision_reply_item(bot_id, &card, text, now_ms)
+                .await
+                .map_err(internal_err)?;
             if let Some((user_item, bot)) = user_item_and_bot {
                 let rev = self.next_revision();
                 self.emit_event(
@@ -695,17 +677,12 @@ impl TurnEngine {
 
         // Attempt to route quoted replies to the card's live coding terminal PTY first.
         if self.ports.tasks.route_decision_reply(&card, text).await {
-            let task_store = self.core.task_store.clone();
-            let bid = bot_id.to_owned();
-            let card_clone = card.clone();
-            let text_owned = text.to_owned();
-            let Some((user_item, bot)) = async {
-                task_store
-                    .append_decision_reply_item(&bid, &card_clone, &text_owned, now_ms)
-                    .await
-            }
-            .await
-            .map_err(internal_err)?
+            let task_store = &self.core.task_store;
+
+            let Some((user_item, bot)) = task_store
+                .append_decision_reply_item(bot_id, &card, text, now_ms)
+                .await
+                .map_err(internal_err)?
             else {
                 return Err(bot_not_found());
             };
@@ -780,9 +757,7 @@ impl TurnEngine {
             let _ = self
                 .supervisor
                 .spawn_task(Box::pin(async move {
-                    engine
-                        .execute_turn_async(turn, Some(user_item_id), None)
-                        .await;
+                    Box::pin(engine.execute_turn_async(turn, Some(user_item_id), None)).await;
                 }))
                 .await;
         }
@@ -805,9 +780,9 @@ impl TurnEngine {
             return Err(invalid_request("Invalid botId."));
         }
         let store = &self.core.turn_store;
-        let (bid, now_ms) = (bot_id.to_owned(), self.core.now_ms());
+        let now_ms = self.core.now_ms();
         let checkpoint =
-            store.start_clean_context(&bid, now_ms).await
+            store.start_clean_context(bot_id, now_ms).await
                 .map_err(internal_err)?
                 .ok_or_else(bot_not_found)?
                 .map_err(|_| {

@@ -122,10 +122,10 @@ impl TaskCoordinator {
             "planned"
         };
         let ts = &self.task_store;
-        let bid = bot_id.clone();
-        let created = async {
-            ts.create_task(CreateTaskInput {
-                bot_id: bid,
+
+        let created = ts
+            .create_task(CreateTaskInput {
+                bot_id,
                 title,
                 source,
                 acceptance_criteria: criteria,
@@ -134,9 +134,7 @@ impl TaskCoordinator {
                 now_ms,
             })
             .await
-        }
-        .await
-        .map_err(internal_err)?;
+            .map_err(internal_err)?;
 
         let Some((mut task, mut bot)) = created else {
             return Err(bot_not_found());
@@ -210,10 +208,10 @@ impl TaskCoordinator {
         match req.action.as_str() {
             "mark_read" => {
                 let ts = &self.task_store;
-                let tid = task_id.clone();
-                let res = async {
-                    ts.update_task(
-                        &tid,
+
+                let res = ts
+                    .update_task(
+                        &task_id,
                         TaskPatch {
                             read: Some(true),
                             updated_at: now_ms,
@@ -221,9 +219,7 @@ impl TaskCoordinator {
                         },
                     )
                     .await
-                }
-                .await
-                .map_err(internal_err)?;
+                    .map_err(internal_err)?;
                 let Some((task, bot)) = res else {
                     return Err(task_not_found());
                 };
@@ -239,10 +235,9 @@ impl TaskCoordinator {
                     self.supervisor.stop_run(term).await;
                 }
                 let ts = &self.task_store;
-                let bid = bot_id.clone();
-                let tid = task_id.clone();
+
                 let res = ts
-                    .cancel_task(&bid, &tid, now_ms)
+                    .cancel_task(&bot_id, &task_id, now_ms)
                     .await
                     .map_err(internal_err)?;
                 let Some(outcome) = res else {
@@ -285,10 +280,10 @@ impl TaskCoordinator {
                 };
                 let is_done = next_status == "done";
                 let ts = &self.task_store;
-                let tid = task_id.clone();
-                let res = async {
-                    ts.update_task(
-                        &tid,
+
+                let res = ts
+                    .update_task(
+                        &task_id,
                         TaskPatch {
                             status: Some(next_status),
                             acceptance_criteria: criteria,
@@ -303,9 +298,7 @@ impl TaskCoordinator {
                         },
                     )
                     .await
-                }
-                .await
-                .map_err(internal_err)?;
+                    .map_err(internal_err)?;
                 let Some((task, bot)) = res else {
                     return Err(task_not_found());
                 };
@@ -338,10 +331,9 @@ impl TaskCoordinator {
 
         let now_ms = self.core.now_ms();
         let ts = &self.task_store;
-        let bid = bot_id.clone();
-        let did = del_id.clone();
-        let corr = correction.clone();
-        let outcome = async { ts.correct_delegated_answer(&bid, &did, &corr, now_ms).await }
+
+        let outcome = ts
+            .correct_delegated_answer(&bot_id, &del_id, &correction, now_ms)
             .await
             .map_err(internal_err)?;
 

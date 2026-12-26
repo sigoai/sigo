@@ -268,8 +268,7 @@ impl ModelAccessServiceState {
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned);
             if probe_model_id.is_none() {
-                probe_model_id =
-                    find_slot_model_id_for_credential(&self.store, &existing.id).await;
+                probe_model_id = find_slot_model_id_for_credential(&self.store, &existing.id).await;
             }
             if probe_model_id.is_none() {
                 let discovered = discover_custom_endpoint_models(

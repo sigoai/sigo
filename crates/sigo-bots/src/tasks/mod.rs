@@ -294,9 +294,9 @@ impl TaskCoordinator {
         });
         let coord = Arc::clone(&coordinator);
         let token = coordinator.run_supervisor_token.clone();
-        coordinator.tracker.spawn(async move {
-            coord.run_supervisor_events(events_rx, token).await;
-        });
+        coordinator
+            .tracker
+            .spawn(coord.run_supervisor_events(events_rx, token));
         coordinator
     }
 
@@ -316,7 +316,7 @@ impl TaskCoordinator {
             };
             match event {
                 RunSupervisorEvent::Fact { core_id, terminal } => {
-                    self.handle_terminal_fact(&core_id, *terminal).await;
+                    Box::pin(self.handle_terminal_fact(&core_id, *terminal)).await;
                 }
                 RunSupervisorEvent::Lost { core_id, address } => {
                     self.handle_terminal_lost(&core_id, &address).await;
@@ -433,10 +433,9 @@ impl TaskCoordinator {
         let mut interrupted = Vec::with_capacity(active_ids.len());
         for task_id in active_ids {
             let ts = &self.task_store;
-            let bid = bot_id.to_owned();
-            let tid = task_id.clone();
+
             let cancelled = ts
-                .cancel_task(&bid, &tid, now_ms)
+                .cancel_task(bot_id, &task_id, now_ms)
                 .await
                 .map_err(internal_err)?;
             if cancelled.is_some() {

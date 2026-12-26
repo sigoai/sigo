@@ -110,12 +110,12 @@ where
         self.state.set_bot_routine_mute(request).await
     }
 
-    async fn claim_proposal_webhook_url(
+    fn claim_proposal_webhook_url(
         &self,
         _caller: A::WorkbenchCtx,
         request: ClaimProposalWebhookUrlRequest,
-    ) -> Result<ClaimProposalWebhookUrlResponse, Trailer> {
+    ) -> impl Future<Output = Result<ClaimProposalWebhookUrlResponse, Trailer>> + Send {
         let _lease = self.state.activity.acquire_lease();
-        self.state.claim_proposal_webhook_url(&request).await
+        std::future::ready(self.state.claim_proposal_webhook_url(&request))
     }
 }

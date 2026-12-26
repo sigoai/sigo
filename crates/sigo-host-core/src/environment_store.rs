@@ -855,7 +855,7 @@ impl EnvironmentStore {
         )
         .await?
         .flatten();
-        Self::linked_signer(snapshot)
+        Ok(Self::linked_signer(snapshot))
     }
 
     /// Reads active linked environment credentials (`environment_id`, parsed `ServiceOrigin`, and
@@ -863,32 +863,26 @@ impl EnvironmentStore {
     pub fn read_linked_signer(
         &self,
     ) -> Result<Option<LinkedEnvironmentSigner>, EnvironmentStoreError> {
-        Self::linked_signer(self.read_link_snapshot()?)
+        Ok(Self::linked_signer(self.read_link_snapshot()?))
     }
 
-    fn linked_signer(
-        snapshot: Option<EnvironmentLinkSnapshot>,
-    ) -> Result<Option<LinkedEnvironmentSigner>, EnvironmentStoreError> {
-        let Some(snapshot) = snapshot else {
-            return Ok(None);
-        };
+    fn linked_signer(snapshot: Option<EnvironmentLinkSnapshot>) -> Option<LinkedEnvironmentSigner> {
+        let snapshot = snapshot?;
         if snapshot.ended.is_some() {
-            return Ok(None);
+            return None;
         }
-        let Some(pkcs8) = snapshot.identity_pkcs8 else {
-            return Ok(None);
-        };
+        let pkcs8 = snapshot.identity_pkcs8?;
         let Ok(service_origin) = ServiceOrigin::parse(&snapshot.service_origin) else {
-            return Ok(None);
+            return None;
         };
         let Ok(signer) = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()) else {
-            return Ok(None);
+            return None;
         };
-        Ok(Some(LinkedEnvironmentSigner {
+        Some(LinkedEnvironmentSigner {
             environment_id: snapshot.environment_id,
             service_origin,
             signer: Arc::new(signer),
-        }))
+        })
     }
 
     /// Reads the persisted `core_selection.socket` without creating files.

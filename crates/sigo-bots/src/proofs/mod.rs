@@ -25,10 +25,10 @@ use crate::turns::{bot_item_to_json, bot_summary_to_json};
 
 /// Narrow constructor-wired port exposing proof persistence/capture to the Task coordinator.
 pub(crate) trait ProofOperationsPort: Send + Sync + 'static {
-    fn submit_captured_run_proof<'a>(
-        &'a self,
+    fn submit_captured_run_proof(
+        &self,
         input: CommitDeliveryProofInput,
-    ) -> sigo_types::BoxFuture<'a, Result<SubmitDeliveryProofResponse, Trailer>>;
+    ) -> sigo_types::BoxFuture<'_, Result<SubmitDeliveryProofResponse, Trailer>>;
     fn list_proofs<'a>(
         &'a self,
         bot_id: &'a str,
@@ -545,10 +545,10 @@ impl ProofCoordinator {
 }
 
 impl ProofOperationsPort for ProofCoordinator {
-    fn submit_captured_run_proof<'a>(
-        &'a self,
+    fn submit_captured_run_proof(
+        &self,
         input: CommitDeliveryProofInput,
-    ) -> sigo_types::BoxFuture<'a, Result<SubmitDeliveryProofResponse, Trailer>> {
+    ) -> sigo_types::BoxFuture<'_, Result<SubmitDeliveryProofResponse, Trailer>> {
         Box::pin(async move { ProofCoordinator::submit_captured_run_proof(self, input).await })
     }
 

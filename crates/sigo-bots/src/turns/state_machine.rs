@@ -107,17 +107,14 @@ impl TurnEngine {
         let turn_id = format!("turn_{}", short_hex_12());
         let now_ms = self.core.now_ms();
         let ts = &self.core.turn_store;
-        let bid = bot.id.clone();
-        let tid = turn_id.clone();
-        let prompt = user_item.text.clone();
-        let original_turn_id = user_item.turn_id.clone();
+
         let inserted = async {
             // The retried message keeps its taint even after a clean context start.
             let tainted = ts
-                .get_turn(&original_turn_id)
+                .get_turn(&user_item.turn_id)
                 .await?
                 .is_none_or(|original| original.tainted);
-            ts.insert_retry_turn(&bid, &tid, &op_id, &prompt, tainted, now_ms)
+            ts.insert_retry_turn(&bot.id, &turn_id, &op_id, &user_item.text, tainted, now_ms)
                 .await
         }
         .await
@@ -125,11 +122,11 @@ impl TurnEngine {
         .flatten();
         if let Some(turn) = inserted {
             let engine = self.clone();
-            let item_id = user_item.id.clone();
+            let item_id = user_item.id;
             let _ = self
                 .supervisor
                 .spawn_task(Box::pin(async move {
-                    engine.execute_turn_async(turn, Some(item_id), None).await;
+                    Box::pin(engine.execute_turn_async(turn, Some(item_id), None)).await;
                 }))
                 .await;
         }
@@ -336,7 +333,7 @@ impl TurnEngine {
         }
         if executed.documents_updated
             && let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id).await
-            && let Ok(docs) = self.load_documents(&bot)
+            && let Ok(docs) = self.load_documents(&bot).await
         {
             self.emit_documents_updated(&bot, &docs);
         }
@@ -359,15 +356,7 @@ impl TurnEngine {
             turn_id,
             started_at,
             retry_item_id,
-            ProviderFailure {
-                failure_code: "model_error".to_owned(),
-                summary: err.to_string(),
-                agent_name: None,
-                agent_label: None,
-                output_tail: Vec::new(),
-                is_quota_exhausted: false,
-                resets_at: None,
-            },
+            local_failure("model_error", err.to_string()),
         )
         .await;
     }
@@ -453,16 +442,10 @@ impl TurnEngine {
                     &turn_id,
                     started_at,
                     retry_item_id.as_deref(),
-                    ProviderFailure {
-                        failure_code: "model_error".to_owned(),
-                        summary: "Bot exceeded maximum tool execution steps in a single turn."
-                            .to_owned(),
-                        agent_name: None,
-                        agent_label: None,
-                        output_tail: Vec::new(),
-                        is_quota_exhausted: false,
-                        resets_at: None,
-                    },
+                    local_failure(
+                        "model_error",
+                        "Bot exceeded maximum tool execution steps in a single turn.".to_owned(),
+                    ),
                 )
                 .await;
                 return;
@@ -476,15 +459,7 @@ impl TurnEngine {
                         &turn_id,
                         started_at,
                         retry_item_id.as_deref(),
-                        ProviderFailure {
-                            failure_code: "model_access".to_owned(),
-                            summary: err.to_string(),
-                            agent_name: None,
-                            agent_label: None,
-                            output_tail: Vec::new(),
-                            is_quota_exhausted: false,
-                            resets_at: None,
-                        },
+                        local_failure("model_access", err.to_string()),
                     )
                     .await;
                     return;
@@ -500,15 +475,7 @@ impl TurnEngine {
                             &turn_id,
                             started_at,
                             retry_item_id.as_deref(),
-                            ProviderFailure {
-                                failure_code: "model_error".to_owned(),
-                                summary: err.to_string(),
-                                agent_name: None,
-                                agent_label: None,
-                                output_tail: Vec::new(),
-                                is_quota_exhausted: false,
-                                resets_at: None,
-                            },
+                            local_failure("model_error", err.to_string()),
                         )
                         .await;
                         return;
@@ -540,15 +507,7 @@ impl TurnEngine {
                         &turn_id,
                         started_at,
                         retry_item_id.as_deref(),
-                        ProviderFailure {
-                            failure_code: "model_error".to_owned(),
-                            summary: err.to_string(),
-                            agent_name: None,
-                            agent_label: None,
-                            output_tail: Vec::new(),
-                            is_quota_exhausted: false,
-                            resets_at: None,
-                        },
+                        local_failure("model_error", err.to_string()),
                     )
                     .await;
                     return;
@@ -922,5 +881,17 @@ impl TurnEngine {
 
         self.run_recorded_tool(next, &effects, None).await?;
         Ok(ToolCallFlow::Continue)
+    }
+}
+
+fn local_failure(code: &str, summary: String) -> ProviderFailure {
+    ProviderFailure {
+        failure_code: code.to_owned(),
+        summary,
+        agent_name: None,
+        agent_label: None,
+        output_tail: Vec::new(),
+        is_quota_exhausted: false,
+        resets_at: None,
     }
 }

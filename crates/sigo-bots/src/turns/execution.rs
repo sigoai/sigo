@@ -292,12 +292,14 @@ impl TurnEngine {
         let soul = self
             .core
             .files
-            .read_document(bot_id, "soul")?
+            .read_document(bot_id, "soul")
+            .await?
             .unwrap_or_default();
         let memory = self
             .core
             .files
-            .read_document(bot_id, "memory")?
+            .read_document(bot_id, "memory")
+            .await?
             .unwrap_or_default();
         let mirror = self.core.turn_store.get_compaction_mirror(bot_id).await?;
         let epoch = mirror.as_ref().map_or(0, |m| m.compaction_epoch);
@@ -448,7 +450,7 @@ impl TurnEngine {
         let flow = if tool_effect_for_name(&name).is_some() {
             self.handle_tool_call(bot_id, turn_id, call, None).await
         } else {
-            match self.resolve_connector_call(call, routing).await {
+            match self.resolve_connector_call(call, routing) {
                 Ok(call) => self.handle_connector_call(bot_id, turn_id, &call).await,
                 Err(err) => return bridge_error(err.to_string()),
             }
@@ -479,7 +481,7 @@ impl TurnEngine {
     }
 
     /// Turns a declared connector tool name and its arguments into the action to run.
-    async fn resolve_connector_call(
+    fn resolve_connector_call(
         &self,
         call: ModelToolCall,
         routing: &McpToolRouting,
@@ -828,12 +830,14 @@ impl TurnEngine {
         let soul = self
             .core
             .files
-            .read_document(bot_id, "soul")?
+            .read_document(bot_id, "soul")
+            .await?
             .unwrap_or_default();
         let memory = self
             .core
             .files
-            .read_document(bot_id, "memory")?
+            .read_document(bot_id, "memory")
+            .await?
             .unwrap_or_default();
         let mirror = self.core.turn_store.get_compaction_mirror(bot_id).await?;
         let epoch = mirror.as_ref().map_or(0, |m| m.compaction_epoch);

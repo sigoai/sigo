@@ -153,7 +153,6 @@ impl ProofStore {
             .await
     }
 
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub(crate) async fn commit_delivery_proof(
         &self,
         input: CommitDeliveryProofInput,
@@ -186,14 +185,7 @@ impl ProofStore {
                 let criteria = input
                     .criteria
                     .unwrap_or_else(|| task.acceptance_criteria.clone());
-                let preview = input.preview.unwrap_or_else(|| BotLivePreviewSpec {
-                    state: "unavailable".to_owned(),
-                    title: None,
-                    note: Some("No runnable web service configured for this task".to_owned()),
-                    target_url: None,
-                    environment_kind: None,
-                    wake_estimate_seconds: None,
-                });
+                let preview = input.preview.unwrap_or_else(unavailable_preview);
                 let terminal_ref = input
                     .terminal_ref
                     .or_else(|| task.active_terminal.clone());
@@ -201,27 +193,7 @@ impl ProofStore {
                 let pr_url = input.pr_url.or_else(|| task.pr_url.clone());
                 let pr_label = input.pr_label.or_else(|| task.pr_label.clone());
 
-                // 1. Expire any earlier pending Delivery DecisionCards for the same task.
-                let mut expired_cards = Vec::new();
-                let pending_delivery = query_pending_delivery_cards_tx(&tx, &input.bot_id)?;
-                for pending in pending_delivery {
-                    if pending.task_id.as_deref() != Some(task.id.as_str()) {
-                        continue;
-                    }
-                    let changed = tx.execute(
-                        "UPDATE bot_decision_cards
-                         SET status = 'expired', version = version + 1,
-                             stale_reason = 'Stale request · new commits since, awaiting next delivery',
-                             updated_at = ?1, settled_at = ?1
-                         WHERE id = ?2 AND status = 'pending' AND version = ?3",
-                        params![now_ms, pending.id, pending.version],
-                    )?;
-                    if changed == 1
-                        && let Some(updated) = query_card_by_id_tx(&tx, &pending.id)?
-                    {
-                        expired_cards.push(updated);
-                    }
-                }
+                let expired_cards = expire_pending_deliveries(&tx, &input.bot_id, &task.id, now_ms)?;
 
                 // 2. Build DeliveryDecisionPayload matching TS contract.
                 let proof_id = format!("proof_{}", short_hex_12());
@@ -736,4 +708,46 @@ fn sha256_hex(input: &str) -> String {
         let _ = write!(&mut hex, "{b:02x}");
     }
     hex
+}
+
+fn expire_pending_deliveries(
+    tx: &Connection,
+    bot_id: &str,
+    task_id: &str,
+    now_ms: i64,
+) -> Result<Vec<DecisionCardView>, StoreError> {
+    // 1. Expire any earlier pending Delivery DecisionCards for the same task.
+    let mut expired_cards = Vec::new();
+    let pending_delivery = query_pending_delivery_cards_tx(tx, bot_id)?;
+    for pending in pending_delivery {
+        if pending.task_id.as_deref() != Some(task_id) {
+            continue;
+        }
+        let changed = tx.execute(
+                        "UPDATE bot_decision_cards
+                         SET status = 'expired', version = version + 1,
+                             stale_reason = 'Stale request · new commits since, awaiting next delivery',
+                             updated_at = ?1, settled_at = ?1
+                         WHERE id = ?2 AND status = 'pending' AND version = ?3",
+                        params![now_ms, pending.id, pending.version],
+                    )?;
+        if changed == 1
+            && let Some(updated) = query_card_by_id_tx(tx, &pending.id)?
+        {
+            expired_cards.push(updated);
+        }
+    }
+
+    Ok(expired_cards)
+}
+
+fn unavailable_preview() -> BotLivePreviewSpec {
+    BotLivePreviewSpec {
+        state: "unavailable".to_owned(),
+        title: None,
+        note: Some("No runnable web service configured for this task".to_owned()),
+        target_url: None,
+        environment_kind: None,
+        wake_estimate_seconds: None,
+    }
 }

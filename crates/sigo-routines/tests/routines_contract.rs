@@ -389,7 +389,6 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .claim_proposal_webhook_url(&ClaimProposalWebhookUrlRequest {
             card_id: "card-nonexistent".to_owned(),
         })
-        .await
         .unwrap();
     assert!(!claimed.has_one_time_webhook_url);
 

@@ -282,7 +282,7 @@ impl TaskCoordinator {
                     created_at: now_ms,
                 };
                 if let Ok(Some((delegated, item, latest_bot))) =
-                    async { ts.record_delegated_answer(del_input, run_elapsed_ms).await }.await
+                    ts.record_delegated_answer(del_input, run_elapsed_ms).await
                 {
                     let rev = self.core.next_revision();
                     self.core.emit_event(
@@ -418,10 +418,10 @@ impl TaskCoordinator {
         if task.retry_count < task.max_retries {
             let next_retry = task.retry_count + 1;
             let ts = &self.task_store;
-            let tid = task.id.clone();
-            if let Ok(Some((updated_task, updated_bot))) = async {
-                ts.update_task(
-                    &tid,
+
+            if let Ok(Some((updated_task, updated_bot))) = ts
+                .update_task(
+                    &task.id,
                     TaskPatch {
                         retry_count: Some(next_retry),
                         status: Some("in_progress".to_owned()),
@@ -430,8 +430,6 @@ impl TaskCoordinator {
                     },
                 )
                 .await
-            }
-            .await
             {
                 self.emit_bot_and_task(&updated_bot, &updated_task).await;
             }
@@ -448,14 +446,12 @@ impl TaskCoordinator {
                 "createdAt": now_ms,
             });
             let ts2 = &self.task_store;
-            let bid = bot.id.clone();
+
             let retry_turn_id = format!("retry_{}", run.id);
             let elapsed = (now_ms - run.started_at).max(1000);
-            if let Ok(Some((item, _))) = async {
-                ts2.append_activity_entry(&bid, &retry_turn_id, activity_entry, elapsed, now_ms)
-                    .await
-            }
-            .await
+            if let Ok(Some((item, _))) = ts2
+                .append_activity_entry(&bot.id, &retry_turn_id, activity_entry, elapsed, now_ms)
+                .await
             {
                 let rev = self.core.next_revision();
                 self.core.emit_event(
@@ -601,20 +597,17 @@ impl TaskCoordinator {
                     terminal_ref: Some(terminal_ref),
                     now_ms,
                 };
-                let _ = async { proofs.submit_captured_run_proof(proof_input).await }.await;
+                let _ = proofs.submit_captured_run_proof(proof_input).await;
                 self.refresh_active_lease().await;
                 return;
             }
         }
 
         let ts = &self.task_store;
-        let rid = run_id.to_owned();
-        let sum = summary.map(ToOwned::to_owned);
-        if let Ok(Some((task, bot))) = async {
-            ts.mark_run_and_task_succeeded(&rid, sum.as_deref(), now_ms)
-                .await
-        }
-        .await
+
+        if let Ok(Some((task, bot))) = ts
+            .mark_run_and_task_succeeded(run_id, summary, now_ms)
+            .await
         {
             self.emit_bot_and_task(&bot, &task).await;
         }
@@ -667,14 +660,10 @@ impl TaskCoordinator {
         now_ms: i64,
     ) {
         let ts = &self.task_store;
-        let bid = bot_id.to_owned();
-        let kind_s = kind.to_owned();
-        let ikey = intent_key.to_owned();
-        let Ok(Some(outcome)) = async {
-            ts.open_task_decision_card(&bid, &kind_s, &ikey, payload, None, now_ms)
-                .await
-        }
-        .await
+
+        let Ok(Some(outcome)) = ts
+            .open_task_decision_card(bot_id, kind, intent_key, payload, None, now_ms)
+            .await
         else {
             return;
         };

@@ -140,35 +140,11 @@ impl BotsServiceState {
         self.core.subscribe()
     }
 
-    pub(crate) fn build_documents(&self, bot: &BotSummary) -> Result<Vec<BotDocument>, Trailer> {
-        let soul = self
-            .core
-            .files
-            .read_document(&bot.id, "soul")
-            .map_err(internal_err)?
-            .unwrap_or_default();
-        let memory = self
-            .core
-            .files
-            .read_document(&bot.id, "memory")
-            .map_err(internal_err)?
-            .unwrap_or_default();
-        Ok(vec![
-            BotDocument {
-                kind: "soul".to_owned(),
-                file_name: "SOUL.md".to_owned(),
-                content: soul,
-                updated_at: bot.soul_updated_at,
-                updated_by: bot.soul_updated_by.clone(),
-            },
-            BotDocument {
-                kind: "memory".to_owned(),
-                file_name: "MEMORY.md".to_owned(),
-                content: memory,
-                updated_at: bot.memory_updated_at,
-                updated_by: bot.memory_updated_by.clone(),
-            },
-        ])
+    pub(crate) async fn build_documents(
+        &self,
+        bot: &BotSummary,
+    ) -> Result<Vec<BotDocument>, Trailer> {
+        self.turns.load_documents(bot).await
     }
 
     pub fn current_revision(&self) -> i64 {
@@ -262,10 +238,12 @@ impl BotsServiceState {
         self.core
             .files
             .write_document(&bot_id, "soul", &soul_content)
+            .await
             .map_err(internal_err)?;
         self.core
             .files
             .write_document(&bot_id, "memory", &memory_content)
+            .await
             .map_err(internal_err)?;
 
         let opening_text = build_opening_assistant_message(name);
@@ -296,7 +274,7 @@ impl BotsServiceState {
         let (bot, items) = match self.core.bot_store.insert_bot_with_opening(record).await {
             Ok(pair) => pair,
             Err(err) => {
-                let _ = self.core.files.delete_bot_files(&bot_id);
+                let _ = self.core.files.delete_bot_files(&bot_id).await;
                 return Err(internal_err(err));
             }
         };
@@ -337,7 +315,7 @@ impl BotsServiceState {
             (refreshed_bot, refreshed_items)
         };
         self.turns.emit_bots_updated().await;
-        let documents = self.build_documents(&bot)?;
+        let documents = self.build_documents(&bot).await?;
         let model_readiness_json = self.turns.model_readiness_json(&bot.id).await;
         Ok(CreateBotResponse {
             bot: Some(bot),
@@ -373,7 +351,7 @@ impl BotsServiceState {
             .list_items(&req.bot_id)
             .await
             .map_err(internal_err)?;
-        let documents = self.build_documents(&bot)?;
+        let documents = self.build_documents(&bot).await?;
         let cards = self
             .turns
             .turn_store()
@@ -481,7 +459,7 @@ impl BotsServiceState {
         if !deleted {
             return Err(bot_not_found());
         }
-        let _ = self.core.files.delete_bot_files(&req.bot_id);
+        let _ = self.core.files.delete_bot_files(&req.bot_id).await;
         if let Some(skills) = self.skills.as_ref() {
             skills.delete_bot_bindings(&req.bot_id).await;
         }
@@ -508,7 +486,7 @@ impl BotsServiceState {
         else {
             return Err(bot_not_found());
         };
-        let docs = self.build_documents(&bot)?;
+        let docs = self.build_documents(&bot).await?;
         let doc = docs
             .into_iter()
             .find(|d| d.kind == req.kind)
@@ -545,6 +523,7 @@ impl BotsServiceState {
         self.core
             .files
             .write_document(&req.bot_id, &req.kind, &req.content)
+            .await
             .map_err(internal_err)?;
 
         let note_count = (req.kind == "memory").then(|| count_memory_notes(&req.content));
@@ -557,7 +536,7 @@ impl BotsServiceState {
         else {
             return Err(bot_not_found());
         };
-        let all_docs = self.build_documents(&updated)?;
+        let all_docs = self.build_documents(&updated).await?;
         self.turns.emit_documents_updated(&updated, &all_docs);
         self.turns.emit_bots_updated().await;
 

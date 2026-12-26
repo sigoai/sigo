@@ -37,23 +37,17 @@ impl BotsRpc {
     }
 }
 
-async fn read_inbox(state: &Arc<BotsServiceState>) -> Result<InboxEntries, Trailer> {
+async fn read_inbox(state: &BotsServiceState) -> Result<InboxEntries, Trailer> {
     state.tasks.inbox_entries().await
 }
 
 /// The whole state of a `StreamBots` subscriber, with the Inbox when it asked for it.
 async fn snapshot_frame(
-    state: &Arc<BotsServiceState>,
-    target_bot: Option<String>,
+    state: &BotsServiceState,
+    target_bot: Option<&str>,
     sent_inbox: Option<&mut SentInbox>,
 ) -> Result<StreamBotsResponse, Trailer> {
-    let snapshot = async {
-        state
-            .turns
-            .build_snapshot_event(target_bot.as_deref(), |bot| state.build_documents(bot))
-            .await
-    }
-    .await?;
+    let snapshot = state.turns.build_snapshot_event(target_bot).await?;
     let inbox = match sent_inbox {
         Some(sent) => Some(sent.reset(read_inbox(state).await?)),
         None => None,
@@ -215,7 +209,7 @@ where
         // Subscribe BEFORE snapshotting so no live events are missed.
         let mut rx = state.turns.subscribe();
         let mut sent_inbox = req.include_inbox.then(SentInbox::default);
-        let snapshot = snapshot_frame(&state, target_bot.clone(), sent_inbox.as_mut()).await?;
+        let snapshot = snapshot_frame(state, target_bot.as_deref(), sent_inbox.as_mut()).await?;
         if responses.send(&snapshot).await.is_err() {
             return Ok(());
         }
@@ -255,7 +249,7 @@ where
                             // failed read ends the stream and the client asks again.
                             let inbox = match sent_inbox.as_mut() {
                                 Some(sent) if changes_inbox(&envelope.kind) => {
-                                    sent.change(read_inbox(&state).await?)
+                                    sent.change(read_inbox(state).await?)
                                 }
                                 _ => None,
                             };
@@ -268,7 +262,7 @@ where
                             }
                         }
                         Err(RecvError::Lagged(_)) => {
-                            snapshot_frame(&state, target_bot.clone(), sent_inbox.as_mut()).await?
+                            snapshot_frame(state, target_bot.as_deref(), sent_inbox.as_mut()).await?
                         }
                         Err(RecvError::Closed) => break,
                     }

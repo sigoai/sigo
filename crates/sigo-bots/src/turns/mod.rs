@@ -244,37 +244,6 @@ impl TurnEngine {
     pub fn current_revision(&self) -> i64 {
         self.core.current_revision()
     }
-
-    fn load_documents(&self, bot: &BotSummary) -> Result<Vec<BotDocument>, Trailer> {
-        let soul = self
-            .core
-            .files
-            .read_document(&bot.id, "soul")
-            .map_err(internal_err)?
-            .unwrap_or_default();
-        let memory = self
-            .core
-            .files
-            .read_document(&bot.id, "memory")
-            .map_err(internal_err)?
-            .unwrap_or_default();
-        Ok(vec![
-            BotDocument {
-                kind: "soul".to_owned(),
-                file_name: "SOUL.md".to_owned(),
-                content: soul,
-                updated_at: bot.soul_updated_at,
-                updated_by: bot.soul_updated_by.clone(),
-            },
-            BotDocument {
-                kind: "memory".to_owned(),
-                file_name: "MEMORY.md".to_owned(),
-                content: memory,
-                updated_at: bot.memory_updated_at,
-                updated_by: bot.memory_updated_by.clone(),
-            },
-        ])
-    }
 }
 
 // ---- JSON Projection Helpers Matching `@sigo/bots/contract` ----

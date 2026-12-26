@@ -178,12 +178,14 @@ pub(crate) async fn build_migration_bundle(
         .core
         .files
         .read_document(bot_id, "soul")
+        .await
         .map_err(internal_err)?
         .unwrap_or_default();
     let memory = bots
         .core
         .files
         .read_document(bot_id, "memory")
+        .await
         .map_err(internal_err)?
         .unwrap_or_default();
     let tasks = bots
@@ -454,7 +456,7 @@ pub(crate) async fn export_bot_migration(
 
     let exported_at = bots.core.now_ms();
 
-    let bundle = async { build_migration_bundle(bots, &bot_id, exported_at).await }
+    let bundle = build_migration_bundle(bots, &bot_id, exported_at)
         .await?
         .ok_or_else(|| {
             Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found.")
@@ -579,16 +581,18 @@ pub(crate) async fn import_bot_migration(
     bots.core
         .files
         .write_document(&bot_id, "soul", &bundle.core.soul)
+        .await
         .map_err(internal_err)?;
     bots.core
         .files
         .write_document(&bot_id, "memory", &bundle.core.memory)
+        .await
         .map_err(internal_err)?;
 
     let env_id = bots.environment_id.clone();
     let env_name = bots.environment_name.clone();
     let routines_for_import = bots.routines.clone();
-    let sqlite = bots.core.bot_store.sqlite().clone();
+    let sqlite = bots.core.bot_store.sqlite();
     let timestamp = bots.core.now_ms();
     let imported_tasks_count = u32::try_from(bundle.core.tasks.len()).unwrap_or(u32::MAX);
     let imported_routines_count = u32::try_from(bundle.routines.routines.len()).unwrap_or(u32::MAX);
@@ -601,60 +605,56 @@ pub(crate) async fn import_bot_migration(
         .map(|routine| routine.name.clone())
         .collect();
 
-    let (imported_bot, webhook_routes_to_repoint, imported_skills_count) = async {
-        sqlite
-            .write_async(move |conn| {
-                let tx = conn.transaction()?;
-                let bot = import_bot_core_tx(
-                    &tx,
-                    &ImportDestination {
-                        environment_id: &env_id,
-                        environment_name: env_name.as_deref(),
-                        runtime: &target_runtime,
-                    },
-                    &bundle.source_environment_name,
-                    &bundle.core,
-                    &webhook_secrets_needed,
-                    timestamp,
-                )?;
-                let skills_count =
-                    import_skills_tx(&tx, &target_bot_id, &bundle.skills, timestamp)?;
-                sigo_connectors::ConnectorsServiceState::import_bot_grants(
-                    &tx,
-                    &env_id,
-                    &target_bot_id,
-                    &bundle.connector_grants,
-                    UnixMs(timestamp),
-                )?;
-                let repoint_targets: Vec<RepointWebhookRouteTarget> =
-                    match routines_for_import.as_ref() {
-                        Some(routines) => routines
-                            .import_migration_routines_tx(
-                                &tx,
-                                &env_id,
-                                &target_bot_id,
-                                &bundle.routines,
-                                &prepared_keys,
-                                timestamp,
-                            )?
-                            .into_iter()
-                            .map(|target| RepointWebhookRouteTarget {
-                                route_id: target.route_id,
-                                routine_id: target.routine_id,
-                                bot_id: target.bot_id,
-                                target_environment_id: target.target_environment_id,
-                                target_ingress_public_key: target.target_ingress_public_key,
-                            })
-                            .collect(),
-                        None => Vec::new(),
-                    };
-                tx.commit()?;
-                Ok((bot, repoint_targets, skills_count))
-            })
-            .await
-    }
-    .await
-    .map_err(internal_err)?;
+    let (imported_bot, webhook_routes_to_repoint, imported_skills_count) = sqlite
+        .write_async(move |conn| {
+            let tx = conn.transaction()?;
+            let bot = import_bot_core_tx(
+                &tx,
+                &ImportDestination {
+                    environment_id: &env_id,
+                    environment_name: env_name.as_deref(),
+                    runtime: &target_runtime,
+                },
+                &bundle.source_environment_name,
+                &bundle.core,
+                &webhook_secrets_needed,
+                timestamp,
+            )?;
+            let skills_count = import_skills_tx(&tx, &target_bot_id, &bundle.skills, timestamp)?;
+            sigo_connectors::ConnectorsServiceState::import_bot_grants(
+                &tx,
+                &env_id,
+                &target_bot_id,
+                &bundle.connector_grants,
+                UnixMs(timestamp),
+            )?;
+            let repoint_targets: Vec<RepointWebhookRouteTarget> = match routines_for_import.as_ref()
+            {
+                Some(routines) => routines
+                    .import_migration_routines_tx(
+                        &tx,
+                        &env_id,
+                        &target_bot_id,
+                        &bundle.routines,
+                        &prepared_keys,
+                        timestamp,
+                    )?
+                    .into_iter()
+                    .map(|target| RepointWebhookRouteTarget {
+                        route_id: target.route_id,
+                        routine_id: target.routine_id,
+                        bot_id: target.bot_id,
+                        target_environment_id: target.target_environment_id,
+                        target_ingress_public_key: target.target_ingress_public_key,
+                    })
+                    .collect(),
+                None => Vec::new(),
+            };
+            tx.commit()?;
+            Ok((bot, repoint_targets, skills_count))
+        })
+        .await
+        .map_err(internal_err)?;
 
     bots.turns.auto_assign_ready_coding_plan(&bot_id).await;
     bots.core.emit_bots_updated().await;

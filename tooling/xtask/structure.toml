@@ -59,12 +59,10 @@ sigo-native = { lines = 41683, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/lib.rs#root" = { lines = 274, ticket = "SIGO-1250" }
 "apps/desktop/ext/sigo-native/src/web_surface.rs#WebSurfaceController::dispatch_bridge_frame" = { lines = 300, ticket = "SIGO-1255" }
 "crates/herdr-client/src/session.rs#run_driver" = { lines = 263, ticket = "SIGO-1258" }
-"crates/sigo-bots/src/proofs/git_diff.rs#capture_worktree_diff" = { lines = 254, ticket = "SIGO-1258" }
-"crates/sigo-bots/src/proofs/store.rs#ProofStore::commit_delivery_proof" = { lines = 268, ticket = "SIGO-1258" }
+"crates/sigo-bots/src/proofs/git_diff.rs#capture_worktree_diff" = { lines = 253, ticket = "SIGO-1258" }
 "crates/sigo-bots/src/snapshots/migration_helpers.rs#import_bot_core_tx" = { lines = 355, ticket = "SIGO-1258" }
 "crates/sigo-bots/src/turns/adapters/mod.rs#invoke_coding_plan_cli" = { lines = 568, ticket = "SIGO-1258" }
-"crates/sigo-bots/src/turns/state_machine.rs#TurnEngine::execute_turn_async" = { lines = 371, ticket = "SIGO-1258" }
-"crates/sigo-bots/src/turns/tools.rs#execute_builtin_tool" = { lines = 293, ticket = "SIGO-1258" }
+"crates/sigo-bots/src/turns/state_machine.rs#TurnEngine::execute_turn_async" = { lines = 358, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/agent.rs#run_wait" = { lines = 283, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/api.rs#run_scoped_agent_command" = { lines = 346, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/cli.rs#dispatch" = { lines = 475, ticket = "SIGO-1258" }
@@ -73,7 +71,7 @@ sigo-native = { lines = 41683, ticket = "SIGO-1257" }
 "crates/sigo-cli/src/workspace.rs#call_daemon_replica" = { lines = 252, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/workspace.rs#read_workspace_http" = { lines = 400, ticket = "SIGO-1258" }
 "crates/sigo-connectors/src/http.rs#ConnectorHttpClient::execute_first_party_tool" = { lines = 297, ticket = "SIGO-1258" }
-"crates/sigo-connectors/src/service/execute.rs#ConnectorsServiceState::execute_tool" = { lines = 357, ticket = "SIGO-1258" }
+"crates/sigo-connectors/src/service/execute.rs#ConnectorsServiceState::execute_tool" = { lines = 333, ticket = "SIGO-1258" }
 "crates/sigo-conversations/src/codex/transcript.rs#parse_codex_item" = { lines = 270, ticket = "SIGO-1258" }
 "crates/sigo-daemon/src/daemon.rs#start_daemon_speaking" = { lines = 280, ticket = "SIGO-1253" }
 "crates/sigo-daemon/src/relay_link.rs#connect_and_hold" = { lines = 315, ticket = "SIGO-1249" }
@@ -84,7 +82,6 @@ sigo-native = { lines = 41683, ticket = "SIGO-1257" }
 "crates/sigo-inbox/src/service/quick_reply.rs#InboxService::reply_inbox" = { lines = 353, ticket = "SIGO-1258" }
 "crates/sigo-layout-machine/src/edit.rs#apply_layout_intent" = { lines = 443, ticket = "SIGO-1258" }
 "crates/sigo-peer-environment/src/attach.rs#handle_attach_stream" = { lines = 352, ticket = "SIGO-1258" }
-"crates/sigo-routines/src/service/webhooks.rs#RoutinesServiceState::ingest_sealed_webhook" = { lines = 272, ticket = "SIGO-1258" }
 "crates/sigo-runtime/src/server.rs#serve_runtime_unix_stream_with_lifecycle" = { lines = 297, ticket = "SIGO-1258" }
 "crates/sigo-terminal-machine/src/lib.rs#TerminalMachine::transition" = { lines = 252, ticket = "SIGO-1258" }
 "crates/sigo-terminal-streams/src/records/handlers.rs#ChannelState::handle_data_record" = { lines = 272, ticket = "SIGO-1258" }

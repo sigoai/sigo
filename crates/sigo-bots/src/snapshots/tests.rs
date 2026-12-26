@@ -57,7 +57,7 @@ impl RoutinesPort for SignedWebhookRoutine {
     fn list_routines_for_bot<'a>(
         &'a self,
         bot_id: &'a str,
-    ) -> sigo_types::BoxFuture<'a, Result<Vec<RoutineSummary>, DomainError>> {
+    ) -> BoxFuture<'a, Result<Vec<RoutineSummary>, DomainError>> {
         Box::pin(async move {
             Ok(vec![RoutineSummary {
                 id: "rtn_deploy".to_owned(),
@@ -84,14 +84,14 @@ impl RoutinesPort for SignedWebhookRoutine {
     fn is_bot_routine_muted<'a>(
         &'a self,
         _bot_id: &'a str,
-    ) -> sigo_types::BoxFuture<'a, Result<bool, DomainError>> {
+    ) -> BoxFuture<'a, Result<bool, DomainError>> {
         Box::pin(async move { Ok(false) })
     }
 
     fn webhook_endpoint_for_routine<'a>(
         &'a self,
         routine_id: &'a str,
-    ) -> sigo_types::BoxFuture<'a, Result<Option<WebhookEndpointRecord>, DomainError>> {
+    ) -> BoxFuture<'a, Result<Option<WebhookEndpointRecord>, DomainError>> {
         Box::pin(async move {
             Ok(Some(WebhookEndpointRecord {
                 route_id: "route-1".to_owned(),
@@ -117,10 +117,7 @@ impl RoutinesPort for SignedWebhookRoutine {
         unreachable!("no proposal is made")
     }
 
-    fn reject_proposal_by_card_id<'a>(
-        &'a self,
-        _card_id: &'a str,
-    ) -> sigo_types::BoxFuture<'a, ()> {
+    fn reject_proposal_by_card_id<'a>(&'a self, _card_id: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(async move {})
     }
 
@@ -129,7 +126,7 @@ impl RoutinesPort for SignedWebhookRoutine {
         _bot_id: &'a str,
         _args: &'a Value,
         _open_card: &'a ProposalCardOpener<'_>,
-    ) -> sigo_types::BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
         Box::pin(async move { unreachable!("no proposal is made") })
     }
 
@@ -137,7 +134,7 @@ impl RoutinesPort for SignedWebhookRoutine {
         &'a self,
         _args: &'a Value,
         _open_card: &'a ProposalCardOpener<'_>,
-    ) -> sigo_types::BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
         Box::pin(async move { unreachable!("no proposal is made") })
     }
 
@@ -145,7 +142,7 @@ impl RoutinesPort for SignedWebhookRoutine {
         &'a self,
         _args: &'a Value,
         _open_card: &'a ProposalCardOpener<'_>,
-    ) -> sigo_types::BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
         Box::pin(async move { unreachable!("no proposal is made") })
     }
 
@@ -161,7 +158,7 @@ impl RoutinesPort for SignedWebhookRoutine {
         Ok(Vec::new())
     }
 
-    fn refresh_next_wake(&self) -> sigo_types::BoxFuture<'_, ()> {
+    fn refresh_next_wake(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {})
     }
 }
@@ -172,7 +169,7 @@ struct Computer {
 }
 
 impl Computer {
-    fn new(environment_id: &str) -> Self {
+    async fn new(environment_id: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("sigo-snapshots-{}", uuid::Uuid::new_v4()));
         let store = BotsStore::open_in_state_dir(&dir).unwrap();
         let config = Config::new(
@@ -186,11 +183,11 @@ impl Computer {
             TaskTracker::new(),
         )
         .with_routines(Arc::new(SignedWebhookRoutine));
-        let bots = Arc::new(BotsServiceState::open(config).unwrap());
+        let bots = Arc::new(BotsServiceState::open(config).await.unwrap());
         Self { dir, bots }
     }
 
-    fn create_bot(&self) -> String {
+    async fn create_bot(&self) -> String {
         self.bots
             .create_bot(CreateBotRequest {
                 name: "Iris".to_owned(),
@@ -201,13 +198,14 @@ impl Computer {
                 agent_driver: "claude-code".to_owned(),
                 imports: None,
             })
+            .await
             .unwrap()
             .bot
             .unwrap()
             .id
     }
 
-    fn taint_context(&self, bot_id: &str) {
+    async fn taint_context(&self, bot_id: &str) {
         let bot_id = bot_id.to_owned();
         self.bots
             .core
@@ -226,7 +224,7 @@ impl Computer {
     }
 
     /// The user writes `text` and the Bot answers `reply`. `tainted` as if it read text from outside.
-    fn talk(&self, bot_id: &str, turn_id: &str, text: &str, reply: &str, tainted: bool) {
+    async fn talk(&self, bot_id: &str, turn_id: &str, text: &str, reply: &str, tainted: bool) {
         let turns = &self.bots.core.turn_store;
         turns
             .insert_user_turn_and_message(InsertUserTurnInput {
@@ -242,21 +240,24 @@ impl Computer {
                 reply_to_title: None,
                 now_ms: 2_000,
             })
+            .await
             .unwrap()
             .unwrap();
         turns
             .settle_turn_done(bot_id, turn_id, reply, &[], 10, 2_010)
+            .await
             .unwrap()
             .unwrap();
     }
 
     /// Everything the model gets with the next message `text`.
-    fn next_prompt(&self, bot_id: &str, text: &str) -> String {
-        self.talk(bot_id, "turn_next", text, "Ok.", false);
+    async fn next_prompt(&self, bot_id: &str, text: &str) -> String {
+        self.talk(bot_id, "turn_next", text, "Ok.", false).await;
         let (system, messages, _) = self
             .bots
             .turns
             .build_turn_prompt(bot_id, "turn_next")
+            .await
             .unwrap();
         let texts: Vec<&str> = messages
             .iter()
@@ -265,8 +266,9 @@ impl Computer {
         format!("{system}\n{}", texts.join("\n"))
     }
 
-    fn bundle(&self, bot_id: &str) -> Value {
+    async fn bundle(&self, bot_id: &str) -> Value {
         let bundle = build_migration_bundle(&self.bots, bot_id, 1)
+            .await
             .unwrap()
             .unwrap();
         serde_json::to_value(bundle).unwrap()
@@ -306,7 +308,7 @@ impl Drop for Computer {
 struct Revocations(Arc<AtomicI64>);
 
 impl RevocationEpochPort for Revocations {
-    fn revocation_epoch(&self) -> sigo_types::BoxFuture<'_, Result<i64, DomainError>> {
+    fn revocation_epoch(&self) -> BoxFuture<'_, Result<i64, DomainError>> {
         Box::pin(async move { Ok(self.0.load(Ordering::SeqCst)) })
     }
 }
@@ -396,10 +398,10 @@ async fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSn
 
 #[tokio::test]
 async fn a_revocation_uploads_every_snapshot_again_under_a_new_key() {
-    let computer = Computer::new("env-source");
+    let computer = Computer::new("env-source").await;
     let service = Service::default();
     let env = link(&computer.dir, &service.start().await);
-    let bot = computer.create_bot();
+    let bot = computer.create_bot().await;
     let revocations = Revocations::default();
     let publisher = open_publisher(&computer, &revocations).await;
 
@@ -455,7 +457,7 @@ async fn a_revocation_uploads_every_snapshot_again_under_a_new_key() {
 
 #[tokio::test]
 async fn a_revocation_while_the_runtime_was_stopped_replaces_the_key_at_the_next_start() {
-    let computer = Computer::new("env-source");
+    let computer = Computer::new("env-source").await;
     let revocations = Revocations::default();
     let first = open_publisher(&computer, &revocations).await.key();
     assert_eq!(
@@ -475,11 +477,11 @@ async fn a_new_key_counts_as_published_only_after_every_upload() {
         let raw = std::fs::read_to_string(dir.join("snapshot-key.json")).unwrap();
         serde_json::from_str::<Value>(&raw).unwrap()["published"].clone()
     };
-    let computer = Computer::new("env-source");
+    let computer = Computer::new("env-source").await;
     let service = Service::default();
     link(&computer.dir, &service.start().await);
-    computer.create_bot();
-    let publisher = open_publisher(&computer, &Revocations::default().await);
+    computer.create_bot().await;
+    let publisher = open_publisher(&computer, &Revocations::default()).await;
 
     *service.reject.lock_unpoisoned() = Some("migration-snapshot");
     publisher.publish_all_now().await;
@@ -492,18 +494,18 @@ async fn a_new_key_counts_as_published_only_after_every_upload() {
 
 #[tokio::test]
 async fn a_migration_bundle_leaves_the_webhook_secret_behind() {
-    let source = Computer::new("env-source");
-    let bot = source.create_bot();
-    let bundle = source.bundle(&bot);
+    let source = Computer::new("env-source").await;
+    let bot = source.create_bot().await;
+    let bundle = source.bundle(&bot).await;
     assert!(!bundle.to_string().contains(HMAC_SECRET));
     let route = &bundle["routines"]["routines"][0];
     assert_eq!(route["webhookRoute"]["routeId"], "route-1");
     assert_eq!(route["trigger"]["hasHmacSecret"], json!(true));
 
     // The destination says what the user has to do before deliveries are accepted again.
-    let target = Computer::new("env-target");
+    let target = Computer::new("env-target").await;
     target.import(&bundle, &bot).await.unwrap();
-    let items = target.bundle(&bot)["core"]["items"].to_string();
+    let items = target.bundle(&bot).await["core"]["items"].to_string();
     assert!(
         items.contains("Enter the webhook secret of Deploy Hook again"),
         "{items}"
@@ -514,22 +516,24 @@ async fn a_migration_bundle_leaves_the_webhook_secret_behind() {
     earlier["version"] = json!(1);
     earlier["routines"]["routines"][0]["webhookRoute"]["hmacSecret"] = json!(HMAC_SECRET);
     target.import(&earlier, &bot).await.unwrap();
-    let items = target.bundle(&bot)["core"]["items"].to_string();
+    let items = target.bundle(&bot).await["core"]["items"].to_string();
     assert!(!items.contains("Enter the webhook secret"), "{items}");
 }
 
 #[tokio::test]
 async fn a_moved_bot_does_not_remember_what_it_forgot() {
-    let source = Computer::new("env-source");
-    let target = Computer::new("env-target");
-    let bot = source.create_bot();
-    source.talk(
-        &bot,
-        "turn_1",
-        "Read the page",
-        "OUTSIDE TEXT says hi",
-        true,
-    );
+    let source = Computer::new("env-source").await;
+    let target = Computer::new("env-target").await;
+    let bot = source.create_bot().await;
+    source
+        .talk(
+            &bot,
+            "turn_1",
+            "Read the page",
+            "OUTSIDE TEXT says hi",
+            true,
+        )
+        .await;
     source
         .bots
         .turns
@@ -538,38 +542,45 @@ async fn a_moved_bot_does_not_remember_what_it_forgot() {
         })
         .await
         .unwrap();
-    source.talk(&bot, "turn_2", "Use pnpm", "Noted.", false);
+    source
+        .talk(&bot, "turn_2", "Use pnpm", "Noted.", false)
+        .await;
 
-    target.import(&source.bundle(&bot), &bot).await.unwrap();
+    target
+        .import(&source.bundle(&bot).await, &bot)
+        .await
+        .unwrap();
 
-    let prompt = target.next_prompt(&bot, "And now?");
+    let prompt = target.next_prompt(&bot, "And now?").await;
     assert!(!prompt.contains("OUTSIDE TEXT"), "{prompt}");
     assert!(prompt.contains("Use pnpm"), "{prompt}");
     assert!(prompt.contains("And now?"), "{prompt}");
     assert_eq!(
-        target.bundle(&bot)["core"]["context"]["tainted"],
+        target.bundle(&bot).await["core"]["context"]["tainted"],
         json!(false)
     );
     // The person still reads all of it.
-    let items = target.bundle(&bot)["core"]["items"].to_string();
+    let items = target.bundle(&bot).await["core"]["items"].to_string();
     assert!(items.contains("OUTSIDE TEXT"), "{items}");
 
     // Without the position nobody knows what the Bot forgot, so the context counts as tainted.
-    let mut unknown = source.bundle(&bot);
+    let mut unknown = source.bundle(&bot).await;
     unknown["core"].as_object_mut().unwrap().remove("context");
     target.import(&unknown, &bot).await.unwrap();
     assert_eq!(
-        target.bundle(&bot)["core"]["context"]["tainted"],
+        target.bundle(&bot).await["core"]["context"]["tainted"],
         json!(true)
     );
 }
 
 #[tokio::test]
 async fn a_moved_bot_keeps_the_summary_of_its_compacted_conversation() {
-    let source = Computer::new("env-source");
-    let target = Computer::new("env-target");
-    let bot = source.create_bot();
-    source.talk(&bot, "turn_1", "Rule: use pnpm", "Long answer", false);
+    let source = Computer::new("env-source").await;
+    let target = Computer::new("env-target").await;
+    let bot = source.create_bot().await;
+    source
+        .talk(&bot, "turn_1", "Rule: use pnpm", "Long answer", false)
+        .await;
     source
         .bots
         .turns
@@ -579,31 +590,34 @@ async fn a_moved_bot_keeps_the_summary_of_its_compacted_conversation() {
         })
         .await
         .unwrap();
-    target.import(&source.bundle(&bot), &bot).await.unwrap();
-    let prompt = target.next_prompt(&bot, "And now?");
+    target
+        .import(&source.bundle(&bot).await, &bot)
+        .await
+        .unwrap();
+    let prompt = target.next_prompt(&bot, "And now?").await;
     assert!(prompt.contains("<compaction>"), "{prompt}");
     assert!(prompt.contains("use pnpm"), "{prompt}");
 }
 
 #[tokio::test]
 async fn a_moved_bot_keeps_its_context_taint() {
-    let source = Computer::new("env-source");
-    let target = Computer::new("env-target");
-    let clean = source.create_bot();
-    let tainted = source.create_bot();
-    source.taint_context(&tainted);
-    let bundle = source.bundle(&clean);
+    let source = Computer::new("env-source").await;
+    let target = Computer::new("env-target").await;
+    let clean = source.create_bot().await;
+    let tainted = source.create_bot().await;
+    source.taint_context(&tainted).await;
+    let bundle = source.bundle(&clean).await;
     target.import(&bundle, &clean).await.unwrap();
     target
-        .import(&source.bundle(&tainted), &tainted)
+        .import(&source.bundle(&tainted).await, &tainted)
         .await
         .unwrap();
     assert_eq!(
-        target.bundle(&clean)["core"]["context"]["tainted"],
+        target.bundle(&clean).await["core"]["context"]["tainted"],
         json!(false)
     );
     assert_eq!(
-        target.bundle(&tainted)["core"]["context"]["tainted"],
+        target.bundle(&tainted).await["core"]["context"]["tainted"],
         json!(true)
     );
 
@@ -613,11 +627,11 @@ async fn a_moved_bot_keeps_its_context_taint() {
     earlier["core"].as_object_mut().unwrap().remove("context");
     target.import(&earlier, &clean).await.unwrap();
     assert_eq!(
-        target.bundle(&clean)["core"]["context"]["tainted"],
+        target.bundle(&clean).await["core"]["context"]["tainted"],
         json!(true)
     );
 
-    let mut later = source.bundle(&clean);
+    let mut later = source.bundle(&clean).await;
     later["version"] = json!(3);
     assert_eq!(
         target.import(&later, &clean).await,
