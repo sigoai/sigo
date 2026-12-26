@@ -39,7 +39,7 @@ impl EnvironmentConnectionPort for FakeConnection {
                 app_version: app_version.to_owned(),
                 features: vec![],
                 daemon: Some(DaemonDescriptorInfo {
-                    environment_id: String::from("env-fake"),
+                    environment_id: sigo_types::id::EnvironmentId::from_static("env-fake"),
                     app_version: String::from("0.1.0"),
                     pid: 1000,
                     started_at_ms: 1_000,
@@ -73,7 +73,7 @@ impl EnvironmentConnectionPort for FakeConnection {
 
     fn read_layout<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a sigo_types::id::CoreId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
         unused()
@@ -81,7 +81,7 @@ impl EnvironmentConnectionPort for FakeConnection {
 
     fn create_terminal<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a sigo_types::id::CoreId,
         _expected_revision: u64,
         _spec: CreateTerminalSpec,
         _timeout: Duration,

@@ -4,6 +4,7 @@ pub mod local;
 mod records;
 pub mod relay;
 
+use sigo_types::id::{ApprovalRequestId, CoreId, DeviceId, EnvironmentId, SpaceId, TerminalId};
 use std::time::Duration;
 
 use sigo_environment_machine::HostActivity;
@@ -113,14 +114,14 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `LayoutService/ReadLayout`.
     fn read_layout<'a>(
         &'a self,
-        core_id: &'a str,
+        core_id: &'a CoreId,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>>;
 
     /// Executes `LayoutService/EditLayout` with a `CreateTerminal` intent.
     fn create_terminal<'a>(
         &'a self,
-        core_id: &'a str,
+        core_id: &'a CoreId,
         version: u64,
         spec: CreateTerminalSpec,
         timeout: Duration,
@@ -129,9 +130,9 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `LayoutService/EditLayout` with a `RenameIntent` for a Space.
     fn rename_space<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a CoreId,
         _version: u64,
-        _space_id: &'a str,
+        _space_id: &'a SpaceId,
         _name: &'a str,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
@@ -160,7 +161,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Approves a pending device request on this Environment.
     fn approve_device<'a>(
         &'a self,
-        _device_id: &'a str,
+        _device_id: &'a DeviceId,
         _expected_code: Option<&'a str>,
         _expected_expires_at_ms: Option<i64>,
         _timeout: Duration,
@@ -171,7 +172,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Denies a pending device request on this Environment.
     fn deny_device<'a>(
         &'a self,
-        _device_id: &'a str,
+        _device_id: &'a DeviceId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         Box::pin(async { Err(CallError::unsupported("deny_device").into()) })
@@ -180,7 +181,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Revokes a trusted device on a remote Environment (`DeviceAccessService/RevokeDevice`).
     fn revoke_device<'a>(
         &'a self,
-        _device_id: &'a str,
+        _device_id: &'a DeviceId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         Box::pin(async { Err(CallError::unsupported("revoke_device").into()) })
@@ -189,7 +190,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Confirms an auto-trusted new device on the local Environment (`OwnerAccessService/ConfirmOwnerDevice`).
     fn confirm_owner_device<'a>(
         &'a self,
-        _device_id: &'a str,
+        _device_id: &'a DeviceId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         Box::pin(async { Err(owner_only("confirm_owner_device")) })
@@ -198,7 +199,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Revokes a trusted device on the local Environment (`OwnerAccessService/RevokeOwnerDevice`).
     fn revoke_owner_device<'a>(
         &'a self,
-        _device_id: &'a str,
+        _device_id: &'a DeviceId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         Box::pin(async { Err(owner_only("revoke_owner_device")) })
@@ -207,7 +208,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Restores a revoked device on the local Environment (`OwnerAccessService/RestoreOwnerDevice`).
     fn restore_owner_device<'a>(
         &'a self,
-        _device_id: &'a str,
+        _device_id: &'a DeviceId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         Box::pin(async { Err(owner_only("restore_owner_device")) })
@@ -376,7 +377,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `InboxService/DecideOperationApproval`.
     fn decide_operation_approval<'a>(
         &'a self,
-        _request_id: &'a str,
+        _request_id: &'a ApprovalRequestId,
         _decision: OperationApprovalDecisionKind,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<OperationApprovalInfo, EnvironmentClientError>> {
@@ -415,8 +416,8 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `WorktreeService/GetWorktreeCatalog` (`DP-078`).
     fn get_worktree_catalog<'a>(
         &'a self,
-        _core_id: &'a str,
-        _space_id: &'a str,
+        _core_id: &'a CoreId,
+        _space_id: &'a SpaceId,
         _source: Option<&'a WorktreeSourceInfo>,
         _branch: Option<&'a str>,
         _timeout: Duration,
@@ -427,8 +428,8 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `WorktreeService/EnterWorktree` with either an existing checkout or a branch plan.
     fn enter_worktree<'a>(
         &'a self,
-        _core_id: &'a str,
-        _space_id: &'a str,
+        _core_id: &'a CoreId,
+        _space_id: &'a SpaceId,
         _source: &'a WorktreeSourceInfo,
         _choice: &'a EnterWorktreeChoice,
         _timeout: Duration,
@@ -439,8 +440,8 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `WorktreeService/EnterWorktree` with `WorktreeOpenChoice` (`DP-078`).
     fn enter_worktree_open<'a>(
         &'a self,
-        core_id: &'a str,
-        space_id: &'a str,
+        core_id: &'a CoreId,
+        space_id: &'a SpaceId,
         source: &'a WorktreeSourceInfo,
         path: &'a str,
         timeout: Duration,
@@ -457,7 +458,7 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `WorktreeService/GetAgentAvailability`.
     fn get_agent_availability<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a CoreId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<AgentAvailabilityInfo, EnvironmentClientError>> {
         Box::pin(async { Err(CallError::unsupported("GetAgentAvailability").into()) })
@@ -475,9 +476,9 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `WorktreeService/RemoveScratch`.
     fn remove_scratch<'a>(
         &'a self,
-        _environment_id: &'a str,
-        _core_id: &'a str,
-        _terminal_id: &'a str,
+        _environment_id: &'a EnvironmentId,
+        _core_id: &'a CoreId,
+        _terminal_id: &'a TerminalId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         Box::pin(async { Ok(false) })
@@ -487,9 +488,9 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// finished one in the layout. Resolves with its address.
     fn rerun_terminal<'a>(
         &'a self,
-        _environment_id: &'a str,
-        _core_id: &'a str,
-        _terminal_id: &'a str,
+        _environment_id: &'a EnvironmentId,
+        _core_id: &'a CoreId,
+        _terminal_id: &'a TerminalId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<String, EnvironmentClientError>> {
         Box::pin(async { Err(CallError::unsupported("RerunTerminal").into()) })
@@ -498,9 +499,9 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `TerminalDirectoryService/EndTerminal`.
     fn end_terminal<'a>(
         &'a self,
-        _environment_id: &'a str,
-        _core_id: &'a str,
-        _terminal_id: &'a str,
+        _environment_id: &'a EnvironmentId,
+        _core_id: &'a CoreId,
+        _terminal_id: &'a TerminalId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
         Box::pin(async { Err(CallError::unsupported("EndTerminal").into()) })
@@ -509,8 +510,8 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `TerminalDirectoryService/ReconnectMachine`.
     fn reconnect_machine<'a>(
         &'a self,
-        _environment_id: &'a str,
-        _machine_id: &'a str,
+        _environment_id: &'a EnvironmentId,
+        _machine_id: &'a CoreId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
         Box::pin(async { Err(CallError::unsupported("ReconnectMachine").into()) })
@@ -519,8 +520,8 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `TerminalDirectoryService/RemoveMachine`.
     fn remove_machine<'a>(
         &'a self,
-        _environment_id: &'a str,
-        _machine_id: &'a str,
+        _environment_id: &'a EnvironmentId,
+        _machine_id: &'a CoreId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
         Box::pin(async { Err(CallError::unsupported("RemoveMachine").into()) })
@@ -529,8 +530,8 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `WorktreeService/RemoveWorktree`.
     fn remove_worktree<'a>(
         &'a self,
-        _core_id: &'a str,
-        _space_id: &'a str,
+        _core_id: &'a CoreId,
+        _space_id: &'a SpaceId,
         _step: &'a WorktreeRemovalStep,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<WorktreeRemovalInfo, EnvironmentClientError>> {

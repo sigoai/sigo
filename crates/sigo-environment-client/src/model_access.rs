@@ -38,6 +38,7 @@ use sigo_protocol::model_access::v1::{
     StartCodingPlanSignInResponse as ProtoStartCodingPlanSignInResponse,
     UpdateSlotsRequest as ProtoUpdateSlotsRequest, UpdateSlotsResponse as ProtoUpdateSlotsResponse,
 };
+use sigo_types::id::{CoreId, TerminalId};
 use sigo_types::secret::SecretString;
 
 use crate::EnvironmentClient;
@@ -363,11 +364,11 @@ pub struct ModelQuotaInfo {
 }
 
 /// Reference to the terminal opened by `ModelAccessService/StartCodingPlanSignIn`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodingPlanSignInTerminalRefInfo {
-    pub core_id: String,
-    pub terminal_id: String,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
 }
 
 /// Response from `ModelAccessService/StartCodingPlanSignIn`.
@@ -843,10 +844,15 @@ pub(crate) fn decode_start_coding_plan_sign_in_response(
         )))
     })?;
     Ok(StartCodingPlanSignInInfo {
-        terminal: resp.terminal.map(|t| CodingPlanSignInTerminalRefInfo {
-            core_id: t.core_id,
-            terminal_id: t.terminal_id,
-        }),
+        terminal: resp
+            .terminal
+            .map(|t| {
+                Ok::<_, EnvironmentClientError>(CodingPlanSignInTerminalRefInfo {
+                    core_id: t.core_id.parse()?,
+                    terminal_id: t.terminal_id.parse()?,
+                })
+            })
+            .transpose()?,
         command: resp.command,
     })
 }
@@ -1049,6 +1055,7 @@ mod tests {
     async fn model_access_service_wraps_all_twelve_rpcs_via_fake_connection() {
         use prost::Message as _;
         use sigo_protocol::model_access::v1 as ma_proto;
+        use sigo_types::id::CoreId;
         use sigo_types::secret::SecretString;
         use std::sync::Mutex as StdMutex;
 
@@ -1071,7 +1078,7 @@ mod tests {
                         app_version,
                         features,
                         daemon: Some(DaemonDescriptorInfo {
-                            environment_id: String::from("env-ma"),
+                            environment_id: sigo_types::id::EnvironmentId::from_static("env-ma"),
                             app_version: String::from("0.1.0"),
                             pid: 2026,
                             started_at_ms: 1_000,
@@ -1118,7 +1125,7 @@ mod tests {
             ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
                 Box::pin(async {
                     Ok(EnvironmentCatalog {
-                        environment_id: String::from("env-ma"),
+                        environment_id: sigo_types::id::EnvironmentId::from_static("env-ma"),
                         name: String::from("MacBook Pro"),
                         targets: vec![],
                     })
@@ -1127,7 +1134,7 @@ mod tests {
 
             fn read_layout<'a>(
                 &'a self,
-                _core_id: &'a str,
+                _core_id: &'a CoreId,
                 _timeout: Duration,
             ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
                 Box::pin(async {
@@ -1140,7 +1147,7 @@ mod tests {
 
             fn create_terminal<'a>(
                 &'a self,
-                _core_id: &'a str,
+                _core_id: &'a CoreId,
                 _version: u64,
                 _spec: CreateTerminalSpec,
                 _timeout: Duration,
@@ -1508,7 +1515,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(sign_in.command, "claude login");
-        assert_eq!(sign_in.terminal.unwrap().terminal_id, "term-login");
+        assert_eq!(sign_in.terminal.unwrap().terminal_id.as_str(), "term-login");
 
         assert_eq!(seen.lock().unwrap().len(), 12);
         client.shutdown().await;

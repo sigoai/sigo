@@ -40,7 +40,13 @@ impl ChannelLog {
         }
     }
 
-    pub(super) fn established(&mut self, generation: u64, environment_id: &str, now: UnixMs) {
+    pub(super) fn established(
+        &mut self,
+        generation: u64,
+        environment_id: Option<&sigo_types::id::EnvironmentId>,
+        now: UnixMs,
+    ) {
+        let environment_id = environment_id.map_or("", sigo_types::id::EnvironmentId::as_str);
         let span = tracing::info_span!(
             "secure_channel",
             transport = self.transport,
@@ -108,7 +114,11 @@ mod tests {
             };
             let mut log = ChannelLog::new(&target, false);
             for generation in 1..=4 {
-                log.established(generation, "env-1", UnixMs(1_000));
+                log.established(
+                    generation,
+                    Some(&sigo_types::id::EnvironmentId::from_static("env-1")),
+                    UnixMs(1_000),
+                );
                 log.lost(&ChannelError::Lost(String::from("peer reset")));
             }
         });

@@ -18,6 +18,9 @@ use sigo_protocol::terminals::v1::{
     stream_inbox_display_response, stream_inbox_response,
 };
 use sigo_types::BoxFuture;
+use sigo_types::id::{
+    ApprovalRequestId, CoreId, EnvironmentId, ExplainerId, InboxCursorId, TerminalId,
+};
 
 use crate::error::{CallError, EnvironmentClientError};
 
@@ -36,9 +39,9 @@ pub struct InboxMarkInfo {
 /// Pure domain representation of an active agent reply request (`AgentRequest`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxAgentRequestInfo {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub created_at: u64,
     pub turn: u64,
     pub blocked_at: u64,
@@ -83,7 +86,7 @@ pub enum OperationApprovalDecisionKind {
 /// Explainer metadata attached to an operation approval, if any.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExplainerOperationApprovalInfo {
-    pub id: String,
+    pub id: ExplainerId,
     pub version: u32,
     pub thumbnail: bool,
     pub workspace_name: Option<String>,
@@ -93,12 +96,12 @@ pub struct ExplainerOperationApprovalInfo {
 /// Pure domain projection of an Inbox operation approval (`OperationApproval`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperationApprovalInfo {
-    pub id: String,
+    pub id: ApprovalRequestId,
     pub origin: String,
     pub agent: String,
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: Option<EnvironmentId>,
+    pub core_id: Option<CoreId>,
+    pub terminal_id: Option<TerminalId>,
     pub action: String,
     pub target: String,
     pub created_at: u64,
@@ -111,9 +114,9 @@ pub struct OperationApprovalInfo {
 /// Pure domain projection of one Inbox agent entry from `InboxService`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxEntryDetail {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub created_at: Option<u64>,
     /// Canonical group label: `"Needs you"`, `"Done"`, `"In progress"`, `"Idle"`.
     pub group: String,
@@ -126,8 +129,8 @@ pub struct InboxEntryDetail {
     pub progress: Option<u32>,
     pub since: Option<u64>,
     pub turn: u64,
-    pub parent_core_id: Option<String>,
-    pub parent_terminal_id: Option<String>,
+    pub parent_core_id: Option<CoreId>,
+    pub parent_terminal_id: Option<TerminalId>,
     pub detached: bool,
     pub cwd: String,
     pub request: Option<InboxAgentRequestInfo>,
@@ -138,18 +141,18 @@ pub struct InboxEntryDetail {
 /// Fallback terminal listed when no terminal on this computer has reported agent status yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxFallbackTerminalInfo {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub title: String,
 }
 
 /// Active Desktop handoff entry included in Inbox snapshots while the computer is away (`DP-051`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxHandoffInfo {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub title: String,
     pub left_at: u64,
     pub expires_at: u64,
@@ -168,9 +171,9 @@ pub struct InboxSnapshotInfo {
 /// Pure domain entry delivered by `InboxService/StreamInboxDisplay`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxDisplayEntryInfo {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub created_at: Option<u64>,
     pub group: String,
     pub state: String,
@@ -181,8 +184,8 @@ pub struct InboxDisplayEntryInfo {
     pub progress: Option<u32>,
     pub since: Option<u64>,
     pub turn: u64,
-    pub parent_core_id: Option<String>,
-    pub parent_terminal_id: Option<String>,
+    pub parent_core_id: Option<CoreId>,
+    pub parent_terminal_id: Option<TerminalId>,
     pub detached: bool,
     pub mark: InboxMarkInfo,
 }
@@ -220,7 +223,7 @@ pub trait InboxDisplayStreamPort: Send {
 /// Resumable stream cursor for `InboxService/StreamInbox`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxCursorInfo {
-    pub id: String,
+    pub id: InboxCursorId,
     pub seq: u64,
 }
 
@@ -237,9 +240,9 @@ pub enum InboxStreamEvent {
     },
     Removed {
         cursor: Option<InboxCursorInfo>,
-        environment_id: String,
-        core_id: String,
-        terminal_id: String,
+        environment_id: EnvironmentId,
+        core_id: CoreId,
+        terminal_id: TerminalId,
     },
     Resumed {
         cursor: Option<InboxCursorInfo>,
@@ -273,9 +276,9 @@ pub enum InboxMarkActionKind {
 /// Identity fields required by `InboxService/MarkInbox`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxMarkTarget {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub created_at: Option<u64>,
     pub turn: u64,
     /// Canonical agent state (`"Needs you"`, `"In progress"`, `"Done"`, `"Idle"`, `"Error"`).
@@ -286,8 +289,8 @@ pub struct InboxMarkTarget {
 /// Focused terminal target reported to `NotificationsService/ReportHandoffFocus`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandoffFocusTarget {
-    pub core_id: String,
-    pub terminal_id: String,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
 }
 
 pub(crate) fn map_agent_state_label(raw: i32) -> &'static str {
@@ -334,19 +337,39 @@ fn map_mark(mark: Option<InboxMark>) -> InboxMarkInfo {
     }
 }
 
-fn map_agent_request(req: AgentRequest) -> InboxAgentRequestInfo {
-    let (environment_id, core_id, terminal_id) = match req.reference {
-        Some(r) => (r.environment_id, r.core_id, r.terminal_id),
-        None => (String::new(), String::new(), String::new()),
-    };
-    InboxAgentRequestInfo {
+fn parse_reference(
+    reference: Option<TerminalRef>,
+) -> Result<(EnvironmentId, CoreId, TerminalId), EnvironmentClientError> {
+    let reference =
+        reference.ok_or_else(|| CallError::invalid_response("Missing Inbox terminal reference"))?;
+    Ok((
+        reference.environment_id.parse()?,
+        reference.core_id.parse()?,
+        reference.terminal_id.parse()?,
+    ))
+}
+
+fn parse_parent(
+    parent: Option<TerminalRef>,
+) -> Result<(Option<CoreId>, Option<TerminalId>), EnvironmentClientError> {
+    match parent {
+        Some(p) if !p.terminal_id.is_empty() => {
+            Ok((Some(p.core_id.parse()?), Some(p.terminal_id.parse()?)))
+        }
+        _ => Ok((None, None)),
+    }
+}
+
+fn map_agent_request(req: AgentRequest) -> Result<InboxAgentRequestInfo, EnvironmentClientError> {
+    let (environment_id, core_id, terminal_id) = parse_reference(req.reference)?;
+    Ok(InboxAgentRequestInfo {
         environment_id,
         core_id,
         terminal_id,
         created_at: req.created_at,
         turn: req.turn,
         blocked_at: req.blocked_at,
-    }
+    })
 }
 
 fn map_permission_option(opt: InboxPermissionOption) -> InboxPermissionOptionInfo {
@@ -382,23 +405,31 @@ fn map_operation_approval_state(raw: i32) -> OperationApprovalStateKind {
     }
 }
 
-fn map_explainer_approval(exp: ExplainerOperationApproval) -> ExplainerOperationApprovalInfo {
-    ExplainerOperationApprovalInfo {
-        id: exp.id,
+fn map_explainer_approval(
+    exp: ExplainerOperationApproval,
+) -> Result<ExplainerOperationApprovalInfo, EnvironmentClientError> {
+    Ok(ExplainerOperationApprovalInfo {
+        id: exp.id.parse()?,
         version: exp.version,
         thumbnail: exp.thumbnail,
         workspace_name: exp.workspace_name,
         member_count: exp.member_count,
-    }
+    })
 }
 
-pub(crate) fn map_operation_approval(approval: OperationApproval) -> OperationApprovalInfo {
+pub(crate) fn map_operation_approval(
+    approval: OperationApproval,
+) -> Result<OperationApprovalInfo, EnvironmentClientError> {
     let (environment_id, core_id, terminal_id) = match approval.terminal {
-        Some(r) => (r.environment_id, r.core_id, r.terminal_id),
-        None => (String::new(), String::new(), String::new()),
+        Some(r) => (
+            Some(r.environment_id.parse()?),
+            Some(r.core_id.parse()?),
+            Some(r.terminal_id.parse()?),
+        ),
+        None => (None, None, None),
     };
-    OperationApprovalInfo {
-        id: approval.id,
+    Ok(OperationApprovalInfo {
+        id: approval.id.parse()?,
         origin: approval.origin,
         agent: approval.agent,
         environment_id,
@@ -410,12 +441,12 @@ pub(crate) fn map_operation_approval(approval: OperationApproval) -> OperationAp
         expires_at: approval.expires_at,
         state: map_operation_approval_state(approval.state),
         decided_by: approval.has_decided_by.then_some(approval.decided_by),
-        explainer: approval.explainer.map(map_explainer_approval),
-    }
+        explainer: approval.explainer.map(map_explainer_approval).transpose()?,
+    })
 }
 
 pub(crate) fn build_decide_operation_approval_request(
-    request_id: &str,
+    request_id: &ApprovalRequestId,
     decision: OperationApprovalDecisionKind,
 ) -> DecideOperationApprovalRequest {
     let proto_decision = match decision {
@@ -423,7 +454,7 @@ pub(crate) fn build_decide_operation_approval_request(
         OperationApprovalDecisionKind::Decline => OperationApprovalDecision::Decline,
     };
     DecideOperationApprovalRequest {
-        request_id: request_id.to_owned(),
+        request_id: request_id.to_string(),
         decision: proto_decision as i32,
     }
 }
@@ -431,23 +462,22 @@ pub(crate) fn build_decide_operation_approval_request(
 pub(crate) fn map_decide_operation_approval_response(
     resp: DecideOperationApprovalResponse,
 ) -> Result<OperationApprovalInfo, EnvironmentClientError> {
-    resp.approval.map(map_operation_approval).ok_or_else(|| {
-        EnvironmentClientError::Call(CallError::invalid_response(String::from(
-            "DecideOperationApproval returned empty approval",
-        )))
-    })
+    resp.approval
+        .map(map_operation_approval)
+        .transpose()?
+        .ok_or_else(|| {
+            EnvironmentClientError::Call(CallError::invalid_response(String::from(
+                "DecideOperationApproval returned empty approval",
+            )))
+        })
 }
 
-pub(crate) fn map_inbox_entry_detail(entry: InboxEntry) -> InboxEntryDetail {
-    let (environment_id, core_id, terminal_id) = match entry.reference {
-        Some(r) => (r.environment_id, r.core_id, r.terminal_id),
-        None => (String::new(), String::new(), String::new()),
-    };
-    let (parent_core_id, parent_terminal_id) = match entry.parent {
-        Some(p) if !p.terminal_id.is_empty() => (Some(p.core_id), Some(p.terminal_id)),
-        _ => (None, None),
-    };
-    InboxEntryDetail {
+pub(crate) fn map_inbox_entry_detail(
+    entry: InboxEntry,
+) -> Result<InboxEntryDetail, EnvironmentClientError> {
+    let (environment_id, core_id, terminal_id) = parse_reference(entry.reference)?;
+    let (parent_core_id, parent_terminal_id) = parse_parent(entry.parent)?;
+    Ok(InboxEntryDetail {
         environment_id,
         core_id,
         terminal_id,
@@ -465,68 +495,66 @@ pub(crate) fn map_inbox_entry_detail(entry: InboxEntry) -> InboxEntryDetail {
         parent_terminal_id,
         detached: entry.detached,
         cwd: entry.cwd,
-        request: entry.request.map(map_agent_request),
+        request: entry.request.map(map_agent_request).transpose()?,
         mark: map_mark(entry.mark),
         permission: entry.permission.map(map_permission_prompt),
-    }
+    })
 }
 
-fn map_fallback(item: InboxFallbackTerminal) -> InboxFallbackTerminalInfo {
-    let (environment_id, core_id, terminal_id) = match item.reference {
-        Some(r) => (r.environment_id, r.core_id, r.terminal_id),
-        None => (String::new(), String::new(), String::new()),
-    };
-    InboxFallbackTerminalInfo {
+fn map_fallback(
+    item: InboxFallbackTerminal,
+) -> Result<InboxFallbackTerminalInfo, EnvironmentClientError> {
+    let (environment_id, core_id, terminal_id) = parse_reference(item.reference)?;
+    Ok(InboxFallbackTerminalInfo {
         environment_id,
         core_id,
         terminal_id,
         title: item.title,
-    }
+    })
 }
 
-fn map_handoff(h: InboxHandoff) -> InboxHandoffInfo {
-    let (environment_id, core_id, terminal_id) = match h.reference {
-        Some(r) => (r.environment_id, r.core_id, r.terminal_id),
-        None => (String::new(), String::new(), String::new()),
-    };
-    InboxHandoffInfo {
+fn map_handoff(h: InboxHandoff) -> Result<InboxHandoffInfo, EnvironmentClientError> {
+    let (environment_id, core_id, terminal_id) = parse_reference(h.reference)?;
+    Ok(InboxHandoffInfo {
         environment_id,
         core_id,
         terminal_id,
         title: h.title,
         left_at: h.left_at,
         expires_at: h.expires_at,
-    }
+    })
 }
 
-pub(crate) fn map_inbox_snapshot(snap: InboxSnapshot) -> InboxSnapshotInfo {
-    InboxSnapshotInfo {
+pub(crate) fn map_inbox_snapshot(
+    snap: InboxSnapshot,
+) -> Result<InboxSnapshotInfo, EnvironmentClientError> {
+    Ok(InboxSnapshotInfo {
         entries: snap
             .entries
             .into_iter()
             .map(map_inbox_entry_detail)
-            .collect(),
+            .collect::<Result<_, _>>()?,
         has_fallback: snap.has_fallback,
-        fallback: snap.fallback.into_iter().map(map_fallback).collect(),
-        handoff: snap.handoff.map(map_handoff),
+        fallback: snap
+            .fallback
+            .into_iter()
+            .map(map_fallback)
+            .collect::<Result<_, _>>()?,
+        handoff: snap.handoff.map(map_handoff).transpose()?,
         approvals: snap
             .approvals
             .into_iter()
             .map(map_operation_approval)
-            .collect(),
-    }
+            .collect::<Result<_, _>>()?,
+    })
 }
 
-fn map_inbox_display_entry(entry: InboxDisplayEntry) -> InboxDisplayEntryInfo {
-    let (environment_id, core_id, terminal_id) = match entry.reference {
-        Some(r) => (r.environment_id, r.core_id, r.terminal_id),
-        None => (String::new(), String::new(), String::new()),
-    };
-    let (parent_core_id, parent_terminal_id) = match entry.parent {
-        Some(p) if !p.terminal_id.is_empty() => (Some(p.core_id), Some(p.terminal_id)),
-        _ => (None, None),
-    };
-    InboxDisplayEntryInfo {
+fn map_inbox_display_entry(
+    entry: InboxDisplayEntry,
+) -> Result<InboxDisplayEntryInfo, EnvironmentClientError> {
+    let (environment_id, core_id, terminal_id) = parse_reference(entry.reference)?;
+    let (parent_core_id, parent_terminal_id) = parse_parent(entry.parent)?;
+    Ok(InboxDisplayEntryInfo {
         environment_id,
         core_id,
         terminal_id,
@@ -544,18 +572,20 @@ fn map_inbox_display_entry(entry: InboxDisplayEntry) -> InboxDisplayEntryInfo {
         parent_terminal_id,
         detached: entry.detached,
         mark: map_mark(entry.mark),
-    }
+    })
 }
 
-fn map_inbox_display_snapshot(snap: InboxDisplaySnapshot) -> InboxDisplaySnapshotInfo {
-    InboxDisplaySnapshotInfo {
+fn map_inbox_display_snapshot(
+    snap: InboxDisplaySnapshot,
+) -> Result<InboxDisplaySnapshotInfo, EnvironmentClientError> {
+    Ok(InboxDisplaySnapshotInfo {
         saved_at: snap.saved_at,
         entries: snap
             .entries
             .into_iter()
             .map(map_inbox_display_entry)
-            .collect(),
-    }
+            .collect::<Result<_, _>>()?,
+    })
 }
 
 pub(crate) fn build_stream_inbox_display_request(
@@ -568,54 +598,75 @@ pub(crate) fn build_stream_inbox_display_request(
 
 pub(crate) fn map_stream_inbox_display_response(
     resp: StreamInboxDisplayResponse,
-) -> Option<InboxDisplayStreamEvent> {
-    let cursor = resp.cursor.map(|c| InboxCursorInfo {
-        id: c.id,
-        seq: c.seq,
-    });
-    match resp.event? {
+) -> Result<Option<InboxDisplayStreamEvent>, EnvironmentClientError> {
+    let cursor = resp
+        .cursor
+        .map(|c| {
+            Ok::<_, EnvironmentClientError>(InboxCursorInfo {
+                id: c.id.parse()?,
+                seq: c.seq,
+            })
+        })
+        .transpose()?;
+    let Some(event) = resp.event else {
+        return Ok(None);
+    };
+    Ok(match event {
         stream_inbox_display_response::Event::Snapshot(snap) => {
             Some(InboxDisplayStreamEvent::Snapshot {
                 cursor,
-                snapshot: Box::new(map_inbox_display_snapshot(snap)),
+                snapshot: Box::new(map_inbox_display_snapshot(snap)?),
             })
         }
         stream_inbox_display_response::Event::Resumed(_) => {
             Some(InboxDisplayStreamEvent::Resumed { cursor })
         }
-    }
+    })
 }
 
-pub(crate) fn map_get_inbox_response(resp: GetInboxResponse) -> InboxSnapshotInfo {
-    resp.inbox.map(map_inbox_snapshot).unwrap_or_default()
+pub(crate) fn map_get_inbox_response(
+    resp: GetInboxResponse,
+) -> Result<InboxSnapshotInfo, EnvironmentClientError> {
+    Ok(resp
+        .inbox
+        .map(map_inbox_snapshot)
+        .transpose()?
+        .unwrap_or_default())
 }
 
 pub(crate) fn to_proto_inbox_cursor(cursor: Option<InboxCursorInfo>) -> Option<InboxCursor> {
     cursor.map(|c| InboxCursor {
-        id: c.id,
+        id: c.id.into_inner(),
         seq: c.seq,
     })
 }
 
-pub(crate) fn map_stream_inbox_response(resp: StreamInboxResponse) -> Option<InboxStreamEvent> {
-    let cursor = resp.cursor.map(|c| InboxCursorInfo {
-        id: c.id,
-        seq: c.seq,
-    });
-    match resp.event? {
+pub(crate) fn map_stream_inbox_response(
+    resp: StreamInboxResponse,
+) -> Result<Option<InboxStreamEvent>, EnvironmentClientError> {
+    let cursor = resp
+        .cursor
+        .map(|c| {
+            Ok::<_, EnvironmentClientError>(InboxCursorInfo {
+                id: c.id.parse()?,
+                seq: c.seq,
+            })
+        })
+        .transpose()?;
+    let Some(event) = resp.event else {
+        return Ok(None);
+    };
+    Ok(match event {
         stream_inbox_response::Event::Snapshot(snap) => Some(InboxStreamEvent::Snapshot {
             cursor,
-            snapshot: Box::new(map_inbox_snapshot(snap)),
+            snapshot: Box::new(map_inbox_snapshot(snap)?),
         }),
         stream_inbox_response::Event::Entry(entry) => Some(InboxStreamEvent::Entry {
             cursor,
-            entry: Box::new(map_inbox_entry_detail(entry)),
+            entry: Box::new(map_inbox_entry_detail(entry)?),
         }),
         stream_inbox_response::Event::Removed(removed) => {
-            let (environment_id, core_id, terminal_id) = match removed.reference {
-                Some(r) => (r.environment_id, r.core_id, r.terminal_id),
-                None => (String::new(), String::new(), String::new()),
-            };
+            let (environment_id, core_id, terminal_id) = parse_reference(removed.reference)?;
             Some(InboxStreamEvent::Removed {
                 cursor,
                 environment_id,
@@ -624,7 +675,7 @@ pub(crate) fn map_stream_inbox_response(resp: StreamInboxResponse) -> Option<Inb
             })
         }
         stream_inbox_response::Event::Resumed(_) => Some(InboxStreamEvent::Resumed { cursor }),
-    }
+    })
 }
 
 pub(crate) fn build_mark_inbox_request(
@@ -645,9 +696,9 @@ pub(crate) fn build_mark_inbox_request(
         action: proto_action as i32,
         entry: Some(sigo_protocol::terminals::v1::InboxEntryIdentity {
             reference: Some(TerminalRef {
-                environment_id: target.environment_id,
-                core_id: target.core_id,
-                terminal_id: target.terminal_id,
+                environment_id: target.environment_id.into_inner(),
+                core_id: target.core_id.into_inner(),
+                terminal_id: target.terminal_id.into_inner(),
             }),
             has_created_at: target.created_at.is_some(),
             created_at: target.created_at.unwrap_or(0),
@@ -665,8 +716,8 @@ pub(crate) fn build_report_handoff_focus_request(
 ) -> ReportHandoffFocusRequest {
     ReportHandoffFocusRequest {
         terminal: target.map(|t| HandoffTerminalTarget {
-            core_id: t.core_id,
-            terminal_id: t.terminal_id,
+            core_id: t.core_id.into_inner(),
+            terminal_id: t.terminal_id.into_inner(),
         }),
         since: since_ms,
     }
@@ -724,7 +775,7 @@ impl EnvironmentClient {
     /// Executes `InboxService/DecideOperationApproval` (`approve` or `decline`).
     pub async fn decide_operation_approval(
         &self,
-        request_id: &str,
+        request_id: &ApprovalRequestId,
         decision: OperationApprovalDecisionKind,
     ) -> Result<OperationApprovalInfo, EnvironmentClientError> {
         self.call_once(|conn| async move {
@@ -842,17 +893,20 @@ mod tests {
             approvals: vec![],
         };
 
-        let mapped = map_inbox_snapshot(proto);
+        let mapped = map_inbox_snapshot(proto).unwrap();
         assert_eq!(mapped.entries.len(), 1);
         let entry = &mapped.entries[0];
         assert_eq!(entry.group, "Needs you");
         assert_eq!(entry.state, "Needs you");
-        assert_eq!(entry.parent_terminal_id.as_deref(), Some("t1"));
+        assert_eq!(
+            entry.parent_terminal_id.as_ref().map(TerminalId::as_str),
+            Some("t1")
+        );
         assert!(entry.mark.pinned);
         assert!(!entry.mark.read);
 
         let handoff = mapped.handoff.expect("handoff mapped");
-        assert_eq!(handoff.terminal_id, "t7");
+        assert_eq!(handoff.terminal_id.as_str(), "t7");
         assert_eq!(handoff.title, "handoff-probe");
         assert_eq!(handoff.expires_at - handoff.left_at, 7_200_000);
     }
@@ -861,8 +915,8 @@ mod tests {
     fn builds_handoff_focus_and_presence_requests() {
         let focus_req = build_report_handoff_focus_request(
             Some(HandoffFocusTarget {
-                core_id: String::from("c1"),
-                terminal_id: String::from("t7"),
+                core_id: CoreId::from_static("c1"),
+                terminal_id: TerminalId::from_static("t7"),
             }),
             42_000,
         );
@@ -956,10 +1010,10 @@ mod tests {
             }],
         };
 
-        let mapped = map_inbox_snapshot(proto);
+        let mapped = map_inbox_snapshot(proto).unwrap();
         let entry = &mapped.entries[0];
         let req = entry.request.as_ref().expect("request mapped");
-        assert_eq!(req.terminal_id, "t2");
+        assert_eq!(req.terminal_id.as_str(), "t2");
         assert_eq!(req.turn, 4);
         assert_eq!(req.blocked_at, 5_000);
 
@@ -971,14 +1025,16 @@ mod tests {
 
         assert_eq!(mapped.approvals.len(), 1);
         let appr = &mapped.approvals[0];
-        assert_eq!(appr.id, "op-1");
+        assert_eq!(appr.id.as_str(), "op-1");
         assert_eq!(appr.state, OperationApprovalStateKind::Pending);
         let exp = appr.explainer.as_ref().expect("explainer mapped");
         assert_eq!(exp.workspace_name.as_deref(), Some("Team"));
         assert_eq!(exp.member_count, Some(5));
 
-        let decide_req =
-            build_decide_operation_approval_request("op-1", OperationApprovalDecisionKind::Decline);
+        let decide_req = build_decide_operation_approval_request(
+            &ApprovalRequestId::from_static("op-1"),
+            OperationApprovalDecisionKind::Decline,
+        );
         assert_eq!(decide_req.request_id, "op-1");
         assert_eq!(
             decide_req.decision,
@@ -1019,7 +1075,10 @@ mod tests {
                 },
             )),
         };
-        match map_stream_inbox_display_response(display_resp).expect("display event mapped") {
+        match map_stream_inbox_display_response(display_resp)
+            .unwrap()
+            .expect("display event mapped")
+        {
             InboxDisplayStreamEvent::Snapshot { cursor, snapshot } => {
                 assert_eq!(cursor.unwrap().seq, 3);
                 assert_eq!(snapshot.saved_at, 77_000);
