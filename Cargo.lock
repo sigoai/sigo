@@ -3209,7 +3209,6 @@ dependencies = [
  "sha2",
  "sigo-channel",
  "sigo-connectors",
- "sigo-environment-store",
  "sigo-git",
  "sigo-model-access",
  "sigo-platform",
@@ -3383,6 +3382,7 @@ dependencies = [
  "sigo-protocol",
  "sigo-records",
  "sigo-rpc",
+ "sigo-runtime-supervisor",
  "sigo-service-client",
  "sigo-store",
  "sigo-terminal-streams",
@@ -3826,7 +3826,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-channel",
- "sigo-environment-store",
  "sigo-git",
  "sigo-protocol",
  "sigo-rpc",
@@ -3877,6 +3876,7 @@ dependencies = [
  "sigo-protocol",
  "sigo-routines",
  "sigo-rpc",
+ "sigo-service-client",
  "sigo-skills",
  "sigo-store",
  "sigo-types",
@@ -3884,6 +3884,24 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "sigo-runtime-supervisor"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sigo-channel",
+ "sigo-environment-store",
+ "sigo-host-state",
+ "sigo-notifications",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-types",
+ "tokio",
+ "tokio-util",
  "uuid",
 ]
 

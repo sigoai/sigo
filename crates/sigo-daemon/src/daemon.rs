@@ -31,10 +31,10 @@ use crate::rpc_router::{DaemonRouter, DaemonWiring};
 use crate::rpc_server::{
     ListenerStartMode, LocalRpcListener, RestartRequest, start_local_rpc_listener_with_token,
 };
-use crate::runtime_bot_push::RuntimeStateBotPushSource;
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
 use sigo_notifications::NotificationsManager;
+use sigo_runtime_supervisor::RuntimeStateBotPushSource;
 use sigo_workspace_replica::{
     ReplicaCredentialPort, StoredReplicaCredential, WorkspaceReplicaManager,
 };
@@ -640,7 +640,10 @@ pub async fn start_daemon_speaking(
         supervision.clone(),
         access.clone(),
     );
-    notifications.set_bot_push_source(Arc::new(RuntimeStateBotPushSource::new(runtime.clone())));
+    let runtime_state = runtime.clone();
+    notifications.set_bot_push_source(Arc::new(RuntimeStateBotPushSource::new(move || {
+        runtime_state.runtime_state()
+    })));
     {
         let notifications_for_bots = notifications.clone();
         runtime.set_on_bots_changed(Arc::new(move || {

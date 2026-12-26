@@ -227,7 +227,6 @@ ticket = "SIGO-1246"
 "src/peer_environment_wiring.rs" = 16
 "src/relay_link.rs" = 19
 "src/relay_responder.rs" = 5
-"src/runtime_bot_push.rs" = 4
 "src/runtime_supervisor.rs" = 58
 "src/streams.rs" = 11
 "src/workbench.rs" = 24

@@ -16,7 +16,10 @@ use sigo_protocol::bots::v1::{
     StreamBotsRequest, UpdateBotRequest,
 };
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
-use sigo_protocol::runtime::v1::{RuntimeInternalServiceClient, WakeRequest, WakeSource};
+use sigo_protocol::runtime::v1::{
+    GetLinkedIdentityRequest, RuntimeHostServiceClient, RuntimeInternalServiceClient, WakeRequest,
+    WakeSource,
+};
 use sigo_records::{
     ClientInstanceId, DownstreamRecord, MountMode, RecordDecoder, TerminalGrid, TerminalReference,
     UpstreamRecord, encode_upstream,
@@ -162,10 +165,17 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
             runtime_child_pids(daemon.pid).is_empty(),
             "Runtime must NEVER start on a Computer with zero Bots and zero Routines"
         );
-        assert!(
-            !state_dir.join("bots.sqlite").exists(),
-            "bots.sqlite must not be created while Runtime is unused"
-        );
+        for file in [
+            "bots.sqlite",
+            "bots.sqlite-wal",
+            "bots.sqlite-shm",
+            "runtime-state.pb",
+        ] {
+            assert!(
+                !state_dir.join(file).exists(),
+                "{file} must not be created while Runtime is unused"
+            );
+        }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
@@ -212,6 +222,15 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         runtime_child_pids(daemon.pid).is_empty(),
         "external RuntimeInternalService call must never boot Runtime"
     );
+
+    let host = RuntimeHostServiceClient::new(client.rpc().clone());
+    let result = host
+        .get_linked_identity(&GetLinkedIdentityRequest {}, RpcCallOptions::default())
+        .await;
+    assert!(
+        matches!(result, Err(RpcError::Status { status, .. }) if status == StatusCode::Unimplemented as i32)
+    );
+    assert!(runtime_child_pids(daemon.pid).is_empty());
 
     // 2. First Bots RPC wakes Runtime on demand.
     let bots = BotsServiceClient::new(client.rpc().clone());

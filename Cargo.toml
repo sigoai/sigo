@@ -47,6 +47,7 @@ sigo-release = { version = "0.1.0", path = "crates/sigo-release" }
 sigo-routines = { version = "0.1.0", path = "crates/sigo-routines" }
 sigo-rpc = { version = "0.1.0", path = "crates/sigo-rpc" }
 sigo-runtime = { version = "0.1.0", path = "crates/sigo-runtime" }
+sigo-runtime-supervisor = { version = "0.1.0", path = "crates/sigo-runtime-supervisor" }
 sigo-service-client = { version = "0.1.0", path = "crates/sigo-service-client" }
 sigo-shell-client = { version = "0.1.0", path = "crates/sigo-shell-client" }
 sigo-skills = { version = "0.1.0", path = "crates/sigo-skills" }

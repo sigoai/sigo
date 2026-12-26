@@ -4,6 +4,7 @@
 //! over a private inherited Unix socketpair.
 
 mod domain_ports;
+mod host_rpc;
 mod internal_runtime;
 mod namespace;
 mod rpc_auth;

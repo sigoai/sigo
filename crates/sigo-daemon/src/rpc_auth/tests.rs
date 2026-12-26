@@ -1477,6 +1477,9 @@ async fn every_public_proto_method_is_served_by_singleton_router_and_internal_ru
     }
 
     for internal in [
+        sigo_protocol::runtime::v1::runtime_host_service::methods::GET_LINKED_IDENTITY,
+        sigo_protocol::runtime::v1::runtime_host_service::methods::AUTHORIZE_RELAY_REQUEST,
+        sigo_protocol::runtime::v1::runtime_host_service::methods::GET_SAVED_CORE_SOCKET,
         runtime_internal_service::methods::WAKE,
         runtime_internal_service::methods::IDLE_CHECK,
         runtime_internal_service::methods::DRAIN,

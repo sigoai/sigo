@@ -464,6 +464,7 @@ struct RuntimeSupervisorActor {
     activity_tx: watch::Sender<HostActivity>,
     commands_rx: mpsc::UnboundedReceiver<Command>,
     ops: JoinSet<OperationCompletion>,
+    host_requests: TaskTracker,
     state: ActorState,
     drain_timeout: Duration,
     sigterm_grace: Duration,
@@ -518,6 +519,7 @@ impl RuntimeSupervisorActor {
             activity_tx,
             commands_rx,
             ops: JoinSet::new(),
+            host_requests: TaskTracker::new(),
             drain_timeout: env_millis(ENV_RUNTIME_DRAIN_MS, DEFAULT_RUNTIME_DRAIN_TIMEOUT_MS),
             sigterm_grace: env_millis(
                 ENV_RUNTIME_SIGTERM_GRACE_MS,
@@ -595,6 +597,8 @@ impl RuntimeSupervisorActor {
         }
         self.ops.abort_all();
         while self.ops.join_next().await.is_some() {}
+        self.host_requests.close();
+        self.host_requests.wait().await;
     }
 
     /// A turn runs in the Runtime process, so without a process there is no turn.
@@ -1254,6 +1258,11 @@ impl RuntimeSupervisorActor {
             child.start_kill();
             self.record_failure(format!("Could not start Runtime mux: {err}"), false)
         })?;
+        self.host_requests
+            .spawn(sigo_runtime_supervisor::serve_runtime_requests(
+                session.clone(),
+                self.config.state_dir.clone(),
+            ));
         let internal = RuntimeInternalServiceClient::new(RpcClient::new(session.clone()));
 
         let boot_res = tokio::time::timeout(

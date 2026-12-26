@@ -1,0 +1,26 @@
+[package]
+name = "sigo-runtime-supervisor"
+description = "Host supervision and private RPC for the on-demand Sigo Runtime."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sigo-channel.workspace = true
+sigo-environment-store.workspace = true
+sigo-host-state.workspace = true
+sigo-notifications.workspace = true
+sigo-protocol.workspace = true
+sigo-rpc.workspace = true
+sigo-service-client.workspace = true
+sigo-types.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt", "time"] }
+uuid = { workspace = true, features = ["v4"] }
+
+[lints]
+workspace = true
