@@ -2,7 +2,7 @@ use sigo_types::id::WorkspaceId;
 use std::collections::HashSet;
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
-use sigo_service_client::workspaces::Workspace;
+use sigo_service_client::Workspace;
 use sigo_store::StoreError;
 use sigo_types::time::UnixMs;
 

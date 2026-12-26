@@ -3,7 +3,7 @@ use sigo_types::id::{AccountId, ProjectId};
 use std::collections::HashSet;
 
 use serde_json::{Map, Value};
-use sigo_service_client::workspaces::WorkspaceRole;
+use sigo_service_client::WorkspaceRole;
 use url::Url;
 
 use crate::mutations::ReplicaValidationError;

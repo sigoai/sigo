@@ -456,11 +456,9 @@ pub(crate) mod tests {
     use std::time::Duration;
 
     use sigo_environment_client::{
-        CallError, ChannelError, CoreHealth, CorePowerEvent, CreateTerminalSpec,
-        DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
-        EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionPort,
-        EnvironmentConnector, HelloInfo, LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort,
-        TerminalStreamPriority, TransportTarget,
+        ChannelError, CorePowerEvent, EnvironmentClientError, EnvironmentClientOptions,
+        EnvironmentConnectionPort, EnvironmentConnector, HandoffReport as Report, TransportTarget,
+        handoff_reply,
     };
     use sigo_types::time::SystemClock;
     use tokio::sync::mpsc;
@@ -471,34 +469,11 @@ pub(crate) mod tests {
     use crate::state::ShellStore;
     use sigo_types::BoxFuture;
 
-    /// One handoff RPC as the Host daemon received it.
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    enum Report {
-        Focus(Option<String>),
-        Presence(bool),
-    }
-
     /// Host daemon that records handoff reports, and that a test can restart.
     #[derive(Clone)]
     struct FakeDaemon {
         reports: mpsc::UnboundedSender<Report>,
         restart: watch::Sender<u64>,
-    }
-
-    impl FakeDaemon {
-        fn descriptor() -> DaemonDescriptorInfo {
-            DaemonDescriptorInfo {
-                environment_id: "env-fake".parse().unwrap(),
-                app_version: String::from("0.1.0"),
-                pid: 100,
-                started_at_ms: 1_000,
-                host: String::from("cli"),
-            }
-        }
-    }
-
-    fn unsupported<T>() -> Result<T, EnvironmentClientError> {
-        Err(CallError::unsupported("not used by handoff").into())
     }
 
     impl EnvironmentConnector for FakeDaemon {
@@ -513,94 +488,19 @@ pub(crate) mod tests {
     }
 
     impl EnvironmentConnectionPort for FakeDaemon {
-        fn hello<'a>(
+        fn unary_rpc_bytes<'a>(
             &'a self,
-            app_version: &'a str,
-            features: &'a [String],
+            method: &'a str,
+            request: Vec<u8>,
             _timeout: Duration,
-        ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
-            let hello = HelloInfo {
-                protocol_version: 1,
-                app_version: app_version.to_owned(),
-                features: features.to_vec(),
-                daemon: Some(Self::descriptor()),
-                degraded: vec![],
-            };
-            Box::pin(async move { Ok(hello) })
-        }
-
-        fn status(
-            &self,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-            Box::pin(async { unsupported() })
-        }
-
-        fn diagnostics(
-            &self,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-            Box::pin(async {
-                Ok(DaemonDiagnostics {
-                    daemon: None,
-                    core_health: CoreHealth::Reachable,
-                    degraded: vec![],
-                })
+        ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
+            Box::pin(async move {
+                let (reply, report) = handoff_reply(method, &request)?;
+                if let Some(report) = report {
+                    let _ = self.reports.send(report);
+                }
+                Ok(reply)
             })
-        }
-
-        fn get_catalog(
-            &self,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-            Box::pin(async { unsupported() })
-        }
-
-        fn read_layout<'a>(
-            &'a self,
-            _core_id: &'a CoreId,
-            _timeout: Duration,
-        ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-            Box::pin(async { unsupported() })
-        }
-
-        fn create_terminal<'a>(
-            &'a self,
-            _core_id: &'a CoreId,
-            _version: u64,
-            _spec: CreateTerminalSpec,
-            _timeout: Duration,
-        ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-            Box::pin(async { unsupported() })
-        }
-
-        fn open_terminal_records_stream(
-            &self,
-            _priority: TerminalStreamPriority,
-        ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-            unsupported()
-        }
-
-        fn report_handoff_focus(
-            &self,
-            target: Option<HandoffFocusTarget>,
-            _since_ms: u64,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<bool, EnvironmentClientError>> {
-            let _ = self.reports.send(Report::Focus(
-                target.map(|target| target.terminal_id.to_string()),
-            ));
-            Box::pin(async { Ok(true) })
-        }
-
-        fn report_handoff_presence(
-            &self,
-            away: bool,
-            _at_ms: u64,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<bool, EnvironmentClientError>> {
-            let _ = self.reports.send(Report::Presence(away));
-            Box::pin(async { Ok(true) })
         }
 
         fn close(&self) {}

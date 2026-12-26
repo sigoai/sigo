@@ -9,8 +9,8 @@ use sigo_host_state::SocketPermissionError;
 use sigo_os_service::ServiceError as DaemonServiceError;
 use sigo_platform::keychain::KeychainError;
 use sigo_rpc::{RpcError, StatusCode};
+use sigo_service_client::DETAIL_REQUIRED_VERSION;
 use sigo_service_client::ServiceError;
-use sigo_service_client::error::DETAIL_REQUIRED_VERSION;
 use sigo_types::error::{DomainError, ErrorKind, codes};
 use sigo_types::id::{DocumentId, EnvironmentId, WorkspaceMutationId};
 

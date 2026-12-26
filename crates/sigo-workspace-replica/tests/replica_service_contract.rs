@@ -11,7 +11,7 @@ use sigo_protocol::workspaces::v1::{
     WorkspaceReplicaService,
 };
 use sigo_rpc::{RpcAuthorizer, RpcCapability, Trailer};
-use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_service_client::{Workspace, WorkspaceRole};
 use sigo_types::id::AccountId;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, FakeClock, UnixMs};

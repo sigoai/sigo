@@ -133,6 +133,7 @@ pub struct BotsStreamEvent {
     pub inbox: Option<BotInboxChangeInfo>,
 }
 
+/// Shell projections receive either these RPC events or scripted events from a test feed.
 /// Server-streaming port for `BotsService/StreamBots`.
 pub trait BotsStreamPort: Send {
     /// Receives the next Bots stream event, or `None` on clean EOF.

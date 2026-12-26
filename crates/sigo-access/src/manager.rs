@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_channel::limits::POINT_SIZE;
-use sigo_service_client::environments::EnvironmentLinkStatusRequest;
+use sigo_service_client::EnvironmentLinkStatusRequest;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::id::{AccountId, DeviceId, EnvironmentId};
 use sigo_types::secret::SecretString;

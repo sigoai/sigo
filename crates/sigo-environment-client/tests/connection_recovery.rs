@@ -6,12 +6,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use prost::Message;
 use sigo_environment_client::{
-    BackoffConfig, CallError, ChannelError, CorePowerEvent, DaemonDiagnostics, DaemonStatus,
-    DisconnectReason, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
-    EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, HelloInfo,
-    LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort, RelayAccessInfo, TerminalStreamPriority,
+    BackoffConfig, CallError, ChannelError, CorePowerEvent, DisconnectReason, EnvironmentClient,
+    EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionPort,
+    EnvironmentConnector, RecordsStreamPort, RelayAccessInfo, TerminalStreamPriority,
     TransportTarget,
+};
+use sigo_protocol::environment::v1::{
+    DaemonDescriptor, HelloRequest, HelloResponse, StatusResponse, environment_service,
 };
 use sigo_types::BoxFuture;
 use sigo_types::error::ErrorKind;
@@ -62,121 +65,6 @@ impl FakeConn {
 }
 
 impl EnvironmentConnectionPort for FakeConn {
-    fn hello<'a>(
-        &'a self,
-        app_version: &'a str,
-        features: &'a [String],
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
-        let app_version = app_version.to_owned();
-        let features = features.to_vec();
-        let mismatch = self.inner.mismatch.clone();
-        let pid = self.inner.pid;
-        Box::pin(async move {
-            if let Some((update_desktop, daemon_version)) = mismatch {
-                return Err(EnvironmentClientError::Channel(
-                    ChannelError::VersionMismatch {
-                        update_desktop,
-                        daemon_version,
-                    },
-                ));
-            }
-            Ok(HelloInfo {
-                protocol_version: 1,
-                app_version,
-                features,
-                daemon: Some(sigo_environment_client::DaemonDescriptorInfo {
-                    environment_id: sigo_types::id::EnvironmentId::from_static("env-fake"),
-                    app_version: String::from("0.1.0"),
-                    pid,
-                    started_at_ms: 1_000,
-                    host: String::from("cli"),
-                }),
-                degraded: vec![],
-            })
-        })
-    }
-
-    fn status(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-        let pid = self.inner.pid;
-        Box::pin(async move {
-            Ok(DaemonStatus {
-                daemon: Some(sigo_environment_client::DaemonDescriptorInfo {
-                    environment_id: sigo_types::id::EnvironmentId::from_static("env-fake"),
-                    app_version: String::from("0.1.0"),
-                    pid,
-                    started_at_ms: 1_000,
-                    host: String::from("cli"),
-                }),
-                link_state: String::from("not_linked"),
-                service_origin: String::new(),
-                trusted_devices: 0,
-                workbench_origin: String::new(),
-                degraded: vec![],
-                activity: None,
-            })
-        })
-    }
-
-    fn diagnostics(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-        Box::pin(async {
-            Ok(DaemonDiagnostics {
-                daemon: None,
-                core_health: sigo_environment_client::CoreHealth::Reachable,
-                degraded: vec![],
-            })
-        })
-    }
-
-    fn get_catalog(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-        Box::pin(async {
-            Ok(EnvironmentCatalog {
-                environment_id: sigo_types::id::EnvironmentId::from_static("env-fake"),
-                name: String::from("This computer"),
-                targets: vec![],
-            })
-        })
-    }
-
-    fn read_layout<'a>(
-        &'a self,
-        _core_id: &'a sigo_types::id::CoreId,
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-        Box::pin(async {
-            Ok(LayoutSnapshot {
-                version: 1,
-                value_json: None,
-            })
-        })
-    }
-
-    fn create_terminal<'a>(
-        &'a self,
-        _core_id: &'a sigo_types::id::CoreId,
-        _version: u64,
-        _spec: sigo_environment_client::CreateTerminalSpec,
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-        Box::pin(async {
-            Ok(LayoutEditOutcome::Settled {
-                version: 1,
-                created_tab_id: None,
-                created_pane_id: None,
-                focused_pane_id: None,
-            })
-        })
-    }
-
     fn open_terminal_records_stream(
         &self,
         _priority: TerminalStreamPriority,
@@ -186,13 +74,54 @@ impl EnvironmentConnectionPort for FakeConn {
 
     fn unary_rpc_bytes<'a>(
         &'a self,
-        _method: &'a str,
-        _request: Vec<u8>,
+        method: &'a str,
+        request: Vec<u8>,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
         let gate = self.inner.rpc_gate.clone();
         let answer = self.inner.answer;
         Box::pin(async move {
+            if method == environment_service::methods::HELLO {
+                if let Some((update_desktop, daemon_version)) = self.inner.mismatch.clone() {
+                    return Err(EnvironmentClientError::Channel(
+                        ChannelError::VersionMismatch {
+                            update_desktop,
+                            daemon_version,
+                        },
+                    ));
+                }
+                let req = HelloRequest::decode(request.as_slice()).unwrap();
+                return Ok(HelloResponse {
+                    protocol_version: 1,
+                    app_version: req.app_version,
+                    features: req.features,
+                    daemon: Some(DaemonDescriptor {
+                        environment_id: "env-fake".to_owned(),
+                        app_version: "0.1.0".into(),
+                        pid: self.inner.pid,
+                        started_at_ms: 1_000,
+                        host: "cli".into(),
+                        ..Default::default()
+                    }),
+                    degraded: vec![],
+                }
+                .encode_to_vec());
+            }
+            if method == environment_service::methods::STATUS {
+                return Ok(StatusResponse {
+                    daemon: Some(DaemonDescriptor {
+                        environment_id: "env-fake".into(),
+                        app_version: "0.1.0".into(),
+                        pid: self.inner.pid,
+                        started_at_ms: 1_000,
+                        host: "cli".into(),
+                        ..Default::default()
+                    }),
+                    link_state: "not_linked".into(),
+                    ..Default::default()
+                }
+                .encode_to_vec());
+            }
             if let Some(answer) = answer {
                 return Err(answer());
             }

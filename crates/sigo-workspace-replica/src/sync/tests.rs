@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::manager::handlers::{Credential, WorkspaceQuery};
 use futures_util::SinkExt;
 use serde_json::{Value, json};
-use sigo_service_client::workspaces::{
+use sigo_service_client::{
     WORKSPACE_SYNC_CONTRACT_VERSION, WORKSPACE_SYNC_PROTOCOL, WORKSPACE_SYNC_REQUIRED_FIELDS,
     Workspace, WorkspaceRole,
 };

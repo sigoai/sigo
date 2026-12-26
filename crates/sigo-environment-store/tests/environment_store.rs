@@ -6,7 +6,7 @@ use sigo_environment_store::{
     ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN, EndedLink, EnvironmentStore,
     EnvironmentStoreError, LinkEnd,
 };
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
 use sigo_store::{SqliteStore, StoreConfig, ensure_private_dir};
 use uuid::Uuid;
 

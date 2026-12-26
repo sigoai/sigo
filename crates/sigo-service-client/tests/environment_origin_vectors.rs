@@ -5,7 +5,7 @@ use sigo_types::id::{AccountId, EnvironmentId, OsUserId};
 use std::collections::HashSet;
 
 use serde::Deserialize;
-use sigo_service_client::environment_origin::{
+use sigo_service_client::{
     EnvironmentOrigin, ReportedEnvironmentOrigin, derive_host_key, environment_link_message,
 };
 

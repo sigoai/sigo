@@ -24,10 +24,10 @@ use crate::signing::{EnvironmentSigner, format_environment_auth_header};
 pub const DEFAULT_EXPO_ORIGIN: &str = "https://exp.host";
 
 /// Push gateway URL prefix on Sigo Service.
-pub const PUSH_GATEWAY_PREFIX: &str = "/v1/push/environments/";
+pub(crate) const PUSH_GATEWAY_PREFIX: &str = "/v1/push/environments/";
 
 /// Push credential route prefix on the official gateway.
-pub const PUSH_CREDENTIAL_PATH: &str = "/v1/push/credential";
+pub(crate) const PUSH_CREDENTIAL_PATH: &str = "/v1/push/credential";
 
 const PUSH_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 

@@ -34,7 +34,7 @@ use sigo_rpc::{
     StatusCode, Trailer,
 };
 use sigo_service_client::ServiceResult;
-use sigo_service_client::runtime_relay::{RelayIdentity, RelayOperation, RuntimeRelay};
+use sigo_service_client::{RelayIdentity, RelayOperation, RuntimeRelay};
 use sigo_store::{SqliteStore, StoreConfig};
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};

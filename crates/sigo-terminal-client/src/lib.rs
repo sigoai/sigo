@@ -2,19 +2,19 @@
 //! scrollback, selection, search, hyperlinks, mouse reporting, Kitty graphics, and file upload
 //! (ADR-0087, SIGO-1049, SIGO-1068).
 
-pub mod control;
-pub mod file_drop;
-pub mod links;
-pub mod mouse;
+mod control;
+mod file_drop;
+mod links;
+mod mouse;
 mod numeric;
 mod pane;
-pub mod paste;
-pub mod presence;
+mod paste;
+mod presence;
 mod recovery;
-pub mod resume;
-pub mod scrollback;
-pub mod search;
-pub mod selection;
+mod resume;
+mod scrollback;
+mod search;
+mod selection;
 mod session;
 mod types;
 mod wheel;

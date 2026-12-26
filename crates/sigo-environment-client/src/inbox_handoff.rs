@@ -24,7 +24,7 @@ use sigo_types::id::{
 
 use crate::error::{CallError, EnvironmentClientError};
 
-use crate::{EnvironmentClient, EnvironmentInbox};
+use crate::{EnvironmentClient, EnvironmentInbox, InboxDisplayStream};
 
 /// Pure domain representation of Environment-side Inbox marks (`read`, `snoozed`, `muted`, `pinned`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -209,17 +209,6 @@ pub enum InboxDisplayStreamEvent {
     },
 }
 
-/// Server-streaming port for `InboxService/StreamInboxDisplay`.
-pub trait InboxDisplayStreamPort: Send {
-    /// Receives the next typed Inbox display event, or `None` on clean stream completion.
-    fn next_event(
-        &mut self,
-    ) -> BoxFuture<'_, Result<Option<InboxDisplayStreamEvent>, EnvironmentClientError>>;
-
-    /// Cancels the stream cleanly.
-    fn close(&mut self);
-}
-
 /// Resumable stream cursor for `InboxService/StreamInbox`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxCursorInfo {
@@ -249,7 +238,8 @@ pub enum InboxStreamEvent {
     },
 }
 
-/// Server-streaming port for `InboxService/StreamInbox`.
+/// Server-streaming port for `InboxService/StreamInbox`. Shell projection tests supply
+/// synthetic typed events without opening a channel.
 pub trait InboxStreamPort: Send {
     /// Receives the next typed Inbox event, or `None` on clean stream completion.
     fn next_event(
@@ -789,7 +779,7 @@ impl EnvironmentClient {
     pub async fn stream_inbox_display(
         &self,
         resume_cursor: Option<InboxCursorInfo>,
-    ) -> Result<Box<dyn InboxDisplayStreamPort>, EnvironmentClientError> {
+    ) -> Result<InboxDisplayStream, EnvironmentClientError> {
         self.call_replayable(move |conn, options| {
             let resume_cursor = resume_cursor.clone();
             Box::pin(async move {

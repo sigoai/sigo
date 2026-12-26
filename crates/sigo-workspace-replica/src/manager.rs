@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use sigo_service_client::pat::parse_personal_access_token;
-use sigo_service_client::workspaces::WORKSPACE_SYNC_CONTRACT_VERSION;
+use sigo_service_client::WORKSPACE_SYNC_CONTRACT_VERSION;
+use sigo_service_client::parse_personal_access_token;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::error::{ErrorKind, codes};
 use sigo_types::id::AccountId;

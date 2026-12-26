@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -51,13 +51,7 @@ pub(crate) struct HostRuntime {
     pub access: AccessManager,
     pub inbox: InboxService,
     pub runtime: RuntimeSupervisor,
-    pub explainer_outbox: Arc<OnceLock<crate::explainer_outbox::ExplainerOutbox>>,
-}
-
-impl HostRuntime {
-    pub(crate) fn explainer_outbox(&self) -> Option<crate::explainer_outbox::ExplainerOutbox> {
-        self.explainer_outbox.get().cloned()
-    }
+    pub explainer_outbox: Option<sigo_explainers::ExplainerOutbox>,
 }
 
 /// Handle that cancels and drains active local Unix client sessions after a planned restart

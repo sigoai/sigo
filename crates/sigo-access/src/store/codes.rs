@@ -1,7 +1,7 @@
 //! Add-device code persistence (`add_device_tickets`) inside `access.sqlite`.
 
 use rusqlite::{Connection, OptionalExtension, params};
-use sigo_service_client::signing::random_token_b64u;
+use sigo_service_client::random_token_b64u;
 use sigo_types::id::{AccountId, DeviceId};
 use sigo_types::time::UnixMs;
 

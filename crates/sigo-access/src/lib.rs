@@ -8,6 +8,7 @@
 mod auth;
 mod caller;
 mod config;
+mod fingerprint;
 mod grant;
 mod manager;
 mod model;
@@ -23,6 +24,7 @@ pub use auth::{
 };
 pub use caller::{RelayDeviceContext, SessionAttachment, SessionCaller};
 pub use config::Config;
+pub use fingerprint::identify_channel_device;
 pub use grant::{
     ADD_DEVICE_TICKET_LIFETIME_MS, APPROVAL_LIFETIME_MS, ValidatedDeviceLabel, is_valid_token,
     validate_device_label, verification_code,

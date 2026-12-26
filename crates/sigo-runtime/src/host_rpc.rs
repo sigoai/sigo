@@ -9,7 +9,7 @@ use sigo_protocol::runtime::v1::{
     authorize_relay_request_input::Operation,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError};
-use sigo_service_client::runtime_relay::{RelayIdentity, RelayOperation, RuntimeRelay};
+use sigo_service_client::{RelayIdentity, RelayOperation, RuntimeRelay};
 use sigo_service_client::{ServiceError, ServiceOrigin, ServiceResult};
 use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;

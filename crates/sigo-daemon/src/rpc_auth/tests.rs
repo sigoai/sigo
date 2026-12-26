@@ -39,8 +39,8 @@ use sigo_rpc::{
     RpcCapability, RpcClient, RpcError, RpcHandlerFuture, ServiceDispatcher, StatusCode, Trailer,
     decode_response_frame, encode_open_header,
 };
-use sigo_service_client::relay::RELAY_V2_MAX_FRAME;
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
+use sigo_service_client::RELAY_V2_MAX_FRAME;
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -48,9 +48,7 @@ use super::DaemonAuthorizer;
 use crate::access_ports::daemon_access;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_channel_keys::load_or_rotate_channel_keys;
-use crate::relay_responder::{
-    LOCAL_CHANNEL_FRAME_BYTES, accept_relay_channel, identify_channel_device,
-};
+use crate::relay_responder::{LOCAL_CHANNEL_FRAME_BYTES, accept_relay_channel};
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::serve_authenticated_mux_session;
 use sigo_access::{RelayDeviceContext, SessionCaller};
@@ -133,8 +131,7 @@ fn make_rpc_wiring(
         allow_remote_writes: false,
         remote_updater: None,
         claude_home: sigo_conversations::resolve_claude_home(),
-        explainer_outbox: Arc::new(std::sync::OnceLock::new()),
-        follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
+        explainer_outbox: None,
     })
 }
 
@@ -409,7 +406,7 @@ impl Daemon {
     /// Opens a Noise NK Relay channel and returns its client, mux session, and device ID.
     async fn connect_device_session(&self, trusted: bool) -> (RpcClient, MuxSession, DeviceId) {
         let signer = AwsLcDeviceSigner::generate().unwrap();
-        let device_id = identify_channel_device(&signer.public_key()).unwrap();
+        let device_id = sigo_access::identify_channel_device(&signer.public_key()).unwrap();
         let access = &self.router.host().access;
         if trusted {
             crate::test_support::trust_device(&self.state_dir, access, &device_id).await;
@@ -1521,8 +1518,8 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     let (stop_tx, stop_rx) = watch::channel(false);
     let (_link_tx, link_rx) = watch::channel(0u64);
     let mut state = make_rpc_wiring(&state_dir, &env_id);
-    let outbox = crate::explainer_outbox::ExplainerOutbox::start(
-        &state_dir,
+    let outbox = sigo_explainers::ExplainerOutbox::start(
+        env_store.clone(),
         None,
         stop_rx.clone(),
         link_rx,
@@ -1530,7 +1527,7 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     )
     .await
     .unwrap();
-    let _ = state.explainer_outbox.set(outbox);
+    Arc::get_mut(&mut state).unwrap().explainer_outbox = Some(outbox);
     Arc::get_mut(&mut state).unwrap().allow_remote_writes = true;
     let router = DaemonRouter::new(&state);
 
@@ -1539,7 +1536,7 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
         .await
         .unwrap();
     let device = AwsLcDeviceSigner::generate().unwrap();
-    let device_id = identify_channel_device(&device.public_key()).unwrap();
+    let device_id = sigo_access::identify_channel_device(&device.public_key()).unwrap();
     crate::test_support::trust_device(&state_dir, &state.access, &device_id).await;
 
     let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);

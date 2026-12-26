@@ -29,7 +29,7 @@ use sigo_protocol::runtime::v1::{
     authorize_relay_request_input::Operation,
 };
 use sigo_rpc::{RpcRouter, StatusCode, Trailer};
-use sigo_service_client::runtime_relay::{RelayIdentity, RelayOperation, RuntimeRelay};
+use sigo_service_client::{RelayIdentity, RelayOperation, RuntimeRelay};
 use sigo_service_client::{ServiceError, ServiceOrigin};
 use sigo_types::error::codes;
 use tokio_util::sync::CancellationToken;

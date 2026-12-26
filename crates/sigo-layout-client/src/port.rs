@@ -8,6 +8,7 @@ use crate::types::{
     LayoutClientError, LayoutEditResult, LayoutReadResult, LayoutTopicCursor, LayoutWatchFrame,
 };
 
+/// A direct RPC and the shared layout hub supply different stream implementations.
 /// Server-streaming watch port delivering decoded `LayoutWatchFrame`s.
 pub trait LayoutWatchStreamPort: Send {
     fn next_frame(&mut self) -> BoxFuture<'_, Result<Option<LayoutWatchFrame>, LayoutClientError>>;

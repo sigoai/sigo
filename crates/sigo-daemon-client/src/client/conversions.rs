@@ -1,6 +1,6 @@
 use sigo_protocol::access::v1::PendingApproval;
 use sigo_protocol::environment::v1::{GetReportedEnvironmentOriginResponse, LinkedAccountInfo};
-use sigo_service_client::environment_origin::{MAX_ORIGIN_LABEL, ReportedEnvironmentOrigin};
+use sigo_service_client::{MAX_ORIGIN_LABEL, ReportedEnvironmentOrigin};
 use sigo_types::id::{AccountId, DeviceId, EnvironmentId};
 
 use super::LocalClientError;

@@ -19,8 +19,8 @@ use sigo_os_service::{
 use sigo_protocol::environment::v1::{
     CoreDiagnostics, CoreHealthState, CoreSourceKind, DegradedCapability, RelayHealthState,
 };
-use sigo_service_client::environments::EnvironmentLinkStatusRequest;
-use sigo_service_client::pat::parse_personal_access_token;
+use sigo_service_client::EnvironmentLinkStatusRequest;
+use sigo_service_client::parse_personal_access_token;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 
 use crate::codes::ExitCode;

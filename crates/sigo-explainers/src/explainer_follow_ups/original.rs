@@ -72,7 +72,7 @@ pub(super) async fn verify_live_original_conversation(
     if address.is_empty() || address.contains('/') {
         return LiveOriginalLookup::Unavailable;
     }
-    let Some((_, session)) = state.streams.find_core_session(core_id).await else {
+    let Some((_, session)) = state.host.streams.find_core_session(core_id).await else {
         return LiveOriginalLookup::TransientError;
     };
     let list = match tokio::time::timeout(
@@ -112,7 +112,7 @@ pub(super) async fn verify_live_original_conversation(
         return LiveOriginalLookup::Unavailable;
     }
     let facts = TerminalFacts::from_local_terminal(term, true);
-    let open = conversation_id(facts, state.conversations().paths()).await;
+    let open = conversation_id(facts, state.host.paths.clone()).await;
     if open.as_ref() != Some(expected_conversation_id) {
         return LiveOriginalLookup::Unavailable;
     }

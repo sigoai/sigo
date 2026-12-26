@@ -11,7 +11,7 @@ use crate::types::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sigo_service_client::workspaces::{WORKSPACE_SYNC_REQUIRED_FIELDS, WorkspaceRole};
+use sigo_service_client::{WORKSPACE_SYNC_REQUIRED_FIELDS, WorkspaceRole};
 use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
 use sigo_types::time::UnixMs;
 

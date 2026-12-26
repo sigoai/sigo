@@ -18,10 +18,10 @@ use sigo_account_client::{
     ServiceAccountPort, SignInFailure, SignOutEvent, SignOutListenerPort, server_host_from_origin,
 };
 use sigo_daemon_client::{LocalAccountLink, LocalHost};
-use sigo_service_client::account::{AccountProvider, DeleteUserOutcome};
-use sigo_service_client::environment_origin::ReportedEnvironmentOrigin;
-use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
+use sigo_service_client::ReportedEnvironmentOrigin;
+use sigo_service_client::{AccountProvider, DeleteUserOutcome};
 use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, ServiceClient, ServiceOrigin};
+use sigo_service_client::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_types::secret::SecretString;
 use sigo_types::time::SystemClock;
 use tokio::sync::watch;
@@ -852,7 +852,7 @@ impl AccountController {
     /// Lists personal access token metadata for the signed-in account (never returns secrets).
     pub async fn list_personal_access_tokens(
         &self,
-    ) -> Result<Vec<sigo_service_client::pat::PersonalAccessTokenSummary>, ShellError> {
+    ) -> Result<Vec<sigo_service_client::PersonalAccessTokenSummary>, ShellError> {
         let tokens = self
             .client
             .list_personal_access_tokens()
@@ -892,7 +892,7 @@ impl AccountController {
     /// Fetches the zero-wake Cloud computer usage summary (`GET /v1/cloud/usage`).
     pub async fn fetch_cloud_usage(
         &self,
-    ) -> Result<sigo_service_client::cloud::CloudUsageSummary, ShellError> {
+    ) -> Result<sigo_service_client::CloudUsageSummary, ShellError> {
         let summary = self
             .client
             .fetch_cloud_usage()

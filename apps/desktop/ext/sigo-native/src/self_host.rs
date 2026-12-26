@@ -7,9 +7,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sigo_service_client::ServiceOrigin;
-use sigo_service_client::account::{
-    AccountProvider, SERVICE_METADATA_PATH, SERVICE_METADATA_VERSION,
-};
+use sigo_service_client::{AccountProvider, SERVICE_METADATA_PATH, SERVICE_METADATA_VERSION};
 use thiserror::Error;
 use url::Url;
 
