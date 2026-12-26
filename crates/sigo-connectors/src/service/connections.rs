@@ -269,7 +269,8 @@ impl ConnectorsServiceState {
     }
 }
 
-/// The account in the answer of the tool that says it.
+/// The account in the answer of the tool that says it. A field of the catalog may be a path, as
+/// `user.id`.
 fn account_in(
     entry: &CatalogEntry,
     account: AccountTool,
@@ -279,7 +280,7 @@ fn account_in(
         Some(structured) => structured.clone(),
         None => serde_json::from_str(&answer.text).ok()?,
     };
-    let text = |field: &str| match fields.get(field)? {
+    let text = |path: &str| match path.split('.').try_fold(&fields, |at, key| at.get(key))? {
         Value::String(text) if !text.is_empty() => {
             Some(text.chars().take(MAX_ACCOUNT_CHARS).collect::<String>())
         }

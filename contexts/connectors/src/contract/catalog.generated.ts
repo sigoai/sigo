@@ -38,11 +38,16 @@ export const CONNECTOR_CATALOG: readonly ConnectorCatalogEntry[] = [
       "token"
     ],
     "ownWriteTools": [
-      "save_comment",
-      "save_document",
-      "save_issue",
-      "save_milestone",
-      "save_project"
+      "CreateDocument",
+      "CreateIssue",
+      "CreateProject",
+      "CreateProjectMilestone",
+      "EditComment",
+      "PostComment",
+      "UpdateDocument",
+      "UpdateIssue",
+      "UpdateProject",
+      "UpdateProjectMilestone"
     ]
   }
 ];
