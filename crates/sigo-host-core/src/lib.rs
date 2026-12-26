@@ -24,6 +24,8 @@ mod service_cutover;
 mod supervisor;
 mod update_lines;
 mod updater;
+mod worker;
+pub use worker::OwnedWorker;
 
 pub use client::{IssuedAddDeviceCode, LocalClientError, LocalDaemonClient, OwnerAddDeviceStatus};
 pub use command_shim::{CommandShimError, install_command_shim};
