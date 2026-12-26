@@ -158,7 +158,7 @@ body{margin:0}
       <footer class="ac-foot">
         <sc-if value="{{step.quiet}}" hint-placeholder-val="{{ false }}"><button type="button" class="ac-btn quiet">{{step.quiet}}</button></sc-if>
         <span class="gap"></span>
-        <button type="button" class="ac-btn">Cancel</button>
+        <button type="button" class="ac-btn">{{step.cancel}}</button>
         <sc-if value="{{step.button}}" hint-placeholder-val="{{ true }}"><button type="button" class="ac-btn {{step.button.tone}}" disabled="{{step.button.off}}" aria-busy="{{step.button.busy}}"><sc-if value="{{step.button.spins}}" hint-placeholder-val="{{ false }}"><svg class="ac-spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></sc-if>{{step.button.text}}<sc-if value="{{step.button.key}}" hint-placeholder-val="{{ false }}"><span class="ac-kbd" aria-hidden="true">⌘⏎</span></sc-if></button></sc-if>
       </footer>
     </sc-if>
@@ -194,7 +194,7 @@ class Component extends DCLogic {
     const kept = 'The sign-in stays on MacBook Pro. Sigo’s servers never see it.';
     const linear = { of: 'linear', title: 'Connect Linear', way: 'go', lead: opened + ' Sign in there and choose what Iris may see. Sigo goes on by itself.', now: 'Waiting for Linear…', help: kept, button: soft('Open Linear again') };
     const ended = { ...linear, title: 'Linear is not connected', way: 'cut', now: '', help: '', button: main('Try again') };
-    const github = { of: 'github', title: 'Connect GitHub', way: 'go', lead: 'Enter this code on GitHub, then choose the repositories Iris may see.', code: { copy: 'Copy', tone: '' }, quiet: 'Use a token instead' };
+    const github = { of: 'github', title: 'Connect GitHub', way: 'go', lead: 'Enter this code on GitHub to sign in.', code: { copy: 'Copy', tone: '' }, quiet: 'Use a token instead' };
     const token = { of: 'github', title: 'Connect GitHub with a token', lead: 'For an organization that does not allow the Sigo app on GitHub.', token: { focus: 'focus', value: '', invalid: 'false', make: true, help: 'It stays on MacBook Pro. What the token may see, Iris may see.', tone: '' }, quiet: 'Use a code instead', button: main('Connect', { off: true }) };
     const ways = (on) => ['Find out for me', 'Paste a token', 'No sign-in'].map((name) => ({ name, on: String(name === on) }));
     const address = (value, trouble) => ({ value, trouble: trouble ?? '', invalid: String(!!trouble), focus: value && !trouble ? '' : 'focus' });
@@ -216,7 +216,7 @@ class Component extends DCLogic {
       code: { ...github, way: '', help: '', button: main('Copy and open GitHub') },
       codeOpened: { ...github, way: '', code: { copy: 'Copied', tone: '' }, now: 'Waiting for GitHub…', help: 'The code works for 15 minutes. ' + kept, button: soft('Open GitHub again') },
       codeExpired: { ...github, way: '', lead: 'The code was not entered in time. Nothing was changed.', code: { copy: '', tone: 'old' }, now: '', help: '', button: main('Get a new code') },
-      repositories: { ...github, title: 'Choose repositories on GitHub', way: 'go', lead: 'You are signed in as zio-314, but GitHub does not show Sigo any repository yet. Choose the ones Iris may see. Sigo goes on by itself.', code: null, quiet: '', now: '', help: '', button: main('Choose repositories') },
+      repositories: { ...github, title: 'Choose repositories on GitHub', way: '', lead: 'You are signed in as zio-314, but Iris can see only public repositories. Install Sigo’s app on GitHub and choose more. Sigo goes on by itself.', code: null, quiet: '', now: '', help: 'You can also do this later: Choose repositories… is in the menu of the connection.', cancel: 'Not now', button: main('Choose repositories') },
       token,
       tokenRejected: { ...token, token: { ...token.token, value: '••••••••••••••••••••', invalid: 'true', help: 'GitHub did not accept this token. Check that it has not expired, or make a new one.', tone: 'bad' }, button: main('Connect') },
       url: { ...url, address: address(''), button: main('Connect', { off: true }) },
@@ -241,7 +241,7 @@ class Component extends DCLogic {
       size: catalog ? 'wide catalog' : s.tools ? 'wide' : '',
       home: step === 'first' ? 'connectorsEmpty' : step === 'reconnect' || step === 'reviewChanged' ? 'connectorsBroken' : 'settings',
       dots: Array.from({ length: 9 }, (_, i) => 'animation-delay: ' + (i * 0.12).toFixed(2) + 's;' + (s && s.way === 'cut' ? (i > 4 ? ' visibility: hidden;' : ' opacity: .4;') : '')),
-      step: s ? { way: '', lead: '', code: null, said: '', address: null, ways: null, hint: '', token: null, tools: null, now: '', help: '', quiet: '', button: null, helpTone: s.now ? '' : 'alone', ...s } : null
+      step: s ? { way: '', lead: '', code: null, said: '', address: null, ways: null, hint: '', token: null, tools: null, now: '', help: '', quiet: '', cancel: 'Cancel', button: null, helpTone: s.now ? '' : 'alone', ...s } : null
     };
   }
 }

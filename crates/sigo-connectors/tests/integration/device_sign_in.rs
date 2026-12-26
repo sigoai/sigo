@@ -108,6 +108,7 @@ async fn the_owner_enters_the_code_and_the_bot_reads_and_writes() {
     assert_eq!(connection.status, "active");
     assert_eq!(connection.external_account_label, "octocat");
     assert_eq!(signed_in.grant.as_ref().unwrap().level, "write");
+    assert_eq!(signed_in.choose_access_retry_after_ms, None);
     let read = fixture
         .execute(&connection.id, "list_issues", json!({}))
         .await;
@@ -127,6 +128,44 @@ async fn the_owner_enters_the_code_and_the_bot_reads_and_writes() {
         assert!(!form.contains_key("client_secret"));
         assert!(!form.contains_key("resource"));
     }
+}
+
+#[tokio::test]
+async fn an_owner_who_has_not_chosen_repositories_is_connected_and_told() {
+    let service = github().await;
+    service.install_app(false);
+    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let started = start(&fixture, request()).await.unwrap();
+    service.answer_code(FakeCodeAnswer::Allowed);
+    fixture.clock.advance(Duration::from_secs(5));
+
+    let first = done(&fixture, &started.sign_in_id).await;
+    assert_eq!(first.choose_access_retry_after_ms, Some(5000));
+    let connection = first.connection.unwrap();
+    assert_eq!(connection.status, "active");
+    let read = fixture
+        .execute(&connection.id, "list_issues", json!({}))
+        .await;
+    assert!(read.ok, "{read:?}");
+
+    // The service is asked no more often than that.
+    fixture.clock.advance(Duration::from_secs(3));
+    let early = done(&fixture, &started.sign_in_id).await;
+    assert_eq!(early.choose_access_retry_after_ms, Some(2000));
+    assert_eq!(service.installation_requests(), 1);
+    fixture.clock.advance(Duration::from_secs(2));
+    let still = done(&fixture, &started.sign_in_id).await;
+    assert_eq!(still.choose_access_retry_after_ms, Some(5000));
+
+    service.install_app(true);
+    fixture.clock.advance(Duration::from_secs(5));
+    let chosen = done(&fixture, &started.sign_in_id).await;
+    assert_eq!(chosen.choose_access_retry_after_ms, None);
+    assert_eq!(chosen.connection.unwrap().id, connection.id);
+    let asked = service.installation_requests();
+    fixture.clock.advance(Duration::from_secs(5));
+    done(&fixture, &started.sign_in_id).await;
+    assert_eq!(service.installation_requests(), asked);
 }
 
 #[tokio::test]

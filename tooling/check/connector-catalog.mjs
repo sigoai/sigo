@@ -24,6 +24,7 @@ const FIELDS = new Set([
   "serverUrl",
   "signIn",
   "deviceSignIn",
+  "accessUrl",
   "ownWriteTools",
   "ownWriteBasis",
   "account",
@@ -32,7 +33,7 @@ const FIELDS = new Set([
 const isText = (value) => typeof value === "string" && value.trim() === value && value.length > 0;
 const isTextList = (value) => Array.isArray(value) && value.every(isText);
 
-const DEVICE_FIELDS = ["clientId", "codeUrl", "tokenUrl"];
+const DEVICE_FIELDS = ["clientId", "codeUrl", "tokenUrl", "installationsUrl"];
 
 /** What signing in with a code needs. A secret has no place here: the client id is public. */
 function isDeviceSignIn(value) {
@@ -42,7 +43,8 @@ function isDeviceSignIn(value) {
     Object.keys(value).every((key) => DEVICE_FIELDS.includes(key)) &&
     isText(value.clientId) &&
     isServerUrl(value.codeUrl) &&
-    isServerUrl(value.tokenUrl)
+    isServerUrl(value.tokenUrl) &&
+    isServerUrl(value.installationsUrl)
   );
 }
 
@@ -77,6 +79,9 @@ function entryProblem(entry) {
       : entry.deviceSignIn !== undefined
   ) {
     return `needs deviceSignIn with only ${DEVICE_FIELDS.join(", ")} exactly when signIn has device_code`;
+  }
+  if (entry.accessUrl !== undefined && !isServerUrl(entry.accessUrl)) {
+    return "accessUrl must be an https address";
   }
   if (!isTextList(entry.ownWriteTools)) return "ownWriteTools must list tool names";
   // These tools run without a question, so the entry says why each may.
@@ -147,17 +152,20 @@ function renderRust(connectors) {
       ...rustTextList("own_write_tools", entry.ownWriteTools),
     );
     if (entry.deviceSignIn) {
-      const { clientId, codeUrl, tokenUrl } = entry.deviceSignIn;
+      const { clientId, codeUrl, tokenUrl, installationsUrl } = entry.deviceSignIn;
       lines.push(
         "        device_sign_in: Some(DeviceSignIn {",
         `            client_id: ${rustText(clientId)},`,
         `            code_url: Cow::Borrowed(${rustText(codeUrl)}),`,
         `            token_url: Cow::Borrowed(${rustText(tokenUrl)}),`,
+        `            installations_url: Cow::Borrowed(${rustText(installationsUrl)}),`,
         "        }),",
       );
     } else {
       lines.push("        device_sign_in: None,");
     }
+    const access = entry.accessUrl ? `Some(Cow::Borrowed(${rustText(entry.accessUrl)}))` : "None";
+    lines.push(`        access_url: ${access},`);
     if (entry.account) {
       const { tool, idField, labelField } = entry.account;
       lines.push(

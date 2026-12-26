@@ -7,7 +7,7 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE};
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT, WWW_AUTHENTICATE};
 use reqwest::redirect::Policy;
 use serde_json::{Value, json};
 use thiserror::Error;
@@ -178,6 +178,17 @@ impl ConnectorHttpClient {
 
     pub(crate) async fn get_json(&self, url: &Url) -> Result<JsonReply, ConnectorHttpError> {
         read_json(self.http.get(url.clone())).await
+    }
+
+    /// Reads from the REST API of a service, which may refuse a caller without a `User-Agent`.
+    pub(crate) async fn get_json_with_token(
+        &self,
+        url: &str,
+        token: &str,
+    ) -> Result<JsonReply, ConnectorHttpError> {
+        let url = assert_allowed_connector_url(url)?;
+        let request = self.http.get(url).header(USER_AGENT, "sigo");
+        read_json(request.bearer_auth(token)).await
     }
 
     pub(crate) async fn post_json(

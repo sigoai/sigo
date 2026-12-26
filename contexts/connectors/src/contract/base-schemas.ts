@@ -47,6 +47,10 @@ export const connectorCatalogEntrySchema: z.ZodType<ConnectorCatalogEntry> = z.o
       ),
     ),
   ownWriteTools: z.array(z.string().min(1).max(160)),
+  accessUrl: z
+    .url({ protocol: /^https?$/ })
+    .max(1024)
+    .optional(),
 });
 
 export const mcpFrozenToolSchema: z.ZodType<McpFrozenTool> = z.object({

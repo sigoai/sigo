@@ -14,6 +14,9 @@ use crate::oauth::{
 };
 use crate::service::connections::check_sign_in_request;
 
+/// Time between two looks at what the owner chose on the page of the service.
+const LOOK_INTERVAL_MS: i64 = 5000;
+
 const CODE_EXPIRED: &str =
     "The code was not entered in time. Nothing was changed. Get a new code to try again.";
 
@@ -90,9 +93,20 @@ impl ConnectorsServiceState {
                 invalid_state("This sign-in has ended. Get a new code to sign in again.")
             })?;
         let (mut authorization, next_ask_at) = match pending.state {
-            DeviceSignInState::Done { connection_id } => {
+            DeviceSignInState::Done {
+                connection_id,
+                next_look_at,
+            } => {
+                let next_look_at = self
+                    .look_again(
+                        &id,
+                        (&pending.request, pending.expires_at),
+                        &connection_id,
+                        next_look_at,
+                    )
+                    .await?;
                 return self
-                    .finished_device_sign_in(connection_id, pending.request.bot_id)
+                    .finished_device_sign_in(connection_id, pending.request.bot_id, next_look_at)
                     .await;
             }
             DeviceSignInState::Waiting {
@@ -126,11 +140,19 @@ impl ConnectorsServiceState {
                         return Err(error);
                     }
                 };
+                let nothing_chosen = self.has_no_installation(entry, &connection.id).await;
+                let next_look_at = (nothing_chosen == Some(true))
+                    .then(|| self.clock.now().0.saturating_add(LOOK_INTERVAL_MS));
                 pending.state = DeviceSignInState::Done {
                     connection_id: connection.id.clone(),
+                    next_look_at,
                 };
                 self.save_device_sign_in(id, pending).await?;
-                return Ok(done(connection, grant));
+                return Ok(done(
+                    connection,
+                    grant,
+                    next_look_at.map(|_| LOOK_INTERVAL_MS),
+                ));
             }
             Err(error) => {
                 self.end_device_sign_in(id).await?;
@@ -142,10 +164,63 @@ impl ConnectorsServiceState {
         Ok(waiting(retry_after_ms))
     }
 
+    /// Looks whether the owner has chosen what Sigo may see, when it is time to. Returns when to
+    /// look next.
+    async fn look_again(
+        &self,
+        id: &str,
+        (request, expires_at): (&SignInRequest, i64),
+        connection_id: &str,
+        next_look_at: Option<i64>,
+    ) -> Result<Option<i64>, Trailer> {
+        let now_ms = self.clock.now().0;
+        if next_look_at.is_none_or(|at| now_ms < at) {
+            return Ok(next_look_at);
+        }
+        let entry = self.require_catalog_entry(&request.connector_id)?;
+        let chosen = self.has_no_installation(entry, connection_id).await == Some(false);
+        let next_look_at = (!chosen).then(|| now_ms.saturating_add(LOOK_INTERVAL_MS));
+        self.save_device_sign_in(
+            id.to_owned(),
+            PendingDeviceSignIn {
+                request: request.clone(),
+                expires_at,
+                state: DeviceSignInState::Done {
+                    connection_id: connection_id.to_owned(),
+                    next_look_at,
+                },
+            },
+        )
+        .await?;
+        Ok(next_look_at)
+    }
+
+    /// Whether Sigo's app is installed nowhere that the owner of the connection can reach. `None`
+    /// when the service does not say.
+    async fn has_no_installation(&self, entry: &CatalogEntry, connection_id: &str) -> Option<bool> {
+        let url = &entry.device_sign_in.as_ref()?.installations_url;
+        let store = self.store.clone();
+        let id = connection_id.to_owned();
+        let secret = tokio::task::spawn_blocking(move || store.get_decrypted_secret(&id))
+            .await
+            .ok()?
+            .ok()??;
+        let token = secret.access_token?;
+        let reply = self
+            .http
+            .get_json_with_token(url, token.expose_secret())
+            .await
+            .ok()
+            .filter(|reply| reply.status == 200)?;
+        let count = reply.body.get("total_count")?.as_u64()?;
+        Some(count == 0)
+    }
+
     async fn finished_device_sign_in(
         &self,
         connection_id: String,
         bot_id: Option<String>,
+        next_look_at: Option<i64>,
     ) -> Result<PollConnectorDeviceSignInResponse, Trailer> {
         let store = self.store.clone();
         let id = connection_id.clone();
@@ -163,7 +238,8 @@ impl ConnectorsServiceState {
         let grant = grants
             .into_iter()
             .find(|grant| grant.connection_id == connection_id);
-        Ok(done(connection, grant))
+        let look_after_ms = next_look_at.map(|at| at.saturating_sub(self.clock.now().0).max(0));
+        Ok(done(connection, grant, look_after_ms))
     }
 
     async fn save_device_sign_in(
@@ -209,11 +285,13 @@ fn waiting(retry_after_ms: i64) -> PollConnectorDeviceSignInResponse {
 fn done(
     connection: ConnectionView,
     grant: Option<ConnectionGrant>,
+    choose_access_retry_after_ms: Option<i64>,
 ) -> PollConnectorDeviceSignInResponse {
     PollConnectorDeviceSignInResponse {
         outcome: Some(Outcome::Done(ConnectorDeviceSignInDone {
             connection: Some(connection),
             grant,
+            choose_access_retry_after_ms,
         })),
     }
 }

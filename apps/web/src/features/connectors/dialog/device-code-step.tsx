@@ -20,6 +20,8 @@ export interface DeviceCodeStepProps {
   /** Who will use the connection, such as the name of the Bot. */
   readonly who: string;
   readonly computerName: string;
+  /** The page where the owner chooses repositories: `accessUrl` of the catalog entry. */
+  readonly accessUrl?: string | undefined;
   /** Only for a service that also takes a token. */
   readonly onUseToken?: (() => void) | undefined;
   readonly onCancel: () => void;
@@ -27,7 +29,7 @@ export interface DeviceCodeStepProps {
 
 /**
  * Signing in with a code that the owner enters on the page of the service, on any device
- * (DeskAddConnector: `code`, `codeOpened`, `codeExpired`). Pair it with `useDeviceSignIn`.
+ * (DeskAddConnector: `code`, `codeOpened`, `codeExpired`, `repositories`). Pair it with `useDeviceSignIn`.
  */
 export function DeviceCodeStep({
   name,
@@ -35,16 +37,18 @@ export function DeviceCodeStep({
   again = false,
   who,
   computerName,
+  accessUrl,
   onUseToken,
   onCancel,
 }: DeviceCodeStepProps) {
-  const { phase, restart } = signIn;
+  const { phase, restart, skipChoice } = signIn;
   /** The code whose page was opened. A new code starts over. */
   const [opened, setOpened] = useState<string>();
+  const [choosing, setChoosing] = useState(false);
   const [copied, copy] = useCopied();
   const frame = {
     title: `${again ? "Reconnect" : "Connect"} ${name}`,
-    lead: `Enter this code on ${name}, then choose the repositories ${who} may see.`,
+    lead: `Enter this code on ${name} to sign in.`,
     quiet: onUseToken && { label: "Use a token instead", onPress: onUseToken },
     onCancel,
   } satisfies Partial<StepFrameProps>;
@@ -84,6 +88,28 @@ export function DeviceCodeStep({
           </CodeWell>
         </StepFrame>
       );
+    case "choosing": {
+      const account = phase.connection.externalAccountLabel;
+      const choose = () => {
+        window.open(accessUrl, "_blank", "noopener,noreferrer");
+        setChoosing(true);
+      };
+      return (
+        <StepFrame
+          title={`Choose repositories on ${name}`}
+          lead={`You are signed in${account && ` as ${account}`}, but ${who} can see only public repositories. Install Sigo’s app on ${name} and choose more. Sigo goes on by itself.`}
+          now={choosing ? `Waiting for ${name}…` : undefined}
+          help="You can also do this later: Choose repositories… is in the menu of the connection."
+          button={
+            choosing
+              ? { label: `Open ${name} again`, tone: "soft", onPress: choose }
+              : { label: "Choose repositories", tone: "main", onPress: choose }
+          }
+          cancelLabel="Not now"
+          onCancel={skipChoice}
+        />
+      );
+    }
     case "ended":
       return (
         <StepFrame

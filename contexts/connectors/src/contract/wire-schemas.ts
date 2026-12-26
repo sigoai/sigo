@@ -146,6 +146,8 @@ export type PollConnectorDeviceSignInResponse =
       readonly status: "done";
       readonly connection: ConnectionView;
       readonly grant?: ConnectionGrant | undefined;
+      /** Set while the owner has not chosen what Sigo may see. Poll again after so long. */
+      readonly chooseAccessRetryAfterMs?: number | undefined;
     };
 export const pollConnectorDeviceSignInResponseSchema: z.ZodType<PollConnectorDeviceSignInResponse> =
   z.discriminatedUnion("status", [
@@ -154,6 +156,7 @@ export const pollConnectorDeviceSignInResponseSchema: z.ZodType<PollConnectorDev
       status: z.literal("done"),
       connection: connectionViewSchema,
       grant: connectionGrantSchema.optional(),
+      chooseAccessRetryAfterMs: z.number().int().nonnegative().optional(),
     }),
   ]);
 

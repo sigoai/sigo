@@ -218,6 +218,16 @@ export function ConnectorServiceRows({
                   onChangeLevel={(level) => setGrant.mutate({ connectionId: connection.id, level })}
                 />
                 <div className="flex justify-end gap-0.5">
+                  {row.entry?.accessUrl !== undefined && (
+                    <a
+                      href={row.entry.accessUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={BOT_SETTINGS_TEXT_ACTION_CLASS}
+                    >
+                      Choose repositories…
+                    </a>
+                  )}
                   <button
                     type="button"
                     data-slot="settings-connector-reauth"
@@ -268,6 +278,7 @@ export function ConnectorServiceRows({
           environmentId={environmentId}
           request={signInRequest(codeFor)}
           name={codeFor.name}
+          accessUrl={codeFor.entry?.accessUrl}
           onConnected={(connection) => {
             setCodeFor(null);
             setSigningIn(null);

@@ -59,6 +59,9 @@ message ConnectorCatalogEntry {
   repeated string sign_in = 7;
   // Tools of the server that only change something of the Bot's own.
   repeated string own_write_tools = 8;
+  // The page of the service where the owner chooses what Sigo may see, at any time. Absent where a
+  // sign-in alone decides that.
+  optional string access_url = 9;
 }
 
 message McpFrozenTool {
@@ -244,6 +247,9 @@ message ConnectorDeviceSignInWaiting {
 message ConnectorDeviceSignInDone {
   ConnectionView connection = 1;
   ConnectionGrant grant = 2;
+  // Set while the owner has not chosen anything at ConnectorCatalogEntry.access_url, as far as the
+  // service says. The connection works without it. Poll again after so long to learn of the choice.
+  optional int64 choose_access_retry_after_ms = 3 [jstype = JS_NUMBER];
 }
 
 message ConnectConnectorTokenRequest {

@@ -25,6 +25,9 @@ pub enum FakeCodeAnswer {
 
 #[derive(Default)]
 pub(super) struct DeviceSignInServer {
+    /// The owner has not installed the app anywhere.
+    pub(super) not_installed: bool,
+    pub(super) looks: usize,
     pub(super) answer: FakeCodeAnswer,
     pub(super) requests: Vec<BTreeMap<String, String>>,
     codes: usize,
@@ -36,6 +39,20 @@ impl DeviceSignInServer {
         request: &HttpRequest,
         tokens: &mut BTreeSet<String>,
     ) -> HttpReply {
+        if (request.method.as_str(), request.path.as_str()) == ("GET", "/user/installations") {
+            self.looks += 1;
+            let token = request.header("authorization");
+            let known = token
+                .and_then(|value| value.strip_prefix("Bearer "))
+                .is_some_and(|token| tokens.contains(token));
+            return if !known {
+                HttpReply::error("401 Unauthorized", "unauthorized")
+            } else if request.header("user-agent").is_none() {
+                HttpReply::error("403 Forbidden", "no_user_agent")
+            } else {
+                HttpReply::ok(&json!({ "total_count": u8::from(!self.not_installed) }))
+            };
+        }
         let form: BTreeMap<String, String> = url::form_urlencoded::parse(&request.body)
             .into_owned()
             .collect();

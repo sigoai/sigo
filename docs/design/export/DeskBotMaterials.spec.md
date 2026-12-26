@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:60c9b793704fb3bf`
+- Source hash: `sha256:221a68ea972ef8a0`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -250,6 +250,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Read only”
 - “Looks things up. Can’t change anything.”
 - “Use another account…”
+- “Choose repositories…”
 - “Turn off”
 - “Only for Iris. The sign-in stays on MacBook Pro.”
 - “Broken”

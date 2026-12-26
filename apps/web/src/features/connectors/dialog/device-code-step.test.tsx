@@ -41,6 +41,7 @@ function Step() {
       signIn={signIn}
       who="Iris"
       computerName="MacBook Pro"
+      accessUrl="https://github.com/apps/sigoai/installations/new"
       onUseToken={onUseToken}
       onCancel={() => undefined}
     />
@@ -102,6 +103,34 @@ test("the owner copies the code, opens GitHub, and the connection is there", asy
   const polls = poll.mock.calls.length;
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(poll).toHaveBeenCalledTimes(polls);
+});
+
+test("an owner without repositories chooses them, or leaves it for later", async () => {
+  const choosing = {
+    outcome: { case: "done", value: { connection, chooseAccessRetryAfterMs: 10 } },
+  };
+  poll.mockResolvedValue(choosing);
+  const { unmount } = open();
+  expect(
+    await screen.findByRole("heading", { name: "Choose repositories on GitHub" }),
+  ).toBeVisible();
+  expect(screen.getByText(/^You are signed in as zio-314, but Iris can see only/)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: /^Choose repositories/ }));
+  expect(openPage).toHaveBeenCalledWith(
+    "https://github.com/apps/sigoai/installations/new",
+    "_blank",
+    "noopener,noreferrer",
+  );
+  expect(screen.getByText("Waiting for GitHub…")).toBeVisible();
+  expect(onConnected).not.toHaveBeenCalled();
+  poll.mockResolvedValue({ outcome: { case: "done", value: { connection } } });
+  await waitFor(() => expect(onConnected).toHaveBeenCalledOnce());
+  unmount();
+
+  poll.mockResolvedValue(choosing);
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
+  expect(onConnected).toHaveBeenCalledTimes(2);
 });
 
 test("a code that was not entered in time leads to a new one", async () => {

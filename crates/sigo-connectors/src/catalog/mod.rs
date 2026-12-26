@@ -28,6 +28,8 @@ pub struct CatalogEntry {
     pub sign_in: &'static [&'static str],
     /// Set when `sign_in` has `device_code`.
     pub device_sign_in: Option<DeviceSignIn>,
+    /// Where the owner chooses what Sigo may see, when a sign-in alone does not decide it.
+    pub access_url: Option<Cow<'static, str>>,
     /// Tools that only change something of the Bot's own.
     pub own_write_tools: &'static [&'static str],
     pub account: Option<AccountTool>,
@@ -39,6 +41,8 @@ pub struct DeviceSignIn {
     pub client_id: &'static str,
     pub code_url: Cow<'static, str>,
     pub token_url: Cow<'static, str>,
+    /// Lists the accounts where the owner installed Sigo's app, to a caller with a token.
+    pub installations_url: Cow<'static, str>,
 }
 
 /// The tool of a server that says whose account a sign-in is.
@@ -57,13 +61,18 @@ impl CatalogEntry {
     /// Moves the service to the origin of `server_url`, so a test can put a fake one there.
     pub(crate) fn move_to(&mut self, server_url: &str) {
         self.server_url = Cow::Owned(server_url.to_owned());
-        if let Some(device) = &mut self.device_sign_in {
-            for url in [&mut device.code_url, &mut device.token_url] {
-                if let (Ok(to), Ok(from)) = (Url::parse(server_url), Url::parse(url))
-                    && let Ok(moved) = to.join(from.path())
-                {
-                    *url = Cow::Owned(moved.into());
-                }
+        let device = self.device_sign_in.iter_mut().flat_map(|device| {
+            [
+                &mut device.code_url,
+                &mut device.token_url,
+                &mut device.installations_url,
+            ]
+        });
+        for url in device.chain(&mut self.access_url) {
+            if let (Ok(to), Ok(from)) = (Url::parse(server_url), Url::parse(url))
+                && let Ok(moved) = to.join(from.path())
+            {
+                *url = Cow::Owned(moved.into());
             }
         }
     }
@@ -97,6 +106,7 @@ impl From<&CatalogEntry> for ConnectorCatalogEntry {
             server_url: entry.server_url.clone().into_owned(),
             sign_in: owned(entry.sign_in),
             own_write_tools: owned(entry.own_write_tools),
+            access_url: entry.access_url.clone().map(Cow::into_owned),
         }
     }
 }

@@ -5,12 +5,13 @@ import type { FakeSignIn } from "./fake-connector-sign-in.ts";
 
 /**
  * The device flow of a fake connector service at the paths of GitHub, with the page where the owner
- * enters the code. Errors come with HTTP 200, as from GitHub. The Rust twin is
+ * enters the code and the one where the app is installed. Errors come with HTTP 200, as from GitHub. The Rust twin is
  * `test_support/device.rs`.
  */
 export function createFakeDeviceSignIn(origin: string): FakeSignIn {
   const secrets: string[] = [];
   const tokens = new Set<string>();
+  let installed = false;
   /** By user code: the device code, and whether the owner entered it. */
   const codes = new Map<string, { readonly deviceCode: string; allowed: boolean }>();
 
@@ -64,6 +65,21 @@ export function createFakeDeviceSignIn(origin: string): FakeSignIn {
           });
           return true;
         }
+        case "/user/installations": {
+          const token = request.headers.authorization?.replace(/^Bearer /, "");
+          if (tokens.has(token ?? "")) json(response, 200, { total_count: installed ? 1 : 0 });
+          else json(response, 401, {});
+          return true;
+        }
+        case "/apps/sigoai/installations/new":
+          if (request.method === "POST") installed = true;
+          page(
+            response,
+            installed
+              ? "<h1>Sigo is installed</h1>"
+              : `<h1>Install Sigo</h1><form method="post"><button>Install</button></form>`,
+          );
+          return true;
         case "/login/oauth/access_token":
           json(response, 200, tokenFor(form));
           return true;

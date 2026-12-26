@@ -59,6 +59,8 @@ export interface StepFrameProps {
   readonly quiet?: { readonly label: string; readonly onPress: () => void } | undefined;
   readonly button?: StepButton | undefined;
   readonly onCancel: () => void;
+  /** What leaving is called where there is nothing to cancel. */
+  readonly cancelLabel?: string | undefined;
 }
 
 export function StepFrame({
@@ -70,6 +72,7 @@ export function StepFrame({
   quiet,
   button,
   onCancel,
+  cancelLabel = "Cancel",
 }: StepFrameProps) {
   const helpId = useId();
   const usable = button && !button.disabled && !button.busy;
@@ -124,7 +127,7 @@ export function StepFrame({
         )}
         <span className="flex-1" />
         <button type="button" onClick={onCancel} className={cn(BUTTON, BUTTON_TONE.quiet)}>
-          Cancel
+          {cancelLabel}
         </button>
         {button && (
           <button

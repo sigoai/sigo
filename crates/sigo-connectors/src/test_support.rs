@@ -174,6 +174,31 @@ impl FakeService {
         device.expect("`offer_device_sign_in` comes first").answer = answer;
     }
 
+    /// Whether the owner installed the app, which GitHub asks apart from the sign-in. Installed
+    /// unless said otherwise.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn install_app(&self, installed: bool) {
+        let mut state = self.state.lock_unpoisoned();
+        let device = state.device.as_mut();
+        device
+            .expect("`offer_device_sign_in` comes first")
+            .not_installed = !installed;
+    }
+
+    /// How often somebody asked where the app is installed.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn installation_requests(&self) -> usize {
+        let state = self.state.lock_unpoisoned();
+        let device = state.device.as_ref();
+        device.expect("`offer_device_sign_in` comes first").looks
+    }
+
     /// The form of every request for a code or its token, oldest first.
     ///
     /// # Panics

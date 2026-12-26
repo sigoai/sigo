@@ -180,7 +180,15 @@ test("the owner signs in to GitHub from a Bot with a code (SIGO-1367)", async ({
     await service.getByRole("button", { name: "Authorize Sigo" }).click();
     await expect(service.getByRole("heading", { name: "Your device is connected" })).toBeVisible();
 
-    await expect(dialog).toBeHidden({ timeout: 20_000 });
+    // Signed in, and not installed on any repository yet.
+    const choice = page.getByRole("dialog", { name: "Choose repositories on GitHub" });
+    await expect(choice).toBeVisible({ timeout: 20_000 });
+    await expect(row).toContainText("zio-314 · Read and write", { timeout: 15_000 });
+    const installing = page.context().waitForEvent("page");
+    await choice.getByRole("button", { name: "Choose repositories" }).click();
+    await (await installing).getByRole("button", { name: "Install" }).click();
+
+    await expect(choice).toBeHidden({ timeout: 20_000 });
     await expect(row).toContainText("zio-314 · Read and write", { timeout: 15_000 });
     const { connections } = listConnectorsResponseSchema.parse(
       await (await owner("/api/connectors/list", {})).json(),

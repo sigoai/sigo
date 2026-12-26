@@ -12,6 +12,7 @@ import {
   pollConnectorDeviceSignIn,
   startConnectorDeviceSignIn,
   type ConnectionView,
+  type PollConnectorDeviceSignInResponse,
   type StartConnectorDeviceSignInRequest,
 } from "../client.ts";
 import { invalidateConnectors } from "./queries.ts";
@@ -34,12 +35,16 @@ export type DeviceSignInPhase =
   | { readonly kind: "expired"; readonly code: DeviceCode }
   /** It ended without a connection, or never got a code. Nothing was changed. */
   | { readonly kind: "ended"; readonly error: Error }
+  /** Connected, but the owner has not chosen yet what Sigo may see on the page of the service. */
+  | { readonly kind: "choosing"; readonly connection: ConnectionView }
   | { readonly kind: "done"; readonly connection: ConnectionView };
 
 export interface DeviceSignIn {
   readonly phase: DeviceSignInPhase;
   /** Gets a new code. The one before it connects nothing any more. */
   readonly restart: () => void;
+  /** Leaves the choice for later. */
+  readonly skipChoice: () => void;
 }
 
 async function getCode(rpc: DaemonRpcClient, request: StartConnectorDeviceSignInRequest) {
@@ -60,6 +65,9 @@ function isOver(error: Error | null): error is Error {
 /**
  * Signs in with a code while it is mounted: it gets one, then asks the computer how it goes until
  * the owner entered the code somewhere. Nobody asks after it unmounted, so nothing is connected.
+ *
+ * `onConnected` runs once there is nothing left to do here. A connection that waits for a choice is
+ * in the list of Connectors already, so closing the step then loses nothing.
  */
 export function useDeviceSignIn(
   key: string,
@@ -97,34 +105,47 @@ export function useDeviceSignIn(
     refetchIntervalInBackground: true,
     refetchInterval({ state }) {
       if (state.status === "error") return isOver(state.error) ? false : UNREACHABLE_RETRY_MS;
-      return state.data?.status === "waiting" ? state.data.retryAfterMs : false;
+      return nextPollIn(state.data) ?? false;
     },
     refetchOnWindowFocus: ({ state }) =>
-      state.data?.status === "waiting" && !isOver(state.error) ? "always" : false,
+      nextPollIn(state.data) !== undefined && !isOver(state.error) ? "always" : false,
   });
 
-  const connection = polled.data?.status === "done" ? polled.data.connection : undefined;
-  const connected = useEffectEvent((made: ConnectionView) => {
-    void invalidateConnectors(queryClient, key);
-    onConnected(made);
-  });
+  const done = polled.data?.status === "done" ? polled.data : undefined;
+  const connectionId = done?.connection.id;
+  const listed = useEffectEvent(() => void invalidateConnectors(queryClient, key));
   useEffect(() => {
-    if (connection) connected(connection);
-  }, [connection]);
+    if (connectionId !== undefined) listed();
+  }, [connectionId]);
+
+  const finished = done !== undefined && done.chooseAccessRetryAfterMs === undefined;
+  const connected = useEffectEvent(() => done && onConnected(done.connection));
+  useEffect(() => {
+    if (finished) connected();
+  }, [finished]);
 
   return {
-    phase: phaseOf(started.data, started.error, polled.error, connection),
+    phase: phaseOf(started.data, started.error, polled.error, done),
     restart: () => setAttempt((count) => count + 1),
+    skipChoice: () => done && onConnected(done.connection),
   };
+}
+
+/** Undefined when nothing is left to ask. */
+function nextPollIn(answer: PollConnectorDeviceSignInResponse | undefined): number | undefined {
+  return answer?.status === "waiting" ? answer.retryAfterMs : answer?.chooseAccessRetryAfterMs;
 }
 
 function phaseOf(
   code: DeviceCode | undefined,
   startError: Error | null,
   pollError: Error | null,
-  connection: ConnectionView | undefined,
+  done: Extract<PollConnectorDeviceSignInResponse, { status: "done" }> | undefined,
 ): DeviceSignInPhase {
-  if (connection) return { kind: "done", connection };
+  if (done) {
+    const kind = done.chooseAccessRetryAfterMs === undefined ? "done" : "choosing";
+    return { kind, connection: done.connection };
+  }
   if (startError) return { kind: "ended", error: startError };
   if (!code) return { kind: "starting" };
   if (!isOver(pollError)) return { kind: "code", code };

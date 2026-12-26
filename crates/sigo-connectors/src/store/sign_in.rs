@@ -45,6 +45,8 @@ pub(crate) enum DeviceSignInState {
     },
     Done {
         connection_id: String,
+        /// When to look again whether the owner chose what Sigo may see. `None` once they did.
+        next_look_at: Option<i64>,
     },
 }
 

@@ -11,6 +11,7 @@ export function DeviceSignInDialog({
   environmentId,
   request,
   name,
+  accessUrl,
   onConnected,
   onClose,
 }: {
@@ -18,6 +19,7 @@ export function DeviceSignInDialog({
   readonly request: StartConnectorDeviceSignInRequest;
   /** Name of the service. */
   readonly name: string;
+  readonly accessUrl: string | undefined;
   readonly onConnected: (connection: ConnectionView) => void;
   readonly onClose: () => void;
 }) {
@@ -32,6 +34,7 @@ export function DeviceSignInDialog({
           again={request.reconnectConnectionId !== undefined}
           who="this Bot"
           computerName="this computer"
+          accessUrl={accessUrl}
           onUseToken={onClose}
           onCancel={onClose}
         />

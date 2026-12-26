@@ -78,6 +78,7 @@ export function decodeProtoCatalogEntry(proto: ProtoConnectorCatalogEntry): Conn
     serverUrl: proto.serverUrl,
     signIn: proto.signIn,
     ownWriteTools: proto.ownWriteTools,
+    ...(proto.accessUrl !== undefined && { accessUrl: proto.accessUrl }),
   });
 }
 
@@ -215,11 +216,12 @@ export function decodeProtoPollDeviceSignInResponse(
   if (!outcome.value?.connection) {
     throw new Error("PollConnectorDeviceSignInResponse omitted its outcome.");
   }
-  const { connection, grant } = outcome.value;
+  const { connection, grant, chooseAccessRetryAfterMs } = outcome.value;
   return {
     status: "done",
     connection: decodeProtoConnectionView(connection),
     ...(grant !== undefined && { grant: decodeProtoConnectionGrant(grant) }),
+    ...(chooseAccessRetryAfterMs !== undefined && { chooseAccessRetryAfterMs }),
   };
 }
 

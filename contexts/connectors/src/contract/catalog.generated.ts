@@ -15,10 +15,15 @@ export const CONNECTOR_CATALOG: readonly ConnectorCatalogEntry[] = [
       "device_code",
       "token"
     ],
+    "accessUrl": "https://github.com/apps/sigoai/installations/new",
     "ownWriteTools": [
       "add_comment_to_pending_review",
+      "add_issue_comment",
+      "add_reply_to_pull_request_comment",
       "create_branch",
-      "sub_issue_write"
+      "issue_write",
+      "sub_issue_write",
+      "update_issue_comment"
     ]
   },
   {
