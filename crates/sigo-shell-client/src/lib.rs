@@ -1,4 +1,4 @@
-//! Layer 3 unified multi-Computer workbench projection crate for Sigo Desktop (ADR-0087, SIGO-1116).
+//! Layer 4 unified multi-Computer workbench projection crate for Sigo Desktop (ADR-0087, SIGO-1116).
 //!
 //! Pure Rust with zero `nsh` dependencies and no `unsafe`. Consumes directory,
 //! layout, Inbox, and account/service metadata across local and remote Computers, and emits
@@ -7,15 +7,18 @@
 
 mod coalesce;
 mod computer_place;
+pub mod computers;
 mod error;
 mod features;
 pub mod files;
 mod inbox;
+mod layout;
 mod palette;
 mod ports;
 mod projection;
 mod sidebar_chrome;
 mod slices;
+pub mod workbench;
 
 pub use coalesce::{
     FRAME_COALESCE_INTERVAL_MS, MetadataCoalescer, TITLE_COALESCE_INTERVAL_MS,
@@ -37,6 +40,10 @@ pub use files::{
 pub use inbox::{
     INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, operation_approval_state,
     project_unified_inbox, shown_agent_state,
+};
+pub use layout::{
+    CloseKind, CloseQuestion, CloseQuestions, LayoutActionError, LayoutEffect, LayoutShellIntent,
+    LayoutTarget, PaneAttention, StaleCloseQuestion, pane_to_close, terminal_at, terminal_launch,
 };
 pub use palette::{
     PaletteCommandInput, PaletteGroupId, PaletteInsidePaneInput, PaletteInsideTabInput,

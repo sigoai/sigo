@@ -1,100 +1,125 @@
-//! Project the current Computer directory and navigation state for NSH.
-
-use super::{
-    ComputerEntrySnapshot, ComputerInboxEntrySnapshot, ComputerListing, ComputerSessionEntry,
-    ComputersSnapshot, ComputersState,
+//! Convert domain identifiers to NSH values at the Desktop boundary.
+use crate::bindings::computers::snapshot::{
+    ComputerActionsSnapshot, ComputerEntrySnapshot, ComputerInboxEntrySnapshot,
+    ComputerNavigationSnapshot, ComputerSpaceSnapshot, ComputerStatus, ComputersSnapshot,
 };
-use crate::bindings::computers::snapshot::ComputerNavigationSnapshot;
-use sigo_environment_client::EnvironmentCatalog;
-use sigo_types::id::TerminalId;
+use sigo_shell_client::computers as client;
 
-impl ComputersState {
-    pub(super) fn build_snapshot(&self) -> ComputersSnapshot {
-        let mut entries: Vec<ComputerEntrySnapshot> = self
-            .computers
-            .values()
-            .map(ComputerSessionEntry::to_snapshot)
-            .collect();
-        // Keep `This computer` first, then remote computers sorted by display name (`DP-035`).
-        entries.sort_by(|a, b| {
-            b.is_self
-                .cmp(&a.is_self)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-                .then_with(|| a.environment_id.as_ref().cmp(b.environment_id.as_ref()))
-        });
-
-        let (settings_only, entries) = entries.into_iter().partition(|entry| {
-            self.computers
-                .get(entry.environment_id.as_ref())
-                .is_some_and(|session| session.settings_only(self.shows_development))
-        });
-
-        let mut inbox = Vec::new();
-        for entry in self.computers.values() {
-            for item in &entry.inbox.entries {
-                let space_name = entry
-                    .catalog
-                    .as_ref()
-                    .and_then(|cat| find_space_name_for_terminal(cat, &item.terminal_id))
-                    .unwrap_or_default();
-                inbox.push(ComputerInboxEntrySnapshot {
-                    environment_id: entry.environment_id.clone().into(),
-                    computer_name: entry.name.clone(),
-                    core_id: item.core_id.clone().into(),
-                    terminal_id: item.terminal_id.clone().into(),
-                    title: item.title.clone(),
-                    agent: item.agent.clone(),
-                    state: item.state.as_str().into(),
-                    group: item.group.clone(),
-                    space_name,
-                });
-            }
-        }
-
-        let (remove_confirm_environment_id, remove_confirm_name) = match &self.remove_confirm {
-            Some(pending) => (Some(pending.environment_id.clone()), pending.name.clone()),
-            None => (None, String::new()),
-        };
-
-        let can_go_back = self.history_index > 0;
-        let can_go_forward = self.history_index + 1 < self.history.len();
-
-        ComputersSnapshot {
-            signed_in: self.listing != ComputerListing::SignedOut,
-            listed: self.listing == ComputerListing::Listed,
-            quota: self.quota,
-            active_environment_id: self.active_environment_id.clone().into(),
-            active_space_id: self.active_space_id.clone().into(),
-            active_pane_id: self.active_pane_id.clone().into(),
-            active_terminal_id: self.active_terminal_id.clone().into(),
-            navigation: ComputerNavigationSnapshot {
-                opening: self.opening_environment_id.is_some(),
-                opening_environment_id: self.opening_environment_id.clone().into(),
-                can_go_back,
-                can_go_forward,
-            },
-            remove_confirm_environment_id: remove_confirm_environment_id.into(),
-            remove_confirm_name,
-            computers: entries,
-            settings_only,
-            inbox,
-            conflict: self.place.to_snapshot().map(Into::into),
+impl From<client::ComputerStatus> for ComputerStatus {
+    fn from(status: client::ComputerStatus) -> Self {
+        match status {
+            client::ComputerStatus::Online => Self::Online,
+            client::ComputerStatus::Offline => Self::Offline,
+            client::ComputerStatus::Connecting => Self::Connecting,
+            client::ComputerStatus::PendingApproval => Self::PendingApproval,
+            client::ComputerStatus::Refused => Self::Refused,
+            client::ComputerStatus::UpdateComputer => Self::UpdateComputer,
+            client::ComputerStatus::UpdateApp => Self::UpdateApp,
         }
     }
 }
 
-fn find_space_name_for_terminal(
-    catalog: &EnvironmentCatalog,
-    terminal_id: &TerminalId,
-) -> Option<String> {
-    for target in &catalog.targets {
-        for space in &target.spaces {
-            for tab in &space.tabs {
-                if tab.panes.iter().any(|p| &p.terminal_id == terminal_id) {
-                    return Some(space.name.clone());
-                }
-            }
+impl ComputerStatus {
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Online => "online",
+            Self::Offline => "offline",
+            Self::Connecting => "connecting",
+            Self::PendingApproval => "pending_approval",
+            Self::Refused => "refused",
+            Self::UpdateComputer => "update_computer",
+            Self::UpdateApp => "update_app",
         }
     }
-    None
+}
+
+impl From<client::ComputerEntrySnapshot> for ComputerEntrySnapshot {
+    fn from(entry: client::ComputerEntrySnapshot) -> Self {
+        let (verification_code, pending_expires_at_ms) = entry
+            .approval
+            .map(|approval| (approval.verification_code, approval.expires_at_ms))
+            .unwrap_or_default();
+        Self {
+            environment_id: entry.environment_id.into(),
+            name: entry.name,
+            is_self: entry.origin.is_local(),
+            development: entry.development,
+            status: entry.status.into(),
+            service_online: entry.service_online,
+            last_seen_at_ms: entry.last_seen_at_ms,
+            latency_ms: entry.latency_ms,
+            generation: entry.generation,
+            verification_code,
+            pending_expires_at_ms,
+            status_message: entry.status.message().to_owned(),
+            actions: ComputerActionsSnapshot {
+                can_create: entry.actions.can_create,
+                can_remove: entry.actions.can_remove,
+            },
+            spaces: entry
+                .spaces
+                .into_iter()
+                .map(|space| ComputerSpaceSnapshot {
+                    id: space.id.into(),
+                    name: space.name,
+                    core_id: space.core_id.into(),
+                    checkout_directory: space.checkout_directory,
+                    first_terminal_id: space.first_terminal_id.into(),
+                })
+                .collect(),
+            terminal_count: entry.terminal_count,
+            update_by: entry.update_by,
+        }
+    }
+}
+
+impl From<client::ComputersSnapshot> for ComputersSnapshot {
+    fn from(snapshot: client::ComputersSnapshot) -> Self {
+        let active = snapshot.active;
+        let (remove_confirm_environment_id, remove_confirm_name) = snapshot
+            .pending_removal
+            .map(|(id, name)| (Some(id), name))
+            .unwrap_or_default();
+        Self {
+            signed_in: snapshot.listing != client::ComputerListing::SignedOut,
+            listed: snapshot.listing == client::ComputerListing::Listed,
+            quota: snapshot.quota,
+            active_environment_id: active
+                .as_ref()
+                .map(|target| target.environment_id.clone())
+                .into(),
+            active_space_id: active
+                .as_ref()
+                .and_then(|target| target.space_id.clone())
+                .into(),
+            active_pane_id: active.as_ref().map(|target| target.pane_id.clone()).into(),
+            active_terminal_id: active.map(|target| target.terminal_id).into(),
+            navigation: ComputerNavigationSnapshot {
+                opening: snapshot.navigation.opening_environment_id.is_some(),
+                opening_environment_id: snapshot.navigation.opening_environment_id.into(),
+                can_go_back: snapshot.navigation.can_go_back,
+                can_go_forward: snapshot.navigation.can_go_forward,
+            },
+            remove_confirm_environment_id: remove_confirm_environment_id.into(),
+            remove_confirm_name,
+            computers: snapshot.computers.into_iter().map(Into::into).collect(),
+            settings_only: snapshot.settings_only.into_iter().map(Into::into).collect(),
+            inbox: snapshot
+                .inbox
+                .into_iter()
+                .map(|item| ComputerInboxEntrySnapshot {
+                    environment_id: item.environment_id.into(),
+                    computer_name: item.computer_name,
+                    core_id: item.core_id.into(),
+                    terminal_id: item.terminal_id.into(),
+                    title: item.title,
+                    agent: item.agent,
+                    state: item.state.as_str().into(),
+                    group: item.group,
+                    space_name: item.space_name,
+                })
+                .collect(),
+            conflict: snapshot.conflict.map(Into::into),
+        }
+    }
 }

@@ -6,17 +6,16 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
 use sigo_environment_client::EnvironmentClient;
 use sigo_layout_client::{
-    EnvironmentLayoutTransport, LayoutClient, LayoutClientConfig, LayoutClientError,
-    LayoutWatchHub, MemoryClosedHistoryStore, TerminalLaunch,
+    LayoutClient, LayoutClientConfig, LayoutClientError, LayoutWatchHub, MemoryClosedHistoryStore,
+    TerminalLaunch,
 };
 use sigo_types::error::codes;
 use tokio::sync::OwnedMutexGuard;
 use tokio::time::timeout;
 
-use super::{LayoutController, LayoutShellSnapshot};
+use super::{LayoutController, LayoutShellSnapshot, LayoutTarget};
 use crate::computers::ComputersManager;
 use crate::state::ShellError;
 use crate::workbench::{
@@ -25,14 +24,6 @@ use crate::workbench::{
 
 /// How long to wait for the layout to show a Space that the core has just created.
 const SPACE_ARRIVAL: Duration = Duration::from_secs(5);
-
-/// The core that has the Space or terminal of an intent. Their ids can repeat across cores.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LayoutTarget {
-    pub environment_id: EnvironmentId,
-    pub core_id: CoreId,
-}
 
 /// The layout client of one edit: that of the target in front, or one in the background that lives
 /// only for the edit.
@@ -49,53 +40,16 @@ impl LayoutController {
 
     /// The layout stream of `env`, or `None` while the window is closed.
     pub(crate) fn watch_hub(&self, env: &EnvironmentClient) -> Option<LayoutWatchHub> {
-        let mut hubs = self
-            .inner
-            .watch_hubs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !self.inner.workbench.window_demand().is_open() {
-            return None;
-        }
-        if let Some((_, hub)) = hubs.iter().find(|(owner, _)| owner.same_client(env)) {
-            return Some(hub.clone());
-        }
-        let hub = LayoutWatchHub::start(
-            Arc::new(EnvironmentLayoutTransport::new(env.clone())),
-            LayoutClientConfig::default().watch_retry_delay,
-        );
-        hubs.push((env.clone(), hub.clone()));
-        Some(hub)
+        self.inner.sessions.watch_hub(env)
     }
 
     /// Ends the layout stream of a client that is no longer used.
     pub(crate) async fn release_watch_hub(&self, env: &EnvironmentClient) {
-        let released = {
-            let mut hubs = self
-                .inner
-                .watch_hubs
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            hubs.iter()
-                .position(|(owner, _)| owner.same_client(env))
-                .map(|index| hubs.swap_remove(index).1)
-        };
-        if let Some(hub) = released {
-            hub.shutdown().await;
-        }
+        self.inner.sessions.release_watch_hub(env).await;
     }
 
     pub(super) async fn release_watch_hubs(&self) {
-        let released = std::mem::take(
-            &mut *self
-                .inner
-                .watch_hubs
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        );
-        for (_, hub) in released {
-            hub.shutdown().await;
-        }
+        self.inner.sessions.release_watch_hubs().await;
     }
 
     fn is_in_front(&self, target: &LayoutTarget) -> bool {
@@ -114,7 +68,7 @@ impl LayoutController {
         {
             return Ok(ReachableComputer {
                 env: local,
-                own_computer: true,
+                origin: sigo_environment_client::ComputerOrigin::Local,
                 name: String::new(),
             });
         }
@@ -203,7 +157,7 @@ impl LayoutController {
             });
         };
         let handle = self.target_core(target).await?;
-        let turn = Arc::clone(&self.inner.background_edit).lock_owned().await;
+        let turn = self.inner.sessions.background_edit().await;
         Ok(LayoutEdit {
             client: self.background_client(&handle).await?,
             background: Some((handle, turn)),
@@ -312,7 +266,7 @@ impl LayoutController {
         env: &EnvironmentClient,
     ) {
         let Some(front) = self.inner.workbench.connected_core().filter(|front| {
-            !front.own_computer
+            !front.origin.is_local()
                 && &front.environment_id == environment_id
                 && !front.env.same_client(env)
         }) else {
@@ -325,7 +279,7 @@ impl LayoutController {
                 .layout_target(
                     ReachableComputer {
                         env: env.clone(),
-                        own_computer: false,
+                        origin: sigo_environment_client::ComputerOrigin::Remote,
                         name: front.computer_name.clone(),
                     },
                     Some(&front.core_id),
@@ -341,7 +295,7 @@ impl LayoutController {
     /// Returns to this Computer when the Computer in front left the account.
     pub(crate) async fn leave_missing_computers(&self, listed: &BTreeSet<EnvironmentId>) {
         let missing = |handle: &ConnectedCoreHandle| {
-            !handle.own_computer && !listed.contains(&handle.environment_id)
+            !handle.origin.is_local() && !listed.contains(&handle.environment_id)
         };
         if !self
             .inner

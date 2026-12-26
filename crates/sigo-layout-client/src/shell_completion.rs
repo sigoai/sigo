@@ -3,13 +3,13 @@
 use sigo_types::id::{CoreId, PaneId, TabId, TerminalId};
 use std::collections::BTreeMap;
 
+use crate::{LayoutIntent, LayoutModel, LayoutSceneView};
 use sigo_environment_client::{
     DirectoryFreshnessKind, EnvironmentClient, EnvironmentStreamEvent, ProjectedTerminalInfo,
 };
-use sigo_layout_client::{LayoutIntent, LayoutModel, LayoutSceneView};
 
 #[derive(Default)]
-pub(super) struct ShellCompletions {
+pub struct ShellCompletions {
     environment: Option<EnvironmentClient>,
     cores: BTreeMap<CoreId, CoreCompletions>,
 }
@@ -131,7 +131,7 @@ impl CoreCompletions {
 }
 
 impl ShellCompletions {
-    pub(super) fn ingest(&mut self, env: &EnvironmentClient, event: &EnvironmentStreamEvent) {
+    pub fn ingest(&mut self, env: &EnvironmentClient, event: &EnvironmentStreamEvent) {
         if !self
             .environment
             .as_ref()
@@ -219,7 +219,7 @@ impl ShellCompletions {
         self.cores.get_mut(core_id)
     }
 
-    pub(super) fn take_matches(
+    pub fn take_matches(
         &mut self,
         env: &EnvironmentClient,
         view: &LayoutSceneView,
@@ -230,7 +230,7 @@ impl ShellCompletions {
             })
     }
 
-    pub(super) fn update_claim(
+    pub fn update_claim(
         &mut self,
         env: &EnvironmentClient,
         core_id: &CoreId,
@@ -244,8 +244,8 @@ impl ShellCompletions {
 
 #[cfg(test)]
 mod tests {
+    use crate::VersionedLayoutDocument;
     use serde_json::json;
-    use sigo_layout_client::VersionedLayoutDocument;
 
     use super::*;
 

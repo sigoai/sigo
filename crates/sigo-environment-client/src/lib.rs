@@ -10,6 +10,7 @@ mod bots;
 mod carrier;
 mod client;
 mod core_mgmt;
+mod desktop_relay;
 mod error;
 mod files;
 mod inbox_handoff;
@@ -19,6 +20,7 @@ mod model_access;
 mod power;
 mod proto_edge;
 mod reconnect;
+mod target;
 #[cfg(feature = "test-support")]
 mod test_support;
 mod transport;
@@ -45,6 +47,7 @@ pub use core_mgmt::{
     ProjectedMachineTargetInfo, ProjectedShellCompletionInfo, ProjectedTerminalInfo,
     ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo, ReadyExplainer,
 };
+pub use desktop_relay::{DesktopRelay, RelayAccountPort, RemoteAccess, end_trust_on, watch_relay};
 pub use error::{CallError, ChannelError, EnvironmentClientError};
 pub use files::{
     FilesAgentWriteInfo, FilesChangeEntryInfo, FilesChangeStatusInfo, FilesChangesSnapshotInfo,
@@ -88,6 +91,7 @@ pub use sigo_environment_machine::{
 };
 pub use sigo_host_state::SocketEndpoint;
 pub use sigo_types::error::ErrorKind;
+pub use target::{ComputerOrigin, ConnectedCoreHandle, CoreLocation, ReachableComputer};
 #[cfg(feature = "test-support")]
 pub use test_support::{
     ConnectedFakeHost, FakeHost, HandoffReport, handoff_reply, local_environment_reply,

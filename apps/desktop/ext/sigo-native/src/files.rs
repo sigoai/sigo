@@ -334,12 +334,13 @@ struct DesktopFilesConnector {
 impl DesktopFilesConnector {
     /// A Remote machine has its own name; any other core has that of its Computer.
     fn computer_name(&self, target: &FilesTarget) -> String {
-        let machine = self
-            .workbench
-            .connected_core()
-            .filter(|core| core.machine_target && &core.core_id == target.core_id());
-        if let Some(machine) = machine {
-            return machine.core_name;
+        let machine = self.workbench.connected_core().filter(|core| {
+            &core.core_id == target.core_id() && &core.environment_id == target.environment_id()
+        });
+        if let Some(sigo_environment_client::CoreLocation::Machine { name }) =
+            machine.map(|core| core.location)
+        {
+            return name;
         }
         let computers = self.computers.snapshot().computers;
         computers

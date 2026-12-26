@@ -31,7 +31,7 @@ enum StoredClosedHistory {
 
 impl FileClosedHistoryStore {
     pub(super) fn new(handle: &ConnectedCoreHandle) -> Self {
-        let state_dir = if handle.machine_target {
+        let state_dir = if handle.location.is_machine() {
             let id = Sha256::digest(handle.core_id.as_str().as_bytes());
             handle
                 .state_dir
@@ -81,7 +81,7 @@ impl ClosedHistoryStore for FileClosedHistoryStore {
 /// Where the last Space of a target is kept: its core ID, after its Computer when that is another
 /// one, because core IDs repeat across Computers.
 pub(super) fn last_space_key(handle: &ConnectedCoreHandle) -> String {
-    if handle.own_computer {
+    if handle.origin.is_local() {
         handle.core_id.to_string()
     } else {
         format!("{}/{}", handle.environment_id, handle.core_id)

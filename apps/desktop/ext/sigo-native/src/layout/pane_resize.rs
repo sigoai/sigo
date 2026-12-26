@@ -46,12 +46,8 @@ impl LayoutController {
     /// Whether the arrow keys, Enter and Escape belong to Resize mode right now.
     #[cfg(target_os = "macos")]
     pub(crate) fn is_resizing_pane(&self) -> bool {
-        self.current_client().is_some_and(|client| {
-            client
-                .snapshot()
-                .pane_resize
-                .is_some_and(|resize| !resize.is_saving())
-        })
+        self.current_client()
+            .is_some_and(|client| client.snapshot().is_resizing_pane())
     }
 
     /// The pane being resized and where everything on a stage of this size is.
@@ -60,28 +56,17 @@ impl LayoutController {
         &self,
         stage: sigo_layout_client::StageSize,
     ) -> Option<(PaneId, sigo_layout_client::SolvedLayoutGeometry)> {
-        let view = self.current_client()?.snapshot();
-        let resize = view.pane_resize.as_ref()?;
-        let tab = view.model.tab(&resize.space_id, &resize.tab_id)?;
-        let geometry = sigo_layout_client::solve_layout_geometry_with_overrides(
-            &tab.root,
-            stage,
-            None,
-            &resize.preview_weights(),
-        );
-        Some((resize.pane_id.clone(), geometry))
+        self.current_client()?
+            .snapshot()
+            .pane_resize_geometry(stage)
     }
 
     pub(crate) fn begin_pane_resize(&self, pane_id: Option<&PaneId>) -> LayoutShellSnapshot {
         let Some(client) = self.current_client() else {
             return self.snapshot();
         };
-        if let Some(pane_id) = pane_id {
-            client.focus_pane(pane_id);
-        }
-        let writer_mode = self.infer_writer_mode(&client.snapshot());
-        client.begin_pane_resize(pane_id, writer_mode);
-        self.publish_if_changed(&client.snapshot())
+        let view = client.start_keyboard_resize(pane_id, |scene| self.infer_writer_mode(scene));
+        self.publish_if_changed(&view)
     }
 
     pub(crate) fn step_pane_resize(&self, direction: SplitDirection) -> LayoutShellSnapshot {
