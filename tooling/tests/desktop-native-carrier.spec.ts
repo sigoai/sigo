@@ -317,9 +317,9 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       `/?bot=${created.bot.id}&env=${created.bot.environmentId}`,
     );
 
-    // 2. Open Bot settings -> add MCP Connector + Routine over carrier.
-    await clickWebViewSelector(session, '[data-slot="bot-header-capsule"]');
-    await clickWebViewButtonByText(session, "Bot settings");
+    // 2. Open the Settings of Bot home -> add MCP Connector + Routine over carrier.
+    await clickWebViewSelector(session, '[data-slot="bot-home-toggle"]');
+    await clickWebViewButtonByText(session, "Settings");
 
     await clickWebViewSelector(session, '[data-slot="mcp-add-toggle"]');
     await setWebViewInputValue(session, '[data-slot="mcp-url-input"]', mcp.url);

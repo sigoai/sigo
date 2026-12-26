@@ -8,6 +8,7 @@ import {
   DensityPreference,
   DesktopBridgeActionError,
   encodeNativeToWeb,
+  RightPanelState,
   SensitiveActionErrorCode,
   ThemePreference,
   type DesktopBridgeFocusEvent,
@@ -265,6 +266,8 @@ describe("createDesktopBridgeClient", () => {
     client.onNavigate((e) => navigated.push(e));
     client.onCloseTab((id) => closed.push(id));
     client.onSyncPreferences((p) => syncedPrefs.push(p));
+    const toggled: string[] = [];
+    client.onToggleRightPanel((tabId) => toggled.push(tabId));
     client.onSyncShortcuts((s) => syncedShortcuts.push(s));
     client.onFocusSurface((f) => focused.push(f));
     client.onFocusState((s) => focusStates.push(s));
@@ -288,6 +291,10 @@ describe("createDesktopBridgeClient", () => {
       peek: true,
     });
     client.reportWebRoute({ tabId: "tab-1", route: "/?workspaces=ws-1", title: "WS", peek: false });
+    client.reportRightPanel({ tabId: "tab-1", state: "bot-home-closed" });
+    expect(sent.at(-1)?.payload).toMatchObject({
+      value: { tabId: "tab-1", state: RightPanelState.BOT_HOME_CLOSED },
+    });
     client.updatePreferences({ theme: "light", density: "compact", reducedMotion: true });
     client.updateShortcuts('{"version":3}');
     client.notifyWebSurfaceReady("/?workspaces=ws-1", 1);
@@ -296,6 +303,7 @@ describe("createDesktopBridgeClient", () => {
       "openLivePreview",
       "openTerminalPane",
       "reportWebRoute",
+      "reportRightPanel",
       "updatePreferences",
       "updateShortcuts",
       "webSurfaceReady",
@@ -359,6 +367,9 @@ describe("createDesktopBridgeClient", () => {
       },
     ]);
     expect(focusStates).toEqual([{ pageFocused: false, generation: 3 }]);
+
+    deliver({ requestId: "", payload: { case: "toggleRightPanel", value: { tabId: "tab-1" } } });
+    expect(toggled).toEqual(["tab-1"]);
 
     client.dispose();
   });

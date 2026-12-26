@@ -52,9 +52,9 @@ test.describe("Bot runtime credential health and repair cards (SIGO-807)", () =>
       await newBotDialog.getByRole("button", { name: /^Create/ }).click();
       await expect(newBotDialog).toBeHidden();
 
-      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await page.locator('[data-slot="bot-home-toggle"]').click();
       const homePanel = page.locator('[data-slot="bot-home-panel"]');
-      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await homePanel.getByRole("tab", { name: "Settings" }).click();
       const section = homePanel.locator('[data-slot="bot-model-settings"]');
       await expect(section).toBeVisible();
 
@@ -75,7 +75,7 @@ test.describe("Bot runtime credential health and repair cards (SIGO-807)", () =>
       await expect(addDialog).toBeHidden();
 
       // Close settings panel and verify Iris answers with the initial key.
-      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await page.locator('[data-slot="bot-home-toggle"]').click();
       const composer = page.getByLabel("Message Iris");
       await expect(composer).toBeVisible();
       await composer.fill("Ping before revocation");

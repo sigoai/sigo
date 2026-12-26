@@ -71,7 +71,7 @@ const sampleDocs: readonly BotDocument[] = [
   },
 ];
 
-describe("BotHomePanel settings view (DeskBotChat panel=settings)", () => {
+describe("BotHomePanel settings view (DeskBotMaterials view=settings)", () => {
   function renderSettings(overrides: Partial<Parameters<typeof BotHomePanel>[0]> = {}) {
     const handlers = {
       onTogglePause: vi.fn(),
@@ -79,6 +79,7 @@ describe("BotHomePanel settings view (DeskBotChat panel=settings)", () => {
       onDelete: vi.fn(),
       onOpenMigration: vi.fn(),
     };
+    const onViewChange = vi.fn();
     render(
       <BotHomePanel
         environmentId="env_test"
@@ -91,37 +92,40 @@ describe("BotHomePanel settings view (DeskBotChat panel=settings)", () => {
         deletingBot={false}
         onSelectTask={() => undefined}
         onSaveDocument={async () => undefined}
-        initialSettingsOpen
+        view={{ tab: "settings" }}
+        onViewChange={onViewChange}
+        onWrite={() => undefined}
         {...handlers}
         {...overrides}
       />,
     );
-    return handlers;
+    return { ...handlers, onViewChange };
   }
 
-  test("shows Settings and returns home using the header Back button", async () => {
+  test("Settings is one of three tabs, which the arrow keys move between", async () => {
     const user = userEvent.setup();
-    renderSettings();
+    const { onViewChange } = renderSettings();
 
-    expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
-    expect(screen.queryByRole("tablist", { name: "Home" })).toBeNull();
-    for (const section of ["Autonomy", "Advanced"]) {
+    const settings = screen.getByRole("tab", { name: "Settings", selected: true });
+    for (const section of ["Working alone", "Computer"]) {
       expect(screen.getByRole("region", { name: section })).toBeTruthy();
     }
-
-    await user.click(screen.getByRole("button", { name: "Back to Home" }));
-    expect(screen.getByRole("tablist", { name: "Home" })).toBeTruthy();
+    settings.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(onViewChange).toHaveBeenLastCalledWith({ tab: "tasks" });
+    await user.click(screen.getByRole("tab", { name: "Materials" }));
+    expect(onViewChange).toHaveBeenLastCalledWith({ tab: "materials" });
   });
 
   test("Pause and Delete live in the More menu, and Delete still asks for confirmation", async () => {
     const user = userEvent.setup();
     const { onTogglePause, onDelete } = renderSettings();
 
-    await user.click(screen.getByRole("button", { name: "More actions for Iris" }));
+    await user.click(screen.getByRole("button", { name: "More for Iris" }));
     await user.click(screen.getByRole("menuitem", { name: "Pause Bot" }));
     expect(onTogglePause).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole("button", { name: "More actions for Iris" }));
+    await user.click(screen.getByRole("button", { name: "More for Iris" }));
     await user.click(screen.getByRole("menuitem", { name: "Delete Bot" }));
     expect(onDelete).not.toHaveBeenCalled();
     const confirm = await screen.findByRole("alertdialog");
@@ -130,10 +134,10 @@ describe("BotHomePanel settings view (DeskBotChat panel=settings)", () => {
     expect(onDelete).toHaveBeenCalledTimes(1);
   });
 
-  test("the conversation can be forgotten from the Autonomy group, after a question", async () => {
+  test("the conversation can be forgotten from the Working alone group, after a question", async () => {
     const onStartFresh = vi.fn();
     renderSettings({ onStartFresh });
-    const group = within(screen.getByRole("region", { name: "Autonomy" }));
+    const group = within(screen.getByRole("region", { name: "Working alone" }));
     expect(group.getByText("Iris remembers it")).toBeTruthy();
     await userEvent.click(group.getByRole("button", { name: "Start fresh…" }));
     expect(onStartFresh).toHaveBeenCalledOnce();
@@ -143,34 +147,32 @@ describe("BotHomePanel settings view (DeskBotChat panel=settings)", () => {
     const user = userEvent.setup();
     renderSettings({ bot: { ...sampleBot, status: "paused" } });
 
-    await user.click(screen.getByRole("button", { name: "More actions for Iris" }));
+    await user.click(screen.getByRole("button", { name: "More for Iris" }));
     expect(screen.getByRole("menuitem", { name: "Resume Bot" })).toBeTruthy();
   });
 
-  test("Delegated answers is a value menu with a line describing the current level", async () => {
+  test("Decides by itself is a value menu that explains each choice", async () => {
     const user = userEvent.setup();
     const { onUpdateAutonomy } = renderSettings();
 
-    const trigger = screen.getByRole("button", { name: "Delegated-answer level" });
-    expect(trigger.textContent).toContain("Routine questions");
-    expect(
-      screen.getByText("Answers routine engineering prompts for you; asks you on product choices."),
-    ).toBeTruthy();
-
+    const trigger = screen.getByRole("button", { name: "Decides by itself: Everyday questions" });
     await user.click(trigger);
+    expect(screen.getByText("Asks you only about choices for the product.")).toBeTruthy();
     expect(
-      screen.getByRole("menuitemradio", { name: "Routine questions" }).getAttribute("aria-checked"),
+      screen
+        .getByRole("menuitemradio", { name: /^Everyday questions/ })
+        .getAttribute("aria-checked"),
     ).toBe("true");
-    await user.click(screen.getByRole("menuitemradio", { name: "Ask everything" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Nothing/ }));
     expect(onUpdateAutonomy).toHaveBeenCalledWith("ask_everything");
   });
 
-  test("Guardrails is a row with the active count that discloses the rules", async () => {
+  test("Always asks you first counts the rules and shows them", async () => {
     const user = userEvent.setup();
     renderSettings();
 
-    const toggle = screen.getByRole("button", { name: /Guardrails/ });
-    expect(toggle.textContent).toContain("3 active");
+    const toggle = screen.getByRole("button", { name: /^Always asks you first/ });
+    expect(toggle.textContent).toContain("3 things");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(document.querySelectorAll('[data-slot="bot-guardrail-row"]')).toHaveLength(0);
 
@@ -180,13 +182,13 @@ describe("BotHomePanel settings view (DeskBotChat panel=settings)", () => {
     expect(screen.getByText("No unapproved merge to main branch")).toBeTruthy();
   });
 
-  test("Runs on sits under Advanced with Move…", async () => {
+  test("Works on names the computer and offers Move…", async () => {
     const user = userEvent.setup();
     const { onOpenMigration } = renderSettings();
 
-    const advanced = screen.getByRole("region", { name: "Advanced" });
-    expect(advanced.textContent).toContain("Runs on");
-    expect(advanced.textContent).toContain("This computer");
+    const computer = screen.getByRole("region", { name: "Computer" });
+    expect(computer.textContent).toContain("Works on");
+    expect(computer.textContent).toContain("This computer");
     await user.click(screen.getByRole("button", { name: "Move…" }));
     expect(onOpenMigration).toHaveBeenCalledWith("to_cloud");
   });

@@ -99,9 +99,9 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
 
-      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await page.locator('[data-slot="bot-home-toggle"]').click();
       const homePanel = page.locator('[data-slot="bot-home-panel"]');
-      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await homePanel.getByRole("tab", { name: "Settings" }).click();
       const section = homePanel.locator('[data-slot="bot-model-settings"]');
       await expect(section).toBeVisible();
 
@@ -115,12 +115,9 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await expect(section).toContainText(
         "Nothing on this computer can answer yet. Choose a provider: sign in to a coding plan or add an API key.",
       );
-      await expect(providerMenu).toHaveAccessibleName("Provider: Choose…");
+      await expect(providerMenu).toHaveAccessibleName("Answers with: Choose…");
       await expect(section.getByRole("button", { name: "Model: —" })).toBeDisabled();
       await expect(section.getByRole("button", { name: "Thinking: —" })).toBeDisabled();
-      await expect(section.locator('[data-slot="bot-model-footnote"]')).toHaveText(
-        "Routines use the same model.",
-      );
       for (const retired of RETIRED_COPY) {
         await expect(homePanel).not.toContainText(retired);
       }
@@ -135,7 +132,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
 
       // 3. Codex can be chosen before it is installed: the Provider row then offers its install guide.
       await codexOption.click();
-      await expect(providerMenu).toHaveAccessibleName("Provider: Codex");
+      await expect(providerMenu).toHaveAccessibleName("Answers with: Codex");
       await expect(providerLine).toHaveText("Not found on this computer");
       await expect(section.getByRole("link", { name: "Install guide" })).toBeVisible();
 
@@ -203,7 +200,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await addDialog.locator('[data-slot="add-provider-done"]').click();
       await expect(addDialog).toBeHidden();
 
-      await expect(providerMenu).toHaveAccessibleName("Provider: Anthropic");
+      await expect(providerMenu).toHaveAccessibleName("Answers with: Anthropic");
       await expect(providerLine).toHaveText("API key ••••7766 · Ready");
       await expect(section).not.toContainText(validAnthropicKey);
       const modelPicker = section.locator('[data-slot="bot-model-picker"]');
@@ -226,7 +223,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       expect(parsedOverview.credentials[0]).not.toHaveProperty("keyHint");
 
       // 6c. Send a real message to Nova and verify it answers via the recommended Anthropic model.
-      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await page.locator('[data-slot="bot-home-toggle"]').click();
       const composer = page.getByLabel("Message Nova");
       await expect(composer).toBeVisible();
       await composer.fill("Ping Anthropic");
@@ -239,8 +236,8 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       ).toBe(true);
 
       // 6d. Switch models via the Model menu and verify Nova's very next reply uses the new model.
-      await page.locator('[data-slot="bot-header-capsule"]').click();
-      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await page.locator('[data-slot="bot-home-toggle"]').click();
+      await homePanel.getByRole("tab", { name: "Settings" }).click();
       await expect(modelPicker).toBeVisible();
       await modelPicker.click();
       await expect(
@@ -251,7 +248,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
         .click();
       await expect(modelPicker).toContainText("Claude Opus 4.6");
 
-      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await page.locator('[data-slot="bot-home-toggle"]').click();
       await composer.fill("Ping Opus");
       await composer.press("Enter");
       await expect(page.getByText("Anthropic verified reply from claude-opus-4-6")).toBeVisible({
@@ -417,9 +414,9 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
 
-      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await page.locator('[data-slot="bot-home-toggle"]').click();
       const homePanel = page.locator('[data-slot="bot-home-panel"]');
-      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await homePanel.getByRole("tab", { name: "Settings" }).click();
       const section = homePanel.locator('[data-slot="bot-model-settings"]');
       const providerLine = section.locator(
         '[data-slot="bot-model-provider-row"] [data-slot="model-readiness"]',
@@ -443,7 +440,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await expect(page).toHaveURL(/\/computers\/[^/]+\/terminals\//, { timeout: 20_000 });
       await page.goBack();
       await expect(page).toHaveURL(botHref);
-      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await homePanel.getByRole("tab", { name: "Settings" }).click();
       await expect(providerLine).toHaveText("Sign in required");
       await expect.poll(() => existsSync(argv), { timeout: 20_000 }).toBe(true);
       expect(readFileSync(argv, "utf8")).toBe(`${codex} login\n`);

@@ -1,5 +1,5 @@
 import { ArrowUp, Plus, Square } from "lucide-react";
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./dropdown-menu.tsx";
 import {
@@ -33,6 +33,8 @@ type MessageComposerProps = {
   /** Keeps the draft editable but disables Send (for example while the Bot model is not ready). */
   sendDisabled?: boolean;
   className?: string;
+  /** The text field, for a caller that gives it the keyboard. */
+  inputRef?: RefObject<HTMLTextAreaElement | null> | undefined;
 };
 
 /**
@@ -53,9 +55,11 @@ function MessageComposer({
   disabled = false,
   sendDisabled = false,
   className,
+  inputRef,
 }: MessageComposerProps) {
   const [internalDraft, setInternalDraft] = useState("");
-  const input = useRef<HTMLTextAreaElement>(null);
+  const ownRef = useRef<HTMLTextAreaElement>(null);
+  const input = inputRef ?? ownRef;
   const isControlled = value !== undefined;
   const draft = isControlled ? value : internalDraft;
   function updateDraft(next: string) {

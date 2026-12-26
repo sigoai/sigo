@@ -66,7 +66,7 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
       await expect(dialog).toBeHidden();
 
       // 2. The new Bot reads `No model` in the header and shows its fix card.
-      const header = page.locator('[data-slot="bot-header-capsule"]');
+      const header = page.locator('[data-slot="bot-page-title"]');
       await expect(header.locator('[data-slot="bot-header-readiness"]')).toHaveText("No model");
       const fixCard = page.locator('[data-slot="bot-model-fix-card"]');
       await expect(fixCard).toContainText("Nova has no model yet");

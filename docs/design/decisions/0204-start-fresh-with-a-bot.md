@@ -1,11 +1,11 @@
 ---
-id: 0203
+id: 0204
 title: "A Bot starts fresh from its settings, and the card that asks for approval says so"
 group: Answers (decided 2026-12-25)
 date: 2026-12-25
 ---
 
-# 0203 A Bot starts fresh from its settings, and the card that asks for approval says so
+# 0204 A Bot starts fresh from its settings, and the card that asks for approval says so
 
 > 2026-12-25, for SIGO-1314. It adds to A8 of the [answering rules](../rules/answering.md).
 
@@ -15,7 +15,7 @@ After a Bot reads text from outside, such as a reply of a connected service, eac
 
 ## Decision
 
-- **The action is `Start fresh…`, in Bot settings, under Autonomy.** It is next to the guardrails because it ends one cause of approvals.
+- **The action is `Start fresh…`, in Bot settings, under Working alone.** It is next to the guardrails because it ends one cause of approvals.
 - **It asks first, in one sentence**: the Bot forgets this conversation for good; the messages stay on screen; `SOUL.md`, `MEMORY.md`, skills and tasks stay as they are.
 - **While the Bot answers, waits for a decision or is not connected, the button waits.** One line says for what. When that is over the button works, without another press to check.
 - **After a failure the same place says what to do, and `Try again` works.** A Sigo that is too old on that computer is named as the reason. A second fresh start does no harm.

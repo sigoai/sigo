@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 
-import { Button, buttonVariants, cn, Skeleton } from "../../ui/index.ts";
-import { BOT_STATUS_CARD } from "./bot-chat-cards.tsx";
+import { Button, buttonVariants, cn } from "../../ui/index.ts";
 
 export interface BotChatFailure {
   readonly kind?: string | undefined;
@@ -10,50 +9,50 @@ export interface BotChatFailure {
   readonly retryable?: boolean | undefined;
 }
 
-/**
- * Loading and load-failure states for the Bot conversation view.
- */
-export function BotChatGate({
-  environmentId: _environmentId,
-  loading,
+export function botFailureTitle(failure: BotChatFailure | undefined): string {
+  return failure?.title ?? "Could not load the Bot conversation";
+}
+
+/** The shape of a conversation while it loads (DeskBotChat `state=loading`). */
+export function BotChatLoading() {
+  const bar = "h-2.5 animate-pulse rounded-capsule bg-fill-faint motion-reduce:animate-none";
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Loading the conversation"
+      className="mx-auto flex w-full max-w-180 min-w-0 flex-1 flex-col justify-end gap-5.5 px-5 pt-5 pb-6"
+    >
+      <span className={cn(bar, "h-10.5 w-2/5 self-end rounded-bubble")} />
+      <span className="flex flex-col gap-3">
+        <span className={cn(bar, "w-11/12")} />
+        <span className={cn(bar, "w-2/5")} />
+      </span>
+      <span className={cn(bar, "h-45 rounded-panel")} />
+    </div>
+  );
+}
+
+/** There is no conversation to show: the page says why and what to do. */
+export function BotChatFailed({
   failure,
   onRetry,
 }: {
-  readonly environmentId: string;
-  readonly loading: boolean;
   readonly failure: BotChatFailure | undefined;
   readonly onRetry: () => void;
 }) {
-  if (loading) {
-    return (
-      <main
-        aria-label="Loading Bot session"
-        className={cn(
-          BOT_STATUS_CARD,
-          "col-span-full row-span-full items-center justify-center gap-3 p-8",
-        )}
-      >
-        <Skeleton className="h-8 w-48 rounded-capsule" />
-        <Skeleton className="h-4 w-72" />
-      </main>
-    );
-  }
-
-  const title = failure?.title ?? "Could not load the Bot conversation";
   return (
-    <main
+    <div
       data-slot={failure?.kind === "not_found" ? "bot-not-found" : "bot-conversation-error"}
-      aria-label={title}
-      className={cn(
-        BOT_STATUS_CARD,
-        "col-span-full row-span-full items-center justify-center gap-3 p-8 text-center",
-      )}
+      className="flex flex-1 flex-col items-center justify-center px-8 pb-11 text-center"
     >
-      <h1 className="m-0 text-title font-semibold text-fg">{title}</h1>
-      {failure && <p className="m-0 text-body text-fg-muted">{failure.description}</p>}
-      <div className="flex flex-wrap justify-center gap-2">
+      <h2 className="m-0 text-title font-semibold text-fg">{botFailureTitle(failure)}</h2>
+      {failure?.description && (
+        <p className="m-0 mt-1 max-w-prose text-body-lg text-fg-muted">{failure.description}</p>
+      )}
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
         {failure?.retryable && (
-          <Button type="button" variant="secondary" onClick={onRetry}>
+          <Button type="button" variant="primary" onClick={onRetry}>
             Try again
           </Button>
         )}
@@ -64,6 +63,6 @@ export function BotChatGate({
           Back to My computers
         </Link>
       </div>
-    </main>
+    </div>
   );
 }

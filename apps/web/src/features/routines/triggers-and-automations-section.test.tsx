@@ -3,10 +3,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { forgetBotWorkOf } from "../bots/bot-drafts.ts";
 import { TriggersAndAutomationsSection } from "./triggers-and-automations-section.tsx";
 
 const setMuted = vi.fn();
 const toggle = vi.fn();
+const create = vi.fn();
 const update = vi.fn();
 const remove = vi.fn();
 let routines: RoutineSummary[] = [];
@@ -16,8 +18,8 @@ vi.mock("./routines-api.ts", () => ({
   useBotRoutines: () => ({
     data: { routines, notificationsMuted },
     isLoading: false,
-    create: { mutate: vi.fn(), isPending: false },
-    update: { mutate: update, isPending: false },
+    create: { mutateAsync: create, isPending: false },
+    update: { mutateAsync: update, isPending: false },
     remove: { mutate: remove, isPending: false },
     toggle: { mutate: toggle, isPending: false },
     setMuted: { mutate: setMuted, isPending: false },
@@ -43,11 +45,12 @@ const morningTriage: RoutineSummary = {
 };
 
 function renderSection() {
-  render(<TriggersAndAutomationsSection environmentId="env_1" botId="bot_1" botName="Iris" />);
+  return render(<TriggersAndAutomationsSection environmentId="env_1" botId="bot_1" />);
 }
 
 beforeEach(() => {
-  for (const mock of [setMuted, toggle, update, remove]) mock.mockReset();
+  for (const mock of [setMuted, toggle, create, update, remove]) mock.mockReset();
+  update.mockResolvedValue({ routine: morningTriage });
   routines = [];
   notificationsMuted = false;
   // The viewer is at UTC+8, so the UTC cron 0 9 * * 1-5 reads as weekdays at 17:00.
@@ -55,27 +58,27 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  forgetBotWorkOf(undefined);
   vi.restoreAllMocks();
 });
 
-describe("Triggers and automations in Bot settings", () => {
-  test("with no routines, one quiet row offers Add routine and opens the routine form", () => {
+describe("Starts by itself in Bot settings", () => {
+  test("with no routines, a note says what they are and Add opens the form", () => {
     renderSection();
 
-    expect(screen.getByText("Wake Iris on a schedule, condition, or webhook.")).toBeTruthy();
-    expect(screen.getByText("No routines yet")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Add routine" }));
+    expect(screen.getByText("A time, a condition or a webhook can start it.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add a routine" }));
     expect(screen.getByRole("textbox", { name: "Name" })).toBeTruthy();
     expect(screen.getByText("Mon–Fri at 09:00, your time (UTC+8)")).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "Model slot" })).toBeNull();
   });
 
-  test("Mute routine notifications is a Switch", () => {
+  test("Notify me about these is on until it is turned off", () => {
     renderSection();
 
-    const mute = screen.getByRole("switch", { name: "Mute routine notifications" });
-    expect(mute.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(mute);
+    const notify = screen.getByRole("switch", { name: "Notify me about these" });
+    expect(notify.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(notify);
     expect(setMuted).toHaveBeenCalledWith(true);
   });
 
@@ -83,7 +86,7 @@ describe("Triggers and automations in Bot settings", () => {
     routines = [morningTriage];
     renderSection();
 
-    expect(screen.queryByText("No routines yet")).toBeNull();
+    expect(screen.queryByText("A time, a condition or a webhook can start it.")).toBeNull();
     expect(screen.getByText("Weekdays at 17:00")).toBeTruthy();
     const enabled = screen.getByRole("switch", { name: "Toggle Morning triage" });
     expect(enabled.getAttribute("aria-checked")).toBe("true");
@@ -149,5 +152,38 @@ describe("Triggers and automations in Bot settings", () => {
       modelSlot: "brain",
       trigger: { kind: "schedule", scheduleKind: "cron", cron: "0 9 * * 1-5", timezone: "UTC" },
     });
+  });
+
+  test("leaving Settings loses neither the form nor an address that is shown once", async () => {
+    const user = userEvent.setup();
+    let answer: (saved: { routine: RoutineSummary; oneTimeWebhookUrl: string }) => void = () =>
+      undefined;
+    create.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+
+    const first = renderSection();
+    await user.click(screen.getByRole("button", { name: "Add a routine" }));
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Deploys");
+    first.unmount();
+
+    const second = renderSection();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "Deploys");
+    await user.type(screen.getByRole("textbox", { name: "Instructions" }), "Check it.");
+    await user.click(screen.getByRole("button", { name: "Create routine" }));
+    expect(create).toHaveBeenCalledTimes(1);
+    // Another tab is in front before the computer answers.
+    second.unmount();
+    answer({ routine: morningTriage, oneTimeWebhookUrl: "https://api.sigo.test/hook/once" });
+
+    const third = renderSection();
+    expect(await screen.findByText("https://api.sigo.test/hook/once")).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    third.unmount();
+    renderSection();
+    expect(screen.queryByText("https://api.sigo.test/hook/once")).toBeNull();
   });
 });

@@ -46,6 +46,7 @@ import {
   resolveDesktopBindings,
   toRegisteredBindingVm,
 } from "./nsh-keymap.ts";
+import { rightPanelInFront } from "./right-panel.ts";
 
 export interface DesktopShortcutsBootstrapProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
@@ -327,6 +328,14 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     return kind === "page" || kind === "peek";
   });
 
+  const rightPanel = computed(() =>
+    rightPanelInFront(
+      props.webSurface?.(),
+      props.layout?.(),
+      props.sidebarChrome?.().filesRailOpen ?? false,
+    ),
+  );
+
   const recording = computed(() => props.shortcuts().diagnosticFocused);
 
   // Rebind only when preferences change. NSH reports a press by binding id and runs the handler
@@ -369,6 +378,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     const scratchSnap = props.scratch?.();
     const menuItems = buildDesktopMenuItems(effective(), {
       sidebarCollapsed: props.sidebarChrome?.().sidebarCollapsed ?? false,
+      rightPanel: rightPanel(),
       paletteOpen: snap.paletteOpen,
       layout: layoutSnap,
       scratchFocused: Boolean(scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)),

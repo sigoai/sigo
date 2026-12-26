@@ -151,13 +151,9 @@ test.describe("Bots (SIGO-370)", () => {
         await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(
           kind === "missing" ? 0 : 1,
         );
-        // Failed / missing Bot hides the contextual right rail and persistent top-right anchor.
-        await expect(page.locator(".workbench-shell")).toHaveAttribute(
-          "data-right-rail-profile",
-          "none",
-        );
-        await expect(page.locator(".workbench-shell")).not.toHaveAttribute("data-right-rail");
-        await expect(page.locator("[data-right-rail-toggle]")).toHaveCount(0);
+        // There is no Bot to show a home for, so there is no button for it either.
+        await expect(page.locator('[data-slot="bot-page"]')).toHaveAttribute("data-panel", "none");
+        await expect(page.locator('[data-slot="bot-home-toggle"]')).toHaveCount(0);
         if (process.env.SIGO_DESIGN_SHOTS) {
           for (const theme of ["dark", "light"] as const) {
             await setTheme(page, theme);
@@ -177,10 +173,6 @@ test.describe("Bots (SIGO-370)", () => {
       await apiProbe.stopRejecting();
       await recovering.getByRole("button", { name: "Try again" }).click();
       await expect(recovering.getByRole("main", { name: "Iris session" })).toBeVisible();
-      await expect(recovering.locator(".workbench-shell")).toHaveAttribute(
-        "data-right-rail-profile",
-        "bot-home",
-      );
       await expect(recovering.getByRole("button", { name: "Show Bot home" })).toBeVisible();
     } finally {
       await context.close();
@@ -360,7 +352,7 @@ test.describe("Bots (SIGO-370)", () => {
       await setTheme(pageA, "dark");
       await capturePair(pageA, "DeskBotNew__firstMessage");
 
-      // Clicking "View" on the guardrails line opens Bot Home directly in Settings with the Guardrails row.
+      // Clicking "View" on the guardrails line opens Bot Home directly in Settings with the rules it always asks about.
       await guardrailsLine.getByRole("button", { name: "View" }).click();
       const initialHomePanel = pageA.locator('[data-slot="bot-home-panel"]');
       await expect(initialHomePanel).toBeVisible();
@@ -427,8 +419,8 @@ test.describe("Bots (SIGO-370)", () => {
         "saved that to MEMORY.md",
       );
 
-      // 5. Open right-hand Bot home panel via floating top Bot name capsule -> Materials reflects MEMORY.md & SOUL.md.
-      await pageA.locator('[data-slot="bot-header-capsule"]').click();
+      // 5. Open right-hand Bot home panel -> Materials reflects MEMORY.md & SOUL.md.
+      await pageA.locator('[data-slot="bot-home-toggle"]').click();
       const homePanel = pageA.locator('[data-slot="bot-home-panel"]');
       await expect(homePanel).toBeVisible();
       await expect(homePanel.getByRole("tab", { name: "Materials" })).toHaveAttribute(
@@ -450,9 +442,8 @@ test.describe("Bots (SIGO-370)", () => {
       const updatedSoul = `${await editor.inputValue()}\n- Keep PR diffs concise.\n`;
       await editor.fill(updatedSoul);
       await homePanel.getByRole("button", { name: "Save" }).click();
-      await expect(
-        homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="soul"]'),
-      ).toBeVisible();
+      await expect(homePanel.locator('[data-slot="bot-home-unsaved"]')).toHaveCount(0);
+      await homePanel.getByRole("button", { name: "Back to Materials" }).click();
       expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toContain("Keep PR diffs concise.");
 
       // 6. Multi-device read/unread synchronization (two independent BrowserContexts, bold title only, zero unread dots).
@@ -487,8 +478,8 @@ test.describe("Bots (SIGO-370)", () => {
       // 7. Pause Bot: currently open paused Bot stays visible; navigating away folds it into "Paused 1".
       // Bot home open state persists across Workspaces <-> Bot navigation via sigo:bot-home-rail-open.
       await expect(homePanel).toBeVisible();
-      await homePanel.getByRole("button", { name: "Bot settings" }).click();
-      await homePanel.getByRole("button", { name: /^More actions for / }).click();
+      await homePanel.getByRole("tab", { name: "Settings" }).click();
+      await homePanel.getByRole("button", { name: /^More for / }).click();
       await pageA.locator('[data-slot="bot-pause-button"]').click();
       await expect(pageA.getByText("PR Shipper is paused")).toBeVisible({ timeout: 10_000 });
       // Currently open paused Bot is NOT folded into "Paused 1".
@@ -521,8 +512,8 @@ test.describe("Bots (SIGO-370)", () => {
 
       // 9. Delete Bot via confirmation dialog -> removes Bot from sidebar, leaves its page, and deletes files on disk.
       await expect(homePanel).toBeVisible();
-      await homePanel.getByRole("button", { name: "Bot settings" }).click();
-      await homePanel.getByRole("button", { name: /^More actions for / }).click();
+      await homePanel.getByRole("tab", { name: "Settings" }).click();
+      await homePanel.getByRole("button", { name: /^More for / }).click();
       await pageA.locator('[data-slot="bot-delete-button"]').click();
       const confirmDialog = pageA.getByRole("alertdialog");
       await expect(confirmDialog).toBeVisible();
@@ -589,7 +580,7 @@ test.describe("Bot Materials import (SIGO-644)", () => {
       await botRow.click();
 
       // Open Bot home panel (Materials tab is selected by default when there are no tasks).
-      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await page.locator('[data-slot="bot-home-toggle"]').click();
       const homePanel = page.locator('[data-slot="bot-home-panel"]');
       await expect(homePanel).toBeVisible();
       await expect(homePanel.getByRole("tab", { name: "Materials" })).toHaveAttribute(
@@ -632,9 +623,8 @@ test.describe("Bot Materials import (SIGO-644)", () => {
       const editedSoul = `${soulContent}- Verified editable after import.\n`;
       await editor.fill(editedSoul);
       await homePanel.getByRole("button", { name: "Save" }).click();
-      await expect(
-        homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="soul"]'),
-      ).toBeVisible();
+      await expect(homePanel.locator('[data-slot="bot-home-unsaved"]')).toHaveCount(0);
+      await homePanel.getByRole("button", { name: "Back to Materials" }).click();
       await expect
         .poll(() => readFileSync(join(botDir, "SOUL.md"), "utf8"))
         .toContain("Verified editable after import.");

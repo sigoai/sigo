@@ -3,11 +3,14 @@ import { projectBotConnectedServices } from "@sigo/connectors/headless";
 import { AlertTriangle, Check, Plug, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
 
-import { Button, cn, INSET_GROUP_DIVIDER_CLASS, toast } from "../../ui/index.ts";
+import { Button, toast } from "../../ui/index.ts";
 import {
   BOT_SETTINGS_ROW_CLASS,
+  BOT_SETTINGS_ROW_DETAILS_CLASS,
   BOT_SETTINGS_TEXT_ACTION_CLASS,
+  BotSettingsNote,
   BotSettingsRowText,
+  BotSettingsSection,
 } from "../bots/bot-settings-section.tsx";
 import { GrantSelector } from "./connected-first-party.tsx";
 import type { useBotConnectors } from "./connectors-api.ts";
@@ -18,7 +21,7 @@ type ConnectorApi = ReturnType<typeof useBotConnectors>;
 
 /**
  * Owner-added remote MCP server rows: inspect and freeze manifests, schema drift approval, and
- * grants. Renders rows only; the caller owns the group.
+ * grants.
  */
 export function ConnectedMcpServers({
   api,
@@ -114,19 +117,14 @@ export function ConnectedMcpServers({
   }
 
   return (
-    <>
-      <div data-slot="remote-mcp-servers" className={BOT_SETTINGS_ROW_CLASS}>
-        <BotSettingsRowText
-          title="Remote MCP servers"
-          sub={
-            rows.length === 0
-              ? "None yet"
-              : `${rows.length} ${rows.length === 1 ? "server" : "servers"}`
-          }
-        />
+    <BotSettingsSection
+      label="Remote MCP servers"
+      data-slot="remote-mcp-servers"
+      action={
         <button
           type="button"
           data-slot="mcp-add-toggle"
+          aria-label="Add a remote MCP server"
           aria-expanded={mcpAddOpen}
           onClick={() => {
             setMcpAddOpen((open) => !open);
@@ -134,16 +132,14 @@ export function ConnectedMcpServers({
           }}
           className={BOT_SETTINGS_TEXT_ACTION_CLASS}
         >
-          Add server
+          Add…
         </button>
-      </div>
-
+      }
+    >
+      {rows.length === 0 && !mcpAddOpen && <BotSettingsNote>None yet</BotSettingsNote>}
       {mcpAddOpen && (
-        <div
-          data-slot="mcp-add-form"
-          className={cn(INSET_GROUP_DIVIDER_CLASS, "flex flex-col gap-2 px-3 py-2.5")}
-        >
-          <span className="text-caption text-fg-subtle">
+        <div data-slot="mcp-add-form" className={BOT_SETTINGS_ROW_DETAILS_CLASS}>
+          <span className="text-label text-fg-subtle">
             Remote MCP servers are owner-added only. Tool schemas are frozen on approval; any
             upstream change disables drifted tools automatically.
           </span>
@@ -154,7 +150,7 @@ export function ConnectedMcpServers({
             aria-label="Remote MCP server URL"
             placeholder="https://mcp.example.com"
             data-slot="mcp-url-input"
-            className="h-7 rounded-capsule border-0 bg-surface-popover px-2.5 font-mono text-caption text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+            className="h-7.5 rounded-row border-0 bg-fill-faint px-2.5 font-mono text-caption text-fg ring-1 ring-line-well outline-none ring-inset focus-visible:ring-2 focus-visible:ring-line-focus"
           />
           <input
             type="password"
@@ -163,7 +159,7 @@ export function ConnectedMcpServers({
             aria-label="Remote MCP bearer token (optional)"
             placeholder="Optional Bearer token"
             data-slot="mcp-token-input"
-            className="h-7 rounded-capsule border-0 bg-surface-popover px-2.5 text-caption text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+            className="h-7.5 rounded-row border-0 bg-fill-faint px-2.5 text-caption text-fg ring-1 ring-line-well outline-none ring-inset focus-visible:ring-2 focus-visible:ring-line-focus"
           />
           <div className="flex justify-end gap-1.5">
             <Button
@@ -182,14 +178,14 @@ export function ConnectedMcpServers({
           {mcpPreview && (
             <div
               data-slot="mcp-inspect-preview"
-              className="flex flex-col gap-2 rounded-inner bg-surface-card p-2.5 ring-1 ring-line-hair"
+              className="flex flex-col gap-2 rounded-row bg-fill-faint p-2.5"
             >
               <input
                 type="text"
                 value={mcpNameDraft}
                 onChange={(event) => setMcpNameDraft(event.target.value)}
                 aria-label="MCP server name"
-                className="h-7 rounded-capsule border-0 bg-surface-popover px-2.5 text-body-sm font-medium text-fg ring-1 ring-line-hair"
+                className="h-7.5 rounded-row border-0 bg-fill-faint px-2.5 text-body-sm font-medium text-fg ring-1 ring-line-hair"
               />
               <span className="text-caption text-fg-subtle">
                 {mcpPreview.tools.length} tools discovered (treated as untrusted content):
@@ -220,9 +216,9 @@ export function ConnectedMcpServers({
             data-slot="mcp-connection-row"
             data-connection-id={row.connection.id}
             data-has-drift={manifest?.hasDrift ? "true" : "false"}
-            className={cn(INSET_GROUP_DIVIDER_CLASS, "flex flex-col gap-2 px-3 py-2.5")}
+            className="flex flex-col"
           >
-            <div className="flex items-center gap-2">
+            <div className={BOT_SETTINGS_ROW_CLASS}>
               <BotSettingsRowText
                 title={row.connection.displayName}
                 sub={
@@ -253,72 +249,74 @@ export function ConnectedMcpServers({
               </button>
             </div>
 
-            {manifest?.hasDrift && (
-              <div
-                data-slot="mcp-drift-banner"
-                className="flex flex-col gap-1.5 rounded-inner bg-status-attention-dim p-2 ring-1 ring-status-attention-ring"
-              >
-                <div className="flex items-center gap-1.5 text-caption font-semibold text-status-attention">
-                  <AlertTriangle aria-hidden="true" className="size-3.5 flex-none" />
-                  <span>
-                    Schema drift detected ({row.driftedCount} tool
-                    {row.driftedCount === 1 ? "" : "s"} disabled)
-                  </span>
-                </div>
-                {liveManifestHash === undefined ? (
-                  <>
-                    <span className="text-caption text-fg-muted">
-                      Check the server again to see what changed.
+            <div className={BOT_SETTINGS_ROW_DETAILS_CLASS}>
+              {manifest?.hasDrift && (
+                <div
+                  data-slot="mcp-drift-banner"
+                  className="flex flex-col gap-1.5 rounded-inner bg-status-attention-dim p-2 ring-1 ring-status-attention-ring"
+                >
+                  <div className="flex items-center gap-1.5 text-caption font-semibold text-status-attention">
+                    <AlertTriangle aria-hidden="true" className="size-3.5 flex-none" />
+                    <span>
+                      Schema drift detected ({row.driftedCount} tool
+                      {row.driftedCount === 1 ? "" : "s"} disabled)
                     </span>
-                    <Button
-                      type="button"
-                      size="small"
-                      variant="secondary"
-                      disabled={refreshMcp.isPending}
-                      data-slot="mcp-check-again-button"
-                      onClick={() => handleRefresh(row.connection.id)}
-                    >
-                      <RefreshCw aria-hidden="true" className="size-3.5" />
-                      <span>Check again</span>
-                    </Button>
-                  </>
-                ) : (
-                  <McpManifestReview
-                    // Text of a later change has to be opened again.
-                    key={liveManifestHash}
-                    tools={reviewDriftedTools(manifest)}
-                    approveLabel="Approve updated manifest"
-                    approveIcon={<ShieldAlert aria-hidden="true" className="size-3.5" />}
-                    approveSlot="mcp-approve-drift-button"
-                    pending={approveDrift.isPending}
-                    onApprove={() => handleApproveDrift(row.connection.id, liveManifestHash)}
-                  />
-                )}
-              </div>
-            )}
+                  </div>
+                  {liveManifestHash === undefined ? (
+                    <>
+                      <span className="text-caption text-fg-muted">
+                        Check the server again to see what changed.
+                      </span>
+                      <Button
+                        type="button"
+                        size="small"
+                        variant="secondary"
+                        disabled={refreshMcp.isPending}
+                        data-slot="mcp-check-again-button"
+                        onClick={() => handleRefresh(row.connection.id)}
+                      >
+                        <RefreshCw aria-hidden="true" className="size-3.5" />
+                        <span>Check again</span>
+                      </Button>
+                    </>
+                  ) : (
+                    <McpManifestReview
+                      // Text of a later change has to be opened again.
+                      key={liveManifestHash}
+                      tools={reviewDriftedTools(manifest)}
+                      approveLabel="Approve updated manifest"
+                      approveIcon={<ShieldAlert aria-hidden="true" className="size-3.5" />}
+                      approveSlot="mcp-approve-drift-button"
+                      pending={approveDrift.isPending}
+                      onApprove={() => handleApproveDrift(row.connection.id, liveManifestHash)}
+                    />
+                  )}
+                </div>
+              )}
 
-            <GrantSelector
-              level={grantLevel}
-              ownWriteAuto={ownWriteAuto}
-              disabled={setGrant.isPending}
-              onChangeLevel={(next) =>
-                setGrant.mutate({
-                  connectionId: row.connection.id,
-                  level: next,
-                  ownWriteAuto,
-                })
-              }
-              onToggleOwnWriteAuto={(nextAuto) =>
-                setGrant.mutate({
-                  connectionId: row.connection.id,
-                  level: grantLevel,
-                  ownWriteAuto: nextAuto,
-                })
-              }
-            />
+              <GrantSelector
+                level={grantLevel}
+                ownWriteAuto={ownWriteAuto}
+                disabled={setGrant.isPending}
+                onChangeLevel={(next) =>
+                  setGrant.mutate({
+                    connectionId: row.connection.id,
+                    level: next,
+                    ownWriteAuto,
+                  })
+                }
+                onToggleOwnWriteAuto={(nextAuto) =>
+                  setGrant.mutate({
+                    connectionId: row.connection.id,
+                    level: grantLevel,
+                    ownWriteAuto: nextAuto,
+                  })
+                }
+              />
+            </div>
           </div>
         );
       })}
-    </>
+    </BotSettingsSection>
   );
 }

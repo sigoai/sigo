@@ -115,7 +115,7 @@ export const GALLERY_ENTRIES = [
   { id: "bot-fresh-start", title: "Bot fresh start" },
   { id: "bot-fresh-start-waiting", title: "Bot fresh start: Waiting" },
   { id: "bot-fresh-start-failed", title: "Bot fresh start: Failed" },
-  { id: "bot-materials", title: "Bot home Materials" },
+  { id: "bot-materials", title: "Bot home" },
   { id: "bot-model-settings", title: "Bot model settings" },
   { id: "model-needed-card", title: "ModelNeededCard" },
   { id: "computer-service", title: "Settings · This computer" },

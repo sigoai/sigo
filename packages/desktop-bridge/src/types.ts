@@ -146,6 +146,14 @@ export interface DesktopBridgeReportWebRouteInput {
   readonly peek?: boolean | undefined;
 }
 
+/** What a page has at its right edge. `none` while it has no panel to show. */
+export type DesktopBridgeRightPanelState = "none" | "bot-home-closed" | "bot-home-open";
+
+export interface DesktopBridgeReportRightPanelInput {
+  readonly tabId: string;
+  readonly state: DesktopBridgeRightPanelState;
+}
+
 export interface DesktopBridgeExplainerSummaryInput {
   readonly available: boolean;
   readonly count: number;
@@ -205,6 +213,7 @@ export interface DesktopBridgeClient {
   openLivePreview(input: DesktopBridgeOpenLivePreviewInput): void;
   openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput): void;
   reportWebRoute(input: DesktopBridgeReportWebRouteInput): void;
+  reportRightPanel(input: DesktopBridgeReportRightPanelInput): void;
   updatePreferences(input: {
     readonly theme?: DesktopBridgeTheme | undefined;
     readonly density?: DesktopBridgeDensity | undefined;
@@ -216,6 +225,7 @@ export interface DesktopBridgeClient {
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;
+  onToggleRightPanel(listener: (tabId: string) => void): () => void;
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;

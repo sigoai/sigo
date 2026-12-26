@@ -9,18 +9,18 @@ import type {
 import { freshStartCopy, type FreshStart } from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { botComputerName } from "@sigo/model-access/headless";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { toast } from "../../ui/index.ts";
 import {
   ConnectedServicesSection,
-  RemoteMcpServerRows,
+  RemoteMcpServersSection,
 } from "../connectors/connected-services-section.tsx";
 import { TriggersAndAutomationsSection } from "../routines/triggers-and-automations-section.tsx";
 import { AddProviderDialog } from "./add-provider/index.ts";
 import { BotFreshStartDialog } from "./bot-fresh-start.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
-import { BotHomeRightRailPortal } from "./bot-home-right-rail-portal.tsx";
+import type { BotHomeView } from "./bot-home-view.ts";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
 import { BotProofDiffDialog, BotProofMediaDialog } from "./bot-proof-viewers.tsx";
@@ -28,10 +28,9 @@ import { useModelAccessOverview } from "./model-access-api.ts";
 import type { BotChatDiffViewer, BotChatMediaViewer } from "./use-bot-proof-viewers.ts";
 
 interface BotChatHomeProps {
-  readonly open: boolean;
-  readonly insideDeskShell: boolean;
-  readonly shouldMountPanel: boolean;
-  readonly settingsOpen: boolean;
+  readonly view: BotHomeView;
+  readonly onViewChange: (view: BotHomeView) => void;
+  readonly onWrite: () => void;
   readonly environmentId: string;
   readonly bot: BotSummary;
   readonly tasks: readonly BotTask[];
@@ -41,12 +40,10 @@ interface BotChatHomeProps {
   readonly modelReadiness: BotModelReadiness | undefined;
   readonly cloudUsage: CloudUsageSummary | undefined;
   readonly canReadLive: boolean;
-  readonly offlineInfo: { readonly computerName: string; readonly queuedCount: number } | undefined;
   readonly savingDocument: boolean;
   readonly updatingBot: boolean;
   readonly updatingPolicy: boolean;
   readonly deletingBot: boolean;
-  readonly onSettingsOpenChange: (open: boolean) => void;
   readonly onSelectTask: (taskId: string) => void;
   readonly onOpenProofDiff: (proof: BotDeliveryProof) => void;
   readonly onOpenProofMedia: (proof: BotDeliveryProof) => void;
@@ -57,14 +54,12 @@ interface BotChatHomeProps {
   readonly onDelete: () => void;
   readonly onOpenMigration: (direction: "to_cloud" | "to_local") => void;
   readonly freshStart: FreshStart;
-  readonly triggersAndAutomationsSlot?: ReactNode | undefined;
 }
 
 export function BotChatHome({
-  open,
-  insideDeskShell,
-  shouldMountPanel,
-  settingsOpen,
+  view,
+  onViewChange,
+  onWrite,
   environmentId,
   bot,
   tasks,
@@ -74,12 +69,10 @@ export function BotChatHome({
   modelReadiness,
   cloudUsage,
   canReadLive,
-  offlineInfo,
   savingDocument,
   updatingBot,
   updatingPolicy,
   deletingBot,
-  onSettingsOpenChange,
   onSelectTask,
   onOpenProofDiff,
   onOpenProofMedia,
@@ -94,59 +87,48 @@ export function BotChatHome({
   const [askingFreshStart, setAskingFreshStart] = useState(false);
   return (
     <>
-      <BotHomeRightRailPortal open={open} insideDeskShell={insideDeskShell}>
-        {shouldMountPanel ? (
-          <BotHomePanel
-            key={bot.id}
-            open={open}
-            modelReadiness={modelReadiness}
-            environmentId={environmentId}
-            bot={bot}
-            tasks={tasks}
-            decisionCards={decisionCards}
-            proofs={proofs}
-            documents={documents}
-            savingDocument={savingDocument}
-            updatingBot={updatingBot}
-            updatingPolicy={updatingPolicy}
-            deletingBot={deletingBot}
-            settingsOpen={settingsOpen}
-            onSettingsOpenChange={onSettingsOpenChange}
-            onSelectTask={onSelectTask}
-            onOpenProofDiff={onOpenProofDiff}
-            onOpenProofMedia={onOpenProofMedia}
-            onOpenProofPreview={onOpenProofPreview}
-            onSaveDocument={onSaveDocument}
-            onTogglePause={onTogglePause}
-            onUpdateAutonomy={onUpdateAutonomy}
-            onDelete={onDelete}
-            onOpenMigration={onOpenMigration}
-            onStartFresh={() => {
-              freshStart.reset();
-              setAskingFreshStart(true);
-            }}
-            cloudUsage={cloudUsage}
-            offlineInfo={offlineInfo}
-            triggersAndAutomationsSlot={
-              canReadLive && (
-                <TriggersAndAutomationsSection
-                  environmentId={environmentId}
-                  botId={bot.id}
-                  botName={bot.name}
-                />
-              )
-            }
-            connectedServicesSlot={
-              canReadLive && (
-                <ConnectedServicesSection environmentId={environmentId} botId={bot.id} />
-              )
-            }
-            remoteMcpServersSlot={
-              canReadLive && <RemoteMcpServerRows environmentId={environmentId} botId={bot.id} />
-            }
-          />
-        ) : null}
-      </BotHomeRightRailPortal>
+      <BotHomePanel
+        key={bot.id}
+        modelReadiness={modelReadiness}
+        environmentId={environmentId}
+        bot={bot}
+        tasks={tasks}
+        decisionCards={decisionCards}
+        proofs={proofs}
+        documents={documents}
+        savingDocument={savingDocument}
+        updatingBot={updatingBot}
+        updatingPolicy={updatingPolicy}
+        deletingBot={deletingBot}
+        view={view}
+        onViewChange={onViewChange}
+        onWrite={onWrite}
+        onSelectTask={onSelectTask}
+        onOpenProofDiff={onOpenProofDiff}
+        onOpenProofMedia={onOpenProofMedia}
+        onOpenProofPreview={onOpenProofPreview}
+        onSaveDocument={onSaveDocument}
+        onTogglePause={onTogglePause}
+        onUpdateAutonomy={onUpdateAutonomy}
+        onDelete={onDelete}
+        onOpenMigration={onOpenMigration}
+        onStartFresh={() => {
+          freshStart.reset();
+          setAskingFreshStart(true);
+        }}
+        cloudUsage={cloudUsage}
+        triggersAndAutomationsSlot={
+          canReadLive && (
+            <TriggersAndAutomationsSection environmentId={environmentId} botId={bot.id} />
+          )
+        }
+        connectedServicesSlot={
+          canReadLive && <ConnectedServicesSection environmentId={environmentId} botId={bot.id} />
+        }
+        remoteMcpServersSlot={
+          canReadLive && <RemoteMcpServersSection environmentId={environmentId} botId={bot.id} />
+        }
+      />
       {askingFreshStart && (
         <BotFreshStartDialog
           botName={bot.name}
