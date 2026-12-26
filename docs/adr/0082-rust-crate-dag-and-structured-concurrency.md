@@ -1,12 +1,12 @@
 ---
-status: accepted (amended by ADR-0087; sections 1, 3 and 4 amended by ADR-0099)
+status: accepted (amended by ADR-0087; sections 1, 3 and 4 amended by ADR-0103)
 ---
 
 # Rust Workspace Cargo Crate DAG, Encapsulation, and Structured Concurrency
 
 > Amended by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): the 5-layer Cargo workspace DAG adds the Desktop client/machine crate branch (which the Host daemon never depends on), moves the outbound Relay v2 + Noise NK initiator and carrier adapter out of `sigo-peer-environment` into a lower shared crate reused by both `sigo-peer-environment` and `sigo-environment-client`, and extends the automated architecture guards to `apps/desktop/ext/sigo-native`.
 
-> Amended by [ADR-0099](./0099-rust-crate-dag-v2-and-typed-boundaries.md): section 1 becomes a six-layer DAG that splits `sigo-host-core` and moves subsystems out of `sigo-daemon`; section 3 limits when a Port may exist and replaces the soft file limit with a gate; section 4 requires a reason for unbounded channels and one cancellation tree. In section 2, `sigo-environment-store` takes over `environment.sqlite` from `sigo-host-core`.
+> Amended by [ADR-0103](./0103-rust-crate-dag-v2-and-typed-boundaries.md): section 1 becomes a six-layer DAG that splits `sigo-host-core` and moves subsystems out of `sigo-daemon`; section 3 limits when a Port may exist and replaces the soft file limit with a gate; section 4 requires a reason for unbounded channels and one cancellation tree. In section 2, `sigo-environment-store` takes over `environment.sqlite` from `sigo-host-core`.
 
 Date: 2026-12-16. Decided in `SIGO-964` as part of the Rust workspace refactoring map (`SIGO-957`); extends [ADR-0068](./0068-host-daemon-recovery-and-runtime-convergence.md), [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md), [ADR-0079](./0079-rust-layer0-platform-and-types.md), [ADR-0080](./0080-rust-workspace-governance-and-harness.md), and [ADR-0081](./0081-rust-protobuf-rpc-and-declarative-auth.md).
 
