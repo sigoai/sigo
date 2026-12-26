@@ -245,7 +245,7 @@ async fn scratch_root_matches_files_local_root_rule() {
             .await
             .expect("scratch root");
         let (_cancel_tx, mut cancel) = watch::channel(false);
-        let files = sigo_host_core::resolve_local_root_path(&cwd, GIT_READ_TIMEOUT, &mut cancel)
+        let files = sigo_git::resolve_local_root_path(&cwd, GIT_READ_TIMEOUT, &mut cancel)
             .await
             .expect("files resolver")
             .expect("files root");

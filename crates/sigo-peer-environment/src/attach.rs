@@ -27,7 +27,7 @@ use crate::ports::{
 };
 use crate::prepare::is_valid_target;
 
-use sigo_host_core::ATTACH_NOTICE_SENTINEL;
+use sigo_records::ATTACH_NOTICE_SENTINEL;
 
 fn encode_attach_notice(payload: &serde_json::Value) -> Vec<u8> {
     let json = payload.to_string();

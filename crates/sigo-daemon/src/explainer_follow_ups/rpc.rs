@@ -14,7 +14,7 @@ use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger, trusted_exe
 use crate::explainer_follow_ups::ExplainerDeps;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
-use sigo_host_core::git_support::{NO_FETCH_ENV, build_hardened_readonly_git_args};
+use sigo_git::{NO_FETCH_ENV, build_hardened_readonly_git_args};
 use sigo_inbox::AgentContext;
 
 /// Generated `sigo.explainers.v1.ExplainerService` implementation mounted on `DaemonRouter`

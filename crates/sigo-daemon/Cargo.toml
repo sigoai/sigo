@@ -20,6 +20,7 @@ sigo-channel.workspace = true
 sigo-conversations.workspace = true
 sigo-explainer-capture.workspace = true
 sigo-files.workspace = true
+sigo-git.workspace = true
 sigo-host-core.workspace = true
 sigo-inbox.workspace = true
 sigo-notifications.workspace = true

@@ -1,7 +1,7 @@
 //! `WorktreeService/RemoveWorktree`: deletes the folder of the linked worktree a Space works in.
 //! Git decides what a linked worktree is; the main checkout and unknown folders always stay.
 
-use sigo_host_core::git_support::run_worktree_git;
+use sigo_git::run_worktree_git;
 
 use super::{
     GIT_ADD_TIMEOUT, GitOutput, Path, RemoveWorktreeRequest, RemoveWorktreeResponse, StatusCode,

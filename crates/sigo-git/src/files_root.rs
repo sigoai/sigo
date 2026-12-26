@@ -1,0 +1,95 @@
+//! Canonical local Files root rule shared by Files, the Workbench Scratch terminal, and other
+//! host projections (`Decision 0113`).
+//!
+//! A Files root is the canonical working directory of a live terminal (or the parent directory of
+//! a File pane), resolved to its enclosing Git worktree top level through a hardened read-only
+//! `git rev-parse --show-toplevel`, or that canonical directory when outside a repository.
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use tokio::sync::watch;
+
+use crate::git_support::{GitRunOutcome, run_readonly_git_full};
+
+const GIT_TOPLEVEL_MAX_BYTES: usize = 64 * 1024;
+
+/// Canonical local Files root path and short display name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedFilesRootPath {
+    pub root_path: PathBuf,
+    pub name: String,
+    pub is_git: bool,
+}
+
+fn path_basename(path: &Path) -> String {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .map_or_else(|| path.to_string_lossy().into_owned(), str::to_owned)
+}
+
+/// Resolves `cwd` through the single canonical Files root rule.
+///
+/// Returns `Ok(None)` when the canonical path is not a directory. Cancellation and Git timeouts
+/// are reported as `io::ErrorKind::Interrupted` / `io::ErrorKind::TimedOut`.
+pub async fn resolve_local_root_path(
+    cwd: &str,
+    timeout: Duration,
+    cancel: &mut watch::Receiver<bool>,
+) -> io::Result<Option<ResolvedFilesRootPath>> {
+    if *cancel.borrow() {
+        return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+    }
+    // These are individual filesystem calls. Await them directly and keep Git's timeout
+    // independent of the caller's local path resolution.
+    let real_cwd = tokio::fs::canonicalize(cwd).await?;
+    let real_cwd_meta = tokio::fs::metadata(&real_cwd).await?;
+    if !real_cwd_meta.is_dir() {
+        return Ok(None);
+    }
+
+    match run_readonly_git_full(
+        &["rev-parse", "--show-toplevel"],
+        &real_cwd,
+        None,
+        GIT_TOPLEVEL_MAX_BYTES,
+        timeout,
+        cancel,
+    )
+    .await
+    {
+        GitRunOutcome::Success { stdout, .. } => {
+            let trimmed = String::from_utf8_lossy(&stdout).trim().to_owned();
+            if !trimmed.is_empty() {
+                let root_path = tokio::fs::canonicalize(trimmed).await?;
+                let name = path_basename(&root_path);
+                return Ok(Some(ResolvedFilesRootPath {
+                    root_path,
+                    name,
+                    is_git: true,
+                }));
+            }
+        }
+        GitRunOutcome::Cancelled => {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+        }
+        GitRunOutcome::Timeout => {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Git root resolution timed out",
+            ));
+        }
+        GitRunOutcome::Failed { .. }
+        | GitRunOutcome::MaxBufferExceeded
+        | GitRunOutcome::SpawnFailed => {}
+    }
+
+    let name = path_basename(&real_cwd);
+    Ok(Some(ResolvedFilesRootPath {
+        root_path: real_cwd,
+        name,
+        is_git: false,
+    }))
+}

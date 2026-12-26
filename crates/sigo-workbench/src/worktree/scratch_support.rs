@@ -120,7 +120,7 @@ pub(super) async fn summon_resolved_scratch(
 pub(super) async fn resolve_local_scratch_root(cwd: &str) -> Option<(String, String)> {
     // Shared canonical Files root rule so Scratch and Files can never disagree.
     let (_cancel_tx, mut cancel) = tokio::sync::watch::channel(false);
-    let resolved = sigo_host_core::resolve_local_root_path(cwd, GIT_READ_TIMEOUT, &mut cancel)
+    let resolved = sigo_git::resolve_local_root_path(cwd, GIT_READ_TIMEOUT, &mut cancel)
         .await
         .ok()??;
     Some((

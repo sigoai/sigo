@@ -26,7 +26,7 @@ pub use ports::{
     ApprovalAdmissionError, ApprovalExecutionOutcome, ApprovalFacts, ApprovalGatePort,
     ApprovalResponse, LinkedEnvironment, LocalStreamBridgePort, PeerIdentityPort,
 };
-pub use sigo_host_core::ATTACH_NOTICE_SENTINEL;
+pub use sigo_records::ATTACH_NOTICE_SENTINEL;
 pub use target::PeerEnvironmentTargetRpc;
 
 /// The crate owns no SQLite database; its empty plan keeps schema-plan aggregation uniform.

@@ -7,7 +7,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full};
+use sigo_git::{GitRunOutcome, run_readonly_git_full};
 use sigo_protocol::files::v1::{
     FilesDirEntry, FilesEntryKind, FilesFileKind, FilesFileReadMeta, FilesFileReadPurpose,
     FilesRootKind,
@@ -114,7 +114,7 @@ pub(crate) async fn resolve_local_root_path(
     timeout: Duration,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<ResolvedLocalRootPath, FilesError> {
-    let resolved = sigo_host_core::resolve_local_root_path(cwd, timeout, cancel)
+    let resolved = sigo_git::resolve_local_root_path(cwd, timeout, cancel)
         .await
         .map_err(|err| match err.kind() {
             io::ErrorKind::Interrupted => FilesError::cancelled(),

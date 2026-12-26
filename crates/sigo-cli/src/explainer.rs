@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sigo_host_core::explainer_sources::read_source_origin;
-use sigo_host_core::git_support::{NO_FETCH_ENV, build_hardened_readonly_git_args};
+use sigo_git::{NO_FETCH_ENV, build_hardened_readonly_git_args};
 use sigo_host_core::{LocalDaemonClient, sha256_hex};
 use sigo_protocol::explainers::v1::explainer_publication_service;
 use sigo_protocol::explainers::v1::{

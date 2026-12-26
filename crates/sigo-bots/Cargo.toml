@@ -17,6 +17,7 @@ serde = { workspace = true, features = ["derive", "rc"] }
 serde_json.workspace = true
 sha2.workspace = true
 sigo-connectors.workspace = true
+sigo-git.workspace = true
 sigo-host-core.workspace = true
 sigo-model-access.workspace = true
 sigo-protocol.workspace = true

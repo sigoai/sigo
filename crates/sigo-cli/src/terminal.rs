@@ -8,7 +8,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_host_core::git_support::{NO_FETCH_ENV, build_hardened_readonly_git_args};
+use sigo_git::{NO_FETCH_ENV, build_hardened_readonly_git_args};
 use sigo_host_core::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::terminals::v1::{
     EnvironmentCatalog, ExecProgramRequest, SendInputRequest, TerminalRef,

@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full};
+use sigo_git::{GitRunOutcome, run_readonly_git_full};
 use sigo_protocol::routines::v1::{ConditionStateSnapshot, ConditionTrigger};
 use tokio::sync::watch;
 

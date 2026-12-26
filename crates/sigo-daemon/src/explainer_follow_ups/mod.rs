@@ -38,7 +38,7 @@ use original::{
 };
 use sigo_access::AccessManager;
 use sigo_files::FilesManager;
-use sigo_host_core::git_support::{NO_FETCH_ENV, build_hardened_readonly_git_args};
+use sigo_git::{NO_FETCH_ENV, build_hardened_readonly_git_args};
 use sigo_inbox::InboxService;
 use std::sync::OnceLock;
 

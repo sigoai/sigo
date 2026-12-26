@@ -3,6 +3,9 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+/// Four zero bytes prefixing JSON control notices on the AttachTerminal record stream.
+pub const ATTACH_NOTICE_SENTINEL: [u8; 4] = [0, 0, 0, 0];
+
 /// A resource identifier on the record or reference wire. The wire accepts arbitrary UTF-8,
 /// including control characters and IDs longer than Sigo's domain IDs. Validate at admission.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

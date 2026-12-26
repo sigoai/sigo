@@ -3203,6 +3203,7 @@ dependencies = [
  "sha2",
  "sigo-channel",
  "sigo-connectors",
+ "sigo-git",
  "sigo-host-core",
  "sigo-model-access",
  "sigo-platform",
@@ -3273,6 +3274,7 @@ dependencies = [
  "sha2",
  "sigo-access",
  "sigo-channel",
+ "sigo-git",
  "sigo-host-core",
  "sigo-inbox",
  "sigo-platform",
@@ -3358,6 +3360,7 @@ dependencies = [
  "sigo-conversations",
  "sigo-explainer-capture",
  "sigo-files",
+ "sigo-git",
  "sigo-host-core",
  "sigo-inbox",
  "sigo-notifications",
@@ -3439,6 +3442,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-channel",
+ "sigo-git",
  "sigo-host-core",
  "sigo-platform",
  "sigo-protocol",
@@ -3447,6 +3451,15 @@ dependencies = [
  "sigo-types",
  "tokio",
  "tokio-util",
+ "uuid",
+]
+
+[[package]]
+name = "sigo-git"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "tokio",
  "uuid",
 ]
 
@@ -3745,6 +3758,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-channel",
+ "sigo-git",
  "sigo-host-core",
  "sigo-protocol",
  "sigo-rpc",
@@ -4001,6 +4015,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-channel",
+ "sigo-git",
  "sigo-host-core",
  "sigo-platform",
  "sigo-protocol",
