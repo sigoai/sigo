@@ -498,13 +498,13 @@ impl BotSnapshotPublisher {
 
         let upload = BotPresenceSnapshotUpload {
             snapshot_seq: seq,
-            key_id: key.key_id.to_string(),
+            key_id: key.key_id.clone(),
             read_token_hash: sha256_hex_str(read_token.expose_secret()),
             ciphertext,
             updated_at,
         };
         let ok = client
-            .put_bot_presence_snapshot(&creds.signer, env_id.as_str(), &upload)
+            .put_bot_presence_snapshot(&creds.signer, &env_id, &upload)
             .await
             .unwrap_or(false);
         ok.then_some(seq)
@@ -628,13 +628,7 @@ impl BotSnapshotPublisher {
                 updated_at,
             };
             let uploaded = client
-                .put_bot_read_archive_page(
-                    &creds.signer,
-                    env_id.as_str(),
-                    bot_id.as_str(),
-                    chunk.page_id.as_str(),
-                    &upload,
-                )
+                .put_bot_read_archive_page(&creds.signer, &env_id, bot_id, &chunk.page_id, &upload)
                 .await
                 .unwrap_or(false);
             if uploaded {
@@ -692,12 +686,7 @@ impl BotSnapshotPublisher {
             updated_at,
         };
         published.read = client
-            .put_bot_read_snapshot(
-                &creds.signer,
-                env_id.as_str(),
-                bot_id.as_str(),
-                &read_upload,
-            )
+            .put_bot_read_snapshot(&creds.signer, &env_id, bot_id, &read_upload)
             .await
             .unwrap_or(false);
 
@@ -718,12 +707,7 @@ impl BotSnapshotPublisher {
                     updated_at,
                 };
                 published.migration = client
-                    .put_bot_migration_snapshot(
-                        &creds.signer,
-                        env_id.as_str(),
-                        bot_id.as_str(),
-                        &mig_upload,
-                    )
+                    .put_bot_migration_snapshot(&creds.signer, &env_id, bot_id, &mig_upload)
                     .await
                     .unwrap_or(false);
             }

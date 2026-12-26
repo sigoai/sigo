@@ -44,7 +44,6 @@ use crate::failure::{
 };
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
 use crate::output::{CliError, OutputWriter};
-use identity::invalid_service_id;
 pub(crate) use identity::new_id;
 pub use identity::{ResolvedTask, Workspace};
 use replica::call_daemon_replica;
@@ -446,11 +445,7 @@ async fn read_workspace_http(
     let workspaces = client
         .list_workspaces(account.credential.bearer.expose_secret())
         .await
-        .map_err(workspace_read_error)?
-        .into_iter()
-        .map(Workspace::try_from)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(invalid_service_id)?;
+        .map_err(workspace_read_error)?;
 
     match action {
         WorkspaceOperation::Catalog => {
@@ -500,19 +495,19 @@ async fn read_workspace_http(
                 ));
             }
             let input = WorkspaceMutateInput {
-                mutation_id: mutation.mutation_id.to_string(),
+                mutation_id: mutation.mutation_id.clone(),
                 mutation_type: mutation.mutation_type.clone(),
                 payload: mutation.payload,
             };
             match client
                 .mutate_workspace(
                     account.credential.bearer.expose_secret(),
-                    workspace.id.as_str(),
+                    &workspace.id,
                     &input,
                 )
                 .await
             {
-                Ok(ack) if ack.mutation_id == mutation.mutation_id.as_str() => {
+                Ok(ack) if ack.mutation_id == mutation.mutation_id => {
                     Ok(WorkspaceReply::Mutation(MutationData::Confirmed {
                         mutation_id: mutation.mutation_id,
                         result: ack.result,
@@ -564,7 +559,7 @@ async fn read_workspace_http(
             let output = client
                 .query_workspace(
                     account.credential.bearer.expose_secret(),
-                    workspace.id.as_str(),
+                    &workspace.id,
                     &WorkspaceQueryInput {
                         query_type: GET_TASK_CONTEXT_QUERY.to_owned(),
                         payload,
@@ -594,11 +589,7 @@ async fn read_workspace_http(
             });
             if !status_is_live {
                 let pulled = client
-                    .pull_workspace(
-                        account.credential.bearer.expose_secret(),
-                        workspace.id.as_str(),
-                        0,
-                    )
+                    .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
                     .await
                     .map_err(workspace_read_error)?;
                 if let WorkspacePullOutput::Snapshot { collections, .. } = pulled {
@@ -634,11 +625,7 @@ async fn read_workspace_http(
         } => {
             let workspace = find_live_workspace(workspaces, &workspace_id)?;
             let pulled = client
-                .pull_workspace(
-                    account.credential.bearer.expose_secret(),
-                    workspace.id.as_str(),
-                    0,
-                )
+                .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
                 .await
                 .map_err(workspace_read_error)?;
             let WorkspacePullOutput::Snapshot { collections, .. } = pulled else {
@@ -681,7 +668,7 @@ async fn read_workspace_http(
             let output = client
                 .query_workspace(
                     account.credential.bearer.expose_secret(),
-                    workspace.id.as_str(),
+                    &workspace.id,
                     &WorkspaceQueryInput {
                         query_type: LIST_DOCUMENTS_QUERY.to_owned(),
                         payload: Value::Null,
@@ -711,7 +698,7 @@ async fn read_workspace_http(
             let output = client
                 .query_workspace(
                     account.credential.bearer.expose_secret(),
-                    workspace.id.as_str(),
+                    &workspace.id,
                     &WorkspaceQueryInput {
                         query_type: GET_DOCUMENT_QUERY.to_owned(),
                         payload: Value::String(document_id.into_inner()),
@@ -743,11 +730,7 @@ async fn read_workspace_http(
         WorkspaceOperation::ProjectList { workspace_id } => {
             let workspace = find_live_workspace(workspaces, &workspace_id)?;
             let pulled = client
-                .pull_workspace(
-                    account.credential.bearer.expose_secret(),
-                    workspace.id.as_str(),
-                    0,
-                )
+                .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
                 .await
                 .map_err(workspace_read_error)?;
             let WorkspacePullOutput::Snapshot { collections, .. } = pulled else {
@@ -783,11 +766,7 @@ async fn read_workspace_http(
         } => {
             let workspace = find_live_workspace(workspaces, &workspace_id)?;
             let pulled = client
-                .pull_workspace(
-                    account.credential.bearer.expose_secret(),
-                    workspace.id.as_str(),
-                    0,
-                )
+                .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
                 .await
                 .map_err(workspace_read_error)?;
             let WorkspacePullOutput::Snapshot { collections, .. } = pulled else {
@@ -878,11 +857,11 @@ pub async fn resolve_live_task(
             "sigo workspace list",
         )
     })?;
-    client
+    Ok(client
         .resolve_task_by_identifier(
             account.credential.bearer.expose_secret(),
             identifier,
-            workspace_id.map(WorkspaceId::as_str),
+            workspace_id,
         )
         .await
         .map_err(|_| {
@@ -892,15 +871,11 @@ pub async fn resolve_live_task(
                 "sigo workspace list",
             )
         })?
-        .map(|entry| {
-            Ok(ResolvedTask {
-                status: entry.status,
-                workspace_id: entry.workspace_id.parse()?,
-                task_id: entry.task_id.parse()?,
-            })
-        })
-        .transpose()
-        .map_err(invalid_service_id)
+        .map(|entry| ResolvedTask {
+            status: entry.status,
+            workspace_id: entry.workspace_id,
+            task_id: entry.task_id,
+        }))
 }
 
 pub async fn read_catalog(state_dir: &Path) -> Result<CatalogData, CliError> {

@@ -266,7 +266,9 @@ impl CloudHostReporter {
             return CloudHeartbeatReport::default();
         };
 
-        let settlement_id = format!("hb-{environment_id}-{}", short_uuid());
+        let Ok(settlement_id) = format!("hb-{environment_id}-{}", short_uuid()).parse() else {
+            return CloudHeartbeatReport::default();
+        };
         let req = CloudHeartbeatRequest {
             runtime_seconds_delta: delta_seconds,
             settlement_id,
@@ -274,7 +276,7 @@ impl CloudHostReporter {
         };
 
         match client
-            .report_cloud_heartbeat(&signer, environment_id.as_str(), &req)
+            .report_cloud_heartbeat(&signer, &environment_id, &req)
             .await
         {
             Ok(resp) => {
@@ -317,7 +319,9 @@ impl CloudHostReporter {
             return false;
         };
 
-        let settlement_id = format!("hib-{environment_id}-{}", short_uuid());
+        let Ok(settlement_id) = format!("hib-{environment_id}-{}", short_uuid()).parse() else {
+            return false;
+        };
         let req = CloudHibernateRequest {
             next_wake_at,
             runtime_seconds_delta: elapsed_seconds,
@@ -325,7 +329,7 @@ impl CloudHostReporter {
         };
 
         match client
-            .report_cloud_hibernate(&signer, environment_id.as_str(), &req)
+            .report_cloud_hibernate(&signer, &environment_id, &req)
             .await
         {
             Ok(_) => {

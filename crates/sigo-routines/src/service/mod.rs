@@ -677,9 +677,9 @@ impl RoutinesServiceState {
 
 fn delivery_json_to_proto(d: SealedWebhookDeliveryJson) -> SealedWebhookDelivery {
     SealedWebhookDelivery {
-        delivery_id: d.delivery_id,
-        route_id: d.route_id,
-        bot_id: d.bot_id,
+        delivery_id: d.delivery_id.into_inner(),
+        route_id: d.route_id.into_inner(),
+        bot_id: d.bot_id.into_inner(),
         received_at: d.received_at,
         r#box: Some(SealedWebhookBox {
             version: d.sealed_box.version,

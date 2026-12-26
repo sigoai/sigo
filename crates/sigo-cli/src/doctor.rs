@@ -853,7 +853,7 @@ async fn check_account(
                 "signed_in",
                 "The Service accepted the Sigo account credential.",
             ),
-            session.user.id.parse().ok(),
+            Some(session.user.id),
         ),
         Ok(None) | Err(ServiceError::Unauthorized) => (
             DoctorCheck::fail(
@@ -965,8 +965,8 @@ async fn check_link(
         let client = ServiceClient::with_timeout(linked_origin, ACCOUNT_TIMEOUT).ok()?;
         client
             .environment_link_status(&EnvironmentLinkStatusRequest {
-                environment_id: environment_id.to_string(),
-                account_id: saved.account_id.to_string(),
+                environment_id: environment_id.clone(),
+                account_id: saved.account_id.clone(),
                 include_active: Some(true),
                 public_key: None,
             })

@@ -105,7 +105,7 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
         Ok(SubmitPublicationResponse {
             outcome: outcome.into(),
             publish_id: publish_id.into_inner(),
-            explainer_id,
+            explainer_id: explainer_id.map(sigo_types::id::ExplainerId::into_inner),
             version,
             phone_overflow,
             service_origin: scope.service,
@@ -218,15 +218,19 @@ async fn publication(
     let terminal = context
         .as_ref()
         .and_then(|context| context.terminal.as_ref())
-        .map(|terminal| ExplainerTerminal {
-            core_id: terminal.core_id.clone(),
-            address: terminal.terminal_id.clone(),
+        .and_then(|terminal| {
+            Some(ExplainerTerminal {
+                core_id: terminal.core_id.parse().ok()?,
+                address: terminal.terminal_id.parse().ok()?,
+            })
         });
     let conversation = context
         .and_then(|context| context.conversation)
-        .map(|conversation| ExplainerConversation {
-            agent: conversation.agent,
-            id: conversation.id,
+        .and_then(|conversation| {
+            Some(ExplainerConversation {
+                agent: conversation.agent,
+                id: conversation.id.parse().ok()?,
+            })
         });
     let file_key = conversation.as_ref().and(request.file_key);
     Ok(Publication {
@@ -239,7 +243,7 @@ async fn publication(
         html: request.html,
         source_note: request.source_note,
         origin: Some(ExplainerOrigin {
-            environment_id: Some(scope.environment.to_string()),
+            environment_id: Some(scope.environment.clone()),
             terminal,
             conversation,
             repository,

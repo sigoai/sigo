@@ -215,7 +215,7 @@ impl WorkspaceReplicaManager {
             && let Ok(output) = client
                 .query_workspace(
                     credential.bearer.expose_secret(),
-                    workspace_id.as_str(),
+                    &workspace_id,
                     &WorkspaceQueryInput {
                         query_type: GET_DOCUMENT_QUERY.to_owned(),
                         payload: serde_json::Value::String(req.document_id.clone()),

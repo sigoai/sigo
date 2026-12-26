@@ -513,8 +513,8 @@ async fn verify_link_removed(
     cancel: &CancellationToken,
 ) -> bool {
     let req = EnvironmentLinkStatusRequest {
-        environment_id: snapshot.environment_id.to_string(),
-        account_id: snapshot.account_id.to_string(),
+        environment_id: snapshot.environment_id.clone(),
+        account_id: snapshot.account_id.clone(),
         include_active: Some(true),
         public_key: None,
     };
@@ -572,8 +572,8 @@ pub(crate) async fn report_origin(
                 Ok(origin) => {
                     let report = client.report_environment_origin(
                         &identity,
-                        environment_id.as_str(),
-                        account_id.as_str(),
+                        &environment_id,
+                        &account_id,
                         &origin,
                     );
                     let reported = tokio::select! {
@@ -623,7 +623,7 @@ pub(crate) async fn follow_listed_name(
         let read = tokio::select! {
             biased;
             () = link_token.cancelled() => return,
-            res = client.read_environment_name(&identity, snapshot.environment_id.as_str()) => res,
+            res = client.read_environment_name(&identity, &snapshot.environment_id) => res,
         };
         match read {
             Ok(name) if known.as_ref() != Some(&name) => {
@@ -665,7 +665,7 @@ async fn publish_channel_keys_loop(
                 let publish_res = tokio::select! {
                     biased;
                     () = link_token.cancelled() => None,
-                    res = client.rotate_channel_key(environment_id.as_str(), &keys.current.certificate) => Some(res),
+                    res = client.rotate_channel_key(&environment_id, &keys.current.certificate) => Some(res),
                 };
                 match publish_res {
                     None => break,
@@ -745,7 +745,7 @@ async fn connect_and_hold(
         () = link_token.cancelled() => return HoldOutcome::LinkChanged,
         res = tokio::time::timeout(
             timing.connect_timeout,
-            RelayHostConnection::connect(&relay_origin, snapshot.environment_id.as_str(), &signer, false),
+            RelayHostConnection::connect(&relay_origin, &snapshot.environment_id, &signer, false),
         ) => res,
         () = link_changed(&rpc_state.state_dir, &rpc_state.relay_state, snapshot) => {
             return HoldOutcome::LinkChanged;
@@ -1070,7 +1070,7 @@ fn spawn_relay_data_tunnel(
             }
             res = tokio::time::timeout(
                 Duration::from_millis(RELAY_V2_DIAL_TIMEOUT_MS),
-                RelayDataChannel::connect_host(&relay_origin, environment_id.as_str(), &ticket),
+                RelayDataChannel::connect_host(&relay_origin, &environment_id, &ticket),
             ) => res,
         }) else {
             cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);

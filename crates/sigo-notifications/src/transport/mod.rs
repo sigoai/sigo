@@ -349,10 +349,8 @@ impl PushTransport {
                 continue;
             }
             if let Ok(old_service) = Url::parse(&row.service) {
-                let path = push_gateway_path(
-                    gw.environment_id.as_str(),
-                    &["registrations", row.device.as_str()],
-                );
+                let path =
+                    push_gateway_path(&gw.environment_id, &["registrations", row.device.as_str()]);
                 if let Ok(reply) = self
                     .call_gateway(
                         &gw,
@@ -384,10 +382,7 @@ impl PushTransport {
             if current.contains(&device) {
                 continue;
             }
-            let path = push_gateway_path(
-                gw.environment_id.as_str(),
-                &["registrations", device.as_str()],
-            );
+            let path = push_gateway_path(&gw.environment_id, &["registrations", device.as_str()]);
             let body = json!({ "token": token.expose_secret(), "platform": platform.as_str() });
             match self
                 .call_gateway(&gw, None, HttpMethod::PUT, &path, Some(&body), None)
@@ -512,7 +507,7 @@ impl PushTransport {
                 &service_origin,
                 recipient.token.expose_secret(),
             ) {
-                let path = push_gateway_path(gw.environment_id.as_str(), &["send"]);
+                let path = push_gateway_path(&gw.environment_id, &["send"]);
                 let body = json!({
                     "id": forward_id,
                     "device": &recipient.device,
@@ -724,7 +719,7 @@ impl PushTransport {
         if gw.service.origin().ascii_serialization() != via {
             return None;
         }
-        let path = push_gateway_path(gw.environment_id.as_str(), &["receipts"]);
+        let path = push_gateway_path(&gw.environment_id, &["receipts"]);
         let body = json!({ "ids": ticket_ids });
         match self
             .call_gateway(&gw, None, HttpMethod::POST, &path, Some(&body), None)

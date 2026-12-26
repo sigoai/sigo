@@ -387,11 +387,11 @@ fn ready_event(
 ) -> Option<EnvironmentExplainerReady> {
     let terminal = input.origin.as_ref()?.terminal.as_ref()?;
     Some(EnvironmentExplainerReady {
-        explainer_id: receipt.id.clone(),
+        explainer_id: receipt.id.to_string(),
         version: receipt.version,
         title: input.title.clone(),
-        core_id: terminal.core_id.clone(),
-        terminal_id: terminal.address.clone(),
+        core_id: terminal.core_id.to_string(),
+        terminal_id: terminal.address.to_string(),
         published_at_ms,
         has_thumbnail: receipt.thumbnail.map(|held| held != 0),
     })
@@ -551,8 +551,8 @@ mod tests {
                 origin: Some(sigo_service_client::explainers::ExplainerOrigin {
                     terminal: terminal.map(|(core, address)| {
                         sigo_service_client::explainers::ExplainerTerminal {
-                            core_id: core.into(),
-                            address: address.into(),
+                            core_id: core.parse().unwrap(),
+                            address: address.parse().unwrap(),
                         }
                     }),
                     ..Default::default()
@@ -644,8 +644,8 @@ mod tests {
             source_note: "Fixture.".into(),
             origin: Some(sigo_service_client::explainers::ExplainerOrigin {
                 terminal: Some(sigo_service_client::explainers::ExplainerTerminal {
-                    core_id: "core-1".into(),
-                    address: "term-7".into(),
+                    core_id: "core-1".parse().unwrap(),
+                    address: "term-7".parse().unwrap(),
                 }),
                 ..Default::default()
             }),

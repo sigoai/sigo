@@ -124,7 +124,7 @@ async fn seeded_store(scope: &WorkspaceReplicaScope) -> WorkspaceReplicaStore {
     let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
     let store = WorkspaceReplicaStore::open_in_memory(clock).unwrap();
     let workspace = Workspace {
-        id: WORKSPACE_ID.to_owned(),
+        id: WORKSPACE_ID.parse().unwrap(),
         name: "Payments".to_owned(),
         key: "PAY".to_owned(),
         color: "tile-1".to_owned(),
@@ -432,7 +432,7 @@ async fn the_manager_reports_the_mismatch_and_refuses_writes_without_spinning() 
     });
     let mutate = |wait| MutateRequest {
         credential: credential.clone(),
-        workspace_id: WORKSPACE_ID.to_owned(),
+        workspace_id: WORKSPACE_ID.parse().unwrap(),
         mutation_id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
         mutation_type: "tasks.create".to_owned(),
         payload_json: json!({ "id": "task-9", "title": "Refused" }).to_string(),
@@ -468,7 +468,7 @@ async fn the_manager_reports_the_mismatch_and_refuses_writes_without_spinning() 
     let error = manager
         .handle_list_tasks(ListTasksRequest {
             credential,
-            workspace_id: WORKSPACE_ID.to_owned(),
+            workspace_id: WORKSPACE_ID.parse().unwrap(),
             filters: None,
         })
         .await

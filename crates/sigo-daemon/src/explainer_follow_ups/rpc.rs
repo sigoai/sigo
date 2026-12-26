@@ -55,8 +55,8 @@ fn assignment_from_attempt(
         ledger::Phase::Active | ledger::Phase::SendingToOriginal
     ) {
         return Ok(Some(ExplainerAssignment {
-            explainer_id: attempt.claim.id.parse().map_err(|_| unavailable())?,
-            publish_id: attempt.claim.attempt.parse().map_err(|_| unavailable())?,
+            explainer_id: attempt.claim.id.clone(),
+            publish_id: attempt.claim.attempt.clone(),
         }));
     }
     // Original conversation terminals return to normal publishing once the active follow-up settles
@@ -68,8 +68,8 @@ fn assignment_from_attempt(
     }
     if matches!(attempt.outcome, Some(FollowUpOutcome::Answered { .. })) {
         return Ok(Some(ExplainerAssignment {
-            explainer_id: attempt.claim.id.parse().map_err(|_| unavailable())?,
-            publish_id: attempt.claim.attempt.parse().map_err(|_| unavailable())?,
+            explainer_id: attempt.claim.id.clone(),
+            publish_id: attempt.claim.attempt.clone(),
         }));
     }
     Err(permission_denied())
@@ -213,7 +213,7 @@ impl ExplainerService<DaemonAuthorizer> for ExplainerFollowUps {
                 return Err(invalid_answer());
             }
             let response = AnswerResponse {
-                follow_up_id: attempt.claim.follow_up_id.clone(),
+                follow_up_id: attempt.claim.follow_up_id.to_string(),
             };
             if !request.needs_you
                 && let Some(FollowUpOutcome::Answered {
@@ -315,10 +315,10 @@ mod tests {
     fn base_attempt(phase: ledger::Phase, responder: Option<FollowUpResponder>) -> ledger::Attempt {
         ledger::Attempt {
             claim: FollowUpClaim {
-                id: "explainer-1".into(),
-                follow_up_id: "fu-1".into(),
+                id: "explainer-1".parse().unwrap(),
+                follow_up_id: "fu-1".parse().unwrap(),
                 revision: 1,
-                attempt: "attempt-1".into(),
+                attempt: "attempt-1".parse().unwrap(),
             },
             phase,
             core_id: Some("local".parse().unwrap()),

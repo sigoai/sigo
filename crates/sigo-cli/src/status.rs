@@ -187,8 +187,8 @@ fn check_live_link(state_dir: &std::path::Path) -> Result<LinkState, CliError> {
             let client = ServiceClient::new(origin).ok()?;
             client
                 .environment_link_status(&EnvironmentLinkStatusRequest {
-                    environment_id: environment_id.to_string(),
-                    account_id: link.account_id.to_string(),
+                    environment_id: environment_id.clone(),
+                    account_id: link.account_id.clone(),
                     include_active: Some(true),
                     public_key: None,
                 })

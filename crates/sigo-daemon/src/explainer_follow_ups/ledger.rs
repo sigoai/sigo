@@ -1,4 +1,6 @@
-use sigo_types::id::{AccountId, CliSessionId, CoreId, DeviceId, ExplainerPublishId};
+use sigo_types::id::{
+    AccountId, CliSessionId, CoreId, DeviceId, ExplainerId, ExplainerPublishId, TerminalId,
+};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -21,7 +23,7 @@ pub(super) struct Provenance {
     pub agent: String,
     pub core: CoreId,
     #[serde(default)]
-    pub terminal_address: Option<String>,
+    pub terminal_address: Option<TerminalId>,
     #[serde(default)]
     pub pane_created_at: Option<u64>,
     #[serde(default)]
@@ -231,7 +233,7 @@ pub(crate) async fn record_publication(
         return Ok(());
     }
     let scope = scope(&link);
-    let publish_id: ExplainerPublishId = input.publish_id.parse().map_err(io::Error::other)?;
+    let publish_id = input.publish_id.clone();
     let id = receipt.id.clone();
     let version = receipt.version;
     let html = digest(input.html);
@@ -250,7 +252,7 @@ pub(crate) async fn record_publication(
     ) else {
         return Ok(());
     };
-    if link.environment_id.as_str() != environment
+    if &link.environment_id != environment
         || !matches!(conversation.agent.as_str(), "claude-code" | "codex")
     {
         return Ok(());
@@ -263,14 +265,14 @@ pub(crate) async fn record_publication(
         repo: repo_root,
         commit: repo.commit.clone(),
         agent: conversation.agent.clone(),
-        core: terminal.core_id.parse().map_err(io::Error::other)?,
+        core: terminal.core_id.clone(),
         terminal_address: Some(terminal.address.clone()),
         pane_created_at,
-        conversation_id: Some(conversation.id.parse().map_err(io::Error::other)?),
+        conversation_id: Some(conversation.id.clone()),
     };
     db.execute(
         "INSERT OR IGNORE INTO follow_up_provenance(scope, id, version, html, note, data) VALUES (?, ?, ?, ?, ?, ?)",
-        params![scope, id, version, html, note, serde_json::to_string(&provenance)?],
+        params![scope, id.as_str(), version, html, note, serde_json::to_string(&provenance)?],
     ).map_err(io::Error::other)?;
     Ok(())
 }).await
@@ -279,7 +281,7 @@ pub(crate) async fn record_publication(
 pub(super) fn provenance(
     db: &Connection,
     scope: &str,
-    id: &str,
+    id: &ExplainerId,
     version: u64,
     html: &str,
     note: &str,
@@ -287,7 +289,7 @@ pub(super) fn provenance(
     let version = i64::try_from(version).map_err(io::Error::other)?;
     let data: Option<String> = db.query_row(
         "SELECT data FROM follow_up_provenance WHERE scope = ? AND id = ? AND version = ? AND html = ? AND note = ?",
-        params![scope, id, version, html, note], |row| row.get(0),
+        params![scope, id.as_str(), version, html, note], |row| row.get(0),
     ).optional().map_err(io::Error::other)?;
     data.map(|data| serde_json::from_str(&data).map_err(io::Error::other))
         .transpose()
@@ -297,7 +299,7 @@ pub(super) fn reserve(db: &Connection, scope: &str, attempt: &Attempt) -> io::Re
     let revision = i64::try_from(attempt.claim.revision).map_err(io::Error::other)?;
     let rows = db.execute(
         "INSERT OR IGNORE INTO follow_up_attempts(scope, id, revision, data) VALUES (?, ?, ?, ?)",
-        params![scope, attempt.claim.follow_up_id, revision, serde_json::to_string(attempt)?],
+        params![scope, attempt.claim.follow_up_id.as_str(), revision, serde_json::to_string(attempt)?],
     ).map_err(io::Error::other)?;
     Ok(rows == 1)
 }
@@ -311,7 +313,7 @@ pub(super) fn save(
     let revision = i64::try_from(prior.claim.revision).map_err(io::Error::other)?;
     let rows = db.execute(
         "UPDATE follow_up_attempts SET data = ? WHERE scope = ? AND id = ? AND revision = ? AND data = ?",
-        params![serde_json::to_string(next)?, scope, prior.claim.follow_up_id, revision, serde_json::to_string(prior)?],
+        params![serde_json::to_string(next)?, scope, prior.claim.follow_up_id.as_str(), revision, serde_json::to_string(prior)?],
     ).map_err(io::Error::other)?;
     Ok(rows == 1)
 }
@@ -364,7 +366,7 @@ fn record_revision(
     db: &Connection,
     scope: &str,
     publish_id: &ExplainerPublishId,
-    id: &str,
+    id: &ExplainerId,
     version: u32,
 ) -> io::Result<()> {
     let data: Option<String> = db.query_row(
@@ -373,7 +375,7 @@ fn record_revision(
     ).optional().map_err(io::Error::other)?;
     let Some(data) = data else { return Ok(()) };
     let attempt: Attempt = serde_json::from_str(&data)?;
-    if attempt.claim.id != id {
+    if &attempt.claim.id != id {
         return Err(io::Error::other("Publication belongs to another Explainer"));
     }
     db.execute(
@@ -541,11 +543,11 @@ mod tests {
             std::env::temp_dir().join(format!("sigo-follow-up-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&state).unwrap();
         let scope = "linked-environment";
-        let nonce = uuid::Uuid::new_v4().to_string();
+        let nonce: ExplainerPublishId = uuid::Uuid::new_v4().to_string().parse().unwrap();
         let mut attempt = Attempt {
             claim: FollowUpClaim {
-                id: uuid::Uuid::new_v4().to_string(),
-                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
+                follow_up_id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
                 revision: 1,
                 attempt: nonce.clone(),
             },
@@ -580,8 +582,8 @@ mod tests {
             assert_eq!(prior.claim.attempt, nonce);
 
             let terminal = FollowUpTerminal {
-                core_id: "local".into(),
-                address: "t1".into(),
+                core_id: "local".parse().unwrap(),
+                address: "t1".parse().unwrap(),
             };
             attempt.phase = Phase::Active;
             attempt.pane_created_at = Some(42);
@@ -614,24 +616,10 @@ mod tests {
                 thumbnail: None,
                 warning: None,
             };
-            record_revision(
-                &db,
-                scope,
-                &nonce.parse().unwrap(),
-                &receipt.id,
-                receipt.version,
-            )
-            .unwrap();
-            record_revision(
-                &db,
-                scope,
-                &nonce.parse().unwrap(),
-                &receipt.id,
-                receipt.version,
-            )
-            .unwrap();
+            record_revision(&db, scope, &nonce, &receipt.id, receipt.version).unwrap();
+            record_revision(&db, scope, &nonce, &receipt.id, receipt.version).unwrap();
             assert_eq!(revisions(&db, scope).unwrap(), vec![(attempt.claim, 2)]);
-            revision_reported(&db, scope, &nonce).unwrap();
+            revision_reported(&db, scope, nonce.as_str()).unwrap();
             assert_eq!(
                 revisions(&db, scope).unwrap(),
                 Vec::<(FollowUpClaim, u32)>::new()
@@ -647,18 +635,18 @@ mod tests {
         fs::create_dir(&state).unwrap();
         let scope = "linked-environment";
         let terminal = FollowUpTerminal {
-            core_id: "local".into(),
-            address: "t1".into(),
+            core_id: "local".parse().unwrap(),
+            address: "t1".parse().unwrap(),
         };
         let mut attempt = Attempt {
             claim: FollowUpClaim {
-                id: uuid::Uuid::new_v4().to_string(),
-                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
+                follow_up_id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
                 revision: 1,
-                attempt: uuid::Uuid::new_v4().to_string(),
+                attempt: uuid::Uuid::new_v4().to_string().parse().unwrap(),
             },
             phase: Phase::Active,
-            core_id: Some(terminal.core_id.parse().unwrap()),
+            core_id: Some(terminal.core_id.clone()),
             pane_created_at: Some(42),
             terminal: Some(terminal.clone()),
             outcome: Some(FollowUpOutcome::Active {
@@ -704,7 +692,7 @@ mod tests {
         );
         assert!(!reserve(&db, scope, &attempt).unwrap());
         attempt.claim.revision += 1;
-        attempt.claim.attempt = uuid::Uuid::new_v4().to_string();
+        attempt.claim.attempt = uuid::Uuid::new_v4().to_string().parse().unwrap();
         assert!(reserve(&db, scope, &attempt).unwrap());
         drop(db);
         fs::remove_dir_all(state).unwrap();
@@ -848,15 +836,15 @@ mod tests {
         fs::create_dir(&state).unwrap();
         let scope = "linked-environment";
         let terminal = FollowUpTerminal {
-            core_id: "local".into(),
-            address: "t1".into(),
+            core_id: "local".parse().unwrap(),
+            address: "t1".parse().unwrap(),
         };
         let first = Attempt {
             claim: FollowUpClaim {
-                id: uuid::Uuid::new_v4().to_string(),
-                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
+                follow_up_id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
                 revision: 1,
-                attempt: uuid::Uuid::new_v4().to_string(),
+                attempt: uuid::Uuid::new_v4().to_string().parse().unwrap(),
             },
             phase: Phase::Settled,
             core_id: Some("local".parse().unwrap()),
@@ -881,9 +869,9 @@ mod tests {
         let second = Attempt {
             claim: FollowUpClaim {
                 id: first.claim.id.clone(),
-                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                follow_up_id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
                 revision: 1,
-                attempt: uuid::Uuid::new_v4().to_string(),
+                attempt: uuid::Uuid::new_v4().to_string().parse().unwrap(),
             },
             phase: Phase::Active,
             core_id: Some("local".parse().unwrap()),
@@ -922,15 +910,15 @@ mod tests {
         fs::create_dir(&state).unwrap();
         let scope = "linked-environment";
         let terminal = FollowUpTerminal {
-            core_id: "local".into(),
-            address: "t1".into(),
+            core_id: "local".parse().unwrap(),
+            address: "t1".parse().unwrap(),
         };
         let settled_first = Attempt {
             claim: FollowUpClaim {
-                id: uuid::Uuid::new_v4().to_string(),
-                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
+                follow_up_id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
                 revision: 1,
-                attempt: uuid::Uuid::new_v4().to_string(),
+                attempt: uuid::Uuid::new_v4().to_string().parse().unwrap(),
             },
             phase: Phase::Settled,
             core_id: Some("local".parse().unwrap()),
@@ -956,9 +944,9 @@ mod tests {
         let waiting_second = Attempt {
             claim: FollowUpClaim {
                 id: settled_first.claim.id.clone(),
-                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                follow_up_id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
                 revision: 1,
-                attempt: uuid::Uuid::new_v4().to_string(),
+                attempt: uuid::Uuid::new_v4().to_string().parse().unwrap(),
             },
             phase: Phase::WaitingForOriginal,
             core_id: Some("local".parse().unwrap()),
@@ -979,9 +967,9 @@ mod tests {
         let failed_wait = Attempt {
             claim: FollowUpClaim {
                 id: settled_first.claim.id.clone(),
-                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                follow_up_id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
                 revision: 1,
-                attempt: uuid::Uuid::new_v4().to_string(),
+                attempt: uuid::Uuid::new_v4().to_string().parse().unwrap(),
             },
             phase: Phase::Settled,
             core_id: Some("local".parse().unwrap()),

@@ -368,7 +368,7 @@ async fn tick(
         }
         let result = client
             .report_explainer_follow_up(
-                link.environment_id.as_str(),
+                &link.environment_id,
                 signer,
                 &claim,
                 &FollowUpOutcome::Revision { version },
@@ -377,7 +377,7 @@ async fn tick(
         if result.is_ok() || matches!(result, Err(ServiceError::Status { status: 409, .. })) {
             let key = scope.clone();
             ledger::with_db(&state.state_dir, move |db| {
-                ledger::revision_reported(db, &key, &claim.attempt)
+                ledger::revision_reported(db, &key, claim.attempt.as_str())
             })
             .await?;
         } else {
@@ -386,7 +386,7 @@ async fn tick(
     }
     if state.allow_remote_writes
         && let Some(job) = client
-            .pull_explainer_follow_up(link.environment_id.as_str(), signer)
+            .pull_explainer_follow_up(&link.environment_id, signer)
             .await?
     {
         Box::pin(deliver(state, client, signer, &link, &scope, job)).await?;
@@ -422,7 +422,7 @@ async fn has_active_attempt_on_terminal(
             && attempt
                 .terminal
                 .as_ref()
-                .is_some_and(|t| t.core_id == core_id.as_str() && t.address == address)
+                .is_some_and(|t| &t.core_id == core_id && t.address.as_str() == address)
     }))
 }
 
@@ -457,9 +457,9 @@ async fn deliver(
         return Ok(());
     }
     let intent = &job.intent;
-    if intent.environment_id != link.environment_id.as_str()
-        || Uuid::parse_str(&intent.id).is_err()
-        || Uuid::parse_str(&intent.follow_up_id).is_err()
+    if intent.environment_id != link.environment_id
+        || Uuid::parse_str(intent.id.as_str()).is_err()
+        || Uuid::parse_str(intent.follow_up_id.as_str()).is_err()
         || !(1..=(1u64 << 53) - 1).contains(&intent.revision)
     {
         return Ok(());
@@ -470,7 +470,7 @@ async fn deliver(
             id: intent.id.clone(),
             follow_up_id: intent.follow_up_id.clone(),
             revision: intent.revision,
-            attempt: Uuid::new_v4().to_string(),
+            attempt: Uuid::new_v4().to_string().parse()?,
         },
         phase: Phase::Reserved,
         core_id: None,
@@ -610,11 +610,12 @@ async fn deliver(
         (&source.terminal_address, &source.conversation_id)
     {
         let busy_with_follow_up =
-            has_active_attempt_on_terminal(&state.state_dir, scope, &source.core, address).await?;
+            has_active_attempt_on_terminal(&state.state_dir, scope, &source.core, address.as_str())
+                .await?;
         match inspect_original_delivery(
             state,
             &source.core,
-            address,
+            address.as_str(),
             source.pane_created_at,
             &source.agent,
             conversation_id,
@@ -724,11 +725,12 @@ async fn advance_waiting_original(
         return Ok(());
     };
     let busy_with_follow_up =
-        has_active_attempt_on_terminal(&state.state_dir, scope, &source.core, address).await?;
+        has_active_attempt_on_terminal(&state.state_dir, scope, &source.core, address.as_str())
+            .await?;
     match inspect_original_delivery(
         state,
         &source.core,
-        address,
+        address.as_str(),
         attempt.pane_created_at.or(source.pane_created_at),
         &source.agent,
         conversation_id,
@@ -800,7 +802,7 @@ async fn deliver_to_original_terminal(
         return launch_new_agent(state, scope, prior, source, device, bundle).await;
     };
     let terminal = FollowUpTerminal {
-        core_id: source.core.to_string(),
+        core_id: source.core.clone(),
         address: address.clone(),
     };
     let wait_started_ms = prior.wait_started_ms.or_else(|| Some(now_ms_u64()));
@@ -821,7 +823,8 @@ async fn deliver_to_original_terminal(
         return Ok(());
     }
     let prompt = follow_up_prompt(bundle, prior.kind);
-    match send_to_original_terminal(session, &terminal.address, status_state, prompt).await {
+    match send_to_original_terminal(session, terminal.address.as_str(), status_state, prompt).await
+    {
         SendOriginalOutcome::Sent | SendOriginalOutcome::Ambiguous => {
             let mut active = sending.clone();
             active.phase = Phase::Active;
@@ -931,7 +934,7 @@ async fn launch_new_agent(
         cwd: Some(cwd.to_owned()),
         labels: Some(BTreeMap::from([(
             LABEL.to_owned(),
-            prior.claim.attempt.clone(),
+            prior.claim.attempt.to_string(),
         )])),
         no_parent: Some(true),
         ..Default::default()
@@ -978,12 +981,7 @@ async fn reconcile(
         && let Some(outcome) = &attempt.outcome
     {
         let report = client
-            .report_explainer_follow_up(
-                link.environment_id.as_str(),
-                signer,
-                &attempt.claim,
-                outcome,
-            )
+            .report_explainer_follow_up(&link.environment_id, signer, &attempt.claim, outcome)
             .await;
         if report.is_ok() || matches!(report, Err(ServiceError::Status { status: 409, .. })) {
             let mut next = attempt.clone();
@@ -1003,7 +1001,7 @@ async fn claim(
     attempt: &Attempt,
 ) -> Result<bool, ServiceError> {
     match client
-        .claim_explainer_follow_up(link.environment_id.as_str(), signer, &attempt.claim)
+        .claim_explainer_follow_up(&link.environment_id, signer, &attempt.claim)
         .await
     {
         Err(ServiceError::Status { status: 409, .. }) => Ok(false),
@@ -1030,8 +1028,8 @@ async fn observe_terminal(state: &ExplainerDeps, scope: &str, attempt: &Attempt)
         };
         match verify_live_original_conversation(
             state,
-            &terminal.core_id.parse().map_err(io::Error::other)?,
-            &terminal.address,
+            &terminal.core_id,
+            terminal.address.as_str(),
             attempt.pane_created_at,
             agent,
             conversation_id,
@@ -1068,7 +1066,8 @@ async fn observe_terminal(state: &ExplainerDeps, scope: &str, attempt: &Attempt)
         return Ok(());
     };
     let mut terminals = list.terminals.into_iter().filter(|term| {
-        !term.address.contains('/') && term.labels.get(LABEL) == Some(&attempt.claim.attempt)
+        !term.address.contains('/')
+            && term.labels.get(LABEL).map(String::as_str) == Some(attempt.claim.attempt.as_str())
     });
     let terminal = terminals.next();
     if terminals.next().is_some() {
@@ -1087,8 +1086,8 @@ async fn observe_terminal(state: &ExplainerDeps, scope: &str, attempt: &Attempt)
                 next.phase = Phase::Active;
                 next.pane_created_at = Some(term.created_ms);
                 let terminal = FollowUpTerminal {
-                    core_id: core_id.to_string(),
-                    address: term.address,
+                    core_id: core_id.clone(),
+                    address: term.address.parse().map_err(io::Error::other)?,
                 };
                 next.terminal = Some(terminal.clone());
                 next.responder = Some(FollowUpResponder::NewAgent);
@@ -1165,7 +1164,7 @@ async fn clean_bundle(state: &Path, scope: &str, attempt: &Attempt) -> io::Resul
     if attempt.bundle_cleaned {
         return Ok(());
     }
-    let id = Uuid::parse_str(&attempt.claim.attempt).map_err(io::Error::other)?;
+    let id = Uuid::parse_str(attempt.claim.attempt.as_str()).map_err(io::Error::other)?;
     let path = ledger::directory(state)?.join(format!("{id}.json"));
     if let Err(error) = fs::remove_file(path)
         && error.kind() != io::ErrorKind::NotFound
@@ -1382,22 +1381,22 @@ mod tests {
         // 1. Active original-conversation attempt must NOT fail as AgentExited when Core is transiently absent.
         let active_attempt = Attempt {
             claim: FollowUpClaim {
-                id: Uuid::new_v4().to_string(),
-                follow_up_id: Uuid::new_v4().to_string(),
+                id: Uuid::new_v4().to_string().parse().unwrap(),
+                follow_up_id: Uuid::new_v4().to_string().parse().unwrap(),
                 revision: 1,
-                attempt: Uuid::new_v4().to_string(),
+                attempt: Uuid::new_v4().to_string().parse().unwrap(),
             },
             phase: Phase::Active,
             core_id: Some("disconnected-core".parse().unwrap()),
             pane_created_at: Some(42),
             terminal: Some(FollowUpTerminal {
-                core_id: "disconnected-core".into(),
-                address: "t1".into(),
+                core_id: "disconnected-core".parse().unwrap(),
+                address: "t1".parse().unwrap(),
             }),
             outcome: Some(FollowUpOutcome::Active {
                 terminal: FollowUpTerminal {
-                    core_id: "disconnected-core".into(),
-                    address: "t1".into(),
+                    core_id: "disconnected-core".parse().unwrap(),
+                    address: "t1".parse().unwrap(),
                 },
                 responder: Some(FollowUpResponder::OriginalConversation),
             }),
@@ -1433,10 +1432,10 @@ mod tests {
         fs::write(&bundle_path, b"{}").unwrap();
         let waiting_attempt = Attempt {
             claim: FollowUpClaim {
-                id: Uuid::new_v4().to_string(),
-                follow_up_id: Uuid::new_v4().to_string(),
+                id: Uuid::new_v4().to_string().parse().unwrap(),
+                follow_up_id: Uuid::new_v4().to_string().parse().unwrap(),
                 revision: 1,
-                attempt: waiting_attempt_id,
+                attempt: waiting_attempt_id.parse().unwrap(),
             },
             phase: Phase::WaitingForOriginal,
             core_id: Some("disconnected-core".parse().unwrap()),
@@ -1455,7 +1454,7 @@ mod tests {
                 commit: "b".repeat(40),
                 agent: "claude-code".into(),
                 core: "disconnected-core".parse().unwrap(),
-                terminal_address: Some("t1".into()),
+                terminal_address: Some("t1".parse().unwrap()),
                 pane_created_at: Some(42),
                 conversation_id: Some("conv-1".parse().unwrap()),
             }),
@@ -1502,9 +1501,9 @@ mod tests {
         job.intent.question =
             "Answer Mei's quoted comment and clarify resize behavior if needed.".into();
         job.intent.comment_quotes = vec![FollowUpCommentQuote {
-            workspace_id: "ws-payments".into(),
-            entry_id: "22222222-2222-4222-8222-222222222222".into(),
-            thread_id: "33333333-3333-4333-8333-333333333333".into(),
+            workspace_id: "ws-payments".parse().unwrap(),
+            entry_id: "22222222-2222-4222-8222-222222222222".parse().unwrap(),
+            thread_id: "33333333-3333-4333-8333-333333333333".parse().unwrap(),
             author_name: "Mei".into(),
             anchor_quote: "recorded".into(),
             messages: vec![FollowUpCommentMessageQuote {
@@ -1517,7 +1516,7 @@ mod tests {
                 id: job.intent.id.clone(),
                 follow_up_id: job.intent.follow_up_id.clone(),
                 revision: 1,
-                attempt: Uuid::new_v4().to_string(),
+                attempt: Uuid::new_v4().to_string().parse().unwrap(),
             },
             phase: Phase::Reserved,
             core_id: None,

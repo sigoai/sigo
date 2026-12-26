@@ -23,7 +23,7 @@ use sigo_service_client::environments::{
     EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentTakenReason,
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_types::id::{AccountId, EnvironmentId};
+use sigo_types::id::EnvironmentId;
 
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
@@ -413,9 +413,7 @@ impl AccountLinker {
         let Ok(host) = (self.inner.origin_host)() else {
             return RegistrationResult::Failed;
         };
-        let Ok(account_id) = account.id.parse::<AccountId>() else {
-            return RegistrationResult::Failed;
-        };
+        let account_id = account.id.clone();
         let Ok(environment_origin) =
             resolve_environment_origin_on(&store, origin.as_str(), &account_id, &host).await
         else {
@@ -424,7 +422,7 @@ impl AccountLinker {
         let proof_msg = environment_link_message(
             origin.as_str(),
             &account.id,
-            environment_id.as_str(),
+            &environment_id,
             &environment_origin,
         );
         let Ok(proof) = identity.sign_b64u(proof_msg.as_bytes()) else {
@@ -450,7 +448,7 @@ impl AccountLinker {
             .link_environment(
                 bearer,
                 &EnvironmentLinkRequest {
-                    environment_id: environment_id.to_string(),
+                    environment_id: environment_id.clone(),
                     public_key: identity.public_key_b64u().to_owned(),
                     name: default_environment_name_on(&self.inner.state_dir, &host),
                     proof,
@@ -497,7 +495,7 @@ impl AccountLinker {
             }
             EnvironmentLinkOutcome::ComputerActive { computer } => {
                 RegistrationResult::ComputerActive(ActiveComputer {
-                    id: computer.id,
+                    id: computer.id.into_inner(),
                     name: computer.name,
                     generation: computer.generation,
                 })

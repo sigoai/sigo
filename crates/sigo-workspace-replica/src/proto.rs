@@ -32,7 +32,7 @@ pub fn workspace_role_from_str(raw: &str) -> WorkspaceRole {
 
 pub fn workspace_to_proto(ws: &Workspace) -> WorkspaceEntry {
     WorkspaceEntry {
-        id: ws.id.clone(),
+        id: ws.id.to_string(),
         name: ws.name.clone(),
         key: ws.key.clone(),
         color: ws.color.clone(),
@@ -46,9 +46,9 @@ pub fn workspace_to_proto(ws: &Workspace) -> WorkspaceEntry {
     }
 }
 
-pub fn workspace_from_proto(entry: WorkspaceEntry) -> Workspace {
-    Workspace {
-        id: entry.id,
+pub fn workspace_from_proto(entry: WorkspaceEntry) -> Result<Workspace, IdError> {
+    Ok(Workspace {
+        id: entry.id.parse()?,
         name: entry.name,
         key: entry.key,
         color: entry.color,
@@ -59,7 +59,7 @@ pub fn workspace_from_proto(entry: WorkspaceEntry) -> Workspace {
         can_invite: entry.can_invite,
         created_at: entry.created_at,
         updated_at: entry.updated_at,
-    }
+    })
 }
 
 pub fn status_to_proto(status: &TaskStatusRow) -> TaskStatusEntry {

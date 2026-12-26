@@ -117,19 +117,19 @@ where
         }
 
         let input = WorkspaceMutateInput {
-            mutation_id: entry.mutation.mutation_id.to_string(),
+            mutation_id: entry.mutation.mutation_id.clone(),
             mutation_type: entry.mutation.mutation_type.clone(),
             payload: entry.mutation.payload.clone(),
         };
 
         let response = tokio::select! {
-            res = client.mutate_workspace(credential.bearer.expose_secret(), entry.workspace_id.as_str(), &input) => res,
+            res = client.mutate_workspace(credential.bearer.expose_secret(), &entry.workspace_id, &input) => res,
             _ = cancel.wait_for(|&v| v) => return Ok(()),
         };
 
         match response {
             Ok(ack) => {
-                if ack.mutation_id != entry.mutation.mutation_id.as_str() {
+                if ack.mutation_id != entry.mutation.mutation_id {
                     // Treat malformed acknowledgement as transient retryable failure.
                     tokio::select! {
                         () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}

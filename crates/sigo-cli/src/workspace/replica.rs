@@ -23,7 +23,7 @@ const REPLICA_RPC_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn required_workspace(entry: Option<WorkspaceEntry>) -> Result<Workspace, LocalClientError> {
     let entry = entry.ok_or_else(|| LocalClientError::Rpc("missing workspace".to_owned()))?;
-    Workspace::try_from(workspace_from_proto(entry)).map_err(|err| invalid_replica_id(&err))
+    workspace_from_proto(entry).map_err(|err| invalid_replica_id(&err))
 }
 
 pub(super) async fn call_daemon_replica(
@@ -45,7 +45,7 @@ pub(super) async fn call_daemon_replica(
                 workspaces: resp
                     .workspaces
                     .into_iter()
-                    .map(|entry| Workspace::try_from(workspace_from_proto(entry)))
+                    .map(workspace_from_proto)
                     .collect::<Result<_, _>>()
                     .map_err(|err| invalid_replica_id(&err))?,
                 default_id: resp

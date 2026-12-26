@@ -35,7 +35,7 @@ fn temp_state_dir(prefix: &str) -> PathBuf {
 
 fn sample_workspace(id: &str, key: &str, name: &str, role: WorkspaceRole) -> Workspace {
     Workspace {
-        id: id.to_owned(),
+        id: id.parse().unwrap(),
         name: name.to_owned(),
         key: key.to_owned(),
         color: "tile-1".to_owned(),
@@ -927,7 +927,7 @@ async fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() 
         receipt_id: Some("rcpt-1".parse().unwrap()),
     };
     let ws = Workspace {
-        id: "019b0000-0000-7000-8000-000000000001".to_owned(),
+        id: "019b0000-0000-7000-8000-000000000001".parse().unwrap(),
         name: "Payments".to_owned(),
         key: "PAY".to_owned(),
         color: "tile-1".to_owned(),
@@ -982,7 +982,7 @@ async fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() 
     store
         .apply_snapshot(
             &scope,
-            &ws.id.parse().unwrap(),
+            &ws.id,
             1,
             vec![active_entity, deleted_entity],
             WorkspaceSyncMetadata {
@@ -994,7 +994,7 @@ async fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() 
         .unwrap();
 
     let listed = store
-        .read_document_list(&scope, &ws.id.parse().unwrap())
+        .read_document_list(&scope, &ws.id)
         .await
         .unwrap()
         .unwrap();
@@ -1003,7 +1003,7 @@ async fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() 
     assert_eq!(listed.documents[0].short_id, active_meta.short_id);
 
     let viewed = store
-        .read_document_view(&scope, &ws.id.parse().unwrap(), &active_id.parse().unwrap())
+        .read_document_view(&scope, &ws.id, &active_id.parse().unwrap())
         .await
         .unwrap()
         .unwrap();
@@ -1014,11 +1014,7 @@ async fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() 
 
     assert_eq!(
         store
-            .read_document_view(
-                &scope,
-                &ws.id.parse().unwrap(),
-                &deleted_id.parse().unwrap()
-            )
+            .read_document_view(&scope, &ws.id, &deleted_id.parse().unwrap())
             .await
             .unwrap(),
         Err(ReadContentError::DocumentNotFound)
@@ -1030,7 +1026,7 @@ async fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() 
         store
             .enqueue(
                 &scope,
-                &ws.id.parse().unwrap(),
+                &ws.id,
                 ReplicaMutation {
                     mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                     mutation_type: CREATE_DOCUMENT_MUTATION.to_owned(),
@@ -1042,7 +1038,7 @@ async fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() 
         EnqueueResult::Ok
     );
     let listed_after = store
-        .read_document_list(&scope, &ws.id.parse().unwrap())
+        .read_document_list(&scope, &ws.id)
         .await
         .unwrap()
         .unwrap();
@@ -1069,7 +1065,7 @@ async fn subtasks_move_optimistic_tree() {
         receipt_id: Some("rcpt_1".parse().unwrap()),
     };
     let ws = Workspace {
-        id: "019b0000-0000-7000-8000-000000000002".to_owned(),
+        id: "019b0000-0000-7000-8000-000000000002".parse().unwrap(),
         name: "Payments".to_owned(),
         key: "PAY".to_owned(),
         color: "tile-1".to_owned(),
@@ -1120,7 +1116,7 @@ async fn subtasks_move_optimistic_tree() {
     store
         .apply_snapshot(
             &scope,
-            &ws.id.parse().unwrap(),
+            &ws.id,
             5,
             entities,
             WorkspaceSyncMetadata {
@@ -1136,7 +1132,7 @@ async fn subtasks_move_optimistic_tree() {
         store
             .enqueue(
                 &scope,
-                &ws.id.parse().unwrap(),
+                &ws.id,
                 ReplicaMutation {
                     mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                     mutation_type: MOVE_TASK_MUTATION.to_owned(),
@@ -1148,12 +1144,7 @@ async fn subtasks_move_optimistic_tree() {
         EnqueueResult::Ok
     );
     let third_view = store
-        .read_task_view(
-            &scope,
-            &ws.id.parse().unwrap(),
-            None,
-            Some(&"third".parse().unwrap()),
-        )
+        .read_task_view(&scope, &ws.id, None, Some(&"third".parse().unwrap()))
         .await
         .unwrap()
         .unwrap();
@@ -1165,7 +1156,7 @@ async fn subtasks_move_optimistic_tree() {
         store
             .enqueue(
                 &scope,
-                &ws.id.parse().unwrap(),
+                &ws.id,
                 ReplicaMutation {
                     mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                     mutation_type: MOVE_TASK_MUTATION.to_owned(),
@@ -1181,12 +1172,7 @@ async fn subtasks_move_optimistic_tree() {
         EnqueueResult::Ok
     );
     let moved_view = store
-        .read_task_view(
-            &scope,
-            &ws.id.parse().unwrap(),
-            None,
-            Some(&"third".parse().unwrap()),
-        )
+        .read_task_view(&scope, &ws.id, None, Some(&"third".parse().unwrap()))
         .await
         .unwrap()
         .unwrap();
@@ -1214,7 +1200,7 @@ async fn subtasks_move_optimistic_tree() {
         store
             .enqueue(
                 &scope,
-                &ws.id.parse().unwrap(),
+                &ws.id,
                 ReplicaMutation {
                     mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                     mutation_type: CREATE_TASK_MUTATION.to_owned(),
@@ -1230,12 +1216,7 @@ async fn subtasks_move_optimistic_tree() {
         EnqueueResult::Ok
     );
     let child_view = store
-        .read_task_view(
-            &scope,
-            &ws.id.parse().unwrap(),
-            None,
-            Some(&child_id.parse().unwrap()),
-        )
+        .read_task_view(&scope, &ws.id, None, Some(&child_id.parse().unwrap()))
         .await
         .unwrap()
         .unwrap();
@@ -1276,7 +1257,7 @@ async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes()
     store
         .apply_snapshot(
             &scope,
-            &ws.id.parse().unwrap(),
+            &ws.id,
             5,
             vec![sample_task_entity("task-1", 1, "Synced", "none")],
             WorkspaceSyncMetadata {
@@ -1286,22 +1267,14 @@ async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes()
         )
         .await
         .unwrap();
-    store
-        .enqueue(&scope, &ws.id.parse().unwrap(), queued.clone())
-        .await
-        .unwrap();
+    store.enqueue(&scope, &ws.id, queued.clone()).await.unwrap();
     store.close().await;
 
     // Reopening with the same contract keeps the replica and still sends the queued change.
     let same = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
         .await
         .unwrap();
-    assert_eq!(
-        same.checkpoint(&scope, &ws.id.parse().unwrap())
-            .await
-            .unwrap(),
-        Some(5)
-    );
+    assert_eq!(same.checkpoint(&scope, &ws.id).await.unwrap(), Some(5));
     assert!(same.next_mutation(&scope).await.unwrap().is_some());
     same.close().await;
 
@@ -1319,21 +1292,13 @@ async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes()
         .await
         .unwrap();
     assert_eq!(
-        updated
-            .checkpoint(&scope, &ws.id.parse().unwrap())
-            .await
-            .unwrap(),
+        updated.checkpoint(&scope, &ws.id).await.unwrap(),
         None,
         "the next pull must take a full snapshot"
     );
     assert_eq!(
         updated
-            .read_task_view(
-                &scope,
-                &ws.id.parse().unwrap(),
-                None,
-                Some(&"task-1".parse().unwrap())
-            )
+            .read_task_view(&scope, &ws.id, None, Some(&"task-1".parse().unwrap()))
             .await
             .unwrap(),
         Err(ReadContentError::SyncPending),
@@ -1344,7 +1309,7 @@ async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes()
     // The queued change is never replayed, and its content stays on this device.
     assert_eq!(updated.next_mutation(&scope).await.unwrap(), None);
     let Some(MutationOutcome::Rejected { code, message }) = updated
-        .outcome(&scope, &ws.id.parse().unwrap(), &queued.mutation_id)
+        .outcome(&scope, &ws.id, &queued.mutation_id)
         .await
         .unwrap()
     else {
@@ -1356,7 +1321,7 @@ async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes()
     // New changes carry the current contract version and outlive the pruning of finished entries.
     let current = edit("Edited after the update");
     updated
-        .enqueue(&scope, &ws.id.parse().unwrap(), current.clone())
+        .enqueue(&scope, &ws.id, current.clone())
         .await
         .unwrap();
     let next = updated.next_mutation(&scope).await.unwrap().unwrap();
@@ -1369,7 +1334,7 @@ async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes()
         .await
         .unwrap();
     pruned
-        .enqueue(&scope, &ws.id.parse().unwrap(), edit("Prune trigger"))
+        .enqueue(&scope, &ws.id, edit("Prune trigger"))
         .await
         .unwrap();
     pruned.close().await;

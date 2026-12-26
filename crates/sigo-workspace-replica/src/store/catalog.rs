@@ -108,7 +108,7 @@ impl WorkspaceReplicaStore {
                             let data = serde_json::to_string(row).map_err(|err| {
                                 invalid_data(format!("serialize workspace: {err}"))
                             })?;
-                            upsert_stmt.execute(params![scope_id, row.id, data])?;
+                            upsert_stmt.execute(params![scope_id, row.id.as_str(), data])?;
                         }
                         drop(upsert_stmt);
                         tx.commit()?;

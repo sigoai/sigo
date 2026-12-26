@@ -65,7 +65,7 @@ pub(super) fn update_workspace_metadata(
         .map_err(|err| invalid_data(format!("serialize workspace: {err}")))?;
     conn.execute(
         "UPDATE replica_workspaces SET data = ?1 WHERE scope_id = ?2 AND id = ?3",
-        params![data, scope_id, workspace.id],
+        params![data, scope_id, workspace.id.as_str()],
     )?;
     Ok(())
 }
@@ -175,9 +175,10 @@ pub(super) fn read_all_tasks(
         "SELECT data FROM replica_entities
          WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
     )?;
-    let rows = stmt.query_map(params![scope_id, workspace.id, TASKS_COLLECTION], |r| {
-        r.get::<_, String>(0)
-    })?;
+    let rows = stmt.query_map(
+        params![scope_id, workspace.id.as_str(), TASKS_COLLECTION],
+        |r| r.get::<_, String>(0),
+    )?;
     let mut tasks = Vec::new();
     for raw in rows {
         let text = raw?;
@@ -231,7 +232,12 @@ pub(super) fn load_cached_task(
         .query_row(
             "SELECT data FROM replica_entities
              WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-            params![scope_id, workspace.id, TASKS_COLLECTION, task_id.as_str()],
+            params![
+                scope_id,
+                workspace.id.as_str(),
+                TASKS_COLLECTION,
+                task_id.as_str()
+            ],
             |r| r.get(0),
         )
         .optional()

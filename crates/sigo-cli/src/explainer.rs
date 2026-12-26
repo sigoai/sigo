@@ -272,7 +272,7 @@ async fn publish(
                     Some(url)
                 });
             let receipt = ExplainerPublication {
-                id: id.into_inner(),
+                id,
                 version: response.version,
                 thumbnail: None,
                 warning: response

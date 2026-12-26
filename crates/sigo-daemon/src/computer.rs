@@ -61,7 +61,7 @@ pub(crate) async fn handle_mutate_environment(
     // Verify caller's bearer token belongs to the same Account linked to this Computer.
     match client.get_session(&req.bearer).await {
         Ok(Some(session)) => {
-            if session.user.id != link.account_id.as_str() {
+            if session.user.id != link.account_id {
                 return error_response(codes::ACCOUNT_MISMATCH);
             }
         }
@@ -94,7 +94,7 @@ pub(crate) async fn handle_mutate_environment(
     match action {
         EnvironmentMutationAction::Rename => {
             match client
-                .rename_environment(&req.bearer, &req.environment_id, &req.generation, &req.name)
+                .rename_environment(&req.bearer, &environment_id, &req.generation, &req.name)
                 .await
             {
                 Ok(()) => {
@@ -116,7 +116,7 @@ pub(crate) async fn handle_mutate_environment(
         }
         EnvironmentMutationAction::Unlink => {
             match client
-                .unlink_environment(&req.bearer, &req.environment_id, &req.generation)
+                .unlink_environment(&req.bearer, &environment_id, &req.generation)
                 .await
             {
                 Ok(()) => {

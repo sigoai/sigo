@@ -84,21 +84,13 @@ pub(crate) struct ResolvedUser {
     pub(crate) email: String,
 }
 
-impl TryFrom<AccountUser> for ResolvedUser {
-    type Error = CliError;
-
-    fn try_from(user: AccountUser) -> Result<Self, Self::Error> {
-        Ok(Self {
-            id: user.id.parse().map_err(|_| {
-                CliError::new(
-                    ErrorCode::Failed,
-                    "Could not verify the account. Check that the Service is reachable.",
-                    "sigo whoami",
-                )
-            })?,
+impl From<AccountUser> for ResolvedUser {
+    fn from(user: AccountUser) -> Self {
+        Self {
+            id: user.id,
             name: user.name,
             email: user.email,
-        })
+        }
     }
 }
 
@@ -278,7 +270,7 @@ pub(crate) async fn resolve_account(
         )
     })?;
     let session = fetch_account_identity(&client, &credential).await?;
-    let account = ResolvedUser::try_from(session.user)?;
+    let account = ResolvedUser::from(session.user);
     if check_local {
         check_local_account(state_dir, &service, &account.id).await?;
     }
@@ -381,7 +373,7 @@ pub async fn run_login(
     };
 
     let persist_result = async {
-        let account = ResolvedUser::try_from(account)?;
+        let account = ResolvedUser::from(account);
         let _linked = check_local_account(&state_dir, &service, &account.id).await?;
         if let Some(ref prev) = previous
             && prev.account_id != account.id

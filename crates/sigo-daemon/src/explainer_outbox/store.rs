@@ -65,8 +65,8 @@ impl Publication {
         publish_id: &'a ExplainerPublishId,
     ) -> PublishExplainer<'a> {
         PublishExplainer {
-            publish_id: publish_id.as_str(),
-            id: self.explainer_id.as_ref().map(ExplainerId::as_str),
+            publish_id,
+            id: self.explainer_id.as_ref(),
             title: &self.title,
             html: &self.html,
             source_note: &self.source_note,
@@ -455,7 +455,7 @@ mod tests {
         assert!(!store.decide(&scope, &request.id, false).await.unwrap());
 
         let receipt = ExplainerPublication {
-            id: Uuid::new_v4().to_string(),
+            id: Uuid::new_v4().to_string().parse().unwrap(),
             version: 1,
             thumbnail: None,
             warning: None,
