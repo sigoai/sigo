@@ -716,7 +716,7 @@ const DEVICE_SCALAR: [u8; 32] = [0x22; 32];
 
 fn environment_key() -> StaticEnvironmentKey {
     StaticEnvironmentKey {
-        environment_id: ENVIRONMENT_ID.into(),
+        environment_id: ENVIRONMENT_ID.parse().unwrap(),
         public_key: AwsLcCryptoProvider
             .public_point_from_scalar(&ENVIRONMENT_SCALAR)
             .unwrap(),
@@ -759,8 +759,12 @@ fn authentic_flight(intent: &[u8], signature: Option<Vec<u8>>) -> Vec<u8> {
     let crypto = Arc::new(AwsLcCryptoProvider);
     let device = AwsLcDeviceSigner::from_scalar(&DEVICE_SCALAR).unwrap();
     let responder = environment_key().public_key;
-    let mut state =
-        HandshakeState::create(Arc::clone(&crypto), ENVIRONMENT_ID, &responder).unwrap();
+    let mut state = HandshakeState::create(
+        Arc::clone(&crypto),
+        &ENVIRONMENT_ID.parse().unwrap(),
+        &responder,
+    )
+    .unwrap();
     let (secret, ephemeral) = crypto.generate_ephemeral_p256().unwrap();
     state.mix_hash(&ephemeral);
     let shared = crypto.ecdh_p256_ephemeral(&secret, &responder).unwrap();
@@ -802,7 +806,7 @@ proptest! {
     ) {
         prop_assert!(respond(select_key, flight.clone()).is_err());
         let environment = EnvironmentKey {
-            environment_id: ENVIRONMENT_ID.into(),
+            environment_id: ENVIRONMENT_ID.parse().unwrap(),
             public_key: environment_key().public_key,
         };
         let device = AwsLcDeviceSigner::from_scalar(&DEVICE_SCALAR).unwrap();
@@ -936,7 +940,7 @@ fn truncated_handshake_flights_fail_with_typed_errors() {
 
     let initiate = |refresh: bool, flight: Vec<u8>| {
         let environment = EnvironmentKey {
-            environment_id: ENVIRONMENT_ID.into(),
+            environment_id: ENVIRONMENT_ID.parse().unwrap(),
             public_key: point,
         };
         let device = AwsLcDeviceSigner::from_scalar(&DEVICE_SCALAR).unwrap();

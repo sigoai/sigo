@@ -51,14 +51,26 @@ async fn environment_id_adopts_local_environment_id_file_and_stays_stable() {
 
     let store = EnvironmentStore::new(&dir);
     let created = store.load_or_create_environment_id().await.unwrap();
-    assert_eq!(created, seeded);
+    assert_eq!(created.as_str(), seeded);
     assert_eq!(
-        store.read_environment_id().await.unwrap().as_deref(),
+        store
+            .read_environment_id()
+            .await
+            .unwrap()
+            .as_ref()
+            .map(sigo_types::id::EnvironmentId::as_str),
         Some(seeded.as_str())
     );
 
     // Subsequent calls return the persisted ID rather than generating a new one.
-    assert_eq!(store.load_or_create_environment_id().await.unwrap(), seeded);
+    assert_eq!(
+        store
+            .load_or_create_environment_id()
+            .await
+            .unwrap()
+            .as_str(),
+        seeded
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -111,13 +123,17 @@ async fn account_link_save_cas_unlink_snapshot_and_fast_read_round_trip() {
     store.save_relay_identity(&signer).await.unwrap();
 
     store
-        .save_account_link("https://api.sigo.test", "acct-1", Some("  Ada Lovelace "))
+        .save_account_link(
+            "https://api.sigo.test",
+            &"acct-1".parse().unwrap(),
+            Some("  Ada Lovelace "),
+        )
         .await
         .unwrap();
 
     let link = store.read_active_account_link().await.unwrap().unwrap();
     assert_eq!(link.service, "https://api.sigo.test");
-    assert_eq!(link.account_id, "acct-1");
+    assert_eq!(link.account_id.as_str(), "acct-1");
     assert_eq!(link.account_name.as_deref(), Some("Ada Lovelace"));
     assert!(link.ended.is_none());
 
@@ -143,7 +159,7 @@ async fn account_link_save_cas_unlink_snapshot_and_fast_read_round_trip() {
         !store
             .mark_account_link_ended_cas(
                 "https://api.sigo.test",
-                "acct-1",
+                &"acct-1".parse().unwrap(),
                 link.linked_at - 1,
                 EndedLink {
                     at: link.linked_at + 100,
@@ -157,7 +173,7 @@ async fn account_link_save_cas_unlink_snapshot_and_fast_read_round_trip() {
         store
             .mark_account_link_ended_cas(
                 "https://api.sigo.test",
-                "acct-1",
+                &"acct-1".parse().unwrap(),
                 link.linked_at,
                 EndedLink {
                     at: link.linked_at + 100,
@@ -181,11 +197,11 @@ async fn account_link_save_cas_unlink_snapshot_and_fast_read_round_trip() {
 
     // Re-linking advances linked_at monotonically and clears unlinked_at.
     store
-        .save_account_link("https://api.sigo.test", "acct-2", None)
+        .save_account_link("https://api.sigo.test", &"acct-2".parse().unwrap(), None)
         .await
         .unwrap();
     let relinked = store.read_active_account_link().await.unwrap().unwrap();
-    assert_eq!(relinked.account_id, "acct-2");
+    assert_eq!(relinked.account_id.as_str(), "acct-2");
     assert!(relinked.linked_at > link.linked_at);
     assert!(relinked.ended.is_none());
 
@@ -246,12 +262,18 @@ async fn the_computer_name_is_the_listed_one_only_while_linked_to_that_account()
     store.load_or_create_environment_id().await.unwrap();
 
     store
-        .save_account_link_at("https://sigo.test", "acct-1", 1, None, None)
+        .save_account_link_at(
+            "https://sigo.test",
+            &"acct-1".parse().unwrap(),
+            1,
+            None,
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(store.computer_name().await, default);
     store
-        .save_listed_name("https://sigo.test", "acct-1", "Studio 2")
+        .save_listed_name("https://sigo.test", &"acct-1".parse().unwrap(), "Studio 2")
         .await
         .unwrap();
     assert_eq!(store.computer_name().await, "Studio 2");
@@ -262,12 +284,24 @@ async fn the_computer_name_is_the_listed_one_only_while_linked_to_that_account()
     );
 
     store
-        .save_account_link_at("https://sigo.test", "acct-2", 2, None, None)
+        .save_account_link_at(
+            "https://sigo.test",
+            &"acct-2".parse().unwrap(),
+            2,
+            None,
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(store.computer_name().await, default);
     store
-        .save_account_link_at("https://sigo.test", "acct-1", 3, Some(4), None)
+        .save_account_link_at(
+            "https://sigo.test",
+            &"acct-1".parse().unwrap(),
+            3,
+            Some(4),
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(store.computer_name().await, default);
@@ -301,7 +335,7 @@ async fn a_superseded_link_stays_superseded_until_the_computer_is_linked_again()
     };
     let link = async |reason| {
         store
-            .save_account_link("https://api.sigo.test", "acct-1", None)
+            .save_account_link("https://api.sigo.test", &"acct-1".parse().unwrap(), None)
             .await
             .unwrap();
         assert_eq!(state().await, "linked");
@@ -310,7 +344,7 @@ async fn a_superseded_link_stays_superseded_until_the_computer_is_linked_again()
             store
                 .mark_account_link_ended_cas(
                     "https://api.sigo.test",
-                    "acct-1",
+                    &"acct-1".parse().unwrap(),
                     at,
                     EndedLink { at: at + 1, reason }
                 )
@@ -343,7 +377,7 @@ async fn a_drifted_store_answers_every_read_and_write_with_the_drift() {
     let store = EnvironmentStore::new(&dir);
     store.load_or_create_environment_id().await.unwrap();
     store
-        .save_account_link("https://sigo.test", "acct", Some("Ada"))
+        .save_account_link("https://sigo.test", &"acct".parse().unwrap(), Some("Ada"))
         .await
         .unwrap();
     assert!(store.read_account_link().await.unwrap().is_some());
@@ -382,7 +416,7 @@ async fn the_fallback_environment_id_of_an_unreadable_store_is_stable() {
     drift(&dir);
 
     let fallback = store.fallback_environment_id().await;
-    assert!(Uuid::parse_str(&fallback).is_ok());
+    assert!(Uuid::parse_str(fallback.as_str()).is_ok());
     assert_eq!(store.fallback_environment_id().await, fallback);
     assert_eq!(
         EnvironmentStore::new(&dir).fallback_environment_id().await,

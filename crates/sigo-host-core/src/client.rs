@@ -59,6 +59,7 @@ use sigo_rpc::{
     encode_open_header, new_trace_id,
 };
 use sigo_types::error::codes;
+use sigo_types::id::{AccountId, ApprovalRequestId, DeviceId, EnvironmentId};
 use thiserror::Error;
 use tokio::net::UnixStream;
 
@@ -86,7 +87,7 @@ pub enum LocalClientError {
     Domain {
         code: String,
         message: String,
-        request_id: Option<String>,
+        request_id: Option<ApprovalRequestId>,
         /// Contract version named by a `sync_contract_mismatch`.
         required_version: Option<String>,
     },
@@ -96,28 +97,33 @@ pub enum LocalClientError {
 }
 
 pub struct LocalComputerIdentity {
-    pub id: String,
+    pub id: EnvironmentId,
     pub name: String,
 }
 
 pub struct LocalAccountLink {
     pub service: String,
-    pub account_id: String,
+    pub account_id: AccountId,
 }
 
-impl From<LinkedAccountInfo> for LocalAccountLink {
-    fn from(value: LinkedAccountInfo) -> Self {
-        Self {
+impl TryFrom<LinkedAccountInfo> for LocalAccountLink {
+    type Error = LocalClientError;
+
+    fn try_from(value: LinkedAccountInfo) -> Result<Self, Self::Error> {
+        Ok(Self {
             service: value.service,
-            account_id: value.account_id,
-        }
+            account_id: value
+                .account_id
+                .parse()
+                .map_err(|err: sigo_types::id::IdError| LocalClientError::Rpc(err.to_string()))?,
+        })
     }
 }
 
 pub struct IssuedAddDeviceCode {
     pub code: String,
     pub expires_at_ms: i64,
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub fingerprint: String,
     pub policy_enforced: bool,
 }
@@ -692,7 +698,10 @@ impl LocalDaemonClient {
             .await
             .map_err(map_rpc_error)?;
         Ok(LocalComputerIdentity {
-            id: local.id,
+            id: local
+                .id
+                .parse()
+                .map_err(|err: sigo_types::id::IdError| LocalClientError::Rpc(err.to_string()))?,
             name: local.name,
         })
     }
@@ -705,8 +714,10 @@ impl LocalDaemonClient {
         CoreManagementServiceClient::new(self.rpc.clone())
             .get_account_link_status(&GetAccountLinkStatusRequest {}, deadline(timeout))
             .await
-            .map(|response| response.linked.map(Into::into))
-            .map_err(map_rpc_error)
+            .map_err(map_rpc_error)?
+            .linked
+            .map(TryInto::try_into)
+            .transpose()
     }
 
     /// Links the local Computer using the current Account session.
@@ -726,8 +737,10 @@ impl LocalDaemonClient {
                 deadline(timeout),
             )
             .await
-            .map(|response| response.linked.map(Into::into))
-            .map_err(map_rpc_error)
+            .map_err(map_rpc_error)?
+            .linked
+            .map(TryInto::try_into)
+            .transpose()
     }
 
     /// Issues a single-use Add-device code for this Environment.
@@ -747,7 +760,10 @@ impl LocalDaemonClient {
         Ok(IssuedAddDeviceCode {
             code: issued.code,
             expires_at_ms: issued.expires_at_ms,
-            environment_id: issued.environment_id,
+            environment_id: issued
+                .environment_id
+                .parse()
+                .map_err(|err: sigo_types::id::IdError| LocalClientError::Rpc(err.to_string()))?,
             fingerprint: issued.fingerprint,
             policy_enforced: issued.policy_enforced,
         })
@@ -858,14 +874,14 @@ impl LocalDaemonClient {
 
     pub async fn approve_reviewed_device(
         &self,
-        device_id: String,
+        device_id: &DeviceId,
         code: String,
         expires_at_ms: i64,
         timeout: Duration,
     ) -> Result<ApproveOwnerDeviceResponse, LocalClientError> {
         self.approve_owner_device(
             &ApproveOwnerDeviceRequest {
-                device_id,
+                device_id: device_id.to_string(),
                 has_expected_approval: true,
                 expected_code: code,
                 expected_expires_at_ms: expires_at_ms,
@@ -898,7 +914,7 @@ impl LocalDaemonClient {
     /// Calls `OwnerAccessService/DenyOwnerDevice`.
     pub async fn deny_owner_device(
         &self,
-        device_id: &str,
+        device_id: &DeviceId,
         timeout: Duration,
     ) -> Result<DenyOwnerDeviceResponse, LocalClientError> {
         let opts = RpcCallOptions {
@@ -909,7 +925,7 @@ impl LocalDaemonClient {
             .unary(
                 owner_access_service::methods::DENY_OWNER_DEVICE,
                 &DenyOwnerDeviceRequest {
-                    device_id: device_id.to_owned(),
+                    device_id: device_id.to_string(),
                 },
                 opts,
             )
@@ -920,7 +936,7 @@ impl LocalDaemonClient {
     /// Calls `OwnerAccessService/ConfirmOwnerDevice`.
     pub async fn confirm_owner_device(
         &self,
-        device_id: &str,
+        device_id: &DeviceId,
         timeout: Duration,
     ) -> Result<ConfirmOwnerDeviceResponse, LocalClientError> {
         let opts = RpcCallOptions {
@@ -931,7 +947,7 @@ impl LocalDaemonClient {
             .unary(
                 owner_access_service::methods::CONFIRM_OWNER_DEVICE,
                 &ConfirmOwnerDeviceRequest {
-                    device_id: device_id.to_owned(),
+                    device_id: device_id.to_string(),
                 },
                 opts,
             )
@@ -942,7 +958,7 @@ impl LocalDaemonClient {
     /// Calls `OwnerAccessService/RevokeOwnerDevice`.
     pub async fn revoke_owner_device(
         &self,
-        device_id: &str,
+        device_id: &DeviceId,
         timeout: Duration,
     ) -> Result<RevokeOwnerDeviceResponse, LocalClientError> {
         let opts = RpcCallOptions {
@@ -953,7 +969,7 @@ impl LocalDaemonClient {
             .unary(
                 owner_access_service::methods::REVOKE_OWNER_DEVICE,
                 &RevokeOwnerDeviceRequest {
-                    device_id: device_id.to_owned(),
+                    device_id: device_id.to_string(),
                 },
                 opts,
             )
@@ -964,7 +980,7 @@ impl LocalDaemonClient {
     /// Calls `OwnerAccessService/RestoreOwnerDevice`.
     pub async fn restore_owner_device(
         &self,
-        device_id: &str,
+        device_id: &DeviceId,
         timeout: Duration,
     ) -> Result<RestoreOwnerDeviceResponse, LocalClientError> {
         let opts = RpcCallOptions {
@@ -975,7 +991,7 @@ impl LocalDaemonClient {
             .unary(
                 owner_access_service::methods::RESTORE_OWNER_DEVICE,
                 &RestoreOwnerDeviceRequest {
-                    device_id: device_id.to_owned(),
+                    device_id: device_id.to_string(),
                 },
                 opts,
             )
@@ -1154,7 +1170,7 @@ impl LocalDaemonClient {
         let header = OpenHeader {
             method: METHOD_PEER_ENVIRONMENT_ATTACH.to_owned(),
             deadline_ms: 0,
-            trace_id: new_trace_id(),
+            trace_id: new_trace_id().to_string(),
         };
         let stream = self
             .session
@@ -1213,7 +1229,7 @@ impl LocalDaemonClient {
         let header = OpenHeader {
             method: METHOD_TERMINAL_RECORDS.to_owned(),
             deadline_ms: 0,
-            trace_id: new_trace_id(),
+            trace_id: new_trace_id().to_string(),
         };
         self.session.open_stream(
             &StreamOptions::new(priority)
@@ -1265,8 +1281,7 @@ fn map_rpc_error(err: RpcError) -> LocalClientError {
                 let request_id = details
                     .get("request_id")
                     .or_else(|| details.get("requestId"))
-                    .filter(|v| !v.is_empty())
-                    .cloned();
+                    .and_then(|v| v.parse().ok());
                 let required_version = details.get("required_version").cloned();
                 return LocalClientError::Domain {
                     code: domain_code,

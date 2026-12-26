@@ -13,6 +13,7 @@ use sigo_channel::limits::POINT_SIZE;
 use sigo_service_client::account::ServiceSigningKey;
 use sigo_service_client::signing::{DeviceKeyJwk, verify_ed25519_b64u};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::id::{AccountId, EnvironmentId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 
@@ -38,8 +39,8 @@ pub struct ValidatedDeviceLabel {
 #[derive(Debug, Clone)]
 pub(crate) struct GrantExpectation<'a> {
     pub issuer: &'a str,
-    pub account_id: &'a str,
-    pub environment_id: &'a str,
+    pub account_id: &'a AccountId,
+    pub environment_id: &'a EnvironmentId,
     pub now_secs: i64,
 }
 
@@ -246,8 +247,8 @@ pub(crate) fn verify_bootstrap_grant(
     let payload_bytes = URL_SAFE_NO_PAD.decode(payload_b64).ok()?;
     let claims: GrantClaims = serde_json::from_slice(&payload_bytes).ok()?;
     if claims.iss != expected.issuer
-        || claims.sub != expected.account_id
-        || claims.aud != expected.environment_id
+        || claims.sub != expected.account_id.as_str()
+        || claims.aud != expected.environment_id.as_str()
         || claims.jti.is_empty()
         || claims.jti.len() > 128
         || claims.cnf.jkt != device.thumbprint_b64u()

@@ -7,7 +7,7 @@ use std::time::Duration;
 use sigo_channel::limits::POINT_SIZE;
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_types::id::DeviceId;
+use sigo_types::id::{AccountId, DeviceId, EnvironmentId};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock, UnixMs};
 use tokio::sync::{broadcast, watch as tokio_watch};
@@ -489,7 +489,10 @@ impl AccessManager {
 
     /// Computes the canonical 43-char base64url Environment public key fingerprint matching
     /// TS `environmentKeyFingerprint(identity.publicKey, sha256)`.
-    pub async fn environment_key_fingerprint_b64u(&self, fallback_environment_id: &str) -> String {
+    pub async fn environment_key_fingerprint_b64u(
+        &self,
+        fallback_environment_id: &EnvironmentId,
+    ) -> String {
         use base64::Engine;
         use base64::engine::general_purpose::URL_SAFE_NO_PAD;
         use sha2::{Digest, Sha256};
@@ -500,28 +503,32 @@ impl AccessManager {
                 .unwrap_or_else(|_| pin.into_bytes());
             Sha256::digest(&raw)
         } else {
-            Sha256::digest(fallback_environment_id.as_bytes())
+            Sha256::digest(fallback_environment_id.as_str().as_bytes())
         };
         URL_SAFE_NO_PAD.encode(digest)
     }
 
-    pub(crate) async fn matches_linked_account(&self, service: &str, account_id: &str) -> bool {
+    pub(crate) async fn matches_linked_account(
+        &self,
+        service: &str,
+        account_id: &AccountId,
+    ) -> bool {
         self.environment
             .active_link()
             .await
-            .is_some_and(|link| link.service_origin == service && link.account_id == account_id)
+            .is_some_and(|link| link.service_origin == service && &link.account_id == account_id)
     }
 
     pub(crate) async fn check_grant_link(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         link: &GrantLink,
     ) -> Result<bool, ()> {
         let origin = ServiceOrigin::parse(&link.service).map_err(|_| ())?;
         let client = ServiceClient::with_timeout(origin, LINK_CHECK_TIMEOUT).map_err(|_| ())?;
         let req = EnvironmentLinkStatusRequest {
-            environment_id: environment_id.to_owned(),
-            account_id: link.account_id.clone(),
+            environment_id: environment_id.to_string(),
+            account_id: link.account_id.to_string(),
             include_active: Some(true),
             public_key: None,
         };

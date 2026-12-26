@@ -40,14 +40,13 @@ impl DeviceAccess {
     async fn decide(
         &self,
         caller: &TrustedRelayCtx,
-        device_id: &str,
+        target_device_id: &sigo_types::id::DeviceId,
         decision: ApprovalDecision<'_>,
     ) -> Result<(), Trailer> {
-        let target_device_id = require_device_id(device_id)?;
         let acting = caller.device();
         match self
             .access
-            .decide_channel_approval(&acting.device_id, &target_device_id, decision)
+            .decide_channel_approval(&acting.device_id, target_device_id, decision)
             .await
         {
             ApprovalDecisionResult::Decided => Ok(()),
@@ -223,7 +222,8 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
             code: &request.code,
             expires_at: UnixMs(request.expires_at_ms),
         };
-        self.decide(&caller, &request.device_id, decision).await?;
+        self.decide(&caller, &require_device_id(&request.device_id)?, decision)
+            .await?;
         Ok(ApproveDeviceResponse { approved: true })
     }
 
@@ -232,8 +232,12 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         caller: TrustedRelayCtx,
         request: DenyDeviceRequest,
     ) -> Result<DenyDeviceResponse, Trailer> {
-        self.decide(&caller, &request.device_id, ApprovalDecision::Deny)
-            .await?;
+        self.decide(
+            &caller,
+            &require_device_id(&request.device_id)?,
+            ApprovalDecision::Deny,
+        )
+        .await?;
         Ok(DenyDeviceResponse { denied: true })
     }
 

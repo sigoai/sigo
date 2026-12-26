@@ -157,7 +157,7 @@ fn restore_channel_key(
     }
     Ok(EnvironmentChannelKey {
         static_key: StaticEnvironmentKey {
-            environment_id: environment_id.to_string(),
+            environment_id: environment_id.clone(),
             public_key,
             private_scalar,
         },
@@ -173,7 +173,7 @@ pub async fn load_or_rotate_channel_keys(
     identity: &EnvironmentSigner,
 ) -> Result<ChannelKeySet, ChannelKeyError> {
     let pair = EnvironmentStore::new(state_dir)
-        .load_or_rotate_channel_keys(environment_id.as_str(), identity)
+        .load_or_rotate_channel_keys(environment_id, identity)
         .await?;
     let current = restore_channel_key(
         environment_id,

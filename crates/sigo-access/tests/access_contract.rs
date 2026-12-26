@@ -44,9 +44,9 @@ impl TestEnvironment {
     fn linked(environment_id: &str, service_origin: &str, account_id: &str) -> Self {
         Self {
             link: Mutex::new(Some(EnvironmentLink {
-                environment_id: environment_id.to_owned(),
+                environment_id: environment_id.parse().unwrap(),
                 service_origin: service_origin.to_owned(),
-                account_id: account_id.to_owned(),
+                account_id: account_id.parse().unwrap(),
             })),
             public_key: Mutex::new(Some("env-public-key".to_owned())),
         }
@@ -54,8 +54,8 @@ impl TestEnvironment {
 }
 
 impl EnvironmentPort for TestEnvironment {
-    fn environment_id(&self) -> BoxFuture<'_, String> {
-        Box::pin(async move { "env-test".to_owned() })
+    fn environment_id(&self) -> BoxFuture<'_, sigo_types::id::EnvironmentId> {
+        Box::pin(async move { "env-test".parse().unwrap() })
     }
 
     fn environment_name(&self) -> BoxFuture<'_, String> {

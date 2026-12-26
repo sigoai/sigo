@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use sigo_service_client::environment_origin::{
     MAX_ORIGIN_LABEL, ReportedEnvironmentOrigin, derive_host_key,
 };
+use sigo_types::id::AccountId;
 use sigo_types::secret::SecretString;
 
 use crate::environment_store::{
@@ -66,7 +67,7 @@ pub fn account_state_dir() -> Result<PathBuf, EnvironmentStoreError> {
 pub async fn resolve_environment_origin(
     store: &EnvironmentStore,
     service_origin: &str,
-    account_id: &str,
+    account_id: &AccountId,
 ) -> Result<ReportedEnvironmentOrigin, EnvironmentStoreError> {
     resolve_environment_origin_on(store, service_origin, account_id, &OriginHost::current()?).await
 }
@@ -75,7 +76,7 @@ pub async fn resolve_environment_origin(
 pub async fn resolve_environment_origin_on(
     store: &EnvironmentStore,
     service_origin: &str,
-    account_id: &str,
+    account_id: &AccountId,
     host: &OriginHost,
 ) -> Result<ReportedEnvironmentOrigin, EnvironmentStoreError> {
     let fallback;
@@ -85,7 +86,12 @@ pub async fn resolve_environment_origin_on(
         fallback = store.load_or_create_host_key_fallback().await?;
         &fallback
     };
-    let host_key = derive_host_key(platform_id, service_origin, account_id, &host.os_user_id);
+    let host_key = derive_host_key(
+        platform_id,
+        service_origin,
+        account_id.as_str(),
+        &host.os_user_id,
+    );
     let Some(home) = DevelopmentHome::of(store.state_dir(), host) else {
         return Ok(ReportedEnvironmentOrigin::Installed { host_key });
     };
@@ -261,9 +267,14 @@ mod tests {
         let root = Root::new();
         let origin = async |path: &str| {
             let host = root.host(Some(PLATFORM_ID));
-            resolve_environment_origin_on(&root.store(path), SERVICE, "acct-1", &host)
-                .await
-                .unwrap()
+            resolve_environment_origin_on(
+                &root.store(path),
+                SERVICE,
+                &"acct-1".parse().unwrap(),
+                &host,
+            )
+            .await
+            .unwrap()
         };
         let installed = origin(".sigo-host").await;
         // The value of the shared vector for the same input.
@@ -287,7 +298,7 @@ mod tests {
         // The default state directory of a process with `HOME=<root>/fake-home`.
         std::fs::create_dir_all(root.0.join("fake-home/.sigo-host")).unwrap();
         let store = root.store("fake-home/.sigo-host");
-        let origin = resolve_environment_origin(&store, SERVICE, "acct-1")
+        let origin = resolve_environment_origin(&store, SERVICE, &"acct-1".parse().unwrap())
             .await
             .unwrap();
         assert_eq!(label(origin).as_deref(), Some("fake-home"));
@@ -310,7 +321,7 @@ mod tests {
             let mut host = root.host(Some(PLATFORM_ID));
             host.os_user_id = user.to_owned();
             host_key(
-                &resolve_environment_origin_on(&store, service, account, &host)
+                &resolve_environment_origin_on(&store, service, &account.parse().unwrap(), &host)
                     .await
                     .unwrap(),
             )
@@ -330,7 +341,7 @@ mod tests {
             let origin = resolve_environment_origin_on(
                 &root.store(path),
                 SERVICE,
-                account,
+                &account.parse().unwrap(),
                 &root.host(None),
             )
             .await
@@ -354,7 +365,7 @@ mod tests {
             let mut host = root.host(Some(PLATFORM_ID));
             host.name_override = name.map(str::to_owned);
             label(
-                resolve_environment_origin_on(&store, SERVICE, "acct-1", &host)
+                resolve_environment_origin_on(&store, SERVICE, &"acct-1".parse().unwrap(), &host)
                     .await
                     .unwrap(),
             )
@@ -384,9 +395,10 @@ mod tests {
         std::fs::create_dir(&git).unwrap();
         assert_eq!(name(&host), "MacBook Pro (main)");
         let store = EnvironmentStore::new(&state);
-        let origin = resolve_environment_origin_on(&store, SERVICE, "acct-1", &host)
-            .await
-            .unwrap();
+        let origin =
+            resolve_environment_origin_on(&store, SERVICE, &"acct-1".parse().unwrap(), &host)
+                .await
+                .unwrap();
         assert_eq!(label(origin).as_deref(), Some("feat-1293"));
 
         host.computer_name = "\u{7535}\u{8111}".repeat(32);
