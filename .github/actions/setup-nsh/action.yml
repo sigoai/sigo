@@ -1,14 +1,18 @@
 name: Set up NSH CLI
 description: >-
-  Installs the NSH CLI (ADR-0087) from crates.io at the exact version pinned by
-  apps/desktop/nsh.json into the per-user cache layout that
-  apps/desktop/scripts/nsh-cli.mjs resolves by default, restores it from the Actions cache unless
-  the caller turns that off, and exposes it on PATH and via NSH_BIN. Requires a Rust toolchain on cache misses.
+  Installs the NSH CLI (ADR-0087) at the exact version pinned by apps/desktop/nsh.json into the
+  per-user cache layout that apps/desktop/scripts/nsh-cli.mjs resolves by default, and exposes it on
+  PATH and via NSH_BIN. Downloads the archive pinned by SHA-256 in apps/desktop/nsh-cli-prebuilt.json
+  (ADR-0106). Without one, for example while NSH is being upgraded, it restores the CLI from the
+  Actions cache unless the caller turns that off, or compiles it from crates.io with the Rust toolchain.
 inputs:
   cache:
     description: >-
       Restore and save Actions caches. Any run on main or on the same tag can write them, so jobs
       that sign, publish or build a release set "false" (tooling/check/ci-workflow.test.mjs).
+    default: "true"
+  prebuilt:
+    description: Use the prebuilt archive. Only the workflow that builds that archive sets "false".
     default: "true"
 outputs:
   path:
@@ -25,13 +29,19 @@ runs:
         NSH_VERSION="$(node apps/desktop/scripts/nsh-cli.mjs version)"
         root="$HOME/.cache/sigo-nsh/nsh-v$NSH_VERSION"
         printf 'version=%s\nroot=%s\n' "$NSH_VERSION" "$root" >> "$GITHUB_OUTPUT"
+    - id: prebuilt
+      if: inputs.prebuilt == 'true'
+      shell: bash
+      env:
+        NSH_ROOT: ${{ steps.paths.outputs.root }}
+      run: node apps/desktop/scripts/nsh-cli-prebuilt.mjs "$NSH_ROOT"
     - id: cache
-      if: inputs.cache == 'true'
+      if: inputs.cache == 'true' && steps.prebuilt.outputs.installed != 'true'
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ steps.paths.outputs.root }}/bin
         key: nsh-cli-crates-io-v${{ steps.paths.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
-    - if: steps.cache.outputs.cache-hit != 'true'
+    - if: steps.prebuilt.outputs.installed != 'true' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         NSH_VERSION: ${{ steps.paths.outputs.version }}
@@ -43,16 +53,19 @@ runs:
     - id: export
       shell: bash
       env:
+        NSH_VERSION: ${{ steps.paths.outputs.version }}
         NSH_ROOT: ${{ steps.paths.outputs.root }}
       run: |
         set -euo pipefail
         executable="$NSH_ROOT/bin/nsh"
         test -x "$executable"
-        "$executable" --version
+        # It prints `nsh X.Y.Z`, and a commit after it for some builds.
+        read -r name version _ <<< "$("$executable" --version)"
+        test "$name $version" = "nsh $NSH_VERSION"
         printf '%s\n' "$NSH_ROOT/bin" >> "$GITHUB_PATH"
         printf 'NSH_BIN=%s\n' "$executable" >> "$GITHUB_ENV"
         printf 'path=%s\n' "$executable" >> "$GITHUB_OUTPUT"
-    - if: inputs.cache == 'true' && steps.cache.outputs.cache-hit != 'true'
+    - if: inputs.cache == 'true' && steps.prebuilt.outputs.installed != 'true' && steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ steps.paths.outputs.root }}/bin

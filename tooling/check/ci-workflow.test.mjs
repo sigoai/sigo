@@ -299,6 +299,7 @@ const RELEASE_WORKFLOWS = [
   "build-official-service.yml",
   "desktop-nsh-package.yml",
   "mobile-ghostty-native.yml",
+  "nsh-cli.yml",
   "promote-official-service.yml",
   "release.yml",
   "rust-release-archive.yml",

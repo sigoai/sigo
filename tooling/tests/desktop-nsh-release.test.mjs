@@ -9,6 +9,11 @@ import process from "node:process";
 import { afterEach, beforeEach, describe, test } from "vitest";
 
 import {
+  NSH_CLI_PINS,
+  installPrebuilt,
+  prebuiltAsset,
+} from "../../apps/desktop/scripts/nsh-cli-prebuilt.mjs";
+import {
   DEFAULT_CACHE_BIN,
   NSH_VERSION,
   WHY_REBUILD_CARGO_LOG,
@@ -734,6 +739,81 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       assert.ok(workflow.includes("uses: ./.github/actions/setup-nsh"), path);
       assert.equal(workflow.includes("cargo install --locked --git"), false, path);
     }
+  });
+
+  describe("the prebuilt NSH CLI (ADR-0106)", () => {
+    const archiveOf = (content) => {
+      const dir = mkdtempSync(join(tmpdir(), "sigo-nsh-prebuilt-"));
+      try {
+        writeFileSync(join(dir, "nsh"), content, { mode: 0o755 });
+        const packed = spawnSync("tar", ["-czf", "-", "-C", dir, "nsh"]);
+        assert.equal(packed.status, 0);
+        return packed.stdout;
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const withRoot = async (run) => {
+      const root = mkdtempSync(join(tmpdir(), "sigo-nsh-root-"));
+      try {
+        await run(root, join(root, "bin", "nsh"));
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+    const archive = archiveOf("#!/bin/sh\necho nsh\n");
+    const asset = {
+      url: "https://example.test/nsh.tar.gz",
+      sha256: createHash("sha256").update(archive).digest("hex"),
+    };
+
+    test("the pins name the NSH version of nsh.json, so an upgrade cannot leave them behind", () => {
+      assert.equal(NSH_CLI_PINS.version, NSH_VERSION);
+      for (const platform of Object.keys(NSH_CLI_PINS.sha256)) prebuiltAsset(platform);
+    });
+
+    test("a pin applies to its own version and platform only, and must be a SHA-256", () => {
+      const pins = { version: "1.2.3", sha256: { "macOS-ARM64": "a".repeat(64), bad: "abc" } };
+      assert.deepEqual(prebuiltAsset("macOS-ARM64", "1.2.3", pins), {
+        sha256: "a".repeat(64),
+        url: "https://github.com/sigoai/sigo/releases/download/nsh-cli-v1.2.3/nsh-cli-v1.2.3-macOS-ARM64.tar.gz",
+      });
+      assert.equal(prebuiltAsset("macOS-ARM64", "1.2.4", pins), undefined);
+      assert.equal(prebuiltAsset("Linux-X64", "1.2.3", pins), undefined);
+      assert.throws(() => prebuiltAsset("bad", "1.2.3", pins), /invalid SHA-256/);
+    });
+
+    test("the pinned archive is installed as an executable", async () => {
+      await withRoot(async (root, executable) => {
+        assert.equal(await installPrebuilt(asset, root, async () => new Response(archive)), true);
+        assert.equal(spawnSync(executable, { encoding: "utf8" }).stdout, "nsh\n");
+      });
+    });
+
+    test("other content stops the job and installs nothing", async () => {
+      await withRoot(async (root, executable) => {
+        const other = archiveOf("#!/bin/sh\necho other\n");
+        await assert.rejects(
+          installPrebuilt(asset, root, async () => new Response(other)),
+          /expected/,
+        );
+        assert.equal(existsSync(executable), false);
+      });
+    });
+
+    test("a failed download is tried three times and then left to the source build", async () => {
+      await withRoot(async (root, executable) => {
+        let calls = 0;
+        const failing = async () => {
+          calls += 1;
+          if (calls === 1) throw new Error("offline");
+          return new Response("", { status: 503 });
+        };
+        assert.equal(await installPrebuilt(asset, root, failing), false);
+        assert.equal(calls, 3);
+        assert.equal(existsSync(executable), false);
+      });
+    });
   });
 
   test('nsh.json declares sigo-native as the app\'s own crate under "rust", not as a "dependencies" nshm (ADR-0097)', () => {

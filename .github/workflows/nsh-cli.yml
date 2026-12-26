@@ -1,0 +1,79 @@
+name: NSH CLI build
+# Builds the NSH CLI pinned by apps/desktop/nsh.json once and publishes it as a prerelease, so package
+# runs download it instead of compiling it each time (ADR-0106). A published archive takes effect only
+# when a reviewed commit adds its SHA-256 to apps/desktop/nsh-cli-prebuilt.json.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nsh-cli
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.archive.outputs.version }}
+      sha256: ${{ steps.archive.outputs.sha256 }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: ./.github/actions/setup-rust
+      - uses: ./.github/actions/setup-nsh
+        with:
+          cache: "false"
+          prebuilt: "false"
+      - name: Archive the executable
+        id: archive
+        run: |
+          set -euo pipefail
+          version=$(node apps/desktop/scripts/nsh-cli.mjs version)
+          archive="nsh-cli-v$version-$RUNNER_OS-$RUNNER_ARCH.tar.gz"
+          mkdir -p nsh-cli
+          tar -czf "nsh-cli/$archive" -C "$(dirname "$NSH_BIN")" nsh
+          sha256=$(shasum -a 256 "nsh-cli/$archive" | cut -d ' ' -f 1)
+          printf 'version=%s\nsha256=%s\n' "$version" "$sha256" >> "$GITHUB_OUTPUT"
+          printf '`%s`: `%s`\n' "$archive" "$sha256" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: upload
+        with:
+          name: nsh-cli
+          path: nsh-cli
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          merge-multiple: true
+          path: nsh-cli
+      # A prerelease never becomes the "Latest" release, which is where people download Sigo Desktop.
+      # `gh release create` fails when the release exists, so a pinned archive is never replaced.
+      - name: Publish the archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          archive="nsh-cli/nsh-cli-v$VERSION-macOS-ARM64.tar.gz"
+          printf '%s  %s\n' "$SHA256" "$archive" | sha256sum --check --strict
+          gh release create "nsh-cli-v$VERSION" "$archive" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "NSH CLI $VERSION (build tool)" \
+            --notes "Build tool for Sigo Desktop, compiled from crates.io. SHA-256: $SHA256"
