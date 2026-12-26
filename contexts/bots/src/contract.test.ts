@@ -28,7 +28,7 @@ test("first-message contract: canonical starters, guardrails summary, created no
     "Review PRs against their checklist",
   ]);
   expect(DEFAULT_GUARDRAILS_SUMMARY).toBe(
-    "Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.",
+    "Two guardrails are on by default: merging to main needs your approval, and stop at login or 2FA.",
   );
   expect(formatBotCreatedNotice("local", "MacBook Pro")).toBe(
     "Just created · running on MacBook Pro",
@@ -251,7 +251,7 @@ test("formats settled card collapsed line for same device vs another device", ()
 
 test("the default guardrails are enabled and cannot be delegated", () => {
   const guardrails = createDefaultBotGuardrails();
-  expect(guardrails.map(({ id }) => id)).toEqual(["merge_main", "signin_2fa", "max_run_duration"]);
+  expect(guardrails.map(({ id }) => id)).toEqual(["merge_main", "signin_2fa"]);
   expect(guardrails.every(({ enabled, nonDelegable }) => enabled && nonDelegable)).toBe(true);
 });
 

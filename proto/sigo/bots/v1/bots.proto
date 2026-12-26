@@ -619,6 +619,8 @@ enum TaskAttemptState {
   TASK_ATTEMPT_STATE_GAVE_UP = 4;
   TASK_ATTEMPT_STATE_LOST = 5;
   TASK_ATTEMPT_STATE_CANCELED = 6;
+  // The agent used up its limit and goes on at `limit_resets_at`. Nobody has to do anything.
+  TASK_ATTEMPT_STATE_WAITING_FOR_LIMIT = 7;
 }
 
 enum DeliveryReviewState {
@@ -694,6 +696,8 @@ message TaskAttempt {
   TaskAttemptOrigin origin = 12;
   // Unset for a Lent terminal, and until the terminal was started.
   optional BotTerminalRef bot_terminal = 13;
+  // Set while the Attempt waits for its agent's limit.
+  optional int64 limit_resets_at = 14 [jstype = JS_NUMBER];
 }
 
 // What Sigo itself saw of a result, and what the Bot found when it checked it. Paths, commands and

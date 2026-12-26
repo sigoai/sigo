@@ -142,7 +142,7 @@ impl BotsServiceState {
                     let watcher = TerminalWatcher {
                         attempts: work.attempts.clone(),
                         terminals: Arc::clone(terminals),
-                        quiet_after: config.quiet_after,
+                        patience: config.patience,
                         requests: RequestIntake {
                             attempts: work.attempts.clone(),
                             bots: core.bot_store.clone(),

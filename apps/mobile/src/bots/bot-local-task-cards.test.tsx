@@ -152,7 +152,7 @@ function textOf(node: TestInstance): string {
 }
 
 /** A phone that has read `tasks`, whose computer never answers. */
-function showCards(tasks: readonly LocalTask[], { offline = false } = {}) {
+function showCards(tasks: readonly LocalTask[], { live = false, offline = false } = {}) {
   const sent: unknown[] = [];
   const opened: CoreTerminalRef[] = [];
   const shown = vi.fn();
@@ -171,7 +171,7 @@ function showCards(tasks: readonly LocalTask[], { offline = false } = {}) {
     const local = useLocalTaskCards(
       target,
       "iris",
-      { live: false, offline, computer: { kind: "own", name: "Studio" }, now: 62_000 },
+      { live, offline, computer: { kind: "own", name: "Studio" }, now: 62_000 },
       () => "click",
     );
     return (
@@ -289,6 +289,14 @@ it("shows why work failed and starts it again", async () => {
   expect(card.sent).toMatchObject([
     { method: "AnswerTaskFailure", taskId: "t1", attemptId: "a1", restart: true },
   ]);
+});
+
+it("says when the agent of a Task waits for a place", () => {
+  const card = showCards(
+    [{ ...review, attempts: [{ ...attempt, state: "queued" }], revisions: [], openDecisions: [] }],
+    { live: true },
+  );
+  expect(card.text()).toContain("Queued \u00b7 Starts when another agent is finished");
 });
 
 /** A new card takes no tap at first, so a tap meant for what was there before is lost. */

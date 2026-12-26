@@ -203,8 +203,19 @@ async fn changes_start_one_attempt_and_make_the_old_revision_stale() {
     assert_eq!(working.state(), State::Working);
     assert_eq!(working.revisions[0].review(), Review::ChangesRequested);
     let again = bench.request_changes("click").await.unwrap();
-    assert_eq!(again, working, "a repeated click started another Attempt");
+    let ids = |task: &LocalTask| -> Vec<String> {
+        task.attempts.iter().map(|it| it.id.clone()).collect()
+    };
+    assert_eq!(
+        ids(&again),
+        ids(&working),
+        "a repeated click started another Attempt"
+    );
 
+    // It gets its place at once, because nothing else runs.
+    while bench.show().await.attempts[1].state() != TaskAttemptState::Running {
+        tokio::task::yield_now().await;
+    }
     bench.deliver(&working.attempts[1].id);
     assert_eq!(
         code(bench.accept(1, "stale").await.unwrap_err()),

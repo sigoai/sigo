@@ -8,6 +8,7 @@ import type { BotLocalTasks } from "../bots/use-bot-local-tasks.ts";
 export function noLocalTasks(): BotLocalTasks {
   return {
     cards: [],
+    waits: [],
     loading: false,
     failed: false,
     retry: vi.fn(),

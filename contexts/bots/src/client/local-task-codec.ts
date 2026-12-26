@@ -56,6 +56,7 @@ const TASK_STATES: ReadonlyMap<ProtoTaskState, LocalTaskState> = new Map([
 const ATTEMPT_STATES: ReadonlyMap<ProtoAttemptState, TaskAttemptState> = new Map([
   [ProtoAttemptState.QUEUED, "queued"],
   [ProtoAttemptState.RUNNING, "running"],
+  [ProtoAttemptState.WAITING_FOR_LIMIT, "waiting_for_limit"],
   [ProtoAttemptState.DELIVERED, "delivered"],
   [ProtoAttemptState.GAVE_UP, "gave_up"],
   [ProtoAttemptState.LOST, "lost"],
@@ -206,6 +207,7 @@ function decodeAttempt(proto: ProtoTaskAttempt): TaskAttempt {
     createdAt: proto.createdAt,
     ...(proto.startedAt !== undefined && { startedAt: proto.startedAt }),
     ...(proto.endedAt !== undefined && { endedAt: proto.endedAt }),
+    ...(proto.limitResetsAt !== undefined && { limitResetsAt: proto.limitResetsAt }),
   };
 }
 

@@ -835,3 +835,47 @@ fn a_directory_the_owner_named_is_never_deleted() {
         },
     );
 }
+
+#[test]
+fn a_fourth_agent_starts_by_itself_when_another_one_ends() {
+    isolated(
+        a_fourth_agent_starts_by_itself_when_another_one_ends,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let agents: Vec<_> = (0..4).map(|_| bench.next_agent([Step::Stop])).collect();
+            let mut creates = Reply::when("all four pages");
+            for page in ["one", "two", "three", "four"] {
+                creates = creates.call(
+                    "bot_create_task",
+                    json!({ "title": page, "description": "", "repository": bench.repo(page) }),
+                );
+            }
+            bench.brain_replies(&creates.say("On it."));
+            bench.brain_replies(&Reply::when("its agent gave up").say("One stopped."));
+            office.says("Fix all four pages").await;
+            for agent in &agents[..3] {
+                agent.event("started").await;
+            }
+            let count = async |state: TaskAttemptState| {
+                let tasks = office.tasks().await;
+                let attempts = tasks.iter().flat_map(|task| &task.attempts);
+                attempts.filter(|it| it.state() == state).count()
+            };
+            eventually("three at work", async || {
+                (count(TaskAttemptState::Running).await == 3).then_some(())
+            })
+            .await;
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            assert_eq!(count(TaskAttemptState::Queued).await, 1);
+            assert_eq!(bench.terminals().len(), 3);
+
+            office.report(&agents[0], GAVE_UP, "No access.").await;
+            agents[3].event("started").await;
+            eventually("the fourth at work", async || {
+                (count(TaskAttemptState::Queued).await == 0).then_some(())
+            })
+            .await;
+            office.stop();
+        },
+    );
+}

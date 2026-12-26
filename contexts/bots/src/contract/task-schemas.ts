@@ -13,13 +13,10 @@ export const storedBotAutonomyLevelSchema: z.ZodType<BotAutonomyLevel> = z.union
   z.enum(["routine_questions", "all_except_guardrails"]).transform(() => "answer_for_me" as const),
 ]);
 
-/** Canonical IDs of the three default non-delegable Guardrails enabled on every new Bot (Decision 0052). */
-export const DEFAULT_GUARDRAIL_IDS = ["merge_main", "signin_2fa", "max_run_duration"] as const;
+/** Canonical IDs of the default non-delegable Guardrails enabled on every new Bot (Decision 0052). */
+export const DEFAULT_GUARDRAIL_IDS = ["merge_main", "signin_2fa"] as const;
 
 export type DefaultGuardrailId = (typeof DEFAULT_GUARDRAIL_IDS)[number];
-
-/** Default single-run duration ceiling (2 hours per Decision 0052 & initial SOUL.md). */
-export const DEFAULT_MAX_RUN_DURATION_MS: number = 2 * 60 * 60 * 1000;
 
 /** Guardrail rule attached to a Bot; always non-delegable regardless of AutonomyLevel. */
 export interface BotGuardrailRule {
@@ -42,7 +39,7 @@ export const botGuardrailRuleSchema: z.ZodType<BotGuardrailRule> = z.object({
   pattern: z.string().min(1).max(256).optional(),
 });
 
-/** Build a fresh copy of the three default non-delegable guardrails enabled on new Bots. */
+/** Build a fresh copy of the default non-delegable guardrails enabled on new Bots. */
 export function createDefaultBotGuardrails(): readonly BotGuardrailRule[] {
   return [
     {
@@ -58,14 +55,6 @@ export function createDefaultBotGuardrails(): readonly BotGuardrailRule[] {
       description: "Authentication, OAuth, password, and 2FA prompts always pause for you.",
       enabled: true,
       nonDelegable: true,
-    },
-    {
-      id: "max_run_duration",
-      label: "Maximum single-session duration",
-      description: "Pause and ask before continuing past the single-session duration limit.",
-      enabled: true,
-      nonDelegable: true,
-      maxDurationMs: DEFAULT_MAX_RUN_DURATION_MS,
     },
   ];
 }

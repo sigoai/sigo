@@ -8,6 +8,19 @@ impl Attempt {
     pub const fn is_unfinished(&self) -> bool {
         !matches!(self.status, AttemptStatus::Ended(_))
     }
+
+    /// Whether it goes on in the Bot terminal of an earlier Attempt, whose agent is still there.
+    pub fn goes_on(&self) -> bool {
+        matches!(&self.terminal, AttemptTerminal::Bot(at) if *at.label() != self.id)
+    }
+
+    /// Whether an agent is at it, also one that waits for its limit.
+    pub const fn has_agent(&self) -> bool {
+        matches!(
+            self.status,
+            AttemptStatus::Running | AttemptStatus::WaitingForLimit { .. }
+        )
+    }
 }
 
 impl TaskWork {

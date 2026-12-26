@@ -342,7 +342,8 @@ export function delegatedAnswerView(
     answer,
     when: formatBotRelativeTime(request.answeredAt ?? request.askedAt, now),
     ...(correction && { correction: { text: correction, waiting: request.correctionWaiting } }),
-    canCorrect: attempt?.state === "running" && !correction,
+    canCorrect:
+      (attempt?.state === "running" || attempt?.state === "waiting_for_limit") && !correction,
     delivery,
   };
 }

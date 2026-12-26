@@ -68,8 +68,8 @@ The Bot may choose an option the agent showed or type a reply to a question. Whe
 ### Limits
 
 - Dispatch needs a directory: a new Worktree for a repository, or a directory the owner named. If the Worktree cannot be made, the Attempt is lost and says why; Sigo never falls back to the owner's checkout or the home directory.
-- A computer runs at most three dispatched Attempts; more wait as `Queued`. Lent terminals do not count.
-- An agent at its limit keeps its Attempt, shown as `Waiting for agent limit`; the Bot continues it at the reset. Limits make no Inbox row (ADR-0053).
+- A computer runs at most three dispatched Attempts; more wait as `Queued`, and the oldest starts first. Work that goes on after a review needs a place too. Lent terminals do not count.
+- An agent at its limit keeps its Attempt, shown as `Waiting for agent limit`; Sigo has it go on at the reset with a message of its own, without a model. This holds only for a limit that is known to be the agent's own; any other agent that stops counts as quiet. Limits make no Inbox row (ADR-0053).
 - When the Bot's own model is not `Ready`, requests go straight to the owner.
 - Time is not a guardrail. An Attempt that is quiet for 10 minutes or runs for 2 hours wakes the Bot, which looks and decides. Sigo stops nothing by itself.
 

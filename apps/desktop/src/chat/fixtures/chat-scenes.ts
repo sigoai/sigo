@@ -297,6 +297,7 @@ export function limitsOf(reading: string, now: number): ChatLimits {
     line: words ?? `${usedPercent}%`,
     usedPercent,
     usedUp: reading === "used",
+    own: reading !== "old",
   };
 }
 

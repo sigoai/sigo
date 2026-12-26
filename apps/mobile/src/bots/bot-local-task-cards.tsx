@@ -5,12 +5,13 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 
 import { Button } from "../ui/index.ts";
+import { BotAttemptWaits } from "./bot-attempt-waits.tsx";
 import { LocalTaskCard, LocalTaskChangesPage } from "./local-task-card.tsx";
 import type { BotLocalTasks } from "./use-bot-local-tasks.ts";
 
 export function BotLocalTaskCards({
   botName,
-  tasks: { answer, cards, failed, hasTerminal, retry, target },
+  tasks: { answer, cards, failed, hasTerminal, retry, target, waits },
   onOpenTerminal,
   onShowCard,
 }: {
@@ -59,6 +60,7 @@ export function BotLocalTaskCards({
           </Button>
         </View>
       )}
+      <BotAttemptWaits waits={waits} />
       {cards.map((card) => (
         <View
           key={card.key}

@@ -190,7 +190,9 @@ fn attempt_of(conn: &Connection, token: &str) -> Result<(TaskId, AttemptId), Att
 
 fn check_unfinished(status: &AttemptStatus) -> Result<(), AttemptsError> {
     match status {
-        AttemptStatus::Queued | AttemptStatus::Running => Ok(()),
+        AttemptStatus::Queued | AttemptStatus::Running | AttemptStatus::WaitingForLimit { .. } => {
+            Ok(())
+        }
         AttemptStatus::Ended(AttemptEnd::Delivered(_) | AttemptEnd::GaveUp { .. }) => {
             Err(AttemptsError::AlreadyReported)
         }

@@ -17,8 +17,9 @@ pub(crate) const MAX_BOT_NAME_CHARS: usize = 80;
 /// Maximum character count for a Bot's responsibility statement.
 pub(crate) const MAX_BOT_RESPONSIBILITY_CHARS: usize = 2_000;
 
-/// Default single-run duration ceiling (2 hours per Decision 0052).
-pub(crate) const DEFAULT_MAX_RUN_DURATION_MS: i64 = 2 * 60 * 60 * 1000;
+/// A time limit that older versions stored with every Bot. It is dropped wherever rules are read:
+/// Sigo wakes the Bot for a long Attempt and stops nothing (ADR-0104).
+pub(crate) const RETIRED_GUARDRAIL: &str = "max_run_duration";
 
 /// Default autonomy level for newly created Bots.
 pub(crate) const DEFAULT_AUTONOMY_LEVEL: &str = "answer_for_me";
@@ -112,7 +113,7 @@ pub(crate) fn default_preset_responsibility(preset: &str) -> &'static str {
     }
 }
 
-/// Builds the three default non-delegable guardrails enabled on every new Bot (Decision 0052).
+/// Builds the default non-delegable guardrails enabled on every new Bot (Decision 0052).
 pub(crate) fn create_default_bot_guardrails() -> Vec<BotGuardrailRule> {
     vec![
         BotGuardrailRule {
@@ -136,17 +137,6 @@ pub(crate) fn create_default_bot_guardrails() -> Vec<BotGuardrailRule> {
             non_delegable: true,
             has_max_duration_ms: false,
             max_duration_ms: 0,
-            pattern: String::new(),
-        },
-        BotGuardrailRule {
-            id: "max_run_duration".to_owned(),
-            label: "Maximum single-session duration".to_owned(),
-            description: "Pause and ask before continuing past the single-session duration limit."
-                .to_owned(),
-            enabled: true,
-            non_delegable: true,
-            has_max_duration_ms: true,
-            max_duration_ms: DEFAULT_MAX_RUN_DURATION_MS,
             pattern: String::new(),
         },
     ]
@@ -181,7 +171,6 @@ pub(crate) fn build_initial_soul_markdown(
                 "",
                 "- Merging to main requires explicit human approval.",
                 "- Pause on login, 2FA, or credential prompts.",
-                "- Limit each single coding session to at most 2 hours.",
             ]
             .join("\n"),
         );

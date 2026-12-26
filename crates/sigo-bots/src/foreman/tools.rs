@@ -16,7 +16,7 @@ use crate::attempt_machine::{
     AttemptId, AttemptInput, AttemptTerminal, BotCommand, EventId, Feedback, MAX_SEND_BACKS,
     RequestId, TaskWork, WorkDirectory,
 };
-use crate::attempts::{Attempts, AttemptsError, check_directory};
+use crate::attempts::{Attempts, AttemptsError, MAX_PLACES, check_directory};
 use crate::evidence::{CheckRefused, Finding, GivenCheck, ItemCheck, judge};
 use crate::local_tasks::{LocalTaskWork, MAX_FEEDBACK_CHARS, of_task};
 use crate::turns::provider::BrainToolSpec;
@@ -344,6 +344,10 @@ fn place(
     Ok(Some(place))
 }
 
+/// So that the Bot does not tell the owner that a queued agent works.
+const MAY_WAIT: &str = "Sigo runs 3 agents at once, so it begins when a place is free.";
+const _: () = assert!(MAX_PLACES == 3, "MAY_WAIT names the number");
+
 fn new_attempt() -> AttemptId {
     AttemptId::new(Uuid::new_v4().to_string())
 }
@@ -406,8 +410,8 @@ impl Foreman<'_> {
         if started {
             return Ok(ForemanAnswer::plain(
                 format!(
-                    "Created Task {task} and started an agent on it. Sigo wakes you when the agent \
-                     is finished, so do not wait for it now."
+                    "Created Task {task} and gave it to an agent. {MAY_WAIT} Sigo wakes you when the \
+                     agent is finished, so do not wait for it now."
                 ),
                 json!({ "taskId": task.as_str(), "attemptId": attempt.as_str() }),
             ));
@@ -457,8 +461,8 @@ impl Foreman<'_> {
         self.apply(&task, command(attempt.clone(), directory))?;
         Ok(ForemanAnswer::plain(
             format!(
-                "Started an agent on Task {task}. Sigo wakes you when it is finished, so do not \
-                 wait for it now."
+                "Gave Task {task} to an agent. {MAY_WAIT} Sigo wakes you when it is finished, so \
+                 do not wait for it now."
             ),
             json!({ "taskId": task.as_str(), "attemptId": attempt.as_str() }),
         ))
@@ -516,8 +520,8 @@ impl Foreman<'_> {
         )?;
         Ok(ForemanAnswer::plain(
             format!(
-                "Sent the result of Task {task} back to its agent. Sigo wakes you when the agent is \
-                 finished, so do not wait for it now."
+                "Sent the result of Task {task} back to its agent. {MAY_WAIT} Sigo wakes you when \
+                 the agent is finished, so do not wait for it now."
             ),
             json!({ "taskId": task.as_str(), "attemptId": attempt.as_str() }),
         ))

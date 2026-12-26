@@ -3,6 +3,7 @@ import type { LocalTaskCard as LocalTaskCardModel, ReviewChangesRef } from "@sig
 import { useRef, useState } from "react";
 
 import { Button } from "../../ui/index.ts";
+import { BotAttemptWaits } from "./bot-attempt-waits.tsx";
 import type { BotLocalTasks } from "./bots-api.ts";
 import { CardDialog } from "./card-dialog.tsx";
 import { LocalTaskCard, LocalTaskChanges } from "./local-task-card.tsx";
@@ -10,13 +11,13 @@ import { LocalTaskCard, LocalTaskChanges } from "./local-task-card.tsx";
 /** What the Local Tasks of a Bot ask their owner, below the conversation. A settled one is one line. */
 export function BotLocalTaskCards({
   botName,
-  tasks: { answer, cards, failed, hasTerminal, retry, target },
+  tasks: { answer, cards, failed, hasTerminal, retry, target, waits },
   onOpenTerminal,
 }: {
   readonly botName: string;
   readonly tasks: Pick<
     BotLocalTasks,
-    "answer" | "cards" | "failed" | "hasTerminal" | "retry" | "target"
+    "answer" | "cards" | "failed" | "hasTerminal" | "retry" | "target" | "waits"
   >;
   readonly onOpenTerminal: (terminal: CoreTerminalRef) => void;
 }) {
@@ -51,6 +52,7 @@ export function BotLocalTaskCards({
           </Button>
         </p>
       )}
+      <BotAttemptWaits waits={waits} />
       {cards.map((card) => (
         <LocalTaskCard
           key={card.key}
