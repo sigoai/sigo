@@ -1,11 +1,12 @@
 //! The directory a dispatched agent works in. There is no fallback: a directory that cannot be used
 //! is a failed start that says what to do, and nothing in the owner's checkout changes.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use std::{fs, io};
 
 use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full, run_worktree_git};
+use thiserror::Error;
 use tokio::sync::watch;
 
 use crate::attempt_machine::{AttemptId, WorkDirectory};
@@ -19,12 +20,66 @@ const GIT_ADD_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_GIT_OUTPUT_BYTES: usize = 64 * 1024;
 const MAX_GIT_WORDS_CHARS: usize = 300;
 
-/// Prepares `directory` for `attempt`. The error tells the owner the reason and the next step.
+/// Why an agent cannot work there. The text tells the owner the reason and the next step.
+#[derive(Debug, Error)]
+pub(super) enum DirectoryError {
+    #[error(
+        "{} is not a full path. Name the directory from the root, then start the Task again.",
+        .0.display()
+    )]
+    NotAbsolute(PathBuf),
+    #[error(
+        "There is no directory at {}. Name one that exists, then start the Task again.",
+        .0.display()
+    )]
+    Missing(PathBuf),
+    #[error(
+        "Sigo does not start an agent in your home directory. Name the repository or the folder of \
+         the project, then start the Task again."
+    )]
+    Home,
+    #[error(
+        "{} is not in a Git repository, so Sigo cannot make a Worktree for the agent. Choose a \
+         repository, or name this directory as the place to work in.",
+        .0.display()
+    )]
+    NotARepository(PathBuf),
+    #[error(
+        "{} has no commits yet, so Sigo cannot make a Worktree of it. Make a first commit, then \
+         start the Task again.",
+        .0.display()
+    )]
+    NoCommits(PathBuf),
+    #[error(
+        "Sigo could not make a folder for the Worktree: {source}. Free some disk space or fix the \
+         permissions of {}, then start the Task again.",
+        .state_dir.display()
+    )]
+    NoFolder {
+        state_dir: PathBuf,
+        source: io::Error,
+    },
+    #[error(
+        "The path {} is not valid UTF-8, so it cannot be given to an agent. Rename it, then start \
+         the Task again.",
+        .0.display()
+    )]
+    NotUtf8(PathBuf),
+    #[error(
+        "Sigo could not make a Worktree of {}: {said}. Nothing in your checkout changed. Run `git \
+         worktree add --detach <new folder>` there to see the problem, fix it, then start the Task \
+         again.",
+        .repository.display()
+    )]
+    Git { repository: PathBuf, said: String },
+}
+
+/// Prepares `directory` for `attempt`.
 pub(super) async fn prepare(
     state_dir: &Path,
     attempt: &AttemptId,
     directory: &WorkDirectory,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, DirectoryError> {
     match directory {
         WorkDirectory::Named(path) => usable(path),
         WorkDirectory::NewWorktree { repository } => {
@@ -34,32 +89,21 @@ pub(super) async fn prepare(
 }
 
 /// The real path of a directory the owner chose.
-fn usable(path: &Path) -> Result<PathBuf, String> {
-    let shown = path.display();
+fn usable(path: &Path) -> Result<PathBuf, DirectoryError> {
     if !path.is_absolute() {
-        return Err(format!(
-            "{shown} is not a full path. Name the directory from the root, then start the Task again."
-        ));
+        return Err(DirectoryError::NotAbsolute(path.to_owned()));
     }
     let real = fs::canonicalize(path)
         .ok()
         .filter(|real| real.is_dir())
-        .ok_or_else(|| {
-            format!(
-                "There is no directory at {shown}. Name one that exists, then start the Task again."
-            )
-        })?;
+        .ok_or_else(|| DirectoryError::Missing(path.to_owned()))?;
     not_home(real)
 }
 
-fn not_home(directory: PathBuf) -> Result<PathBuf, String> {
+fn not_home(directory: PathBuf) -> Result<PathBuf, DirectoryError> {
     let home = std::env::var_os("HOME").and_then(|home| fs::canonicalize(home).ok());
     if home.as_ref() == Some(&directory) {
-        return Err(
-            "Sigo does not start an agent in your home directory. Name the repository or the \
-             folder of the project, then start the Task again."
-                .to_owned(),
-        );
+        return Err(DirectoryError::Home);
     }
     Ok(directory)
 }
@@ -68,38 +112,22 @@ async fn add_worktree(
     state_dir: &Path,
     attempt: &AttemptId,
     repository: &Path,
-) -> Result<PathBuf, String> {
-    let shown = repository.display();
+) -> Result<PathBuf, DirectoryError> {
     let root = rev_parse(repository, "--show-toplevel")
         .await
-        .ok_or_else(|| {
-            format!(
-                "{shown} is not in a Git repository, so Sigo cannot make a Worktree for the agent. \
-             Choose a repository, or name this directory as the place to work in."
-            )
-        })?;
+        .ok_or_else(|| DirectoryError::NotARepository(repository.to_owned()))?;
     let root = not_home(PathBuf::from(root))?;
     if rev_parse(&root, "HEAD").await.is_none() {
-        return Err(format!(
-            "{} has no commits yet, so Sigo cannot make a Worktree of it. Make a first commit, \
-             then start the Task again.",
-            root.display()
-        ));
+        return Err(DirectoryError::NoCommits(root));
     }
-    let folder = new_folder(state_dir, attempt).map_err(|error| {
-        format!(
-            "Sigo could not make a folder for the Worktree: {error}. Free some disk space or fix \
-             the permissions of {}, then start the Task again.",
-            state_dir.display()
-        )
+    let folder = new_folder(state_dir, attempt).map_err(|source| DirectoryError::NoFolder {
+        state_dir: state_dir.to_owned(),
+        source,
     })?;
     // The last part names the project wherever the terminal is shown.
     let worktree = folder.join(root.file_name().unwrap_or("worktree".as_ref()));
     let Some(path) = worktree.to_str() else {
-        return Err(format!(
-            "The path {} is not valid UTF-8.",
-            worktree.display()
-        ));
+        return Err(DirectoryError::NotUtf8(worktree));
     };
     let outcome = run_worktree_git(
         &["add", "--detach", path, "HEAD"],
@@ -120,18 +148,16 @@ async fn add_worktree(
     if let Err(error) = fs::remove_dir_all(&folder) {
         tracing::warn!(%error, folder = %folder.display(), "A failed Worktree is left");
     }
-    Err(format!(
-        "Sigo could not make a Worktree of {}: {said}. Nothing in your checkout changed. Run `git \
-         worktree add --detach <new folder>` there to see the problem, fix it, then start the Task \
-         again.",
-        root.display()
-    ))
+    Err(DirectoryError::Git {
+        repository: root,
+        said,
+    })
 }
 
 /// A folder that did not exist before. An earlier one of the same Attempt is left alone.
-fn new_folder(state_dir: &Path, attempt: &AttemptId) -> std::io::Result<PathBuf> {
+fn new_folder(state_dir: &Path, attempt: &AttemptId) -> io::Result<PathBuf> {
     let parent = state_dir.join(WORKTREES_FOLDER);
-    sigo_store::ensure_private_dir(&parent).map_err(std::io::Error::other)?;
+    sigo_store::ensure_private_dir(&parent).map_err(io::Error::other)?;
     let name = sanitize_path_segment(attempt.as_str());
     let mut number = 1;
     loop {
@@ -142,7 +168,7 @@ fn new_folder(state_dir: &Path, attempt: &AttemptId) -> std::io::Result<PathBuf>
         };
         match fs::create_dir(&folder) {
             Ok(()) => return Ok(folder),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => number += 1,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number += 1,
             Err(error) => return Err(error),
         }
     }

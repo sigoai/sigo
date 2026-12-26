@@ -15,9 +15,11 @@ use herdr_client::types::{
 use rusqlite::{OptionalExtension, params};
 use sigo_tasks::TaskRequirements;
 use sigo_types::report_command::{ReportCommand, shell_quote};
+use thiserror::Error;
 use tokio::time::Instant;
 
 use super::report::ReportToken;
+use super::worktree::DirectoryError;
 use super::{
     AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect, requirements, worktree,
 };
@@ -79,7 +81,7 @@ impl AttemptExecutor for AttemptLauncher {
             AttemptEffect::StopTerminal(terminal) => Box::pin(async move {
                 match self.stop(terminal).await {
                     Ok(()) => EffectOutcome::Done,
-                    Err(why) => not_yet(effect, &why),
+                    Err(why) => not_yet(effect, &why.to_string()),
                 }
             }),
             _ => self.next.carry_out(effect),
@@ -110,7 +112,18 @@ struct Launch {
     directory: PathBuf,
 }
 
-const CORE_UNREACHABLE: &str = "The core of the terminal cannot be reached";
+/// Why it is not known what became of a terminal. Another look can tell.
+#[derive(Debug, Error)]
+enum Unknown {
+    #[error("the core of the terminal cannot be reached")]
+    NoCore,
+    #[error("herdr-core did not answer")]
+    NoAnswer,
+    #[error(transparent)]
+    Core(#[from] CoreError),
+    #[error(transparent)]
+    Store(#[from] AttemptsError),
+}
 
 impl AttemptLauncher {
     async fn start(
@@ -124,7 +137,7 @@ impl AttemptLauncher {
             Some(launch) => self.cores.with_id(&launch.core_id).await,
             None => self.cores.first().await,
         }
-        .ok_or_else(|| wait_for(CORE_UNREACHABLE))?;
+        .ok_or_else(|| wait_for(Unknown::NoCore))?;
         if earlier.is_some()
             && let Some(found) = find_terminals(&core, attempt)
                 .await
@@ -149,7 +162,7 @@ impl AttemptLauncher {
             Some(directory) => directory,
             None => worktree::prepare(&self.state_dir, attempt, directory)
                 .await
-                .map_err(NotStarted::Failed)?,
+                .map_err(|why| NotStarted::Failed(why.to_string()))?,
         };
         let token = ReportToken::new();
         let report = ReportCommand {
@@ -209,13 +222,13 @@ impl AttemptLauncher {
                 )))
             }
             Ok(Err(error)) => Err(wait_for(error)),
-            Err(_) => Err(wait_for("Core did not answer")),
+            Err(_) => Err(wait_for(Unknown::NoAnswer)),
         }
     }
 
-    async fn stop(&self, terminal: &BotTerminal) -> Result<(), String> {
+    async fn stop(&self, terminal: &BotTerminal) -> Result<(), Unknown> {
         let attempt = terminal.label();
-        let launch = self.launch_of(attempt).await.map_err(|it| it.to_string())?;
+        let launch = self.launch_of(attempt).await?;
         let Some(launch) = launch else {
             return Ok(());
         };
@@ -223,7 +236,7 @@ impl AttemptLauncher {
             .cores
             .with_id(&launch.core_id)
             .await
-            .ok_or(CORE_UNREACHABLE)?;
+            .ok_or(Unknown::NoCore)?;
         for found in find_terminals(&core, attempt).await? {
             if found.state == TerminalState::Finished {
                 continue;
@@ -235,7 +248,7 @@ impl AttemptLauncher {
                         error.kind,
                         CoreErrorKind::NotFound | CoreErrorKind::Finished
                     ) => {}
-                Err(error) => return Err(error.to_string()),
+                Err(error) => return Err(error.into()),
             }
         }
         Ok(())
@@ -307,17 +320,13 @@ impl AttemptLauncher {
 }
 
 fn utf8(path: &Path) -> Result<String, NotStarted> {
-    path.to_str().map(ToOwned::to_owned).ok_or_else(|| {
-        NotStarted::Failed(format!(
-            "The path {} is not valid UTF-8, so it cannot be given to an agent. Rename it, then \
-             start the Task again.",
-            path.display()
-        ))
-    })
+    path.to_str()
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| NotStarted::Failed(DirectoryError::NotUtf8(path.to_owned()).to_string()))
 }
 
 /// The terminals started for `attempt`, also finished ones.
-async fn find_terminals(core: &CoreSession, attempt: &AttemptId) -> Result<Vec<Terminal>, String> {
+async fn find_terminals(core: &CoreSession, attempt: &AttemptId) -> Result<Vec<Terminal>, Unknown> {
     let label = (
         SIGO_BOT_ATTEMPT_LABEL.to_owned(),
         attempt.as_str().to_owned(),
@@ -328,8 +337,8 @@ async fn find_terminals(core: &CoreSession, attempt: &AttemptId) -> Result<Vec<T
     });
     match tokio::time::timeout(CORE_RPC_TIMEOUT, list).await {
         Ok(Ok(found)) => Ok(found.terminals),
-        Ok(Err(error)) => Err(error.to_string()),
-        Err(_) => Err("Core did not answer".to_owned()),
+        Ok(Err(error)) => Err(error.into()),
+        Err(_) => Err(Unknown::NoAnswer),
     }
 }
 
@@ -347,7 +356,7 @@ async fn watch_start(core: &CoreSession, address: &str) -> Result<(), NotStarted
                 ));
             }
             Ok(Err(error)) => return Err(wait_for(error)),
-            Err(_) => return Err(wait_for("Core did not answer")),
+            Err(_) => return Err(wait_for(Unknown::NoAnswer)),
         };
         if terminal.reported {
             return Ok(());
