@@ -8,11 +8,12 @@ publish.workspace = true
 
 [features]
 default = []
-serde = ["dep:serde"]
+serde = ["dep:serde", "dep:serde_path_to_error"]
 test-support = []
 
 [dependencies]
 serde = { workspace = true, features = ["derive"], optional = true }
+serde_path_to_error = { workspace = true, optional = true }
 thiserror.workspace = true
 zeroize.workspace = true
 

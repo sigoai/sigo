@@ -6,9 +6,9 @@ use proptest::prelude::*;
 use serde::{Serialize, de::DeserializeOwned};
 use sigo_types::error::{DomainError, ErrorKind};
 use sigo_types::id::{
-    AccountId, BotId, ConnectionId, CoreId, DeviceId, DocumentId, EnvironmentId, IdError, PaneId,
-    ProjectId, RoutineId, SkillId, SpaceId, TabId, TaskId, TerminalId, TerminalRef, TurnId,
-    WorkspaceId,
+    AccountId, BotId, ConnectionId, CoreId, DecisionCardId, DeviceId, DocumentId, EnvironmentId,
+    IdError, PaneId, ProjectId, RoutineId, SkillId, SpaceId, TabId, TaskId, TerminalId,
+    TerminalRef, ToolCallId, TurnId, WorkspaceId,
 };
 use sigo_types::test_support::PropTier;
 
@@ -131,6 +131,14 @@ fn id_errors_project_to_invalid_request_without_echoing_the_value() {
 }
 
 #[test]
+fn runtime_ids_preserve_wire_text_and_reject_empty_values() {
+    let json = "\"call:provider/\u{4e2d}\"";
+    let call: ToolCallId = serde_json::from_str(json).unwrap();
+    assert_eq!(serde_json::to_string(&call).unwrap(), json);
+    assert!(serde_json::from_str::<DecisionCardId>(r#""""#).is_err());
+}
+
+#[test]
 fn serde_uses_plain_strings_and_validates_on_input() {
     let id: BotId = serde_json::from_str("\"bot_1\"").unwrap();
     assert_eq!(serde_json::to_string(&id).unwrap(), "\"bot_1\"");
@@ -220,4 +228,17 @@ proptest! {
         prop_assert!(check_round_trip::<RoutineId>(&slug, "routine"));
         prop_assert!(check_round_trip::<ConnectionId>(&connection, "conn"));
     }
+}
+
+#[test]
+fn workbench_sessions_preserve_local_and_relay_keys() {
+    use sigo_types::id::WorkbenchSession;
+
+    let local = WorkbenchSession::Local;
+    assert_eq!(local.to_string(), "local");
+    assert_eq!(local.device_id(), None);
+    let device: DeviceId = "a".repeat(64).parse().unwrap();
+    let relay = WorkbenchSession::Relay(device.clone());
+    assert_eq!(relay.to_string(), format!("relay:{device}"));
+    assert_eq!(relay.device_id(), Some(&device));
 }
