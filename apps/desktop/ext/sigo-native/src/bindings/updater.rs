@@ -18,32 +18,24 @@ impl SigoUpdater {
     }
 
     /// Checks the signed R2 feed and minimum-version policy (`manual = true` surfaces redacted errors).
-    pub fn check_for_updates(
-        manual: bool,
-        _cx: &mut ModuleCx,
-    ) -> Result<UpdaterSnapshot, UpdaterError> {
+    pub async fn check_for_updates(manual: bool) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = updater_root()?;
-        active
-            .updater
-            .spawn_check(&active.runtime, manual)
-            .map(Into::into)
+        active.updater.start_check(manual).await.map(Into::into)
     }
 
     /// Downloads and verifies the available complete-app archive.
-    pub fn download_update(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+    pub async fn download_update() -> Result<UpdaterSnapshot, UpdaterError> {
         let active = updater_root()?;
-        active
-            .updater
-            .spawn_download(&active.runtime)
-            .map(Into::into)
+        active.updater.start_download().await.map(Into::into)
     }
 
     /// Checks for an update and downloads it for startup recovery.
-    pub fn check_and_download(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+    pub async fn check_and_download() -> Result<UpdaterSnapshot, UpdaterError> {
         let active = updater_root()?;
         active
             .updater
-            .spawn_check_and_download(&active.runtime)
+            .start_check_and_download()
+            .await
             .map(Into::into)
     }
 
@@ -75,17 +67,25 @@ impl SigoUpdater {
     }
 
     /// Opens the validated release notes URL in the system browser.
-    pub fn open_release_notes(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
-        updater_root()?.updater.open_release_notes().map(Into::into)
+    pub async fn open_release_notes() -> Result<UpdaterSnapshot, UpdaterError> {
+        updater_root()?
+            .updater
+            .open_release_notes()
+            .await
+            .map(Into::into)
     }
 
     /// Opens the validated manual download URL in the system browser.
-    pub fn open_download_url(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
-        updater_root()?.updater.open_download_url().map(Into::into)
+    pub async fn open_download_url() -> Result<UpdaterSnapshot, UpdaterError> {
+        updater_root()?
+            .updater
+            .open_download_url()
+            .await
+            .map(Into::into)
     }
 
     /// Reports the route, Tab and window placement that an update restart brings back.
-    pub fn record_window_context(
+    pub async fn record_window_context(
         route: String,
         active_tab: String,
         window_bounds: WindowBounds,
@@ -94,6 +94,7 @@ impl SigoUpdater {
         active
             .updater
             .record_window_context(route, active_tab, Some(window_bounds.into()))
+            .await
     }
 
     /// Returns what the update restart that led to this launch asked to bring back.
@@ -105,14 +106,15 @@ impl SigoUpdater {
     }
 
     /// Dismisses the one-time "Updated to `<version>`" completion banner.
-    pub fn clear_update_complete(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+    pub async fn clear_update_complete() -> Result<UpdaterSnapshot, UpdaterError> {
         updater_root()?
             .updater
             .clear_update_complete()
+            .await
             .map(Into::into)
     }
 }
 
 fn updater_root() -> Result<&'static CompositionRoot, UpdaterError> {
-    root().map_err(|_| UpdaterError::StatePoisoned)
+    root().map_err(|_| UpdaterError::Stopped)
 }

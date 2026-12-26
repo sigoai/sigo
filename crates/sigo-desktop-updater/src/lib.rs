@@ -6,8 +6,10 @@
 //! directory (never `SIGO_STATE_DIR`), and exposes a read-only acyclic `UpdaterSnapshot` signal
 //! plus typed intents to NSH TSX.
 
+mod actor;
 mod checks;
 mod feed;
+mod machine;
 use feed::{
     build_anonymous_http_client, fetch_minimum_version, fetch_signed_nsh_manifest, parse_feed_url,
     resolve_relative_url,
@@ -19,7 +21,7 @@ use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 pub use updater_schedule::Attendance;
 
@@ -33,12 +35,14 @@ use sigo_release::{
 use sigo_types::hex_lower;
 use thiserror::Error;
 use tokio::io::AsyncWriteExt;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, oneshot, watch};
 use url::Url;
 
 use sigo_environment_client::PowerEventStream;
 mod install;
 use crate::updater_schedule::{STARTUP_CHECK_DELAY, Unattended, UpdateWork};
+use actor::{Actor, Command, ReplyAt, Request};
+use machine::{Check, recompute_derived_fields};
 
 /// Production official R2 feed URL for Apple Silicon NSH Desktop updates.
 pub const OFFICIAL_UPDATE_FEED_URL: &str = "https://updates.sigo.sh/nsh/stable/latest.json";
@@ -90,9 +94,9 @@ pub enum UpdaterError {
     #[error("{0}")]
     OperationFailed(String),
 
-    /// Internal lock poisoned.
-    #[error("updater state lock poisoned")]
-    StatePoisoned,
+    /// The owning runtime has stopped accepting commands.
+    #[error("Desktop updates have stopped. Restart Sigo and try again.")]
+    Stopped,
 }
 
 impl UpdaterStateKind {
@@ -281,7 +285,7 @@ enum Relaunch {
 }
 
 #[derive(Debug)]
-struct InnerUpdater {
+struct UpdateState {
     config: UpdaterConfig,
     preferences: UpdatePreferences,
     snapshot: UpdaterSnapshot,
@@ -290,7 +294,6 @@ struct InnerUpdater {
     last_check: Option<SystemTime>,
     /// Set from the start of an install until it fails.
     pending_handoff: Option<UpdateHandoffReceipt>,
-    restored_handoff: Option<UpdateHandoffReceipt>,
     window_placement: Option<WindowBounds>,
     active_route: String,
     active_tab: String,
@@ -313,24 +316,28 @@ pub trait UpdateTasks {
     fn shutdown_token(&self) -> tokio_util::sync::CancellationToken;
 }
 
-/// Thread-safe updater controller shared between NSH signals, intents, and the automation seam.
+/// Commands go to the sole owner. Readers use the last published value without waiting for IO.
 #[derive(Clone)]
 pub struct UpdaterStore {
-    state: Arc<UpdaterState>,
-    worker: sigo_platform::worker::OwnedWorker,
-    operation: Arc<tokio::sync::Mutex<()>>,
+    commands: mpsc::Sender<Command>,
+    snapshots: watch::Receiver<UpdaterSnapshot>,
+    status: watch::Receiver<Status>,
+    restored_handoff: Option<UpdateHandoffReceipt>,
+    can_check: bool,
 }
 
-struct UpdaterState {
-    inner: RwLock<InnerUpdater>,
-    snapshot_tx: watch::Sender<UpdaterSnapshot>,
-    port: Box<dyn UpdatePort>,
+#[derive(Clone, Copy, Default)]
+struct Status {
+    installing: bool,
+    last_check: Option<SystemTime>,
+    ready: bool,
+    #[cfg(feature = "automation")]
+    install_attempts: u32,
 }
 
 impl UpdaterStore {
-    /// Initializes the updater store, loads `0600` preferences, and consumes any one-time
-    /// `update-handoff.json` receipt matching `current_version`.
-    pub fn new(config: UpdaterConfig, port: impl UpdatePort) -> Self {
+    /// Starts the owner on the supplied runtime. Consume the restart receipt once at startup.
+    pub fn new(config: UpdaterConfig, port: impl UpdatePort, tasks: &impl UpdateTasks) -> Self {
         let preferences = load_preferences(&config.data_dir);
         let restored_handoff = consume_matching_handoff(&config.data_dir, &config.current_version);
 
@@ -358,40 +365,44 @@ impl UpdaterStore {
         };
         recompute_derived_fields(&mut snapshot);
 
-        let (snapshot_tx, _) = watch::channel(snapshot.clone());
-        let store = Self {
-            operation: Arc::new(tokio::sync::Mutex::new(())),
-            // The handoff, bundle swap and rollback must finish on one thread even if
-            // the caller goes away. Only the state, never the worker, goes into each job.
-            worker: sigo_platform::worker::OwnedWorker::new("sigo-desktop-updater", 4),
-            state: Arc::new(UpdaterState {
-                inner: RwLock::new(InnerUpdater {
-                    config,
-                    preferences,
-                    snapshot: snapshot.clone(),
-                    candidate: None,
-                    last_check: None,
-                    pending_handoff: None,
-                    restored_handoff,
-                    window_placement: None,
-                    active_route: String::from("/computers/local"),
-                    active_tab: String::from("main"),
-                    #[cfg(feature = "automation")]
-                    test_install_behavior: TestInstallBehavior::SucceedAndQuit,
-                    #[cfg(feature = "automation")]
-                    install_attempts: 0,
-                }),
-                snapshot_tx,
-                port: Box::new(port),
-            }),
+        let can_check = !config.disabled
+            && config
+                .public_key
+                .as_deref()
+                .is_some_and(|key| !key.trim().is_empty());
+        let state = UpdateState {
+            config,
+            preferences,
+            snapshot,
+            candidate: None,
+            last_check: None,
+            pending_handoff: None,
+            window_placement: None,
+            active_route: String::from("/computers/local"),
+            active_tab: String::from("main"),
+            #[cfg(feature = "automation")]
+            test_install_behavior: TestInstallBehavior::SucceedAndQuit,
+            #[cfg(feature = "automation")]
+            install_attempts: 0,
         };
-        store.state.port.publish(&snapshot);
-        store
+        let (commands, incoming) = mpsc::channel(actor::CAPACITY);
+        let (snapshots, snapshot_rx) = watch::channel(state.snapshot.clone());
+        let (status, status_rx) = watch::channel(Status::default());
+        port.publish(&state.snapshot);
+        let actor = Actor::new(state, Box::new(port), snapshots, status);
+        tasks.spawn_tracked(actor.run(incoming, tasks.shutdown_token()));
+        Self {
+            commands,
+            snapshots: snapshot_rx,
+            status: status_rx,
+            restored_handoff,
+            can_check,
+        }
     }
 
     /// A store that never checks nor installs, for tests of other modules.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn disabled(port: impl UpdatePort) -> Self {
+    pub fn disabled(port: impl UpdatePort, tasks: &impl UpdateTasks) -> Self {
         Self::new(
             UpdaterConfig {
                 current_version: String::from("0.1.0"),
@@ -402,87 +413,98 @@ impl UpdaterStore {
                 allow_loopback_http: false,
             },
             port,
+            tasks,
         )
     }
 
-    /// Returns the latest updater view-model snapshot.
+    /// Backpressure suspends the sender. Dropping the reply never cancels an accepted command.
+    async fn request(&self, request: Request) -> Result<UpdaterSnapshot, UpdaterError> {
+        let (reply, result) = oneshot::channel();
+        self.commands
+            .send(Command { request, reply })
+            .await
+            .map_err(|_| UpdaterError::Stopped)?;
+        result.await.map_err(|_| UpdaterError::Stopped)?
+    }
+
     pub fn snapshot(&self) -> Result<UpdaterSnapshot, UpdaterError> {
-        let guard = self.state.read()?;
-        Ok(guard.snapshot.clone())
+        self.snapshots
+            .has_changed()
+            .map_err(|_| UpdaterError::Stopped)?;
+        Ok(self.snapshots.borrow().clone())
     }
 
-    /// Subscribes to future updater snapshot broadcasts.
     pub fn subscribe_snapshots(&self) -> watch::Receiver<UpdaterSnapshot> {
-        self.state.snapshot_tx.subscribe()
+        self.snapshots.clone()
     }
 
-    /// Returns any restored handoff receipt from a just-completed update restart.
     pub fn restored_handoff(&self) -> Result<Option<UpdateHandoffReceipt>, UpdaterError> {
-        let guard = self.state.read()?;
-        Ok(guard.restored_handoff.clone())
+        Ok(self.restored_handoff.clone())
     }
 
-    /// Updates the current window placement / route / tab that will be saved in `update-handoff.json`.
-    pub fn record_window_context(
+    pub async fn record_window_context(
         &self,
         route: String,
         active_tab: String,
         window_bounds: Option<WindowBounds>,
     ) -> Result<(), UpdaterError> {
-        let mut guard = self.state.write()?;
-        guard.active_route = route;
-        guard.active_tab = active_tab;
-        guard.window_placement = window_bounds;
-        Ok(())
+        self.request(Request::Window {
+            route,
+            active_tab,
+            window_bounds,
+        })
+        .await
+        .map(|_| ())
     }
 
-    /// Installs the staged verified update and restarts Sigo.
-    pub async fn install_and_restart(&self, silent: bool) -> Result<UpdaterSnapshot, UpdaterError> {
-        let Ok(operation) = Arc::clone(&self.operation).try_lock_owned() else {
-            return self.snapshot();
-        };
-        let relaunch = if silent {
-            Relaunch::Behind
-        } else {
-            Relaunch::Front
-        };
-        self.install(operation, silent, relaunch, || true).await
-    }
-
-    /// Applies a ready update while the user quits, without starting Sigo again. A failure only
-    /// leaves the update for later: it never keeps the user from quitting.
-    pub async fn apply_on_quit(&self) {
-        if !self.can_install_unasked() {
-            return;
-        }
-        // While an update is ready, only an install holds the lock. Exiting in the middle of one
-        // could leave a broken app, so wait for it.
-        let operation = Arc::clone(&self.operation).lock_owned().await;
-        if !self.can_install_unasked() {
-            return;
-        }
-        if let Err(error) = self
-            .install(operation, true, Relaunch::Never, || true)
+    /// Acknowledge the initial state immediately, without waiting for feed IO.
+    pub async fn start_check(&self, manual: bool) -> Result<UpdaterSnapshot, UpdaterError> {
+        self.request(Request::Check(Check::regular(manual), ReplyAt::Started))
             .await
-        {
+    }
+
+    pub async fn start_check_and_download(&self) -> Result<UpdaterSnapshot, UpdaterError> {
+        self.request(Request::Check(Check::ExplicitDownload, ReplyAt::Started))
+            .await
+    }
+
+    pub async fn start_download(&self) -> Result<UpdaterSnapshot, UpdaterError> {
+        self.request(Request::Download).await
+    }
+
+    /// Scheduled work waits for the final state so a wake sees the completed check.
+    async fn run_check(&self, manual: bool) -> UpdaterSnapshot {
+        self.request(Request::Check(Check::regular(manual), ReplyAt::Finished))
+            .await
+            .unwrap_or_else(|_| self.snapshots.borrow().clone())
+    }
+
+    pub async fn install_and_restart(&self, silent: bool) -> Result<UpdaterSnapshot, UpdaterError> {
+        self.request(Request::Install {
+            silent,
+            relaunch: if silent {
+                Relaunch::Behind
+            } else {
+                Relaunch::Front
+            },
+            unattended: None,
+        })
+        .await
+    }
+
+    /// Wait for a swap already under way before exiting, even if its caller is gone.
+    pub async fn apply_on_quit(&self) {
+        if let Err(error) = self.request(Request::Quit).await {
             tracing::warn!(%error, "could not apply the desktop update while quitting");
         }
+        let mut status = self.status.clone();
+        let _ = status.wait_for(|status| !status.installing).await;
     }
 
-    /// Whether a verified update waits, no install of it runs or is done, and none failed.
     fn can_install_unasked(&self) -> bool {
-        self.state.inner.read().is_ok_and(|inner| {
-            inner.snapshot.kind() == UpdaterStateKind::ReadyToRestart
-                && inner.pending_handoff.is_none()
-                && inner
-                    .candidate
-                    .as_ref()
-                    .is_some_and(|candidate| !candidate.install_failed)
-        })
+        self.status.borrow().ready
     }
-}
 
-impl UpdaterStore {
     /// Starts the scheduled checks and the installs nobody has to ask for. Does nothing when
     /// updates are disabled or this build has no key to verify them with.
     pub fn start_background(
@@ -506,15 +528,7 @@ impl UpdaterStore {
         attendance: Attendance,
         startup_delay: Duration,
     ) -> Option<impl Future<Output = ()> + Send + use<>> {
-        let can_check = self.state.inner.read().is_ok_and(|inner| {
-            !inner.config.disabled
-                && inner
-                    .config
-                    .public_key
-                    .as_deref()
-                    .is_some_and(|key| !key.trim().is_empty())
-        });
-        can_check.then(|| {
+        self.can_check.then(|| {
             let work = BackgroundUpdates {
                 store: self.clone(),
                 attendance: Arc::new(attendance),
@@ -526,226 +540,47 @@ impl UpdaterStore {
         })
     }
 
-    /// Dismisses the current optional update toast and persists the dismissed version with `0600`.
     pub async fn dismiss_update_prompt(&self) -> Result<UpdaterSnapshot, UpdaterError> {
-        let version = {
-            let guard = self.state.read()?;
-            if guard.snapshot.banner_required {
-                // Minimum-version required banners are strictly non-dismissible (DP-122).
-                return Ok(guard.snapshot.clone());
-            }
-            guard.snapshot.available_version.clone()
-        };
-        if version.is_empty() {
-            return self.snapshot();
-        }
-        self.dismiss_version(&version).await
+        self.request(Request::Dismiss(None)).await
     }
 
-    /// Persists dismissal of a specific validated semver string (`DP-121`, `DP-126`).
     pub async fn dismiss_version(&self, version: &str) -> Result<UpdaterSnapshot, UpdaterError> {
-        let state = Arc::clone(&self.state);
-        let version = version.to_owned();
-        self.worker
-            .run(move || state.dismiss_version(&version))
+        self.request(Request::Dismiss(Some(version.to_owned())))
             .await
-            .map_err(|_| UpdaterError::StatePoisoned)?
     }
 
     pub async fn set_auto_check_preference(
         &self,
         enabled: bool,
     ) -> Result<UpdaterSnapshot, UpdaterError> {
-        let state = Arc::clone(&self.state);
-        self.worker
-            .run(move || state.set_auto_check_preference(enabled))
-            .await
-            .map_err(|_| UpdaterError::StatePoisoned)?
-    }
-}
-
-impl UpdaterState {
-    fn dismiss_version(&self, version: &str) -> Result<UpdaterSnapshot, UpdaterError> {
-        SemVer::parse(version).map_err(|_| UpdaterError::InvalidVersion)?;
-        let (data_dir, prefs) = {
-            let mut guard = self.write()?;
-            if guard.snapshot.banner_required {
-                return Ok(guard.snapshot.clone());
-            }
-            guard.preferences.dismissed_version = Some(version.to_owned());
-            (guard.config.data_dir.clone(), guard.preferences.clone())
-        };
-        write_preferences(&data_dir, &prefs)
-            .map_err(|_| UpdaterError::OperationFailed(REDACTED_CHECK_ERROR.to_owned()))?;
-        self.mutate(|inner| {
-            version.clone_into(&mut inner.snapshot.dismissed_version);
-            if inner.snapshot.available_version == version {
-                inner.snapshot.toast_visible = false;
-            }
-        })
+        self.request(Request::AutoCheck(enabled)).await
     }
 
-    /// Updates `autoCheck` preference and persists it to `<data_dir>/update-preferences.json` (`0600`).
-    fn set_auto_check_preference(&self, enabled: bool) -> Result<UpdaterSnapshot, UpdaterError> {
-        let (data_dir, prefs) = {
-            let mut guard = self.write()?;
-            guard.preferences.auto_check = enabled;
-            (guard.config.data_dir.clone(), guard.preferences.clone())
-        };
-        write_preferences(&data_dir, &prefs)
-            .map_err(|_| UpdaterError::OperationFailed(REDACTED_CHECK_ERROR.to_owned()))?;
-        self.mutate(|inner| {
-            inner.snapshot.auto_check = enabled;
-        })
-    }
-}
-
-impl UpdaterStore {
-    /// Clears the one-time "Updated to `<version>`" completion banner.
-    pub fn clear_update_complete(&self) -> Result<UpdaterSnapshot, UpdaterError> {
-        self.state.mutate(|inner| {
-            if inner.snapshot.kind() == UpdaterStateKind::UpdateComplete {
-                inner.snapshot.state = UpdaterStateKind::UpToDate;
-                inner.snapshot.available_version.clear();
-                inner.snapshot.release_notes_url.clear();
-            }
-        })
+    pub async fn clear_update_complete(&self) -> Result<UpdaterSnapshot, UpdaterError> {
+        self.request(Request::ClearComplete).await
     }
 
-    /// Opens the validated release notes URL via the shell external URL handler.
-    pub fn open_release_notes(&self) -> Result<UpdaterSnapshot, UpdaterError> {
-        let url = {
-            let guard = self.state.read()?;
-            guard.snapshot.release_notes_url.clone()
-        };
-        self.open_url_internal(&url)
+    pub async fn open_release_notes(&self) -> Result<UpdaterSnapshot, UpdaterError> {
+        self.request(Request::OpenNotes).await
     }
 
-    /// Opens the validated manual download URL via the shell external URL handler.
-    pub fn open_download_url(&self) -> Result<UpdaterSnapshot, UpdaterError> {
-        let url = {
-            let guard = self.state.read()?;
-            if guard.snapshot.download_url.is_empty() {
-                guard.snapshot.release_notes_url.clone()
-            } else {
-                guard.snapshot.download_url.clone()
-            }
-        };
-        self.open_url_internal(&url)
+    pub async fn open_download_url(&self) -> Result<UpdaterSnapshot, UpdaterError> {
+        self.request(Request::OpenDownload).await
     }
 
-    /// Configures test-only install behavior under `--features automation`.
     #[cfg(feature = "automation")]
-    pub fn set_test_install_behavior(
+    pub async fn set_test_install_behavior(
         &self,
         behavior: TestInstallBehavior,
     ) -> Result<(), UpdaterError> {
-        let mut guard = self.state.write()?;
-        guard.test_install_behavior = behavior;
-        Ok(())
+        self.request(Request::TestBehavior(behavior))
+            .await
+            .map(|_| ())
     }
 
-    /// Returns the count of install attempts made in this session (automation seam only).
     #[cfg(feature = "automation")]
     pub fn test_install_attempts(&self) -> Result<u32, UpdaterError> {
-        let guard = self.state.read()?;
-        Ok(guard.install_attempts)
-    }
-
-    fn open_url_internal(&self, url: &str) -> Result<UpdaterSnapshot, UpdaterError> {
-        if url.trim().is_empty() {
-            return Err(UpdaterError::InvalidUrl);
-        }
-        if !url.trim().starts_with("https://") && !url.trim().starts_with("http://") {
-            return Err(UpdaterError::InvalidUrl);
-        }
-        self.state.port.open_page(url)?;
-        self.snapshot()
-    }
-
-    fn apply_minimum_version_required(
-        &self,
-        policy: DesktopMinimumVersion,
-    ) -> Result<UpdaterSnapshot, UpdaterError> {
-        let release_notes_url = policy
-            .release_notes_url
-            .unwrap_or_else(|| policy.download_url.clone());
-        self.state.mutate(|inner| {
-            inner.candidate = None;
-            inner.snapshot.state = UpdaterStateKind::MinimumVersionRequired;
-            inner.snapshot.minimum_version = policy.minimum_version;
-            inner.snapshot.available_version.clear();
-            inner.snapshot.release_notes = policy.reason.unwrap_or_default();
-            inner.snapshot.release_notes_url = release_notes_url;
-            inner.snapshot.download_url = policy.download_url;
-            inner.snapshot.progress_percent = 0;
-            inner.snapshot.error_message.clear();
-            inner.snapshot.banner_required = true;
-            // Suppress optional toast when required banner is visible (DP-122).
-            inner.snapshot.toast_visible = false;
-        })
-    }
-
-    fn finish_check_error(&self, manual: bool) -> UpdaterSnapshot {
-        self.state
-            .mutate(|inner| {
-                if manual {
-                    inner.snapshot.state = UpdaterStateKind::Error;
-                    REDACTED_CHECK_ERROR.clone_into(&mut inner.snapshot.error_message);
-                } else {
-                    // Background failures remain silent (DP-126).
-                    if inner.snapshot.kind() == UpdaterStateKind::Checking {
-                        inner.snapshot.state = UpdaterStateKind::UpToDate;
-                    }
-                    inner.snapshot.error_message.clear();
-                }
-            })
-            .unwrap_or_else(|_| self.snapshot_or_fallback())
-    }
-
-    fn finish_download_error(&self) -> UpdaterSnapshot {
-        self.state
-            .mutate(|inner| {
-                inner.snapshot.state = UpdaterStateKind::Error;
-                inner.snapshot.progress_percent = 0;
-                REDACTED_DOWNLOAD_ERROR.clone_into(&mut inner.snapshot.error_message);
-            })
-            .unwrap_or_else(|_| self.snapshot_or_fallback())
-    }
-}
-
-impl UpdaterState {
-    fn read(&self) -> Result<std::sync::RwLockReadGuard<'_, InnerUpdater>, UpdaterError> {
-        self.inner.read().map_err(|_| UpdaterError::StatePoisoned)
-    }
-
-    fn write(&self) -> Result<std::sync::RwLockWriteGuard<'_, InnerUpdater>, UpdaterError> {
-        self.inner.write().map_err(|_| UpdaterError::StatePoisoned)
-    }
-
-    fn mutate(&self, f: impl FnOnce(&mut InnerUpdater)) -> Result<UpdaterSnapshot, UpdaterError> {
-        let mut guard = self.write()?;
-        f(&mut guard);
-        recompute_derived_fields(&mut guard.snapshot);
-        guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
-        let updated = guard.snapshot.clone();
-        // Synchronize the tray before publishing the snapshot while still holding the write
-        // lock, so observers that wake on the snapshot watch always see matching tray labels
-        // and concurrent mutations cannot apply tray updates out of order.
-        self.port.publish(&updated);
-        let _ = self.snapshot_tx.send(updated.clone());
-        Ok(updated)
-    }
-}
-
-impl UpdaterStore {
-    fn snapshot_or_fallback(&self) -> UpdaterSnapshot {
-        self.snapshot().unwrap_or(UpdaterSnapshot {
-            state: UpdaterStateKind::Error,
-            error_message: REDACTED_CHECK_ERROR.to_owned(),
-            disabled: false,
-            ..UpdaterSnapshot::default()
-        })
+        Ok(self.status.borrow().install_attempts)
     }
 }
 
@@ -761,7 +596,7 @@ impl UpdateWork for BackgroundUpdates {
     }
 
     fn last_check(&self) -> Option<SystemTime> {
-        self.store.state.inner.read().ok()?.last_check
+        self.store.status.borrow().last_check
     }
 
     async fn check(&self) {
@@ -779,18 +614,16 @@ impl UpdateWork for BackgroundUpdates {
     }
 
     async fn install(&self, reason: Unattended) {
-        let Ok(operation) = Arc::clone(&self.store.operation).try_lock_owned() else {
-            return;
-        };
-        let attendance = Arc::clone(&self.attendance);
         let relaunch = match reason {
             Unattended::NoWindow => Relaunch::Hidden,
             Unattended::IdleWindow => Relaunch::Behind,
         };
         if let Err(error) = self
             .store
-            .install(operation, true, relaunch, move || {
-                attendance.unattended() == Some(reason)
+            .request(Request::Install {
+                silent: true,
+                relaunch,
+                unattended: Some((Arc::clone(&self.attendance), reason)),
             })
             .await
         {
@@ -812,43 +645,6 @@ fn startup_check_delay() -> Duration {
         return Duration::from_millis(ms);
     }
     STARTUP_CHECK_DELAY
-}
-
-fn recompute_derived_fields(snapshot: &mut UpdaterSnapshot) {
-    if snapshot.disabled {
-        snapshot.menu_label = String::from("Check for Updates...");
-        snapshot.menu_enabled = false;
-        snapshot.toast_visible = false;
-        return;
-    }
-    match snapshot.kind() {
-        UpdaterStateKind::Checking => {
-            snapshot.menu_label = String::from("Checking for Updates...");
-            snapshot.menu_enabled = false;
-        }
-        UpdaterStateKind::Available => {
-            snapshot.menu_label = format!("Download Update (v{})...", snapshot.available_version);
-            snapshot.menu_enabled = true;
-        }
-        UpdaterStateKind::Downloading => {
-            snapshot.menu_label = format!("Downloading Update ({}%)...", snapshot.progress_percent);
-            snapshot.menu_enabled = false;
-        }
-        UpdaterStateKind::ReadyToRestart => {
-            snapshot.menu_label = format!("Restart to Update (v{})...", snapshot.available_version);
-            snapshot.menu_enabled = true;
-        }
-        UpdaterStateKind::MinimumVersionRequired => {
-            snapshot.menu_label = format!("Update Required (v{})...", snapshot.minimum_version);
-            snapshot.menu_enabled = true;
-            snapshot.banner_required = true;
-            snapshot.toast_visible = false;
-        }
-        _ => {
-            snapshot.menu_label = String::from("Check for Updates...");
-            snapshot.menu_enabled = true;
-        }
-    }
 }
 
 fn default_app_data_dir() -> PathBuf {
