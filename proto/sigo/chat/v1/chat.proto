@@ -242,6 +242,8 @@ message ChatNotStarted {
 message ChatIdle {
   // What the agent suggests to send next.
   string suggestion = 1;
+  // The message field of the terminal holds text that somebody did not send yet.
+  bool unsent_text = 2;
 }
 
 message ChatWorking {
