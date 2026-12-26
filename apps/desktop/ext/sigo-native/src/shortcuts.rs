@@ -188,16 +188,16 @@ impl Default for ShortcutsSnapshot {
             palette_initial_scope: String::new(),
             palette_query: String::new(),
             palette_scope_stack: Vec::new(),
-            palette_selected_id: Default::default(),
+            palette_selected_id: OptionalJsId::default(),
             palette_actions_open: false,
             palette_quick_switch_phase: String::from("idle"),
-            palette_restore_pane_id: Default::default(),
+            palette_restore_pane_id: OptionalJsId::default(),
             settings_open: false,
             settings_section: String::from("general"),
             settings_request: 0,
             scratch_open: false,
             new_terminal_dialog_open: false,
-            new_terminal_target_space_id: Default::default(),
+            new_terminal_target_space_id: OptionalJsId::default(),
             diagnostic_open: false,
             diagnostic_focused: false,
             diagnostic_context: String::from("terminal-input"),
@@ -206,8 +206,8 @@ impl Default for ShortcutsSnapshot {
             diagnostic_last_action: String::new(),
             diagnostic_last_executable: false,
             menu_generation: 0,
-            menu_target_space_id: Default::default(),
-            menu_target_pane_id: Default::default(),
+            menu_target_space_id: OptionalJsId::default(),
+            menu_target_pane_id: OptionalJsId::default(),
             menu_items: Vec::new(),
             keymap_revision: 0,
             registered_bindings: Vec::new(),
@@ -337,6 +337,39 @@ pub struct KeyDispatchOutcome {
     pub consumed: bool,
     pub sent_to_pty: bool,
     pub snapshot: ShortcutsSnapshot,
+}
+
+impl KeyDispatchOutcome {
+    fn consumed(
+        handled_by: &str,
+        action: impl Into<String>,
+        keystroke: impl Into<String>,
+        snapshot: ShortcutsSnapshot,
+    ) -> Self {
+        Self {
+            handled_by: handled_by.to_owned(),
+            action: action.into(),
+            keystroke: keystroke.into(),
+            consumed: true,
+            sent_to_pty: false,
+            snapshot,
+        }
+    }
+
+    fn pass_through(
+        handled_by: &str,
+        keystroke: impl Into<String>,
+        snapshot: ShortcutsSnapshot,
+    ) -> Self {
+        Self {
+            handled_by: handled_by.to_owned(),
+            action: String::new(),
+            keystroke: keystroke.into(),
+            consumed: false,
+            sent_to_pty: false,
+            snapshot,
+        }
+    }
 }
 
 struct ShortcutsInner {
@@ -738,7 +771,7 @@ impl ShortcutsController {
             inner.snapshot.palette_initial_scope.clear();
             inner.snapshot.palette_query.clear();
             inner.snapshot.palette_scope_stack.clear();
-            inner.snapshot.palette_selected_id = Default::default();
+            inner.snapshot.palette_selected_id = OptionalJsId::default();
             inner.snapshot.palette_actions_open = false;
             inner.snapshot.palette_quick_switch_phase = String::from("idle");
         })
@@ -820,7 +853,7 @@ impl ShortcutsController {
             if open {
                 inner.snapshot.new_terminal_target_space_id = target_space_id.cloned().into();
             } else {
-                inner.snapshot.new_terminal_target_space_id = Default::default();
+                inner.snapshot.new_terminal_target_space_id = OptionalJsId::default();
             }
         })
     }
@@ -953,14 +986,7 @@ impl ShortcutsController {
             } else {
                 snap
             };
-            return Ok(KeyDispatchOutcome {
-                handled_by: String::from("ime"),
-                action: String::new(),
-                keystroke,
-                consumed: false,
-                sent_to_pty: false,
-                snapshot: updated,
-            });
+            return Ok(KeyDispatchOutcome::pass_through("ime", keystroke, updated));
         }
 
         // 2. Meta keyUp completes or relaxes macOS `Cmd+P` Spaces quick-switch (`DP-105`).
@@ -971,14 +997,7 @@ impl ShortcutsController {
             {
                 return self.handle_quick_switch_release(layout).await;
             }
-            return Ok(KeyDispatchOutcome {
-                handled_by: String::from("none"),
-                action: String::new(),
-                keystroke,
-                consumed: false,
-                sent_to_pty: false,
-                snapshot: snap,
-            });
+            return Ok(KeyDispatchOutcome::pass_through("none", keystroke, snap));
         }
 
         // 3. Shortcut Diagnostic capture field records the chord WITHOUT executing actions or zoom (`DP-117`).
@@ -997,14 +1016,11 @@ impl ShortcutsController {
             // Any unhandled key while inside palette search input belongs to the search input
             // (e.g. `Cmd+B` inside palette search is delivered to the input, `DP-110`).
             if event.focus == "paletteSearch" {
-                return Ok(KeyDispatchOutcome {
-                    handled_by: String::from("palette-input"),
-                    action: String::new(),
+                return Ok(KeyDispatchOutcome::pass_through(
+                    "palette-input",
                     keystroke,
-                    consumed: false,
-                    sent_to_pty: false,
-                    snapshot: self.snapshot(),
-                });
+                    self.snapshot(),
+                ));
             }
         }
 
@@ -1017,14 +1033,12 @@ impl ShortcutsController {
             // Respect NSH `repeat: false` (`DP-108` held New Space creates only one Space;
             // `DP-110` held `Cmd+B` toggles sidebar once).
             if event.repeat && !binding.repeat {
-                return Ok(KeyDispatchOutcome {
-                    handled_by: String::from("keymap-repeat-ignored"),
-                    action: binding.action.clone(),
+                return Ok(KeyDispatchOutcome::consumed(
+                    "keymap-repeat-ignored",
+                    binding.action.clone(),
                     keystroke,
-                    consumed: true,
-                    sent_to_pty: false,
-                    snapshot: snap,
-                });
+                    snap,
+                ));
             }
             let executed = self
                 .execute_command_action(&binding.action, layout, workbench)
@@ -1044,26 +1058,17 @@ impl ShortcutsController {
                         inner.snapshot.command_dispatch_count.saturating_add(1);
                 }
             });
-            return Ok(KeyDispatchOutcome {
-                handled_by: String::from("keymap"),
-                action: binding.action,
+            return Ok(KeyDispatchOutcome::consumed(
+                "keymap",
+                binding.action,
                 keystroke,
-                consumed: true,
-                sent_to_pty: false,
-                snapshot: updated,
-            });
+                updated,
+            ));
         }
 
         // 6. Editor focus keeps non-matching / `notEditing` keys (e.g. TipTap `Cmd+B` bold, Gate 4).
         if is_editing {
-            return Ok(KeyDispatchOutcome {
-                handled_by: String::from("editor"),
-                action: String::new(),
-                keystroke,
-                consumed: false,
-                sent_to_pty: false,
-                snapshot: snap,
-            });
+            return Ok(KeyDispatchOutcome::pass_through("editor", keystroke, snap));
         }
 
         // 7. Terminal focus: pass unbound or explicitly passed-to-terminal chords straight through
@@ -1088,14 +1093,11 @@ impl ShortcutsController {
             }
         }
 
-        Ok(KeyDispatchOutcome {
-            handled_by: String::from("none"),
-            action: String::new(),
+        Ok(KeyDispatchOutcome::pass_through(
+            "none",
             keystroke,
-            consumed: false,
-            sent_to_pty: false,
-            snapshot: self.snapshot(),
-        })
+            self.snapshot(),
+        ))
     }
 
     async fn handle_quick_switch_release(
@@ -1109,14 +1111,12 @@ impl ShortcutsController {
                 let updated = self.commit(|inner| {
                     inner.snapshot.palette_quick_switch_phase = String::from("open");
                 });
-                Ok(KeyDispatchOutcome {
-                    handled_by: String::from("palette-quick-switch"),
-                    action: String::from("keep-open"),
-                    keystroke: String::from("meta"),
-                    consumed: true,
-                    sent_to_pty: false,
-                    snapshot: updated,
-                })
+                Ok(KeyDispatchOutcome::consumed(
+                    "palette-quick-switch",
+                    "keep-open",
+                    "meta",
+                    updated,
+                ))
             }
             "switching" => {
                 if let Some(target_space) = layout.snapshot().spaces.into_iter().find_map(|space| {
@@ -1133,23 +1133,14 @@ impl ShortcutsController {
                     self.record_space_visit(&target_space);
                 }
                 let updated = self.close_palette();
-                Ok(KeyDispatchOutcome {
-                    handled_by: String::from("palette-quick-switch"),
-                    action: String::from("commit-space"),
-                    keystroke: String::from("meta"),
-                    consumed: true,
-                    sent_to_pty: false,
-                    snapshot: updated,
-                })
+                Ok(KeyDispatchOutcome::consumed(
+                    "palette-quick-switch",
+                    "commit-space",
+                    "meta",
+                    updated,
+                ))
             }
-            _ => Ok(KeyDispatchOutcome {
-                handled_by: String::from("none"),
-                action: String::new(),
-                keystroke: String::from("meta"),
-                consumed: false,
-                sent_to_pty: false,
-                snapshot: snap,
-            }),
+            _ => Ok(KeyDispatchOutcome::pass_through("none", "meta", snap)),
         }
     }
 
@@ -1161,6 +1152,12 @@ impl ShortcutsController {
         workbench: &WorkbenchManager,
     ) -> Result<Option<KeyDispatchOutcome>, ShortcutError> {
         let snap = self.snapshot();
+
+        let handled = |handler: &str, action: &str, snapshot| {
+            Ok(Some(KeyDispatchOutcome::consumed(
+                handler, action, keystroke, snapshot,
+            )))
+        };
 
         // DP-116: Inside palette search input, `Ctrl+J` / `Ctrl+K` / `Ctrl+N` / `Ctrl+P` always
         // navigate results and MUST NOT re-trigger `command-palette` or close the palette.
@@ -1185,18 +1182,15 @@ impl ShortcutsController {
                     inner.snapshot.palette_selected_id = sel.into();
                 }
             });
-            return Ok(Some(KeyDispatchOutcome {
-                handled_by: String::from("palette-navigation"),
-                action: if delta > 0 {
-                    String::from("palette-next-item")
+            return handled(
+                "palette-navigation",
+                if delta > 0 {
+                    "palette-next-item"
                 } else {
-                    String::from("palette-prev-item")
+                    "palette-prev-item"
                 },
-                keystroke: keystroke.to_owned(),
-                consumed: true,
-                sent_to_pty: false,
-                snapshot: updated,
-            }));
+                updated,
+            );
         }
 
         // DP-105: `Cmd+P` inside Spaces scope advances quick-switch on non-repeat press.
@@ -1213,14 +1207,7 @@ impl ShortcutsController {
         {
             if event.repeat {
                 // Repeat NEVER arms quick-switch (`DP-105`).
-                return Ok(Some(KeyDispatchOutcome {
-                    handled_by: String::from("palette-quick-switch"),
-                    action: String::from("repeat-ignored"),
-                    keystroke: keystroke.to_owned(),
-                    consumed: true,
-                    sent_to_pty: false,
-                    snapshot: snap,
-                }));
+                return handled("palette-quick-switch", "repeat-ignored", snap);
             }
             let ordered = self.ordered_spaces(layout);
             let next = step_selection(&ordered, snap.palette_selected_id.as_str(), 1);
@@ -1230,14 +1217,7 @@ impl ShortcutsController {
                     inner.snapshot.palette_selected_id = palette_key(&sel);
                 }
             });
-            return Ok(Some(KeyDispatchOutcome {
-                handled_by: String::from("palette-quick-switch"),
-                action: String::from("advance-space"),
-                keystroke: keystroke.to_owned(),
-                consumed: true,
-                sent_to_pty: false,
-                snapshot: updated,
-            }));
+            return handled("palette-quick-switch", "advance-space", updated);
         }
 
         // DP-106 / SIGO-741: `Cmd+K` inside the palette toggles the selected item's Actions panel
@@ -1246,14 +1226,7 @@ impl ShortcutsController {
             let updated = self.commit(|inner| {
                 inner.snapshot.palette_actions_open = !inner.snapshot.palette_actions_open;
             });
-            return Ok(Some(KeyDispatchOutcome {
-                handled_by: String::from("palette-actions"),
-                action: String::from("toggle-actions"),
-                keystroke: keystroke.to_owned(),
-                consumed: true,
-                sent_to_pty: false,
-                snapshot: updated,
-            }));
+            return handled("palette-actions", "toggle-actions", updated);
         }
 
         // DP-104: `Tab` drills into the selected Space (`inside:<spaceId>`).
@@ -1280,14 +1253,7 @@ impl ShortcutsController {
                     inner.snapshot.palette_selected_id = first_tab;
                     inner.snapshot.palette_quick_switch_phase = String::from("idle");
                 });
-                return Ok(Some(KeyDispatchOutcome {
-                    handled_by: String::from("palette-grammar"),
-                    action: String::from("push-scope"),
-                    keystroke: keystroke.to_owned(),
-                    consumed: true,
-                    sent_to_pty: false,
-                    snapshot: updated,
-                }));
+                return handled("palette-grammar", "push-scope", updated);
             }
         }
 
@@ -1295,73 +1261,38 @@ impl ShortcutsController {
         // closes Actions panel, clears query, pops scope, or closes palette restoring terminal focus.
         if event.key == "Escape" && !event.ctrl && !event.alt && !event.shift {
             if snap.palette_quick_switch_phase == "switching" {
-                let restore = snap.palette_restore_pane_id.clone();
+                let restore = snap.palette_restore_pane_id;
                 let updated = self.close_palette();
                 if let Some(pane) = restore.as_ref() {
                     workbench.focus_pane_if_present(pane);
                 }
-                return Ok(Some(KeyDispatchOutcome {
-                    handled_by: String::from("palette-quick-switch"),
-                    action: String::from("cancel-quick-switch"),
-                    keystroke: keystroke.to_owned(),
-                    consumed: true,
-                    sent_to_pty: false,
-                    snapshot: updated,
-                }));
+                return handled("palette-quick-switch", "cancel-quick-switch", updated);
             }
             if snap.palette_actions_open {
                 let updated = self.commit(|inner| {
                     inner.snapshot.palette_actions_open = false;
                 });
-                return Ok(Some(KeyDispatchOutcome {
-                    handled_by: String::from("palette-grammar"),
-                    action: String::from("close-actions"),
-                    keystroke: keystroke.to_owned(),
-                    consumed: true,
-                    sent_to_pty: false,
-                    snapshot: updated,
-                }));
+                return handled("palette-grammar", "close-actions", updated);
             }
             if !snap.palette_query.is_empty() {
                 let updated = self.commit(|inner| {
                     inner.snapshot.palette_query.clear();
                 });
-                return Ok(Some(KeyDispatchOutcome {
-                    handled_by: String::from("palette-grammar"),
-                    action: String::from("clear-query"),
-                    keystroke: keystroke.to_owned(),
-                    consumed: true,
-                    sent_to_pty: false,
-                    snapshot: updated,
-                }));
+                return handled("palette-grammar", "clear-query", updated);
             }
             if !snap.palette_scope_stack.is_empty() {
                 let updated = self.commit(|inner| {
                     inner.snapshot.palette_scope_stack.pop();
                     inner.snapshot.palette_quick_switch_phase = String::from("idle");
                 });
-                return Ok(Some(KeyDispatchOutcome {
-                    handled_by: String::from("palette-grammar"),
-                    action: String::from("pop-scope"),
-                    keystroke: keystroke.to_owned(),
-                    consumed: true,
-                    sent_to_pty: false,
-                    snapshot: updated,
-                }));
+                return handled("palette-grammar", "pop-scope", updated);
             }
-            let restore = snap.palette_restore_pane_id.clone();
+            let restore = snap.palette_restore_pane_id;
             let updated = self.close_palette();
             if let Some(pane) = restore.as_ref() {
                 workbench.focus_pane_if_present(pane);
             }
-            return Ok(Some(KeyDispatchOutcome {
-                handled_by: String::from("palette-grammar"),
-                action: String::from("close-palette"),
-                keystroke: keystroke.to_owned(),
-                consumed: true,
-                sent_to_pty: false,
-                snapshot: updated,
-            }));
+            return handled("palette-grammar", "close-palette", updated);
         }
 
         // `Enter`: commit currently selected Space or Tab and close palette.
@@ -1382,15 +1313,7 @@ impl ShortcutsController {
                     .await
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
                 self.record_space_visit(selected);
-                let updated = self.close_palette();
-                return Ok(Some(KeyDispatchOutcome {
-                    handled_by: String::from("palette-commit"),
-                    action: String::from("select-space"),
-                    keystroke: keystroke.to_owned(),
-                    consumed: true,
-                    sent_to_pty: false,
-                    snapshot: updated,
-                }));
+                return handled("palette-commit", "select-space", self.close_palette());
             }
             if let Some(tab) = layout_snap
                 .tabs
@@ -1405,15 +1328,7 @@ impl ShortcutsController {
                     })
                     .await
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                let updated = self.close_palette();
-                return Ok(Some(KeyDispatchOutcome {
-                    handled_by: String::from("palette-commit"),
-                    action: String::from("select-tab"),
-                    keystroke: keystroke.to_owned(),
-                    consumed: true,
-                    sent_to_pty: false,
-                    snapshot: updated,
-                }));
+                return handled("palette-commit", "select-tab", self.close_palette());
             }
         }
 
@@ -1461,14 +1376,7 @@ impl ShortcutsController {
             inner.snapshot.diagnostic_last_action.clone_from(&action);
             inner.snapshot.diagnostic_last_executable = executable;
         });
-        KeyDispatchOutcome {
-            handled_by: String::from("diagnostic"),
-            action,
-            keystroke: keystroke.to_owned(),
-            consumed: true,
-            sent_to_pty: false,
-            snapshot: updated,
-        }
+        KeyDispatchOutcome::consumed("diagnostic", action, keystroke, updated)
     }
 
     async fn execute_command_action(
@@ -2098,6 +2006,39 @@ mod tests {
         dir
     }
 
+    #[tokio::test]
+    async fn palette_consumes_action_keys_and_leaves_composition_to_the_ime() {
+        let dir = temp_dir("palette-dispatch");
+        let controller = ShortcutsController::new(dir.clone());
+        let workbench = WorkbenchManager::new(ShellStore::new());
+        let layout = LayoutController::new(workbench.clone());
+        controller.open_palette("spaces", OptionalJsId::default());
+        let mut event: ShortcutKeyEvent = serde_json::from_value(serde_json::json!({
+            "key": "k", "meta": true, "focus": "paletteSearch", "composing": true
+        }))
+        .unwrap();
+        let ime = controller
+            .dispatch_key_event(event.clone(), &layout, &workbench)
+            .await
+            .unwrap();
+        assert_eq!(ime.handled_by, "ime");
+        assert_eq!(ime.action, "");
+        assert_eq!(ime.snapshot.palette_quick_switch_phase, "open");
+        assert!(!ime.consumed && !ime.sent_to_pty);
+
+        event.composing = false;
+        let palette = controller
+            .dispatch_key_event(event, &layout, &workbench)
+            .await
+            .unwrap();
+        assert_eq!(palette.handled_by, "palette-actions");
+        assert_eq!(palette.action, "toggle-actions");
+        assert_eq!(palette.keystroke, "cmd+k");
+        assert!(palette.snapshot.palette_actions_open);
+        assert!(palette.consumed && !palette.sent_to_pty);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn palette_selection_and_restore_target_round_trip_as_desktop_strings() {
         let dir = temp_dir("palette-target");
@@ -2217,8 +2158,8 @@ mod tests {
                         label: String::from("⌘B"),
                     }],
                     terminal_pass_chords: Vec::new(),
-                    target_space_id: Default::default(),
-                    target_pane_id: Default::default(),
+                    target_space_id: OptionalJsId::default(),
+                    target_pane_id: OptionalJsId::default(),
                 })
                 .unwrap_err();
             assert!(matches!(err, ShortcutError::ForbiddenBinding(_)));
@@ -2237,8 +2178,8 @@ mod tests {
                     label: String::from("⌘B"),
                 }],
                 terminal_pass_chords: Vec::new(),
-                target_space_id: Default::default(),
-                target_pane_id: Default::default(),
+                target_space_id: OptionalJsId::default(),
+                target_pane_id: OptionalJsId::default(),
             })
             .unwrap();
         assert_eq!(ok.keymap_revision, 1);
@@ -2256,8 +2197,8 @@ mod tests {
                         label: String::new(),
                     }],
                     terminal_pass_chords: Vec::new(),
-                    target_space_id: Default::default(),
-                    target_pane_id: Default::default(),
+                    target_space_id: OptionalJsId::default(),
+                    target_pane_id: OptionalJsId::default(),
                 })
                 .unwrap_err();
             assert!(matches!(err, ShortcutError::ForbiddenBinding(_)));
@@ -2381,12 +2322,12 @@ mod tests {
                     enabled: true,
                     status_dot: false,
                     generation: 0,
-                    target_space_id: Default::default(),
+                    target_space_id: OptionalJsId::default(),
                 }],
                 registered_bindings: Vec::new(),
                 terminal_pass_chords: Vec::new(),
-                target_space_id: Default::default(),
-                target_pane_id: Default::default(),
+                target_space_id: OptionalJsId::default(),
+                target_pane_id: OptionalJsId::default(),
             })
             .unwrap();
         let hidden = controller.set_scratch_menu_state(false, true, true);
