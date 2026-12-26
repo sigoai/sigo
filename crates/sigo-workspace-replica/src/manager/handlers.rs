@@ -254,7 +254,7 @@ impl WorkspaceReplicaManager {
             credential: cred,
             workspace_id,
         } = req;
-        let (store, credential, _guard) = self
+        let (store, credential, guard) = self
             .prepare_request(&cred.service, cred.token.expose_secret())
             .await?;
         let mutation = mutation?;
@@ -272,24 +272,42 @@ impl WorkspaceReplicaManager {
         if let Some(mismatch) = self.contract_mismatch(&credential.scope.service) {
             return Err(mismatch.into());
         }
-        match store
-            .enqueue(&credential.scope, &workspace_id, mutation)
-            .await
-            .map_err(|err| ReplicaError::failed(err.to_string()))?
-        {
-            EnqueueResult::Ok => {}
-            EnqueueResult::Guest => {
-                return Err(ReplicaError::usage("Guests can only view this Workspace."));
-            }
-            EnqueueResult::Unavailable => return Err(ReplicaError::unavailable_workspace()),
-            EnqueueResult::Conflict => {
-                return Err(ReplicaError::usage(
-                    "Mutation ID is already queued for a different write.",
-                ));
-            }
-        }
+        // A submitted write survives RPC cancellation. Keep its scope and wake the
+        // sender in the same tracked task, even if the caller no longer awaits its reply.
+        let manager = self.clone();
+        let write_store = store.clone();
+        let writer = credential.clone();
+        let workspace = workspace_id.clone();
+        let (mut outbox_cancel, _guard) = self
+            .inner
+            .tasks
+            .spawn(async move {
+                match write_store
+                    .enqueue(&writer.scope, &workspace, mutation)
+                    .await
+                    .map_err(|err| ReplicaError::failed(err.to_string()))?
+                {
+                    EnqueueResult::Ok => {}
+                    EnqueueResult::Guest => {
+                        return Err(ReplicaError::usage("Guests can only view this Workspace."));
+                    }
+                    EnqueueResult::Unavailable => return Err(ReplicaError::unavailable_workspace()),
+                    EnqueueResult::Conflict => {
+                        return Err(ReplicaError::usage(
+                            "Mutation ID is already queued for a different write.",
+                        ));
+                    }
+                }
 
-        let mut outbox_cancel = self.ensure_outbox(&store, &credential).await;
+                let outbox = manager.ensure_outbox(&write_store, &writer).await;
+                Ok::<_, ReplicaError>((outbox, guard))
+            })
+            .await
+            .map_err(|_| {
+                ReplicaError::failed(
+                    "The Workspace write was interrupted. Check current data before retrying.",
+                )
+            })??;
         let shutdown = self.inner.shutdown.clone();
 
         if wait {
