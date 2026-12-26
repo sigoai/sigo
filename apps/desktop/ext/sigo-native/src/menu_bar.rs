@@ -2,6 +2,7 @@
 //! state and the account, written into the `ShellStore` for TSX and the automation seam.
 
 use crate::host_service::HostService;
+use crate::menu_probe::MenuItemId;
 use crate::state::{ShellError, ShellStore, TrayItemProjection, TraySnapshot, tray_action};
 
 /// A row that Rust runs by itself. TSX runs the others, which open something in the window.
@@ -160,9 +161,9 @@ impl MenuBarController {
     }
 
     /// Records a tray item click into `ShellStore` hooks (`DF-06`).
-    pub fn record_click(&self, id: &str) -> Result<(), ShellError> {
+    pub fn record_click(&self, id: &MenuItemId) -> Result<(), ShellError> {
         self.shell_store.with_tray_mut(|tray| {
-            tray.clicked_ids.push(id.to_owned());
+            tray.clicked_ids.push(id.as_ref().to_owned());
         })?;
         Ok(())
     }
@@ -292,7 +293,7 @@ mod tests {
         assert!(!rx.has_changed().unwrap());
 
         // Click diagnostics live in the automation probe, not in the displayed projection.
-        menu.record_click("open-sigo").unwrap();
+        menu.record_click(&"open-sigo".parse().unwrap()).unwrap();
         assert!(!rx.has_changed().unwrap());
         assert_eq!(
             store
