@@ -6,9 +6,10 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
-import { createBot, createBotTask, updateBotTask } from "../../contexts/bots/src/client.ts";
+import { createBot, updateBotTask } from "../../contexts/bots/src/client.ts";
 import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { seedEarlierTask } from "./bot-store-seed.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
@@ -142,7 +143,7 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
           avatar: { seed: 5, tone: 5 },
         });
         const add = async (title: string, status: "done" | "in_progress") => {
-          const { task } = await createBotTask(rpc, { botId: bot.id, title, startSession: false });
+          const task = seedEarlierTask(join(root!, "state"), { botId: bot.id, title });
           await updateBotTask(rpc, {
             botId: bot.id,
             taskId: task.id,
@@ -175,10 +176,9 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
     await client.webviewHide();
     await expect.poll(mainArea).toEqual({ page: null, peek: null });
     await withLocalDaemon(join(root, "state"), async ({ rpc }) => {
-      const { task } = await createBotTask(rpc, {
+      const task = seedEarlierTask(join(root!, "state"), {
         botId: bot.id,
         title: "Monthly report",
-        startSession: false,
       });
       await updateBotTask(rpc, {
         botId: bot.id,

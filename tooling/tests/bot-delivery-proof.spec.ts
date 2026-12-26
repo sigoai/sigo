@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { seedEarlierTask } from "./bot-store-seed.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
@@ -110,7 +111,8 @@ test.describe("Delivery evidence (Proof), authenticated Live Preview, and merge 
       const { bot } = (await createBotRes.json()) as { bot: { id: string } };
 
       // Create tasks spanning Needs you, In progress, Planned, and Done for Bot Home Tasks tab!
-      const task1Res = await owner("/api/bots/tasks/create", {
+      const state = join(root, "state");
+      const task1 = seedEarlierTask(state, {
         botId: bot.id,
         title: "Safari pay button unresponsive to clicks",
         acceptanceCriteria: [
@@ -118,45 +120,17 @@ test.describe("Delivery evidence (Proof), authenticated Live Preview, and merge 
           "Chrome and Firefox behavior unchanged",
           "VoiceOver reads the button state",
         ],
-        startSession: false,
       });
-      const { task: task1 } = (await task1Res.json()) as { task: { id: string; number: number } };
-
-      const task2Res = await owner("/api/bots/tasks/create", {
+      seedEarlierTask(state, {
         botId: bot.id,
         title: "Coupon stacking rules",
-        startSession: false,
-      });
-      const { task: task2 } = (await task2Res.json()) as { task: { id: string } };
-      await owner("/api/bots/tasks/update", {
-        botId: bot.id,
-        taskId: task2.id,
-        action: "set_status",
         status: "in_progress",
       });
-
-      await owner("/api/bots/tasks/create", {
-        botId: bot.id,
-        title: "Retire legacy payment SDK",
-        startSession: false,
-      });
-
-      const task4Res = await owner("/api/bots/tasks/create", {
+      seedEarlierTask(state, { botId: bot.id, title: "Retire legacy payment SDK" });
+      seedEarlierTask(state, {
         botId: bot.id,
         title: "Audit legacy webhook headers",
-        startSession: false,
-      });
-      const { task: task4 } = (await task4Res.json()) as { task: { id: string } };
-      await owner("/api/bots/tasks/update", {
-        botId: bot.id,
-        taskId: task4.id,
-        action: "set_status",
         status: "done",
-      });
-      await owner("/api/bots/tasks/update", {
-        botId: bot.id,
-        taskId: task4.id,
-        action: "mark_read",
       });
 
       // Submit initial Delivery Proof with Hibernated (asleep) Live Preview, QA media, and 4 changed files.

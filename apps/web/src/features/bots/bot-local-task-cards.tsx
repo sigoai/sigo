@@ -1,0 +1,130 @@
+import type { LocalTaskDecision, LocalTaskDecisions } from "@sigo/bots/headless";
+import { useState, type SubmitEvent } from "react";
+
+import { Button, Input, toast } from "../../ui/index.ts";
+
+/** Results to accept and failed work to answer, below the conversation. SIGO-1328 brings the real review. */
+export function BotLocalTaskCards({
+  botName,
+  tasks: { decisions, failed, retry, decide },
+}: {
+  readonly botName: string;
+  readonly tasks: LocalTaskDecisions;
+}) {
+  return (
+    <>
+      {failed && (
+        <p role="alert" className="m-0 flex items-center gap-2 text-body text-fg-muted">
+          Could not read the Tasks of {botName}.
+          <Button type="button" size="small" variant="secondary" onClick={retry}>
+            Try again
+          </Button>
+        </p>
+      )}
+      {decisions.map((decision) => (
+        <section
+          key={decision.key}
+          data-slot="bot-local-task-card"
+          aria-label={`${labelOf(decision)}: ${decision.task.title}`}
+          className="box-border flex w-full max-w-160 flex-col gap-3 rounded-card bg-surface-card p-3.5 text-body text-fg ring-1 ring-line-hair"
+        >
+          <div className="flex min-w-0 items-baseline gap-2">
+            <span className="flex-none text-label font-semibold text-fg-muted">
+              {labelOf(decision)}
+            </span>
+            <h3 className="m-0 min-w-0 text-body font-semibold wrap-anywhere">
+              {decision.task.title}
+            </h3>
+          </div>
+          {decision.kind === "review" ? (
+            <>
+              <AgentWords text={decision.revision.summary} />
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  size="small"
+                  variant="primary"
+                  disabled={decide.isPending}
+                  onClick={() =>
+                    decide.mutate(
+                      { decision },
+                      {
+                        onError: () =>
+                          toast.error("Could not accept the result. Check it and try again."),
+                      },
+                    )
+                  }
+                >
+                  Accept r{decision.revision.number}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <FailureCard botName={botName} decision={decision} decide={decide} />
+          )}
+        </section>
+      ))}
+    </>
+  );
+}
+
+function labelOf(decision: LocalTaskDecision): string {
+  return decision.kind === "review" ? `Result r${decision.revision.number}` : "Not finished";
+}
+
+/** Text from an agent or a tool, shown as it is and never as Markdown. */
+function AgentWords({ text }: { readonly text: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-label text-fg-subtle">What the agent said</span>
+      <p className="m-0 max-h-60 overflow-auto wrap-anywhere whitespace-pre-wrap">{text}</p>
+    </div>
+  );
+}
+
+function FailureCard({
+  botName,
+  decision,
+  decide,
+}: {
+  readonly botName: string;
+  readonly decision: Extract<LocalTaskDecision, { kind: "failure" }>;
+  readonly decide: LocalTaskDecisions["decide"];
+}) {
+  const [text, setText] = useState("");
+  const { attempt } = decision;
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const answer = text.trim();
+    if (!answer || decide.isPending) return;
+    decide.mutate(
+      { decision, text: answer },
+      { onError: () => toast.error(`Could not tell ${botName}. Try again.`) },
+    );
+  }
+
+  return (
+    <>
+      {attempt.state === "gave_up" ? (
+        <AgentWords text={attempt.endingNote ?? "The agent gave no reason."} />
+      ) : (
+        <p className="m-0 wrap-anywhere whitespace-pre-wrap">
+          {attempt.endingNote ?? "The terminal of the agent is gone."}
+        </p>
+      )}
+      <form onSubmit={submit} className="flex items-center gap-2">
+        <Input
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          aria-label={`What should ${botName} do?`}
+          placeholder={`What should ${botName} do?`}
+          className="min-w-0 flex-1"
+        />
+        <Button type="submit" size="small" disabled={!text.trim() || decide.isPending}>
+          Send
+        </Button>
+      </form>
+    </>
+  );
+}

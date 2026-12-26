@@ -226,6 +226,8 @@ export interface ErrorDecisionPayload {
   readonly turnId?: string | undefined;
   /** `user_message` item Retry sends again. */
   readonly retryItemId?: string | undefined;
+  /** Turn that Retry runs again, for a turn that no message started. */
+  readonly retryTurnId?: string | undefined;
   /** Unanswered message text, quoted on `interrupted` cards. */
   readonly quote?: string | undefined;
   readonly failureCode?: BotTurnFailureCode | undefined;
@@ -248,6 +250,7 @@ export const errorDecisionPayloadSchema: z.ZodType<ErrorDecisionPayload> = z.obj
   cause: z.enum(ERROR_DECISION_CAUSES).optional(),
   turnId: z.string().min(1).max(128).optional(),
   retryItemId: z.string().min(1).max(128).optional(),
+  retryTurnId: z.string().min(1).max(128).optional(),
   quote: z.string().max(4000).optional(),
   failureCode: z.enum(BOT_TURN_FAILURE_CODES).optional(),
   agentLabel: z.string().min(1).max(80).optional(),

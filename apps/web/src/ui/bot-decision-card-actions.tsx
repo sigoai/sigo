@@ -1,8 +1,9 @@
-import type {
-  ApprovalReview,
-  BotDecisionAnswer,
-  BotDecisionCardView,
-  ErrorDecisionPayload,
+import {
+  canRetryTurn,
+  type ApprovalReview,
+  type BotDecisionAnswer,
+  type BotDecisionCardView,
+  type ErrorDecisionPayload,
 } from "@sigo/bots/contract";
 import { Reply } from "lucide-react";
 import { useId } from "react";
@@ -176,7 +177,7 @@ export function DecisionActions({
                 Open model settings
               </button>
             )}
-            {(turnError.cause !== "model" || turnError.retryItemId === undefined) && (
+            {(turnError.cause !== "model" || !canRetryTurn(turnError)) && (
               <button
                 type="button"
                 disabled={disabled}
@@ -190,7 +191,7 @@ export function DecisionActions({
                 Dismiss
               </button>
             )}
-            {turnError.retryItemId !== undefined && (
+            {canRetryTurn(turnError) && (
               <button
                 type="button"
                 disabled={disabled}

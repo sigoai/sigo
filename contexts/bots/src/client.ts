@@ -2,7 +2,6 @@ export * from "./client/bots-rpc.ts";
 export {
   applyBotInboxChange,
   correctDelegatedAnswer,
-  createBotTask,
   listBotInbox,
   listBotTasks,
   updateBotPolicy,

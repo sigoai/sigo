@@ -23,6 +23,7 @@ import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { DECISION_NOT_SENT, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
+import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 
@@ -165,6 +166,15 @@ export function BotChatTimeline({
               </View>
             )}
           </View>
+        }
+        ListFooterComponent={
+          bot ? (
+            <BotLocalTaskCards
+              botName={bot.name}
+              tasks={conversation.localTasks}
+              onNotice={onNotice}
+            />
+          ) : null
         }
         renderItem={({ item }) => {
           if (item.kind === "starters") {

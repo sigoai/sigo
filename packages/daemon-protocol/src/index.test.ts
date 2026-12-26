@@ -103,5 +103,6 @@ describe("package entrypoint", () => {
     expect(existsSync(path.join(genDir, "sigo/runtime"))).toBe(false);
     expect("RuntimeInternalService" in generated).toBe(false);
     expect("RuntimeInternalService" in entry).toBe(false);
+    expect("AttemptTerminalService" in entry).toBe(false);
   });
 });

@@ -12,10 +12,12 @@ import {
   freshStartOf,
   useBotConversationSubscription,
   useBotMutations,
+  useLocalTaskDecisions,
   useListedBot,
   type BotConversationFailure,
   type BotConversationViewState,
   type FreshStart,
+  type LocalTaskDecisions,
 } from "@sigo/bots/headless";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef } from "react";
@@ -34,6 +36,7 @@ export interface BotConversationActions {
   readonly sending: boolean;
   readonly stopping: boolean;
   readonly answeringCardId: string | null;
+  readonly localTasks: LocalTaskDecisions;
   readonly previewBusy: boolean;
   readonly readOnlySource?: "live" | "snapshot" | undefined;
   readonly queuedEvents?: number | undefined;
@@ -83,6 +86,12 @@ export function useBotConversation({
   const mutations = useBotMutations(target, botId, conversation.conversation, randomUUID);
   const snapshot = conversation.read?.source === "snapshot" ? conversation.read : undefined;
   const readOnlySource = avoidWake || snapshot ? "snapshot" : "live";
+  const localTasks = useLocalTaskDecisions(
+    target,
+    botId,
+    active && !avoidWake && conversation.read?.source === "live",
+    randomUUID,
+  );
   const latestSeq = conversation.view.bot?.lastMessageSeq ?? 0;
   const unread = Boolean(conversation.view.bot?.unread);
   const failed = conversation.failure !== null;
@@ -108,6 +117,7 @@ export function useBotConversation({
     answeringCardId: mutations.answerDecision.isPending
       ? mutations.answerDecision.variables.cardId
       : null,
+    localTasks,
     previewBusy: mutations.openPreview.isPending,
     readOnlySource,
     queuedEvents: snapshot?.presence?.queuedCount ?? 0,

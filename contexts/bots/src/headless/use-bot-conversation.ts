@@ -155,6 +155,15 @@ export function useBotConversationSubscription(
             quotaExhausted: false,
             source: "live",
           });
+          // Sent after every change of a Local Task too. A first read that still runs may be older
+          // than the change, and invalidating alone would keep its answer.
+          const localTasks = {
+            queryKey: botQueryKeys.localTasks(client.environmentKey, botId),
+            exact: true,
+          };
+          void queryClient
+            .cancelQueries(localTasks)
+            .then(() => queryClient.invalidateQueries(localTasks));
         }
         if (event.kind === "bot_deleted" && event.botId === botId) {
           patchBotCatalog(queryClient, client.environmentKey, { deletedId: botId });

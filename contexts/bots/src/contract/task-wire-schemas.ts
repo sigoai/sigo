@@ -51,36 +51,6 @@ export const listBotTasksResponseSchema: z.ZodType<ListBotTasksResponse> = z.obj
   delegatedAnswers: z.array(botDelegatedAnswerSchema),
 });
 
-export interface CreateBotTaskRequest {
-  readonly botId: string;
-  readonly title: string;
-  readonly source?: string | undefined;
-  readonly acceptanceCriteria?: readonly string[] | undefined;
-  readonly startSession?: boolean | undefined;
-  readonly command?: string | undefined;
-  readonly cwd?: string | undefined;
-}
-
-export const createBotTaskRequestSchema: z.ZodType<CreateBotTaskRequest> = z.object({
-  botId: botIdSchema,
-  title: z.string().trim().min(1).max(200),
-  source: z.string().trim().min(1).max(80).optional(),
-  acceptanceCriteria: z.array(z.string().trim().min(1).max(400)).max(20).optional(),
-  startSession: z.boolean().optional(),
-  command: z.string().trim().min(1).max(1000).optional(),
-  cwd: z.string().trim().min(1).max(4096).optional(),
-});
-
-export interface CreateBotTaskResponse {
-  readonly bot: BotSummary;
-  readonly task: BotTask;
-}
-
-export const createBotTaskResponseSchema: z.ZodType<CreateBotTaskResponse> = z.object({
-  bot: botSummarySchema,
-  task: botTaskSchema,
-});
-
 export interface UpdateBotTaskRequest {
   readonly botId: string;
   readonly taskId: string;

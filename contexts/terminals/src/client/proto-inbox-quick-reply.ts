@@ -86,10 +86,9 @@ function decodeProtoHandlerInfo(info: InboxHandlerInfo | undefined): InboxHandle
   const named =
     info.holder.kind === InboxControlHolderKind.DEVICE ||
     info.holder.kind === InboxControlHolderKind.BOT;
-  const holder =
-    named
-      ? { kind: "device" as const, name: info.holder.hasName ? info.holder.name : null }
-      : { kind: "computer" as const };
+  const holder = named
+    ? { kind: "device" as const, name: info.holder.hasName ? info.holder.name : null }
+    : { kind: "computer" as const };
   return {
     holder,
     at: info.at,

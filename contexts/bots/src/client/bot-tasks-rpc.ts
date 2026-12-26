@@ -3,7 +3,6 @@ import {
   type BotInboxChange as ProtoBotInboxChange,
   type DaemonRpcClient,
   type CorrectDelegatedAnswerResponse as ProtoCorrectDelegatedAnswerResponse,
-  type CreateBotTaskResponse as ProtoCreateBotTaskResponse,
   type GetBotInboxResponse,
   type ListBotTasksResponse as ProtoListBotTasksResponse,
   type UpdateBotPolicyResponse as ProtoUpdateBotPolicyResponse,
@@ -18,12 +17,10 @@ import {
   type BotInboxResponse,
   type BotTaskInboxEntry,
   type CorrectDelegatedAnswerResponse,
-  type CreateBotTaskResponse,
   type ListBotTasksResponse,
   type UpdateBotPolicyResponse,
   type UpdateBotTaskResponse,
   type CorrectDelegatedAnswerRequest,
-  type CreateBotTaskRequest,
   type UpdateBotPolicyRequest,
   type UpdateBotTaskRequest,
 } from "../contract.ts";
@@ -48,18 +45,6 @@ export function decodeListBotTasksResponse(proto: ProtoListBotTasksResponse): Li
     delegatedAnswers: proto.delegatedAnswersJson
       .filter((raw) => raw.trim().length > 0)
       .map((raw) => botDelegatedAnswerSchema.parse(JSON.parse(raw) as unknown)),
-  };
-}
-
-export function decodeCreateBotTaskResponse(
-  proto: ProtoCreateBotTaskResponse,
-): CreateBotTaskResponse {
-  if (!proto.bot) {
-    throw new BotConversationError("invalid_response");
-  }
-  return {
-    bot: decodeBotSummary(proto.bot),
-    task: botTaskSchema.parse(parseJsonOrThrow(proto.taskJson)),
   };
 }
 
@@ -144,28 +129,6 @@ export async function listBotTasks(
 ): Promise<ListBotTasksResponse> {
   const reply = await rpc.unary(BotsService.method.listBotTasks, { botId }, signal && { signal });
   return decodeListBotTasksResponse(reply);
-}
-
-export async function createBotTask(
-  rpc: DaemonRpcClient,
-  request: CreateBotTaskRequest,
-  signal?: AbortSignal,
-): Promise<CreateBotTaskResponse> {
-  const reply = await rpc.unary(
-    BotsService.method.createBotTask,
-    {
-      botId: request.botId,
-      title: request.title,
-      source: request.source ?? "",
-      acceptanceCriteria: [...(request.acceptanceCriteria ?? [])],
-      hasStartSession: request.startSession !== undefined,
-      startSession: request.startSession ?? true,
-      command: request.command ?? "",
-      cwd: request.cwd ?? "",
-    },
-    signal && { signal },
-  );
-  return decodeCreateBotTaskResponse(reply);
 }
 
 export async function updateBotTask(

@@ -12,7 +12,6 @@ import {
   answerDecisionCard,
   correctDelegatedAnswer,
   createBot,
-  createBotTask,
   deleteBot,
   getBot,
   getBotDocument,
@@ -457,10 +456,6 @@ describe("BotsService client", () => {
         decisionCardsJson: [],
         delegatedAnswersJson: [JSON.stringify(delegated)],
       }));
-      server.handleUnary(BotsService.method.createBotTask, async () => ({
-        bot: summary,
-        taskJson: JSON.stringify(task),
-      }));
       server.handleUnary(BotsService.method.updateBotTask, async () => ({
         bot: summary,
         taskJson: JSON.stringify({ ...task, read: true }),
@@ -486,13 +481,6 @@ describe("BotsService client", () => {
     const listed = await listBotTasks(rpc, summary.id);
     expect(listed.tasks).toHaveLength(1);
     expect(listed.delegatedAnswers).toHaveLength(1);
-
-    const created = await createBotTask(rpc, {
-      botId: summary.id,
-      title: "Fix Safari click",
-      acceptanceCriteria: ["Opens modal"],
-    });
-    expect(created.task.number).toBe(1);
 
     const updated = await updateBotTask(rpc, {
       botId: summary.id,

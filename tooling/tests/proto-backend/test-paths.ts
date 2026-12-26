@@ -47,7 +47,6 @@ export const BOT_API_PATHS = {
   saveDocument: "/api/bots/documents/save",
   delete: "/api/bots/delete",
   listTasks: "/api/bots/tasks",
-  createTask: "/api/bots/tasks/create",
   updateTask: "/api/bots/tasks/update",
   answerDecision: "/api/bots/decisions/answer",
   replyDecision: "/api/bots/decisions/reply",
