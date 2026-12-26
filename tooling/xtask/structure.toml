@@ -2,16 +2,16 @@
 # when the code meets its limit. SIGO-1259 removes the ratchet after the last cleanup.
 [files]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs" = { lines = 1045, ticket = "SIGO-1257" }
-"apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2674, ticket = "SIGO-1257" }
+"apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2673, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/computers.rs" = { lines = 2452, ticket = "SIGO-1256" }
-"apps/desktop/ext/sigo-native/src/daemon_supervisor.rs" = { lines = 1549, ticket = "SIGO-1254" }
+"apps/desktop/ext/sigo-native/src/daemon_supervisor.rs" = { lines = 1519, ticket = "SIGO-1254" }
 "apps/desktop/ext/sigo-native/src/layout.rs" = { lines = 3415, ticket = "SIGO-1256" }
-"apps/desktop/ext/sigo-native/src/lib.rs" = { lines = 3066, ticket = "SIGO-1250" }
+"apps/desktop/ext/sigo-native/src/lib.rs" = { lines = 3056, ticket = "SIGO-1250" }
 "apps/desktop/ext/sigo-native/src/projection.rs" = { lines = 1418, ticket = "SIGO-1291" }
 "apps/desktop/ext/sigo-native/src/scratch.rs" = { lines = 3274, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/shortcuts.rs" = { lines = 1907, ticket = "SIGO-1255" }
-"apps/desktop/ext/sigo-native/src/updater.rs" = { lines = 1710, ticket = "SIGO-1254" }
-"apps/desktop/ext/sigo-native/src/web_surface.rs" = { lines = 2001, ticket = "SIGO-1255" }
+"apps/desktop/ext/sigo-native/src/updater.rs" = { lines = 1627, ticket = "SIGO-1254" }
+"apps/desktop/ext/sigo-native/src/web_surface.rs" = { lines = 1955, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/workbench.rs" = { lines = 2013, ticket = "SIGO-1256" }
 "crates/herdr-client/src/layout.rs" = { lines = 2039, ticket = "SIGO-1258" }
 "crates/herdr-client/src/session.rs" = { lines = 2131, ticket = "SIGO-1258" }
@@ -46,7 +46,7 @@
 
 [shells]
 sigo-daemon = { lines = 16345, ticket = "SIGO-1253" }
-sigo-native = { lines = 41683, ticket = "SIGO-1257" }
+sigo-native = { lines = 41662, ticket = "SIGO-1257" }
 
 [functions]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs#render_loop" = { lines = 577, ticket = "SIGO-1257" }
@@ -54,7 +54,7 @@ sigo-native = { lines = 41683, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/computers.rs#ComputersManager::refresh_computers" = { lines = 292, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/layout.rs#LayoutController::apply_layout_intent" = { lines = 808, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/layout.rs#LayoutController::build_snapshot" = { lines = 284, ticket = "SIGO-1256" }
-"apps/desktop/ext/sigo-native/src/lib.rs#root" = { lines = 274, ticket = "SIGO-1250" }
+"apps/desktop/ext/sigo-native/src/lib.rs#root" = { lines = 272, ticket = "SIGO-1250" }
 "apps/desktop/ext/sigo-native/src/web_surface.rs#WebSurfaceController::dispatch_bridge_frame" = { lines = 300, ticket = "SIGO-1255" }
 "crates/herdr-client/src/session.rs#run_driver" = { lines = 263, ticket = "SIGO-1258" }
 "crates/sigo-bots/src/proofs/git_diff.rs#capture_worktree_diff" = { lines = 253, ticket = "SIGO-1258" }

@@ -1,18 +1,6 @@
 # Exact production findings by rule, crate and file (ADR-0103 sections 6 and 8).
 # Lower counts as violations disappear, then remove empty groups. SIGO-1259 removes this file.
 
-[blocking.sigo-native]
-ticket = "SIGO-1238"
-"src/appkit/webview/scheme_handler.rs" = 1
-"src/bundled_runtime.rs" = 1
-"src/daemon_supervisor.rs" = 1
-"src/files.rs" = 1
-"src/files/snapshot_store.rs" = 1
-"src/host_service_port.rs" = 2
-"src/runtime.rs" = 4
-"src/updater.rs" = 2
-"src/web_surface.rs" = 1
-
 [ids.herdr-client]
 ticket = "SIGO-1241"
 "src/error.rs" = 2
@@ -525,7 +513,7 @@ ticket = "SIGO-1246"
 ticket = "SIGO-1257"
 "src/appkit/pane/submitter.rs" = 1
 "src/appkit/presence.rs" = 1
-"src/daemon_supervisor.rs" = 2
+"src/daemon_supervisor.rs" = 1
 "src/live_preview/controller.rs" = 1
 "src/presence.rs" = 1
 
