@@ -34,7 +34,7 @@ use crate::remote_computer::{
     pending_remote_approval_error, reply_remote_agent, report_remote_failure,
     send_remote_terminal_input, stop_remote_agent,
 };
-use crate::terminal::{build_current_thread_runtime, terminal_write_error};
+use crate::terminal::terminal_write_error;
 
 const MAX_INPUT_BYTES: usize = 64 * 1024;
 pub(crate) const API_HELP: &str = "sigo api --help";
@@ -367,7 +367,7 @@ fn validate_terminal_write_input(input: Value) -> Result<ApiTerminalWriteInput, 
     Ok(parsed)
 }
 
-fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -> ExitCode {
+async fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -> ExitCode {
     enum Outcome {
         Sent,
         Executed {
@@ -384,12 +384,7 @@ fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -
         Err(err) => return output.failure(&err),
     };
     let state_dir = cli_state_dir();
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
-    let result = rt.block_on(async {
+    let result = async {
         let (remote_target, operation) = match parsed {
             ApiTerminalWriteInput::Owner { operation } => (None, operation),
             ApiTerminalWriteInput::Remote {
@@ -481,7 +476,8 @@ fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -
                 })
             }
         }
-    });
+    }
+    .await;
 
     match result {
         Ok(Outcome::Sent) => {
@@ -574,7 +570,7 @@ fn validate_agent_command_input(input: Value) -> Result<ApiAgentCommandInput, Cl
 }
 
 #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
-fn run_scoped_agent_command(
+async fn run_scoped_agent_command(
     input_json: Value,
     yes: bool,
     stdin_is_tty: bool,
@@ -605,11 +601,6 @@ fn run_scoped_agent_command(
     }
 
     let state_dir = cli_state_dir();
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
     let emit = |output: &mut OutputWriter<'_>, result: Value| {
         output.record(&ApiResultRecord {
             record_type: "api_result",
@@ -618,7 +609,7 @@ fn run_scoped_agent_command(
         });
     };
 
-    let res = rt.block_on(async {
+    let res = async {
         let (remote_target, operation) = match parsed {
             ApiAgentCommandInput::Owner { operation } => (None, operation),
             ApiAgentCommandInput::Remote {
@@ -926,7 +917,7 @@ fn run_scoped_agent_command(
                 Ok(())
             }
         }
-    });
+    }.await;
 
     match res {
         Ok(()) => ExitCode::Success,
@@ -1015,7 +1006,7 @@ fn owner_devices_state_json(
     })
 }
 
-fn run_scoped_owner_device(
+async fn run_scoped_owner_device(
     input_json: Value,
     yes: bool,
     stdin_is_tty: bool,
@@ -1058,12 +1049,7 @@ fn run_scoped_owner_device(
     }
 
     let state_dir = cli_state_dir();
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
-    let res = rt.block_on(async {
+    let res = async {
         let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
             .await
             .map_err(map_api_connect_error)?;
@@ -1181,7 +1167,7 @@ fn run_scoped_owner_device(
             result: &val,
         });
         Ok::<(), CliError>(())
-    });
+    }.await;
 
     match res {
         Ok(()) => ExitCode::Success,
@@ -1190,7 +1176,7 @@ fn run_scoped_owner_device(
 }
 
 /// Runs `sigo api <procedure> [--yes]`.
-pub fn run_api(procedure: &str, yes: bool, output: &mut OutputWriter<'_>) -> ExitCode {
+pub async fn run_api(procedure: &str, yes: bool, output: &mut OutputWriter<'_>) -> ExitCode {
     let stdin_is_tty = io::stdin().is_terminal();
     let stderr_is_tty = io::stderr().is_terminal();
 
@@ -1203,13 +1189,14 @@ pub fn run_api(procedure: &str, yes: bool, output: &mut OutputWriter<'_>) -> Exi
     // 1b. Handle scoped CLI procedures (`ownerDevice`, `terminalWrite`, `agentCommand`) supporting
     // both owner and remote Computer scopes (ADR-0063, SIGO-870, SIGO-871).
     if procedure == "ownerDevice" {
-        return run_scoped_owner_device(input_json, yes, stdin_is_tty, stderr_is_tty, output);
+        return run_scoped_owner_device(input_json, yes, stdin_is_tty, stderr_is_tty, output).await;
     }
     if procedure == "terminalWrite" {
-        return run_scoped_terminal_write(input_json, output);
+        return run_scoped_terminal_write(input_json, output).await;
     }
     if procedure == "agentCommand" {
-        return run_scoped_agent_command(input_json, yes, stdin_is_tty, stderr_is_tty, output);
+        return run_scoped_agent_command(input_json, yes, stdin_is_tty, stderr_is_tty, output)
+            .await;
     }
 
     // 2. Look up procedure dynamically in the embedded FileDescriptorSet.
@@ -1264,12 +1251,7 @@ pub fn run_api(procedure: &str, yes: bool, output: &mut OutputWriter<'_>) -> Exi
     }
 
     let state_dir = cli_state_dir();
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
-    let call_result = rt.block_on(async {
+    let call_result = async {
         let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
             .await
             .map_err(map_api_connect_error)?;
@@ -1340,7 +1322,8 @@ pub fn run_api(procedure: &str, yes: bool, output: &mut OutputWriter<'_>) -> Exi
             });
             Ok(())
         }
-    });
+    }
+    .await;
 
     match call_result {
         Ok(()) => ExitCode::Success,

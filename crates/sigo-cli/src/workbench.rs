@@ -26,8 +26,7 @@ use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{get_remote_workbench_catalog, read_remote_workbench_screen};
 use crate::table::format_table;
 use crate::terminal::{
-    TerminalRow, WorkbenchIssue, build_current_thread_runtime, map_daemon_connect_error,
-    read_reference_context,
+    TerminalRow, WorkbenchIssue, map_daemon_connect_error, read_reference_context,
 };
 
 const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -697,7 +696,7 @@ pub(crate) async fn read_workbench_catalog(
 }
 
 /// Runs `sigo terminal list [--computer <c>]`.
-pub fn run_terminal_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub async fn run_terminal_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     let command = "sigo terminal list";
     if let Some(c) = computer
         && let Err(err) = validate_selector_syntax(Some(c), ResourceKind::Computer, command)
@@ -706,18 +705,12 @@ pub fn run_terminal_list(computer: Option<&str>, output: &mut OutputWriter<'_>) 
     }
 
     let state_dir = cli_state_dir();
-    if let Err(err) = crate::update::maybe_update_older_local_daemon_if_running(&state_dir, output)
+    if let Err(err) =
+        crate::update::maybe_update_older_local_daemon_if_running(&state_dir, output).await
     {
         return output.failure(&err);
     }
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
-    let multi = match rt.block_on(read_workbench_catalog(
-        &state_dir, computer, None, None, command,
-    )) {
+    let multi = match read_workbench_catalog(&state_dir, computer, None, None, command).await {
         Ok(m) => m,
         Err(err) => return output.failure(&err),
     };
@@ -767,7 +760,7 @@ pub fn run_terminal_list(computer: Option<&str>, output: &mut OutputWriter<'_>) 
 }
 
 /// Runs `sigo terminal view [reference] [--open] [--web]`.
-pub fn run_terminal_view(
+pub async fn run_terminal_view(
     reference: Option<&str>,
     open: Option<OpenFlags>,
     output: &mut OutputWriter<'_>,
@@ -786,16 +779,12 @@ pub fn run_terminal_view(
     }
 
     let state_dir = cli_state_dir();
-    if let Err(err) = crate::update::maybe_update_older_local_daemon_if_running(&state_dir, output)
+    if let Err(err) =
+        crate::update::maybe_update_older_local_daemon_if_running(&state_dir, output).await
     {
         return output.failure(&err);
     }
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
-    let result = rt.block_on(async {
+    let result = async {
         let multi = read_workbench_catalog(
             &state_dir,
             None,
@@ -884,7 +873,8 @@ pub fn run_terminal_view(
             terminal: Box::new(terminal.clone()),
             text,
         })
-    });
+    }
+    .await;
 
     match result {
         Ok(ViewOutcome::Opened(opened)) => {
@@ -907,7 +897,7 @@ pub fn run_terminal_view(
 }
 
 /// Runs `sigo space list [--computer <c>]`.
-pub fn run_space_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub async fn run_space_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     let command = "sigo space list";
     if let Some(c) = computer
         && let Err(err) = validate_selector_syntax(Some(c), ResourceKind::Computer, command)
@@ -916,22 +906,20 @@ pub fn run_space_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> 
     }
 
     let state_dir = cli_state_dir();
-    if let Err(err) = crate::update::maybe_update_older_local_daemon_if_running(&state_dir, output)
+    if let Err(err) =
+        crate::update::maybe_update_older_local_daemon_if_running(&state_dir, output).await
     {
         return output.failure(&err);
     }
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
-    let multi = match rt.block_on(read_workbench_catalog(
+    let multi = match read_workbench_catalog(
         &state_dir,
         computer,
         None,
         Some(ResourceKind::Space),
         command,
-    )) {
+    )
+    .await
+    {
         Ok(m) => m,
         Err(err) => return output.failure(&err),
     };
@@ -975,7 +963,7 @@ pub fn run_space_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> 
 }
 
 /// Runs `sigo space open [reference] [--web] [--print]`.
-pub fn run_space_open(
+pub async fn run_space_open(
     reference: Option<&str>,
     flags: OpenFlags,
     output: &mut OutputWriter<'_>,
@@ -986,16 +974,12 @@ pub fn run_space_open(
     }
 
     let state_dir = cli_state_dir();
-    if let Err(err) = crate::update::maybe_update_older_local_daemon_if_running(&state_dir, output)
+    if let Err(err) =
+        crate::update::maybe_update_older_local_daemon_if_running(&state_dir, output).await
     {
         return output.failure(&err);
     }
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
-    let res = rt.block_on(async {
+    let res = async {
         let multi = read_workbench_catalog(
             &state_dir,
             None,
@@ -1039,7 +1023,8 @@ pub fn run_space_open(
         let account = multi.account.as_ref();
         let opened = open_place(&place, &state_dir, account.map(|a| &a.service), flags).await?;
         Ok::<_, CliError>((space.clone(), opened))
-    });
+    }
+    .await;
 
     match res {
         Ok((space, Opened::Desktop(url))) => {

@@ -64,8 +64,8 @@ impl BotStoreDirectory {
 }
 
 impl BotDirectoryPort for BotStoreDirectory {
-    fn is_bot_active(&self, bot_id: &BotId) -> Result<bool, DomainError> {
-        self.store.require()?.is_bot_active(bot_id)
+    fn is_bot_active<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, Result<bool, DomainError>> {
+        Box::pin(async move { self.store.require()?.is_bot_active(bot_id).await })
     }
 }
 
@@ -81,35 +81,45 @@ impl ModelAccessAdapter {
 }
 
 impl ModelAccessPort for ModelAccessAdapter {
-    fn auto_assign_ready_coding_plan(&self, bot_id: &BotId) {
-        self.state.auto_assign_ready_coding_plan(bot_id);
+    fn auto_assign_ready_coding_plan<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()> {
+        Box::pin(self.state.auto_assign_ready_coding_plan(bot_id))
     }
 
-    fn model_readiness(&self, bot_id: &BotId) -> ModelReadiness {
-        self.state.model_readiness(bot_id)
+    fn model_readiness<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
+        Box::pin(self.state.model_readiness(bot_id))
     }
 
-    fn resolve_model_target(
-        &self,
-        bot_id: &BotId,
-    ) -> Result<ResolvedModelTarget, ModelTargetError> {
-        self.state.resolve_model_target(bot_id)
+    fn resolve_model_target<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+    ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
+        Box::pin(self.state.resolve_model_target(bot_id))
     }
 
-    fn report_cli_quota_exhausted(
-        &self,
-        cli_kind: &str,
-        summary: &str,
+    fn report_cli_quota_exhausted<'a>(
+        &'a self,
+        cli_kind: &'a str,
+        summary: &'a str,
         resets_at: Option<UnixMs>,
         affected_bot_ids: Vec<String>,
-    ) {
-        self.state
-            .report_cli_quota_exhausted(cli_kind, summary, resets_at, affected_bot_ids);
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(self.state.report_cli_quota_exhausted(
+            cli_kind,
+            summary,
+            resets_at,
+            affected_bot_ids,
+        ))
     }
 
-    fn report_credential_runtime_failure(&self, credential_id: &str, status: &str) {
-        self.state
-            .report_credential_runtime_failure(credential_id, status);
+    fn report_credential_runtime_failure<'a>(
+        &'a self,
+        credential_id: &'a str,
+        status: &'a str,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(
+            self.state
+                .report_credential_runtime_failure(credential_id, status),
+        )
     }
 
     fn refresh_host_runtimes(&self, fresh: bool) -> BoxFuture<'_, ()> {
@@ -131,39 +141,49 @@ impl SkillsAdapter {
 }
 
 impl SkillsPort for SkillsAdapter {
-    fn bind_preset_official_skill(&self, bot_id: &str, preset: &str) {
-        self.state.bind_preset_official_skill(bot_id, preset);
+    fn bind_preset_official_skill<'a>(
+        &'a self,
+        bot_id: &'a str,
+        preset: &'a str,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(self.state.bind_preset_official_skill(bot_id, preset))
     }
 
-    fn delete_bot_bindings(&self, bot_id: &str) {
-        self.state.delete_bot_bindings(bot_id);
+    fn delete_bot_bindings<'a>(&'a self, bot_id: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(self.state.delete_bot_bindings(bot_id))
     }
 
-    fn preprocess_user_message(
-        &self,
-        bot_id: &str,
-        text: &str,
-    ) -> Option<PreprocessedSkillMessage> {
-        self.state.preprocess_user_message(bot_id, text)
+    fn preprocess_user_message<'a>(
+        &'a self,
+        bot_id: &'a str,
+        text: &'a str,
+    ) -> BoxFuture<'a, Option<PreprocessedSkillMessage>> {
+        Box::pin(self.state.preprocess_user_message(bot_id, text))
     }
 
-    fn prompt_section_for_bot(&self, bot_id: &str) -> Option<String> {
-        self.state.prompt_section_for_bot(bot_id)
+    fn prompt_section_for_bot<'a>(&'a self, bot_id: &'a str) -> BoxFuture<'a, Option<String>> {
+        Box::pin(self.state.prompt_section_for_bot(bot_id))
     }
 
-    fn execute_read_skill(&self, bot_id: &str, args: &serde_json::Value) -> ExecutedSkillTool {
-        self.state.execute_read_skill(bot_id, args)
+    fn execute_read_skill<'a>(
+        &'a self,
+        bot_id: &'a str,
+        args: &'a serde_json::Value,
+    ) -> BoxFuture<'a, ExecutedSkillTool> {
+        Box::pin(self.state.execute_read_skill(bot_id, args))
     }
 
-    fn execute_save_skill(
-        &self,
-        bot_id: &str,
-        turn_id: &str,
+    fn execute_save_skill<'a>(
+        &'a self,
+        bot_id: &'a str,
+        turn_id: &'a str,
         tainted: bool,
-        args: &serde_json::Value,
-    ) -> ExecutedSkillTool {
-        self.state
-            .execute_save_skill(bot_id, turn_id, tainted, args)
+        args: &'a serde_json::Value,
+    ) -> BoxFuture<'a, ExecutedSkillTool> {
+        Box::pin(
+            self.state
+                .execute_save_skill(bot_id, turn_id, tainted, args),
+        )
     }
 }
 
@@ -179,8 +199,11 @@ impl ConnectorsAdapter {
 }
 
 impl ConnectorsPort for ConnectorsAdapter {
-    fn bot_tools(&self, bot_id: &str) -> Result<BotConnectorTools, ConnectorsError> {
-        self.state.bot_tools(bot_id)
+    fn bot_tools<'a>(
+        &'a self,
+        bot_id: &'a str,
+    ) -> BoxFuture<'a, Result<BotConnectorTools, ConnectorsError>> {
+        Box::pin(self.state.bot_tools(bot_id))
     }
 
     fn execute_tool(
@@ -203,19 +226,25 @@ impl RoutinesAdapter {
 }
 
 impl RoutinesPort for RoutinesAdapter {
-    fn list_routines_for_bot(&self, bot_id: &str) -> Result<Vec<RoutineSummary>, DomainError> {
-        self.state.list_routines_for_bot(bot_id)
+    fn list_routines_for_bot<'a>(
+        &'a self,
+        bot_id: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<RoutineSummary>, DomainError>> {
+        Box::pin(self.state.list_routines_for_bot(bot_id))
     }
 
-    fn is_bot_routine_muted(&self, bot_id: &str) -> Result<bool, DomainError> {
-        self.state.is_bot_routine_muted(bot_id)
+    fn is_bot_routine_muted<'a>(
+        &'a self,
+        bot_id: &'a str,
+    ) -> BoxFuture<'a, Result<bool, DomainError>> {
+        Box::pin(self.state.is_bot_routine_muted(bot_id))
     }
 
-    fn webhook_endpoint_for_routine(
-        &self,
-        routine_id: &str,
-    ) -> Result<Option<WebhookEndpointRecord>, DomainError> {
-        self.state.webhook_endpoint_for_routine(routine_id)
+    fn webhook_endpoint_for_routine<'a>(
+        &'a self,
+        routine_id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<WebhookEndpointRecord>, DomainError>> {
+        Box::pin(self.state.webhook_endpoint_for_routine(routine_id))
     }
 
     fn apply_proposal_by_card_id<'a>(
@@ -225,38 +254,33 @@ impl RoutinesPort for RoutinesAdapter {
         Box::pin(async move { self.state.apply_proposal_by_card_id(card_id).await })
     }
 
-    fn reject_proposal_by_card_id(&self, card_id: &str) {
-        self.state.reject_proposal_by_card_id(card_id);
+    fn reject_proposal_by_card_id<'a>(&'a self, card_id: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(self.state.reject_proposal_by_card_id(card_id))
     }
 
-    fn propose_create_from_tool(
-        &self,
-        bot_id: &str,
-        args: &serde_json::Value,
-        open_card: &ProposalCardOpener<'_>,
-    ) -> Result<(String, Option<String>), AutomationError> {
-        self.state
-            .propose_create_from_tool(bot_id, args, |proposal_id, payload| {
-                open_card(proposal_id, payload)
-            })
+    fn propose_create_from_tool<'a>(
+        &'a self,
+        bot_id: &'a str,
+        args: &'a serde_json::Value,
+        open_card: &'a ProposalCardOpener<'_>,
+    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+        Box::pin(self.state.propose_create_from_tool(bot_id, args, open_card))
     }
 
-    fn propose_update_from_tool(
-        &self,
-        args: &serde_json::Value,
-        open_card: &ProposalCardOpener<'_>,
-    ) -> Result<(String, Option<String>), AutomationError> {
-        self.state
-            .propose_update_from_tool(args, |proposal_id, payload| open_card(proposal_id, payload))
+    fn propose_update_from_tool<'a>(
+        &'a self,
+        args: &'a serde_json::Value,
+        open_card: &'a ProposalCardOpener<'_>,
+    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+        Box::pin(self.state.propose_update_from_tool(args, open_card))
     }
 
-    fn propose_delete_from_tool(
-        &self,
-        args: &serde_json::Value,
-        open_card: &ProposalCardOpener<'_>,
-    ) -> Result<(String, Option<String>), AutomationError> {
-        self.state
-            .propose_delete_from_tool(args, |proposal_id, payload| open_card(proposal_id, payload))
+    fn propose_delete_from_tool<'a>(
+        &'a self,
+        args: &'a serde_json::Value,
+        open_card: &'a ProposalCardOpener<'_>,
+    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+        Box::pin(self.state.propose_delete_from_tool(args, open_card))
     }
 
     fn import_migration_routines_tx(
@@ -278,7 +302,9 @@ impl RoutinesPort for RoutinesAdapter {
         )
     }
 
-    fn refresh_next_wake(&self) {
-        let _ = self.state.refresh_next_wake();
+    fn refresh_next_wake(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            let _ = self.state.refresh_next_wake().await;
+        })
     }
 }

@@ -18,7 +18,6 @@ use crate::failure::{FailureContext, daemon_service_failure};
 use crate::local_state::{cli_state_dir, format_iso_utc_ms, read_environment_id_if_exists};
 use crate::open_place::{OpenFlags, Place, open_place};
 use crate::output::{CliError, OutputWriter};
-use crate::terminal::build_current_thread_runtime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DaemonServiceAction {
@@ -167,16 +166,12 @@ fn emit_service_error(err: &ServiceError, output: &mut OutputWriter<'_>) -> Exit
 }
 
 /// Runs `sigo open [--web] [--print]`.
-pub fn run_open(flags: OpenFlags, output: &mut OutputWriter<'_>) -> ExitCode {
+pub async fn run_open(flags: OpenFlags, output: &mut OutputWriter<'_>) -> ExitCode {
     let state_dir = cli_state_dir();
     let place = read_environment_id_if_exists(&state_dir).map_or(Place::Home, |environment_id| {
         Place::Computer { environment_id }
     });
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(open_place(&place, &state_dir, None, flags)) {
+    match open_place(&place, &state_dir, None, flags).await {
         Ok(opened) => {
             opened.report(output);
             ExitCode::Success

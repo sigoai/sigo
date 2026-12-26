@@ -43,7 +43,7 @@ use uuid::Uuid;
 
 use crate::account::{ResolvedAccount, read_service_origin, resolve_account};
 use crate::child_env::launch_browser;
-use crate::codes::{ErrorCode, ExitCode};
+use crate::codes::ErrorCode;
 use crate::failure::{
     FailureContext, local_client_failure, service_failure, unconfirmed_service_write,
 };
@@ -192,19 +192,6 @@ struct WebOpenRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
     url: &'a str,
-}
-
-pub fn build_runtime() -> Result<tokio::runtime::Runtime, CliError> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| {
-            CliError::new(
-                ErrorCode::Failed,
-                "Could not initialize async runtime.",
-                "sigo --help",
-            )
-        })
 }
 
 pub fn sanitize_display(text: &str) -> String {
@@ -1475,18 +1462,7 @@ pub fn choose_reference(
 
 // ---- `sigo workspace list|use|view` entrypoints ----
 
-pub fn run_list(output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(list_async(output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn list_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
+pub async fn run_list(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     let catalog = read_catalog(&state_dir).await?;
     let mut sorted = catalog.workspaces;
@@ -1550,22 +1526,7 @@ async fn list_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     Ok(())
 }
 
-pub fn run_use(
-    workspace_arg: Option<&str>,
-    workspace_flag: Option<&str>,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(use_async(workspace_arg, workspace_flag, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn use_async(
+pub async fn run_use(
     workspace_arg: Option<&str>,
     workspace_flag: Option<&str>,
     output: &mut OutputWriter<'_>,
@@ -1601,23 +1562,7 @@ async fn use_async(
     Ok(())
 }
 
-pub fn run_view(
-    workspace_arg: Option<&str>,
-    workspace_flag: Option<&str>,
-    web: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(view_async(workspace_arg, workspace_flag, web, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn view_async(
+pub async fn run_view(
     workspace_arg: Option<&str>,
     workspace_flag: Option<&str>,
     web: bool,

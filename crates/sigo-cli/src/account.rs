@@ -13,7 +13,7 @@ use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use uuid::Uuid;
 
 use crate::browser_sign_in::browser_sign_in;
-use crate::codes::{ErrorCode, ExitCode};
+use crate::codes::ErrorCode;
 use crate::completion::{clear_completion_scope, publish_completion_scope};
 use crate::credential_store::{
     AccountCredentialStore, CredentialKind, FALLBACK_WARNING, KeychainError,
@@ -82,19 +82,6 @@ pub(crate) struct ResolvedAccount {
     pub(crate) account: AccountUser,
     pub(crate) source: CredentialSource,
     pub(crate) receipt_id: Option<String>,
-}
-
-pub(crate) fn build_runtime() -> Result<tokio::runtime::Runtime, CliError> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| {
-            CliError::new(
-                ErrorCode::Failed,
-                "Could not initialize async runtime.",
-                "sigo --help",
-            )
-        })
 }
 
 pub(crate) fn read_service_origin() -> Result<ServiceOrigin, CliError> {
@@ -298,23 +285,7 @@ async fn forget_local_replica_async(
     forget_local_replica_best_effort(state_dir, service_origin, account_id, receipt_id);
 }
 
-pub fn run_login(
-    token: Option<SecretString>,
-    token_stdin: bool,
-    no_browser: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(login_async(token, token_stdin, no_browser, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn login_async(
+pub async fn run_login(
     token: Option<SecretString>,
     token_stdin: bool,
     no_browser: bool,
@@ -435,18 +406,7 @@ async fn login_async(
     Ok(())
 }
 
-pub fn run_whoami(output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(whoami_async(output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn whoami_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
+pub async fn run_whoami(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     let resolved = resolve_account(&state_dir, true).await?;
     let suffix = if resolved.source == CredentialSource::Environment {
@@ -472,18 +432,7 @@ async fn whoami_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     Ok(())
 }
 
-pub fn run_logout(output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(logout_async(output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn logout_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
+pub async fn run_logout(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     let service = read_service_origin()?;
     let store = AccountCredentialStore::open(&state_dir, service.as_str());

@@ -14,14 +14,13 @@ use sigo_workspace_replica::{
 };
 use uuid::Uuid;
 
-use crate::codes::{ErrorCode, ExitCode};
+use crate::codes::ErrorCode;
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
 use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
-    MutationData, PickerOption, ProjectViewData, WorkspaceOperation, WorkspaceReply, build_runtime,
-    cache_text, can_choose_reference, choose_reference, open_workspace_web,
-    preferred_workspace_selector, read_catalog, sanitize_display, select_workspace,
-    workspace_request, workspace_role_text,
+    MutationData, PickerOption, ProjectViewData, WorkspaceOperation, WorkspaceReply, cache_text,
+    can_choose_reference, choose_reference, open_workspace_web, preferred_workspace_selector,
+    read_catalog, sanitize_display, select_workspace, workspace_request, workspace_role_text,
 };
 
 #[derive(Debug, Default)]
@@ -422,18 +421,7 @@ async fn write_project(
 
 // ---- Public CLI command entrypoints ----
 
-pub fn run_list(workspace: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(list_async(workspace, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn list_async(
+pub async fn run_list(
     workspace_flag: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
@@ -484,23 +472,7 @@ async fn list_async(
     Ok(())
 }
 
-pub fn run_view(
-    project: Option<&str>,
-    workspace: Option<&str>,
-    web: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(view_async(project, workspace, web, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn view_async(
+pub async fn run_view(
     selector: Option<&str>,
     workspace_flag: Option<&str>,
     web: bool,
@@ -575,22 +547,7 @@ async fn view_async(
     Ok(())
 }
 
-pub fn run_create(
-    name: String,
-    opts: ProjectFieldOptions,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(create_async(name, opts, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn create_async(
+pub async fn run_create(
     name: String,
     opts: ProjectFieldOptions,
     output: &mut OutputWriter<'_>,
@@ -621,22 +578,7 @@ async fn create_async(
     write_project(&state_dir, &workspace, &id, mutation, !opts.no_wait, output).await
 }
 
-pub fn run_edit(
-    project: &str,
-    opts: ProjectEditOptions,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(edit_async(project, opts, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn edit_async(
+pub async fn run_edit(
     selector: &str,
     opts: ProjectEditOptions,
     output: &mut OutputWriter<'_>,
@@ -688,24 +630,7 @@ async fn edit_async(
     .await
 }
 
-pub fn run_delete(
-    project: &str,
-    workspace: Option<&str>,
-    no_wait: bool,
-    yes: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(delete_async(project, workspace, no_wait, yes, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn delete_async(
+pub async fn run_delete(
     selector: &str,
     workspace_flag: Option<&str>,
     no_wait: bool,
@@ -746,23 +671,7 @@ async fn delete_async(
     .await
 }
 
-pub fn run_restore(
-    project: &str,
-    workspace: Option<&str>,
-    no_wait: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(restore_async(project, workspace, no_wait, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn restore_async(
+pub async fn run_restore(
     selector: &str,
     workspace_flag: Option<&str>,
     no_wait: bool,

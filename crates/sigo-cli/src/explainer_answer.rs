@@ -4,7 +4,6 @@ use std::time::Duration;
 use serde::Serialize;
 use sigo_host_core::LocalDaemonClient;
 
-use crate::account::build_runtime;
 use crate::codes::{ErrorCode, ExitCode};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
@@ -23,19 +22,19 @@ struct AnswerReceipt {
     checked: bool,
 }
 
-pub(crate) fn run(
+pub(crate) async fn run(
     needs_you: bool,
     choices: Vec<String>,
     checked: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
-    match save(needs_you, choices, checked, output) {
+    match save(needs_you, choices, checked, output).await {
         Ok(()) => ExitCode::Success,
         Err(error) => output.failure(&error),
     }
 }
 
-fn save(
+async fn save(
     needs_you: bool,
     raw_choices: Vec<String>,
     checked: bool,
@@ -86,23 +85,22 @@ fn save(
         }
         choices.push(label.to_owned());
     }
-    let runtime = build_runtime()?;
-    let result = runtime
-        .block_on(async {
-            let client = LocalDaemonClient::connect(&cli_state_dir(), TIMEOUT).await?;
-            let receipt = client
-                .answer_explainer(trimmed.to_owned(), needs_you, choices, checked, TIMEOUT)
-                .await;
-            client.close();
-            receipt
-        })
-        .map_err(|error| {
-            CliError::new(
-                ErrorCode::Failed,
-                error.to_string(),
-                "Answer from the assigned terminal.",
-            )
-        })?;
+    let result = async {
+        let client = LocalDaemonClient::connect(&cli_state_dir(), TIMEOUT).await?;
+        let receipt = client
+            .answer_explainer(trimmed.to_owned(), needs_you, choices, checked, TIMEOUT)
+            .await;
+        client.close();
+        receipt
+    }
+    .await
+    .map_err(|error| {
+        CliError::new(
+            ErrorCode::Failed,
+            error.to_string(),
+            "Answer from the assigned terminal.",
+        )
+    })?;
     output.result(
         &AnswerReceipt {
             record_type: "explainer_answer",

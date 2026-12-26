@@ -21,7 +21,7 @@ use sigo_service_client::explainers::{
 use url::Url;
 use uuid::Uuid;
 
-use crate::account::{build_runtime, read_service_origin};
+use crate::account::read_service_origin;
 use crate::child_env::sanitize_tokio_command;
 use crate::codes::{ErrorCode, ExitCode};
 use crate::failure::{FailureContext, rpc_failure};
@@ -47,7 +47,7 @@ pub(crate) struct PublishSources<'a> {
     pub commit: Option<&'a str>,
 }
 
-pub(crate) fn run_publish(
+pub(crate) async fn run_publish(
     path: &Path,
     source_note: Option<&str>,
     title: Option<&str>,
@@ -55,7 +55,7 @@ pub(crate) fn run_publish(
     sources: PublishSources<'_>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
-    let result = (|| {
+    let result = async {
         let source_note = source_note
             .map(str::trim)
             .filter(|note| !note.is_empty())
@@ -69,8 +69,7 @@ pub(crate) fn run_publish(
             .map_err(|_| usage("Use an Explainer UUID with --id."))?;
         let title = publication_title(path, title)?;
         let (canonical, html) = read_html(path)?;
-        let runtime = build_runtime()?;
-        runtime.block_on(publish(
+        publish(
             &canonical,
             &html,
             &title,
@@ -78,8 +77,10 @@ pub(crate) fn run_publish(
             id.as_deref(),
             sources,
             output,
-        ))
-    })();
+        )
+        .await
+    }
+    .await;
     match result {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),

@@ -29,10 +29,10 @@ use sigo_store::{AcquireOutcome, InstanceLock};
 use sigo_types::time::{Clock, SystemClock};
 
 use crate::account::{
-    AccountSummary, ActiveCredential, CredentialSource, build_runtime, check_local_account,
-    read_service_origin, read_token_input, release_session_best_effort, resolve_account,
+    AccountSummary, ActiveCredential, CredentialSource, check_local_account, read_service_origin,
+    read_token_input, release_session_best_effort, resolve_account,
 };
-use crate::codes::{ErrorCode, ExitCode};
+use crate::codes::ErrorCode;
 use crate::completion::{CachedComputer, CompletionScope, save_completion_computers};
 use crate::credential_store::CredentialKind;
 use crate::failure::{FailureContext, local_client_failure, reported_failure, service_failure};
@@ -193,138 +193,6 @@ struct PendingJson {
 struct RevokedJson {
     id: String,
     revoked_at: i64,
-}
-
-pub fn run_list(output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(list_async(output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-pub fn run_view(
-    computer: Option<&str>,
-    open: Option<OpenFlags>,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(view_async(computer, open, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-pub fn run_connect(computer: &str, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(connect_async(computer, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-pub fn run_update_remote(computer: &str, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(update_remote_async(computer, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-pub fn run_rename(
-    computer_or_name: &str,
-    name: Option<&str>,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(rename_async(computer_or_name, name, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-pub fn run_computer_unlink(
-    computer: Option<&str>,
-    yes: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(computer_unlink_async(computer, yes, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-pub fn run_link(
-    token: Option<SecretString>,
-    token_stdin: bool,
-    device_code: bool,
-    replace: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(link_async(token, token_stdin, device_code, replace, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-pub fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(unlink_async(yes, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-pub fn run_device_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(device_list_async(computer, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-pub fn run_device_change(
-    action: &str,
-    computer: Option<&str>,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(device_change_async(action, computer)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
 }
 
 fn sanitize_computer_name(name: &str) -> String {
@@ -672,7 +540,7 @@ async fn notify_daemon_refresh_link_best_effort(state_dir: &Path) {
     }
 }
 
-async fn list_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
+pub async fn run_list(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     let catalog = load_computer_catalog(&state_dir).await?;
     let computers: Vec<ComputerView> = catalog.entries.into_iter().map(|e| e.computer).collect();
@@ -711,7 +579,7 @@ async fn list_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     Ok(())
 }
 
-async fn connect_async(selector: &str, output: &mut OutputWriter<'_>) -> Result<(), CliError> {
+pub async fn run_connect(selector: &str, output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     let catalog = load_computer_catalog(&state_dir).await?;
     let selected = select_computer(&catalog, Some(selector), "sigo computer connect")?;
@@ -812,7 +680,7 @@ fn is_remote_update_available(remote_version: &str, local_version: &str) -> bool
     }
 }
 
-async fn update_remote_async(
+pub async fn run_update_remote(
     selector: &str,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
@@ -851,7 +719,7 @@ async fn update_remote_async(
     Ok(())
 }
 
-async fn view_async(
+pub async fn run_view(
     selector: Option<&str>,
     open: Option<OpenFlags>,
     output: &mut OutputWriter<'_>,
@@ -1010,7 +878,7 @@ fn map_local_rpc_err(err: LocalClientError) -> CliError {
     CliError::from_domain(local_client_failure(err), FailureContext::LocalComputer)
 }
 
-async fn rename_async(
+pub async fn run_rename(
     computer_or_name: &str,
     name: Option<&str>,
     output: &mut OutputWriter<'_>,
@@ -1067,7 +935,7 @@ fn rename_text(previous: &str, requested: &str, shown: &str) -> String {
     format!("Renamed {previous} to {shown}{reason}. Run sigo computer list to see your Computers.")
 }
 
-async fn computer_unlink_async(
+pub async fn run_computer_unlink(
     selector: Option<&str>,
     yes: bool,
     output: &mut OutputWriter<'_>,
@@ -1207,7 +1075,7 @@ where
     result.map(DeviceSessionOutcome::Completed)
 }
 
-async fn link_async(
+pub async fn run_link(
     token: Option<SecretString>,
     token_stdin: bool,
     device_code: bool,
@@ -1635,7 +1503,7 @@ async fn finish_computer_link_output(
     Ok(())
 }
 
-async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), CliError> {
+pub async fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     enum LocalUnlinkStep {
         Unlinked,
         WrongAccount,
@@ -1833,7 +1701,7 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
     }
 }
 
-async fn device_list_async(
+pub async fn run_device_list(
     computer_ref: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
@@ -2015,7 +1883,7 @@ pub(crate) async fn validate_local_device_computer(
     ))
 }
 
-async fn device_change_async(action: &str, computer_ref: Option<&str>) -> Result<(), CliError> {
+pub async fn run_device_change(action: &str, computer_ref: Option<&str>) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     if let Some(ref_str) = computer_ref {
         let catalog = load_computer_catalog(&state_dir).await?;
