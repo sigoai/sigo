@@ -533,8 +533,8 @@ impl sigo_rpc::WorkbenchCall for Capability {
         &self.context
     }
     fn record_activity(&self) {}
-    fn session_id(&self) -> String {
-        "test".to_owned()
+    fn session_id(&self) -> sigo_types::id::WorkbenchSession {
+        sigo_types::id::WorkbenchSession::Local
     }
 }
 
