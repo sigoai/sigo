@@ -39,14 +39,14 @@ fn map_alert(alert: &RuntimeBotPushAlert, now_ms: u64) -> Option<BotPushAlert> {
         return None;
     }
     Some(BotPushAlert {
-        key: alert.key.clone(),
+        key: alert.key.parse().ok()?,
         category,
-        environment_id: alert.environment_id.clone(),
-        bot_id: alert.bot_id.clone(),
+        environment_id: alert.environment_id.parse().ok()?,
+        bot_id: alert.bot_id.parse().ok()?,
         bot_name: alert.bot_name.clone(),
-        card_id: alert.card_id.clone(),
+        card_id: alert.card_id.parse().ok()?,
         card_version: alert.card_version,
-        task_id: alert.task_id.clone(),
+        task_id: alert.task_id.as_deref().map(str::parse).transpose().ok()?,
         task_number: alert.task_number,
         title: alert.title.clone(),
         message: alert.message.clone(),
@@ -55,7 +55,7 @@ fn map_alert(alert: &RuntimeBotPushAlert, now_ms: u64) -> Option<BotPushAlert> {
             .options
             .iter()
             .map(|option| BotPushOption {
-                key: option.key.clone(),
+                key: option.key.clone().into(),
                 label: option.label.clone(),
             })
             .collect(),
@@ -134,6 +134,8 @@ mod tests {
     };
     use sigo_protocol::runtime_state::write_runtime_state;
 
+    use sigo_notifications::BotCardId;
+
     use super::*;
 
     fn temp_dir(prefix: &str) -> PathBuf {
@@ -199,8 +201,20 @@ mod tests {
             push_alerts: vec![
                 alert("c1", "guardrail", false, None, now),
                 alert("c2", "question", true, None, now),
-                alert("routine:fresh", "delivery", false, Some(now + 60_000), now),
-                alert("routine:expired", "delivery", false, Some(now - 1), now - 1),
+                alert(
+                    "routine:fresh:turn-1",
+                    "delivery",
+                    false,
+                    Some(now + 60_000),
+                    now,
+                ),
+                alert(
+                    "routine:expired:turn-2",
+                    "delivery",
+                    false,
+                    Some(now - 1),
+                    now - 1,
+                ),
             ],
             live_activity: Some(RuntimeLiveActivity {
                 running: 1,
@@ -217,14 +231,32 @@ mod tests {
         let source = RuntimeStateBotPushSource::from_state_dir(dir.clone());
         let alerts = source.list_alerts();
         assert_eq!(alerts.len(), 3);
-        let guardrail = alerts.iter().find(|a| a.card_id == "c1").unwrap();
-        assert_eq!(guardrail.category, BotPushCategory::Guardrail);
+        let guardrail = alerts
+            .iter()
+            .find(|a| a.category == BotPushCategory::Guardrail)
+            .unwrap();
+        assert_eq!(guardrail.card_id, "c1".parse().unwrap());
         assert!(!guardrail.resolved);
         assert_eq!(guardrail.message, "#2 Merge main · Guardrail");
-        let muted_question = alerts.iter().find(|a| a.card_id == "c2").unwrap();
+        let muted_question = alerts
+            .iter()
+            .find(|a| a.category == BotPushCategory::Question)
+            .unwrap();
+        assert_eq!(muted_question.card_id, "c2".parse().unwrap());
         assert!(muted_question.resolved);
         assert_eq!(muted_question.options.len(), 1);
-        assert!(alerts.iter().all(|a| a.card_id != "routine:expired"));
+        let routine = alerts
+            .iter()
+            .find(|a| matches!(a.card_id, BotCardId::Routine { .. }))
+            .unwrap();
+        assert_eq!(
+            serde_json::to_string(&routine.card_id).unwrap(),
+            r#""routine:fresh:turn-1""#
+        );
+        assert_eq!(
+            routine.key,
+            "bot:env-test:bot_1:routine:fresh:turn-1".parse().unwrap()
+        );
 
         let live = source.live_activity();
         assert_eq!(live.running, 1);

@@ -1,6 +1,11 @@
 //! E2E push payload encryption (AES-256-GCM via `aws-lc-rs`), payload fitting, Expo message
 //! formatting, and input validators matching `contexts/notifications/src/{contract,server-types}.ts`.
 
+use crate::bot_push::BotCardId;
+use crate::ids::{
+    AlertKey, BotOptionKey, CollapseId, DeliveryId, DoneTurnKey, InstallationId, RegistrationId,
+    ThreadId,
+};
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine as _;
@@ -8,6 +13,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use sigo_types::id::{BotId, EnvironmentId, TaskId};
 use sigo_types::secret::SecretBytes;
 
 use sigo_inbox::{InboxRequest, TerminalReference};
@@ -101,20 +107,20 @@ impl BotPushCategory {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotPushOption {
-    pub key: String,
+    pub key: BotOptionKey,
     pub label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BotPushTarget {
-    pub environment_id: String,
-    pub bot_id: String,
+    pub environment_id: EnvironmentId,
+    pub bot_id: BotId,
     pub bot_name: String,
-    pub card_id: String,
+    pub card_id: BotCardId,
     pub card_version: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub task_id: Option<String>,
+    pub task_id: Option<TaskId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task_number: Option<u64>,
     pub category: BotPushCategory,
@@ -122,17 +128,17 @@ pub(crate) struct BotPushTarget {
     pub options: Option<Vec<BotPushOption>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PushContent {
-    pub delivery_id: String,
+    pub delivery_id: DeliveryId,
     pub state: PushContentState,
     pub title: String,
     pub message: Option<String>,
     pub tail: Vec<String>,
-    pub thread: String,
+    pub thread: ThreadId,
     pub request: Option<InboxRequest>,
-    pub collapse: Option<String>,
+    pub collapse: Option<CollapseId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bot: Option<BotPushTarget>,
 }
@@ -153,18 +159,18 @@ pub(crate) struct LiveActivityFront {
     pub bots: Option<LiveActivityBotSummary>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct SealedEnvelope {
-    pub registration: String,
+    pub registration: RegistrationId,
     pub sealed: String,
 }
 
-pub fn push_associated_data(registration: &str) -> String {
-    format!("Sigo push v1\n{registration}")
+pub fn push_associated_data(registration: &RegistrationId) -> String {
+    format!("Sigo push v1\n{}", registration.as_str())
 }
 
-pub(crate) fn live_activity_associated_data(installation: &str) -> String {
-    format!("Sigo live activity v1\n{installation}")
+pub(crate) fn live_activity_associated_data(installation: &InstallationId) -> String {
+    format!("Sigo live activity v1\n{}", installation.as_str())
 }
 
 pub(crate) fn format_bot_live_activity_text(running: u32, waiting: u32) -> String {
@@ -173,63 +179,68 @@ pub(crate) fn format_bot_live_activity_text(running: u32, waiting: u32) -> Strin
     format!("Bots · {running} {tasks_label} running · {waiting} {need_label} you")
 }
 
-pub(crate) fn request_key(request: &InboxRequest) -> String {
-    serde_json::to_string(&json!([
-        request.reference.environment_id,
-        request.reference.core_id,
-        request.reference.address,
-        request.created_at,
-        request.turn,
-    ]))
-    .unwrap_or_default()
+pub(crate) fn request_key(request: &InboxRequest) -> AlertKey {
+    AlertKey(
+        serde_json::to_string(&json!([
+            request.reference.environment_id,
+            request.reference.core_id,
+            request.reference.address,
+            request.created_at,
+            request.turn,
+        ]))
+        .unwrap_or_default(),
+    )
 }
 
 pub(crate) fn terminal_alert_key(
     reference: &TerminalReference,
     turn: u64,
     state: PushAlertState,
-) -> String {
-    serde_json::to_string(&json!([
-        reference.environment_id,
-        reference.core_id,
-        reference.address,
-        turn,
-        state.as_str(),
-    ]))
-    .unwrap_or_default()
+) -> AlertKey {
+    AlertKey(
+        serde_json::to_string(&json!([
+            reference.environment_id,
+            reference.core_id,
+            reference.address,
+            turn,
+            state.as_str(),
+        ]))
+        .unwrap_or_default(),
+    )
 }
 
-pub(crate) fn reminder_key(base_key: &str, reminded_at: u64) -> String {
-    serde_json::to_string(&json!([base_key, "remind", reminded_at])).unwrap_or_default()
+pub(crate) fn reminder_key(base_key: &AlertKey, reminded_at: u64) -> AlertKey {
+    AlertKey(serde_json::to_string(&json!([base_key.0, "remind", reminded_at])).unwrap_or_default())
 }
 
-pub(crate) fn collapse_of(request: &InboxRequest) -> String {
+pub(crate) fn collapse_of(request: &InboxRequest) -> CollapseId {
     let key = request_key(request);
-    let digest = Sha256::digest(key.as_bytes());
-    URL_SAFE_NO_PAD.encode(digest)[..32].to_owned()
+    let digest = Sha256::digest(key.0.as_bytes());
+    CollapseId(URL_SAFE_NO_PAD.encode(digest)[..32].to_owned())
 }
 
-pub(crate) fn thread_of(reference: &TerminalReference) -> String {
+pub(crate) fn thread_of(reference: &TerminalReference) -> ThreadId {
     let digest = Sha256::digest(reference.key().as_bytes());
-    URL_SAFE_NO_PAD.encode(digest)[..22].to_owned()
+    ThreadId(URL_SAFE_NO_PAD.encode(digest)[..22].to_owned())
 }
 
-pub(crate) fn bot_collapse_of(key: &str) -> String {
-    let digest = Sha256::digest(key.as_bytes());
-    URL_SAFE_NO_PAD.encode(digest)[..32].to_owned()
+pub(crate) fn bot_collapse_of(key: &AlertKey) -> CollapseId {
+    let digest = Sha256::digest(key.0.as_bytes());
+    CollapseId(URL_SAFE_NO_PAD.encode(digest)[..32].to_owned())
 }
 
-pub(crate) fn bot_thread_of(environment_id: &str, bot_id: &str) -> String {
-    let raw = serde_json::to_string(&["bot", environment_id, bot_id]).unwrap_or_default();
+pub(crate) fn bot_thread_of(environment_id: &EnvironmentId, bot_id: &BotId) -> ThreadId {
+    let raw = serde_json::to_string(&["bot", environment_id.as_str(), bot_id.as_str()])
+        .unwrap_or_default();
     let digest = Sha256::digest(raw.as_bytes());
-    URL_SAFE_NO_PAD.encode(digest)[..22].to_owned()
+    ThreadId(URL_SAFE_NO_PAD.encode(digest)[..22].to_owned())
 }
 
 pub(crate) fn done_turn_key(
     reference: &TerminalReference,
     created_at: Option<u64>,
     turn: u64,
-) -> String {
+) -> DoneTurnKey {
     let raw = serde_json::to_string(&json!([
         reference.environment_id,
         reference.core_id,
@@ -239,7 +250,7 @@ pub(crate) fn done_turn_key(
     ]))
     .unwrap_or_default();
     let digest = Sha256::digest(raw.as_bytes());
-    URL_SAFE_NO_PAD.encode(digest)[..22].to_owned()
+    DoneTurnKey(URL_SAFE_NO_PAD.encode(digest)[..22].to_owned())
 }
 
 /// Truncates `text` to at most `max_utf16_units` UTF-16 code units without splitting any scalar value
@@ -414,7 +425,7 @@ pub(crate) fn seal_with(
 }
 
 pub(crate) fn seal_push_content(
-    registration: &str,
+    registration: &RegistrationId,
     encryption_key: &str,
     content: &PushContent,
 ) -> Result<SealedEnvelope, SealError> {
@@ -425,7 +436,7 @@ pub(crate) fn seal_push_content(
         &plaintext,
     )?;
     Ok(SealedEnvelope {
-        registration: registration.to_owned(),
+        registration: registration.clone(),
         sealed,
     })
 }
@@ -500,9 +511,9 @@ pub(crate) fn build_push_message(
         obj.insert("categoryId".to_owned(), Value::String(cat.to_owned()));
     }
     if let Some(ref collapse) = content.collapse
-        && !collapse.is_empty()
+        && !collapse.0.is_empty()
     {
-        obj.insert("collapseId".to_owned(), Value::String(collapse.clone()));
+        obj.insert("collapseId".to_owned(), Value::String(collapse.0.clone()));
     }
     Value::Object(obj)
 }
@@ -576,7 +587,7 @@ mod tests {
 
         let reg = "550e8400-e29b-41d4-a716-446655440000";
         assert!(is_valid_uuid(reg));
-        let aad = push_associated_data(reg);
+        let aad = push_associated_data(&reg.parse().unwrap());
         let sealed_b64 = seal_with(&key_b64, &aad, r#"{"state":"blocked"}"#).unwrap();
 
         let packet = STANDARD.decode(&sealed_b64).unwrap();
@@ -599,14 +610,14 @@ mod tests {
     #[test]
     fn fit_push_content_drops_oldest_tail_then_trims_message_then_title() {
         let content = PushContent {
-            delivery_id: "550e8400-e29b-41d4-a716-446655440000".to_owned(),
+            delivery_id: "550e8400-e29b-41d4-a716-446655440000".parse().unwrap(),
             state: PushContentState::Blocked,
             title: "agent-title".to_owned(),
             message: Some("m".repeat(300)),
             tail: vec!["oldest-line".to_owned(), "newest-line".to_owned()],
-            thread: "thread-id".to_owned(),
+            thread: ThreadId("thread-id".to_owned()),
             request: None,
-            collapse: Some("collapse-id".to_owned()),
+            collapse: Some(CollapseId("collapse-id".to_owned())),
             bot: None,
         };
         let fitted = fit_push_content(content, 240);
@@ -618,18 +629,18 @@ mod tests {
     #[test]
     fn build_push_message_formats_ios_and_android_tiers() {
         let env = SealedEnvelope {
-            registration: "550e8400-e29b-41d4-a716-446655440000".to_owned(),
+            registration: "550e8400-e29b-41d4-a716-446655440000".parse().unwrap(),
             sealed: "AAAA".to_owned(),
         };
         let blocked = PushContent {
-            delivery_id: "550e8400-e29b-41d4-a716-446655440000".to_owned(),
+            delivery_id: "550e8400-e29b-41d4-a716-446655440000".parse().unwrap(),
             state: PushContentState::Blocked,
             title: "t".to_owned(),
             message: None,
             tail: vec![],
-            thread: "th".to_owned(),
+            thread: ThreadId("th".to_owned()),
             request: None,
-            collapse: Some("col-1".to_owned()),
+            collapse: Some(CollapseId("col-1".to_owned())),
             bot: None,
         };
         let ios = build_push_message("ExpoPushToken[abc]", PushPlatform::Ios, &env, &blocked, 2);

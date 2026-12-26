@@ -1,3 +1,5 @@
+use crate::ids::{DoneTurnKey, InstallationId};
+use sigo_types::id::DeviceId;
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -54,7 +56,7 @@ impl PushTransport {
     pub(crate) async fn report_live_activity(
         &self,
         entries: &[InboxEntry],
-        trusted: &HashSet<String>,
+        trusted: &HashSet<DeviceId>,
         bot_summary: Option<&BotLiveActivitySummary>,
     ) {
         if self.config.direct_expo || !self.store.db_exists() {
@@ -69,7 +71,7 @@ impl PushTransport {
         let now = self.store.now_ms();
         let visible: Vec<&InboxEntry> = entries.iter().filter(|e| !e.mark.muted).collect();
         let today = local_day(now);
-        let done_keys: Vec<String> = visible
+        let done_keys: Vec<DoneTurnKey> = visible
             .iter()
             .filter(|e| e.state == Some(sigo_inbox::AgentState::Done))
             .map(|e| done_turn_key(&e.reference, e.created_at, e.turn))
@@ -140,14 +142,14 @@ impl PushTransport {
             .store
             .list_live_activity_keys(trusted, MAX_LIVE_ACTIVITY_INSTALLATIONS);
 
-        let build_report = |only_installation: Option<&str>| -> Value {
+        let build_report = |only_installation: Option<&InstallationId>| -> Value {
             let front_val = match &front {
                 Some(f) => {
                     let front_json = serde_json::to_string(f).unwrap_or_default();
                     let mut sealed_map = Map::new();
                     for row in &keys {
                         if let Some(only) = only_installation
-                            && row.installation != only
+                            && &row.installation != only
                         {
                             continue;
                         }
@@ -156,7 +158,8 @@ impl PushTransport {
                             &live_activity_associated_data(&row.installation),
                             &front_json,
                         ) {
-                            sealed_map.insert(row.installation.clone(), Value::String(ct));
+                            sealed_map
+                                .insert(row.installation.as_str().to_owned(), Value::String(ct));
                         }
                     }
                     json!({ "since": front_since, "sealed": Value::Object(sealed_map) })
@@ -177,7 +180,7 @@ impl PushTransport {
             };
             let gw_origin = gateway.origin().ascii_serialization();
             let credential_digest = sha256_hex(credential.expose_secret().as_bytes());
-            let own_sig = format!("{base_sig}\n{}", row.installation);
+            let own_sig = format!("{base_sig}\n{}", row.installation.as_str());
             let skip = {
                 let mem = self.memory.lock_unpoisoned();
                 mem.credential_live_activity
@@ -260,7 +263,7 @@ impl PushTransport {
             return;
         }
         let body = build_report(None);
-        let path = push_gateway_path(&gw.environment_id, &["live-activity"]);
+        let path = push_gateway_path(gw.environment_id.as_str(), &["live-activity"]);
         let ok = matches!(
             self.call_gateway(&gw, None, HttpMethod::PUT, &path, Some(&body), None)
                 .await,
@@ -321,7 +324,7 @@ impl PushTransport {
             && let Some(gw) = self.linked_gateway().await
             && let Ok(service_url) = Url::parse(&state.origin)
         {
-            let path = push_gateway_path(&gw.environment_id, &["live-activity"]);
+            let path = push_gateway_path(gw.environment_id.as_str(), &["live-activity"]);
             let _ = self
                 .call_gateway(
                     &gw,
