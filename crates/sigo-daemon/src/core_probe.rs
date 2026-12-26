@@ -3,13 +3,38 @@
 use std::path::PathBuf;
 
 use serde::Serialize;
-use sigo_protocol::environment::v1::{CoreDiagnostics, CoreHealthState, CoreSourceKind};
 
-/// Resolved `herdr-core` socket configuration.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CoreConfig {
+mod rpc;
+pub use rpc::CoreConfig;
+pub(crate) use rpc::{describe_core_human, format_core_report_json};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CoreSourceKind {
+    Explicit,
+    Selected,
+    Scanned,
+}
+
+impl CoreSourceKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Explicit => "explicit",
+            Self::Selected => "selected",
+            Self::Scanned => "scanned",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CoreHealth {
+    Reachable,
+    NotFound,
+    Unreachable,
+}
+
+pub(crate) struct CoreDiagnostics {
+    pub state: CoreHealth,
     pub source: CoreSourceKind,
-    pub sockets: Vec<PathBuf>,
 }
 
 /// Serializable `core` report matching `daemon_ready` JSON contract.
@@ -23,47 +48,6 @@ pub struct CoreReportJson {
 pub struct CoreSourceJson {
     pub kind: &'static str,
     pub sockets: Vec<String>,
-}
-
-impl CoreConfig {
-    /// Resolves configured core sockets from `HC_SOCKET` / `SIGO_CORE_SOCKETS` or local discovery.
-    pub fn from_env(explicit_sockets: Option<Vec<PathBuf>>) -> Self {
-        if let Some(sockets) = explicit_sockets {
-            return Self {
-                source: CoreSourceKind::Explicit,
-                sockets,
-            };
-        }
-        if let Ok(hc_socket) = std::env::var("HC_SOCKET")
-            && !hc_socket.is_empty()
-        {
-            return Self {
-                source: CoreSourceKind::Explicit,
-                sockets: vec![PathBuf::from(hc_socket)],
-            };
-        }
-        Self {
-            source: CoreSourceKind::Scanned,
-            sockets: discover_default_core_sockets(),
-        }
-    }
-
-    pub fn source_kind_str(&self) -> &'static str {
-        match self.source {
-            CoreSourceKind::Explicit => "explicit",
-            CoreSourceKind::Selected => "selected",
-            CoreSourceKind::Scanned | CoreSourceKind::Unspecified => "scanned",
-        }
-    }
-
-    /// Returns the currently configured or discovered `herdr-core` socket paths.
-    pub fn resolved_sockets(&self) -> Vec<PathBuf> {
-        if self.source == CoreSourceKind::Scanned {
-            discover_default_core_sockets()
-        } else {
-            self.sockets.clone()
-        }
-    }
 }
 
 /// Discovers candidate `herdr-core` Unix sockets in standard runtime directories without spawning processes.
@@ -101,42 +85,4 @@ fn discover_default_core_sockets() -> Vec<PathBuf> {
         }
     }
     candidates
-}
-
-pub(crate) fn format_core_report_json(
-    config: &CoreConfig,
-    diag: CoreDiagnostics,
-) -> CoreReportJson {
-    let state = match CoreHealthState::try_from(diag.state) {
-        Ok(CoreHealthState::Reachable) => "reachable",
-        Ok(CoreHealthState::NotFound) => "not_found",
-        Ok(CoreHealthState::Unreachable) => "unreachable",
-        _ => "unknown",
-    };
-    CoreReportJson {
-        state,
-        source: CoreSourceJson {
-            kind: config.source_kind_str(),
-            sockets: config
-                .sockets
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect(),
-        },
-    }
-}
-
-pub(crate) fn describe_core_human(config: &CoreConfig, diag: CoreDiagnostics) -> String {
-    let source_name = match config.source {
-        CoreSourceKind::Explicit => "HC_SOCKET",
-        CoreSourceKind::Selected => "saved desktop selection",
-        _ => "local scan",
-    };
-    match CoreHealthState::try_from(diag.state) {
-        Ok(CoreHealthState::Reachable) => format!("Connected to core ({source_name})."),
-        Ok(CoreHealthState::NotFound) => {
-            format!("No local core found ({source_name}). Will scan again on demand.")
-        }
-        _ => format!("Could not connect to core ({source_name}). Will retry on demand."),
-    }
 }
