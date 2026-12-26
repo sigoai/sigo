@@ -1,9 +1,12 @@
-//! Follows the directory and the layouts of every connected Computer for the sidebar (SIGO-1214).
+//! Follows the directory, the layouts and the Bots of every connected Computer for the sidebar
+//! (SIGO-1214).
 //!
-//! Each Computer has one directory stream and one `WatchLayout` stream over all its cores. Both end
-//! when the window closes (ADR-0093) or when the client of the Computer is replaced.
+//! Each Computer has one directory stream, one `WatchLayout` stream over all its cores and one
+//! `StreamBots` stream. They end when the window closes (ADR-0093) or when the client of the Computer
+//! is replaced.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_environment_client::{
@@ -11,11 +14,14 @@ use sigo_environment_client::{
 };
 use sigo_layout_client::LayoutWatchHub;
 use sigo_shell_client::{BoxFuture, ShellEnvironmentStreamPort, WorkbenchProjection};
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
+use crate::bot_watch::follow_bots;
 use crate::computers::ComputersManager;
 use crate::explainer_ready::ExplainerReadyController;
 use crate::layout::LayoutController;
+use crate::projection::FeatureRetries;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::window::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
@@ -30,6 +36,7 @@ pub(crate) struct ComputerWatch {
     pub(crate) layout: LayoutController,
     pub(crate) computers: ComputersManager,
     pub(crate) explainers: ExplainerReadyController,
+    pub(crate) retries: Arc<FeatureRetries>,
 }
 
 struct Watched {
@@ -109,7 +116,13 @@ impl ComputerWatch {
             spawner.spawn_tracked(async move {
                 tokio::select! {
                     () = ended.cancelled() => {}
-                    () = watch.follow(&id, &client, &own_spawner) => {}
+                    // Apart from each other: a Computer without one of them still shows the other.
+                    ((), ()) = async {
+                        tokio::join!(
+                            watch.follow(&id, &client, &own_spawner),
+                            watch.follow_bots(&id, &client),
+                        )
+                    } => {}
                 }
                 watch.layout.release_watch_hub(&client).await;
             });
@@ -120,6 +133,21 @@ impl ComputerWatch {
         if !signed_in || !listed.is_empty() {
             self.layout.leave_missing_computers(&listed).await;
         }
+    }
+
+    async fn follow_bots(&self, environment_id: &str, env: &EnvironmentClient) {
+        // `Try again` in the sidebar is about this Computer only.
+        if self.is_own(env) {
+            follow_bots(&self.projection, environment_id, env, &self.retries.bots).await;
+        } else {
+            follow_bots(&self.projection, environment_id, env, &Notify::new()).await;
+        }
+    }
+
+    fn is_own(&self, env: &EnvironmentClient) -> bool {
+        self.workbench
+            .local_environment()
+            .is_some_and(|local| local.same_client(env))
     }
 
     async fn follow(
@@ -217,12 +245,9 @@ impl ShellEnvironmentStreamPort for DirectoryEvents<'_> {
             }
             let next = self.stream.next_event().await;
             // The daemon supervisor does all of this for this Computer.
-            let own_computer = self
-                .watch
-                .workbench
-                .local_environment()
-                .is_some_and(|local| local.same_client(self.env));
-            if !own_computer && let Ok(Some(event)) = &next {
+            if !self.watch.is_own(self.env)
+                && let Ok(Some(event)) = &next
+            {
                 if let EnvironmentStreamEvent::ExplainerReady(ready) = event {
                     self.watch
                         .explainers

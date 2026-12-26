@@ -1045,6 +1045,13 @@ impl WorkbenchProjection {
         self.recompute_all();
     }
 
+    /// Forgets a Computer that left the account, with its Spaces, Inbox and Bots.
+    pub fn remove_computer(&self, environment_id: &str) {
+        if self.lock_state().computers.remove(environment_id).is_some() {
+            self.recompute_all();
+        }
+    }
+
     /// Marks a Computer offline while preserving its last Inbox and layout snapshots.
     pub fn set_computer_offline(&self, environment_id: &str, offline: ComputerOfflineState) {
         {
@@ -2219,7 +2226,7 @@ pub fn bot_route(bot_id: &str, environment_id: &str) -> String {
     format!("/?{query}")
 }
 
-/// The problem of a feature of this computer, the only one whose features the sidebar follows.
+/// The problem of a feature of this computer, the only one whose problems the sidebar shows.
 fn own_problem(state: &ProjectionState, feature: Feature) -> Option<FeatureProblem> {
     let own = state
         .computers
@@ -2545,6 +2552,41 @@ mod bots_projection_tests {
         // Cloud bot is unaffected by local computer offline.
         assert_eq!(bots.active_bots[1].offline_computer_name, None);
         assert_eq!(bots.active_bots[1].offline_queue_count, 0);
+    }
+
+    #[test]
+    fn bots_of_every_computer_are_listed_until_the_computer_leaves() {
+        let proj = WorkbenchProjection::new();
+        proj.set_shell_flags("connected", true, false);
+        for (id, is_self) in [("env-other", false), ("env-local", true)] {
+            proj.upsert_computer(ComputerMetadataInput {
+                environment_id: id.into(),
+                name: id.into(),
+                is_self,
+                online: true,
+                ..Default::default()
+            });
+        }
+        proj.set_computer_bots(
+            "env-other",
+            vec![sample_bot("nova", "Nova", "active", "local")],
+        );
+        proj.set_computer_bots(
+            "env-local",
+            vec![sample_bot("iris", "Iris", "active", "local")],
+        );
+        let routes = || -> Vec<String> {
+            let bots = proj.sidebar_bots().active_bots;
+            bots.into_iter().map(|bot| bot.route).collect()
+        };
+        assert_eq!(
+            routes(),
+            ["/?bot=iris&env=env-local", "/?bot=nova&env=env-other"]
+        );
+
+        proj.remove_computer("env-other");
+        assert_eq!(routes(), ["/?bot=iris&env=env-local"]);
+        assert_eq!(proj.palette_index().bots.len(), 1);
     }
 }
 
