@@ -68,7 +68,6 @@ pub struct ScratchSnapshot {
     pub pending_input_bytes: u32,
     /// Whether the current root has a live cached Scratch session.
     pub has_live_session: bool,
-    pub revision: u64,
 }
 
 /// Outcome of the native `Open as pane` flow (`SIGO-1189`; `SIGO-1191` binds the UI).
@@ -98,4 +97,61 @@ pub enum ScratchPhase {
     #[serde(rename = "needs_space")]
     #[prop(rename = "needs_space")]
     NeedsSpace,
+}
+
+impl Default for ScratchSnapshot {
+    fn default() -> Self {
+        sigo_scratch_client::ScratchCore::default()
+            .snapshot()
+            .into()
+    }
+}
+
+impl From<sigo_scratch_client::ScratchSnapshot> for ScratchSnapshot {
+    fn from(snapshot: sigo_scratch_client::ScratchSnapshot) -> Self {
+        use sigo_scratch_client::ScratchPhase as Phase;
+        Self {
+            open: snapshot.open,
+            phase: match snapshot.phase {
+                Phase::Hidden => ScratchPhase::Hidden,
+                Phase::Opening => ScratchPhase::Opening,
+                Phase::Ready => ScratchPhase::Ready,
+                Phase::CoreLost => ScratchPhase::CoreLost,
+                Phase::Error => ScratchPhase::Error,
+                Phase::NeedsSpace => ScratchPhase::NeedsSpace,
+            },
+            pane_id: snapshot.pane_id.into(),
+            terminal_id: snapshot.terminal_id.into(),
+            root: snapshot.root,
+            name: snapshot.name,
+            heading: snapshot.heading,
+            zoomed: snapshot.zoomed,
+            focus_target: snapshot.focus_target,
+            paste_menu_enabled: snapshot.controls.paste_menu_enabled,
+            search_command_enabled: snapshot.controls.search_command_enabled,
+            search_open: snapshot.search_open,
+            observing: false,
+            paste_generation: snapshot.paste_generation,
+            generation: snapshot.generation,
+            error: snapshot.error,
+            recovery_action: snapshot.recovery_action,
+            root_source: snapshot.root_source,
+            space_id: snapshot.space_id.into(),
+            foreground_busy: snapshot.availability.foreground_busy,
+            can_open: snapshot.availability.can_open,
+            disabled_reason: snapshot.disabled_reason,
+            needs_space: snapshot.phase == Phase::NeedsSpace,
+            open_as_pane_busy: snapshot.placement == sigo_scratch_client::PlacementPhase::Placing,
+            height_ratio: snapshot.height_ratio,
+            height_px: snapshot.height_px,
+            stage_width_px: snapshot.stage_width_px,
+            stage_height_px: snapshot.stage_height_px,
+            sheet_width_px: snapshot.sheet_width_px,
+            sheet_height_px: snapshot.sheet_height_px,
+            cols: snapshot.cols,
+            rows: snapshot.rows,
+            pending_input_bytes: snapshot.pending_input_bytes,
+            has_live_session: snapshot.availability.has_live_session,
+        }
+    }
 }

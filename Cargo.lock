@@ -4072,6 +4072,15 @@ dependencies = [
 [[package]]
 name = "sigo-scratch-client"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-environment-client",
+ "sigo-layout-client",
+ "sigo-platform",
+ "sigo-types",
+]
 
 [[package]]
 name = "sigo-service-client"
