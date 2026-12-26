@@ -1,9 +1,9 @@
 use super::{
-    BranchIntent, CoreSession, CoreTerminal, Digest, EnterWorktreeResponse, GitCatalog,
-    HERDR_SPACE_LABEL, HERDR_TAB_LABEL, HashMap, HashSet, Sha256, StatusCode, TerminalListParams,
-    TerminalState, Trailer, Value, VersionedSnapshot, WorktreeBranchPlanKind, WorktreeIntent,
-    WorktreeIntentKind, checkout_worktree, codes, compute_branch_intent, git_location,
-    layout_shows_terminal, read_git_catalog,
+    BranchIntent, CheckoutError, CoreSession, CoreTerminal, Digest, EnterWorktreeResponse,
+    GitCatalog, HERDR_SPACE_LABEL, HERDR_TAB_LABEL, HashMap, HashSet, Sha256, StatusCode,
+    TerminalListParams, TerminalState, Trailer, Value, VersionedSnapshot, WorktreeBranchPlanKind,
+    WorktreeIntent, WorktreeIntentKind, checkout_worktree, codes, compute_branch_intent,
+    git_location, layout_shows_terminal, read_git_catalog,
 };
 
 pub(super) async fn resolve_or_create_branch_checkout(
@@ -77,7 +77,7 @@ pub(super) async fn resolve_or_create_branch_checkout(
         ));
     }
 
-    let _ = checkout_worktree(
+    let checked_out = checkout_worktree(
         &catalog.source.checkout,
         &target_path,
         branch,
@@ -115,7 +115,10 @@ pub(super) async fn resolve_or_create_branch_checkout(
         _ => Err(Trailer::error(
             StatusCode::FailedPrecondition,
             codes::WORKTREE_FAILED,
-            "Git could not create the checkout.",
+            match checked_out {
+                Err(refused @ CheckoutError::Refused(_)) => refused.to_string(),
+                _ => "Git could not create the checkout.".to_owned(),
+            },
         )),
     }
 }

@@ -127,16 +127,19 @@ impl RoutinesServiceState {
             .unwrap_or_default();
         let raw_body_text = String::from_utf8_lossy(&raw_body_bytes).into_owned();
 
-        // 3. Verify optional HMAC-SHA-256 signature (fail-closed).
-        if let Some(ref secret) = endpoint.hmac_secret
-            && verify_webhook_hmac(
+        // 3. Verify optional HMAC-SHA-256 signature (fail-closed). A Bot that moved here has left
+        // its secret behind, and nothing can be verified until the user enters it again.
+        let rejected = match endpoint.hmac_secret {
+            Some(ref secret) => verify_webhook_hmac(
                 &raw_body_bytes,
                 &plaintext.headers,
                 secret.expose_secret(),
                 endpoint.hmac_header.as_deref(),
             )
-            .is_err()
-        {
+            .is_err(),
+            None => requires_hmac(&routine),
+        };
+        if rejected {
             let store = self.store.clone();
             let delivery_id = delivery.delivery_id.clone();
             let routine_id = routine.id.clone();

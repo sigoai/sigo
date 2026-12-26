@@ -92,8 +92,10 @@ export {
   type ConnectServicesSettingDetails,
   type FirstPartyConnectorId,
   type McpFrozenManifest,
+  type McpDriftKind,
   type McpFrozenTool,
   type McpManifestDiff,
   type McpToolDriftItem,
   type McpToolDriftKind,
 } from "./contract/types.ts";
+export { revealHiddenCharacters } from "./contract/display-text.ts";

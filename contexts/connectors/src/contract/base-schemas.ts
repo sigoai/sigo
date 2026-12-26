@@ -6,6 +6,7 @@ import {
   CONNECTOR_EFFECT_CLASSES,
   CONNECTOR_KINDS,
   FIRST_PARTY_CONNECTOR_IDS,
+  MCP_DRIFT_KINDS,
   type ConnectionGrant,
   type ConnectionGrantLevel,
   type ConnectionStatus,
@@ -65,10 +66,13 @@ export const mcpFrozenToolSchema: z.ZodType<McpFrozenTool> = z.object({
   effect: connectorEffectClassSchema,
   enabled: z.boolean(),
   drifted: z.boolean(),
+  // A kind that a newer Host daemon adds counts as none, so the rest of the manifest stays readable.
+  driftKind: z.enum(MCP_DRIFT_KINDS).optional().catch(undefined),
   driftSummary: z.string().max(400).optional(),
   liveDescription: z.string().max(4000).optional(),
   liveInputSchema: z.record(z.string(), z.unknown()).optional(),
   liveSchemaHash: z.string().min(16).max(128).optional(),
+  liveEffect: connectorEffectClassSchema.optional(),
 });
 
 export const mcpFrozenManifestSchema: z.ZodType<McpFrozenManifest> = z.object({
@@ -81,15 +85,18 @@ export const mcpFrozenManifestSchema: z.ZodType<McpFrozenManifest> = z.object({
   lastCheckedAt: z.number().int(),
   hasDrift: z.boolean(),
   tools: z.array(mcpFrozenToolSchema),
+  liveManifestHash: z.string().min(16).max(128).optional(),
 });
 
 export const mcpToolDriftItemSchema: z.ZodType<McpToolDriftItem> = z.object({
   toolName: z.string().min(1).max(160),
-  kind: z.enum(["added", "removed", "description_changed", "schema_changed"]),
+  kind: z.enum(["added", "removed", "description_changed", "schema_changed", "effect_changed"]),
   frozenDescription: z.string().max(4000).optional(),
   liveDescription: z.string().max(4000).optional(),
   frozenSchemaHash: z.string().max(128).optional(),
   liveSchemaHash: z.string().max(128).optional(),
+  frozenEffect: connectorEffectClassSchema.optional(),
+  liveEffect: connectorEffectClassSchema.optional(),
 });
 
 export const mcpManifestDiffSchema: z.ZodType<McpManifestDiff> = z.object({

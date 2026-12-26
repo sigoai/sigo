@@ -39,7 +39,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - name: Verify NSH Desktop tag version and source commit
@@ -79,6 +79,11 @@ jobs:
       contents: read
     runs-on: macos-15
     timeout-minutes: 120
+    # Later jobs share this run's artifact storage, so publication trusts these outputs only.
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      archive-sha256: ${{ steps.record.outputs.archive-sha256 }}
+      manifest-sha256: ${{ steps.record.outputs.manifest-sha256 }}
     env:
       VERSION: ${{ needs.release-tag.outputs.version || inputs.version || '0.1.0' }}
       TARGET: aarch64-apple-darwin
@@ -90,9 +95,11 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          playwright-cache: "false"
+          cache: "false"
       - uses: ./.github/actions/setup-herdr-core
       - uses: ./.github/actions/setup-nsh
+        with:
+          cache: "false"
       - name: Require a rehearsal version that upgrades every published one
         if: github.event_name != 'push' && inputs.signed-rehearsal
         run: |
@@ -145,26 +152,34 @@ jobs:
             --mode release \
             --expected-version "$VERSION"
       - name: Record verified release artifacts
+        id: record
         env:
           SOURCE_COMMIT: ${{ needs.release-tag.outputs.commit || github.sha }}
         run: |
           node --input-type=module <<'JS'
           import { createHash } from "node:crypto";
-          import { readFileSync, writeFileSync } from "node:fs";
+          import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
           import { join } from "node:path";
           const { VERSION: version, SOURCE_COMMIT: commit, GITHUB_REF_NAME: tag,
             GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: run } = process.env;
           const dir = ".scratch/desktop-nsh-package/release";
+          const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
           const files = ["dmg", "tar.gz", "tar.gz.sha256"].map((extension) => {
             const name = `Sigo-${version}-macos-aarch64.${extension}`;
             const bytes = readFileSync(join(dir, name));
-            return { name, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+            return { name, size: bytes.length, sha256: sha256(bytes) };
           });
-          writeFileSync(join(dir, "release-manifest.json"), JSON.stringify({
+          const manifest = JSON.stringify({
             version, commit, tag, workflow: `${server}/${repo}/actions/runs/${run}`, files,
-          }, null, 2) + "\n");
+          }, null, 2) + "\n";
+          writeFileSync(join(dir, "release-manifest.json"), manifest);
+          const archive = files.find(({ name }) => name.endsWith(".tar.gz"));
+          const outputs = `archive-sha256=${archive.sha256}\nmanifest-sha256=${sha256(manifest)}\n`;
+          appendFileSync(process.env.GITHUB_OUTPUT, outputs);
+          process.stdout.write(outputs);
           JS
       - name: Upload verified macOS arm64 NSH package set
+        id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: desktop-nsh-${{ github.event_name == 'push' && 'release' || inputs.signed-rehearsal && 'rehearsal' || 'preview' }}-macos-aarch64
@@ -231,15 +246,18 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          playwright-cache: "false"
+          cache: "false"
       - uses: ./.github/actions/setup-herdr-core
       - uses: ./.github/actions/setup-nsh
+        with:
+          cache: "false"
       - name: Build workspace packages for local Relay/account fixture
         run: pnpm exec turbo run build --filter=@sigo/server... --filter=@sigo/relay-worker... --filter=@sigo/web...
       - name: Download verified signed release candidate package
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: desktop-nsh-release-macos-aarch64
+          artifact-ids: ${{ needs.package-macos-arm64.outputs.artifact-id }}
+          merge-multiple: true
           path: nsh-artifacts
       - name: Verify signed release candidate archive and extract signed app
         env:
@@ -341,24 +359,28 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          playwright-cache: "false"
+          cache: "false"
       - uses: ./.github/actions/setup-herdr-core
       - name: Download the signed candidate
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: desktop-nsh-${{ github.event_name == 'push' && 'release' || 'rehearsal' }}-macos-aarch64
+          artifact-ids: ${{ needs.package-macos-arm64.outputs.artifact-id }}
+          merge-multiple: true
           path: nsh-artifacts
       - name: Verify and extract the signed candidate
         env:
           SIGO_DESKTOP_SIGNED: "true"
+          ARCHIVE_SHA256: ${{ needs.package-macos-arm64.outputs.archive-sha256 }}
+          MANIFEST_SHA256: ${{ needs.package-macos-arm64.outputs.manifest-sha256 }}
         run: |
           set -euo pipefail
           archive="nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz"
-          name=$(basename "$archive")
-          sha256=$(shasum -a 256 "$archive" | cut -d ' ' -f 1)
-          jq -e --arg version "$VERSION" --arg commit "$COMMIT" --arg name "$name" --arg sha256 "$sha256" \
-            '.version == $version and .commit == $commit and
-             any(.files[]; .name == $name and .sha256 == $sha256)' nsh-artifacts/release-manifest.json
+          shasum -a 256 --check --strict <<EOF
+          $ARCHIVE_SHA256  $archive
+          $MANIFEST_SHA256  nsh-artifacts/release-manifest.json
+          EOF
+          jq -e --arg version "$VERSION" --arg commit "$COMMIT" \
+            '.version == $version and .commit == $commit' nsh-artifacts/release-manifest.json
           mkdir -p .scratch/desktop-upgrade-gate/app
           tar -xzf "$archive" -C .scratch/desktop-upgrade-gate/app
           bash apps/desktop/scripts/verify-nsh-bundle.sh \
@@ -432,6 +454,7 @@ jobs:
       contents: write
     env:
       VERSION: ${{ needs.release-tag.outputs.version }}
+      ARCHIVE_SHA256: ${{ needs.package-macos-arm64.outputs.archive-sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -441,11 +464,22 @@ jobs:
         with:
           rust: "false"
           terminal-vt: "false"
-          playwright-cache: "false"
+          cache: "false"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: desktop-nsh-release-macos-aarch64
+          artifact-ids: ${{ needs.package-macos-arm64.outputs.artifact-id }}
+          merge-multiple: true
           path: nsh-artifacts
+      # The manifest digest also binds the DMG, which the installer publication checks against it.
+      - name: Verify the package set against its build job
+        env:
+          MANIFEST_SHA256: ${{ needs.package-macos-arm64.outputs.manifest-sha256 }}
+        run: |
+          set -euo pipefail
+          shasum -a 256 --check --strict <<EOF
+          $ARCHIVE_SHA256  nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz
+          $MANIFEST_SHA256  nsh-artifacts/release-manifest.json
+          EOF
       - if: needs.release-tag.outputs.version != '0.1.30'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -470,6 +504,7 @@ jobs:
           node apps/desktop/scripts/publish-nsh-update.ts stage \
             --version "$VERSION" \
             --archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz" \
+            --archive-sha256 "$ARCHIVE_SHA256" \
             --out "nsh-stage" \
             --base-url "https://updates.sigo.sh"
       - name: Prepare versioned NSH update objects
@@ -485,6 +520,7 @@ jobs:
           node apps/desktop/scripts/publish-nsh-update.ts publish \
             --version "$VERSION" \
             --archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz" \
+            --archive-sha256 "$ARCHIVE_SHA256" \
             --manifest "nsh-stage/latest.json" \
             --signature "nsh-stage/latest.json.sig" \
             --public-key "$SIGO_DESKTOP_UPDATE_PUBLIC_KEY" \
@@ -505,6 +541,7 @@ jobs:
           node apps/desktop/scripts/publish-nsh-update.ts publish \
             --version "$VERSION" \
             --archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz" \
+            --archive-sha256 "$ARCHIVE_SHA256" \
             --manifest "nsh-stage/latest.json" \
             --signature "nsh-stage/latest.json.sig" \
             --public-key "$SIGO_DESKTOP_UPDATE_PUBLIC_KEY" \

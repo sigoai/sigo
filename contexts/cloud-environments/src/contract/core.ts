@@ -56,6 +56,9 @@ export const RELAY_WEBHOOK_DRAIN = "webhook:drain";
 export const RELAY_PREVIEW_REQUEST = "preview:req ";
 export const RELAY_PREVIEW_RESPONSE = "preview:res ";
 
+/** Header carrying the `snapshotReadToken` of a device that reads Bot snapshots. */
+export const SNAPSHOT_READ_TOKEN_HEADER = "X-Sigo-Snapshot-Read-Token";
+
 /** Header carrying the billing/admin secret required for `PUT /v1/cloud/plan`. */
 export const CLOUD_ADMIN_SECRET_HEADER = "X-Sigo-Cloud-Admin-Secret";
 

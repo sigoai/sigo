@@ -39,12 +39,12 @@ jobs:
       mobile-bundle-shards: ${{ steps.scope.outputs.mobile-bundle-shards }}
       sigo-bin-platforms: ${{ steps.scope.outputs.sigo-bin-platforms }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # A PR checks out its merge commit, whose first parent is the base branch.
           fetch-depth: 2
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - id: scope
@@ -66,7 +66,7 @@ jobs:
       TURBO_TEAM: sigo
       TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Full history keeps origin/main available for `pnpm proto:breaking` and
           # `pnpm check:sync-contract` and `pnpm check:migration-lock`.
@@ -103,7 +103,7 @@ jobs:
       TURBO_TEAM: sigo
       TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -128,7 +128,7 @@ jobs:
       matrix:
         platform: ${{ fromJSON(needs.plan.outputs.mobile-bundle-shards) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -162,13 +162,13 @@ jobs:
     env:
       SIGO_RUST_AFFECTED_BASE: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.force != 'true') && 'HEAD^1' || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # PRs check out a merge commit whose first parent (HEAD^1) is the base branch.
           fetch-depth: 2
           persist-credentials: false
       # Node only runs the check scripts and the libghostty-vt build; no Rust crate or test here needs npm packages.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-rust
@@ -184,13 +184,13 @@ jobs:
         name: Resolve affected macOS-specific Rust crates
         run: node tooling/check/rust-check.mjs --macos --plan-only --github-output
       - if: steps.rust-plan.outputs.macos == 'true'
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: cargo-nextest
       # sccache does not cover this Zig build, and every crate that uses sigo-vt waits for it.
       - name: Cache the native libghostty-vt archive
         if: steps.rust-plan.outputs.macos == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/sigo/ghostty-native
           key: ghostty-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tooling/ghostty/**') }}
@@ -220,7 +220,7 @@ jobs:
       TURBO_TEAM: sigo
       TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # PRs check out a merge commit whose first parent (HEAD^1) is the base branch.
           fetch-depth: 2
@@ -236,7 +236,7 @@ jobs:
         run: node tooling/check/rust-check.mjs --plan-only --github-output
       - name: Install Rust test tools
         if: steps.rust-plan.outputs.work == 'true'
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: cargo-deny,cargo-nextest,cargo-machete,mold
       - name: Enable mold linker for Linux host dev/test builds
@@ -264,7 +264,7 @@ jobs:
           secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
       - name: Cache C sys crate build script outputs
         if: steps.rust-plan.outputs.work == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             target/debug/build/aws-lc-sys-*
@@ -333,7 +333,7 @@ jobs:
       TURBO_TEAM: sigo
       TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -355,7 +355,7 @@ jobs:
       TURBO_TEAM: sigo
       TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -392,7 +392,7 @@ jobs:
       TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
       CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -437,7 +437,7 @@ jobs:
       TURBO_TEAM: sigo
       TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -475,7 +475,7 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -500,10 +500,10 @@ jobs:
     env:
       TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-rust
@@ -521,7 +521,7 @@ jobs:
           sccache-secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
           check-size-budget: "true"
           require-bloat: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sigo-bin-${{ matrix.os }}
           path: target/release/sigo
@@ -547,7 +547,7 @@ jobs:
       TURBO_TEAM: sigo
       TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -558,7 +558,7 @@ jobs:
           terminal-vt: ${{ matrix.os == 'ubuntu-24.04' && 'true' || 'false' }}
           playwright-cache: "false"
       - name: Download prepared sigo release binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: sigo-bin-${{ matrix.os }}
           path: target/release
@@ -648,7 +648,7 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.e2e-shards) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -657,7 +657,7 @@ jobs:
           playwright-image: "true"
       - uses: ./.github/actions/setup-playwright-image
       - name: Download prepared sigo release binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: sigo-bin-ubuntu-24.04
           path: target/release
@@ -676,14 +676,14 @@ jobs:
         with:
           job: e2e
           shard: ${{ matrix.shard }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() && github.event_name == 'schedule' }}
         with:
           name: design-shots-${{ matrix.shard }}
           path: .scratch/design-shots/
           if-no-files-found: ignore
       # Failed tests keep a trace under test-results/ (playwright.config.ts); upload it for diagnosis.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: e2e-results-${{ matrix.shard }}
@@ -705,7 +705,7 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -716,7 +716,7 @@ jobs:
       # Gallery bundles UI source with generated workspace library exports.
       - run: pnpm turbo run build --filter=@sigo/web^... --filter=@sigo/bots...
       - run: node tooling/check/run-ci-test-suite.mjs gallery-linux
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: gallery-linux-diffs
@@ -739,7 +739,7 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -748,7 +748,7 @@ jobs:
           playwright-image: "true"
       - uses: ./.github/actions/setup-playwright-image
       - run: pnpm turbo run build --filter=@sigo/web^... --filter=@sigo/bots...
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: contains(fromJSON(needs.plan.outputs.jobs), 'e2e')
         with:
           pattern: design-shots-*
@@ -758,7 +758,7 @@ jobs:
         run: |
           pnpm -s design:conformance --platform web,desktop --out .scratch/design-conformance --shots .scratch/design-shots | tee conformance.txt
           head -n 1 conformance.txt >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}
         with:
           name: design-conformance
@@ -786,13 +786,13 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.e2e-real-core-shards) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install chromium
       - name: Download prepared sigo release binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: sigo-bin-macos-15
           path: target/release
@@ -811,7 +811,7 @@ jobs:
         with:
           job: e2e-real-core
           shard: ${{ matrix.shard }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: e2e-real-core-results-${{ matrix.shard }}
@@ -835,7 +835,7 @@ jobs:
     env:
       TURBO_CACHE: "local:,remote:"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -872,13 +872,13 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: >-
           needs.plan.result == 'success' &&
           (contains(fromJSON(needs.plan.outputs.jobs), 'test-web') ||

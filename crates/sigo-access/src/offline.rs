@@ -55,6 +55,11 @@ impl OfflineAccess {
         self.store.revoked_devices()
     }
 
+    /// Advances with every revocation; a secret shared with Trusted devices is stale when it differs.
+    pub fn revocation_epoch(&self) -> Result<i64, AccessError> {
+        self.store.revocation_epoch()
+    }
+
     pub fn trusted_device_count(&self) -> u32 {
         self.store.trusted_device_count()
     }

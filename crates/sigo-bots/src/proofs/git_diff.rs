@@ -1,16 +1,14 @@
 //! Hardened read-only Git worktree diff capture for Delivery Proofs (ADR-0009, ADR-0038).
 //!
-//! Executes `git` with external diff/textconv/hooks/fsmonitor disabled, bounded stdout, and strict
-//! per-command timeouts. Never panics or mutates repository state; returns `unavailable = true`
+//! Uses the shared hardened Git runner with bounded stdout and strict per-command timeouts. Never panics or mutates repository state; returns `unavailable = true`
 //! on timeout or unexpected git failures.
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::io::AsyncReadExt;
-use tokio::process::Command;
+use sigo_host_core::git_support::{GitReadScope, GitRunOutcome, run_scoped_readonly_git};
+use tokio::sync::watch;
 
 use super::BotProofFileChange;
 
@@ -75,87 +73,45 @@ fn unavailable_diff(reason: CapturedWorktreeDiffUnavailableReason) -> CapturedWo
     }
 }
 
-enum GitRunOutcome {
+enum GitRun {
     Ok(String),
     Failed(String),
     Timeout,
 }
 
-async fn run_readonly_git(cwd: &Path, args: &[&str], timeout_ms: u64) -> GitRunOutcome {
-    let mut cmd = Command::new("git");
-    cmd.current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_EXTERNAL_DIFF", "")
-        .env("GIT_DIFF_OPTS", "")
-        .args([
-            "--no-optional-locks",
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "diff.external=",
-            "-c",
-            "core.pager=cat",
-            "-c",
-            "protocol.ext.allow=never",
-        ])
-        .args(args);
-
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(err) => return GitRunOutcome::Failed(err.to_string()),
-    };
-
-    let mut stdout_pipe = child.stdout.take();
-    let mut stderr_pipe = child.stderr.take();
-
-    let run_future = async {
-        let out_fut = async {
-            let mut buf = Vec::new();
-            if let Some(ref mut pipe) = stdout_pipe {
-                let mut limited = pipe.take((MAX_BUFFER_BYTES + 1) as u64);
-                let _ = limited.read_to_end(&mut buf).await;
-            }
-            buf
-        };
-        let err_fut = async {
-            let mut buf = Vec::new();
-            if let Some(ref mut pipe) = stderr_pipe {
-                let mut limited = pipe.take(64 * 1024);
-                let _ = limited.read_to_end(&mut buf).await;
-            }
-            buf
-        };
-        let (stdout_bytes, stderr_bytes) = tokio::join!(out_fut, err_fut);
-        let status = child.wait().await;
-        (stdout_bytes, stderr_bytes, status)
-    };
-
-    match tokio::time::timeout(Duration::from_millis(timeout_ms.max(1)), run_future).await {
-        Err(_) => {
-            let _ = child.kill().await;
-            GitRunOutcome::Timeout
+async fn run_readonly_git(cwd: &Path, args: &[&str], timeout_ms: u64) -> GitRun {
+    let (_keep_open, mut cancel) = watch::channel(false);
+    let outcome = run_scoped_readonly_git(
+        GitReadScope::RepositoryConfig,
+        args,
+        cwd,
+        None,
+        MAX_BUFFER_BYTES,
+        Duration::from_millis(timeout_ms.max(1)),
+        &mut cancel,
+    )
+    .await;
+    match outcome {
+        GitRunOutcome::Success { stdout, .. } => {
+            GitRun::Ok(String::from_utf8_lossy(&stdout).into_owned())
         }
-        Ok((stdout_bytes, stderr_bytes, Ok(status))) => {
-            if stdout_bytes.len() > MAX_BUFFER_BYTES {
-                return GitRunOutcome::Failed("git stdout exceeded buffer limit".to_owned());
-            }
-            if status.success() {
-                GitRunOutcome::Ok(String::from_utf8_lossy(&stdout_bytes).into_owned())
-            } else {
-                GitRunOutcome::Failed(String::from_utf8_lossy(&stderr_bytes).into_owned())
-            }
+        GitRunOutcome::Failed { stderr, .. } => {
+            GitRun::Failed(String::from_utf8_lossy(&stderr).into_owned())
         }
-        Ok((_, _, Err(err))) => GitRunOutcome::Failed(err.to_string()),
+        GitRunOutcome::Timeout => GitRun::Timeout,
+        GitRunOutcome::MaxBufferExceeded => {
+            GitRun::Failed("git stdout exceeded buffer limit".to_owned())
+        }
+        GitRunOutcome::SpawnFailed | GitRunOutcome::Cancelled => {
+            GitRun::Failed("git did not run".to_owned())
+        }
     }
+}
+
+/// Whether Git found no work tree here: no repository, or only a bare one, which is not used.
+fn is_outside_work_tree(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("not a git repository") || lower.contains("cannot use bare repository")
 }
 
 fn is_binary_buffer(buf: &[u8]) -> bool {
@@ -242,28 +198,24 @@ pub(crate) async fn capture_worktree_diff(
     )
     .await;
     match inside {
-        GitRunOutcome::Ok(stdout) if stdout.trim() == "true" => {}
-        GitRunOutcome::Ok(_) => return empty_diff(),
-        GitRunOutcome::Failed(stderr)
-            if stderr.to_ascii_lowercase().contains("not a git repository") =>
-        {
-            return empty_diff();
-        }
-        GitRunOutcome::Timeout => {
+        GitRun::Ok(stdout) if stdout.trim() == "true" => {}
+        GitRun::Ok(_) => return empty_diff(),
+        GitRun::Failed(stderr) if is_outside_work_tree(&stderr) => return empty_diff(),
+        GitRun::Timeout => {
             return unavailable_diff(CapturedWorktreeDiffUnavailableReason::Timeout);
         }
-        GitRunOutcome::Failed(_) => {
+        GitRun::Failed(_) => {
             return unavailable_diff(CapturedWorktreeDiffUnavailableReason::Failed);
         }
     }
 
     let has_head =
         match run_readonly_git(cwd, &["rev-parse", "--verify", "HEAD"], options.timeout_ms).await {
-            GitRunOutcome::Ok(_) => true,
-            GitRunOutcome::Timeout => {
+            GitRun::Ok(_) => true,
+            GitRun::Timeout => {
                 return unavailable_diff(CapturedWorktreeDiffUnavailableReason::Timeout);
             }
-            GitRunOutcome::Failed(_) => false,
+            GitRun::Failed(_) => false,
         };
 
     let numstat_args: Vec<&str> = if has_head {
@@ -278,11 +230,11 @@ pub(crate) async fn capture_worktree_diff(
         vec!["diff", "--no-ext-diff", "--no-textconv", "--numstat"]
     };
     let numstat_stdout = match run_readonly_git(cwd, &numstat_args, options.timeout_ms).await {
-        GitRunOutcome::Ok(s) => s,
-        GitRunOutcome::Timeout => {
+        GitRun::Ok(s) => s,
+        GitRun::Timeout => {
             return unavailable_diff(CapturedWorktreeDiffUnavailableReason::Timeout);
         }
-        GitRunOutcome::Failed(_) => {
+        GitRun::Failed(_) => {
             return unavailable_diff(CapturedWorktreeDiffUnavailableReason::Failed);
         }
     };
@@ -300,11 +252,11 @@ pub(crate) async fn capture_worktree_diff(
     };
     let name_status_stdout =
         match run_readonly_git(cwd, &name_status_args, options.timeout_ms).await {
-            GitRunOutcome::Ok(s) => s,
-            GitRunOutcome::Timeout => {
+            GitRun::Ok(s) => s,
+            GitRun::Timeout => {
                 return unavailable_diff(CapturedWorktreeDiffUnavailableReason::Timeout);
             }
-            GitRunOutcome::Failed(_) => {
+            GitRun::Failed(_) => {
                 return unavailable_diff(CapturedWorktreeDiffUnavailableReason::Failed);
             }
         };
@@ -316,11 +268,11 @@ pub(crate) async fn capture_worktree_diff(
     )
     .await
     {
-        GitRunOutcome::Ok(s) => s,
-        GitRunOutcome::Timeout => {
+        GitRun::Ok(s) => s,
+        GitRun::Timeout => {
             return unavailable_diff(CapturedWorktreeDiffUnavailableReason::Timeout);
         }
-        GitRunOutcome::Failed(_) => {
+        GitRun::Failed(_) => {
             return unavailable_diff(CapturedWorktreeDiffUnavailableReason::Failed);
         }
     };
@@ -403,11 +355,11 @@ pub(crate) async fn capture_worktree_diff(
             vec!["diff", "--no-ext-diff", "--no-textconv", "--", &entry.path]
         };
         let patch = match run_readonly_git(cwd, &patch_args, options.timeout_ms).await {
-            GitRunOutcome::Ok(s) => s,
-            GitRunOutcome::Timeout => {
+            GitRun::Ok(s) => s,
+            GitRun::Timeout => {
                 return unavailable_diff(CapturedWorktreeDiffUnavailableReason::Timeout);
             }
-            GitRunOutcome::Failed(_) => {
+            GitRun::Failed(_) => {
                 return unavailable_diff(CapturedWorktreeDiffUnavailableReason::Failed);
             }
         };
@@ -614,5 +566,41 @@ mod tests {
         assert!(!trap_file.exists(), "diff.external trap MUST NOT execute");
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Capturing a proof never runs a command that the repository config names (SIGO-1260).
+    #[tokio::test]
+    async fn proof_capture_does_not_run_repository_commands() {
+        let base = std::env::temp_dir().join(format!("sigo-proof-hostile-{}", Uuid::new_v4()));
+        let repo = base.join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        git_sync(&repo, &["init"]);
+        fs::write(repo.join("app.txt"), "one\n").unwrap();
+        fs::write(repo.join(".gitattributes"), "*.txt filter=trap diff=trap\n").unwrap();
+        git_sync(&repo, &["add", "."]);
+        git_sync(&repo, &["commit", "-m", "initial"]);
+        let marker = |name: &str| base.join(format!("ran-{name}"));
+        for (key, name, then) in [
+            ("filter.trap.clean", "clean", "cat"),
+            ("diff.external", "external", "true"),
+            ("diff.trap.textconv", "textconv", "cat"),
+            ("core.fsmonitor", "fsmonitor", "false"),
+        ] {
+            let command = format!("touch '{}'; {then}", marker(name).display());
+            git_sync(&repo, &["config", key, &command]);
+        }
+        fs::write(repo.join("app.txt"), "two\n").unwrap();
+
+        let captured = capture_worktree_diff(&repo, CaptureWorktreeDiffOptions::default()).await;
+        assert!(!captured.unavailable);
+        let [file] = captured.files.as_slice() else {
+            panic!("one changed file expected: {:?}", captured.files);
+        };
+        assert_eq!((file.path.as_str(), file.add, file.del), ("app.txt", 1, 1));
+        assert!(file.diff.as_deref().unwrap().contains("+two"));
+        let mut ran = ["clean", "external", "textconv", "fsmonitor"].to_vec();
+        ran.retain(|name| marker(name).exists());
+        assert!(ran.is_empty(), "commands ran: {ran:?}");
+        fs::remove_dir_all(&base).unwrap();
     }
 }

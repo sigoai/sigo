@@ -264,6 +264,7 @@ export const accountBotPresenceSnapshots: Table<
     keyId: Text<"key_id">;
     ciphertext: NotNull<Text<"ciphertext">>;
     updatedAt: NotNull<Timestamp<"updated_at">>;
+    readTokenHash: Text<"read_token_hash">;
   }
 > = sqliteTable(
   "account_bot_presence_snapshots",
@@ -274,6 +275,8 @@ export const accountBotPresenceSnapshots: Table<
     keyId: text("key_id"),
     ciphertext: text("ciphertext").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
+    /** SHA-256 of the token that a device presents to read snapshots. `null` from an earlier daemon. */
+    readTokenHash: text("read_token_hash"),
   },
   (table) => [primaryKey({ columns: [table.accountId, table.environmentId] })],
 );

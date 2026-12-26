@@ -36,7 +36,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         marks: &['\u{276f}', '>'],
         examples: &["Try \""],
         suggests: true,
-        command_heads: &[],
+        command_box: None,
     },
     keys: KeyFacts {
         focus: None,

@@ -742,6 +742,14 @@ fn validate_webhook_input(wh: &WebhookTriggerInput) -> Result<(), Trailer> {
     Ok(())
 }
 
+/// Whether deliveries of this routine are signed, also while the secret itself is missing.
+fn requires_hmac(routine: &RoutineSummary) -> bool {
+    matches!(
+        routine.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
+        Some(TriggerOneof::Webhook(webhook)) if webhook.has_hmac_secret
+    )
+}
+
 fn is_valid_bot_id(id: &str) -> bool {
     BotId::try_from(id.to_owned()).is_ok()
 }

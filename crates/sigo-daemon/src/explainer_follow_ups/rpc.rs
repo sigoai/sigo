@@ -13,7 +13,7 @@ use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger, trusted_exe
 use crate::explainer_follow_ups::ExplainerDeps;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
-use sigo_host_core::git_support::build_hardened_readonly_git_args;
+use sigo_host_core::git_support::{NO_FETCH_ENV, build_hardened_readonly_git_args};
 use sigo_inbox::AgentContext;
 
 /// Generated `sigo.explainers.v1.ExplainerService` implementation mounted on `DaemonRouter`
@@ -158,7 +158,8 @@ async fn current_repo_head(repo: &Path) -> Option<String> {
     }
     command
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0");
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .envs(NO_FETCH_ENV.iter().copied());
     let output = tokio::time::timeout(Duration::from_secs(3), command.output())
         .await
         .ok()?

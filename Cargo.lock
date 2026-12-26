@@ -3770,6 +3770,7 @@ version = "0.1.0"
 dependencies = [
  "rusqlite",
  "serde_json",
+ "sigo-access",
  "sigo-bots",
  "sigo-channel",
  "sigo-connectors",
@@ -3987,6 +3988,7 @@ dependencies = [
  "sigo-store",
  "sigo-terminal-streams",
  "sigo-types",
+ "thiserror",
  "tokio",
  "tokio-util",
  "tracing",

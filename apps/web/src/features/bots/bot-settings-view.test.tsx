@@ -1,5 +1,5 @@
 import { createDefaultBotGuardrails, type BotDocument, type BotSummary } from "@sigo/bots/contract";
-import { render as renderView, screen } from "@testing-library/react";
+import { render as renderView, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { describe, expect, test, vi } from "vitest";
@@ -128,6 +128,15 @@ describe("BotHomePanel settings view (DeskBotChat panel=settings)", () => {
     expect(confirm.textContent).toContain("Delete Iris?");
     await user.click(screen.getByRole("button", { name: "Delete Bot" }));
     expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  test("the conversation can be forgotten from the Autonomy group, after a question", async () => {
+    const onStartFresh = vi.fn();
+    renderSettings({ onStartFresh });
+    const group = within(screen.getByRole("region", { name: "Autonomy" }));
+    expect(group.getByText("Iris remembers it")).toBeTruthy();
+    await userEvent.click(group.getByRole("button", { name: "Start fresh…" }));
+    expect(onStartFresh).toHaveBeenCalledOnce();
   });
 
   test("a paused Bot offers Resume Bot", async () => {

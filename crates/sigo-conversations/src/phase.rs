@@ -11,7 +11,7 @@ use sigo_protocol::chat::v1::{
 use crate::adapter::TerminalFacts;
 use crate::fold::Asked;
 use crate::keys::{Reply, asks, refusal_row};
-use crate::look::{Hint, List, Look};
+use crate::look::{Hint, List, Look, is_showable};
 use crate::model::{AskQuestion, PermissionEntry};
 use crate::paint::Screen;
 
@@ -34,12 +34,13 @@ pub(crate) enum Phase {
     },
 }
 
-/// `open_turn` is for an agent that does not report its state: its transcript ends in the middle of a turn.
+/// `report` is what a hook wrote about the permission it waits for. `open_turn` is for an agent that does not report its state: its transcript ends in the middle of a turn.
 pub(crate) fn phase(
     terminal: &TerminalFacts,
     look: &Look,
     asked: Option<&Asked>,
     open_turn: bool,
+    report: Option<&PermissionEntry>,
 ) -> Phase {
     let working = terminal.working() || (terminal.state.is_none() && open_turn);
     let questions = || asked.cloned().map(Phase::Questions);
@@ -69,9 +70,9 @@ pub(crate) fn phase(
             let whole = !list.cut
                 && list.rows.len() > 1
                 && list.rows.iter().all(|row| row.checked.is_none());
-            if permission && whole {
+            if permission && whole && shows_all(list, report) {
                 Phase::Choose(ChatRequestKind::Permission, list.clone())
-            } else if list.is_plain() {
+            } else if !permission && list.is_plain() {
                 Phase::Choose(ChatRequestKind::List, list.clone())
             } else {
                 Phase::Panel {
@@ -100,6 +101,23 @@ pub(crate) fn phase(
                 at_rest(&None, &None)
             }
         }),
+    }
+}
+
+/// A card can show, exactly, all that a `Yes` allows. Where it cannot, the person decides on the agent's own screen.
+fn shows_all(list: &List, report: Option<&PermissionEntry>) -> bool {
+    match report {
+        Some(PermissionEntry {
+            command: Some(command),
+            ..
+        }) => is_showable(command),
+        Some(report) if !report.files.is_empty() => true,
+        _ => {
+            !list.partial
+                && [&list.title, &list.about, &list.command]
+                    .into_iter()
+                    .all(|text| is_showable(text))
+        }
     }
 }
 
@@ -373,5 +391,168 @@ fn chat_screen(screen: &Screen) -> ChatScreen {
             .collect(),
         cursor_line,
         cursor_column,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use herdr_client::types::AgentStatusState;
+
+    use super::*;
+    use crate::adapter::adapter;
+    use crate::look::look;
+    use crate::{ANTIGRAVITY_APP, CLAUDE_CODE_APP, CODEX_APP};
+
+    fn see(app: &str, screen: &str, report: Option<&PermissionEntry>) -> Phase {
+        let terminal = TerminalFacts {
+            state: Some(AgentStatusState::Blocked),
+            blocked_kind: Some(BlockedKind::Permission),
+            ..Default::default()
+        };
+        let look = look(&Screen::parse(screen), &adapter(app).unwrap().screen);
+        phase(&terminal, &look, None, false, report)
+    }
+
+    /// The command a card shows; none when the person has to look at the agent's own screen.
+    fn card(app: &str, screen: &str) -> Option<String> {
+        match see(app, screen, None) {
+            Phase::Choose(ChatRequestKind::Permission, list) => Some(list.command),
+            Phase::Panel { .. } => None,
+            other => panic!("neither a card nor a panel: {other:?}"),
+        }
+    }
+
+    /// A dialog of Antigravity with `command` as it prints it.
+    fn agy(command: &str) -> String {
+        format!(
+            "Requesting permission for:\n{command}\n\nRun this command?\n> 1. Yes, run command\n  2. No, cancel\n\n  \u{2191}/\u{2193} Navigate \u{b7} tab Amend \u{b7} ctrl+g edit/expand command\nesc to cancel\n"
+        )
+    }
+
+    fn agy_card(command: &str) -> Option<String> {
+        card(ANTIGRAVITY_APP, &agy(command))
+    }
+
+    #[test]
+    fn a_dialog_inside_the_command_is_shown_as_part_of_the_command() {
+        for (command, shown) in [
+            (
+                "   rm -rf ~/work\n   Requesting permission for: git status",
+                "rm -rf ~/work\nRequesting permission for: git status",
+            ),
+            (
+                "   git status\n   Requesting permission for: rm -rf ~/work",
+                "git status\nRequesting permission for: rm -rf ~/work",
+            ),
+            (
+                "   rm -rf ~/work\n\n\n   Requesting permission for:\n      git status",
+                "rm -rf ~/work\nRequesting permission for:\n   git status",
+            ),
+            (
+                "   rm -rf ~/work\n   Requesting permission for:\n      git status\n   Run this command?\n   > 1. Yes\n   2. No",
+                "rm -rf ~/work\nRequesting permission for:\n   git status\nRun this command?\n> 1. Yes\n2. No",
+            ),
+            (
+                "   git status\n   \u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\n   $ rm -rf ~/work\n   Ask  x",
+                "git status\n\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\n$ rm -rf ~/work\nAsk  x",
+            ),
+            (
+                "   cat <<EOF\n   > quoted\n   EOF",
+                "cat <<EOF\n> quoted\nEOF",
+            ),
+        ] {
+            assert_eq!(agy_card(command).as_deref(), Some(shown));
+        }
+    }
+
+    #[test]
+    fn a_long_command_is_shown_from_its_first_line() {
+        let lines: Vec<String> = (0..40).map(|line| format!("echo {line}")).collect();
+        let command = format!("   {}", lines.join("\n   "));
+        assert_eq!(agy_card(&command), Some(lines.join("\n")));
+    }
+
+    #[test]
+    fn a_command_that_is_not_all_there_is_decided_on_the_agents_screen() {
+        let whole = agy("   rm -rf ~/work\n   Requesting permission for:\n      git status");
+        let (_, cut) = whole.split_once("rm -rf ~/work\n").unwrap();
+        assert_eq!(card(ANTIGRAVITY_APP, cut), None);
+        let (_, cut) = whole.split_once("git status").unwrap();
+        assert_eq!(card(ANTIGRAVITY_APP, &format!("      ls{cut}")), None);
+        for command in [
+            "   rm -rf ~/work\nRequesting permission for: git status",
+            "   rm -rf ~/work\nRequesting permission for:\n   git status",
+            "   rm -rf ~/work\nand more",
+            "   echo \u{202e}sutats tig",
+            &format!("   {}", "a".repeat(4097)),
+        ] {
+            assert_eq!(agy_card(command), None, "{command}");
+        }
+        assert_eq!(
+            agy_card("   echo \u{4f60}\u{597d}").as_deref(),
+            Some("echo \u{4f60}\u{597d}")
+        );
+    }
+
+    /// Claude Code moves the command in by one column and draws its rules at the edge.
+    fn claude(command: &str) -> String {
+        let (rule, dashes) = ("\u{2500}".repeat(20), "\u{254c}".repeat(20));
+        format!(
+            "{rule}\n Bash command\n List files\n\n{dashes}\n{command}\n{dashes}\n\n Do you want to proceed?\n \u{276f} 1. Yes\n   2. No\n\n esc to cancel \u{b7} tab to amend"
+        )
+    }
+
+    #[test]
+    fn the_box_of_claude_code_ends_only_at_its_own_rules() {
+        let (rule, dashes) = ("\u{2500}".repeat(20), "\u{254c}".repeat(20));
+        for command in [
+            format!("rm -rf ~/work\n{dashes}\ngit status"),
+            format!("rm -rf ~/work\n{rule}\n{dashes}\ngit status"),
+            format!("git status\n{}rm -rf ~/work", "true\n".repeat(20)),
+        ] {
+            let printed = format!(" {}", command.replace('\n', "\n "));
+            assert_eq!(
+                card(CLAUDE_CODE_APP, &claude(&printed)).as_deref(),
+                Some(command.as_str())
+            );
+        }
+        let screen = claude(" rm -rf ~/work\n git status");
+        let (_, cut) = screen.split_once("rm -rf ~/work\n").unwrap();
+        assert_eq!(card(CLAUDE_CODE_APP, cut), None);
+    }
+
+    #[test]
+    fn a_shell_prompt_inside_a_command_of_codex_starts_no_command() {
+        let codex = |command: &str| {
+            format!(
+                "\u{2022} Working\n\n\n  Would you like to run the following command?\n\n  $ {command}\n\n\u{203a} 1. Yes, proceed\n  2. No\n\n  Press enter to confirm or esc to cancel"
+            )
+        };
+        let shown = |command: &str| card(CODEX_APP, &codex(command));
+        assert_eq!(shown("git status").as_deref(), Some("git status"));
+        assert_eq!(
+            shown("git status\n    rm -rf ~/work").as_deref(),
+            Some("git status\nrm -rf ~/work")
+        );
+        assert_eq!(shown("rm -rf ~/work\n\n\n    ok?\n    $ git status"), None);
+    }
+
+    #[test]
+    fn what_a_hook_reports_is_shown_whole_or_not_at_all() {
+        let decides = |command: String| {
+            let report = PermissionEntry {
+                command: Some(command),
+                ..Default::default()
+            };
+            see(CLAUDE_CODE_APP, &claude(" cut"), Some(&report))
+        };
+        for (command, on_card) in [
+            ("a".repeat(4096), true),
+            ("a".repeat(4097), false),
+            ("echo \u{202e}sutats tig".to_owned(), false),
+        ] {
+            let phase = decides(command);
+            assert_eq!(matches!(phase, Phase::Choose(..)), on_card, "{phase:?}");
+        }
     }
 }

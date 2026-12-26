@@ -11,6 +11,7 @@ import {
 import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
 import { describe, expect, it } from "vitest";
 
+import { mcpFrozenToolSchema } from "../contract.ts";
 import { connectConnectorToken, executeConnectorTool, listConnectors } from "./proto-connectors.ts";
 
 async function connectRpc(): Promise<{
@@ -208,4 +209,18 @@ describe("proto-connectors client", () => {
       close();
     }
   });
+});
+
+it("a drift kind that this client does not know leaves the manifest readable", () => {
+  const tool = {
+    name: "search_docs",
+    description: "",
+    inputSchema: {},
+    schemaHash: "a".repeat(64),
+    effect: "read",
+    enabled: false,
+    drifted: true,
+  };
+  expect(mcpFrozenToolSchema.parse({ ...tool, driftKind: "added" }).driftKind).toBe("added");
+  expect(mcpFrozenToolSchema.parse({ ...tool, driftKind: "moved" }).driftKind).toBeUndefined();
 });

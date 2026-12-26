@@ -57,6 +57,17 @@ describe("fetchMobileDecryptedPresence", () => {
     });
   });
 
+  it("proves with the stored key that this phone is trusted", async () => {
+    mocks.key = generateSnapshotKey().keyBase64Url;
+    mocks.fetchBotPresenceSnapshot.mockResolvedValue(null);
+    await fetchMobileDecryptedPresence(service, "env-1");
+    expect(mocks.fetchBotPresenceSnapshot).toHaveBeenCalledWith(
+      { serviceOrigin: service.origin, bearerToken: "bearer-token" },
+      "env-1",
+      mocks.key,
+    );
+  });
+
   it("returns null when Relay has no presence snapshot", async () => {
     mocks.fetchBotPresenceSnapshot.mockResolvedValue(null);
     await expect(fetchMobileDecryptedPresence(service, "env-1")).resolves.toBeNull();

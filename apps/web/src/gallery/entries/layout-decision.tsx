@@ -50,6 +50,28 @@ function BotDecisionCardGallery() {
     createdAt: 1_000,
     updatedAt: 1_000,
   };
+  const longGuardrailCard = {
+    ...guardrailCard,
+    id: "card-g-long",
+    payload: {
+      title: "Approve bot_create_task",
+      ruleId: "approval_required",
+      ruleLabel: "Needs your approval",
+      actionCommand: "Cut here.",
+      fullTextRequired: true,
+      fields: [
+        {
+          label: "Command",
+          value: `psql "$PROD_DATABASE_URL" <<'SQL'\n${Array.from(
+            { length: 30 },
+            (_, index) =>
+              `UPDATE orders SET region = 'eu-${index + 1}' WHERE shard = ${index + 1};`,
+          ).join("\n")}\nSQL`,
+        },
+        { label: "Task title", value: "Fill in the region of old orders" },
+      ],
+    },
+  } satisfies BotDecisionCardView;
   const errorCard: BotDecisionCardView = {
     id: "card-e-1",
     botId: "bot-iris",
@@ -223,6 +245,32 @@ function BotDecisionCardGallery() {
           timeLabel="waiting 1 min"
           onAnswer={noopGalleryAction}
           onOpenTerminal={noopGalleryAction}
+        />
+      </GalleryState>
+      <GalleryState title="Guardrail, long text" code="kind=guardrail state=longText">
+        <BotDecisionCard
+          card={longGuardrailCard}
+          timeLabel="waiting 1 min"
+          onAnswer={noopGalleryAction}
+          onOpenTerminal={noopGalleryAction}
+        />
+      </GalleryState>
+      <GalleryState title="Guardrail, text from outside" code="kind=guardrail state=outsideText">
+        <BotDecisionCard
+          card={{
+            ...guardrailCard,
+            id: "card-g-outside",
+            payload: {
+              title: "Approve MEMORY.md update",
+              ruleId: "tainted_write",
+              ruleLabel: "Untrusted content taint guard",
+              actionCommand: "Use pnpm, never npm",
+            },
+          }}
+          timeLabel="waiting 1 min"
+          botName="Iris"
+          onAnswer={noopGalleryAction}
+          onOpenBotSettings={noopGalleryAction}
         />
       </GalleryState>
       <GalleryState title="Failed">

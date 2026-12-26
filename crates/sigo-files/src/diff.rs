@@ -10,6 +10,7 @@ use std::io::{self, Read};
 use std::path::Path;
 use std::time::Duration;
 
+use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full};
 use sigo_protocol::files::v1::{
     FilesChangeStatus, FilesDiffHunk, FilesDiffHunkLine, FilesDiffLineKind, FilesDiffStatus,
     FilesFileDiffMeta, FilesFileKind, FilesRootKind,
@@ -19,7 +20,6 @@ use tokio::sync::watch;
 use crate::classification::{FILES_TEXT_MAX_BYTES, byte_prefix, classify_file_bytes};
 use crate::error::FilesError;
 use crate::git_changes::{GIT_EMPTY_TREE_HASH, is_unborn_head_stderr, parse_porcelain_v2_status};
-use crate::git_run::{GitRunOutcome, run_readonly_git_full};
 use crate::local_source::ResolvedLocalRoot;
 use crate::paths::{is_inside_root, is_sensitive_file_path, validate_relative_path};
 
@@ -468,7 +468,7 @@ async fn run_hardened_file_diff(
         GitRunOutcome::Timeout => Err(FilesError::timeout("Git diff timed out.")),
         GitRunOutcome::Cancelled => Err(FilesError::cancelled()),
         GitRunOutcome::MaxBufferExceeded => Ok((true, String::new())),
-        GitRunOutcome::Failed { stderr } if is_unborn_head_stderr(&stderr) => {
+        GitRunOutcome::Failed { stderr, .. } if is_unborn_head_stderr(&stderr) => {
             let empty_args = [
                 "--no-optional-locks",
                 "diff",

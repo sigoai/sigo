@@ -49,6 +49,14 @@ export {
   type BotPresetId,
 } from "./contract/presets.ts";
 export {
+  formatApprovalCut,
+  approvalCause,
+  reviewApproval,
+  reviewFields,
+  type ApprovalCause,
+  type ApprovalField,
+  type ApprovalReview,
+  type ApprovalReviewField,
   BOT_AUTONOMY_LEVELS,
   BOT_DECISION_KINDS,
   BOT_DECISION_STATUSES,

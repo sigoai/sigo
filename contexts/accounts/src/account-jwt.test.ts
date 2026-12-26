@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { DESKTOP_WEB_SURFACE_ORIGIN, isAllowedWebOrigin } from "./contract.ts";
-import { verifyAccountJwt } from "./infrastructure/account-jwt.ts";
+import { accountJwtClaims, verifyAccountJwt } from "./infrastructure/account-jwt.ts";
 import {
   ANY_ACCOUNT_CREDENTIAL,
   evaluateCredential,
@@ -67,13 +67,55 @@ describe("verifyAccountJwt", () => {
     ]) {
       const token = fakeJwt(header);
       const verified = await verifyAccountJwt(
-        async () => ({ sub: "acc-1", exp: futureExp, iat: issuedAt }),
+        async () => ({
+          sub: "acc-1",
+          exp: futureExp,
+          iat: issuedAt,
+          credential_source: "app_session",
+        }),
         token,
       );
       expect(verified).toEqual({
-        accountId: "acc-1",
+        account: { accountId: "acc-1", credentialClass: "account_jwt", appSession: true },
         expiresAt: new Date(futureExp * 1000),
         issuedAt: new Date(issuedAt * 1000),
+      });
+    }
+  });
+
+  test("records app provenance only for a JWT minted from an app session", async () => {
+    const minted = [
+      { session: { id: "s1", appSession: true }, appSession: true },
+      { session: { id: "s2", appSession: false }, appSession: false },
+      { session: { id: "s3" }, appSession: false },
+    ];
+    for (const { session, appSession } of minted) {
+      const verified = await verifyAccountJwt(
+        async () => ({ sub: "acc-1", exp: futureExp, ...accountJwtClaims(session) }),
+        fakeJwt({ alg: "EdDSA", kid: "k1" }),
+      );
+      expect(verified?.account).toEqual({
+        accountId: "acc-1",
+        credentialClass: "account_jwt",
+        appSession,
+      });
+    }
+  });
+
+  test("classifies any source other than a session as minted from a personal access token", async () => {
+    for (const source of [
+      {},
+      { credential_source: "personal_access_token" },
+      { credential_source: "future" },
+      { credential_source: null },
+    ]) {
+      const verified = await verifyAccountJwt(
+        async () => ({ sub: "acc-1", exp: futureExp, ...source }),
+        fakeJwt({ alg: "EdDSA", kid: "k1" }),
+      );
+      expect(verified?.account).toMatchObject({
+        credentialClass: "personal_access_token_jwt",
+        appSession: false,
       });
     }
   });
@@ -136,11 +178,31 @@ describe("evaluateCredential", () => {
     credentialClass: "personal_access_token",
     appSession: false,
   };
+  const appJwt: AuthenticatedAccount = {
+    accountId: "acc-1",
+    credentialClass: "account_jwt",
+    appSession: true,
+  };
   const jwt: AuthenticatedAccount = {
     accountId: "acc-1",
     credentialClass: "account_jwt",
     appSession: false,
   };
+
+  test("a JWT minted from a personal access token passes only where both the token and an Account JWT pass", () => {
+    const patJwt: AuthenticatedAccount = {
+      accountId: "acc-1",
+      credentialClass: "personal_access_token_jwt",
+      appSession: false,
+    };
+    expect(evaluateCredential(patJwt, ANY_ACCOUNT_CREDENTIAL).ok).toBe(true);
+    for (const allow of [
+      SESSION_OR_PAT_CREDENTIAL,
+      SESSION_OR_JWT_CREDENTIAL,
+      SESSION_ONLY_CREDENTIAL,
+    ])
+      expect(evaluateCredential(patJwt, allow).ok).toBe(false);
+  });
 
   test("enforces non-hierarchical allowed credential sets and appSessionOnly", () => {
     expect(evaluateCredential(undefined, ANY_ACCOUNT_CREDENTIAL)).toEqual({
@@ -182,6 +244,15 @@ describe("evaluateCredential", () => {
       reason: "forbidden",
       account: cliSession,
     });
+    expect(evaluateCredential(appJwt, SESSION_ONLY_CREDENTIAL, { appSessionOnly: true }).ok).toBe(
+      false,
+    );
+    expect(evaluateCredential(appJwt, SESSION_OR_JWT_CREDENTIAL, { appSessionOnly: true }).ok).toBe(
+      true,
+    );
+    expect(evaluateCredential(jwt, SESSION_OR_JWT_CREDENTIAL, { appSessionOnly: true }).ok).toBe(
+      false,
+    );
     expect(evaluateCredential(jwt, SESSION_ONLY_CREDENTIAL, { appSessionOnly: true })).toEqual({
       ok: false,
       reason: "forbidden",

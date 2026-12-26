@@ -44,11 +44,9 @@ import { NoTerminalSelected } from "./split/terminal-page-header.tsx";
 import { useSplitLayout } from "./split/use-split-layout.ts";
 import { terminalLink } from "./terminal-link.ts";
 import { openMobilePush } from "./workspaces/mobile-push.ts";
+import { useWorkspaceJoin } from "./workspaces/use-workspace-join.ts";
 import { WorkspaceJoinOverlay } from "./workspaces/workspace-join-overlay.tsx";
-import type {
-  MobileJoinViewerSummary,
-  MobileWorkspaceJoinTarget,
-} from "./workspaces/workspace-join-state.ts";
+import type { MobileJoinViewerSummary } from "./workspaces/workspace-join-state.ts";
 
 export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunch> }) {
   const accountCache = useQueryClient();
@@ -74,19 +72,6 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   /** Expanded state of the Spaces section on wide windows (iPad); collapsing stops layout polling (SIGO-195 review A9). */
   const [spacesOpen, setSpacesOpen] = useState(true);
   const [verification, setVerification] = useState<InboxVerification>();
-  const [workspaceJoin, setWorkspaceJoin] = useState<MobileWorkspaceJoinTarget | undefined>(
-    destination?.kind === "workspace_join"
-      ? { kind: "token", token: destination.token, source: destination.source }
-      : undefined,
-  );
-  const [workspaceJoinService, setWorkworkspaceJoinService] = useState<URL | undefined>(
-    destination?.kind === "workspace_join" ? destination.service : undefined,
-  );
-  /** Remembered token/target while switching accounts from IOSWorkspaceJoin `otherAccount` or `signedOut`. */
-  const [pendingJoinAfterSignIn, setPendingJoinAfterSignIn] = useState<{
-    readonly target: MobileWorkspaceJoinTarget;
-    readonly service?: URL;
-  }>();
   const [activeWorkspace, setActiveWorkspace] = useState<{
     readonly id: string;
     readonly name: string;
@@ -98,7 +83,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   const push = usePushResponses(foreground.active, openPush);
   const serviceChoice = useServiceChoice();
   const service = serviceChoice.service;
-  const joinService = workspaceJoinService ?? service;
+  const join = useWorkspaceJoin(destination, serviceChoice);
   const [paired, setPaired] = useState<{ computer: OpenedComputer; nonce: number }>();
   const pairing = usePhonePairing(
     destination?.kind === "pair" ? destination.code : undefined,
@@ -106,8 +91,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     (computer, switched) => {
       if (switched) {
         setActiveWorkspace(undefined);
-        setWorkspaceJoin(undefined);
-        setPendingJoinAfterSignIn(undefined);
+        join.reset();
         setViewerInfo(undefined);
       }
       setNav((current) => resetMobileNavigationToTab(current, "spaces"));
@@ -165,11 +149,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
 
   function handleSignedIn(nextSignedIn: boolean) {
     setSignedIn(nextSignedIn);
-    if (nextSignedIn && pendingJoinAfterSignIn) {
-      setWorkspaceJoin(pendingJoinAfterSignIn.target);
-      setWorkworkspaceJoinService(pendingJoinAfterSignIn.service);
-      setPendingJoinAfterSignIn(undefined);
-    }
+    if (nextSignedIn) join.resumeAfterSignIn();
   }
 
   function openPush(push: PushInbox) {
@@ -180,8 +160,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       goToInbox,
       dismissDetailOverlays,
       setNav,
-      setWorkspaceJoinService: setWorkworkspaceJoinService,
-      setWorkspaceJoin,
+      openWorkspaceJoin: join.open,
       setVerification,
     });
   }
@@ -191,11 +170,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     if (next?.kind === "inbox") {
       goToInbox();
     } else if (next?.kind === "workspace_join") {
-      if (next.service && service?.origin !== next.service.origin) {
-        serviceChoice.choose(next.service);
-      }
-      setWorkworkspaceJoinService(next.service ?? service);
-      setWorkspaceJoin({ kind: "token", token: next.token, source: next.source });
+      join.openLink(next);
     } else if (next?.kind === "pair") {
       pairing.show(next.code);
     } else if (next?.kind === "explainer") {
@@ -272,14 +247,10 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       onContainerJoined={(container) =>
         setActiveWorkspace({ id: container.id, name: container.name })
       }
-      onOpenContainerJoin={(nextTarget) => {
-        setWorkworkspaceJoinService(service);
-        setWorkspaceJoin(nextTarget);
-      }}
+      onOpenContainerJoin={(nextTarget) => join.open(nextTarget)}
       onContainerRemoved={(containerName) => {
         setActiveWorkspace(undefined);
-        setWorkworkspaceJoinService(service);
-        setWorkspaceJoin({ kind: "removed", workspaceName: containerName });
+        join.open({ kind: "removed", workspaceName: containerName });
       }}
       onOpenBot={selectBotFromHome}
       onOpenSpace={selectSpaceFromHome}
@@ -335,34 +306,20 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     );
   }
 
-  /** Close the join sheet and reopen it for the account that signs in next. */
-  function rememberJoinForSignIn() {
-    if (workspaceJoin) {
-      setPendingJoinAfterSignIn({
-        target: workspaceJoin,
-        ...(workspaceJoinService !== undefined && { service: workspaceJoinService }),
-      });
-    }
-    setWorkspaceJoin(undefined);
-  }
-
-  const workspaceJoinOverlay = joinService ? (
+  const workspaceJoinOverlay = join.service ? (
     <WorkspaceJoinOverlay
-      service={joinService}
-      target={workspaceJoin}
+      service={join.service}
+      target={join.target}
       viewer={viewerInfo?.viewer}
-      onClose={() => setWorkspaceJoin(undefined)}
+      onClose={join.close}
       onJoined={(workspace) => setActiveWorkspace({ id: workspace.id, name: workspace.name })}
       onUseAnotherAccount={async () => {
         // The sheet stays open until the account is signed out, so it can say when that failed.
         await viewerInfo?.signOut();
-        rememberJoinForSignIn();
+        join.rememberForSignIn();
       }}
       onGoToInbox={goToInbox}
-      onRequestSignIn={() => {
-        if (service?.origin !== joinService.origin) serviceChoice.choose(joinService);
-        rememberJoinForSignIn();
-      }}
+      onRequestSignIn={join.requestSignIn}
     />
   ) : null;
 

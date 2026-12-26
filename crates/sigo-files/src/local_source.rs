@@ -6,6 +6,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
+use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full};
 use sigo_protocol::files::v1::{
     FilesDirEntry, FilesEntryKind, FilesFileKind, FilesFileReadMeta, FilesFileReadPurpose,
     FilesRootKind,
@@ -18,7 +19,6 @@ use crate::classification::{
     classify_file_bytes, count_text_lines,
 };
 use crate::error::FilesError;
-use crate::git_run::{GitRunOutcome, run_readonly_git_full};
 use crate::paths::{is_inside_root, is_sensitive_file_path, validate_relative_path};
 
 /// Maximum directory entries returned per `dir.list` response (ADR-0038).

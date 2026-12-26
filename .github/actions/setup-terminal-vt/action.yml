@@ -1,13 +1,19 @@
 name: Set up terminal VT toolchain
 description: Cache and prepare the pinned Zig compiler for reproducible native libghostty-vt builds.
 inputs:
+  cache:
+    description: >-
+      Restore and save Actions caches. Any run on main or on the same tag can write them, so jobs
+      that sign, publish or build a release set "false" (tooling/check/ci-workflow.test.mjs).
+    default: "true"
   checkout:
     description: Repository checkout containing the terminal VT manifest.
     default: "."
 runs:
   using: composite
   steps:
-    - uses: actions/cache@v4
+    - if: inputs.cache == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |
           ~/.cache/sigo/zig
@@ -23,9 +29,13 @@ runs:
       shell: bash
       working-directory: ${{ inputs.checkout }}
       run: node packages/terminal-vt/scripts/ghostty.ts --prepare-zig
-    # A release can be rebuilt from a main commit that predates manifest-driven Zig setup.
-    - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+    # A release can be rebuilt from a main commit that predates manifest-driven Zig setup. The calling
+    # checkout supplies the compiler, because its download is checked against a pinned SHA-256.
+    - name: Prepare Zig for a candidate without a manifest
       if: ${{ hashFiles(format('{0}/tooling/ghostty/ghostty.ts', inputs.checkout)) == '' && hashFiles(format('{0}/packages/terminal-vt/scripts/ghostty.ts', inputs.checkout)) == '' }}
-      with:
-        version: 0.16.0
-        cache-key: ${{ runner.arch }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        zig="$(node tooling/ghostty/ghostty.ts --prepare-zig)"
+        test "$("$zig" version)" = 0.16.0
+        dirname "$zig" >> "$GITHUB_PATH"

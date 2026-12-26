@@ -11,6 +11,7 @@ import {
 } from "../bots/bot-settings-section.tsx";
 import { GrantSelector } from "./connected-first-party.tsx";
 import type { useBotConnectors } from "./connectors-api.ts";
+import { McpManifestReview, reviewDriftedTools, reviewNewTools } from "./mcp-manifest-review.tsx";
 
 type McpRow = ReturnType<typeof projectBotConnectedServices>["mcp"][number];
 type ConnectorApi = ReturnType<typeof useBotConnectors>;
@@ -78,6 +79,35 @@ export function ConnectedMcpServers({
         },
         onError() {
           toast.error("Could not freeze MCP manifest (the remote schema may have changed).");
+        },
+      },
+    );
+  }
+
+  function handleRefresh(connectionId: string) {
+    refreshMcp.mutate(connectionId, {
+      onSuccess(res) {
+        if (res.diff.hasDrift) {
+          toast.warning("MCP schema drift detected; drifted tools were disabled.");
+        } else {
+          toast.success("MCP manifest matches frozen snapshot.");
+        }
+      },
+      onError() {
+        toast.error("Could not check the MCP server. Please try again.");
+      },
+    });
+  }
+
+  function handleApproveDrift(connectionId: string, expectedManifestHash: string) {
+    approveDrift.mutate(
+      { connectionId, expectedManifestHash },
+      {
+        onSuccess() {
+          toast.success("Approved updated MCP manifest.");
+        },
+        onError() {
+          toast.error("Not approved. The server may have changed again. Check it, then review.");
         },
       },
     );
@@ -164,38 +194,15 @@ export function ConnectedMcpServers({
               <span className="text-caption text-fg-subtle">
                 {mcpPreview.tools.length} tools discovered (treated as untrusted content):
               </span>
-              <div className="flex flex-col gap-1">
-                {mcpPreview.tools.map((tool) => (
-                  <div
-                    key={tool.name}
-                    data-slot="mcp-preview-tool"
-                    className="flex flex-col gap-0.5 rounded-inner bg-surface-card-dim px-2 py-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-caption font-medium text-fg">
-                        {tool.name}
-                      </span>
-                      <span className="rounded-capsule bg-fill-chip px-1.5 text-caption text-fg-muted">
-                        {tool.effect}
-                      </span>
-                    </div>
-                    <span className="text-caption text-fg-subtle">
-                      {tool.description || "No description"}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <Button
-                type="button"
-                size="small"
-                variant="primary"
-                disabled={saveMcp.isPending}
-                data-slot="mcp-save-button"
-                onClick={handleSaveMcp}
-              >
-                <Check aria-hidden="true" className="size-3.5" />
-                <span>Approve and freeze</span>
-              </Button>
+              <McpManifestReview
+                key={mcpPreview.manifestHash}
+                tools={reviewNewTools(mcpPreview.tools)}
+                approveLabel="Approve and freeze"
+                approveIcon={<Check aria-hidden="true" className="size-3.5" />}
+                approveSlot="mcp-save-button"
+                pending={saveMcp.isPending}
+                onApprove={handleSaveMcp}
+              />
             </div>
           )}
         </div>
@@ -203,6 +210,7 @@ export function ConnectedMcpServers({
 
       {rows.map((row) => {
         const manifest = row.connection.mcpManifest;
+        const liveManifestHash = manifest?.liveManifestHash;
         const grantLevel: ConnectionGrantLevel = row.grant?.level ?? "off";
         const ownWriteAuto = row.grant?.ownWriteAuto ?? false;
 
@@ -228,17 +236,7 @@ export function ConnectedMcpServers({
                 aria-label={`Check ${row.connection.displayName} for schema changes`}
                 data-slot="mcp-refresh-button"
                 disabled={refreshMcp.isPending}
-                onClick={() =>
-                  refreshMcp.mutate(row.connection.id, {
-                    onSuccess(res) {
-                      if (res.diff.hasDrift) {
-                        toast.warning("MCP schema drift detected; drifted tools were disabled.");
-                      } else {
-                        toast.success("MCP manifest matches frozen snapshot.");
-                      }
-                    },
-                  })
-                }
+                onClick={() => handleRefresh(row.connection.id)}
                 className="grid size-6 cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg"
               >
                 <RefreshCw aria-hidden="true" className="size-3.5" />
@@ -267,34 +265,35 @@ export function ConnectedMcpServers({
                     {row.driftedCount === 1 ? "" : "s"} disabled)
                   </span>
                 </div>
-                {manifest.tools
-                  .filter((t) => t.drifted)
-                  .map((tool) => (
-                    <div key={tool.name} className="flex flex-col text-caption text-fg-muted">
-                      <span className="font-mono font-medium text-fg">{tool.name}</span>
-                      <span>{tool.driftSummary}</span>
-                    </div>
-                  ))}
-                <Button
-                  type="button"
-                  size="small"
-                  variant="primary"
-                  disabled={approveDrift.isPending}
-                  data-slot="mcp-approve-drift-button"
-                  onClick={() =>
-                    approveDrift.mutate(
-                      { connectionId: row.connection.id },
-                      {
-                        onSuccess() {
-                          toast.success("Approved updated MCP manifest.");
-                        },
-                      },
-                    )
-                  }
-                >
-                  <ShieldAlert aria-hidden="true" className="size-3.5" />
-                  <span>Approve updated manifest</span>
-                </Button>
+                {liveManifestHash === undefined ? (
+                  <>
+                    <span className="text-caption text-fg-muted">
+                      Check the server again to see what changed.
+                    </span>
+                    <Button
+                      type="button"
+                      size="small"
+                      variant="secondary"
+                      disabled={refreshMcp.isPending}
+                      data-slot="mcp-check-again-button"
+                      onClick={() => handleRefresh(row.connection.id)}
+                    >
+                      <RefreshCw aria-hidden="true" className="size-3.5" />
+                      <span>Check again</span>
+                    </Button>
+                  </>
+                ) : (
+                  <McpManifestReview
+                    // Text of a later change has to be opened again.
+                    key={liveManifestHash}
+                    tools={reviewDriftedTools(manifest)}
+                    approveLabel="Approve updated manifest"
+                    approveIcon={<ShieldAlert aria-hidden="true" className="size-3.5" />}
+                    approveSlot="mcp-approve-drift-button"
+                    pending={approveDrift.isPending}
+                    onApprove={() => handleApproveDrift(row.connection.id, liveManifestHash)}
+                  />
+                )}
               </div>
             )}
 

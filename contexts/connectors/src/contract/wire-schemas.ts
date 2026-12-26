@@ -262,11 +262,12 @@ export const refreshMcpServerResponseSchema: z.ZodType<RefreshMcpServerResponse>
 
 export interface ApproveMcpDriftRequest {
   readonly connectionId: string;
-  readonly expectedManifestHash?: string | undefined;
+  /** `liveManifestHash` of the drift that the owner reviewed. */
+  readonly expectedManifestHash: string;
 }
 export const approveMcpDriftRequestSchema: z.ZodType<ApproveMcpDriftRequest> = z.object({
   connectionId: z.string().regex(idPattern),
-  expectedManifestHash: z.string().min(16).max(128).optional(),
+  expectedManifestHash: z.string().min(16).max(128),
 });
 
 export interface ApproveMcpDriftResponse {

@@ -98,7 +98,7 @@ body{margin:0}
 .cmd code{min-width:0}
 </style>
 </helmet>
-<!-- Devices, inside Account (decision 0167): a name, and a word only when it adds something. Online is the normal case, so it is not said. Remove (a computer that is offline) and Disconnect are behind the dots and ask first (0103, 0143) -->
+<!-- Devices, inside Account (decision 0167): a name, and a word only when it adds something. Online is the normal case, so it is not said. Remove (a computer that is offline) and Revoke are behind the dots and ask first (0103, 0143) -->
 <div class="{{themeClass}} set-scene {{sceneKind}}">
   <div class="set-behind" aria-hidden="true">
     <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" hint-size="100%,900px"></dc-import>
@@ -124,7 +124,7 @@ body{margin:0}
       <main class="set-page">
         <sc-if value="{{onRevoked}}" hint-placeholder-val="{{ true }}">
           <!-- A device that was taken off stays here, so a wrong press can be undone -->
-          <section class="set-group" aria-label="Disconnected"><div class="set-row"><span class="set-text">Old phone</span><span class="set-value">Oct 14</span><button type="button" class="set-btn">Restore</button></div></section>
+          <section class="set-group" aria-label="Revoked"><div class="set-row"><span class="set-text">Old phone</span><span class="set-value">Oct 14</span><button type="button" class="set-btn">Restore</button></div></section>
         </sc-if>
         <sc-if value="{{onDevices}}" hint-placeholder-val="{{ true }}">
         <sc-if value="{{request}}" hint-placeholder-val="{{ true }}">
@@ -157,11 +157,11 @@ body{margin:0}
           <h2 class="set-label" id="devices-label">Phones and browsers</h2>
           <sc-for list="{{devices}}" as="d" hint-placeholder-count="3">
             <div class="set-row"><span class="set-chev"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{d.icon}}"></path></svg></span><span class="set-text">{{d.name}}</span><span class="set-value">{{d.state}}</span><span class="set-at"><button type="button" class="set-btn set-more" aria-label="More for {{d.name}}" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button><sc-if value="{{d.menu}}" hint-placeholder-val="{{ true }}">
-              <div class="set-menu" role="menu" aria-label="{{d.name}}" style="right: -6px; top: 32px; min-width: 208px"><p>Added with a QR code on Nov 2</p><button type="button" role="menuitem">Disconnect…</button></div>
+              <div class="set-menu" role="menu" aria-label="{{d.name}}" style="right: -6px; top: 32px; min-width: 208px"><p>Added with a QR code on Nov 2</p><button type="button" role="menuitem">Revoke…</button></div>
             </sc-if></span></div>
           </sc-for>
           <sc-if value="{{hasRevoked}}" hint-placeholder-val="{{ true }}">
-            <a class="set-row go" href="#"><span class="set-text">Disconnected</span><span class="set-value">1</span><span class="set-chev"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></a>
+            <a class="set-row go" href="#"><span class="set-text">Revoked</span><span class="set-value">1</span><span class="set-chev"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></a>
           </sc-if>
         </section>
         <section class="set-group">
@@ -173,9 +173,9 @@ body{margin:0}
     <sc-if value="{{revoking}}" hint-placeholder-val="{{ true }}">
       <div class="set-scrim" aria-hidden="true"></div>
       <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="revoke-title" aria-describedby="revoke-body">
-        <h2 id="revoke-title">Disconnect iPhone?</h2>
-        <p id="revoke-body">It can't open your computers any more, until you restore it from Disconnected.</p>
-        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Disconnect<span class="set-kbd" aria-hidden="true">⌘⏎</span></button></div>
+        <h2 id="revoke-title">Revoke iPhone?</h2>
+        <p id="revoke-body">It disconnects now and can't open this computer until you restore it from Revoked. From then on, a new device waits for your approval. The device stays signed in to your account.</p>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Revoke<span class="set-kbd" aria-hidden="true">⌘⏎</span></button></div>
       </div>
     </sc-if>
     <sc-if value="{{linking}}" hint-placeholder-val="{{ true }}">
@@ -252,7 +252,7 @@ class Component extends DCLogic {
     }[removal] ?? '';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
-      onRevoked, onDevices: !onRevoked, title: onRevoked ? 'Disconnected' : 'Devices', backTo: onRevoked ? 'Devices' : 'Account', pageMenu: view === 'menu', linking: ['linkComputer', 'linkTyped', 'linkWrong'].includes(view),
+      onRevoked, onDevices: !onRevoked, title: onRevoked ? 'Revoked' : 'Devices', backTo: onRevoked ? 'Devices' : 'Account', pageMenu: view === 'menu', linking: ['linkComputer', 'linkTyped', 'linkWrong'].includes(view),
       development, hasDevelopment: view === 'development', note: !!note, noteTitle: note?.title ?? '', noteWhy: note?.why ?? '', noteFix: note?.fix ?? '',
       replacing: replace !== 'none', replaceError: replace === 'failed' ? 'It was not replaced. Check your network, then try again.' : '', replaceLabel: replace === 'replacing' ? 'Replacing…' : 'Replace', replaceBusy: String(replace === 'replacing'), replaceWorks: replace === 'replacing', replaceIdle: replace !== 'replacing',
       computers, devices, hasRevoked: true, request: approval, approvalOn: String(approval),

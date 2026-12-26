@@ -4,8 +4,8 @@ use super::{
     Trailer, TriggerInputOneof, TriggerOneof, UnixMs, UpsertWebhookEndpoint, Uuid, WebhookTrigger,
     build_masked_webhook_url, build_webhook_ingress_url, compute_next_schedule_at,
     format_rfc3339_millis, format_trigger_summary, generate_webhook_crypto_material, internal_err,
-    invalid_request, short_hex_12, validate_and_normalize_condition, validate_schedule_trigger,
-    validate_webhook_input,
+    invalid_request, requires_hmac, short_hex_12, validate_and_normalize_condition,
+    validate_schedule_trigger, validate_webhook_input,
 };
 use sigo_types::patch::Patch;
 
@@ -368,7 +368,7 @@ impl RoutinesServiceState {
                             masked_url: build_masked_webhook_url(&url_origin),
                             hmac_header: hmac_header.clone().unwrap_or_default(),
                             hmac_algorithm: "sha256".to_owned(),
-                            has_hmac_secret: hmac_secret.is_some(),
+                            has_hmac_secret: hmac_secret.is_some() || requires_hmac(existing),
                             relay_registered: prev.relay_registered,
                         })),
                     };
@@ -410,7 +410,7 @@ impl RoutinesServiceState {
                             masked_url: build_masked_webhook_url(&url_origin),
                             hmac_header: hmac_header.clone().unwrap_or_default(),
                             hmac_algorithm: "sha256".to_owned(),
-                            has_hmac_secret: hmac_secret.is_some(),
+                            has_hmac_secret: hmac_secret.is_some() || requires_hmac(existing),
                             relay_registered,
                         })),
                     };

@@ -33,6 +33,10 @@ service BotsService {
   rpc CompactBotContext(CompactBotContextRequest) returns (CompactBotContextResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
+  // Gives the Bot an empty, untainted model context. Fails while a turn is active or parked.
+  rpc StartCleanBotContext(StartCleanBotContextRequest) returns (StartCleanBotContextResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc ListBotTasks(ListBotTasksRequest) returns (ListBotTasksResponse);
   rpc CreateBotTask(CreateBotTaskRequest) returns (CreateBotTaskResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -324,6 +328,15 @@ message CompactBotContextResponse {
   bool tainted = 3;
   uint32 constraint_count = 4;
   string summary = 5;
+}
+
+message StartCleanBotContextRequest {
+  string bot_id = 1;
+}
+
+message StartCleanBotContextResponse {
+  uint32 compaction_epoch = 1;
+  uint32 compacted_through_seq = 2;
 }
 
 message ListBotTasksRequest {

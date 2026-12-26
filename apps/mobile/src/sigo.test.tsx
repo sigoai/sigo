@@ -33,6 +33,13 @@ interface MockState {
   botUnmounts: number;
   notificationPrewarm: (service: URL, environmentId: string) => void;
   saveService: (service: URL) => boolean;
+  probeService: (service: URL) => Promise<unknown>;
+  alert: (title: string, message?: string, buttons?: AlertButton[]) => void;
+}
+
+interface AlertButton {
+  text: string;
+  onPress?: () => void;
 }
 
 const mocks = vi.hoisted((): MockState => ({
@@ -49,9 +56,12 @@ const mocks = vi.hoisted((): MockState => ({
   botUnmounts: 0,
   notificationPrewarm: vi.fn(),
   saveService: vi.fn(() => true),
+  probeService: vi.fn(),
+  alert: vi.fn(),
 }));
 
 vi.mock("react-native", () => ({
+  Alert: { alert: mocks.alert },
   BackHandler: {
     addEventListener: vi.fn((_event: string, handler: () => boolean) => {
       const entry = { handler, active: true };
@@ -164,7 +174,13 @@ vi.mock("./account/computer-screen.tsx", () => ({
 }));
 
 vi.mock("./account/service-choice.ts", () => ({
+  isOfficial: () => false,
   loadServiceChoice: () => SERVICE,
+  officialService: undefined,
+}));
+
+vi.mock("./account/account-api.ts", () => ({
+  accountApi: (service: URL) => ({ probe: () => mocks.probeService(service) }),
 }));
 
 vi.mock("./security/access-scopes.ts", () => ({
@@ -180,6 +196,8 @@ vi.mock("./ui/index.ts", () => ({
   Card: "Card",
   ChatSettingsSheet: "ChatSettingsSheet",
   EmptyState: "EmptyState",
+  Field: "Field",
+  FieldError: "FieldError",
   FormScrollView: "FormScrollView",
   GlassIconButton: "GlassIconButton",
   Icon: "Icon",
@@ -192,10 +210,6 @@ vi.mock("./ui/index.ts", () => ({
 
 vi.mock("./account/pair-screen.tsx", () => ({
   PairScreen: "PairScreen",
-}));
-
-vi.mock("./account/service-switch.tsx", () => ({
-  ServiceForm: "ServiceForm",
 }));
 
 vi.mock("./workspaces/workspace-join-sheet.tsx", () => ({
@@ -331,6 +345,135 @@ afterEach(() => {
   botDrafts.clearAll();
 });
 
+describe("Workspace join link to another Service (SIGO-1262)", () => {
+  const other = new URL("https://evil.example");
+  const link = `sigo://join/inv_secret-1?service=${other.origin}`;
+  const usable = { ok: true, providers: ["github"], metadata: {} };
+  const sheet = (renderer: ReturnType<typeof renderShell>["renderer"]) =>
+    renderer.container.queryAll((el) => el.type === "WorkspaceJoinSheet")[0]?.props;
+  const receive = (url: string) =>
+    act(async () => mocks.urlListeners.forEach((listener) => listener({ url })));
+  const press = (label: string) =>
+    act(async () => {
+      const buttons = vi.mocked(mocks.alert).mock.lastCall?.[2];
+      buttons?.find(({ text }) => text === label)?.onPress?.();
+    });
+
+  beforeEach(() => {
+    mocks.signedIn = false;
+    vi.mocked(mocks.alert).mockReset();
+    vi.mocked(mocks.saveService).mockReset().mockReturnValue(true);
+    vi.mocked(mocks.probeService).mockReset().mockResolvedValue(usable);
+  });
+
+  it("switches only after the server is checked and the user confirms", async () => {
+    let answer: (probe: unknown) => void = () => undefined;
+    vi.mocked(mocks.probeService).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { renderer } = renderShell();
+    await receive(link);
+    expect(mocks.probeService).toHaveBeenCalledWith(other);
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(mocks.saveService).not.toHaveBeenCalled();
+
+    await act(async () => answer(usable));
+    expect(mocks.alert).toHaveBeenCalledWith(
+      "Switch to evil.example?",
+      expect.stringContaining("sigo.example"),
+      expect.any(Array),
+    );
+    expect(mocks.saveService).not.toHaveBeenCalled();
+    expect(sheet(renderer)?.target).toBeUndefined();
+
+    await press("Switch server");
+    expect(mocks.saveService).toHaveBeenCalledExactlyOnceWith(other);
+    expect(sheet(renderer)).toMatchObject({ service: other, target: { token: "inv_secret-1" } });
+    act(() => renderer.unmount());
+  });
+
+  it("stays on the current server when the user cancels", async () => {
+    const { renderer } = renderShell();
+    await receive(link);
+    await press("Cancel");
+    expect(mocks.saveService).not.toHaveBeenCalled();
+    expect(sheet(renderer)?.target).toBeUndefined();
+    act(() => renderer.unmount());
+  });
+
+  it("stays on the current server and says why when the address is not usable", async () => {
+    vi.mocked(mocks.probeService).mockResolvedValue({ ok: false, reason: "not_sigo" });
+    const { renderer } = renderShell();
+    await receive(link);
+    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith(
+      "Could not open the invitation",
+      "This address is not a Sigo service.",
+    );
+    expect(mocks.saveService).not.toHaveBeenCalled();
+    expect(sheet(renderer)?.target).toBeUndefined();
+    act(() => renderer.unmount());
+  });
+
+  it("says when the confirmed server could not be saved", async () => {
+    vi.mocked(mocks.saveService).mockReturnValue(false);
+    const { renderer } = renderShell();
+    await receive(link);
+    await press("Switch server");
+    expect(mocks.alert).toHaveBeenLastCalledWith(
+      "Could not open the invitation",
+      "Could not save this server on the phone. Try again.",
+    );
+    expect(sheet(renderer)?.target).toBeUndefined();
+    act(() => renderer.unmount());
+  });
+
+  it("asks only about the newest link when an older check finishes late", async () => {
+    let answerFirst: (probe: unknown) => void = () => undefined;
+    vi.mocked(mocks.probeService).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerFirst = resolve;
+      }),
+    );
+    const { renderer } = renderShell();
+    await receive(link);
+    await receive("sigo://join/inv_secret-2");
+    expect(sheet(renderer)).toMatchObject({ service: SERVICE, target: { token: "inv_secret-2" } });
+    await act(async () => answerFirst(usable));
+    expect(mocks.alert).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
+  });
+
+  it("asks before a link that opened the app switches to its server", async () => {
+    const { renderer } = renderShell({
+      destination: {
+        kind: "workspace_join",
+        token: "inv_secret-1",
+        source: "invitation",
+        service: other,
+      },
+      fromLink: true,
+    });
+    await act(async () => undefined);
+    expect(sheet(renderer)?.target).toBeUndefined();
+    expect(mocks.saveService).not.toHaveBeenCalled();
+    await press("Switch server");
+    expect(mocks.saveService).toHaveBeenCalledExactlyOnceWith(other);
+    expect(sheet(renderer)).toMatchObject({ service: other, target: { token: "inv_secret-1" } });
+    act(() => renderer.unmount());
+  });
+
+  it("opens an invitation on the current server without asking", async () => {
+    const { renderer } = renderShell();
+    await receive(`sigo://join/inv_secret-1?service=${SERVICE.origin}`);
+    expect(sheet(renderer)).toMatchObject({ service: SERVICE, target: { token: "inv_secret-1" } });
+    expect(mocks.probeService).not.toHaveBeenCalled();
+    expect(mocks.alert).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
+  });
+});
+
 describe("MobileScreen navigation stack (SIGO-615)", () => {
   it("mounts the Explainer reader from a cold link while the Account home is offline", async () => {
     mocks.signedIn = false;
@@ -348,24 +491,6 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     } finally {
       act(() => renderer.unmount());
     }
-  });
-
-  it("switches to the invitation's own server when signing in to join from a cold link", () => {
-    mocks.signedIn = false;
-    const { renderer } = renderShell({
-      destination: {
-        kind: "workspace_join",
-        token: "inv_secret-1",
-        source: "invitation",
-        service: new URL("https://sigo.internal.example"),
-      },
-      fromLink: true,
-    });
-    const sheet = () => renderer.container.queryAll((el) => el.type === "WorkspaceJoinSheet")[0];
-    act(() => (sheet()?.props.onRequestSignIn as () => void)());
-    expect(mocks.saveService).toHaveBeenCalledWith(new URL("https://sigo.internal.example"));
-    expect(sheet()?.props.target).toBeUndefined();
-    act(() => renderer.unmount());
   });
 
   it("keeps the invitation open when signing out to use another account fails", async () => {

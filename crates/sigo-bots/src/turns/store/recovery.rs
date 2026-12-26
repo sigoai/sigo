@@ -1,8 +1,89 @@
 use super::machine::{apply_effect_tx, load_bot_state_conn};
 use super::{StartupRecoveryReport, StoreError, TurnStore};
+use crate::approval_text::{ApprovalText, mark_unreadable};
 use crate::turn_machine::{TurnEffect, reconcile_on_startup as reconcile_machine};
-use rusqlite::params;
+use rusqlite::{Connection, params};
+use serde_json::Value;
 use sigo_types::time::UnixMs;
+
+/// The new version number makes the Host daemon refuse an answer to the old payload.
+fn replace_card_payload(
+    conn: &Connection,
+    card_id: &str,
+    payload: &Value,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE bot_decision_cards
+         SET payload_json = ?1, version = version + 1, updated_at = ?2
+         WHERE id = ?3",
+        params![payload.to_string(), now_ms, card_id],
+    )?;
+    Ok(())
+}
+
+/// Gives every open tool approval that an older version recorded its complete text. Those cards could
+/// hold silently cut text, so the new version number also refuses an approval from a device that
+/// still shows it.
+fn complete_old_approval_cards(conn: &Connection, now_ms: i64) -> Result<(), StoreError> {
+    let old: Vec<(String, String, String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT c.id, c.payload_json, t.tool_name, t.args_json
+             FROM bot_decision_cards c
+             JOIN bot_tool_idempotency t ON t.bot_id = c.scope_id AND t.card_id = c.id
+             WHERE c.kind = 'guardrail' AND c.status = 'pending' AND t.status = 'parked'
+               AND json_extract(c.payload_json, '$.fields') IS NULL
+               AND json_extract(c.payload_json, '$.fullTextRequired') IS NULL",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?;
+        rows.collect::<Result<_, _>>()?
+    };
+    for (card_id, payload_json, tool_name, args_json) in old {
+        let mut payload: Value = serde_json::from_str(&payload_json).unwrap_or(Value::Null);
+        if !payload.is_object() {
+            continue;
+        }
+        let text = serde_json::from_str::<Value>(&args_json)
+            .ok()
+            .and_then(|args| {
+                let connection_id = payload.get("connectionId").and_then(Value::as_str);
+                ApprovalText::for_call(&tool_name, connection_id, &args).ok()
+            });
+        match text {
+            Some(text) => text.add_to(&mut payload),
+            None => mark_unreadable(&mut payload),
+        }
+        replace_card_payload(conn, &card_id, &payload, now_ms)?;
+    }
+    close_old_run_approvals(conn, now_ms)
+}
+
+/// An open guardrail card of a Run that an older version made can show the words of the agent instead
+/// of its command, and the command is not stored. Its terminal still shows it.
+fn close_old_run_approvals(conn: &Connection, now_ms: i64) -> Result<(), StoreError> {
+    let old: Vec<(String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, payload_json FROM bot_decision_cards
+             WHERE kind = 'guardrail' AND status = 'pending'
+               AND json_extract(payload_json, '$.runId') IS NOT NULL
+               AND json_extract(payload_json, '$.fields') IS NULL
+               AND json_extract(payload_json, '$.fullTextRequired') IS NULL",
+        )?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    for (card_id, payload_json) in old {
+        let mut payload: Value = serde_json::from_str(&payload_json).unwrap_or(Value::Null);
+        if !payload.is_object() {
+            continue;
+        }
+        mark_unreadable(&mut payload);
+        replace_card_payload(conn, &card_id, &payload, now_ms)?;
+    }
+    Ok(())
+}
 
 impl TurnStore {
     /// Reconciles durable state immediately on Runtime boot before accepting RPC traffic.
@@ -24,6 +105,7 @@ impl TurnStore {
         self.sqlite.write(move |conn| {
             let tx = conn.transaction()?;
             let mut report = StartupRecoveryReport::default();
+            complete_old_approval_cards(&tx, now_ms)?;
 
             let bot_ids: Vec<String> = {
                 let mut stmt =

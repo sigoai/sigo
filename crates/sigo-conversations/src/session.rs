@@ -145,7 +145,8 @@ impl Files {
             .asked
             .as_ref()
             .filter(|asked| Some(asked.id.as_str()) != done_with);
-        let phase = phase::phase(terminal, &look, asked, folded.open_turn);
+        let report = self.reader.report(terminal);
+        let phase = phase::phase(terminal, &look, asked, folded.open_turn, report.as_ref());
         if live && matches!(phase, Phase::Idle { .. }) {
             folded = self.fold(false);
         }
@@ -175,7 +176,7 @@ impl Files {
         Seen {
             look,
             phase,
-            report: self.reader.report(terminal),
+            report,
             folded,
             conversation,
             epoch: self.reader.epoch(),

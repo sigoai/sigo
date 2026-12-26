@@ -5,6 +5,7 @@
 //! narrow Port traits, public DTOs and errors, [`schema_plan()`], and generated service
 //! trait implementations.
 
+mod approval_text;
 mod bots_rpc;
 mod bots_service;
 mod config;
@@ -34,12 +35,14 @@ pub use proofs::{
 };
 pub use skills_sink::BotSkillsEventSink;
 pub use snapshots::crypto::{
-    SnapshotCryptoError, SnapshotKeyMaterial, generate_snapshot_key, load_or_create_snapshot_key,
+    SnapshotCryptoError, SnapshotKeyMaterial, StoredSnapshotKey, generate_snapshot_key,
+    load_or_create_snapshot_key,
 };
 pub use snapshots::migration::{BotMigrationBundle, BotMigrationGrantRecord};
 pub use snapshots::publisher::{
     BotSnapshotPublisher, DEFAULT_ARCHIVE_PAGE_SIZE, DEFAULT_HOT_WINDOW_SIZE,
-    DEFAULT_PUBLISH_DEBOUNCE_MS, SnapshotPublisherConfig, split_conversation_archive_pages,
+    DEFAULT_PUBLISH_DEBOUNCE_MS, RevocationEpochPort, SnapshotPublisherConfig,
+    split_conversation_archive_pages,
 };
 pub use snapshots::service::{BotSnapshotsRpc, BotSnapshotsServiceState};
 pub use store::{BotStore, BotsStore, InsertBotRecord, verify_bots_ledger};

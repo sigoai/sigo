@@ -1,3 +1,4 @@
+use super::machine::load_bot_state_conn;
 use super::{
     BotConversationItem, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
     CompactionMirrorRecord, InsertUserTurnInput, InsertUserTurnOutcome, StoreError,
@@ -5,7 +6,12 @@ use super::{
     append_turn_message_tx, compute_cli_cursor_prefix_hash, map_item_row, map_turn_row,
     query_bot_by_id, query_compaction_mirror, query_turn_by_id, query_turn_by_op, truncate_preview,
 };
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
+
+/// [`crate::turn_machine::BotDurableState::context_tainted`] of the stored conversation.
+pub(crate) fn context_tainted_conn(conn: &Connection, bot_id: &str) -> Result<bool, StoreError> {
+    Ok(load_bot_state_conn(conn, bot_id, "")?.is_some_and(|state| state.context_tainted()))
+}
 
 impl TurnStore {
     pub fn get_turn(&self, turn_id: &str) -> Result<Option<TurnRecord>, StoreError> {
@@ -135,9 +141,7 @@ impl TurnStore {
                 }
             }
 
-            let mirror_tainted =
-                query_compaction_mirror(&tx, &input.bot_id)?.is_some_and(|m| m.tainted);
-            let effective_tainted = input.tainted || mirror_tainted;
+            let effective_tainted = input.tainted || context_tainted_conn(&tx, &input.bot_id)?;
 
             tx.execute(
                 "INSERT INTO bot_turns (
@@ -244,8 +248,7 @@ impl TurnStore {
             if query_turn_by_op(&tx, &operation_id)?.is_some() {
                 return Ok(None);
             }
-            let mirror_tainted = query_compaction_mirror(&tx, &bot_id)?.is_some_and(|m| m.tainted);
-            let effective_tainted = tainted || mirror_tainted;
+            let effective_tainted = tainted || context_tainted_conn(&tx, &bot_id)?;
             tx.execute(
                 "INSERT INTO bot_turns (
                     id, bot_id, operation_id, kind, status, tainted, taint_source,
@@ -346,82 +349,6 @@ impl TurnStore {
         let bot_id = bot_id.to_owned();
         self.sqlite
             .read(move |conn| query_compaction_mirror(conn, &bot_id))
-    }
-
-    pub fn any_bot_turn_tainted(&self, bot_id: &str) -> Result<bool, StoreError> {
-        let bot_id = bot_id.to_owned();
-        self.sqlite.read(move |conn| {
-            let found: Option<i32> = conn
-                .query_row(
-                    "SELECT 1 FROM bot_turns WHERE bot_id = ?1 AND tainted != 0 LIMIT 1",
-                    params![bot_id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            Ok(found.is_some())
-        })
-    }
-
-    /// Commits a compaction checkpoint atomically in one SQLite WAL transaction, latching
-    /// `tainted` monotonically and clearing stale CLI session cursors.
-    pub fn commit_compaction_checkpoint(
-        &self,
-        record: CompactionMirrorRecord,
-        active_turn_id: Option<&str>,
-    ) -> Result<CompactionMirrorRecord, StoreError> {
-        let active_turn_id = active_turn_id.map(ToOwned::to_owned);
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            let prev = query_compaction_mirror(&tx, &record.bot_id)?;
-            let prev_tainted = prev.as_ref().is_some_and(|m| m.tainted);
-            let effective_tainted = record.tainted || prev_tainted;
-            let constraints_json = serde_json::to_string(&record.constraints)
-                .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-
-            tx.execute(
-                "INSERT INTO bot_compaction_mirror (
-                    bot_id, compaction_epoch, summary, constraints_json,
-                    compacted_through_seq, tainted, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT (bot_id) DO UPDATE SET
-                    compaction_epoch = excluded.compaction_epoch,
-                    summary = excluded.summary,
-                    constraints_json = excluded.constraints_json,
-                    compacted_through_seq = excluded.compacted_through_seq,
-                    tainted = CASE WHEN bot_compaction_mirror.tainted != 0 THEN 1 ELSE excluded.tainted END,
-                    updated_at = excluded.updated_at",
-                params![
-                    record.bot_id,
-                    record.compaction_epoch,
-                    record.summary,
-                    constraints_json,
-                    record.compacted_through_seq,
-                    i32::from(effective_tainted),
-                    record.updated_at,
-                ],
-            )?;
-
-            tx.execute(
-                "DELETE FROM bot_cli_cursors WHERE bot_id = ?1 AND compaction_epoch < ?2",
-                params![record.bot_id, record.compaction_epoch],
-            )?;
-
-            if let Some(ref turn_id) = active_turn_id {
-                tx.execute(
-                    "UPDATE bot_turns
-                     SET status = 'running',
-                         tainted = CASE WHEN ?1 != 0 THEN 1 ELSE tainted END,
-                         updated_at = ?2
-                     WHERE id = ?3 AND status = 'compacting'",
-                    params![i32::from(effective_tainted), record.updated_at, turn_id],
-                )?;
-            }
-
-            let saved = query_compaction_mirror(&tx, &record.bot_id)?
-                .ok_or_else(|| StoreError::Io(std::io::Error::other("mirror missing")))?;
-            tx.commit()?;
-            Ok(saved)
-        })
     }
 
     pub fn list_turn_messages(

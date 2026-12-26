@@ -131,14 +131,18 @@ test("撤销后账号代签被拒；本机 restore 解除后可再经账号接�
   const restored = await runDevicesAsync(linked.env, "restore", id.slice(0, 8));
   expect(restored.code, restored.output).toBe(0);
   expect(restored.output).toContain(`Restored ${id}`);
+  expect(restored.output).toContain("after matching the verification code and being approved");
   expect(runDevices(linked.env).output).not.toContain("Revoked or denied");
   // Revocation record was already deleted; restoring again finds nothing.
   const repeated = await runDevicesAsync(linked.env, "restore", id);
   expect(repeated.code, repeated.output).toBe(1);
   expect(repeated.output).toContain("No revoked device matching");
 
-  const rejoined = await requestAccess(phone);
-  expect(rejoined.status).toBe(200);
+  // The revocation turned New-device approval on (SIGO-1265), so the account alone does not bring the device back.
+  expect((await requestAccess(phone)).status).toBe(202);
+  const approved = await runDevicesAsync(linked.env, "approve", id);
+  expect(approved.code, approved.output).toBe(0);
+  expect(await readTestDeviceTrust(linked.target, phone)).toBe("trusted");
   expect(runDevices(linked.env).output).toMatch(new RegExp(`^\\s+${id}\\s+Pixel 8\\s+phone`, "m"));
 });
 

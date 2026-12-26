@@ -14,11 +14,14 @@ import {
 export const botPresenceSnapshotUploadSchema: z.ZodObject<{
   snapshotSeq: z.ZodNumber;
   keyId: z.ZodOptional<z.ZodString>;
+  readTokenHash: z.ZodOptional<z.ZodString>;
   ciphertext: z.ZodString;
   updatedAt: z.ZodNumber;
 }> = z.object({
   snapshotSeq: z.number().int().positive(),
   keyId: z.string().min(1).max(128).optional(),
+  /** SHA-256 of the `snapshotReadToken` that reading requires from now on. */
+  readTokenHash: z.string().regex(sha256HexPattern).optional(),
   ciphertext: z
     .string()
     .min(16)

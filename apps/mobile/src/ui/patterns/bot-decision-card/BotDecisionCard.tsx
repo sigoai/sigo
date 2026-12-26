@@ -7,6 +7,7 @@ import {
   type BotDecisionAnswer,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
+import { useApprovalReview } from "@sigo/bots/headless";
 import { useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 
@@ -50,6 +51,8 @@ export interface BotDecisionCardProps {
   readonly botName?: string | undefined;
   /** Open Bot settings at the Bot model section (`Open model settings` on a model `Error` card). */
   readonly onOpenModelSettings?: (() => void) | undefined;
+  /** Open Bot settings, where a fresh start ends approvals caused by text from outside (decision 0203). */
+  readonly onOpenBotSettings?: (() => void) | undefined;
   readonly testID?: string | undefined;
 }
 
@@ -111,12 +114,13 @@ export function BotDecisionCard({
   settingContent,
   botName,
   onOpenModelSettings,
+  onOpenBotSettings,
   testID = `bot-decision-card-${card.id}`,
 }: BotDecisionCardProps) {
   const colors = useThemeColors();
   const [composeMode, setComposeMode] = useState<ComposeMode>(null);
   const [draft, setDraft] = useState("");
-
+  const { review, cause, showFullText } = useApprovalReview(card, botName);
   const resolvedInfo = formatDecisionResolvedLine(card, currentDeviceLabel);
   const visualState = visualStateOf(card, resolvedInfo.elsewhere);
   const isStale = visualState === "stale";
@@ -256,6 +260,9 @@ export function BotDecisionCard({
 
       <DecisionCardBody
         card={card}
+        review={review}
+        cause={cause}
+        onShowFullText={showFullText}
         isStale={isStale}
         disabled={disabled}
         previewBusy={previewBusy}
@@ -272,6 +279,7 @@ export function BotDecisionCard({
 
       <BotDecisionCardFooter
         card={card}
+        review={review}
         turnError={turnError}
         disabled={disabled}
         hasTerminal={hasTerminal}
@@ -283,6 +291,7 @@ export function BotDecisionCard({
         onAnswer={onAnswer}
         onOpenTerminal={onOpenTerminal}
         onOpenModelSettings={onOpenModelSettings}
+        onOpenBotSettings={cause?.kind === "outside_text" ? onOpenBotSettings : undefined}
         testID={testID}
       />
     </View>

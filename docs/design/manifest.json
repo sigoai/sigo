@@ -2415,6 +2415,15 @@
           },
           "what": "The confirmation is a native macOS alert",
           "reason": "ADR-0087: macOS confirms sensitive actions, so the page cannot confirm for you"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "removal": "revokeDevice"
+          },
+          "what": "A second native alert offers to sign out the other apps and browsers of the account",
+          "reason": "Revoking ends the trust of one computer; the device can still hold an account session",
+          "ticket": "SIGO-1265"
         }
       ]
     },
@@ -3662,7 +3671,15 @@
         "component": "apps/mobile/src/account/welcome-screen.tsx#WelcomeScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "welcome" },
+          "what": "On a self-hosted server, one line pointing to Add phone replaces the sign-in buttons",
+          "reason": "The browser callback does not name the Service that issued the session, so browser sign-in is limited to the official Service. The board draws the official Service only.",
+          "ticket": "SIGO-1262"
+        }
+      ]
     },
     {
       "board": "IOSStateEmpty",
@@ -4603,6 +4620,20 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
+        "kind": "guardrail",
+        "state": "longText|outsideText"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
+      },
+      "fixture": "gallery:bot-decision-card",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
         "kind": "question",
         "state": "longOptions"
       },
@@ -4631,6 +4662,20 @@
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "guardrail",
+        "state": "longText|outsideText"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "fixture": "mobile-gallery:BotDecisionCard",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
@@ -4743,7 +4788,8 @@
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "offline|outOfTime"
+        "state": "offline|outOfTime",
+        "fresh": "none"
       },
       "platform": "desktop",
       "target": {
@@ -4869,6 +4915,41 @@
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "fresh": "confirm|deciding|outdated"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-fresh-start.tsx#BotFreshStartDialog"
+      },
+      "fixture": "gallery:bot-fresh-start",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "fresh": "confirm|deciding|outdated"
+          },
+          "what": "The dialog has the compact confirm size and a filled Cancel",
+          "reason": "It is the shared COMPACT_CONFIRM_CLASS of every question in the Web workbench"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "fresh": "starting|answering|offline|unconfirmed|done"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-fresh-start.tsx#BotFreshStartDialog"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial"
     },
     {
       "board": "DeskBotMaterials",
@@ -5201,6 +5282,41 @@
       "platform": "ios",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "fresh|freshStarting|freshAnswering|freshDeciding|freshOffline|freshOutdated|freshUnconfirmed"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-fresh-start-sheet.tsx#BotFreshStartContent"
+      },
+      "fixture": "mobile-gallery:BotFreshStartContent",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "fresh|freshStarting|freshAnswering|freshDeciding|freshOffline|freshOutdated|freshUnconfirmed"
+          },
+          "what": "The sheet has the centered title bar of the app, the reason is in a Callout, and the way in is Bot settings instead of the menu",
+          "reason": "SheetHeader and Callout are shared by all sheets, and the app has no menu in the Bot chat yet"
+        }
+      ]
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "freshDone"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSBotChat",

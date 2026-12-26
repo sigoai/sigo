@@ -11,13 +11,14 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 
 - Root: rounded grouped card (`rounded-card`), `surface-card` fill with `status-attention-dim` + `status-attention-ring` accent when pending on attention-bearing variants (`question`, `guardrail`, `delivery`) and `danger` accent on `error`.
 - Header: `Tag` showing the canonical kind (`Question`, `Guardrail`, `Delivery`, `Error`, `Setting`), optional `#N` task badge, and relative timestamp.
+- `Guardrail` caused by text from outside (`approvalCause`, decision 0203): fixed plain words for the rule and the reason, and `Open Bot settings` when the surface passes `onOpenBotSettings`.
 - Body: variant-specific structured details (`question`, `guardrail`, `delivery`, `error`, `setting`).
 - Settled states (`resolved`, `resolvedElsewhere`, `stale`): collapses into a single summary line without active action controls.
 
 ## Variants
 
 - `question`: prompt text, 44pt full-width option buttons (`fill-key`), and inline free-text reply fallback.
-- `guardrail`: rule explanation, `"Pending action"` monospace command block (`surface-card-dim`), `"Open terminal"` link, and `Approve` / `Deny` buttons.
+- `guardrail`: rule explanation, one labelled monospace block for each value that the approval uses (`"Pending action"` from an older Host daemon). A value over 12 lines or 600 characters is cut with a mark, and `Approve` waits until `"Show full text"` was pressed. Blocks use `surface-terminal`, `"Open terminal"` link, and `Approve` / `Deny` buttons.
 - `delivery`: bulleted summary, acceptance criteria checklist, verification checks, media gallery thumbnails, Live Preview banner (`ready`, `asleep`, `unavailable`), file diff links, and `Request changes` / `Accept` / `Merge PR` actions.
 - `error` (`failed`): failure summary, diagnostic snippet, `"Open terminal"`, and `Retry` / `Cancel` actions.
 - `setting`: configuration prompt and primary/secondary confirmation buttons.
@@ -26,23 +27,23 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 
 - `platform`: desk / ios / android
 - `kind`: question / guardrail / delivery / failed / setting
-- `state`: open / longOptions / note / notSent / resolved / resolvedElsewhere / stale
+- `state`: open / longOptions / longText / outsideText / note / notSent / resolved / resolvedElsewhere / stale
 - `preview`: ready / unavailable
 - `cause`: task / model / interrupted
 - `focused`: true / false
 
 ## Props mapping
 
-| Board      | Code                        | Notes                                                                                                                                                              |
-| ---------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `platform` | —                           | `ios` or `android`, by the device; the desk card is a component of its own                                                                                         |
-| `kind`     | `card.kind`                 | `failed` is `error` in code                                                                                                                                        |
-| `state`    | `card.status`               | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longOptions`, `note` and `notSent` have no code yet |
-| `preview`  | `card.payload.previewState` | `unavailable` when there is nothing to open; a sleeping Cloud computer wakes when `Open preview` is pressed                                                        |
-| `cause`    | `payload.cause`             | Only on `failed` (decision 0122): `task` gave up, `model` gave no answer, `interrupted` was cut off. Nothing is sent again by itself                               |
-| `focused`  | —                           | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                              |
-| `item`     | `card`                      | `setting` cards: `repo` or `connect`                                                                                                                               |
-| `when`     | `card.answeredAt`           | How long ago it was settled                                                                                                                                        |
+| Board      | Code                        | Notes                                                                                                                                                                                                                                   |
+| ---------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform` | —                           | `ios` or `android`, by the device; the desk card is a component of its own                                                                                                                                                              |
+| `kind`     | `card.kind`                 | `failed` is `error` in code                                                                                                                                                                                                             |
+| `state`    | `card.status`               | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longText` is a guardrail for which `reviewApproval` is not `ready`; `longOptions`, `note` and `notSent` have no code yet |
+| `preview`  | `card.payload.previewState` | `unavailable` when there is nothing to open; a sleeping Cloud computer wakes when `Open preview` is pressed                                                                                                                             |
+| `cause`    | `payload.cause`             | Only on `failed` (decision 0122): `task` gave up, `model` gave no answer, `interrupted` was cut off. Nothing is sent again by itself                                                                                                    |
+| `focused`  | —                           | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                                                                                                   |
+| `item`     | `card`                      | `setting` cards: `repo` or `connect`                                                                                                                                                                                                    |
+| `when`     | `card.answeredAt`           | How long ago it was settled                                                                                                                                                                                                             |
 
 ## Tokens
 

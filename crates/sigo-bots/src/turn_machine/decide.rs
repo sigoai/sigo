@@ -9,6 +9,7 @@ use super::types::{
     BotDurableState, CardStatus, DecisionCardState, ToolCallState, ToolCallStatus, ToolEffect,
     ToolExecutionResultState, TurnEffect, TurnError, TurnEvent, TurnState, TurnStatus,
 };
+use crate::approval_text::{ApprovalTextTooLong, FULL_TEXT_NOT_OPENED, approval_saw_full_text};
 use crate::turns::taint::{
     CapabilityGateDecision, CapabilityGateRequest, canonical_json, compute_tool_args_hash,
     evaluate_capability_gate,
@@ -127,6 +128,7 @@ pub(super) fn decide(
             &candidates,
             now,
         ),
+        TurnEvent::StartCleanContext => super::lifecycle::decide_start_clean_context(state, now),
         TurnEvent::ModelCompleted {
             turn_id,
             reply_text,
@@ -177,11 +179,7 @@ fn decide_send_message(
     {
         return Ok(Vec::new());
     }
-    let effective_tainted = tainted
-        || state
-            .compaction_mirror
-            .as_ref()
-            .is_some_and(|mirror| mirror.tainted);
+    let effective_tainted = tainted || state.context_tainted();
     let turn = TurnState {
         id: turn_id.to_owned(),
         bot_id: state.bot_id.clone(),
@@ -259,11 +257,7 @@ fn decide_steer_message(
         .ok_or_else(|| TurnError::NoActiveTurn {
             bot_id: state.bot_id.clone(),
         })?;
-    let effective_tainted = tainted
-        || state
-            .compaction_mirror
-            .as_ref()
-            .is_some_and(|mirror| mirror.tainted);
+    let effective_tainted = tainted || state.context_tainted();
     let steered_taint_source = taint_source.clone();
     let turn = TurnState {
         id: turn_id.to_owned(),
@@ -456,20 +450,21 @@ fn decide_tool_call(
             rule_id,
             rule_label,
             title,
-            action_command,
+            text,
             detail,
             signal_key,
             intent_hash,
         } => {
-            let card_payload = serde_json::json!({
+            let mut card_payload = serde_json::json!({
                 "title": title,
                 "ruleId": rule_id,
                 "ruleLabel": rule_label,
-                "actionCommand": action_command,
                 "detail": detail,
                 "signalKey": signal_key,
                 "toolName": tool_name,
             });
+            text.map_err(|ApprovalTextTooLong| TurnError::ApprovalTextTooLong)?
+                .add_to(&mut card_payload);
             let existing_card = state
                 .cards
                 .iter()
@@ -676,6 +671,12 @@ fn decide_answer_decision(
         });
     }
     let approved = decision == Some("approve");
+    if card.kind == "guardrail" && approved && !approval_saw_full_text(&card.payload, answer) {
+        return Err(TurnError::InvalidDecisionAnswer {
+            card_id: card_id.to_owned(),
+            detail: FULL_TEXT_NOT_OPENED.to_owned(),
+        });
+    }
     let mut updated_card = card.clone();
     updated_card.status = CardStatus::Answered;
     updated_card.version = card.version.saturating_add(1);

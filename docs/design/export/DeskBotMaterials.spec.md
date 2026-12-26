@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:faefd2809ee647f7`
+- Source hash: `sha256:6cf2db865360be1f`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -215,6 +215,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Decides by itself”
 - “Everyday questions”
 - “Always asks you first”
+- “This conversation”
+- “Iris remembers it”
+- “Start fresh…”
 - “Starts by itself”
 - “Check Sentry for new errors”
 - “Weekdays at 9:00”

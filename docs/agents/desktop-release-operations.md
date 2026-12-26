@@ -78,6 +78,12 @@ All its tests must pass, and a skipped test is not evidence. Two of them are the
 - `a reconnect inside the grace keeps control with zero size changes and zero input bytes`: zero core size events, and the probe `keys` do not change.
 - `a phone that already holds control keeps it and its size when Desktop reconnects`.
 
+### Archive binding
+
+Every job in a workflow run can replace the run's artifacts, including `upgrade-gate` and the self-hosted `idle-recovery-gate`. The files in an artifact, the Gate 10 evidence, and `release-manifest.json` therefore cannot prove which archive was built. `package-macos-arm64` reports `artifact-id`, `archive-sha256`, and `manifest-sha256` as job outputs. `upgrade-gate` and `publish-nsh` download by that id and compare both digests, so the archive that passed the gate is the published one. `publish-nsh` does so before it uses the update signing key, and `stage` and `publish` compare the archive again. The manifest digest covers the DMG.
+
+Rerunning only the failed jobs keeps the package job's outputs, so a resumed publication uses the same binding. If the artifact was replaced or has expired, the download or the digest check fails: do not bypass it. Find out what replaced the artifact, then release a new version.
+
 ### Upgrade gate and signed rehearsal (ADR-0101)
 
 Only a signed release of Desktop upgrades the Host daemon, so the `upgrade-gate` job of `desktop-nsh-package.yml` installs the signed candidate over the published 0.1.25 and 0.1.30 on a hosted Mac before `publish-nsh`. Every computer in `tooling/tests/desktop-upgrade-gate.spec.ts` has a private `HOME`, launchd label and `herdr-core`.
@@ -103,14 +109,16 @@ SIGO_GATE_DRIVER=updater SIGO_TEST_HC="$(command -v hc)" \
 
 `apps/desktop/scripts/publish-nsh-update.ts` has three commands (the CLI implementation is `publish-nsh-update-cli.ts`):
 
-- `stage` signs `latest.json` and writes `latest.json.sig` for a packaged archive (needs `SIGO_DESKTOP_UPDATE_SIGNING_KEY`).
-- `publish` verifies the signature, schema, archive SHA-256, size, and signed-candidate Gate 10 evidence before any upload. Phase 1 uploads immutable `nsh/releases/v<version>/{Sigo-<version>-macos-aarch64.tar.gz,latest.json,latest.json.sig}` (`Cache-Control: public, max-age=31536000, immutable`). The publisher checks new objects with `HEAD` and compares existing content before reuse. Phase 2 then overwrites `nsh/stable/latest.json` and `.sig` (`public, max-age=60, must-revalidate`). `--pause` performs Phase 1 only, and `--dry-run` uploads nothing. `publish` requires `--evidence <release-evidence.json> --commit <40-char SHA>` (`--limits` defaults to `tooling/bench/desktop-nsh/release-limits.json`).
+- `stage` signs `latest.json` and writes `latest.json.sig` for a packaged archive (needs `SIGO_DESKTOP_UPDATE_SIGNING_KEY`). It signs nothing unless the archive matches `--archive-sha256`.
+- `publish` verifies the signature, schema, archive SHA-256, size, and signed-candidate Gate 10 evidence before any upload. Phase 1 uploads immutable `nsh/releases/v<version>/{Sigo-<version>-macos-aarch64.tar.gz,latest.json,latest.json.sig}` (`Cache-Control: public, max-age=31536000, immutable`). The publisher checks new objects with `HEAD` and compares existing content before reuse. Phase 2 then overwrites `nsh/stable/latest.json` and `.sig` (`public, max-age=60, must-revalidate`). `--pause` performs Phase 1 only, and `--dry-run` uploads nothing. `publish` requires `--archive-sha256 <digest>` and `--evidence <release-evidence.json> --commit <40-char SHA>` (`--limits` defaults to `tooling/bench/desktop-nsh/release-limits.json`).
 - `set-minimum-version` signs and publishes `nsh/stable/minimum-version.json` (`--minimum-version`, `--download-url`, `--ttl-days`, default 90), which makes older clients require an update.
 
 ```sh
 SIGO_DESKTOP_UPDATE_SIGNING_KEY=... node apps/desktop/scripts/publish-nsh-update.ts stage \
-  --version <X.Y.Z> --archive <Sigo-X.Y.Z-macos-aarch64.tar.gz> --out <stage-dir> --base-url https://updates.sigo.sh
+  --version <X.Y.Z> --archive <Sigo-X.Y.Z-macos-aarch64.tar.gz> \
+  --archive-sha256 <package job digest> --out <stage-dir> --base-url https://updates.sigo.sh
 node apps/desktop/scripts/publish-nsh-update.ts publish --version <X.Y.Z> --archive <archive> \
+  --archive-sha256 <package job digest> \
   --manifest <stage-dir>/latest.json --signature <stage-dir>/latest.json.sig --public-key <pin> \
   --evidence <release-evidence.json> --limits tooling/bench/desktop-nsh/release-limits.json \
   --commit <40-char SHA> --dry-run
@@ -121,7 +129,7 @@ Confirm HTTP `200`, `cache-control: public, max-age=60, must-revalidate`, and th
 
 ### Holding or rolling back a release
 
-Never rewrite objects under `nsh/releases/v<version>/`; they are immutable. There is no dedicated pause or rollback command. To hold a release, publish it with `--pause` so the stable feed does not advance. To point the stable feed back at an earlier version, rerun `publish` with that version's archive, `latest.json`, `latest.json.sig`, and its bound `--evidence`, `--limits`, and `--commit` inputs (all downloadable or recorded from that release; keep its verification artifact). Run maintenance when the stable publication job is idle. Record which command ran and verify the live feed afterwards. Rolling the feed back stops offering the newer update and leaves already-upgraded installs at their current version.
+Never rewrite objects under `nsh/releases/v<version>/`; they are immutable. There is no dedicated pause or rollback command. To hold a release, publish it with `--pause` so the stable feed does not advance. To point the stable feed back at an earlier version, rerun `publish` with that version's archive, `latest.json`, `latest.json.sig`, and its bound `--archive-sha256`, `--evidence`, `--limits`, and `--commit` inputs (all downloadable or recorded from that release; keep its verification artifact). Take the archive digest from the package job log (`Record verified release artifacts`) or from `release-manifest.json` on that GitHub Release, not from the archive you are about to publish. Run maintenance when the stable publication job is idle. Record which command ran and verify the live feed afterwards. Rolling the feed back stops offering the newer update and leaves already-upgraded installs at their current version.
 
 ### Post-release cross-version acceptance
 

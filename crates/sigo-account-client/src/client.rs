@@ -787,6 +787,38 @@ impl AccountClient {
         }
     }
 
+    /// Signs the account out everywhere except here. Personal access tokens stay active.
+    pub async fn sign_out_other_sessions(&self) -> Result<(), AccountError> {
+        let (bearer, credential_source) = {
+            let guard = self.state.lock().await;
+            let source = match &guard.lifecycle {
+                AccountLifecycle::SignedIn {
+                    credential_source, ..
+                } => *credential_source,
+                _ => return Err(AccountError::Unauthenticated),
+            };
+            let bearer = guard.bearer.clone().ok_or(AccountError::Unauthenticated)?;
+            (bearer, source)
+        };
+        if credential_source == CredentialSource::PersonalAccessToken {
+            return Err(AccountError::Forbidden(
+                "personal_access_token_not_allowed".into(),
+            ));
+        }
+        let (_, _, service) = self.current_target();
+        match service.revoke_other_sessions(bearer.expose_secret()).await {
+            Ok(()) => Ok(()),
+            Err(ServiceError::Unauthorized) => {
+                self.wipe_local_session("session_expired").await?;
+                Err(AccountError::SessionExpired)
+            }
+            Err(ServiceError::Forbidden { code }) => Err(AccountError::Forbidden(
+                code.unwrap_or_else(|| "operation_forbidden".into()),
+            )),
+            Err(err) => Err(AccountError::Service(err)),
+        }
+    }
+
     /// Fetches the zero-wake Cloud computer usage summary (`GET /v1/cloud/usage`).
     pub async fn fetch_cloud_usage(&self) -> Result<CloudUsageSummary, AccountError> {
         let bearer = {

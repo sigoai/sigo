@@ -692,7 +692,8 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
       .poll(async () => (await session!.client.webviewState()).lastFocusTarget, { timeout: 10_000 })
       .toBe("webview");
     await expect
-      .poll(() => session!.client.webviewEval(DOCUMENT_PROBE_SCRIPT))
+      // Focus returns when the chooser's closing animation ends, which takes seconds on a busy Mac.
+      .poll(() => session!.client.webviewEval(DOCUMENT_PROBE_SCRIPT), { timeout: 20_000 })
       .toMatchObject({
         exists: true,
         active: true,

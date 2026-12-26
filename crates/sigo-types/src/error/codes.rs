@@ -14,6 +14,7 @@ pub const BOT_CONVERSATION_VERSION_MISMATCH: &str = "bot_conversation_version_mi
 pub const BOT_NOT_FOUND: &str = "bot_not_found";
 pub const BOT_PAUSED: &str = "bot_paused";
 pub const BOT_STOP_PENDING: &str = "bot_stop_pending";
+pub const BOT_TURN_ACTIVE: &str = "bot_turn_active";
 pub const CALLER_IDENTITY_UNAVAILABLE: &str = "caller_identity_unavailable";
 pub const CANCELLED: &str = "cancelled";
 pub const CARRIER_SERVICE_DENIED: &str = "carrier_service_denied";
@@ -163,6 +164,7 @@ pub const ALL: &[&str] = &[
     BOT_NOT_FOUND,
     BOT_PAUSED,
     BOT_STOP_PENDING,
+    BOT_TURN_ACTIVE,
     CALLER_IDENTITY_UNAVAILABLE,
     CANCELLED,
     CARRIER_SERVICE_DENIED,

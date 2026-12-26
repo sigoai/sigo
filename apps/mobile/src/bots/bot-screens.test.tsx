@@ -101,6 +101,7 @@ vi.mock("../ui/index.ts", async () => {
     WorkingText: host("WorkingText"),
     Segmented: host("Segmented"),
     Sheet: host("Sheet"),
+    SheetHeader: host("SheetHeader"),
     SheetScrollView: host("SheetScrollView"),
     StatusDot: host("StatusDot"),
     Toggle: host("Toggle"),

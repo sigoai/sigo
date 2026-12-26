@@ -1,12 +1,14 @@
 // Bot home settings panel: model settings, autonomy level, guardrails, pause, and delete.
 import type { BotAutonomyLevel, BotSummary } from "@sigo/bots/contract";
 import { BOT_AUTONOMY_LEVELS } from "@sigo/bots/contract";
+import type { FreshStart } from "@sigo/bots/headless";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, Callout, Icon, Toggle } from "../ui/index.ts";
+import { Button, Callout, Icon, Toggle, useSheet } from "../ui/index.ts";
+import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
 
 const AUTONOMY_LABELS: Record<BotAutonomyLevel, string> = {
   ask_everything: "Ask everything",
@@ -19,6 +21,8 @@ type FailurePlace = "autonomy" | "guardrails" | "actions";
 export function BotHomeSettings({
   bot,
   modelSettings,
+  freshStart,
+  onFreshStarted,
   onUpdateAutonomy,
   onToggleGuardrail,
   onTogglePause,
@@ -26,12 +30,15 @@ export function BotHomeSettings({
 }: {
   readonly bot: BotSummary;
   readonly modelSettings: ReactNode;
+  readonly freshStart: FreshStart;
+  readonly onFreshStarted: () => void;
   readonly onUpdateAutonomy: (level: BotAutonomyLevel) => Promise<void>;
   readonly onToggleGuardrail: (ruleId: string, enabled: boolean) => Promise<void>;
   readonly onTogglePause: () => Promise<void>;
   readonly onDeleteBot: () => Promise<void>;
 }) {
   const colors = useThemeColors();
+  const freshStartSheet = useSheet();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [failure, setFailure] = useState<{ readonly at: FailurePlace; readonly text: string }>();
 
@@ -102,6 +109,17 @@ export function BotHomeSettings({
         <Button
           variant="secondary"
           full
+          testID="bot-fresh-start-button"
+          onPress={() => {
+            freshStart.reset();
+            void freshStartSheet.present();
+          }}
+        >
+          Start fresh…
+        </Button>
+        <Button
+          variant="secondary"
+          full
           testID="bot-home-pause-toggle"
           onPress={() =>
             void change(
@@ -139,6 +157,15 @@ export function BotHomeSettings({
         )}
         {failureAt("actions")}
       </View>
+      <BotFreshStartSheet
+        controller={freshStartSheet}
+        botName={bot.name}
+        freshStart={freshStart}
+        onDone={() => {
+          freshStartSheet.cancel();
+          onFreshStarted();
+        }}
+      />
     </View>
   );
 }

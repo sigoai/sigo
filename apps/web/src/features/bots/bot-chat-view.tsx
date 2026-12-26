@@ -1,4 +1,5 @@
 import { isBotFirstMessageState, type BotDecisionCardView } from "@sigo/bots/contract";
+import { freshStartOf } from "@sigo/bots/headless";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
 import { filterSlashSkills, slashSuggestionsForDraft } from "@sigo/skills/headless";
 import { useNavigate } from "@tanstack/react-router";
@@ -290,7 +291,7 @@ export function BotChatView({
             onSendStarter={handleSend}
             onViewGuardrails={openBotSettings}
             onAnswer={handleAnswerCard}
-            onOpenModelSettings={openBotSettings}
+            onOpenBotSettings={openBotSettings}
             onStartReply={setReplyingToCard}
             onReply={(cardId, text) => replyDecision.mutate({ cardId, text })}
             onOpenTerminal={handleOpenTerminal}
@@ -384,6 +385,7 @@ export function BotChatView({
         onUpdateAutonomy={handleUpdateAutonomy}
         onDelete={handleDelete}
         onOpenMigration={(direction) => setMigrationDirection(direction)}
+        freshStart={freshStartOf(controller.startFresh, view, canReadLive)}
       />
 
       <BotChatDialogs

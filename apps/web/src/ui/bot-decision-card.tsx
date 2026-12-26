@@ -4,6 +4,7 @@ import {
   type BotDecisionAnswer,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
+import { useApprovalReview } from "@sigo/bots/headless";
 import { Ban, CheckCircle2, Smartphone, Terminal } from "lucide-react";
 import {
   useState,
@@ -56,6 +57,8 @@ export interface BotDecisionCardProps {
   readonly botName?: string | undefined;
   /** Open Bot settings at the Bot model section (`Open model settings` on a model `Error` card). */
   readonly onOpenModelSettings?: (() => void) | undefined;
+  /** Open Bot settings, where a fresh start ends approvals caused by text from outside (decision 0203). */
+  readonly onOpenBotSettings?: (() => void) | undefined;
   readonly className?: string | undefined;
 }
 
@@ -82,11 +85,12 @@ export function BotDecisionCard({
   settingContent,
   botName,
   onOpenModelSettings,
+  onOpenBotSettings,
   className,
 }: BotDecisionCardProps) {
   const [composeMode, setComposeMode] = useState<InlineComposeMode>(null);
   const [draft, setDraft] = useState("");
-
+  const { review, cause, showFullText } = useApprovalReview(card, botName);
   const resolvedInfo = formatDecisionResolvedLine(card, currentDeviceLabel);
   const visualState = visualStateOf(card, resolvedInfo.elsewhere);
   const isStale = visualState === "stale";
@@ -147,13 +151,18 @@ export function BotDecisionCard({
     setComposeMode(null);
   }
 
+  function approve() {
+    if (disabled || review?.state !== "ready") return;
+    onAnswer?.({ decision: "approve", fullTextOpened: true });
+  }
+
   function handleCardKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (disabled) return;
     const isExplicitCmdEnter = (event.metaKey || event.ctrlKey) && event.key === "Enter";
     if (card.kind === "guardrail") {
       if (isExplicitCmdEnter && composeMode === null) {
         event.preventDefault();
-        onAnswer?.({ decision: "approve" });
+        approve();
       }
       return;
     }
@@ -202,7 +211,14 @@ export function BotDecisionCard({
       )}
     >
       {/* Header */}
-      <header data-slot="bot-decision-card-header" className="flex min-w-0 items-center gap-2">
+      <header
+        data-slot="bot-decision-card-header"
+        className={cn(
+          "flex min-w-0 items-center gap-2",
+          // The title names what is approved, so it wraps instead of being cut.
+          card.kind === "guardrail" && "flex-wrap",
+        )}
+      >
         <span
           className={cn(
             "inline-flex flex-none items-center gap-1.5 text-label font-semibold",
@@ -217,7 +233,8 @@ export function BotDecisionCard({
         )}
         <h3
           className={cn(
-            "m-0 min-w-0 truncate text-body font-semibold",
+            "m-0 min-w-0 text-body font-semibold",
+            card.kind === "guardrail" ? "wrap-anywhere" : "truncate",
             isStale ? "text-fg-muted" : "text-fg",
           )}
         >
@@ -259,6 +276,9 @@ export function BotDecisionCard({
 
       <DecisionBody
         card={card}
+        review={review}
+        cause={cause}
+        onShowFullText={showFullText}
         isStale={isStale}
         disabled={disabled}
         botName={botName}
@@ -326,6 +346,8 @@ export function BotDecisionCard({
 
       <DecisionActions
         card={card}
+        review={review}
+        onApprove={approve}
         isStale={isStale}
         disabled={disabled}
         hasTerminal={hasTerminal}
@@ -333,6 +355,7 @@ export function BotDecisionCard({
         onAnswer={onAnswer}
         onOpenTerminal={onOpenTerminal}
         onOpenModelSettings={onOpenModelSettings}
+        onOpenBotSettings={cause?.kind === "outside_text" ? onOpenBotSettings : undefined}
         onStartReply={onStartReply}
         setComposeMode={setComposeMode}
       />

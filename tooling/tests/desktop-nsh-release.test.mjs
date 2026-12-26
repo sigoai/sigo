@@ -102,6 +102,10 @@ class MemoryR2Transport {
   }
 }
 
+function sha256File(path) {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
 function writeReleaseGateFixtures(
   root,
   {
@@ -157,6 +161,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     const stageV1 = stageNshUpdateArtifacts({
       version: "0.1.0",
       archivePath: archiveV1,
+      packagedArchiveSha256: sha256File(archiveV1),
       outputDir: join(root, "stage-0.1.0"),
       signingKeyPkcs8Base64: pkcs8Base64,
       notes: "Initial native release",
@@ -187,6 +192,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       transport,
       version: "0.1.0",
       archivePath: archiveV1,
+      packagedArchiveSha256: sha256File(archiveV1),
       manifestPath: stageV1.manifestPath,
       signaturePath: stageV1.signaturePath,
       publicKeyPin: publicKeyBase64Url,
@@ -209,6 +215,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     const stageV2 = stageNshUpdateArtifacts({
       version: "0.2.0",
       archivePath: archiveV2,
+      packagedArchiveSha256: sha256File(archiveV2),
       outputDir: join(root, "stage-0.2.0"),
       signingKeyPkcs8Base64: pkcs8Base64,
       baseUrl: "https://updates.sigo.sh",
@@ -219,6 +226,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       transport,
       version: "0.2.0",
       archivePath: archiveV2,
+      packagedArchiveSha256: sha256File(archiveV2),
       manifestPath: stageV2.manifestPath,
       signaturePath: stageV2.signaturePath,
       publicKeyPin: publicKeyBase64Url,
@@ -242,6 +250,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       transport,
       version: "0.2.0",
       archivePath: archiveV2,
+      packagedArchiveSha256: sha256File(archiveV2),
       manifestPath: stageV2.manifestPath,
       signaturePath: stageV2.signaturePath,
       publicKeyPin: publicKeyBase64Url,
@@ -261,6 +270,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
         ...retryOptions,
         version: "0.1.0",
         archivePath: archiveV1,
+        packagedArchiveSha256: sha256File(archiveV1),
         manifestPath: stageV1.manifestPath,
         signaturePath: stageV1.signaturePath,
         advanceFeed: false,
@@ -304,6 +314,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     const stage = stageNshUpdateArtifacts({
       version: "0.1.27",
       archivePath: archive,
+      packagedArchiveSha256: sha256File(archive),
       outputDir: join(root, "stage-0.1.27"),
       signingKeyPkcs8Base64: pkcs8Base64,
       baseUrl: "https://updates.sigo.sh",
@@ -312,6 +323,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       transport,
       version: "0.1.27",
       archivePath: archive,
+      packagedArchiveSha256: sha256File(archive),
       manifestPath: stage.manifestPath,
       signaturePath: stage.signaturePath,
       publicKeyPin: publicKeyBase64Url,
@@ -420,6 +432,121 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
 
     assert.equal(transport.objects.size, 0);
     assert.equal(transport.operations.length, 0);
+  });
+
+  test("binds signing and publication to the archive digest the package job reported", async () => {
+    const { pkcs8Base64, publicKeyBase64Url } = generatePkcs8Base64Keypair();
+    const transport = new MemoryR2Transport();
+    const version = "0.1.27";
+    const archivePath = join(root, `Sigo-${version}-macos-aarch64.tar.gz`);
+    writeFileSync(archivePath, "abc");
+    // SHA-256 of "abc" from FIPS 180-2.
+    const packagedArchiveSha256 =
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    const stage = () =>
+      stageNshUpdateArtifacts({
+        version,
+        archivePath,
+        outputDir: join(root, "stage"),
+        signingKeyPkcs8Base64: pkcs8Base64,
+        packagedArchiveSha256,
+      });
+    const publish = () => {
+      // The replaced archive comes with evidence and a signed manifest that agree with it.
+      const { evidencePath, limitsPath } = writeReleaseGateFixtures(root, { version, archivePath });
+      return publishNshRelease({
+        transport,
+        version,
+        archivePath,
+        packagedArchiveSha256,
+        manifestPath: join(root, "stage/latest.json"),
+        signaturePath: join(root, "stage/latest.json.sig"),
+        publicKeyPin: publicKeyBase64Url,
+        idleReleaseEvidencePath: evidencePath,
+        idleReleaseLimitsPolicyPath: limitsPath,
+        expectedCommit: IDLE_RELEASE_TEST_COMMIT,
+        dryRun: true,
+      });
+    };
+
+    stage();
+    assert.equal((await publish()).version, version);
+
+    writeFileSync(archivePath, "replaced after packaging");
+    rmSync(join(root, "stage"), { recursive: true });
+    assert.throws(stage, /does not match the package job digest/);
+    assert.equal(existsSync(join(root, "stage")), false);
+
+    stageNshUpdateArtifacts({
+      version,
+      archivePath,
+      outputDir: join(root, "stage"),
+      signingKeyPkcs8Base64: pkcs8Base64,
+      packagedArchiveSha256: sha256File(archivePath),
+    });
+    await assert.rejects(publish(), /does not match the package job digest/);
+    assert.equal(transport.operations.length, 0);
+  });
+
+  test("desktop-nsh-package.yml publishes only the package set its package job uploaded", () => {
+    const workflow = readFileSync(NSH_WORKFLOW_PATH, "utf8");
+    const job = (name) => {
+      const [, body] = workflow.split(`\n  ${name}:\n`);
+      assert.ok(body, `missing job ${name}`);
+      return body.split(/\n  [a-z][a-z0-9-]*:\n/)[0];
+    };
+    const packageJob = job("package-macos-arm64");
+    const publishJob = job("publish-nsh");
+
+    assert.match(packageJob, /artifact-id: \$\{\{ steps\.upload\.outputs\.artifact-id \}\}/);
+    for (const name of ["archive-sha256", "manifest-sha256"]) {
+      assert.ok(packageJob.includes(`${name}: \${{ steps.record.outputs.${name} }}`), name);
+    }
+    assert.ok(packageJob.indexOf("id: record") < packageJob.indexOf("id: upload"));
+
+    // merge-multiple keeps the files directly in nsh-artifacts/ for a download by id.
+    const upgradeGate = job("upgrade-gate");
+    for (const consumer of [job("idle-recovery-gate"), upgradeGate, publishJob]) {
+      assert.match(
+        consumer,
+        /artifact-ids: \$\{\{ needs\.package-macos-arm64\.outputs\.artifact-id \}\}\n\s+merge-multiple: true\n\s+path: nsh-artifacts/,
+      );
+      assert.doesNotMatch(consumer, /^ +name: desktop-nsh-.*-macos-aarch64$/m);
+    }
+    // Only the evidence is downloaded by name: no job takes the package set from a shared name.
+    const downloads = [
+      ...workflow.matchAll(/uses: actions\/download-artifact@.*\n +with:\n +(.*)/g),
+    ];
+    assert.deepEqual(
+      downloads.map(([, input]) => input).filter((input) => !input.startsWith("artifact-ids:")),
+      ["name: desktop-nsh-idle-recovery-evidence"],
+    );
+
+    for (const [variable, output] of [
+      ["ARCHIVE_SHA256", "archive-sha256"],
+      ["MANIFEST_SHA256", "manifest-sha256"],
+    ]) {
+      // The upgrade gate proves the archive that is published, not another one under its name.
+      for (const consumer of [upgradeGate, publishJob]) {
+        assert.ok(
+          consumer.includes(`${variable}: \${{ needs.package-macos-arm64.outputs.${output} }}`),
+          variable,
+        );
+      }
+    }
+    const gateDigestCheck = upgradeGate.indexOf("shasum -a 256 --check --strict");
+    assert.ok(gateDigestCheck > -1);
+    assert.ok(gateDigestCheck < upgradeGate.indexOf("tar -xzf"));
+    const digestCheck = publishJob.indexOf("shasum -a 256 --check --strict");
+    assert.ok(digestCheck > -1);
+    assert.ok(digestCheck < publishJob.indexOf("release-evidence.mjs verify"));
+    assert.ok(digestCheck < publishJob.indexOf("SIGO_DESKTOP_UPDATE_SIGNING_KEY"));
+    const commands = publishJob.split("publish-nsh-update.ts ").slice(1);
+    const signingAndPublishing = commands.filter((text) => /^(stage|publish) /.test(text));
+    assert.equal(signingAndPublishing.length, 3);
+    for (const command of signingAndPublishing) {
+      assert.ok(command.split("- name:")[0].includes('--archive-sha256 "$ARCHIVE_SHA256"'));
+    }
   });
 
   test("desktop-nsh-package.yml targets Apple Silicon macOS arm64 only, orders sign -> notarize -> staple -> archive, and replaces retired Electron workflow", () => {

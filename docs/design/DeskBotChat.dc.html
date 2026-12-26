@@ -97,16 +97,27 @@ body{margin:0}
     </div>
   </sc-if>
   </div>
+  <!-- Start fresh, from Bot settings (rules D1 to D6). What it waits for or what went wrong is one line above the buttons -->
+  <sc-if value="{{ask}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+    <section role="alertdialog" aria-modal="true" aria-label="{{ask.title}}" style="{{s.ask}}">
+      <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">{{ask.title}}</h2>
+      <p style="margin: 6px 0 0; color: var(--fg-muted); text-wrap: pretty">{{ask.body}}</p>
+      <sc-if value="{{ask.notice}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{ask.noticeStyle}}">{{ask.notice}}</p></sc-if>
+      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px"><button type="button" style="{{s.cancel}}">Cancel</button><button type="button" disabled="{{ask.off}}" style="{{ask.button}}">{{ask.action}}</button></div>
+    </section>
+  </sc-if>
+  <sc-if value="{{said}}" hint-placeholder-val="{{ false }}"><div role="status" style="{{s.said}}">{{said}}</div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["guardrail","delivery","question","working","modelError","interrupted","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","materials","settings"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["guardrail","delivery","question","working","modelError","interrupted","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","materials","settings"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"fresh":{"editor":"enum","options":["none","confirm","starting","answering","deciding","offline","outdated","unconfirmed","done"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // guardrail, delivery, question: a card waits. working: nothing waits. modelError, interrupted: a turn ended without an answer.
     // offline: the Bot's computer cannot be reached. outOfTime: the cloud computer is used up for today. noModel to keyRejected: its model cannot answer now (board ModelNeededCard).
     // loading and loadingLong; notLoaded, updateNeeded and deleted have no conversation to show
-    const state = this.props.state ?? 'guardrail';
+    const state = this.props.fresh === 'answering' ? 'working' : this.props.state ?? 'guardrail';
     const panel = this.props.panel ?? 'closed';
     const open = panel !== 'closed';
     // narrow: a 720px window (rule M15). The sidebar is folded, its button and the window controls stand in the title row, and nothing stands beside the page;
@@ -139,6 +150,17 @@ class Component extends DCLogic {
       updateNeeded: ['Update Sigo to talk to Iris', 'The Cloud computer already has a newer version. Nothing is lost.', 'Update Sigo'],
       deleted: ['Iris was deleted', 'It was deleted on iPhone, together with this conversation. Its pull requests are still on GitHub.', 'Close']
     }[state];
+    // fresh: the Bot starts over with an empty memory of this conversation. confirm asks; starting: it was pressed; answering, deciding and offline: it has to wait, and goes on to confirm by itself;
+    // outdated and unconfirmed: the computer refused or did not reply; done: a notice, and the messages are still there
+    const fresh = this.props.fresh ?? 'none', asks = fresh !== 'none' && fresh !== 'done';
+    const notice = {
+      answering: 'Iris is still answering. Wait until it is done, or stop it.',
+      deciding: 'Iris is waiting for your decision. Approve or decline its request first.',
+      offline: 'The computer that runs Iris is not connected. Start fresh when it is back.',
+      outdated: 'Update Sigo on the computer that runs Iris first, then try again.',
+      unconfirmed: 'The computer that runs Iris did not confirm it. Check the connection and try again.'
+    }[fresh] ?? '';
+    const waits = ['answering', 'deciding', 'offline'].includes(fresh), wrong = fresh === 'outdated' || fresh === 'unconfirmed';
     const loading = state === 'loading' || state === 'loadingLong';
     const model = ['noModel', 'notInstalled', 'signIn', 'limitReached', 'keyRejected'].includes(state) ? state : '';
     const stuck = offline || spent || !!model;
@@ -147,15 +169,20 @@ class Component extends DCLogic {
       shellBots: spent ? 'quotaExhausted' : 'populated', offlineMachine: offline ? 'Mac mini' : undefined,
       // Iris waits for an answer in most states; while it works, its red dot is gone
       inbox: state === 'working' ? { answered: ['Add an index to the orders table'] } : null,
-      bot, talk: loading || page ? null : talks[state] ?? { ...pay, ...orders }, loading, dock: !page,
+      bot, talk: loading || page ? null : talks[state === 'guardrail' && (fresh === 'done' || asks && fresh !== 'deciding') ? '' : state] ?? { ...pay, ...orders }, loading, dock: !page,
       page: page ? { title: page[0], body: page[1], button: page[2] } : null,
       model, block: blocks ? { title: blocks[0], body: blocks[1], buttons: blocks.slice(2).map((text, i) => ({ text, style: capsule(!i) })) } : null,
       // What was written stays in the field while sending would fail
       field: { state: stuck ? 'typing' : state === 'working' ? 'working' : 'idle', text: stuck ? (offline ? 'Look at the coupon tests too' : 'Add the index in the evening, not now') : '', off: String(stuck) },
       home: !open || page ? '' : panel === 'materials' ? 'list' : panel === 'settings' && state === 'keyRejected' ? 'settingsFix' : panel,
       panelLabel: open ? 'Hide Bot home' : 'Show Bot home', panelOpen: String(open),
+      ask: asks ? { title: 'Start fresh with Iris?', body: 'Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.', notice, noticeStyle: 'margin: 14px 0 0; color: ' + (wrong ? 'var(--danger)' : 'var(--fg)') + '; text-wrap: pretty;', action: fresh === 'starting' ? 'Starting…' : wrong ? 'Try again' : 'Start fresh', off: waits || fresh === 'starting', button: capsule(!waits) + (waits ? ' color: var(--fg-disabled);' : '') } : null,
+      said: fresh === 'done' ? 'Iris starts fresh with your next message.' : '',
       width, veil: behind,
       s: {
+        ask: 'position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 400px; box-sizing: border-box; padding: 24px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line);',
+        cancel: 'height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-weight: 500;',
+        said: 'position: absolute; right: 24px; bottom: 24px; padding: 10px 16px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line);',
         window: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow ? 'width: 720px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
         shell: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (narrow ? '' : ' isolation: isolate;'),
         left: narrow ? '0' : '264px', lead: narrow ? '118px' : '14px',

@@ -307,6 +307,9 @@ test("CLI revoke fences a live Relay stream and pre-revocation terminal cursors"
     await expect.poll(async () => (await core.probe()).keys).toBe("730d");
     const restored = runSigoCapture(env, ["device", "restore", id, "--json"]);
     expect(restored.code, restored.output).toBe(0);
+    // The revocation turned New-device approval on (SIGO-1265). This test is about cursors, so turn it off again.
+    const relaxed = runSigoCapture(env, ["device", "approval", "off", "--yes", "--json"]);
+    expect(relaxed.code, relaxed.output).toBe(0);
     const reenrolled = await linked.trust(device);
     const replacement = (await openDeviceRecords(target, device, reenrolled)).channel;
     if (!replacement) throw new Error("Missing terminal stream after device re-enrollment.");

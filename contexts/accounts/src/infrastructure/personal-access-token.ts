@@ -32,7 +32,8 @@ import { accounts, personalAccessTokens } from "./schema.ts";
 
 // Personal access tokens (ADR-0050) as a better-auth plugin: create/list/revoke endpoints for interactive sessions, and a before hook
 // that routes `Authorization: Bearer sigo_pat_...` to a D1 lookup by SHA-256 hash. A valid token becomes an in-memory account session
-// (no session row), so `AccountService.authenticate`, Bootstrap grants, and `/api/auth/token` work unchanged. No caching: revocation
+// (no session row), so `AccountService.authenticate`, Bootstrap grants, and `/api/auth/token` work unchanged. A JWT issued to a token
+// records that source and stays refused wherever the token is refused (see AccountCredentialClass). No caching: revocation
 // (a row delete) takes effect on the next request.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -103,11 +104,18 @@ async function resolveToken(
   return row;
 }
 
+const TOKEN_SESSION_ID_PREFIX = "personal-access-token:";
+
+/** True for the in-memory session of a personal access token, as opposed to a stored account session. */
+export function isPersonalAccessTokenSession(session: { readonly id: string }): boolean {
+  return session.id.startsWith(TOKEN_SESSION_ID_PREFIX);
+}
+
 /** In-memory account session for a resolved token; `expiresAt` is the token expiry, or a rolling one-day horizon for No expiry. */
 function tokenSession(token: ResolvedToken, now: number) {
   return {
     session: {
-      id: `personal-access-token:${token.id}`,
+      id: `${TOKEN_SESSION_ID_PREFIX}${token.id}`,
       // Never echo the token; nothing looks this session up by token.
       token: "",
       userId: token.user.id,

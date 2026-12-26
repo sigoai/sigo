@@ -163,7 +163,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
         '[data-slot="bot-decision-card"][data-kind="guardrail"][data-state="open"]',
       );
       await expect(guardrailCard).toBeVisible({ timeout: 15_000 });
-      await expect(guardrailCard).toContainText("Approve skill /derived-rule from untrusted turn");
+      await expect(guardrailCard).toContainText("Approve a skill");
       // Before clicking Approve, the skill must NOT exist on disk.
       expect(existsSync(join(skillsDir, "derived-rule", "SKILL.md"))).toBe(false);
 
@@ -196,13 +196,48 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
         '[data-slot="bot-decision-card"][data-kind="guardrail"][data-state="open"]',
       );
       await expect(memCard).toBeVisible({ timeout: 15_000 });
-      await expect(memCard).toContainText("Approve MEMORY.md update from untrusted turn");
+      await expect(memCard).toContainText("Approve MEMORY.md update");
       expect(readFileSync(memoryPath, "utf8")).not.toContain("keep audit logs");
 
       await memCard.getByRole("button", { name: /^Approve/ }).click();
       await expect
         .poll(() => readFileSync(memoryPath, "utf8"), { timeout: 15_000 })
         .toContain("keep audit logs");
+
+      // The Bot still holds that text, so its own next change asks too, and says how to end it.
+      await expect(composer).toBeEnabled({ timeout: 15_000 });
+      await composer.fill("Remember: before the fresh start");
+      await composer.press("Enter");
+      await expect(memCard).toContainText("Nova received text from outside", { timeout: 15_000 });
+
+      // While it waits, the question says for what; after the answer it goes on by itself.
+      await memCard.getByRole("button", { name: "Open Bot settings" }).click();
+      await homePanel.getByRole("button", { name: "Start fresh…" }).click();
+      const freshDialog = page.getByRole("alertdialog", { name: "Start fresh with Nova?" });
+      const startFresh = freshDialog.getByRole("button", { name: "Start fresh" });
+      await expect(freshDialog.getByRole("status")).toContainText("is waiting for your decision");
+      await expect(startFresh).toBeDisabled();
+      await freshDialog.getByRole("button", { name: "Cancel" }).click();
+      await memCard.getByRole("button", { name: /^Approve/ }).click();
+      await expect
+        .poll(() => readFileSync(memoryPath, "utf8"), { timeout: 15_000 })
+        .toContain("before the fresh start");
+
+      await homePanel.getByRole("button", { name: "Start fresh…" }).click();
+      await expect(startFresh).toBeEnabled({ timeout: 15_000 });
+      await startFresh.click();
+      await expect(freshDialog).toBeHidden({ timeout: 15_000 });
+      await expect(page.getByText("Nova starts fresh with your next message.")).toBeVisible();
+
+      // The messages stay on screen, and a change without new text from outside needs no approval.
+      await expect(page.getByText("Remember: before the fresh start").first()).toBeVisible();
+      await composer.fill("Remember: after the fresh start");
+      await composer.press("Enter");
+      await expect
+        .poll(() => readFileSync(memoryPath, "utf8"), { timeout: 15_000 })
+        .toContain("after the fresh start");
+      await expect(memCard).toHaveCount(0);
+      await homePanel.getByRole("button", { name: "Back to Home" }).click();
 
       // 6. Cascade revocation from `vendor-playbook` previews & disables both `vendor-playbook` and `derived-rule`!
       const vendorRow = homePanel.locator(
