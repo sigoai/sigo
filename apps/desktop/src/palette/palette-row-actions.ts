@@ -21,7 +21,6 @@ import {
   itemRefForPaletteRow,
   LOCAL_CORE_ID,
   LOCAL_ENVIRONMENT_ID,
-  serializeFavorites,
   togglePaletteFavorite,
   type Favorites,
 } from "./palette-model.ts";
@@ -217,7 +216,7 @@ const ITEM_ACTIONS: Readonly<Record<PaletteActionId, (params: PaletteItemActionP
     const ref = itemRefForPaletteRow(row, layout?.coreId || LOCAL_CORE_ID);
     if (ref) {
       const next = togglePaletteFavorite(favorites, ref);
-      void SigoShortcuts.savePaletteFavorites(serializeFavorites(next));
+      void SigoShortcuts.savePaletteFavorites({ ...next, items: [...next.items] });
     }
     onCloseActions();
   },

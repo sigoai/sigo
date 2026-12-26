@@ -82,11 +82,11 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   );
   const signedIn = computed(() => props.signedIn?.() ?? true);
   const effective = computed(() =>
-    resolveDesktopBindings(parseDesktopKeyboardPreferences(props.shortcuts().preferencesJson)),
+    resolveDesktopBindings(parseDesktopKeyboardPreferences(props.shortcuts().preferences)),
   );
   const commandContext = computed(() => paletteCommandContext(props));
-  const memory = computed(() => loadPaletteMemory(props.shortcuts().paletteMemoryJson));
-  const favorites = computed(() => loadPaletteFavorites(props.shortcuts().paletteFavoritesJson));
+  const memory = computed(() => loadPaletteMemory(props.shortcuts().paletteMemory));
+  const favorites = computed(() => loadPaletteFavorites(props.shortcuts().paletteFavorites));
 
   const activeStack = computed<ScopeStack>(() => {
     if (!isOpen()) return [];
@@ -200,18 +200,16 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
 
   function mirrorState() {
     if (props.fixtureOpen !== undefined) return;
-    void SigoShortcuts.syncPaletteState(
-      JSON.stringify({
-        open: props.shortcuts().paletteOpen,
-        initialScope: props.shortcuts().paletteInitialScope,
-        query: query(),
-        scopeStack: encodeScopeStack(activeStack()),
-        selectedId: activeId(),
-        actionsOpen: actionsOpen(),
-        quickSwitchPhase: activeQuickSwitch(),
-        restorePaneId: props.shortcuts().paletteRestorePaneId,
-      }),
-    );
+    void SigoShortcuts.syncPaletteState({
+      open: props.shortcuts().paletteOpen,
+      initialScope: props.shortcuts().paletteInitialScope,
+      query: query(),
+      scopeStack: encodeScopeStack(activeStack()),
+      selectedId: activeId(),
+      actionsOpen: actionsOpen(),
+      quickSwitchPhase: activeQuickSwitch(),
+      restorePaneId: props.shortcuts().paletteRestorePaneId,
+    });
   }
 
   function closeAndRestoreFocus() {

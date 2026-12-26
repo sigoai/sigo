@@ -20,6 +20,6 @@ export function readyExplainerOn(paneId: string): ExplainerReadyCardVm | undefin
     .cards.find((card) => card.paneId === paneId);
 }
 
-export function shortcutPreferencesJson(): string | undefined {
-  return source()?.shortcuts().preferencesJson;
+export function shortcutPreferences(): ShortcutsSnapshot["preferences"] | undefined {
+  return source()?.shortcuts().preferences;
 }

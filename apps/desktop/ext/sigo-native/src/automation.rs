@@ -1389,7 +1389,11 @@ async fn dispatch_method(
                     }
                 },
             };
-            match shortcuts.save_preferences(&raw) {
+            let data = match serde_json::from_str(&raw) {
+                Ok(data) => data,
+                Err(err) => return RpcResponse::err(id, -32602, &err.to_string(), None),
+            };
+            match shortcuts.save_preferences(data) {
                 Ok(snap) => RpcResponse::ok(id, json!(snap)),
                 Err(err) => rpc_shortcut_error(id, &err),
             }
@@ -1407,7 +1411,11 @@ async fn dispatch_method(
             let Some(raw) = raw else {
                 return RpcResponse::err(id, -32602, "missing memoryJson param", None);
             };
-            match shortcuts.save_palette_memory(&raw) {
+            let data = match serde_json::from_str(&raw) {
+                Ok(data) => data,
+                Err(err) => return RpcResponse::err(id, -32602, &err.to_string(), None),
+            };
+            match shortcuts.save_palette_memory(data) {
                 Ok(snap) => RpcResponse::ok(id, json!(snap)),
                 Err(err) => rpc_shortcut_error(id, &err),
             }
@@ -1421,7 +1429,11 @@ async fn dispatch_method(
             let Some(raw) = raw else {
                 return RpcResponse::err(id, -32602, "missing favoritesJson param", None);
             };
-            match shortcuts.save_palette_favorites(&raw) {
+            let data = match serde_json::from_str(&raw) {
+                Ok(data) => data,
+                Err(err) => return RpcResponse::err(id, -32602, &err.to_string(), None),
+            };
+            match shortcuts.save_palette_favorites(data) {
                 Ok(snap) => RpcResponse::ok(id, json!(snap)),
                 Err(err) => rpc_shortcut_error(id, &err),
             }

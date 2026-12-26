@@ -32,7 +32,7 @@ export function ShortcutTestDialog(props: {
 }) {
   const context = signal<DiagnosticPreviewContext>("terminal-input");
   const effective = computed(() =>
-    resolveDesktopBindings(parseDesktopKeyboardPreferences(props.shortcuts().preferencesJson)),
+    resolveDesktopBindings(parseDesktopKeyboardPreferences(props.shortcuts().preferences)),
   );
 
   function sync(
@@ -40,17 +40,15 @@ export function ShortcutTestDialog(props: {
     result?: NonNullable<ReturnType<typeof evaluateShortcutDiagnostic>>,
     open = true,
   ) {
-    void SigoShortcuts.syncDiagnosticState(
-      JSON.stringify({
-        open,
-        focused,
-        context: context(),
-        lastChord: result?.chord ?? "",
-        lastOwner: result?.owner ?? "",
-        lastAction: result?.actionTitle ?? "",
-        lastExecutable: result?.executable ?? false,
-      }),
-    );
+    void SigoShortcuts.syncDiagnosticState({
+      open,
+      focused,
+      context: context(),
+      lastChord: result?.chord ?? "",
+      lastOwner: result?.owner ?? "",
+      lastAction: result?.actionTitle ?? "",
+      lastExecutable: result?.executable ?? false,
+    });
   }
 
   const area = signal<ViewRef | null>(null);

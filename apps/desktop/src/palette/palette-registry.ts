@@ -28,12 +28,16 @@ export function currentTimestampMs(): number {
   return Date.now();
 }
 
-export function loadPaletteMemory(rawJson: string): PaletteMemory {
+export function loadPaletteMemory(rawJson: string | PaletteMemory): PaletteMemory {
+  if (typeof rawJson !== "string")
+    return rawJson.accountId === LOCAL_ACCOUNT_ID ? rawJson : emptyPaletteMemory(LOCAL_ACCOUNT_ID);
   if (!rawJson) return emptyPaletteMemory(LOCAL_ACCOUNT_ID);
   return parsePaletteMemory(rawJson, LOCAL_ACCOUNT_ID);
 }
 
-export function loadPaletteFavorites(rawJson: string): Favorites {
+export function loadPaletteFavorites(rawJson: string | Favorites): Favorites {
+  if (typeof rawJson !== "string")
+    return rawJson.accountId === LOCAL_ACCOUNT_ID ? rawJson : emptyFavorites(LOCAL_ACCOUNT_ID);
   if (!rawJson) return emptyFavorites(LOCAL_ACCOUNT_ID);
   return parseFavorites(rawJson, LOCAL_ACCOUNT_ID);
 }
