@@ -2,7 +2,9 @@
 
 mod catalog;
 mod device_sign_in;
+mod disconnect;
 mod grants;
+mod keep_alive;
 mod migration;
 mod owner_added;
 mod sign_in;

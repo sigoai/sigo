@@ -5,8 +5,7 @@ use std::sync::atomic::Ordering;
 use serde_json::json;
 use sigo_connectors::test_support::{FakeCall, FakeService, FakeTool, catalog_at};
 use sigo_protocol::connectors::v2::{
-    ConnectorsService, DisconnectConnectorRequest, ExecuteConnectorToolRequest,
-    SetConnectionGrantRequest,
+    ConnectorsService, ExecuteConnectorToolRequest, SetConnectionGrantRequest,
 };
 use sigo_types::error::codes;
 use sigo_types::time::Clock;
@@ -259,24 +258,4 @@ async fn linear_connects_without_saying_whose_account_it_is() {
     assert_eq!(connected.display_name, "Linear");
     assert_eq!(connected.external_account_label, "");
     assert_eq!(fixture.tools(BOT).len(), 150);
-}
-
-#[tokio::test]
-async fn a_disconnected_service_runs_nothing() {
-    let service = github().await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
-    let id = connect_github(&fixture).await;
-    let disconnected = ConnectorsService::<TestAuthorizer>::disconnect_connector(
-        &fixture.rpc,
-        TestCaller,
-        DisconnectConnectorRequest {
-            connection_id: id.clone(),
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(disconnected.connection.unwrap().status, "disconnected");
-    let refused = fixture.execute(&id, "list_issues", json!({})).await;
-    assert_eq!(refused.code, "connection_not_active");
-    assert!(fixture.tools(BOT).is_empty());
 }

@@ -317,3 +317,87 @@ async fn a_service_without_codes_or_out_of_reach_says_so() {
     assert_eq!(failed.status, StatusCode::Unavailable as i32);
     assert!(failed.message.contains("Check its connection"));
 }
+
+/// Longer than a token of the service lasts.
+const NINE_HOURS: Duration = Duration::from_hours(9);
+
+fn last_token(service: &FakeService) -> Option<String> {
+    service.calls().last().unwrap().token.clone()
+}
+
+#[tokio::test]
+async fn a_sign_in_with_a_code_is_refreshed_without_a_client_secret() {
+    let service = github().await;
+    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let signed_in = sign_in(&fixture, &service, request()).await;
+    let id = signed_in.connection.unwrap().id;
+
+    // Ahead of time, then after a `401`.
+    fixture.clock.advance(NINE_HOURS);
+    assert!(fixture.execute(&id, "list_issues", json!({})).await.ok);
+    assert_eq!(last_token(&service).as_deref(), Some("device-access-2"));
+    service.end_access_tokens();
+    assert!(fixture.execute(&id, "list_issues", json!({})).await.ok);
+    assert_eq!(last_token(&service).as_deref(), Some("device-access-3"));
+
+    let mut refreshes = service.device_requests();
+    refreshes.retain(|form| {
+        form.get("grant_type")
+            .is_some_and(|kind| kind == "refresh_token")
+    });
+    let sent: Vec<_> = refreshes
+        .iter()
+        .map(|form| form.keys().map(String::as_str).collect::<Vec<_>>())
+        .collect();
+    assert_eq!(sent, [["client_id", "grant_type", "refresh_token"]; 2]);
+    assert_eq!(refreshes[1]["refresh_token"], "device-refresh-2");
+
+    // GitHub says `bad_refresh_token`, with HTTP 200, when the owner removed Sigo there.
+    service.remove_app();
+    let ended = fixture.execute(&id, "list_issues", json!({})).await;
+    assert_eq!(ended.code, "connection_reauth_required");
+    assert_eq!(fixture.status().await, "reauth_required");
+}
+
+#[tokio::test]
+async fn the_look_for_installations_refreshes_the_sign_in_too() {
+    let service = github().await;
+    service.install_app(false);
+    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let started = start(&fixture, request()).await.unwrap();
+    service.answer_code(FakeCodeAnswer::Allowed);
+    fixture.clock.advance(Duration::from_secs(5));
+    done(&fixture, &started.sign_in_id).await;
+
+    service.end_access_tokens();
+    service.install_app(true);
+    fixture.clock.advance(Duration::from_secs(5));
+    let chosen = done(&fixture, &started.sign_in_id).await;
+    assert_eq!(chosen.choose_access_retry_after_ms, None);
+    assert_eq!(chosen.connection.unwrap().status, "active");
+}
+
+/// GitHub has no way to end a sign-in without the client secret that is meant for this, so the owner
+/// is told where to do it.
+#[tokio::test]
+async fn disconnecting_deletes_the_sign_in_and_says_where_to_end_it() {
+    let service = github().await;
+    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let signed_in = sign_in(&fixture, &service, request()).await;
+    let id = signed_in.connection.unwrap().id;
+    let asked = service.device_requests().len();
+
+    let by_hand = fixture.disconnect(&id).await.unwrap().manual_revocation;
+    let by_hand = by_hand.unwrap();
+    assert_eq!(
+        by_hand.message,
+        "Sigo cannot end the sign-in at GitHub. To end it there, remove Sigo in the settings of GitHub."
+    );
+    assert_eq!(
+        by_hand.url.as_deref(),
+        Some("https://github.com/settings/apps/authorizations")
+    );
+    assert_eq!(service.device_requests().len(), asked);
+    let left = fixture.list().await;
+    assert_eq!((left.connections, left.grants), (vec![], vec![]));
+}

@@ -10,6 +10,7 @@ use std::time::Duration;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT, WWW_AUTHENTICATE};
 use reqwest::redirect::Policy;
 use serde_json::{Value, json};
+use sigo_types::secret::SecretString;
 use thiserror::Error;
 use url::Url;
 
@@ -184,11 +185,24 @@ impl ConnectorHttpClient {
     pub(crate) async fn get_json_with_token(
         &self,
         url: &str,
-        token: &str,
-    ) -> Result<JsonReply, ConnectorHttpError> {
+        token: Option<&SecretString>,
+    ) -> Result<Value, ConnectorHttpError> {
         let url = assert_allowed_connector_url(url)?;
-        let request = self.http.get(url).header(USER_AGENT, "sigo");
-        read_json(request.bearer_auth(token)).await
+        let mut request = self.http.get(url).header(USER_AGENT, "sigo");
+        if let Some(token) = token {
+            request = request.bearer_auth(token.expose_secret());
+        }
+        let JsonReply { status, body } = read_json(request).await?;
+        match status {
+            200 => Ok(body),
+            401 | 403 => Err(ConnectorHttpError::AuthFailed {
+                status,
+                message: format!("The service refused the request (HTTP {status})."),
+            }),
+            _ => Err(ConnectorHttpError::Upstream(format!(
+                "The service answered with HTTP {status}."
+            ))),
+        }
     }
 
     pub(crate) async fn post_json(

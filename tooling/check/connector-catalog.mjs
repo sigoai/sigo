@@ -28,6 +28,7 @@ const FIELDS = new Set([
   "ownWriteTools",
   "ownWriteBasis",
   "account",
+  "manageUrl",
 ]);
 
 const isText = (value) => typeof value === "string" && value.trim() === value && value.length > 0;
@@ -87,6 +88,9 @@ function entryProblem(entry) {
   // These tools run without a question, so the entry says why each may.
   if (isText(entry.ownWriteBasis) !== entry.ownWriteTools.length > 0) {
     return "needs ownWriteBasis exactly when ownWriteTools names a tool";
+  }
+  if (entry.manageUrl !== undefined && !isServerUrl(entry.manageUrl)) {
+    return "manageUrl must be an https address";
   }
   const { account } = entry;
   if (
@@ -178,6 +182,8 @@ function renderRust(connectors) {
     } else {
       lines.push("        account: None,");
     }
+    const manage = entry.manageUrl ? `Some(${rustText(entry.manageUrl)})` : "None";
+    lines.push(`        manage_url: ${manage},`);
     lines.push("    },");
   }
   lines.push("];", "");
@@ -185,10 +191,16 @@ function renderRust(connectors) {
 }
 
 function renderTypeScript(connectors) {
-  // How the Host daemon signs in and learns the account is its own business, and the basis is for
-  // maintainers.
+  // How the Host daemon signs in, learns the account and names the page to end a sign-in is its own
+  // business, and the basis is for maintainers.
   const entries = connectors.map(
-    ({ account: _account, deviceSignIn: _device, ownWriteBasis: _basis, ...entry }) => entry,
+    ({
+      account: _account,
+      deviceSignIn: _device,
+      manageUrl: _manageUrl,
+      ownWriteBasis: _basis,
+      ...entry
+    }) => entry,
   );
   return [
     `// @generated from ${CATALOG_JSON} by tooling/check/connector-catalog.mjs.`,

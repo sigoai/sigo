@@ -6,12 +6,7 @@ export const CONNECTOR_SIGN_IN_METHODS = ["oauth", "device_code", "token"] as co
 export type ConnectorSignInMethod = (typeof CONNECTOR_SIGN_IN_METHODS)[number];
 
 /** `changed`: a server that the owner added changed its tools, and none runs until the review. */
-export const CONNECTION_STATUSES = [
-  "active",
-  "changed",
-  "reauth_required",
-  "disconnected",
-] as const;
+export const CONNECTION_STATUSES = ["active", "changed", "reauth_required"] as const;
 export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
 
 export const CONNECTION_GRANT_LEVELS = ["off", "read", "write"] as const;

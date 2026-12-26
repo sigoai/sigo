@@ -91,11 +91,8 @@ where
         _caller: A::WorkbenchCtx,
         request: DisconnectConnectorRequest,
     ) -> Result<DisconnectConnectorResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.disconnect(&request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.disconnect(request).await
     }
 
     async fn set_connection_grant(
@@ -163,10 +160,7 @@ where
         _caller: A::WorkbenchCtx,
         request: RemoveMcpServerRequest,
     ) -> Result<RemoveMcpServerResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.remove_mcp_server(request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.remove_mcp_server(request).await
     }
 }

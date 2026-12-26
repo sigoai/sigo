@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { mcpFrozenToolSchema } from "../contract.ts";
 import {
   connectConnectorToken,
+  disconnectConnector,
   executeConnectorTool,
   listConnectors,
   pollConnectorDeviceSignIn,
@@ -47,6 +48,22 @@ async function connectRpc(): Promise<{
 }
 
 describe("proto-connectors client", () => {
+  it("says which Bots lost a disconnected service and what is left to do there", async () => {
+    const { rpc, server, close } = await connectRpc();
+    const ended = { botId: "bot_1", connectionId: "conn_1", level: "write", updatedAt: 5 } as const;
+    server.handleUnary(ConnectorsService.method.disconnectConnector, () => ({
+      connectionId: "conn_1",
+      endedGrants: [ended],
+      manualRevocation: { message: "Remove Sigo in the settings of Linear." },
+    }));
+    expect(await disconnectConnector(rpc, { connectionId: "conn_1" })).toEqual({
+      connectionId: "conn_1",
+      endedGrants: [ended],
+      manualRevocation: { message: "Remove Sigo in the settings of Linear." },
+    });
+    close();
+  });
+
   it("roundtrips ConnectorsService RPCs and decodes MCP manifests, drift, and tool execution", async () => {
     const { rpc, server, close } = await connectRpc();
     const manifestHash = "a".repeat(64);

@@ -199,21 +199,14 @@ impl ConnectorsServiceState {
     /// when the service does not say.
     async fn has_no_installation(&self, entry: &CatalogEntry, connection_id: &str) -> Option<bool> {
         let url = &entry.device_sign_in.as_ref()?.installations_url;
-        let store = self.store.clone();
-        let id = connection_id.to_owned();
-        let secret = tokio::task::spawn_blocking(move || store.get_decrypted_secret(&id))
+        let connection = self.require_connection(connection_id).await.ok()?;
+        let installations = self
+            .signed_in(&connection, |token| async move {
+                self.http.get_json_with_token(url, token.as_ref()).await
+            })
             .await
-            .ok()?
-            .ok()??;
-        let token = secret.access_token?;
-        let reply = self
-            .http
-            .get_json_with_token(url, token.expose_secret())
-            .await
-            .ok()
-            .filter(|reply| reply.status == 200)?;
-        let count = reply.body.get("total_count")?.as_u64()?;
-        Some(count == 0)
+            .ok()?;
+        Some(installations.get("total_count")?.as_u64()? == 0)
     }
 
     async fn finished_device_sign_in(

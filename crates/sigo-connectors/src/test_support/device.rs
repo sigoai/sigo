@@ -31,6 +31,9 @@ pub(super) struct DeviceSignInServer {
     pub(super) answer: FakeCodeAnswer,
     pub(super) requests: Vec<BTreeMap<String, String>>,
     codes: usize,
+    /// Access token by the refresh token that came with it.
+    sign_ins: BTreeMap<String, String>,
+    issued: usize,
 }
 
 impl DeviceSignInServer {
@@ -80,6 +83,20 @@ impl DeviceSignInServer {
         tokens: &mut BTreeSet<String>,
     ) -> HttpReply {
         let refused = |code: &str| HttpReply::error("200 OK", code);
+        // It knows its clients by id alone, and wants no secret for a sign-in with a code.
+        if !form.contains_key("client_id") || form.contains_key("client_secret") {
+            return refused("incorrect_client_credentials");
+        }
+        if form.get("grant_type").map(String::as_str) == Some("refresh_token") {
+            let old = form
+                .get("refresh_token")
+                .and_then(|token| self.sign_ins.remove(token));
+            let Some(old) = old else {
+                return refused("bad_refresh_token");
+            };
+            tokens.remove(&old);
+            return self.issue(tokens);
+        }
         if form.get("grant_type").map(String::as_str)
             != Some("urn:ietf:params:oauth:grant-type:device_code")
         {
@@ -97,18 +114,28 @@ impl DeviceSignInServer {
             FakeCodeAnswer::Denied => refused("access_denied"),
             FakeCodeAnswer::Expired => refused("expired_token"),
             FakeCodeAnswer::Down => HttpReply::error("503 Service Unavailable", "unavailable"),
-            FakeCodeAnswer::Allowed => {
-                let token = format!("device-access-{}", self.codes);
-                tokens.insert(token.clone());
-                HttpReply::ok(&json!({
-                    "access_token": token,
-                    "refresh_token": format!("device-refresh-{}", self.codes),
-                    "refresh_token_expires_in": 15_897_600,
-                    "token_type": "bearer",
-                    "expires_in": 28_800,
-                    "scope": "",
-                }))
-            }
+            FakeCodeAnswer::Allowed => self.issue(tokens),
         }
+    }
+
+    fn issue(&mut self, tokens: &mut BTreeSet<String>) -> HttpReply {
+        self.issued += 1;
+        let access = format!("device-access-{}", self.issued);
+        let refresh = format!("device-refresh-{}", self.issued);
+        tokens.insert(access.clone());
+        self.sign_ins.insert(refresh.clone(), access.clone());
+        HttpReply::ok(&json!({
+            "access_token": access,
+            "refresh_token": refresh,
+            "refresh_token_expires_in": 15_897_600,
+            "token_type": "bearer",
+            "expires_in": 28_800,
+            "scope": "",
+        }))
+    }
+
+    /// The owner removed Sigo in the settings of the service.
+    pub(super) fn end_sign_ins(&mut self) {
+        self.sign_ins.clear();
     }
 }

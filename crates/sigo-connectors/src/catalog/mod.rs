@@ -33,6 +33,8 @@ pub struct CatalogEntry {
     /// Tools that only change something of the Bot's own.
     pub own_write_tools: &'static [&'static str],
     pub account: Option<AccountTool>,
+    /// The page of the service where the owner ends a sign-in or deletes a token.
+    pub manage_url: Option<&'static str>,
 }
 
 /// Sigo's registration with a service that signs in with a code. It has no secret.

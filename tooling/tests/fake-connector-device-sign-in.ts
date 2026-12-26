@@ -11,6 +11,9 @@ import type { FakeSignIn } from "./fake-connector-sign-in.ts";
 export function createFakeDeviceSignIn(origin: string): FakeSignIn {
   const secrets: string[] = [];
   const tokens = new Set<string>();
+  /** Access token by the refresh token that came with it. */
+  const signIns = new Map<string, string>();
+  let refreshes = 0;
   let installed = false;
   /** By user code: the device code, and whether the owner entered it. */
   const codes = new Map<string, { readonly deviceCode: string; allowed: boolean }>();
@@ -24,12 +27,26 @@ export function createFakeDeviceSignIn(origin: string): FakeSignIn {
   }
 
   function tokenFor(form: URLSearchParams): Record<string, unknown> {
+    if (form.has("client_secret")) return { error: "incorrect_client_credentials" };
+    if (form.get("grant_type") === "refresh_token") {
+      const old = signIns.get(form.get("refresh_token") ?? "");
+      if (old === undefined) return { error: "bad_refresh_token" };
+      signIns.delete(form.get("refresh_token") ?? "");
+      tokens.delete(old);
+      refreshes += 1;
+      return issue();
+    }
     const code = [...codes.values()].find((one) => one.deviceCode === form.get("device_code"));
     if (!code) return { error: "incorrect_device_code" };
     if (!code.allowed) return { error: "authorization_pending" };
+    return issue();
+  }
+
+  function issue(): Record<string, unknown> {
     const [access, refresh] = [`access-${randomUUID()}`, `refresh-${randomUUID()}`];
     tokens.add(access);
     secrets.push(access, refresh);
+    signIns.set(refresh, access);
     return {
       access_token: access,
       refresh_token: refresh,
@@ -42,6 +59,17 @@ export function createFakeDeviceSignIn(origin: string): FakeSignIn {
   return {
     registrations: [],
     secrets,
+    // The service has no endpoint that Sigo could ask.
+    revocations: [],
+    revocationFails: false,
+    get refreshes() {
+      return refreshes;
+    },
+    expireAccessTokens: () => tokens.clear(),
+    endSignIns() {
+      tokens.clear();
+      signIns.clear();
+    },
     answer(request, body, response) {
       const form = new URLSearchParams(body);
       switch (new URL(request.url ?? "/", origin).pathname) {

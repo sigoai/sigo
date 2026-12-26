@@ -62,6 +62,7 @@ export {
   type InspectMcpServerResponse,
   type ListConnectorsRequest,
   type ListConnectorsResponse,
+  type ManualRevocation,
   type PollConnectorDeviceSignInRequest,
   type PollConnectorDeviceSignInResponse,
   type RefreshMcpServerRequest,
