@@ -435,14 +435,7 @@ impl CoreManager {
             };
         }
         let core_ids = probe_core_ids(&source.sockets).await;
-        if !core_ids.is_empty() {
-            self.inner.supervision.recover("core");
-            self.inner.log.record_connected(&source.sockets);
-            CoreDiagnostics {
-                state: CoreHealth::Reachable,
-                source: source.kind,
-            }
-        } else {
+        let state = if core_ids.is_empty() {
             let recovery = match source.kind {
                 CoreSourceKind::Explicit => "sigo daemon run",
                 CoreSourceKind::Selected => "sigo open",
@@ -462,10 +455,15 @@ impl CoreManager {
                     None,
                 );
             }
-            CoreDiagnostics {
-                state: CoreHealth::Unreachable,
-                source: source.kind,
-            }
+            CoreHealth::Unreachable
+        } else {
+            self.inner.supervision.recover("core");
+            self.inner.log.record_connected(&source.sockets);
+            CoreHealth::Reachable
+        };
+        CoreDiagnostics {
+            state,
+            source: source.kind,
         }
     }
 }
