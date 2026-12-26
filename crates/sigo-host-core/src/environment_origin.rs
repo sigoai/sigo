@@ -18,7 +18,7 @@ use crate::paths::{DEFAULT_STATE_DIR_NAME, canonical_path, installed_state_dir};
 pub struct OriginHost {
     /// `None` when this computer has no readable platform ID.
     pub platform_id: Option<SecretString>,
-    pub os_user_id: String,
+    pub os_user_id: Option<u32>,
     pub installed_state_dir: PathBuf,
     /// The name in the system settings of this computer.
     pub computer_name: String,
@@ -31,10 +31,10 @@ impl OriginHost {
         #[cfg(unix)]
         let (platform_id, os_user_id) = (
             sigo_platform::host::platform_id(),
-            sigo_platform::host::effective_user_id().to_string(),
+            Some(sigo_platform::host::effective_user_id()),
         );
         #[cfg(not(unix))]
-        let (platform_id, os_user_id) = (None, String::new());
+        let (platform_id, os_user_id) = (None, None);
         Ok(Self {
             platform_id,
             os_user_id,
@@ -90,7 +90,9 @@ pub async fn resolve_environment_origin_on(
         platform_id,
         service_origin,
         account_id.as_str(),
-        &host.os_user_id,
+        &host
+            .os_user_id
+            .map_or_else(String::new, |uid| uid.to_string()),
     );
     let Some(home) = DevelopmentHome::of(store.state_dir(), host) else {
         return Ok(ReportedEnvironmentOrigin::Installed { host_key });
@@ -234,7 +236,7 @@ mod tests {
         fn host(&self, platform_id: Option<&str>) -> OriginHost {
             OriginHost {
                 platform_id: platform_id.map(|id| SecretString::new(id.to_owned())),
-                os_user_id: "501".to_owned(),
+                os_user_id: Some(501),
                 installed_state_dir: self.0.join(".sigo-host"),
                 computer_name: "MacBook Pro".to_owned(),
                 name_override: None,
@@ -319,7 +321,7 @@ mod tests {
         let store = root.store(".sigo-host");
         let key = async |service: &str, account: &str, user: &str| {
             let mut host = root.host(Some(PLATFORM_ID));
-            host.os_user_id = user.to_owned();
+            host.os_user_id = Some(user.parse().unwrap());
             host_key(
                 &resolve_environment_origin_on(&store, service, &account.parse().unwrap(), &host)
                     .await

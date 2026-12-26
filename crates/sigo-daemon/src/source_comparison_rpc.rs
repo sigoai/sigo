@@ -787,7 +787,7 @@ mod tests {
         // 2. A trusted Relay device gets PermissionDenied / remote_write_disabled on
         //    allow_remote_writes = false, and after Logout it immediately drops back to
         //    session_required.
-        let device_id: sigo_types::id::DeviceId =
+        let device_id: DeviceId =
             "2222222222222222222222222222222222222222222222222222222222222222"
                 .parse()
                 .unwrap();

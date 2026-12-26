@@ -25,7 +25,7 @@ use sigo_protocol::environment::v1::{
     ConnectPeerEnvironmentResponse, CoreManagementServiceClient, DiagnosticsRequest,
     DiagnosticsResponse, EnvironmentServiceClient, ExecRemoteTerminalProgramRequest,
     ExecRemoteTerminalProgramResponse, GetAccountLinkStatusRequest, GetLocalEnvironmentRequest,
-    HelloRequest, HelloResponse, LinkAccountRequest, LinkedAccountInfo, ListRemoteAgentsRequest,
+    HelloRequest, HelloResponse, LinkAccountRequest, ListRemoteAgentsRequest,
     ListRemoteAgentsResponse, ListRemoteDevicesRequest, ListRemoteDevicesResponse,
     MutateEnvironmentRequest, MutateEnvironmentResponse, PeerEnvironmentServiceClient, PingRequest,
     PingResponse, PrepareRestartRequest, PrepareRestartResponse, RefreshLinkRequest,
@@ -59,7 +59,7 @@ use sigo_rpc::{
     encode_open_header, new_trace_id,
 };
 use sigo_types::error::codes;
-use sigo_types::id::{AccountId, ApprovalRequestId, DeviceId, EnvironmentId};
+use sigo_types::id::{ApprovalRequestId, DeviceId};
 use thiserror::Error;
 use tokio::net::UnixStream;
 
@@ -96,47 +96,10 @@ pub enum LocalClientError {
     Rpc(String),
 }
 
-pub struct LocalComputerIdentity {
-    pub id: EnvironmentId,
-    pub name: String,
-}
-
-pub struct LocalAccountLink {
-    pub service: String,
-    pub account_id: AccountId,
-}
-
-impl TryFrom<LinkedAccountInfo> for LocalAccountLink {
-    type Error = LocalClientError;
-
-    fn try_from(value: LinkedAccountInfo) -> Result<Self, Self::Error> {
-        Ok(Self {
-            service: value.service,
-            account_id: value
-                .account_id
-                .parse()
-                .map_err(|err: sigo_types::id::IdError| LocalClientError::Rpc(err.to_string()))?,
-        })
-    }
-}
-
-pub struct IssuedAddDeviceCode {
-    pub code: String,
-    pub expires_at_ms: i64,
-    pub environment_id: EnvironmentId,
-    pub fingerprint: String,
-    pub policy_enforced: bool,
-}
-
-pub enum OwnerAddDeviceStatus {
-    Waiting,
-    Redeemed { device_name: String },
-    Pending(sigo_protocol::access::v1::PendingApproval),
-    Denied,
-    Cancelled,
-    Expired,
-    Revoked,
-}
+mod identity;
+pub use identity::{
+    IssuedAddDeviceCode, LocalAccountLink, LocalComputerIdentity, OwnerAddDeviceStatus,
+};
 
 /// RPC deadline in milliseconds, saturating at `u64::MAX` (about 584 million years).
 fn deadline_ms(timeout: Duration) -> u64 {
