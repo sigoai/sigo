@@ -351,24 +351,7 @@ impl CompositionRoot {
             let token = std::env::var(automation::AUTOMATION_TOKEN_ENV)
                 .ok()
                 .filter(|v| !v.is_empty());
-            match automation::start_on_socket(
-                &self.runtime,
-                self.store.clone(),
-                self.workbench.clone(),
-                self.layout.clone(),
-                self.chat.clone(),
-                self.account.clone(),
-                self.computers.clone(),
-                self.updater.clone(),
-                self.computer.clone(),
-                self.shortcuts.clone(),
-                self.scratch.clone(),
-                self.inbox.clone(),
-                self.handoff.clone(),
-                self.web_surface.clone(),
-                path.clone(),
-                token,
-            ) {
+            match automation::start_on_socket(self, path.clone(), token) {
                 Ok(()) => Some(path),
                 Err(err) => {
                     tracing::error!(error = %err, "failed to start agent automation endpoint");
@@ -376,22 +359,7 @@ impl CompositionRoot {
                 }
             }
         } else {
-            match automation::start_from_env(
-                &self.runtime,
-                self.store.clone(),
-                self.workbench.clone(),
-                self.layout.clone(),
-                self.chat.clone(),
-                self.account.clone(),
-                self.computers.clone(),
-                self.updater.clone(),
-                self.computer.clone(),
-                self.shortcuts.clone(),
-                self.scratch.clone(),
-                self.inbox.clone(),
-                self.handoff.clone(),
-                self.web_surface.clone(),
-            ) {
+            match automation::start_from_env(self) {
                 Ok(path) => path,
                 Err(err) => {
                     tracing::error!(error = %err, "failed to start automation endpoint");
@@ -413,18 +381,6 @@ pub(crate) fn workbench_handles() -> Result<(tokio::runtime::Handle, WorkbenchMa
 pub(crate) fn layout_handles() -> Result<(RuntimeSpawner, LayoutController), ShellError> {
     let active = root()?;
     Ok((active.runtime.spawner(), active.layout.clone()))
-}
-
-#[cfg(feature = "automation")]
-pub(crate) fn sidebar_chrome() -> Result<SidebarChromeController, ShellError> {
-    Ok(root()?.sidebar_chrome.clone())
-}
-
-/// The Files rail and `FilePeek` slices as the window shows them.
-#[cfg(feature = "automation")]
-pub(crate) fn files_snapshot() -> Result<serde_json::Value, ShellError> {
-    let files = &root()?.files;
-    Ok(serde_json::json!({ "rail": files.files_rail(), "peek": files.file_peek() }))
 }
 
 #[cfg(target_os = "macos")]
