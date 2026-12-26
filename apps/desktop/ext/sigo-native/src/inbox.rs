@@ -12,7 +12,9 @@ use sigo_daemon_client::LocalHost;
 use sigo_environment_client::{EnvironmentClient, EnvironmentClientError, ReachableComputer};
 use sigo_shell_client::{
     HandoffSnapshot, InboxTarget, TerminalTarget, WorkbenchProjection,
-    inbox_actions::{InboxActions, InboxPort, Layout, LocalApprovalHost, Peek, ReviewedDevice},
+    inbox_actions::{
+        InboxActions, InboxPort, Layout, LocalApprovalHost, Peek, ReviewedDevice, SeenSources,
+    },
 };
 use sigo_types::{
     BoxFuture,
@@ -263,12 +265,14 @@ impl InboxController {
     ) {
         let port = self.actions.port();
         runtime.spawn_tracked(self.actions.seen_watcher(
-            foreground,
-            handoff,
-            port.layout.subscribe(),
-            port.web_surface.subscribe(),
-            project_layout,
-            |web| web.presentation.shows_terminals(),
+            SeenSources {
+                foreground,
+                handoff,
+                layout: port.layout.subscribe(),
+                web: port.web_surface.subscribe(),
+                visible: project_layout,
+                shows_terminals: |web| web.presentation.shows_terminals(),
+            },
             runtime.shutdown_token(),
         ));
     }
