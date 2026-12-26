@@ -1352,7 +1352,7 @@ async fn dispatch_method(
             };
             let data = match serde_json::from_str(&raw) {
                 Ok(data) => data,
-                Err(err) => return RpcResponse::err(id, -32602, &err.to_string(), None),
+                Err(err) => return RpcResponse::err(id, -32602, err.to_string(), None),
             };
             match shortcuts.save_preferences(data).await {
                 Ok(snap) => RpcResponse::ok(id, json!(snap)),
@@ -1374,7 +1374,7 @@ async fn dispatch_method(
             };
             let data = match serde_json::from_str(&raw) {
                 Ok(data) => data,
-                Err(err) => return RpcResponse::err(id, -32602, &err.to_string(), None),
+                Err(err) => return RpcResponse::err(id, -32602, err.to_string(), None),
             };
             match shortcuts.save_palette_memory(data).await {
                 Ok(snap) => RpcResponse::ok(id, json!(snap)),
@@ -1392,7 +1392,7 @@ async fn dispatch_method(
             };
             let data = match serde_json::from_str(&raw) {
                 Ok(data) => data,
-                Err(err) => return RpcResponse::err(id, -32602, &err.to_string(), None),
+                Err(err) => return RpcResponse::err(id, -32602, err.to_string(), None),
             };
             match shortcuts.save_palette_favorites(data).await {
                 Ok(snap) => RpcResponse::ok(id, json!(snap)),

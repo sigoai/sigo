@@ -432,7 +432,7 @@ impl WebSurfaceController {
     pub(crate) fn live_preview_snapshot(&self) -> crate::LivePreviewSnapshot {
         self.live_previews
             .get()
-            .map(|p| p.snapshot())
+            .map(LivePreviewController::snapshot)
             .unwrap_or_default()
     }
 
