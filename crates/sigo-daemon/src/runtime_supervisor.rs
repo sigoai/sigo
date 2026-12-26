@@ -49,9 +49,8 @@ use tokio_util::task::TaskTracker;
 
 use crate::live_preview::LivePreviewBroker;
 use crate::relay_link::read_environment_snapshot;
-use sigo_host_state::DegradedCode;
 use sigo_host_state::{
-    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, SupervisionRegistry,
+    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DegradedCode, SupervisionRegistry,
     startup_retry_delay_ms_with_bounds,
 };
 
@@ -1185,15 +1184,13 @@ impl RuntimeSupervisorActor {
     async fn spawn_runtime_locked(&mut self) -> Result<ActiveHandle, RuntimeUnavailable> {
         // The Runtime writes the Environment ID into its rows. While the store that holds the ID
         // has migration drift, a stand-in ID would split those rows, so the Runtime stays down.
-        let snapshot = match read_environment_snapshot(&self.config.state_dir).await {
-            Ok(snapshot) => snapshot,
-            Err(err) => {
-                if let Some(drift) = err.migration_drift() {
-                    return Err(RuntimeUnavailable::Refused(drift.clone().into()));
-                }
-                None
-            }
-        };
+        let snapshot = read_environment_snapshot(&self.config.state_dir).await;
+        if let Err(err) = &snapshot
+            && let Some(drift) = err.migration_drift()
+        {
+            return Err(RuntimeUnavailable::Refused(drift.clone().into()));
+        }
+        let snapshot = snapshot.ok().flatten();
         let exe = match &self.config.executable {
             Some(path) => path.clone(),
             None => std::env::current_exe().map_err(|err| {

@@ -108,7 +108,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                     None
                 },
                 degraded: if caller.is_trusted() {
-                    crate::supervision::degraded_snapshot(&state.supervision)
+                    crate::supervision_rpc::degraded_snapshot(&state.supervision)
                 } else {
                     Vec::new()
                 },
@@ -161,7 +161,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             service_origin,
             trusted_devices,
             workbench_origin: state.workbench_origin.clone(),
-            degraded: crate::supervision::degraded_snapshot(&state.supervision),
+            degraded: crate::supervision_rpc::degraded_snapshot(&state.supervision),
             activity: Some(*state.activity.borrow() as i32),
         })
     }
@@ -203,7 +203,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             daemon: Some(state.descriptor().await),
             core: Some(core),
             relay: state.relay_state.get() as i32,
-            degraded: crate::supervision::degraded_snapshot(&state.supervision),
+            degraded: crate::supervision_rpc::degraded_snapshot(&state.supervision),
         })
     }
 

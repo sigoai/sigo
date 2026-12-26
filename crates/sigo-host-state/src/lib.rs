@@ -1,8 +1,10 @@
 //! Local Host daemon state, socket locations, startup health and supervision.
+mod core_discovery;
 mod health;
 mod paths;
 mod supervisor;
 
+pub use core_discovery::{local_core_directories, scan_local_core_sockets};
 pub use health::{
     DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DaemonExitClass, RuntimeVersion,
     STARTUP_HEALTH_FILE, StartupHealth, read_startup_health, record_startup_failure,

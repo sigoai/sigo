@@ -1,5 +1,6 @@
 //! Reusable SQLite WAL store foundation and single-instance lock for Sigo (ADR-0068, ADR-0072).
 
+pub mod checkouts;
 pub mod error;
 pub mod instance_lock;
 mod ledger;

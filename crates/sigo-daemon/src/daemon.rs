@@ -44,8 +44,7 @@ pub type ReplicaCredentialReader = Arc<
     dyn Fn(&str) -> sigo_types::BoxFuture<'static, Option<StoredReplicaCredential>> + Send + Sync,
 >;
 use sigo_conversations::resolve_claude_home;
-use sigo_host_state::DegradedCode;
-use sigo_host_state::{DaemonExitClass, SupervisionRegistry, record_startup_serving};
+use sigo_host_state::{DaemonExitClass, DegradedCode, SupervisionRegistry, record_startup_serving};
 use sigo_inbox::{AgentProjectionManager, InboxService};
 
 /// Wrapper around [`ReplicaCredentialReader`] so [`DaemonOptions`] can derive `Debug`.
@@ -669,7 +668,6 @@ pub async fn start_daemon_speaking(
     let listener_mode = ListenerStartMode::Fresh;
 
     // 3. Bind or adopt local Unix socket RPC + terminal-records listener immediately.
-    let features = daemon_features(options.remote_updater.is_some());
     let files =
         crate::files_wiring::new_files_manager(&streams, &agents, environment_id, tracker.clone());
     let follow_ups_wake = Arc::new(tokio::sync::Notify::new());
@@ -680,7 +678,7 @@ pub async fn start_daemon_speaking(
         pid: u64::from(holder.pid),
         started_at_ms: holder.started_at,
         protocol_versions,
-        features,
+        features: daemon_features(options.remote_updater.is_some()),
         remote_updater: options.remote_updater,
         workbench_origin: String::new(),
         relay_state: relay_state.clone(),

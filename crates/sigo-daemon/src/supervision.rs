@@ -48,18 +48,3 @@ fn find_migration_drift(path: &Path, plan: &SchemaPlan) -> Option<MigrationDrift
     let err = verify_migration_ledger(path, &conn, plan).err()?;
     err.migration_drift().cloned()
 }
-
-pub(crate) fn degraded_snapshot(
-    registry: &SupervisionRegistry,
-) -> Vec<sigo_protocol::environment::v1::DegradedCapability> {
-    registry
-        .snapshot()
-        .into_iter()
-        .map(|entry| sigo_protocol::environment::v1::DegradedCapability {
-            module: entry.module,
-            code: entry.code as i32,
-            message: entry.message,
-            recovery_action: entry.recovery_action,
-        })
-        .collect()
-}

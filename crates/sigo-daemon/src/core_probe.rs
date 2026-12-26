@@ -68,7 +68,7 @@ impl CoreConfig {
 
 /// Discovers candidate `herdr-core` Unix sockets in standard runtime directories without spawning processes.
 fn discover_default_core_sockets() -> Vec<PathBuf> {
-    let mut candidates = crate::core_manage::scan_local_core_sockets();
+    let mut candidates = sigo_host_state::scan_local_core_sockets();
     let mut dirs = Vec::new();
     if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR")
         && !xdg.is_empty()

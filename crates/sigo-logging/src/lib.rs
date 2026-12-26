@@ -10,6 +10,10 @@
 //! - Redaction runs at the sink boundary on every formatted record before hitting disk, preventing
 //!   accidental leaks from either Sigo crates or third-party dependencies (`hyper`, `reqwest`, etc.).
 
+mod core;
+
+pub use core::{CoreLog, CoreLogEntry, CoreLogRecord, MAX_LOG_ENTRIES};
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};

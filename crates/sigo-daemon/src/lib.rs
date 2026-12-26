@@ -6,6 +6,7 @@ mod clock;
 mod cloud_host;
 mod computer;
 mod conversations_port;
+mod core_log_rpc;
 mod core_manage;
 mod core_probe;
 mod daemon;
@@ -36,6 +37,7 @@ mod source_comparison_rpc;
 mod source_registry;
 mod streams;
 mod supervision;
+mod supervision_rpc;
 #[cfg(test)]
 mod test_support;
 mod workbench;

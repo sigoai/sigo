@@ -138,6 +138,14 @@ impl RelayState {
     }
 
     /// Subscribes to account-link change notifications (initial value 0, incremented per change).
+    async fn wait_for_link_change(&self, shutdown: &CancellationToken) {
+        tokio::select! {
+            biased;
+            () = shutdown.cancelled() => {}
+            () = self.link_notify.notified() => {}
+        }
+    }
+
     pub fn link_generation(&self) -> watch::Receiver<u64> {
         self.link_generation.subscribe()
     }
@@ -200,11 +208,11 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                     rpc_state.supervision.recover("relay");
                     rpc_state.supervision.recover("environment_store");
                     // Completely dormant while unlinked: wait only for explicit link refresh or shutdown.
-                    tokio::select! {
-                        biased;
-                        () = relay_token.cancelled() => break,
-                        () = rpc_state.relay_state.link_notify.notified() => continue,
-                    }
+                    rpc_state
+                        .relay_state
+                        .wait_for_link_change(&relay_token)
+                        .await;
+                    continue;
                 }
                 Err(err) => {
                     let recovery = err.migration_drift().map_or_else(
@@ -218,11 +226,11 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                         format!("Could not read environment.sqlite: {err}"),
                         recovery,
                     );
-                    tokio::select! {
-                        biased;
-                        () = relay_token.cancelled() => break,
-                        () = rpc_state.relay_state.link_notify.notified() => continue,
-                    }
+                    rpc_state
+                        .relay_state
+                        .wait_for_link_change(&relay_token)
+                        .await;
+                    continue;
                 }
             };
 
@@ -236,11 +244,11 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                     "Missing Environment identity key for Relay.",
                     "sigo computer link",
                 );
-                tokio::select! {
-                    biased;
-                    () = relay_token.cancelled() => break,
-                    () = rpc_state.relay_state.link_notify.notified() => continue,
-                }
+                rpc_state
+                    .relay_state
+                    .wait_for_link_change(&relay_token)
+                    .await;
+                continue;
             };
 
             let Ok(service_origin) = ServiceOrigin::parse(&snapshot.service_origin) else {
@@ -251,11 +259,11 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                     "Invalid Service origin recorded for this Computer.",
                     "sigo computer link",
                 );
-                tokio::select! {
-                    biased;
-                    () = relay_token.cancelled() => break,
-                    () = rpc_state.relay_state.link_notify.notified() => continue,
-                }
+                rpc_state
+                    .relay_state
+                    .wait_for_link_change(&relay_token)
+                    .await;
+                continue;
             };
 
             let signer = match EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()) {
@@ -268,11 +276,11 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                         format!("Could not load Relay signing key: {err}"),
                         "sigo computer link",
                     );
-                    tokio::select! {
-                        biased;
-                        () = relay_token.cancelled() => break,
-                        () = rpc_state.relay_state.link_notify.notified() => continue,
-                    }
+                    rpc_state
+                        .relay_state
+                        .wait_for_link_change(&relay_token)
+                        .await;
+                    continue;
                 }
             };
 
