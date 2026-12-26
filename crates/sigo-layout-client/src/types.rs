@@ -62,7 +62,7 @@ impl From<EnvironmentClientError> for LayoutClientError {
             }
             EnvironmentClientError::Call(call) => Self::Domain {
                 code: call.code().to_owned(),
-                message: call.message,
+                message: call.domain.message,
             },
             EnvironmentClientError::Channel(channel) => Self::Transport(channel.to_string()),
             EnvironmentClientError::Closed => Self::Closed,

@@ -1407,7 +1407,7 @@ mod tests {
         let Err(EnvironmentClientError::Call(err)) = refused.recv().await else {
             panic!("the refusal must reach the caller as a call error");
         };
-        assert_eq!(err.kind, ErrorKind::Unavailable);
+        assert_eq!(err.domain.kind, ErrorKind::Unavailable);
         assert!(
             err.to_string().contains("Host daemon is draining."),
             "{err}"

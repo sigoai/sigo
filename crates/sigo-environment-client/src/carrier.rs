@@ -13,9 +13,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use sigo_rpc::{StatusCode, Trailer, decode_open_header};
+use sigo_rpc::{StatusCode, decode_open_header};
+use sigo_types::error::ErrorKind;
 use sigo_types::error::codes::{self, CARRIER_SERVICE_DENIED};
-use sigo_types::error::{DomainError, ErrorKind};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -664,10 +664,12 @@ fn map_open_error(err: &EnvironmentClientError) -> (i32, String, String) {
             }
         },
         // The answer of the Host goes to the page as it is.
-        EnvironmentClientError::Call(call) => (call.kind, call.code(), call.message.clone()),
+        EnvironmentClientError::Call(call) => {
+            (call.domain.kind, call.code(), call.domain.message.clone())
+        }
         EnvironmentClientError::Closed => (ErrorKind::Unavailable, "unavailable", err.to_string()),
     };
-    let status = Trailer::from(DomainError::new(kind, code.to_owned(), "")).status;
+    let status = StatusCode::from(kind) as i32;
     (status, code.to_owned(), message)
 }
 

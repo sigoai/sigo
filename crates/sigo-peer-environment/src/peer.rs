@@ -77,9 +77,10 @@ impl CachedRemotePeer {
                 .await
                 .is_ok(),
             RpcError::DeadlineExceeded => !self.answers().await,
-            RpcError::Status { .. } | RpcError::Cancelled | RpcError::Protocol(_) => {
-                self.is_closed()
-            }
+            RpcError::Status { .. }
+            | RpcError::Cancelled
+            | RpcError::Protocol(_)
+            | RpcError::Decode(_) => self.is_closed(),
         }
     }
 

@@ -338,8 +338,7 @@ fn files_error_message(err: &EnvironmentClientError) -> String {
         EnvironmentClientError::Call(_) if err.is_deadline() => {
             "The computer took too long to answer. Try again."
         }
-        EnvironmentClientError::Call(call) => match call.domain_code.as_deref().unwrap_or_default()
-        {
+        EnvironmentClientError::Call(call) => match call.domain_code().unwrap_or_default() {
             codes::NOT_FOUND | codes::NOT_FILE | codes::NOT_DIRECTORY => FILE_MISSING_MESSAGE,
             codes::ROOT_NOT_FOUND => {
                 "The folder is not available. Open a terminal in it and try again."
@@ -354,7 +353,7 @@ fn files_error_message(err: &EnvironmentClientError) -> String {
             codes::TIMEOUT => "The computer took too long to answer. Try again.",
             // Host writes these for the user, for example "Remote machine is disconnected."
             codes::UNAVAILABLE | codes::REMOTE_MACHINE_UNSUPPORTED => {
-                return format!("{} Check the computer and try again.", call.message);
+                return format!("{} Check the computer and try again.", call.domain.message);
             }
             _ => "The computer could not read it. Try again.",
         },

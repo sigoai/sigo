@@ -8,7 +8,7 @@
 //! - [`EnvironmentClientError::Closed`]: the client itself was shut down.
 
 use sigo_environment_machine::DisconnectReason;
-use sigo_types::error::ErrorKind;
+use sigo_types::error::{DomainError, ErrorKind};
 use thiserror::Error;
 
 /// Typed errors returned by `sigo-environment-client` operations.
@@ -29,7 +29,9 @@ pub enum EnvironmentClientError {
 
 impl From<sigo_types::id::IdError> for EnvironmentClientError {
     fn from(error: sigo_types::id::IdError) -> Self {
-        Self::Call(CallError::invalid_response(error.to_string()))
+        Self::Call(
+            CallError::invalid_response(error.to_string()).with_source(CallSource::Identity(error)),
+        )
     }
 }
 
@@ -46,21 +48,22 @@ impl EnvironmentClientError {
     /// The stable domain code the Host daemon gave for a failed call.
     #[must_use]
     pub fn domain_code(&self) -> Option<&str> {
-        self.as_call()?.domain_code.as_deref()
+        self.as_call()?.domain_code()
     }
 
     /// Whether the Host is too old to know the call.
     #[must_use]
     pub fn is_unknown_call(&self) -> bool {
-        self.as_call()
-            .is_some_and(|call| call.kind == ErrorKind::Unimplemented && call.domain_code.is_none())
+        self.as_call().is_some_and(|call| {
+            call.domain.kind == ErrorKind::Unimplemented && call.domain.code.is_empty()
+        })
     }
 
     /// Whether the call expired before the Host answered.
     #[must_use]
     pub fn is_deadline(&self) -> bool {
         self.as_call()
-            .is_some_and(|call| call.kind == ErrorKind::DeadlineExceeded)
+            .is_some_and(|call| call.domain.kind == ErrorKind::DeadlineExceeded)
     }
 }
 
@@ -147,7 +150,11 @@ impl ChannelError {
             | Self::DeviceRevoked
             | Self::SignInRequired
             | Self::HandshakeFailed(CallError {
-                kind: ErrorKind::PermissionDenied,
+                domain:
+                    DomainError {
+                        kind: ErrorKind::PermissionDenied,
+                        ..
+                    },
                 ..
             }) => DisconnectReason::PermissionDenied,
             Self::ProtocolMismatch(_) | Self::VersionMismatch { .. } => {
@@ -188,34 +195,42 @@ impl ChannelError {
     }
 }
 
-/// One failed call. It carries no disconnect reason: a failed call never ends a Secure channel.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("environment call failed ({}): {message}", self.code())]
+pub(crate) enum CallSource {
+    #[error(transparent)]
+    Identity(sigo_types::id::IdError),
+    #[error(transparent)]
+    Decode(prost::DecodeError),
+}
+
+/// One failed call. An empty domain code means the Host gave no machine-readable code.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("environment call failed ({}): {}", self.code(), self.domain.message)]
 pub struct CallError {
-    /// Exhaustive status of the call, one kind per RPC status code.
-    pub kind: ErrorKind,
-    /// Stable domain code, when the Host daemon gave one.
-    pub domain_code: Option<String>,
-    pub message: String,
+    pub domain: DomainError,
+    #[source]
+    source: Option<CallSource>,
 }
 
 impl CallError {
-    /// A failure without a domain code.
     pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self::domain(kind, "", message)
+    }
+
+    pub fn domain(kind: ErrorKind, code: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
-            kind,
-            domain_code: None,
-            message: message.into(),
+            domain: DomainError::new(kind, code.into(), message),
+            source: None,
         }
     }
 
-    /// A failure with a stable domain code.
-    pub fn domain(kind: ErrorKind, code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            domain_code: Some(code.into()),
-            message: message.into(),
-        }
+    pub(crate) fn with_source(mut self, source: CallSource) -> Self {
+        self.source = Some(source);
+        self
+    }
+
+    pub fn domain_code(&self) -> Option<&str> {
+        (!self.domain.code.is_empty()).then_some(self.domain.code.as_ref())
     }
 
     /// The call expired before the Host answered.
@@ -247,14 +262,14 @@ impl CallError {
     /// The domain code, or the name of the status when the Host gave no domain code.
     #[must_use]
     pub fn code(&self) -> &str {
-        self.domain_code.as_deref().unwrap_or(self.kind.as_str())
+        self.domain_code().unwrap_or(self.domain.kind.as_str())
     }
 
     /// Whether the call ended without an answer: whatever it asked for may still have happened.
     #[must_use]
-    pub const fn is_unanswered(&self) -> bool {
-        self.domain_code.is_none()
-            && match self.kind {
+    pub fn is_unanswered(&self) -> bool {
+        self.domain.code.is_empty()
+            && match self.domain.kind {
                 ErrorKind::Cancelled | ErrorKind::DeadlineExceeded | ErrorKind::Unavailable => true,
                 ErrorKind::InvalidArgument
                 | ErrorKind::NotFound

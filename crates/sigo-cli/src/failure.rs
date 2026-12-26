@@ -229,7 +229,7 @@ pub fn rpc_failure(error: RpcError) -> DomainError {
             return failure;
         }
         RpcError::DeadlineExceeded => (ErrorKind::DeadlineExceeded, RPC_DEADLINE_EXCEEDED),
-        RpcError::Cancelled | RpcError::Protocol(_) | RpcError::Mux(_) => {
+        RpcError::Cancelled | RpcError::Protocol(_) | RpcError::Decode(_) | RpcError::Mux(_) => {
             (ErrorKind::Unavailable, RPC_CONNECTION_FAILED)
         }
     };
