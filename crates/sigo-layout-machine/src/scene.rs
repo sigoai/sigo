@@ -8,6 +8,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use sigo_types::id::{LayoutIntentId, PaneId, SpaceId, SplitChildId, SplitId, TabId, TerminalId};
 
 use serde::{Deserialize, Serialize};
 
@@ -65,7 +66,7 @@ pub enum PeekFitMode {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PeekStackFrame {
-    pub terminal_id: String,
+    pub terminal_id: TerminalId,
     pub title: String,
     pub status: AgentState,
 }
@@ -74,9 +75,9 @@ pub struct PeekStackFrame {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PeekSession {
-    pub terminal_id: String,
+    pub terminal_id: TerminalId,
     pub title: String,
-    pub parent_terminal_id: Option<String>,
+    pub parent_terminal_id: Option<TerminalId>,
     pub parent_title: Option<String>,
     pub status: AgentState,
     pub control_mode: PeekControlMode,
@@ -123,16 +124,16 @@ impl PeekSession {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DividerDragSession {
-    pub space_id: String,
-    pub tab_id: String,
-    pub split_id: String,
+    pub space_id: SpaceId,
+    pub tab_id: TabId,
+    pub split_id: SplitId,
     pub axis: SplitAxis,
     /// Index of the child immediately before the dragged divider (`0..children.len() - 1`).
     pub divider_index: usize,
     /// Snapshot of sibling `(id, weight)` at drag start.
-    pub initial_weights: Vec<(String, f64)>,
+    pub initial_weights: Vec<(SplitChildId, f64)>,
     /// Current live preview `(id, weight)` updated smoothly during drag.
-    pub preview_weights: Vec<(String, f64)>,
+    pub preview_weights: Vec<(SplitChildId, f64)>,
     /// `true` when the dragged pane is controlled (writer resizes real PTY); `false` when `Observing`
     /// viewer (preserves font size, fixed fit ratio, and underlying PTY size per `DP-073`).
     pub writer_mode: bool,
@@ -144,10 +145,10 @@ impl DividerDragSession {
     /// Captures an isolated preview from the current split without mutating the scene.
     #[must_use]
     pub fn for_split(
-        space_id: &str,
-        tab_id: &str,
+        space_id: &SpaceId,
+        tab_id: &TabId,
         root: &SplitNode,
-        split_id: &str,
+        split_id: &SplitId,
         divider_index: usize,
         writer_mode: bool,
     ) -> Option<Self> {
@@ -155,9 +156,9 @@ impl DividerDragSession {
         if divider_index >= children.len().saturating_sub(1) {
             return None;
         }
-        let weights: Vec<(String, f64)> = children
+        let weights: Vec<(SplitChildId, f64)> = children
             .iter()
-            .map(|c| (c.id().to_owned(), normalize_weight(c.weight())))
+            .map(|c| (c.id(), normalize_weight(c.weight())))
             .collect();
         Some(Self {
             space_id: space_id.to_owned(),
@@ -316,8 +317,8 @@ impl WindowChromeMetrics {
 }
 
 /// Terminals that no pane shows any more because of these closes.
-fn hidden_terminals(entries: &[ClosedEntry]) -> Vec<String> {
-    let mut terminals: Vec<String> = Vec::new();
+fn hidden_terminals(entries: &[ClosedEntry]) -> Vec<TerminalId> {
+    let mut terminals: Vec<TerminalId> = Vec::new();
     for id in entries.iter().flat_map(ClosedEntry::hidden_terminals) {
         if !terminals.contains(&id) {
             terminals.push(id);
@@ -331,10 +332,10 @@ fn hidden_terminals(entries: &[ClosedEntry]) -> Vec<String> {
 #[derive(Clone, Debug)]
 pub struct WorkbenchSceneMachine {
     document: VersionedLayoutDocument,
-    active_space_id: Option<String>,
-    recent_tabs_by_space: BTreeMap<String, Vec<String>>,
-    focused_pane_by_tab: BTreeMap<String, String>,
-    zoomed_pane_id: Option<String>,
+    active_space_id: Option<SpaceId>,
+    recent_tabs_by_space: BTreeMap<SpaceId, Vec<TabId>>,
+    focused_pane_by_tab: BTreeMap<TabId, PaneId>,
+    zoomed_pane_id: Option<PaneId>,
     peek: Option<PeekSession>,
     divider_drag: Option<DividerDragSession>,
     pane_resize: Option<PaneResizeSession>,
@@ -350,10 +351,10 @@ pub struct WorkbenchSceneMachine {
     /// end when no notice is left, whichever notices came and went since they closed.
     unsettled: usize,
     /// Terminals whose close is settled, to be ended by the client.
-    to_end: Vec<String>,
+    to_end: Vec<TerminalId>,
     /// Terminals the client is ending or ended. Their ids are never used again, so they stay here:
     /// the core can report one a moment longer.
-    ending: Vec<String>,
+    ending: Vec<TerminalId>,
     full_screen: bool,
     theme: ThemeMode,
     /// Window title stays `"Sigo"` even when panes are renamed (`DP-059`).
@@ -402,7 +403,7 @@ impl WorkbenchSceneMachine {
         {
             self.stop_pane_resize();
         }
-        if let Some(space_id) = self.active_space_id.as_deref()
+        if let Some(space_id) = self.active_space_id.as_ref()
             && let Some(tab_id) = self.active_tab_id()
         {
             if let Some(next_tab) = doc.model.tab(space_id, tab_id) {
@@ -422,7 +423,7 @@ impl WorkbenchSceneMachine {
                     .space(space_id)
                     .zip(doc.model.space(space_id))
                     .and_then(|(previous, next)| self.tab_after_removal(previous, next, tab_id))
-                    .map(str::to_owned);
+                    .cloned();
                 if let Some(tab_id) = replacement {
                     let space_id = space_id.to_owned();
                     self.remember_tab(&space_id, &tab_id);
@@ -453,32 +454,29 @@ impl WorkbenchSceneMachine {
     }
 
     #[must_use]
-    pub fn active_space_id(&self) -> Option<&str> {
-        self.active_space_id.as_deref()
+    pub fn active_space_id(&self) -> Option<&SpaceId> {
+        self.active_space_id.as_ref()
     }
 
     #[must_use]
-    pub fn active_tab_id(&self) -> Option<&str> {
-        self.front_tab_in_space(self.active_space_id.as_deref()?)
+    pub fn active_tab_id(&self) -> Option<&TabId> {
+        self.front_tab_in_space(self.active_space_id.as_ref()?)
     }
 
     /// The tab that shows when `space_id` comes to the front, once it has been there.
     #[must_use]
-    pub fn front_tab_in_space(&self, space_id: &str) -> Option<&str> {
-        self.recent_tabs_by_space
-            .get(space_id)?
-            .last()
-            .map(String::as_str)
+    pub fn front_tab_in_space(&self, space_id: &SpaceId) -> Option<&TabId> {
+        self.recent_tabs_by_space.get(space_id)?.last()
     }
 
     #[must_use]
-    pub fn focused_pane_id(&self) -> Option<&str> {
+    pub fn focused_pane_id(&self) -> Option<&PaneId> {
         self.focused_pane_in_tab(self.active_tab_id()?)
     }
 
     #[must_use]
-    pub fn focused_pane_in_tab(&self, tab_id: &str) -> Option<&str> {
-        self.focused_pane_by_tab.get(tab_id).map(String::as_str)
+    pub fn focused_pane_in_tab(&self, tab_id: &TabId) -> Option<&PaneId> {
+        self.focused_pane_by_tab.get(tab_id)
     }
 
     #[must_use]
@@ -495,8 +493,8 @@ impl WorkbenchSceneMachine {
     }
 
     #[must_use]
-    pub fn zoomed_pane_id(&self) -> Option<&str> {
-        self.zoomed_pane_id.as_deref()
+    pub fn zoomed_pane_id(&self) -> Option<&PaneId> {
+        self.zoomed_pane_id.as_ref()
     }
 
     #[must_use]
@@ -545,11 +543,11 @@ impl WorkbenchSceneMachine {
 
     /// Selects a Space and restores its last active tab and focused pane. Like every way to a place
     /// in the layout, it closes the Peek that covers the panes.
-    pub fn select_space(&mut self, space_id: &str) -> bool {
+    pub fn select_space(&mut self, space_id: &SpaceId) -> bool {
         if self.document.model.space(space_id).is_none() {
             return false;
         }
-        if self.active_space_id.as_deref() != Some(space_id) {
+        if self.active_space_id.as_ref() != Some(space_id) {
             self.zoomed_pane_id = None;
             self.clear_live_resize();
         }
@@ -560,7 +558,7 @@ impl WorkbenchSceneMachine {
     }
 
     /// Selects a Tab within the active Space (or locates its owning Space) and restores focus.
-    pub fn select_tab(&mut self, space_id: &str, tab_id: &str) -> bool {
+    pub fn select_tab(&mut self, space_id: &SpaceId, tab_id: &TabId) -> bool {
         if self.document.model.tab(space_id, tab_id).is_none() {
             return false;
         }
@@ -577,7 +575,7 @@ impl WorkbenchSceneMachine {
 
     /// Navigates to the next or previous **available** tab in the active Space, skipping
     /// unavailable/empty tabs (`DP-077`) and restoring keyboard focus to its active terminal pane.
-    pub fn step_tab(&mut self, delta: isize) -> Option<String> {
+    pub fn step_tab(&mut self, delta: isize) -> Option<PaneId> {
         let space_id = self.active_space_id.clone()?;
         let space = self.document.model.space(&space_id)?;
         let available: Vec<&TabModel> = space.tabs.iter().filter(|t| t.is_available()).collect();
@@ -587,26 +585,26 @@ impl WorkbenchSceneMachine {
         let current_tab_id = self.active_tab_id();
         let current_pos = available
             .iter()
-            .position(|t| Some(t.id.as_str()) == current_tab_id)
+            .position(|t| Some(&t.id) == current_tab_id)
             .unwrap_or(0);
         let next_pos = cyclic_step(current_pos, delta, available.len());
         let next_tab_id = available.get(next_pos)?.id.clone();
         self.select_tab(&space_id, &next_tab_id);
-        self.focused_pane_id().map(str::to_owned)
+        self.focused_pane_id().cloned()
     }
 
     /// Focuses a pane by ID anywhere in the layout (switching Space/Tab if needed).
-    pub fn focus_pane(&mut self, pane_id: &str) -> bool {
+    pub fn focus_pane(&mut self, pane_id: &PaneId) -> bool {
         let Some((space, tab, _)) = self.document.model.locate_pane(pane_id) else {
             return false;
         };
         let space_id = space.id.clone();
         let tab_id = tab.id.clone();
-        if self.active_tab_id() != Some(tab_id.as_str()) {
+        if self.active_tab_id() != Some(&tab_id) {
             self.clear_live_resize();
         }
         // Going to a pane that zoom hides brings the split back (Decision 0168).
-        if self.zoomed_pane_id.as_deref() != Some(pane_id) {
+        if self.zoomed_pane_id.as_ref() != Some(pane_id) {
             self.zoomed_pane_id = None;
         }
         self.peek = None;
@@ -617,7 +615,7 @@ impl WorkbenchSceneMachine {
     }
 
     /// Focuses the first pane hosting `terminal_id`, switching Space/Tab as needed.
-    pub fn focus_terminal(&mut self, terminal_id: &str) -> Option<String> {
+    pub fn focus_terminal(&mut self, terminal_id: &TerminalId) -> Option<PaneId> {
         let pane_id = self
             .document
             .model
@@ -629,14 +627,14 @@ impl WorkbenchSceneMachine {
     }
 
     /// Moves keyboard focus to the nearest pane in `direction` within the active tab.
-    pub fn focus_pane_direction(&mut self, direction: SplitDirection) -> Option<String> {
+    pub fn focus_pane_direction(&mut self, direction: SplitDirection) -> Option<PaneId> {
         let target_id = self.pane_toward(direction)?;
         self.focus_pane(&target_id).then_some(target_id)
     }
 
     /// The nearest pane in `direction` from the focused one, within the active tab.
     #[must_use]
-    pub fn pane_toward(&self, direction: SplitDirection) -> Option<String> {
+    pub fn pane_toward(&self, direction: SplitDirection) -> Option<PaneId> {
         let tab = self.active_tab()?;
         let current_id = self.focused_pane_id()?;
         let mut rects = Vec::new();
@@ -645,7 +643,7 @@ impl WorkbenchSceneMachine {
         let ox = origin.center_x();
         let oy = origin.center_y();
 
-        let mut best: Option<(f64, String)> = None;
+        let mut best: Option<(f64, PaneId)> = None;
         for (id, rect) in &rects {
             if id == current_id {
                 continue;
@@ -673,9 +671,9 @@ impl WorkbenchSceneMachine {
     }
 
     /// Cycles focus linearly (`delta = +1` next pane, `-1` previous pane) within the active tab.
-    pub fn step_pane_focus(&mut self, delta: isize) -> Option<String> {
+    pub fn step_pane_focus(&mut self, delta: isize) -> Option<PaneId> {
         let tab = self.active_tab()?;
-        let panes: Vec<String> = tab.panes().into_iter().map(|p| p.id.clone()).collect();
+        let panes: Vec<PaneId> = tab.panes().into_iter().map(|p| p.id.clone()).collect();
         if panes.is_empty() {
             return None;
         }
@@ -689,7 +687,7 @@ impl WorkbenchSceneMachine {
     }
 
     /// Toggles zoom on the focused pane (`DP-076`). Preserves split tree & running processes.
-    pub fn toggle_zoom_focused_pane(&mut self) -> Option<String> {
+    pub fn toggle_zoom_focused_pane(&mut self) -> Option<PaneId> {
         self.clear_live_resize();
         let focused = self.focused_pane_id()?.to_owned();
         let pane_count = self.active_tab().map_or(0, |t| t.panes().len());
@@ -697,7 +695,7 @@ impl WorkbenchSceneMachine {
             self.zoomed_pane_id = None;
             return None;
         }
-        if self.zoomed_pane_id.as_deref() == Some(focused.as_str()) {
+        if self.zoomed_pane_id.as_ref() == Some(&focused) {
             self.zoomed_pane_id = None;
         } else {
             self.zoomed_pane_id = Some(focused);
@@ -713,7 +711,7 @@ impl WorkbenchSceneMachine {
     /// Returns the terminal ID to copy for `Copy terminal ID` (`DP-049`):
     /// prefers an open Terminal Peek's terminal ID, otherwise the focused pane's terminal ID.
     #[must_use]
-    pub fn active_copy_terminal_id(&self) -> Option<&str> {
+    pub fn active_copy_terminal_id(&self) -> Option<&TerminalId> {
         if let Some(peek) = &self.peek {
             return Some(&peek.terminal_id);
         }
@@ -722,7 +720,7 @@ impl WorkbenchSceneMachine {
 
     /// Returns the list of pane IDs visible on screen right now (taking active tab & zoom into account).
     #[must_use]
-    pub fn visible_pane_ids(&self) -> Vec<String> {
+    pub fn visible_pane_ids(&self) -> Vec<PaneId> {
         let Some(tab) = self.active_tab() else {
             return Vec::new();
         };
@@ -737,7 +735,7 @@ impl WorkbenchSceneMachine {
     /// Begins a live native split divider drag (`sigo.divider`).
     pub fn begin_divider_drag(
         &mut self,
-        split_id: &str,
+        split_id: &SplitId,
         divider_index: usize,
         writer_mode: bool,
     ) -> bool {
@@ -784,14 +782,14 @@ impl WorkbenchSceneMachine {
         if let Some(resize) = self.pane_resize.take() {
             self.pane_resize_stop = PaneResizeStop {
                 count: self.pane_resize_stop.count.wrapping_add(1),
-                pane_id: resize.pane_id,
+                pane_id: Some(resize.pane_id),
             };
         }
     }
 
     /// Starts Resize mode on `pane_id` (the focused pane without one) and focuses it. Refuses when
     /// the tab shows no divider next to the pane.
-    pub fn begin_pane_resize(&mut self, pane_id: Option<&str>, writer_mode: bool) -> bool {
+    pub fn begin_pane_resize(&mut self, pane_id: Option<&PaneId>, writer_mode: bool) -> bool {
         if self.pane_resize.is_some() || self.zoomed_pane_id.is_some() {
             return false;
         }
@@ -862,9 +860,9 @@ impl WorkbenchSceneMachine {
     )]
     pub fn open_peek(
         &mut self,
-        terminal_id: String,
+        terminal_id: TerminalId,
         title: String,
-        parent: Option<(String, String)>,
+        parent: Option<(TerminalId, String)>,
         status: AgentState,
         initial_cols: u16,
         initial_rows: u16,
@@ -947,7 +945,7 @@ impl WorkbenchSceneMachine {
     /// Drills into a nested helper terminal inside Peek (`DP-068`, `DP-071`).
     pub fn peek_browse_helper(
         &mut self,
-        helper_terminal_id: String,
+        helper_terminal_id: TerminalId,
         helper_title: String,
         helper_status: AgentState,
     ) -> bool {
@@ -995,7 +993,7 @@ impl WorkbenchSceneMachine {
     /// Pins the currently peeked terminal into the active tab as a split pane (`DP-065`) and closes Peek.
     pub fn pin_peek_into_workbench(
         &mut self,
-        intent_id: String,
+        intent_id: LayoutIntentId,
         direction: SplitDirection,
     ) -> Option<LayoutIntent> {
         let peek = self.peek.take()?;
@@ -1014,9 +1012,9 @@ impl WorkbenchSceneMachine {
     }
 
     /// Closes Terminal Peek and returns the focused pane ID that should reclaim keyboard focus.
-    pub fn close_peek(&mut self) -> Option<String> {
+    pub fn close_peek(&mut self) -> Option<PaneId> {
         self.peek = None;
-        self.focused_pane_id().map(str::to_owned)
+        self.focused_pane_id().cloned()
     }
 
     /// Pushes a closed pane or tab onto the Reopen Closed undo stack (`DP-060`) and updates the
@@ -1047,7 +1045,7 @@ impl WorkbenchSceneMachine {
         &mut self,
         entries: Vec<ClosedEntry>,
         space_name: &str,
-        agents: impl Fn(&str) -> bool,
+        agents: impl Fn(&TerminalId) -> bool,
     ) {
         let terminals = hidden_terminals(&entries);
         self.undo_streak = entries.len();
@@ -1105,7 +1103,7 @@ impl WorkbenchSceneMachine {
 
     /// Terminals of closes, from the close on. No list shows them any more.
     #[must_use]
-    pub fn closing_terminals(&self) -> Vec<String> {
+    pub fn closing_terminals(&self) -> Vec<TerminalId> {
         let first = self.closed_history.len() - self.unsettled;
         let mut terminals = hidden_terminals(self.closed_history.get(first..).unwrap_or_default());
         terminals.extend(self.to_end.iter().chain(&self.ending).cloned());
@@ -1113,14 +1111,14 @@ impl WorkbenchSceneMachine {
     }
 
     /// Hands over the terminals to end. Call [`Self::ending_failed`] for those that did not.
-    pub fn start_ending(&mut self) -> Vec<String> {
+    pub fn start_ending(&mut self) -> Vec<TerminalId> {
         let terminals = core::mem::take(&mut self.to_end);
         self.ending.extend(terminals.iter().cloned());
         terminals
     }
 
     /// Puts `terminals` back on the lists, because ending them did not work.
-    pub fn ending_failed(&mut self, terminals: &[String]) {
+    pub fn ending_failed(&mut self, terminals: &[TerminalId]) {
         self.ending.retain(|id| !terminals.contains(id));
         // The notice of a newer close can still be undone, so it stays.
         if terminals.is_empty() || self.undo_toast.is_some() {
@@ -1304,7 +1302,7 @@ impl WorkbenchSceneMachine {
         self.settle_closes();
     }
 
-    fn remember_tab(&mut self, space_id: &str, tab_id: &str) {
+    fn remember_tab(&mut self, space_id: &SpaceId, tab_id: &TabId) {
         let history = self
             .recent_tabs_by_space
             .entry(space_id.to_owned())
@@ -1319,36 +1317,36 @@ impl WorkbenchSceneMachine {
         &self,
         previous: &SpaceModel,
         next: &'a SpaceModel,
-        removed: &str,
-    ) -> Option<&'a str> {
-        let available = |id: &str| {
+        removed: &TabId,
+    ) -> Option<&'a TabId> {
+        let available = |id: &TabId| {
             next.tabs
                 .iter()
-                .find(|tab| tab.id == id && tab.is_available())
+                .find(|tab| tab.id == *id && tab.is_available())
         };
         let recent = self
             .recent_tabs_by_space
             .get(&previous.id)
-            .and_then(|tabs| tabs.iter().rev().find_map(|id| available(id)));
+            .and_then(|tabs| tabs.iter().rev().find_map(available));
         if let Some(tab) = recent {
             return Some(&tab.id);
         }
-        let index = previous.tabs.iter().position(|tab| tab.id == removed)?;
+        let index = previous.tabs.iter().position(|tab| tab.id == *removed)?;
         previous
             .tabs
             .iter()
             .skip(index + 1)
             .chain(previous.tabs.iter().take(index).rev())
             .find_map(|tab| available(&tab.id))
-            .map(|tab| tab.id.as_str())
+            .map(|tab| &tab.id)
     }
 
     fn reconcile_selection(&mut self) {
         let spaces = &self.document.model.spaces;
         let Some(active_space) = self
             .active_space_id
-            .as_deref()
-            .and_then(|id| spaces.iter().find(|s| s.id == id))
+            .as_ref()
+            .and_then(|id| spaces.iter().find(|s| s.id == *id))
             .or_else(|| spaces.first())
         else {
             self.active_space_id = None;
@@ -1361,7 +1359,7 @@ impl WorkbenchSceneMachine {
 
         let Some(chosen_tab) = self
             .active_tab_id()
-            .and_then(|id| active_space.tabs.iter().find(|tab| tab.id == id))
+            .and_then(|id| active_space.tabs.iter().find(|tab| tab.id == *id))
             .or_else(|| active_space.tabs.iter().find(|t| t.is_available()))
             .or_else(|| active_space.tabs.first())
         else {
@@ -1398,9 +1396,9 @@ impl WorkbenchSceneMachine {
 
 fn surviving_split_neighbor<'a>(
     previous: &'a SplitNode,
-    removed: &str,
+    removed: &PaneId,
     next: &SplitNode,
-) -> Option<&'a str> {
+) -> Option<&'a PaneId> {
     let SplitNode::Split { children, .. } = previous else {
         return None;
     };
@@ -1422,12 +1420,12 @@ fn surviving_split_neighbor<'a>(
     before.into_iter().rev().chain(after).find_map(|pane| {
         next.find_pane(&pane.id)
             .filter(|pane| !matches!(pane.content, PaneContent::Empty))
-            .map(|_| pane.id.as_str())
+            .map(|_| &pane.id)
     })
 }
 
 /// Weight before the divider and of both its sides together.
-fn pair_at(weights: &[(String, f64)], divider_index: usize) -> Option<(f64, f64)> {
+fn pair_at(weights: &[(SplitChildId, f64)], divider_index: usize) -> Option<(f64, f64)> {
     let first = normalize_weight(weights.get(divider_index)?.1);
     let second = normalize_weight(weights.get(divider_index + 1)?.1);
     Some((first, first + second))
@@ -1435,7 +1433,7 @@ fn pair_at(weights: &[(String, f64)], divider_index: usize) -> Option<(f64, f64)
 
 fn find_split_children<'a>(
     node: &'a SplitNode,
-    split_id: &str,
+    split_id: &SplitId,
 ) -> Option<(SplitAxis, &'a [SplitNode])> {
     match node {
         SplitNode::Split {
@@ -1524,16 +1522,25 @@ mod tests {
     fn tab_navigation_skips_unavailable_tabs_and_restores_focus() {
         let mut machine = WorkbenchSceneMachine::new();
         machine.apply_document(sample_doc());
-        assert_eq!(machine.active_tab_id(), Some("tb-1"));
-        assert_eq!(machine.focused_pane_id(), Some("p-left"));
+        assert_eq!(machine.active_tab_id().map(TabId::as_str), Some("tb-1"));
+        assert_eq!(
+            machine.focused_pane_id().map(PaneId::as_str),
+            Some("p-left")
+        );
 
         // Step right skips `tb-empty` and lands on `tb-2` with `p-second` focused.
-        assert_eq!(machine.step_tab(1).as_deref(), Some("p-second"));
-        assert_eq!(machine.active_tab_id(), Some("tb-2"));
+        assert_eq!(
+            machine.step_tab(1).as_ref().map(PaneId::as_str),
+            Some("p-second")
+        );
+        assert_eq!(machine.active_tab_id().map(TabId::as_str), Some("tb-2"));
 
         // Step right wraps back to `tb-1` and remembers `p-left`.
-        assert_eq!(machine.step_tab(1).as_deref(), Some("p-left"));
-        assert_eq!(machine.active_tab_id(), Some("tb-1"));
+        assert_eq!(
+            machine.step_tab(1).as_ref().map(PaneId::as_str),
+            Some("p-left")
+        );
+        assert_eq!(machine.active_tab_id().map(TabId::as_str), Some("tb-1"));
     }
 
     #[test]
@@ -1551,7 +1558,11 @@ mod tests {
             ]
         });
         let doc = VersionedLayoutDocument::from_value(1, Some(raw)).unwrap();
-        let space_of = |tab| doc.model.space_of_tab(tab).map(|space| space.id.as_str());
+        let space_of = |tab: &str| {
+            doc.model
+                .space_of_tab(&tab.parse().unwrap())
+                .map(|space| space.id.as_str())
+        };
         assert_eq!(space_of("tb-2"), Some("sp-2"));
         assert_eq!(space_of("tb-gone"), None);
     }
@@ -1564,22 +1575,43 @@ mod tests {
         assert_eq!(
             machine
                 .focus_pane_direction(SplitDirection::Right)
-                .as_deref(),
+                .as_ref()
+                .map(PaneId::as_str),
             Some("p-right")
         );
-        assert_eq!(machine.focused_pane_id(), Some("p-right"));
+        assert_eq!(
+            machine.focused_pane_id().map(PaneId::as_str),
+            Some("p-right")
+        );
 
         // Zoom focuses solely on `p-right` while keeping both panes in the layout tree.
         assert_eq!(
-            machine.toggle_zoom_focused_pane().as_deref(),
+            machine
+                .toggle_zoom_focused_pane()
+                .as_ref()
+                .map(PaneId::as_str),
             Some("p-right")
         );
-        assert_eq!(machine.visible_pane_ids(), vec!["p-right"]);
+        assert_eq!(
+            machine
+                .visible_pane_ids()
+                .iter()
+                .map(PaneId::as_str)
+                .collect::<Vec<_>>(),
+            vec!["p-right"]
+        );
         assert_eq!(machine.active_tab().unwrap().panes().len(), 2);
 
         // Second zoom toggle restores both panes cleanly.
         assert_eq!(machine.toggle_zoom_focused_pane(), None);
-        assert_eq!(machine.visible_pane_ids(), vec!["p-left", "p-right"]);
+        assert_eq!(
+            machine
+                .visible_pane_ids()
+                .iter()
+                .map(PaneId::as_str)
+                .collect::<Vec<_>>(),
+            vec!["p-left", "p-right"]
+        );
     }
 
     #[test]
@@ -1587,7 +1619,7 @@ mod tests {
         let mut machine = WorkbenchSceneMachine::new();
         machine.apply_document(sample_doc());
 
-        assert!(machine.begin_divider_drag("row-1", 0, true));
+        assert!(machine.begin_divider_drag(&SplitId::from_static("row-1"), 0, true));
         let drag = machine.update_divider_drag(0.15).unwrap();
         assert!(drag.should_resize_pty());
         assert!((drag.preview_weights[0].1 - 1.3).abs() < 1e-6);
@@ -1597,7 +1629,7 @@ mod tests {
         assert!(matches!(intent, LayoutIntent::ResizeSplit { .. }));
 
         // Observing viewer drag suppresses PTY resize (`DP-073`).
-        assert!(machine.begin_divider_drag("row-1", 0, false));
+        assert!(machine.begin_divider_drag(&SplitId::from_static("row-1"), 0, false));
         let viewer_drag = machine.update_divider_drag(-0.1).unwrap();
         assert!(!viewer_drag.should_resize_pty());
     }
@@ -1607,36 +1639,48 @@ mod tests {
         let mut machine = WorkbenchSceneMachine::new();
         machine.apply_document(sample_doc());
 
-        assert_eq!(machine.active_copy_terminal_id(), Some("t1"));
+        assert_eq!(
+            machine.active_copy_terminal_id().map(TerminalId::as_str),
+            Some("t1")
+        );
 
         let peek = machine.open_peek(
-            String::from("t-parent"),
+            TerminalId::from_static("t-parent"),
             String::from("Codex review"),
             None,
             AgentState::InProgress,
             100,
             32,
             vec![PeekStackFrame {
-                terminal_id: String::from("t-helper"),
+                terminal_id: TerminalId::from_static("t-helper"),
                 title: String::from("e2e shard 2"),
                 status: AgentState::InProgress,
             }],
         );
         assert_eq!(peek.board_state(), "loading");
         assert_eq!(peek.control_mode, PeekControlMode::Observing);
-        assert_eq!(machine.active_copy_terminal_id(), Some("t-parent"));
+        assert_eq!(
+            machine.active_copy_terminal_id().map(TerminalId::as_str),
+            Some("t-parent")
+        );
 
         assert!(machine.mark_peek_frame_arrived());
         assert_eq!(machine.peek().unwrap().board_state(), "nested");
 
         assert!(machine.peek_browse_helper(
-            String::from("t-helper"),
+            TerminalId::from_static("t-helper"),
             String::from("e2e shard 2"),
             AgentState::InProgress,
         ));
-        assert_eq!(machine.active_copy_terminal_id(), Some("t-helper"));
+        assert_eq!(
+            machine.active_copy_terminal_id().map(TerminalId::as_str),
+            Some("t-helper")
+        );
         assert!(machine.peek_navigate_parent());
-        assert_eq!(machine.active_copy_terminal_id(), Some("t-parent"));
+        assert_eq!(
+            machine.active_copy_terminal_id().map(TerminalId::as_str),
+            Some("t-parent")
+        );
 
         assert!(machine.peek_mark_exited(Some(0)));
         assert_eq!(machine.peek().unwrap().board_state(), "exited");
@@ -1645,7 +1689,7 @@ mod tests {
         assert!(machine.peek_take_control());
         let pin = machine
             .pin_peek_into_workbench(
-                String::from("00000000-0000-4000-8000-000000000099"),
+                LayoutIntentId::from_static("00000000-0000-4000-8000-000000000099"),
                 SplitDirection::Right,
             )
             .unwrap();
@@ -1657,10 +1701,16 @@ mod tests {
     fn going_to_a_space_tab_or_terminal_closes_the_peek_over_it() {
         type Go = fn(&mut WorkbenchSceneMachine) -> bool;
         let ways: [(&str, Go); 4] = [
-            ("the Space in front", |m| m.select_space("sp-1")),
-            ("the tab in front", |m| m.select_tab("sp-1", "tb-1")),
+            ("the Space in front", |m| {
+                m.select_space(&SpaceId::from_static("sp-1"))
+            }),
+            ("the tab in front", |m| {
+                m.select_tab(&SpaceId::from_static("sp-1"), &TabId::from_static("tb-1"))
+            }),
             ("the next tab", |m| m.step_tab(1).is_some()),
-            ("a terminal", |m| m.focus_terminal("t1").is_some()),
+            ("a terminal", |m| {
+                m.focus_terminal(&TerminalId::from_static("t1")).is_some()
+            }),
         ];
         for (place, go) in ways {
             let mut machine = peeking();
@@ -1670,9 +1720,13 @@ mod tests {
 
         // Nothing to go to: the Peek stays.
         let mut machine = peeking();
-        assert!(!machine.select_space("gone"));
-        assert!(!machine.select_tab("sp-1", "gone"));
-        assert!(machine.focus_terminal("gone").is_none());
+        assert!(!machine.select_space(&SpaceId::from_static("gone")));
+        assert!(!machine.select_tab(&SpaceId::from_static("sp-1"), &TabId::from_static("gone")));
+        assert!(
+            machine
+                .focus_terminal(&TerminalId::from_static("gone"))
+                .is_none()
+        );
         // Another device changed the layout.
         machine.apply_document(sample_doc());
         assert!(machine.peek().is_some());
@@ -1682,7 +1736,7 @@ mod tests {
         let mut machine = WorkbenchSceneMachine::new();
         machine.apply_document(sample_doc());
         machine.open_peek(
-            String::from("t-helper"),
+            TerminalId::from_static("t-helper"),
             String::from("Helper"),
             None,
             AgentState::Idle,
@@ -1712,9 +1766,9 @@ mod tests {
             machine.document().raw.as_ref(),
             1,
             &LayoutIntent::RenamePane {
-                space_id: String::from("sp-1"),
-                tab_id: String::from("tb-1"),
-                pane_id: String::from("p-left"),
+                space_id: SpaceId::from_static("sp-1"),
+                tab_id: TabId::from_static("tb-1"),
+                pane_id: PaneId::from_static("p-left"),
                 name: String::from("Review API"),
             },
             None,
@@ -1740,10 +1794,10 @@ mod tests {
 
         let entry = capture_closed_entry(
             machine.document().raw.as_ref().unwrap(),
-            String::from("00000000-0000-4000-8000-000000000010"),
-            "sp-1",
-            "tb-1",
-            Some("p-right"),
+            LayoutIntentId::from_static("00000000-0000-4000-8000-000000000010"),
+            &SpaceId::from_static("sp-1"),
+            &TabId::from_static("tb-1"),
+            Some(&PaneId::from_static("p-right")),
             |_| None,
         )
         .unwrap();
@@ -1752,9 +1806,9 @@ mod tests {
             machine.document().raw.as_ref(),
             1,
             &LayoutIntent::ClosePane {
-                space_id: String::from("sp-1"),
-                tab_id: String::from("tb-1"),
-                pane_id: String::from("p-right"),
+                space_id: SpaceId::from_static("sp-1"),
+                tab_id: TabId::from_static("tb-1"),
+                pane_id: PaneId::from_static("p-right"),
                 disposition: CloseDisposition::Keep,
             },
             None,
@@ -1791,11 +1845,11 @@ mod tests {
 
     fn closed(label: &str, is_tab: bool) -> ClosedEntry {
         ClosedEntry {
-            id: format!("restore-{label}"),
+            id: format!("restore-{label}").parse().unwrap(),
             label: label.to_owned(),
             is_tab,
             closed_space_json: String::from("{}"),
-            pane_id: (!is_tab).then(|| format!("p-{label}")),
+            pane_id: (!is_tab).then(|| format!("p-{label}").parse().unwrap()),
             focused_pane_id: None,
             space_index: 0,
             tab_index: 0,
@@ -1876,10 +1930,10 @@ mod tests {
     fn focusing_another_pane_ends_only_this_one() {
         let mut machine = WorkbenchSceneMachine::new();
         machine.apply_document(sample_doc());
-        machine.zoomed_pane_id = Some(String::from("p-left"));
-        machine.focus_pane("p-left");
+        machine.zoomed_pane_id = Some(PaneId::from_static("p-left"));
+        machine.focus_pane(&PaneId::from_static("p-left"));
         assert!(machine.zoomed_pane_id.is_some());
-        machine.focus_pane("p-right");
+        machine.focus_pane(&PaneId::from_static("p-right"));
         assert_eq!(machine.zoomed_pane_id, None);
     }
 
@@ -1965,17 +2019,30 @@ mod tests {
         machine.load_closed_history(vec![closed_tab("old", &["t0"])]);
         machine.record_closed(closed_tab("a", &["t1", "t2"]));
         let shown = machine.undo_toast().unwrap().seq;
-        assert_eq!(machine.closing_terminals(), ["t1", "t2"]);
+        assert_eq!(
+            machine.closing_terminals(),
+            [TerminalId::from_static("t1"), TerminalId::from_static("t2")]
+        );
         assert!(machine.start_ending().is_empty(), "it can still be undone");
 
         machine.dismiss_undo_toast(Some(shown + 1));
         assert!(machine.start_ending().is_empty(), "another notice");
         machine.dismiss_undo_toast(Some(shown));
-        assert_eq!(machine.start_ending(), ["t1", "t2"]);
-        assert_eq!(machine.closing_terminals(), ["t1", "t2"]);
+        assert_eq!(
+            machine.start_ending(),
+            [TerminalId::from_static("t1"), TerminalId::from_static("t2")]
+        );
+        assert_eq!(
+            machine.closing_terminals(),
+            [TerminalId::from_static("t1"), TerminalId::from_static("t2")]
+        );
         assert!(machine.start_ending().is_empty(), "only once");
-        machine.ending_failed(&["t2".into()]);
-        assert_eq!(machine.closing_terminals(), ["t1"], "t2 is listed again");
+        machine.ending_failed(&[TerminalId::from_static("t2")]);
+        assert_eq!(
+            machine.closing_terminals(),
+            [TerminalId::from_static("t1")],
+            "t2 is listed again"
+        );
         machine.dismiss_undo_toast(None);
         assert_eq!(machine.undo_toast(), None);
         // What an earlier run closed still runs, so it can still be opened.
@@ -1990,14 +2057,14 @@ mod tests {
             .terminal_id()
             .unwrap()
             .to_owned();
-        machine.record_closed(closed_tab("again", &[&shown]));
+        machine.record_closed(closed_tab("again", &[shown.as_str()]));
         machine.record_closed(closed_tab("undone", &["t8"]));
         let undone = machine.pop_closed().unwrap();
         machine.record_restore_outcome(&undone, true, false, 0);
         // A File pane has no program, so it can be opened again later.
         machine.record_closed(closed("notes.md", false));
         machine.dismiss_undo_toast(None);
-        assert_eq!(machine.start_ending(), [""; 0]);
+        assert_eq!(machine.start_ending().len(), 0);
         assert_eq!(machine.closed_history().len(), 1);
     }
 
@@ -2006,16 +2073,16 @@ mod tests {
         let mut machine = WorkbenchSceneMachine::new();
         machine.record_closed(closed_tab("a", &["t1"]));
         let space = vec![closed_tab("b", &["t2"]), closed_tab("c", &["t3"])];
-        machine.record_closed_space(space, "sigo", |id| id == "t2");
+        machine.record_closed_space(space, "sigo", |id| id.as_str() == "t2");
         assert_eq!(toast_text(&machine), Some("Closed sigo and its agent"));
-        assert_eq!(machine.start_ending(), [""; 0]);
+        assert_eq!(machine.start_ending().len(), 0);
 
         // With the Space back, the close before it is on offer again.
         assert!(machine.pop_closed().is_some() && machine.pop_closed().is_some());
         machine.record_space_restore_outcome(2, 0);
         assert_eq!(toast_text(&machine), Some("Closed a"));
         machine.dismiss_undo_toast(None);
-        assert_eq!(machine.start_ending(), ["t1"]);
+        assert_eq!(machine.start_ending(), [TerminalId::from_static("t1")]);
     }
 
     #[test]
@@ -2025,7 +2092,7 @@ mod tests {
         for n in 0..=MAX_CLOSED_HISTORY {
             machine.record_closed(closed_tab("tab", &[&format!("t{n}")]));
         }
-        assert_eq!(machine.start_ending(), ["t0"]);
+        assert_eq!(machine.start_ending(), [TerminalId::from_static("t0")]);
         assert_eq!(machine.closed_history().len(), MAX_CLOSED_HISTORY);
     }
 

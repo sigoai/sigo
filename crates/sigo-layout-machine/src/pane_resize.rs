@@ -2,8 +2,8 @@
 //! one pane, as a preview, until the sizes are saved or put back.
 
 use alloc::borrow::ToOwned;
-use alloc::string::String;
 use alloc::vec::Vec;
+use sigo_types::id::{PaneId, SpaceId, SplitChildId, SplitId, TabId};
 
 use serde::{Deserialize, Serialize};
 
@@ -18,16 +18,16 @@ pub const RESIZE_STEP: f64 = 0.05;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PaneResizeStop {
     pub count: u32,
-    pub pane_id: String,
+    pub pane_id: Option<PaneId>,
 }
 
 /// Resize mode of one pane. Each divider is an isolated [`DividerDragSession`] preview.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaneResizeSession {
-    pub space_id: String,
-    pub tab_id: String,
-    pub pane_id: String,
+    pub space_id: SpaceId,
+    pub tab_id: TabId,
+    pub pane_id: PaneId,
     /// Layout version the mode started from; the sizes are saved against it.
     pub version: u64,
     /// At most one divider per axis.
@@ -41,7 +41,7 @@ pub struct PaneResizeSession {
 /// One divider of the mode as the workbench draws it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaneResizeDivider<'a> {
-    pub split_id: &'a str,
+    pub split_id: &'a SplitId,
     pub divider_index: usize,
     /// Share of the side before the divider (left or upper), `0.0..=1.0` of the two sides together.
     pub first_share: f64,
@@ -62,9 +62,9 @@ impl PaneResizeSession {
     /// Starts the mode, or returns `None` when no divider is next to the pane.
     #[must_use]
     pub fn start(
-        space_id: &str,
+        space_id: &SpaceId,
         tab: &TabModel,
-        pane_id: &str,
+        pane_id: &PaneId,
         version: u64,
         writer_mode: bool,
     ) -> Option<Self> {
@@ -149,15 +149,10 @@ impl PaneResizeSession {
 
     /// Preview weights per split, for the geometry solver.
     #[must_use]
-    pub fn preview_weights(&self) -> Vec<(&str, &[(String, f64)])> {
+    pub fn preview_weights(&self) -> Vec<(&SplitId, &[(SplitChildId, f64)])> {
         self.dividers
             .iter()
-            .map(|divider| {
-                (
-                    divider.split_id.as_str(),
-                    divider.preview_weights.as_slice(),
-                )
-            })
+            .map(|divider| (&divider.split_id, divider.preview_weights.as_slice()))
             .collect()
     }
 
@@ -183,17 +178,17 @@ impl PaneResizeSession {
 /// the one before it when the pane is last. Returns whether `node` contains the pane.
 fn closest_dividers<'a>(
     node: &'a SplitNode,
-    pane_id: &str,
-    found: &mut Vec<(&'a str, usize)>,
+    pane_id: &PaneId,
+    found: &mut Vec<(&'a SplitId, usize)>,
 ) -> bool {
     fn visit<'a>(
         node: &'a SplitNode,
-        pane_id: &str,
+        pane_id: &PaneId,
         axes: &mut Vec<crate::model::SplitAxis>,
-        found: &mut Vec<(&'a str, usize)>,
+        found: &mut Vec<(&'a SplitId, usize)>,
     ) -> bool {
         match node {
-            SplitNode::Pane(pane) => pane.id == pane_id,
+            SplitNode::Pane(pane) => pane.id == *pane_id,
             SplitNode::Unknown { .. } => false,
             SplitNode::Split {
                 id, axis, children, ..
@@ -252,7 +247,7 @@ mod tests {
     fn machine(root: &Value, pane: &str) -> WorkbenchSceneMachine {
         let mut machine = WorkbenchSceneMachine::new();
         machine.apply_document(document(1, root));
-        assert!(machine.focus_pane(pane));
+        assert!(machine.focus_pane(&pane.parse().unwrap()));
         machine
     }
 
@@ -274,7 +269,7 @@ mod tests {
     fn stop(count: u32) -> PaneResizeStop {
         PaneResizeStop {
             count,
-            pane_id: String::from("left"),
+            pane_id: Some(PaneId::from_static("left")),
         }
     }
 
@@ -299,7 +294,7 @@ mod tests {
         else {
             panic!("expected one edit, got {:?}", save.intents);
         };
-        assert_eq!(split_id, "row");
+        assert_eq!(split_id.as_str(), "row");
         assert!((sizes[0].weight - 1.3).abs() < 1e-9);
         assert!((sizes[1].weight - 0.7).abs() < 1e-9);
         // A second Enter sends nothing, and keys no longer move the divider.
@@ -415,9 +410,9 @@ mod tests {
         assert!(!zoomed.begin_pane_resize(None, true));
 
         let mut left = machine(&nested(), "left");
-        assert!(left.begin_pane_resize(Some("top"), true));
-        assert_eq!(left.focused_pane_id(), Some("top"));
-        assert!(left.select_tab("sp", "tb-other"));
+        assert!(left.begin_pane_resize(Some(&PaneId::from_static("top")), true));
+        assert_eq!(left.focused_pane_id().map(PaneId::as_str), Some("top"));
+        assert!(left.select_tab(&SpaceId::from_static("sp"), &TabId::from_static("tb-other")));
         assert!(left.pane_resize().is_none());
     }
 }

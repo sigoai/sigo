@@ -3,7 +3,7 @@
 //!
 //! Zero async runtime, zero I/O, and no `unsafe`.
 
-use alloc::string::String;
+use sigo_types::id::PaneId;
 
 use serde::{Deserialize, Serialize};
 
@@ -39,7 +39,7 @@ pub enum PaneDropTarget {
     /// Split or swap against a specific target pane inside the active tab.
     Pane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         zone: MovePaneZone,
     },
 }
@@ -59,7 +59,7 @@ pub struct ResolvedDropZone {
 #[serde(rename_all = "camelCase")]
 pub struct PaneDropQuery {
     pub geometry: SolvedLayoutGeometry,
-    pub source_pane_id: String,
+    pub source_pane_id: PaneId,
     #[serde(default = "default_root_child_count")]
     pub root_child_count: usize,
     pub x: f64,
@@ -95,7 +95,7 @@ pub fn drag_exceeds_threshold(start_x: f64, start_y: f64, cur_x: f64, cur_y: f64
 #[must_use]
 pub fn resolve_pane_drop_zone(
     geometry: &SolvedLayoutGeometry,
-    source_pane_id: &str,
+    source_pane_id: &PaneId,
     root_child_count: usize,
     x: f64,
     y: f64,
@@ -129,7 +129,7 @@ pub fn resolve_pane_drop_zone(
 
     // Priority 2 & 3: hit target pane.
     let target_pane = hit_test_pane(geometry, x, y)?;
-    if target_pane.pane_id == source_pane_id {
+    if target_pane.pane_id == *source_pane_id {
         return None;
     }
 
@@ -361,18 +361,18 @@ mod tests {
 
     fn leaf(id: &str, weight: f64) -> SplitNode {
         SplitNode::Pane(PaneNode {
-            id: id.to_owned(),
+            id: id.parse().unwrap(),
             title: None,
             weight,
             content: PaneContent::Terminal {
-                terminal_id: format!("t-{id}"),
+                terminal_id: format!("t-{id}").parse().unwrap(),
             },
         })
     }
 
     fn two_pane_row(stage_w: f64, stage_h: f64) -> SolvedLayoutGeometry {
         let root = SplitNode::Split {
-            id: "row-0".to_owned(),
+            id: "row-0".parse().unwrap(),
             axis: SplitAxis::Row,
             title: None,
             weight: 1.0,
@@ -393,7 +393,8 @@ mod tests {
     fn outer_24px_edges_take_priority_over_pane_zones_on_all_four_sides() {
         let geom = two_pane_row(1008.0, 600.0);
 
-        let left = resolve_pane_drop_zone(&geom, "p1", 2, 12.0, 300.0, None).unwrap();
+        let left = resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 12.0, 300.0, None)
+            .unwrap();
         assert_eq!(
             left.target,
             PaneDropTarget::Outer {
@@ -405,7 +406,9 @@ mod tests {
         assert!((left.highlight_rect.x - 0.0).abs() < 1e-6);
         assert!((left.highlight_rect.width - 1008.0 / 3.0).abs() < 1e-6);
 
-        let right = resolve_pane_drop_zone(&geom, "p1", 2, 995.0, 300.0, None).unwrap();
+        let right =
+            resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 995.0, 300.0, None)
+                .unwrap();
         assert_eq!(
             right.target,
             PaneDropTarget::Outer {
@@ -414,7 +417,8 @@ mod tests {
         );
         assert!(right.is_outer);
 
-        let top = resolve_pane_drop_zone(&geom, "p1", 2, 700.0, 10.0, None).unwrap();
+        let top = resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 700.0, 10.0, None)
+            .unwrap();
         assert_eq!(
             top.target,
             PaneDropTarget::Outer {
@@ -423,7 +427,9 @@ mod tests {
         );
         assert!((top.highlight_rect.height - 200.0).abs() < 1e-6);
 
-        let bottom = resolve_pane_drop_zone(&geom, "p1", 2, 700.0, 585.0, None).unwrap();
+        let bottom =
+            resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 700.0, 585.0, None)
+                .unwrap();
         assert_eq!(
             bottom.target,
             PaneDropTarget::Outer {
@@ -438,49 +444,70 @@ mod tests {
         let geom = two_pane_row(1008.0, 600.0);
         // p2 rect is x=508..1008 (w=500, 25%=125), y=0..600 (h=600, 25%=150).
 
-        let left = resolve_pane_drop_zone(&geom, "p1", 2, 508.0 + 40.0, 300.0, None).unwrap();
+        let left = resolve_pane_drop_zone(
+            &geom,
+            &PaneId::from_static("p1"),
+            2,
+            508.0 + 40.0,
+            300.0,
+            None,
+        )
+        .unwrap();
         assert_eq!(
             left.target,
             PaneDropTarget::Pane {
-                pane_id: "p2".to_owned(),
+                pane_id: PaneId::from_static("p2"),
                 zone: MovePaneZone::Left
             }
         );
         assert!(!left.is_swap);
         assert!((left.highlight_rect.width - (250.0 - 9.0)).abs() < 1e-6);
 
-        let right = resolve_pane_drop_zone(&geom, "p1", 2, 1008.0 - 40.0, 300.0, None).unwrap();
+        let right = resolve_pane_drop_zone(
+            &geom,
+            &PaneId::from_static("p1"),
+            2,
+            1008.0 - 40.0,
+            300.0,
+            None,
+        )
+        .unwrap();
         assert_eq!(
             right.target,
             PaneDropTarget::Pane {
-                pane_id: "p2".to_owned(),
+                pane_id: PaneId::from_static("p2"),
                 zone: MovePaneZone::Right
             }
         );
 
-        let top = resolve_pane_drop_zone(&geom, "p1", 2, 756.0, 60.0, None).unwrap();
+        let top = resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 756.0, 60.0, None)
+            .unwrap();
         assert_eq!(
             top.target,
             PaneDropTarget::Pane {
-                pane_id: "p2".to_owned(),
+                pane_id: PaneId::from_static("p2"),
                 zone: MovePaneZone::Top
             }
         );
 
-        let bottom = resolve_pane_drop_zone(&geom, "p1", 2, 756.0, 540.0, None).unwrap();
+        let bottom =
+            resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 756.0, 540.0, None)
+                .unwrap();
         assert_eq!(
             bottom.target,
             PaneDropTarget::Pane {
-                pane_id: "p2".to_owned(),
+                pane_id: PaneId::from_static("p2"),
                 zone: MovePaneZone::Bottom
             }
         );
 
-        let center = resolve_pane_drop_zone(&geom, "p1", 2, 756.0, 300.0, None).unwrap();
+        let center =
+            resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 756.0, 300.0, None)
+                .unwrap();
         assert_eq!(
             center.target,
             PaneDropTarget::Pane {
-                pane_id: "p2".to_owned(),
+                pane_id: PaneId::from_static("p2"),
                 zone: MovePaneZone::Center
             }
         );
@@ -498,22 +525,25 @@ mod tests {
         let geom = two_pane_row(368.0, 180.0);
         // p2 rect is x=188..368 (w=180), y=0..180 (h=180).
         // Point near p2's left edge (outside outer 24px band): x=200, y=90.
-        let res = resolve_pane_drop_zone(&geom, "p1", 2, 200.0, 90.0, None).unwrap();
+        let res = resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 200.0, 90.0, None)
+            .unwrap();
         assert_eq!(
             res.target,
             PaneDropTarget::Pane {
-                pane_id: "p2".to_owned(),
+                pane_id: PaneId::from_static("p2"),
                 zone: MovePaneZone::Center
             }
         );
         assert!(res.is_swap);
 
         // Point near p2's top edge (outside outer 24px band): x=276, y=30.
-        let res_top = resolve_pane_drop_zone(&geom, "p1", 2, 276.0, 30.0, None).unwrap();
+        let res_top =
+            resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 276.0, 30.0, None)
+                .unwrap();
         assert_eq!(
             res_top.target,
             PaneDropTarget::Pane {
-                pane_id: "p2".to_owned(),
+                pane_id: PaneId::from_static("p2"),
                 zone: MovePaneZone::Center
             }
         );
@@ -523,46 +553,78 @@ mod tests {
     fn hysteresis_8px_prevents_flicker_across_pane_zone_boundary() {
         let geom = two_pane_row(1008.0, 600.0);
         // p2 rect: x=508..1008 (w=500), left 25% boundary is at x = 508 + 125 = 633.
-        let initial = resolve_pane_drop_zone(&geom, "p1", 2, 622.0, 300.0, None).unwrap();
+        let initial =
+            resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 622.0, 300.0, None)
+                .unwrap();
         assert_eq!(
             initial.target,
             PaneDropTarget::Pane {
-                pane_id: "p2".to_owned(),
+                pane_id: PaneId::from_static("p2"),
                 zone: MovePaneZone::Left
             }
         );
 
         // Move 7px past boundary (x=640) -> stays Left due to 8px hysteresis.
-        let sticky =
-            resolve_pane_drop_zone(&geom, "p1", 2, 640.0, 300.0, Some(&initial.target)).unwrap();
+        let sticky = resolve_pane_drop_zone(
+            &geom,
+            &PaneId::from_static("p1"),
+            2,
+            640.0,
+            300.0,
+            Some(&initial.target),
+        )
+        .unwrap();
         assert_eq!(sticky.target, initial.target);
 
         // Move 9px past boundary (x=642) -> transitions to Center.
-        let switched =
-            resolve_pane_drop_zone(&geom, "p1", 2, 642.0, 300.0, Some(&initial.target)).unwrap();
+        let switched = resolve_pane_drop_zone(
+            &geom,
+            &PaneId::from_static("p1"),
+            2,
+            642.0,
+            300.0,
+            Some(&initial.target),
+        )
+        .unwrap();
         assert_eq!(
             switched.target,
             PaneDropTarget::Pane {
-                pane_id: "p2".to_owned(),
+                pane_id: PaneId::from_static("p2"),
                 zone: MovePaneZone::Center
             }
         );
 
         // Moving back 7px into Left strip (x=626) -> stays Center due to 8px hysteresis.
-        let sticky_center =
-            resolve_pane_drop_zone(&geom, "p1", 2, 626.0, 300.0, Some(&switched.target)).unwrap();
+        let sticky_center = resolve_pane_drop_zone(
+            &geom,
+            &PaneId::from_static("p1"),
+            2,
+            626.0,
+            300.0,
+            Some(&switched.target),
+        )
+        .unwrap();
         assert_eq!(sticky_center.target, switched.target);
 
         // Moving back 9px into Left strip (x=624) -> transitions back to Left.
-        let back_left =
-            resolve_pane_drop_zone(&geom, "p1", 2, 624.0, 300.0, Some(&switched.target)).unwrap();
+        let back_left = resolve_pane_drop_zone(
+            &geom,
+            &PaneId::from_static("p1"),
+            2,
+            624.0,
+            300.0,
+            Some(&switched.target),
+        )
+        .unwrap();
         assert_eq!(back_left.target, initial.target);
     }
 
     #[test]
     fn hysteresis_8px_holds_outer_edge_until_past_32px() {
         let geom = two_pane_row(1008.0, 600.0);
-        let initial = resolve_pane_drop_zone(&geom, "p1", 2, 750.0, 20.0, None).unwrap();
+        let initial =
+            resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 750.0, 20.0, None)
+                .unwrap();
         assert_eq!(
             initial.target,
             PaneDropTarget::Outer {
@@ -571,17 +633,31 @@ mod tests {
         );
 
         // y=31 is within 24 + 8 = 32px -> stays Outer Top.
-        let sticky =
-            resolve_pane_drop_zone(&geom, "p1", 2, 750.0, 31.0, Some(&initial.target)).unwrap();
+        let sticky = resolve_pane_drop_zone(
+            &geom,
+            &PaneId::from_static("p1"),
+            2,
+            750.0,
+            31.0,
+            Some(&initial.target),
+        )
+        .unwrap();
         assert_eq!(sticky.target, initial.target);
 
         // y=33 exceeds 32px -> switches to p2 Top.
-        let switched =
-            resolve_pane_drop_zone(&geom, "p1", 2, 750.0, 33.0, Some(&initial.target)).unwrap();
+        let switched = resolve_pane_drop_zone(
+            &geom,
+            &PaneId::from_static("p1"),
+            2,
+            750.0,
+            33.0,
+            Some(&initial.target),
+        )
+        .unwrap();
         assert_eq!(
             switched.target,
             PaneDropTarget::Pane {
-                pane_id: "p2".to_owned(),
+                pane_id: PaneId::from_static("p2"),
                 zone: MovePaneZone::Top
             }
         );
@@ -591,10 +667,16 @@ mod tests {
     fn dropping_on_source_pane_or_single_pane_returns_none() {
         let geom = two_pane_row(1008.0, 600.0);
         // Inside p1 (source pane), outside outer 24px edges.
-        assert!(resolve_pane_drop_zone(&geom, "p1", 2, 250.0, 300.0, None).is_none());
+        assert!(
+            resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 250.0, 300.0, None)
+                .is_none()
+        );
 
         // Single-pane layout disables drag drop.
         let single = solve_layout_geometry(&leaf("p1", 1.0), StageSize::new(1000.0, 600.0), None);
-        assert!(resolve_pane_drop_zone(&single, "p1", 1, 10.0, 300.0, None).is_none());
+        assert!(
+            resolve_pane_drop_zone(&single, &PaneId::from_static("p1"), 1, 10.0, 300.0, None)
+                .is_none()
+        );
     }
 }
