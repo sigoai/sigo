@@ -1093,6 +1093,20 @@
       "w": 820,
       "h": 300,
       "title": "Component · DiffLines lines of a file"
+    },
+    "ReviewCard.dc.html": {
+      "h": 1000,
+      "title": "Component · ReviewCard review card",
+      "w": 680,
+      "x": 8640,
+      "y": -2340
+    },
+    "DeskNeedsYou.dc.html": {
+      "h": 900,
+      "title": "Desktop · A Review opened from Needs you",
+      "w": 1440,
+      "x": 72640,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -1306,7 +1320,9 @@
     "BrandMark.dc.html",
     "WebHome.dc.html",
     "WebHomePhone.dc.html",
-    "BrandField.dc.html"
+    "BrandField.dc.html",
+    "ReviewCard.dc.html",
+    "DeskNeedsYou.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

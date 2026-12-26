@@ -26,24 +26,25 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 ## States
 
 - `platform`: desk / ios / android
-- `kind`: question / guardrail / delivery / failed / setting
-- `state`: open / longOptions / longText / outsideText / note / notSent / resolved / resolvedElsewhere / stale
-- `preview`: ready / unavailable
-- `cause`: task / model / interrupted
+- `kind`: question / guardrail / setting
+- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / offline / resolved / resolvedElsewhere / stale
+- `cause`: none / worktree / gaveUp / lost / model / interrupted
 - `focused`: true / false
+
+The board is ahead of this component ([decision 0208](../../../../../../docs/design/decisions/0208-one-review-card-and-the-failed-question.md)): the code still has the kinds `delivery` and `error`, and no `worktree`, `gaveUp`, `lost`, `confirm` or `offline`. SIGO-1328 changes the code; the card for a result is then `ReviewCard`.
 
 ## Props mapping
 
-| Board      | Code                        | Notes                                                                                                                                                                                                                                   |
-| ---------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `platform` | —                           | `ios` or `android`, by the device; the desk card is a component of its own                                                                                                                                                              |
-| `kind`     | `card.kind`                 | `failed` is `error` in code                                                                                                                                                                                                             |
-| `state`    | `card.status`               | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longText` is a guardrail for which `reviewApproval` is not `ready`; `longOptions`, `note` and `notSent` have no code yet |
-| `preview`  | `card.payload.previewState` | `unavailable` when there is nothing to open; a sleeping Cloud computer wakes when `Open preview` is pressed                                                                                                                             |
-| `cause`    | `payload.cause`             | Only on `failed` (decision 0122): `task` gave up, `model` gave no answer, `interrupted` was cut off. Nothing is sent again by itself                                                                                                    |
-| `focused`  | —                           | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                                                                                                   |
-| `item`     | `card`                      | `setting` cards: `repo` or `connect`                                                                                                                                                                                                    |
-| `when`     | `card.answeredAt`           | How long ago it was settled                                                                                                                                                                                                             |
+| Board      | Code              | Notes                                                                                                                                                                                                                                   |
+| ---------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform` | —                 | `ios` or `android`, by the device; the desk card is a component of its own                                                                                                                                                              |
+| `kind`     | `card.kind`       | A question with a `cause` is `error` in code                                                                                                                                                                                            |
+| `state`    | `card.status`     | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longText` is a guardrail for which `reviewApproval` is not `ready`; `longOptions`, `note` and `notSent` have no code yet |
+| `cause`    | `payload.cause`   | `model` gave no answer, `interrupted` was cut off (decision 0122). The others are failures of a Task and have no code here yet. Nothing is sent again by itself                                                                         |
+| `focused`  | —                 | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                                                                                                   |
+| `place`    | -                 | Pending: the header away from the chat                                                                                                                                                                                                  |
+| `item`     | `card`            | `setting` cards: `repo` or `connect`                                                                                                                                                                                                    |
+| `when`     | `card.answeredAt` | How long ago it was settled                                                                                                                                                                                                             |
 
 ## Tokens
 
