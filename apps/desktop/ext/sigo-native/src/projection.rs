@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::InboxStreamEvent;
 use sigo_shell_client::{
     BotTaskTarget, ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, FeatureProblem, InboxTarget,
-    PaneRuntimeInput, SliceReceiver, TerminalTarget, WorkbenchProjection,
+    PaneRuntimeInput, TerminalTarget, WorkbenchProjection,
 };
 use tokio::sync::Notify;
 
@@ -1142,36 +1142,6 @@ impl ShellProjectionController {
         self.spawn_coalesce_ticker(runtime);
     }
 
-    #[must_use]
-    pub fn window_chrome(&self) -> WindowChromeSliceVm {
-        self.projection.window_chrome().into()
-    }
-
-    #[must_use]
-    pub fn subscribe_window_chrome(&self) -> SliceReceiver<sigo_shell_client::WindowChromeSlice> {
-        self.projection.subscribe_window_chrome()
-    }
-
-    #[must_use]
-    pub fn sidebar_spaces(&self) -> SidebarSpacesSliceVm {
-        self.projection.sidebar_spaces().into()
-    }
-
-    #[must_use]
-    pub fn subscribe_sidebar_spaces(&self) -> SliceReceiver<sigo_shell_client::SidebarSpacesSlice> {
-        self.projection.subscribe_sidebar_spaces()
-    }
-
-    #[must_use]
-    pub fn sidebar_bots(&self) -> SidebarBotsSliceVm {
-        self.projection.sidebar_bots().into()
-    }
-
-    #[must_use]
-    pub fn subscribe_sidebar_bots(&self) -> SliceReceiver<sigo_shell_client::SidebarBotsSlice> {
-        self.projection.subscribe_sidebar_bots()
-    }
-
     /// Leaves out of the sidebar the Bots that the person hid, now and after each change.
     pub fn follow_sidebar_chrome(&self, runtime: &ShellRuntime, chrome: &SidebarChromeController) {
         let projection = self.projection.clone();
@@ -1218,44 +1188,6 @@ impl ShellProjectionController {
         &self.projection
     }
 
-    #[must_use]
-    pub fn sidebar_inbox(&self) -> SidebarInboxSliceVm {
-        self.projection.sidebar_inbox().into()
-    }
-
-    #[must_use]
-    pub fn subscribe_sidebar_inbox(&self) -> SliceReceiver<sigo_shell_client::SidebarInboxSlice> {
-        self.projection.subscribe_sidebar_inbox()
-    }
-
-    #[must_use]
-    pub fn tab_bar(&self) -> TabBarSliceVm {
-        self.projection.tab_bar().into()
-    }
-
-    #[must_use]
-    pub fn subscribe_tab_bar(&self) -> SliceReceiver<sigo_shell_client::TabBarSlice> {
-        self.projection.subscribe_tab_bar()
-    }
-
-    #[must_use]
-    pub fn pane_chrome(&self, pane_id: &PaneId) -> PaneChromeSliceVm {
-        self.projection.pane_chrome(pane_id).into()
-    }
-
-    #[must_use]
-    pub fn subscribe_pane_chrome(
-        &self,
-        pane_id: &PaneId,
-    ) -> SliceReceiver<sigo_shell_client::PaneChromeSlice> {
-        self.projection.subscribe_pane_chrome(pane_id)
-    }
-
-    #[must_use]
-    pub fn palette_index(&self) -> PaletteIndexSliceVm {
-        self.projection.palette_index().into()
-    }
-
     pub fn query_palette_json(
         &self,
         request_json: &str,
@@ -1268,11 +1200,6 @@ impl ShellProjectionController {
         serde_json::to_string(&result).map_err(|err| {
             crate::state::ShellError::InvalidIntent(format!("palette serialize failed: {err}"))
         })
-    }
-
-    #[must_use]
-    pub fn subscribe_palette_index(&self) -> SliceReceiver<sigo_shell_client::PaletteIndexSlice> {
-        self.projection.subscribe_palette_index()
     }
 
     fn spawn_shell_and_account_watcher(&self, runtime: &ShellRuntime) {

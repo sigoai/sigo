@@ -386,34 +386,32 @@ impl CloudHostReporter {
     )> {
         let snapshot = read_environment_snapshot(&self.inner.state_dir)
             .await
-            .ok()
-            .flatten()
-            .filter(|s| s.ended.is_none())?;
+            .ok()??;
+        if snapshot.ended.is_some() {
+            return None;
+        }
         let pkcs8 = snapshot.identity_pkcs8?;
         let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).ok()?;
-        let origin_str = self
+        let origin = self
             .inner
             .config
             .service_origin_override
-            .clone()
-            .unwrap_or(snapshot.service_origin);
-        let client = self.get_or_build_client(&origin_str)?;
+            .as_deref()
+            .unwrap_or(&snapshot.service_origin);
+        let client = self.get_or_build_client(origin)?;
         Some((client, snapshot.environment_id, signer))
     }
 
     fn get_or_build_client(&self, origin_str: &str) -> Option<ServiceClient> {
+        let mut cache = self.inner.cached_client.lock_unpoisoned();
+        if let Some((cached_origin, client)) = cache.as_ref()
+            && cached_origin == origin_str
         {
-            let guard = self.inner.cached_client.lock_unpoisoned();
-            if let Some((ref cached_origin, ref client)) = *guard
-                && cached_origin == origin_str
-            {
-                return Some(client.clone());
-            }
+            return Some(client.clone());
         }
         let origin = ServiceOrigin::parse(origin_str).ok()?;
         let client = ServiceClient::with_timeout(origin, CLOUD_HTTP_TIMEOUT).ok()?;
-        let mut guard = self.inner.cached_client.lock_unpoisoned();
-        *guard = Some((origin_str.to_owned(), client.clone()));
+        *cache = Some((origin_str.to_owned(), client.clone()));
         Some(client)
     }
 }

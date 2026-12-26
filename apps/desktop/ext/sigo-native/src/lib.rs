@@ -349,8 +349,8 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         web_surface.attach_projection(projection.clone());
         projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
         layout.attach_sidebar(
-            projection.subscribe_sidebar_spaces(),
-            projection.subscribe_sidebar_inbox(),
+            projection.workbench().subscribe_sidebar_spaces(),
+            projection.workbench().subscribe_sidebar_inbox(),
         );
         projection.start(&runtime, explainer_ready.clone());
         let inbox = InboxController::new(
@@ -572,6 +572,24 @@ where
     sig
 }
 
+/// Subscribe before reading the initial slice so a concurrent update cannot be missed.
+fn slice_signal<T, V>(slices: Option<sigo_shell_client::SliceReceiver<T>>, fallback: V) -> Signal<V>
+where
+    T: Clone + PartialEq + Send + Sync + 'static,
+    V: From<T> + Clone + PartialEq + Send + Sync + 'static,
+{
+    let Some(mut slices) = slices else {
+        return signal(fallback);
+    };
+    let sig = signal(slices.borrow_and_update_clone().into());
+    drop(spawn(async move {
+        while slices.changed().await.is_ok() {
+            sig.set(slices.borrow_and_update_clone().into());
+        }
+    }));
+    sig
+}
+
 /// Starts the process-wide OS deep-link and quit lifecycle listeners on the NSH engine thread.
 fn ensure_lifecycle_bridge(store: &ShellStore) {
     if LIFECYCLE_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
@@ -697,18 +715,16 @@ impl SigoShell {
         let intent: ShellIntent = serde_json::from_str(&intent_json)
             .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
         let workbench = active.workbench.clone();
-        let updated = active
+        active
             .runtime
             .run_tracked(async move { workbench.dispatch_intent_async(intent).await })
-            .await??;
-        Ok(updated)
+            .await?
     }
 
     /// Increments the reactive demo counter and returns the updated view-model snapshot.
     pub fn increment(_cx: &mut ModuleCx) -> Result<ShellSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.store.dispatch(ShellIntent::IncrementCounter)?;
-        Ok(updated)
+        active.store.dispatch(ShellIntent::IncrementCounter)
     }
 
     /// Reports whether the owned Tokio runtime is initialized and ready.
@@ -976,13 +992,12 @@ impl SigoLayout {
         })?;
         let layout = active.layout.clone();
         let web_surface = active.web_surface.clone();
-        let updated = active
+        active
             .runtime
             .run_tracked(async move {
                 dispatch_desktop_layout_intent(&layout, &web_surface, intent).await
             })
-            .await??;
-        Ok(updated)
+            .await?
     }
 
     /// Synchronously resolves a pane drag drop zone with 8px hysteresis via `sigo-layout-machine`
@@ -1240,37 +1255,33 @@ impl SigoAccount {
     ) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
         let _ = active.account.resolve_confirmation(Some(id), confirmed)?;
-        let updated = active.account.snapshot();
-        Ok(updated)
+        Ok(active.account.snapshot())
     }
 
     /// Probes and switches to a self-hosted Service origin live without restart (`DP-047`).
     pub async fn switch_service_origin(address: String) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
         let account = active.account.clone();
-        let updated = active
+        active
             .runtime
             .run_tracked(async move { account.switch_service_origin(&address).await })
-            .await??;
-        Ok(updated)
+            .await?
     }
 
     /// Deletes `service-origin.json` and restores the official Service origin live (`DP-047`).
     pub async fn restore_official_server() -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
         let account = active.account.clone();
-        let updated = active
+        active
             .runtime
             .run_tracked(async move { account.use_official_service().await })
-            .await??;
-        Ok(updated)
+            .await?
     }
 
     /// Clears any inline self-host server validation alert (`DP-047`).
     pub fn clear_service_switch_error(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.account.clear_service_switch_error();
-        Ok(updated)
+        Ok(active.account.clear_service_switch_error())
     }
 
     /// Approves or declines a pending device pairing code via native confirmation (`DP-048`, SIGO-1119).
@@ -1396,7 +1407,7 @@ async fn model_call<T, F>(
 ) -> Result<String, ShellError>
 where
     T: serde::Serialize + Send + 'static,
-    F: std::future::Future<Output = Result<T, ShellError>> + Send + 'static,
+    F: Future<Output = Result<T, ShellError>> + Send + 'static,
 {
     let environment = model_environment(computer)?;
     let active = root()?;
@@ -1657,17 +1668,15 @@ impl SigoComputers {
         _cx: &mut ModuleCx,
     ) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        let updated = active
+        active
             .computers
-            .request_remove_computer(environment_id.as_ref())?;
-        Ok(updated)
+            .request_remove_computer(environment_id.as_ref())
     }
 
     /// Cancels a pending offline computer removal prompt.
     pub fn cancel_remove_computer(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.computers.cancel_remove_computer();
-        Ok(updated)
+        Ok(active.computers.cancel_remove_computer())
     }
 
     /// Confirms removal of an offline computer from `My computers` (`DP-045`).
@@ -1729,15 +1738,13 @@ impl SigoComputers {
     /// Navigates back in cross-computer history (`DP-036`).
     pub fn history_back(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.computers.history_back()?;
-        Ok(updated)
+        active.computers.history_back()
     }
 
     /// Navigates forward in cross-computer history (`DP-036`).
     pub fn history_forward(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.computers.history_forward()?;
-        Ok(updated)
+        active.computers.history_forward()
     }
 }
 
@@ -1765,15 +1772,13 @@ impl SigoUpdater {
         _cx: &mut ModuleCx,
     ) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.spawn_check(&active.runtime, manual)?;
-        Ok(updated)
+        active.updater.spawn_check(&active.runtime, manual)
     }
 
     /// Downloads and verifies the available complete-app archive.
     pub fn download_update(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.spawn_download(&active.runtime)?;
-        Ok(updated)
+        active.updater.spawn_download(&active.runtime)
     }
 
     /// Checks for an update and downloads it for startup recovery.
@@ -1833,8 +1838,7 @@ impl SigoUpdater {
     /// Dismisses the one-time "Updated to `<version>`" completion banner.
     pub fn clear_update_complete(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.clear_update_complete()?;
-        Ok(updated)
+        active.updater.clear_update_complete()
     }
 }
 
@@ -2018,6 +2022,10 @@ where
 #[module]
 pub struct SigoShortcuts;
 
+fn shortcuts_root() -> Result<&'static CompositionRoot, ShortcutError> {
+    root().map_err(|err| ShortcutError::Dispatch(err.to_string()))
+}
+
 #[module]
 impl SigoShortcuts {
     /// Returns a read-only reactive signal of `ShortcutsSnapshot` (decoupled from `ShellSnapshot`).
@@ -2044,7 +2052,7 @@ impl SigoShortcuts {
 
     /// Drops terminal commands up to `sequence` once TSX has run them.
     pub fn ack_terminal_commands(sequence: u64) -> Result<(), ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         active.shortcuts.ack_terminal_commands(sequence);
         Ok(())
     }
@@ -2058,9 +2066,8 @@ impl SigoShortcuts {
         preferences_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.save_preferences(&preferences_json)?;
-        Ok(updated)
+        let active = shortcuts_root()?;
+        active.shortcuts.save_preferences(&preferences_json)
     }
 
     /// Writes the current keyboard preferences to a path from the system's save dialog.
@@ -2069,7 +2076,7 @@ impl SigoShortcuts {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn export_preferences(path: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         active
             .shortcuts
             .export_preferences(std::path::Path::new(&path))
@@ -2077,9 +2084,8 @@ impl SigoShortcuts {
 
     /// Resets all keyboard preferences to macOS desktop defaults (`0600`).
     pub fn reset_all(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.reset_all_preferences()?;
-        Ok(updated)
+        let active = shortcuts_root()?;
+        active.shortcuts.reset_all_preferences()
     }
 
     /// Persists `@sigo/commands` palette memory JSON (`0600`).
@@ -2091,9 +2097,8 @@ impl SigoShortcuts {
         memory_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.save_palette_memory(&memory_json)?;
-        Ok(updated)
+        let active = shortcuts_root()?;
+        active.shortcuts.save_palette_memory(&memory_json)
     }
 
     /// Persists `@sigo/commands` palette favorites JSON (`0600`).
@@ -2105,9 +2110,8 @@ impl SigoShortcuts {
         favorites_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.save_palette_favorites(&favorites_json)?;
-        Ok(updated)
+        let active = shortcuts_root()?;
+        active.shortcuts.save_palette_favorites(&favorites_json)
     }
 
     /// Synchronizes live NSH `keymap.bind(...)` registrations and native menu items from TSX.
@@ -2119,11 +2123,10 @@ impl SigoShortcuts {
         payload_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         let payload: RuntimeSyncPayload = serde_json::from_str(&payload_json)
             .map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))?;
-        let updated = active.shortcuts.sync_runtime_bindings(payload)?;
-        Ok(updated)
+        active.shortcuts.sync_runtime_bindings(payload)
     }
 
     /// Mirrors TSX Command palette UI state into `ShortcutsSnapshot`.
@@ -2135,11 +2138,10 @@ impl SigoShortcuts {
         update_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         let update: PaletteStateUpdate = serde_json::from_str(&update_json)
             .map_err(|err| ShortcutError::InvalidPaletteData(err.to_string()))?;
-        let updated = active.shortcuts.sync_palette_state(update);
-        Ok(updated)
+        Ok(active.shortcuts.sync_palette_state(update))
     }
 
     /// Opens or closes Keyboard Settings (`section`: `"keyboard"` or `"general"`).
@@ -2148,9 +2150,8 @@ impl SigoShortcuts {
         section: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.set_settings_state(open, section);
-        Ok(updated)
+        let active = shortcuts_root()?;
+        Ok(active.shortcuts.set_settings_state(open, section))
     }
 
     /// Syncs Shortcut Diagnostic capture field state (`DP-117`).
@@ -2162,11 +2163,10 @@ impl SigoShortcuts {
         update_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         let update: DiagnosticStateUpdate = serde_json::from_str(&update_json)
             .map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))?;
-        let updated = active.shortcuts.sync_diagnostic_state(update);
-        Ok(updated)
+        Ok(active.shortcuts.sync_diagnostic_state(update))
     }
 
     /// Opens the native Command palette (`scope`: `""`, `"commands"`, `"spaces"`).
@@ -2179,9 +2179,8 @@ impl SigoShortcuts {
         restore_pane_id: OptionalJsId<PaneId>,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.open_palette(&scope, restore_pane_id);
-        Ok(updated)
+        let active = shortcuts_root()?;
+        Ok(active.shortcuts.open_palette(&scope, restore_pane_id))
     }
 
     /// Opens or closes the `DeskNewTerminal` dialog for `target_space_id` (sidebar `+`, native
@@ -2195,7 +2194,7 @@ impl SigoShortcuts {
         target_space_id: OptionalJsId<SpaceId>,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         Ok(active
             .shortcuts
             .set_new_terminal_dialog_state(open, target_space_id.as_ref()))
@@ -2203,9 +2202,8 @@ impl SigoShortcuts {
 
     /// Closes the native Command palette.
     pub fn close_palette(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.close_palette();
-        Ok(updated)
+        let active = shortcuts_root()?;
+        Ok(active.shortcuts.close_palette())
     }
 
     /// Toggles Scratch without disturbing active terminal pane PTY dimensions (`DP-107`, `DP-112`).
@@ -2215,7 +2213,7 @@ impl SigoShortcuts {
         reason = "NSH exposes an `async` module function to TSX as a Promise; that is the binding's contract"
     )]
     pub async fn toggle_scratch() -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         let _ = active.scratch.toggle();
         Ok(active.shortcuts.snapshot())
     }
@@ -2229,7 +2227,7 @@ impl SigoShortcuts {
         space_id: JsId<SpaceId>,
         _cx: &mut ModuleCx,
     ) -> Result<(), ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         active.shortcuts.record_space_visit(space_id.as_ref());
         Ok(())
     }
@@ -2243,7 +2241,7 @@ impl SigoShortcuts {
         pane_id: OptionalJsId<PaneId>,
         _cx: &mut ModuleCx,
     ) -> Result<(), ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         if active.web_surface.snapshot().presentation
             == web_surface::WebSurfacePresentation::Workbench
             && let Some(pane_id) = pane_id.as_ref()
@@ -2796,8 +2794,7 @@ impl SigoWebSurface {
         let active = root()?;
         let tid = tab_id.into_inner();
         let ttl = (!title.trim().is_empty()).then_some(title);
-        let updated = active.web_surface.open_tab(tid, &route, ttl);
-        Ok(updated)
+        Ok(active.web_surface.open_tab(tid, &route, ttl))
     }
 
     /// Activates an existing Web tab without unmounting other tabs.
@@ -2810,8 +2807,7 @@ impl SigoWebSurface {
         _cx: &mut ModuleCx,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.web_surface.select_tab(tab_id.as_ref());
-        Ok(updated)
+        Ok(active.web_surface.select_tab(tab_id.as_ref()))
     }
 
     /// Closes a Web tab and evicts its mounted subtree from the Web SPA tab pool.
@@ -2824,15 +2820,13 @@ impl SigoWebSurface {
         _cx: &mut ModuleCx,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.web_surface.close_tab(tab_id.as_ref());
-        Ok(updated)
+        Ok(active.web_surface.close_tab(tab_id.as_ref()))
     }
 
     /// Hides `sigo.webview` (never unmounting it) when switching back to native terminal tabs.
     pub fn hide(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.web_surface.hide();
-        Ok(updated)
+        Ok(active.web_surface.hide())
     }
 
     /// Opens an Explainer Peek floating above the native terminal pane grid (`DP-132`).
@@ -2847,22 +2841,19 @@ impl SigoWebSurface {
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
         let ttl = (!title.trim().is_empty()).then_some(title);
-        let updated = active.web_surface.open_explainer_peek(&route, ttl);
-        Ok(updated)
+        Ok(active.web_surface.open_explainer_peek(&route, ttl))
     }
 
     /// Pins the currently open Explainer Peek into a full Web tab (`DP-132`).
     pub fn pin_explainer_peek(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.web_surface.pin_explainer_peek();
-        Ok(updated)
+        Ok(active.web_surface.pin_explainer_peek())
     }
 
     /// Closes the floating Explainer Peek without disturbing underlying terminal panes.
     pub fn close_explainer_peek(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.web_surface.close_explainer_peek();
-        Ok(updated)
+        Ok(active.web_surface.close_explainer_peek())
     }
 
     /// Moves AppKit first responder to `sigo.webview` and requests caret restoration.
@@ -2905,11 +2896,10 @@ impl SigoWebSurface {
             .then(|| sigo_account_client::BridgeThemePreference::parse(&theme));
         let parsed_density = (!density.trim().is_empty())
             .then(|| sigo_account_client::BridgeDensityPreference::parse(&density));
-        let updated = active
+        active
             .runtime
             .run_tracked(async move { ws.set_appearance(parsed_theme, parsed_density, None).await })
-            .await?;
-        Ok(updated)
+            .await
     }
 }
 
@@ -2958,8 +2948,7 @@ impl SigoScratch {
     /// Toggles Scratch sheet zoom.
     pub fn toggle_zoom(_cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.scratch.toggle_zoom();
-        Ok(updated)
+        Ok(active.scratch.toggle_zoom())
     }
 
     /// Sets the Scratch sheet zoomed state explicitly (`SIGO-1190` zoom shortcut seam).
@@ -2975,15 +2964,13 @@ impl SigoScratch {
     )]
     pub fn set_focus(target: String, _cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.scratch.set_focus(&target)?;
-        Ok(updated)
+        active.scratch.set_focus(&target)
     }
 
     /// Opens or closes Scratch's in-pane search bar (`DP-091`).
     pub fn set_search_open(open: bool, _cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.scratch.set_search_open(open)?;
-        Ok(updated)
+        active.scratch.set_search_open(open)
     }
 
     /// Retries a failed or core-lost Scratch request with a fresh generation.
@@ -3062,56 +3049,26 @@ pub struct SigoProjection;
 impl SigoProjection {
     /// Returns a read-only equality-checked accessor for the window chrome slice.
     pub fn window_chrome(_cx: &mut ModuleCx) -> Signal<WindowChromeSliceVm> {
-        let initial = root()
-            .map(|r| r.projection.window_chrome())
-            .unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_window_chrome();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: WindowChromeSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root()
+            .ok()
+            .map(|r| r.projection.workbench().subscribe_window_chrome());
+        slice_signal(slices, Default::default())
     }
 
     /// Returns a read-only equality-checked accessor for the sidebar Spaces slice.
     pub fn sidebar_spaces(_cx: &mut ModuleCx) -> Signal<SidebarSpacesSliceVm> {
-        let initial = root()
-            .map(|r| r.projection.sidebar_spaces())
-            .unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_sidebar_spaces();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: SidebarSpacesSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root()
+            .ok()
+            .map(|r| r.projection.workbench().subscribe_sidebar_spaces());
+        slice_signal(slices, Default::default())
     }
 
     /// Returns a read-only equality-checked accessor for the sidebar Bots, Explainers, and Footer slice.
     pub fn sidebar_bots(_cx: &mut ModuleCx) -> Signal<SidebarBotsSliceVm> {
-        let initial = root()
-            .map(|r| r.projection.sidebar_bots())
-            .unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_sidebar_bots();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: SidebarBotsSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root()
+            .ok()
+            .map(|r| r.projection.workbench().subscribe_sidebar_bots());
+        slice_signal(slices, Default::default())
     }
 
     /// `Try again` of `Bots unavailable`.
@@ -3128,80 +3085,42 @@ impl SigoProjection {
 
     /// Returns a read-only equality-checked accessor for the unified sidebar Inbox slice.
     pub fn sidebar_inbox(_cx: &mut ModuleCx) -> Signal<SidebarInboxSliceVm> {
-        let initial = root()
-            .map(|r| r.projection.sidebar_inbox())
-            .unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_sidebar_inbox();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: SidebarInboxSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root()
+            .ok()
+            .map(|r| r.projection.workbench().subscribe_sidebar_inbox());
+        slice_signal(slices, Default::default())
     }
 
     /// Returns a read-only equality-checked accessor for the tabs of the active Space.
     pub fn tab_bar(_cx: &mut ModuleCx) -> Signal<TabBarSliceVm> {
-        let initial = root().map(|r| r.projection.tab_bar()).unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_tab_bar();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: TabBarSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root()
+            .ok()
+            .map(|r| r.projection.workbench().subscribe_tab_bar());
+        slice_signal(slices, Default::default())
     }
 
     /// Returns a read-only equality-checked accessor for one pane's chrome slice keyed by `pane_id`.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
-    )]
     pub fn pane_chrome(pane_id: JsId<PaneId>, _cx: &mut ModuleCx) -> Signal<PaneChromeSliceVm> {
-        let initial = root().map_or_else(
-            |_| PaneChromeSliceVm {
-                pane_id: pane_id.clone().into_inner().into(),
+        let slices = root().ok().map(|r| {
+            r.projection
+                .workbench()
+                .subscribe_pane_chrome(pane_id.as_ref())
+        });
+        slice_signal(
+            slices,
+            PaneChromeSliceVm {
+                pane_id: pane_id.into_inner().into(),
                 ..PaneChromeSliceVm::default()
             },
-            |r| r.projection.pane_chrome(pane_id.as_ref()),
-        );
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_pane_chrome(pane_id.as_ref());
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: PaneChromeSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        )
     }
 
     /// Returns a read-only equality-checked accessor for the Command palette index slice.
     pub fn palette_index(_cx: &mut ModuleCx) -> Signal<PaletteIndexSliceVm> {
-        let initial = root()
-            .map(|r| r.projection.palette_index())
-            .unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_palette_index();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: PaletteIndexSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root()
+            .ok()
+            .map(|r| r.projection.workbench().subscribe_palette_index());
+        slice_signal(slices, Default::default())
     }
 
     /// Executes a cross-type Command palette query against the Rust `sigo-shell-client` index.
@@ -3216,34 +3135,14 @@ impl SigoProjection {
 
     /// Returns a read-only equality-checked accessor for the on-demand `Files` right rail slice.
     pub fn files_rail(_cx: &mut ModuleCx) -> Signal<FilesRailSliceVm> {
-        let initial = root().map(|r| r.files.files_rail()).unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.files.subscribe_files_rail();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: FilesRailSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root().ok().map(|r| r.files.subscribe_files_rail());
+        slice_signal(slices, Default::default())
     }
 
     /// Returns a read-only equality-checked accessor for the `FilePeek` floating viewer slice.
     pub fn file_peek(_cx: &mut ModuleCx) -> Signal<FilePeekSliceVm> {
-        let initial = root().map(|r| r.files.file_peek()).unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.files.subscribe_file_peek();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: FilePeekSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root().ok().map(|r| r.files.subscribe_file_peek());
+        slice_signal(slices, Default::default())
     }
 }
 
@@ -3690,21 +3589,8 @@ impl SigoFiles {
 
     /// The live slices of an open file pane.
     pub fn file_pane(id: u64, _cx: &mut ModuleCx) -> Signal<FilePeekSliceVm> {
-        let slices = root()
-            .ok()
-            .and_then(|active| active.files.subscribe_file_pane(id));
-        let initial = slices
-            .as_ref()
-            .map(sigo_shell_client::SliceReceiver::borrow_clone);
-        let sig = signal(initial.unwrap_or_default().into());
-        if let Some(mut slices) = slices {
-            drop(spawn(async move {
-                while slices.changed().await.is_ok() {
-                    sig.set(slices.borrow_and_update_clone().into());
-                }
-            }));
-        }
-        sig
+        let slices = root().ok().and_then(|r| r.files.subscribe_file_pane(id));
+        slice_signal(slices, Default::default())
     }
 
     /// Ends the reads and the subscription of a file pane.

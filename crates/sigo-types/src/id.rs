@@ -335,13 +335,13 @@ impl From<u32> for OsUserId {
 // validity constraints as a child key, so conversion can share the allocation.
 impl From<&PaneId> for SplitChildId {
     fn from(value: &PaneId) -> Self {
-        Self(value.0.clone())
+        Self(Arc::clone(&value.0))
     }
 }
 
 impl From<&SplitId> for SplitChildId {
     fn from(value: &SplitId) -> Self {
-        Self(value.0.clone())
+        Self(Arc::clone(&value.0))
     }
 }
 

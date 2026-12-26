@@ -922,7 +922,7 @@ fn tab_bar_names_each_tab_after_the_pane_that_leads_it() {
     assert_eq!(file.explicit_name, None);
     assert_eq!(file.program_key, None);
     assert!(file.available);
-    assert!(file.terminal_ids.is_empty());
+    assert_eq!(file.terminal_ids, []);
 }
 
 #[test]
