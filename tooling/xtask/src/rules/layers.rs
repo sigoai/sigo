@@ -60,6 +60,7 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     ("sigo-layout-client", 3),
     ("sigo-chat-client", 3),
     ("sigo-bots", 4),
+    ("sigo-desktop-supervisor", 4),
     ("sigo-explainers", 4),
     ("sigo-runtime-supervisor", 4),
     ("sigo-live-preview-client", 4),
@@ -99,6 +100,7 @@ const DESKTOP_BRANCH_CRATES: &[&str] = &[
     "sigo-terminal-client",
     "sigo-layout-client",
     "sigo-chat-client",
+    "sigo-desktop-supervisor",
     "sigo-live-preview-client",
     "sigo-shell-client",
     "sigo-web-surface-client",
@@ -177,7 +179,7 @@ pub(crate) fn check(workspace: &Workspace) -> Vec<Violation> {
         .flat_map(|member| {
             let mut violations = member_violations(workspace, member);
             if DESKTOP_BRANCH_CRATES.contains(&member.package.name.as_str())
-                && member.package.name != "sigo-native"
+                && !matches!(member.package.name.as_str(), "sigo-native" | "sigo-desktop-supervisor")
                 && let Some(path) = sqlite_path(workspace, &member.package.id)
             {
                 violations.push(Violation::new(
@@ -191,8 +193,8 @@ pub(crate) fn check(workspace: &Workspace) -> Vec<Violation> {
         .collect()
 }
 
-/// Follow the resolved graph, which excludes dev dependencies. The native supervisor is
-/// checked through its own crate once split out of the Desktop composition root.
+/// Follow the resolved graph, which excludes dev dependencies. ADR-0103 allows the Desktop
+/// supervisor to read the instance lock through sigo-store, and native to link it.
 fn sqlite_path(workspace: &Workspace, start: &str) -> Option<String> {
     let mut visited = BTreeSet::new();
     let mut pending = vec![(start, workspace.package_name(start)?.to_owned())];
@@ -281,7 +283,7 @@ fn forbidden(from: &str, to: &str) -> bool {
         || (to == "sigo-os-service"
             && !matches!(
                 from,
-                "sigo-cli" | "sigo-updater" | "sigo-native" | "sigo-desktop-supervisor"
+                "sigo-cli" | "sigo-updater" | "sigo-desktop-supervisor"
             ))
         || (to == "sigo-web-bindings" && from != "sigo-web-bindings")
         || (DESKTOP_BRANCH_CRATES.contains(&from) && DAEMON_BRANCH_CRATES.contains(&to))

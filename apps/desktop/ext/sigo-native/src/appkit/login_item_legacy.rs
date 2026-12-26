@@ -1,7 +1,7 @@
 //! The login item that versions before SIGO-1213 added through System Events.
 
 #[cfg(target_os = "macos")]
-use super::port::LoginItemError;
+use sigo_desktop_supervisor::login_item::LoginItemError;
 
 /// Removes that login item and returns how many there were. macOS may ask the user for Automation
 /// permission, so only the one-time migration may call this.

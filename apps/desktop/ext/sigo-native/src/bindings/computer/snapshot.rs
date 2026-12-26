@@ -1,5 +1,4 @@
 use crate::bindings::labels::{CorePhase, DirectoryStatus, PowerStatus};
-use crate::login_item::LoginItemIssue;
 use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +29,15 @@ pub enum LoginItemPolicyVm {
     #[default]
     AutoFollow,
     ManualOverride,
+}
+
+impl From<sigo_environment_client::LoginItemPolicy> for LoginItemPolicyVm {
+    fn from(policy: sigo_environment_client::LoginItemPolicy) -> Self {
+        match policy {
+            sigo_environment_client::LoginItemPolicy::AutoFollow => Self::AutoFollow,
+            sigo_environment_client::LoginItemPolicy::ManualOverride => Self::ManualOverride,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, PropEnum)]
@@ -137,6 +145,33 @@ pub struct ComputerSnapshot {
     pub revision: u64,
 }
 
+/// What keeps "Start at login" from being what the user chose, for Settings to explain.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum LoginItemIssue {
+    #[default]
+    None,
+    /// macOS keeps the item but does not open it until the user allows it in System Settings.
+    NeedsApproval,
+    TurnOnFailed,
+    TurnOffFailed,
+    /// The item that an older version added could not be removed.
+    LegacyItemKept,
+}
+
+impl From<sigo_desktop_supervisor::login_item::LoginItemIssue> for LoginItemIssue {
+    fn from(issue: sigo_desktop_supervisor::login_item::LoginItemIssue) -> Self {
+        use sigo_desktop_supervisor::login_item::LoginItemIssue as Issue;
+        match issue {
+            Issue::None => Self::None,
+            Issue::NeedsApproval => Self::NeedsApproval,
+            Issue::TurnOnFailed => Self::TurnOnFailed,
+            Issue::TurnOffFailed => Self::TurnOffFailed,
+            Issue::LegacyItemKept => Self::LegacyItemKept,
+        }
+    }
+}
+
 /// What this computer's service is doing, in the states of the `DeskComputer*` boards.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(
@@ -175,4 +210,36 @@ pub enum HostService {
     },
     /// A newer service runs that this app cannot use.
     UpdateDesktop,
+}
+
+impl From<sigo_desktop_supervisor::host_service::HostService> for HostService {
+    fn from(service: sigo_desktop_supervisor::host_service::HostService) -> Self {
+        use sigo_desktop_supervisor::host_service::HostService as State;
+        match service {
+            State::Loading => Self::Loading,
+            State::Starting => Self::Starting,
+            State::Updating => Self::Updating,
+            State::Running => Self::Running,
+            State::Unreachable { lost_at_ms } => Self::Unreachable { lost_at_ms },
+            State::UpdateFailed {
+                terminals_open,
+                details,
+            } => Self::UpdateFailed {
+                terminals_open,
+                details,
+            },
+            State::Blocked { terminals_open } => Self::Blocked { terminals_open },
+            State::TurnedOff => Self::TurnedOff,
+            State::StartFailed {
+                attempts,
+                damaged,
+                details,
+            } => Self::StartFailed {
+                attempts,
+                damaged,
+                details,
+            },
+            State::UpdateDesktop => Self::UpdateDesktop,
+        }
+    }
 }

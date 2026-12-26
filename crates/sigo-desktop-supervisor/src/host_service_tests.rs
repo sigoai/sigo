@@ -83,7 +83,7 @@ impl FakePort {
         if observations.len() > 1 {
             observations.pop_front().unwrap()
         } else {
-            observations[0].clone()
+            observations.front().unwrap().clone()
         }
     }
 
@@ -273,7 +273,8 @@ async fn a_working_bot_keeps_the_old_version_until_it_is_done() {
     let idle = daemon("0.1.30", true, Some(HostActivity::Idle));
     // Another turn starts between the report and the check, so the store waits once more.
     let (store, port) = store(FakePort::new([busy.clone(), busy, idle, current()]));
-    let launch = tokio::spawn({
+    let mut launch = tokio::task::JoinSet::new();
+    launch.spawn({
         let store = store.clone();
         async move { store.run().await }
     });
@@ -287,7 +288,7 @@ async fn a_working_bot_keeps_the_old_version_until_it_is_done() {
 
     port.idle.notify_one();
     tokio::time::sleep(Duration::from_secs(1)).await;
-    launch.abort();
+    launch.abort_all();
     assert_eq!(port.calls(), ["update"]);
     assert_eq!(store.current(), HostService::Running);
 }
@@ -338,7 +339,8 @@ async fn an_update_under_an_open_workbench_is_announced() {
 async fn turning_off_ends_the_wait_for_a_bot() {
     let busy = daemon("0.1.30", true, Some(HostActivity::BotTurnRunning));
     let (store, port) = store(FakePort::new([busy]));
-    let launch = tokio::spawn({
+    let mut launch = tokio::task::JoinSet::new();
+    launch.spawn({
         let store = store.clone();
         async move { store.run().await }
     });
@@ -346,7 +348,7 @@ async fn turning_off_ends_the_wait_for_a_bot() {
     store.turn_off().await.unwrap();
     port.idle.notify_one();
     tokio::time::sleep(Duration::from_secs(1)).await;
-    launch.abort();
+    launch.abort_all();
     assert_eq!(port.calls(), ["turn off"]);
     assert_eq!(store.current(), HostService::TurnedOff);
 }
@@ -522,7 +524,8 @@ async fn turning_on_waits_for_a_bot_that_the_old_version_resumed() {
         idle,
         current(),
     ]));
-    let run = tokio::spawn({
+    let mut run = tokio::task::JoinSet::new();
+    run.spawn({
         let store = store.clone();
         async move { store.run().await }
     });
@@ -533,7 +536,7 @@ async fn turning_on_waits_for_a_bot_that_the_old_version_resumed() {
 
     port.idle.notify_one();
     tokio::time::sleep(Duration::from_secs(1)).await;
-    run.abort();
+    run.abort_all();
     assert_eq!(port.calls(), ["update", "turn on", "update"]);
 }
 
