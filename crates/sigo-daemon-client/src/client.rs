@@ -110,22 +110,45 @@ impl LocalDaemonClient {
         &self.rpc
     }
 
+    /// Negotiate the local protocol before starting an owner operation.
+    pub async fn hello(
+        &self,
+        app_version: &str,
+        features: Vec<String>,
+        timeout: Duration,
+    ) -> Result<(), LocalClientError> {
+        self.negotiate(app_version, features, timeout)
+            .await
+            .map(|_| ())
+    }
+
+    async fn negotiate(
+        &self,
+        app_version: &str,
+        features: Vec<String>,
+        timeout: Duration,
+    ) -> Result<HelloResponse, LocalClientError> {
+        EnvironmentServiceClient::new(self.rpc.clone())
+            .hello(
+                &HelloRequest {
+                    protocol_versions: SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+                    app_version: app_version.to_owned(),
+                    features,
+                },
+                deadline(timeout),
+            )
+            .await
+            .map_err(map_rpc_error)
+    }
+
     /// Read the running daemon's process identity for the updater.
     pub async fn daemon_identity(
         &self,
         timeout: Duration,
     ) -> Result<(u32, String), LocalClientError> {
-        let hello: HelloResponse = EnvironmentServiceClient::new(self.rpc.clone())
-            .hello(
-                &HelloRequest {
-                    protocol_versions: SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
-                    app_version: "0.0.0".to_owned(),
-                    features: vec!["status".to_owned()],
-                },
-                deadline(timeout),
-            )
-            .await
-            .map_err(map_rpc_error)?;
+        let hello = self
+            .negotiate("0.0.0", vec!["status".to_owned()], timeout)
+            .await?;
         let pid = hello
             .daemon
             .as_ref()
