@@ -345,8 +345,10 @@ pub(crate) fn model_readiness_to_json(r: &ModelReadiness) -> Value {
             let mut result = serde_json::json!({
                 "kind": "install", "codingPlan": coding_plan, "guideUrl": guide_url,
             });
-            if !command.is_empty() {
-                result["command"] = Value::String(command.clone());
+            if !command.is_empty()
+                && let Some(fields) = result.as_object_mut()
+            {
+                fields.insert("command".to_owned(), Value::String(command.clone()));
             }
             result
         }
@@ -361,8 +363,10 @@ pub(crate) fn model_readiness_to_json(r: &ModelReadiness) -> Value {
         }),
         ModelReadinessFix::ReplaceKey { credential_id } => {
             let mut result = serde_json::json!({ "kind": "replace_key" });
-            if let Some(id) = credential_id {
-                result["credentialId"] = Value::String(id.to_string());
+            if let Some(id) = credential_id
+                && let Some(fields) = result.as_object_mut()
+            {
+                fields.insert("credentialId".to_owned(), Value::String(id.to_string()));
             }
             result
         }
@@ -372,14 +376,23 @@ pub(crate) fn model_readiness_to_json(r: &ModelReadiness) -> Value {
             billing_url,
         } => {
             let mut result = serde_json::json!({ "kind": "add_credit" });
-            if let Some(id) = credential_id {
-                result["credentialId"] = Value::String(id.to_string());
+            if let Some(id) = credential_id
+                && let Some(fields) = result.as_object_mut()
+            {
+                fields.insert("credentialId".to_owned(), Value::String(id.to_string()));
             }
-            if !provider_name.is_empty() {
-                result["providerName"] = Value::String(provider_name.clone());
+            if !provider_name.is_empty()
+                && let Some(fields) = result.as_object_mut()
+            {
+                fields.insert(
+                    "providerName".to_owned(),
+                    Value::String(provider_name.clone()),
+                );
             }
-            if !billing_url.is_empty() {
-                result["billingUrl"] = Value::String(billing_url.clone());
+            if !billing_url.is_empty()
+                && let Some(fields) = result.as_object_mut()
+            {
+                fields.insert("billingUrl".to_owned(), Value::String(billing_url.clone()));
             }
             result
         }
@@ -388,11 +401,18 @@ pub(crate) fn model_readiness_to_json(r: &ModelReadiness) -> Value {
         }
     });
     let mut result = serde_json::json!({ "state": r.state, "fix": fix, "checkedAt": r.checked_at });
-    if !r.coding_plan.is_empty() {
-        result["codingPlan"] = Value::String(r.coding_plan.clone());
+    if !r.coding_plan.is_empty()
+        && let Some(fields) = result.as_object_mut()
+    {
+        fields.insert(
+            "codingPlan".to_owned(),
+            Value::String(r.coding_plan.clone()),
+        );
     }
-    if let Some(id) = &r.credential_id {
-        result["credentialId"] = Value::String(id.to_string());
+    if let Some(id) = &r.credential_id
+        && let Some(fields) = result.as_object_mut()
+    {
+        fields.insert("credentialId".to_owned(), Value::String(id.to_string()));
     }
     result
 }

@@ -23,7 +23,12 @@ use sigo_rpc::{ResponseSink, RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
 use sigo_types::error::codes;
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::bots_service::{BotsServiceState, invalid_request};
+use crate::bots_service::BotsServiceState;
+mod service;
+
+fn invalid_request(message: &str) -> Trailer {
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
+}
 use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::stream_inbox::{InboxChange, InboxEntries, SentInbox, changes_inbox};
 
