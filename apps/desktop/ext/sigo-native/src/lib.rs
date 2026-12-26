@@ -72,6 +72,9 @@ pub mod web_host;
 pub mod web_surface;
 pub mod window;
 pub mod workbench;
+mod worker {
+    pub(crate) use sigo_host_core::OwnedWorker as Worker;
+}
 
 #[cfg(all(target_os = "macos", feature = "test-support"))]
 pub use appkit::live_preview_isolation::run as run_live_preview_isolation;
@@ -193,6 +196,7 @@ struct CompositionRoot {
     web_surface: WebSurfaceController,
     projection: ShellProjectionController,
     files: FilesController,
+    snapshots: files::FilesSnapshotStore,
 }
 
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
@@ -208,8 +212,8 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             launch::current();
             host_service_port::refuse_installed_state();
         }
-        runtime::init_logging(&sigo_environment_client::default_local_state_dir());
         let runtime = ShellRuntime::new()?;
+        runtime.start_logging(&sigo_environment_client::default_local_state_dir());
 
         // Check `--agent` launch mode before booting UI or persisting credentials (`DP-040..043`).
         let verified_agent = match agent_mode::read_agent_launch_from_process() {
@@ -252,18 +256,15 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let chat = ChatController::new(workbench.clone());
         layout.start_auto_attach(&runtime);
         workbench.start_window_work_watcher(&runtime);
-        let agent_origin = verified_agent.as_ref().map(|v| v.service_origin.clone());
-        let account =
-            AccountController::from_env_with_override(&runtime, store.clone(), agent_origin)?;
+        let account = AccountController::from_env_with_override(
+            &runtime,
+            store.clone(),
+            verified_agent.as_ref().map(|v| v.service_origin.clone()),
+        )?;
         if let Some(ref verified) = verified_agent {
-            let acct_clone = account.clone();
-            let token_clone = verified.token.clone();
-            let profile_clone = verified.account.clone();
-            runtime.handle().block_on(async move {
-                let _ = acct_clone
-                    .sign_in_agent_token(token_clone, profile_clone)
-                    .await;
-            });
+            let _ = runtime.handle().block_on(
+                account.sign_in_agent_token(verified.token.clone(), verified.account.clone()),
+            );
         }
         let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
         computers.start_background(&runtime);
@@ -356,11 +357,12 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         inbox.start_seen_watcher(&runtime, window_foreground.subscribe(), handoff.subscribe());
         #[cfg(target_os = "macos")]
         appkit::window_focus::observe_window_foreground(window_foreground);
+        let snapshots = files::FilesSnapshotStore::new(&workbench.state_dir());
         let mut files = FilesController::new(
             runtime.spawner(),
             computers.clone(),
             workbench.clone(),
-            std::sync::Arc::new(files::FilesSnapshotStore::new(&workbench.state_dir())),
+            std::sync::Arc::new(snapshots.clone()),
         );
         files.attach_layout(layout.clone());
         files.follow_access(account.subscribe(), computers.subscribe());
@@ -444,13 +446,12 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         }
         #[cfg(not(feature = "automation"))]
         if let Some(verified) = verified_agent {
-            let sock = agent_mode::resolve_agent_automation_socket();
             agent_mode::spawn_agent_link_and_announce(
                 &runtime,
                 workbench.clone(),
                 account.clone(),
                 verified,
-                sock,
+                agent_mode::resolve_agent_automation_socket(),
             );
         }
 
@@ -475,6 +476,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             web_surface,
             projection,
             files,
+            snapshots,
         })
     });
     match entry {
@@ -594,36 +596,33 @@ fn ensure_lifecycle_bridge(store: &ShellStore) {
         }
     }));
     drop(spawn(async move {
-        if *quit_rx.borrow_and_update() {
-            if let Ok(active_root) = root() {
-                active_root.runtime.request_shutdown();
-            }
-            nsh_core::element::desktop::quit();
-            return;
-        }
-        while quit_rx.changed().await.is_ok() {
-            if *quit_rx.borrow_and_update() {
-                if let Ok(active_root) = root() {
-                    active_root.chat.shutdown();
-                    let layout = active_root.layout.clone();
-                    let computers = active_root.computers.clone();
-                    let workbench = active_root.workbench.clone();
-                    let _ = active_root
-                        .runtime
-                        .run_tracked(async move {
-                            layout.shutdown_async().await;
-                            computers.shutdown_async().await;
-                            workbench.shutdown_async().await;
-                        })
-                        .await;
-                    #[cfg(target_os = "macos")]
-                    appkit::shutdown();
-                    active_root.runtime.request_shutdown();
-                }
-                nsh_core::element::desktop::quit();
-                break;
+        while !*quit_rx.borrow_and_update() {
+            if quit_rx.changed().await.is_err() {
+                return;
             }
         }
+        if let Ok(active) = root() {
+            active.chat.shutdown();
+            let layout = active.layout.clone();
+            let computers = active.computers.clone();
+            let workbench = active.workbench.clone();
+            let _ = active
+                .runtime
+                .run_tracked(async move {
+                    layout.shutdown_async().await;
+                    computers.shutdown_async().await;
+                    workbench.shutdown_async().await;
+                })
+                .await;
+            #[cfg(target_os = "macos")]
+            appkit::shutdown();
+            active.runtime.request_shutdown();
+            // ROOT is process-static. Finish accepted writes before the app exits.
+            let _ = active.web_surface.appearance.run(|| ()).await;
+            let _ = active.snapshots.worker.run(|| ()).await;
+            active.runtime.flush_logging().await;
+        }
+        nsh_core::element::desktop::quit();
     }));
 }
 
@@ -1812,27 +1811,21 @@ impl SigoUpdater {
     }
 
     /// Persists the `0600` handoff receipt, applies the verified update, and restarts Sigo.
-    pub fn install_and_restart(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+    pub async fn install_and_restart() -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.install_and_restart(false)?;
-        Ok(updated)
+        active.updater.install_and_restart(false).await
     }
 
     /// Persists dismissal of the current optional update prompt (`0600` preferences).
-    pub fn dismiss_update_prompt(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+    pub async fn dismiss_update_prompt() -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.dismiss_update_prompt()?;
-        Ok(updated)
+        active.updater.dismiss_update_prompt().await
     }
 
     /// Updates and persists the automatic update check/download preference (`0600` preferences).
-    pub fn set_auto_check_preference(
-        enabled: bool,
-        _cx: &mut ModuleCx,
-    ) -> Result<UpdaterSnapshot, UpdaterError> {
+    pub async fn set_auto_check_preference(enabled: bool) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.set_auto_check_preference(enabled)?;
-        Ok(updated)
+        active.updater.set_auto_check_preference(enabled).await
     }
 
     /// Opens the validated release notes URL in the system browser.
@@ -1953,10 +1946,8 @@ impl SigoComputer {
         let computer = active.computer.clone();
         active
             .runtime
-            .run_tracked(async move {
-                tokio::task::block_in_place(|| computer.set_login_item_manual(enabled))
-            })
-            .await
+            .run_tracked(async move { computer.set_login_item_manual(enabled).await })
+            .await?
     }
 
     /// Opens Login Items in System Settings, where the user allows or removes Sigo.

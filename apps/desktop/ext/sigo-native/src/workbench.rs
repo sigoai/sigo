@@ -253,7 +253,7 @@ impl WorkbenchManager {
     /// Creates a new workbench controller bound to `store`.
     #[must_use]
     pub fn new(store: ShellStore) -> Self {
-        Self::with_runtime(store, BundledRuntime::from_build())
+        Self::with_runtime(store, crate::bundled_runtime::from_build())
     }
 
     pub(crate) fn with_runtime(store: ShellStore, bundled_runtime: BundledRuntime) -> Self {

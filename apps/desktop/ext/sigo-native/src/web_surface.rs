@@ -27,6 +27,7 @@ use crate::computers::ComputersManager;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::live_preview::controller::{LivePreviewController, PreviewRequest};
 use crate::page_zoom::{PageZoom, PageZoomLevel};
+mod appearance;
 use crate::projection::ShellProjectionController;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::shortcuts::ShortcutsController;
@@ -431,6 +432,9 @@ fn resolve_theme(theme: &str) -> &'static str {
 /// per-account `WKWebsiteDataStore` lifecycle, and protobuf Desktop Bridge routing.
 #[derive(Clone)]
 pub struct WebSurfaceController {
+    pub(crate) appearance: crate::worker::Worker,
+    #[cfg(target_os = "macos")]
+    pub(crate) assets: crate::worker::Worker,
     inner: Arc<Mutex<WebSurfaceInner>>,
     /// Held during a write of `appearance.json`, never together with `inner`.
     appearance_write: Arc<Mutex<()>>,
@@ -515,6 +519,11 @@ impl WebSurfaceController {
                 projection: None,
                 live_previews: None,
             })),
+            // One queued write suffices: each takes the latest appearance after the last write.
+            appearance: crate::worker::Worker::new("sigo-appearance", 1),
+            // Bundled reads and confinement checks must not block WebKit or preference saves.
+            #[cfg(target_os = "macos")]
+            assets: crate::worker::Worker::new("sigo-web-assets", 64),
             appearance_write: Arc::default(),
             store,
             layout,
@@ -1418,68 +1427,6 @@ impl WebSurfaceController {
             s.last_focus_target = "pane".into();
         });
         (focused, snap)
-    }
-
-    /// Zooms the Web content a page or Peek shows. Returns `false` when none is visible.
-    pub fn zoom_page(&self, zoom: PageZoom) -> bool {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !guard.snapshot.presentation.shows_web() {
-            return false;
-        }
-        let next = guard.page_zoom.after(zoom);
-        if next != guard.page_zoom {
-            guard.page_zoom = next;
-            self.publish_locked(&mut guard);
-            // Queued under the lock, so the view receives the levels in order.
-            #[cfg(target_os = "macos")]
-            crate::appkit::webview::set_page_zoom(next);
-            self.save_appearance(guard);
-        }
-        true
-    }
-
-    /// Writes `appearance.json` off the calling thread, which can be AppKit's (ADR-0087 section 9).
-    /// Each write takes the values of its own time, so the last one on disk is the newest.
-    fn save_appearance(&self, guard: MutexGuard<'_, WebSurfaceInner>) {
-        let spawner = guard.spawner.clone();
-        drop(guard);
-        let controller = self.clone();
-        let write = move || {
-            let _writing = controller
-                .appearance_write
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let (data_dir, theme, density, page_zoom) = {
-                let inner = controller
-                    .inner
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                (
-                    inner.data_dir.clone(),
-                    inner.snapshot.theme.clone(),
-                    inner.snapshot.density.clone(),
-                    inner.page_zoom,
-                )
-            };
-            persist_appearance(&data_dir, &theme, &density, page_zoom);
-        };
-        match spawner {
-            Some(spawner) => spawner.spawn_blocking_tracked(write),
-            // Before `start_watchers`, when no window is open yet.
-            None => write(),
-        }
-    }
-
-    /// The current zoom, for a Web view that is being built.
-    #[cfg(target_os = "macos")]
-    pub(crate) fn page_zoom(&self) -> PageZoomLevel {
-        self.inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .page_zoom
     }
 
     /// Updates theme, density, and/or reduced motion from either native shell or Web surface,

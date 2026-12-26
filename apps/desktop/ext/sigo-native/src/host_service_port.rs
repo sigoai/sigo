@@ -28,6 +28,7 @@ use crate::host_service::{
 };
 use crate::updater::APP_VERSION;
 use crate::workbench::WorkbenchManager;
+use crate::worker::Worker;
 
 /// How long a daemon may take from its start to its first answer.
 const SERVE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -88,6 +89,7 @@ pub(crate) fn refuse_installed_state() {
 }
 
 pub(crate) struct SystemHostService {
+    os: Worker,
     role: ServiceRole,
     state_dir: PathBuf,
     workbench: WorkbenchManager,
@@ -98,6 +100,8 @@ impl SystemHostService {
     pub(crate) fn new(workbench: WorkbenchManager) -> Self {
         let state_dir = workbench.state_dir();
         Self {
+            // launchd and command installation use synchronous OS APIs and share one order.
+            os: Worker::new("sigo-host-service", 4),
             role: service_role(&state_dir),
             state_dir,
             workbench,
@@ -173,7 +177,8 @@ impl SystemHostService {
         + 'static,
     ) -> Result<T, UpdateFailure> {
         let state_dir = self.state_dir.clone();
-        tokio::task::spawn_blocking(move || request(&daemon_registration(&state_dir)?))
+        self.os
+            .run(move || request(&daemon_registration(&state_dir)?))
             .await
             .map_err(|error| failure(&error))?
             .map_err(|error| match error {
@@ -423,40 +428,44 @@ impl HostServicePort for SystemHostService {
 
     fn install_command(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         Box::pin(async {
-            tokio::task::spawn_blocking(|| {
-                let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
-                let home = home.ok_or_else(|| failure(&"HOME is not set."))?;
-                install_command(Path::new(&home))
-            })
-            .await
-            .map_err(|error| failure(&error))?
+            self.os
+                .run(|| {
+                    let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
+                    let home = home.ok_or_else(|| failure(&"HOME is not set."))?;
+                    install_command(Path::new(&home))
+                })
+                .await
+                .map_err(|error| failure(&error))?
         })
     }
 
-    fn start_failure(&self) -> StartFailure {
-        if self.workbench.bundled_runtime().is_rejected() {
-            return StartFailure {
-                damaged: true,
-                ..StartFailure::default()
-            };
-        }
-        match read_startup_health(&self.state_dir) {
-            Ok(Some(StartupHealth::Failed {
-                version,
-                code,
-                message,
-                consecutive_failures,
-                ..
-            })) => StartFailure {
-                attempts: consecutive_failures,
-                damaged: false,
-                details: format!(
-                    "Sigo {version} did not start: {message} ({})",
-                    code.as_deref().unwrap_or("no code")
-                ),
-            },
-            _ => StartFailure::default(),
-        }
+    fn start_failure(&self) -> BoxFuture<'_, StartFailure> {
+        Box::pin(async {
+            if self.workbench.bundled_runtime().is_rejected() {
+                return StartFailure {
+                    damaged: true,
+                    ..StartFailure::default()
+                };
+            }
+            let dir = self.state_dir.clone();
+            match self.os.run(move || read_startup_health(&dir)).await {
+                Ok(Ok(Some(StartupHealth::Failed {
+                    version,
+                    code,
+                    message,
+                    consecutive_failures,
+                    ..
+                }))) => StartFailure {
+                    attempts: consecutive_failures,
+                    damaged: false,
+                    details: format!(
+                        "Sigo {version} did not start: {message} ({})",
+                        code.as_deref().unwrap_or("no code")
+                    ),
+                },
+                _ => StartFailure::default(),
+            }
+        })
     }
 }
 

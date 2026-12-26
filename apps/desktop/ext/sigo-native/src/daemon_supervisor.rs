@@ -39,6 +39,7 @@ use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
 use crate::menu_bar::{MenuBarController, TrayCommand};
 use crate::power::{PowerEventStream, PowerMonitor};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
+mod login;
 use crate::state::{ShellError, ShellStore, TraySnapshot};
 use crate::updater::UpdaterStore;
 use crate::workbench::WorkbenchManager;
@@ -178,6 +179,8 @@ pub struct ComputerController {
     shell_store: ShellStore,
     updater: UpdaterStore,
     login_item: LoginItemStore,
+    login_worker: crate::worker::Worker,
+    legacy_worker: crate::worker::Worker,
     menu_bar: MenuBarController,
     power: PowerMonitor,
     lifecycle: Arc<tokio::sync::Mutex<()>>,
@@ -217,6 +220,10 @@ impl ComputerController {
             shell_store,
             updater,
             login_item,
+            // Keep SMAppService calls and atomic preference writes in order.
+            login_worker: crate::worker::Worker::new("sigo-login-item", 4),
+            // System Events may wait for permission while the user changes Settings.
+            legacy_worker: crate::worker::Worker::new("sigo-legacy-login", 1),
             menu_bar,
             power,
             lifecycle: Arc::new(tokio::sync::Mutex::new(())),
@@ -653,7 +660,9 @@ impl ComputerController {
 
     /// Uninstalls the service and disables the login item (`DP-007`).
     pub async fn remove_sigo(&self) -> ComputerSnapshot {
-        let _ = self.login_item.on_remove_sigo();
+        if let Err(err) = self.change_login_item(LoginItemStore::on_remove_sigo).await {
+            tracing::warn!(%err, "could not disable the login item");
+        }
         self.request_service(self.service.remove(), true).await
     }
 
@@ -774,22 +783,6 @@ impl ComputerController {
         let _guard = self.lifecycle.lock().await;
         self.updater.apply_on_quit().await;
         self.shell_store.request_app_quit();
-    }
-
-    /// Updates login-item preference from an explicit Settings toggle (`DP-020`).
-    pub fn set_login_item_manual(&self, enabled: bool) -> ComputerSnapshot {
-        let _ = self.login_item.set_manual(enabled);
-        self.refresh_projection()
-    }
-
-    /// Updates login-item preference from a raw JSON payload (`DP-020` strict validation).
-    pub fn set_login_item_json(
-        &self,
-        raw: &serde_json::Value,
-    ) -> Result<LoginItemSnapshot, ShellError> {
-        let snap = self.login_item.set_manual_json(raw)?;
-        let _ = self.refresh_projection();
-        Ok(snap)
     }
 
     /// Activates the window after a `--hidden` login launch (`DP-021`).
@@ -1030,14 +1023,15 @@ impl ComputerController {
                         let now_signed_in = rx.borrow_and_update().phase == "signedIn";
                         if now_signed_in != last_signed_in {
                             last_signed_in = now_signed_in;
-                            let _ = tokio::task::block_in_place(|| {
+                            if let Err(err) = controller.change_login_item(move |login| {
                                 if now_signed_in {
-                                    controller.login_item.on_account_signed_in()
+                                    login.on_account_signed_in()
                                 } else {
-                                    controller.login_item.on_account_signed_out()
+                                    login.on_account_signed_out()
                                 }
-                            });
-                            let _ = controller.refresh_projection();
+                            }).await {
+                                tracing::warn!(%err, "could not update the login item");
+                            }
                         }
                     }
                 }
@@ -1261,36 +1255,6 @@ impl ComputerController {
                     },
                 };
                 let _ = controller.report_power(event, None).await;
-                let _ = controller.refresh_projection();
-            }
-        });
-    }
-
-    /// Reads the login item at launch and each time the app becomes active, because the user can
-    /// change it in System Settings meanwhile. The old login item is removed on its own thread: it
-    /// may wait for the user to answer macOS.
-    fn spawn_login_item_observer(&self, runtime: &ShellRuntime) {
-        let controller = self.clone();
-        runtime.spawn_blocking_tracked(move || {
-            let _ = controller.login_item.remove_legacy_item();
-            let _ = controller.refresh_projection();
-        });
-        let controller = self.clone();
-        let shutdown = runtime.shutdown_token();
-        runtime.spawn_tracked(async move {
-            let (tx, mut rx) = mpsc::unbounded_channel();
-            #[cfg(target_os = "macos")]
-            crate::appkit::login_item::observe_activation(tx.clone());
-            let _ = tx.send(());
-            drop(tx);
-            loop {
-                tokio::select! {
-                    () = shutdown.cancelled() => break,
-                    active = rx.recv() => if active.is_none() {
-                        break;
-                    },
-                }
-                let _ = tokio::task::block_in_place(|| controller.login_item.refresh());
                 let _ = controller.refresh_projection();
             }
         });
