@@ -1,4 +1,5 @@
 use serde_json::Value;
+use sigo_types::id::{ConversationItemId, TurnId};
 
 use super::helpers::{make_card, make_item, next_item_seq, require_status, require_turn};
 use super::types::{
@@ -12,7 +13,7 @@ use crate::turns::taint::compute_intent_hash;
 
 pub(crate) fn decide_compaction_commit(
     state: &BotDurableState,
-    turn_id: Option<&str>,
+    turn_id: Option<&TurnId>,
     instructions: Option<&str>,
     candidates: &[ConstraintCandidate],
     now: i64,
@@ -135,7 +136,7 @@ pub(crate) fn decide_start_clean_context(
 
 pub(crate) fn decide_model_completed(
     state: &BotDurableState,
-    turn_id: &str,
+    turn_id: &TurnId,
     reply_text: &str,
     now: i64,
 ) -> Result<Vec<TurnEffect>, TurnError> {
@@ -187,7 +188,7 @@ pub(crate) fn decide_model_completed(
             if !matches!(cause, Some("model" | "interrupted")) {
                 return false;
             }
-            card.payload.get("turnId").and_then(Value::as_str) != Some(turn_id)
+            card.payload.get("turnId").and_then(Value::as_str) != Some(turn_id.as_str())
         })
         .map(|card| {
             let mut expired = card.clone();
@@ -210,7 +211,7 @@ pub(crate) fn decide_model_completed(
 
 pub(crate) fn decide_stop_turn(
     state: &BotDurableState,
-    turn_id: &str,
+    turn_id: &TurnId,
     partial_text: &str,
     now: i64,
 ) -> Result<Vec<TurnEffect>, TurnError> {
@@ -269,7 +270,7 @@ pub(crate) fn decide_stop_turn(
     ));
 
     let mut superseded_cards = Vec::new();
-    if let Some(card_id) = turn.progress.parked_card_id.as_deref()
+    if let Some(card_id) = turn.progress.parked_card_id.as_ref()
         && let Some(card) = state.card(card_id)
         && card.status == CardStatus::Pending
     {
@@ -292,10 +293,10 @@ pub(crate) fn decide_stop_turn(
 
 pub(crate) fn decide_model_error(
     state: &BotDurableState,
-    turn_id: &str,
+    turn_id: &TurnId,
     failure_code: &str,
     summary: &str,
-    retry_item_id: Option<&str>,
+    retry_item_id: Option<&ConversationItemId>,
     now: i64,
 ) -> Result<Vec<TurnEffect>, TurnError> {
     let turn = require_turn(state, turn_id, "ModelError")?;
@@ -340,7 +341,7 @@ pub(crate) fn decide_model_error(
         if let Some(item_id) = retry_item_id
             && let Some(obj) = payload.as_object_mut()
         {
-            obj.insert("retryItemId".to_owned(), Value::String(item_id.to_owned()));
+            obj.insert("retryItemId".to_owned(), Value::String(item_id.to_string()));
         }
         let intent_hash = compute_intent_hash(&serde_json::json!({
             "kind": "error",

@@ -1,4 +1,5 @@
 use serde_json::Value;
+use sigo_types::id::DecisionCardId;
 
 use super::apply::apply_effect;
 use super::decide::decide_expire_card_effect;
@@ -14,7 +15,7 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
     let mut effects = Vec::new();
 
     // Step 1: expire overdue pending Decision cards and settle their parked turns.
-    let mut overdue_ids: Vec<String> = state
+    let mut overdue_ids: Vec<DecisionCardId> = state
         .cards
         .iter()
         .filter(|card| {
@@ -83,8 +84,7 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
             .items
             .iter()
             .filter(|item| {
-                item.turn_id.as_deref() == Some(turn.progress.id.as_str())
-                    && item.kind == "user_message"
+                item.turn_id.as_ref() == Some(&turn.progress.id) && item.kind == "user_message"
             })
             .min_by_key(|item| item.seq)
             .cloned();
@@ -111,7 +111,7 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
         if let Some(item) = user_item.as_ref()
             && let Some(obj) = payload.as_object_mut()
         {
-            obj.insert("retryItemId".to_owned(), Value::String(item.id.clone()));
+            obj.insert("retryItemId".to_owned(), Value::String(item.id.to_string()));
             let quote: String = item
                 .payload
                 .get("text")
@@ -151,10 +151,7 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
         };
         let card_item = if card_created {
             let seq = next_item_seq(&state);
-            let card_id = error_card
-                .as_ref()
-                .map(|card| card.id.clone())
-                .unwrap_or_default();
+            let card_id = &error_card.as_ref().expect("new error card").id;
             let item_payload = serde_json::json!({
                 "kind": "decision_card",
                 "cardId": card_id,

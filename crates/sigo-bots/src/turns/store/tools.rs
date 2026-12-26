@@ -6,12 +6,13 @@ use super::{
     query_cards_by_bot, query_tool_call, recompute_needs_you_count_tx,
 };
 use rusqlite::params;
+use sigo_types::id::{BotId, DecisionCardId, ToolCallId, TurnId};
 
 impl TurnStore {
     pub async fn get_tool_call(
         &self,
-        bot_id: &str,
-        call_id: &str,
+        bot_id: &BotId,
+        call_id: &ToolCallId,
     ) -> Result<Option<ToolIdempotencyRecord>, StoreError> {
         let bot_id = bot_id.to_owned();
         let call_id = call_id.to_owned();
@@ -22,8 +23,8 @@ impl TurnStore {
 
     pub async fn list_tool_calls_for_turn(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
     ) -> Result<Vec<ToolIdempotencyRecord>, StoreError> {
         let bot_id = bot_id.to_owned();
         let turn_id = turn_id.to_owned();
@@ -37,7 +38,8 @@ impl TurnStore {
                  WHERE bot_id = ?1 AND turn_id = ?2
                  ORDER BY updated_at ASC",
                 )?;
-                let rows = stmt.query_map(params![bot_id, turn_id], map_tool_row)?;
+                let rows =
+                    stmt.query_map(params![bot_id.as_str(), turn_id.as_str()], map_tool_row)?;
                 let mut out = Vec::new();
                 for r in rows {
                     out.push(r?);
@@ -54,9 +56,9 @@ impl TurnStore {
     )]
     pub async fn record_tool_in_flight(
         &self,
-        bot_id: &str,
-        call_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        call_id: &ToolCallId,
+        turn_id: &TurnId,
         tool_name: &str,
         effect: ToolEffect,
         args_json: &str,
@@ -82,9 +84,9 @@ impl TurnStore {
                     status = 'in_flight',
                     updated_at = excluded.updated_at",
                     params![
-                        bot_id,
-                        call_id,
-                        turn_id,
+                        bot_id.as_str(),
+                        call_id.as_str(),
+                        turn_id.as_str(),
                         tool_name,
                         effect.as_str(),
                         args_json,
@@ -105,9 +107,9 @@ impl TurnStore {
     )]
     pub async fn record_tool_committed(
         &self,
-        bot_id: &str,
-        call_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        call_id: &ToolCallId,
+        turn_id: &TurnId,
         tool_name: &str,
         result: &ToolExecutionResult,
         tainted_result: bool,
@@ -127,12 +129,12 @@ impl TurnStore {
                     "UPDATE bot_tool_idempotency
                  SET status = 'committed', result_json = ?1, updated_at = ?2
                  WHERE bot_id = ?3 AND pi_tool_call_id = ?4",
-                    params![result_json, now_ms, bot_id, call_id],
+                    params![result_json, now_ms, bot_id.as_str(), call_id.as_str()],
                 )?;
                 if tainted_result {
                     tx.execute(
                         "UPDATE bot_turns SET tainted = 1, updated_at = ?1 WHERE id = ?2",
-                        params![now_ms, turn_id],
+                        params![now_ms, turn_id.as_str()],
                     )?;
                 }
                 append_turn_message_tx(
@@ -185,15 +187,15 @@ impl TurnStore {
                     card_id = excluded.card_id,
                     updated_at = excluded.updated_at",
                     params![
-                        input.bot_id,
-                        input.call_id,
-                        input.turn_id,
+                        input.bot_id.as_str(),
+                        input.call_id.as_str(),
+                        input.turn_id.as_str(),
                         input.tool_name,
                         input.effect.as_str(),
                         input.args_json,
                         input.args_hash,
                         input.signal_key,
-                        card.id,
+                        card.id.as_str(),
                         i32::from(input.tainted_at_call),
                         input.now_ms,
                     ],
@@ -206,7 +208,12 @@ impl TurnStore {
                      parked_call_id = ?2,
                      updated_at = ?3
                  WHERE id = ?4",
-                    params![card.id, input.call_id, input.now_ms, input.turn_id],
+                    params![
+                        card.id.as_str(),
+                        input.call_id.as_str(),
+                        input.now_ms,
+                        input.turn_id.as_str()
+                    ],
                 )?;
 
                 let card_item = if created_card {
@@ -245,7 +252,7 @@ impl TurnStore {
 
     pub async fn open_decision_card(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         kind: &str,
         intent_hash: &str,
         payload: &Value,
@@ -307,8 +314,8 @@ impl TurnStore {
     /// Settles a pending card whose answer can no longer apply, keeping the reason for the user.
     pub async fn mark_decision_card_stale(
         &self,
-        bot_id: &str,
-        card_id: &str,
+        bot_id: &BotId,
+        card_id: &DecisionCardId,
         expected_version: u32,
         stale_reason: &str,
         now_ms: i64,
@@ -327,7 +334,13 @@ impl TurnStore {
                      updated_at = ?2,
                      settled_at = ?2
                  WHERE id = ?3 AND scope_id = ?4 AND status = 'pending' AND version = ?5",
-                    params![stale_reason, now_ms, card_id, bot_id, expected_version],
+                    params![
+                        stale_reason,
+                        now_ms,
+                        card_id.as_str(),
+                        bot_id.as_str(),
+                        expected_version
+                    ],
                 )?;
                 if changed == 0 {
                     return Ok(None);
@@ -345,7 +358,7 @@ impl TurnStore {
 
     pub async fn list_decision_cards(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<Vec<DecisionCardView>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
@@ -398,7 +411,7 @@ impl TurnStore {
 
     pub async fn get_decision_card(
         &self,
-        card_id: &str,
+        card_id: &DecisionCardId,
     ) -> Result<Option<DecisionCardView>, StoreError> {
         let card_id = card_id.to_owned();
         self.sqlite

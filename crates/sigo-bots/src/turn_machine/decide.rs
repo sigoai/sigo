@@ -1,3 +1,4 @@
+use sigo_types::id::{DecisionCardId, OperationId, ToolCallId, TurnId};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -124,7 +125,7 @@ pub(super) fn decide(
             candidates,
         } => super::lifecycle::decide_compaction_commit(
             state,
-            turn_id.as_deref(),
+            turn_id.as_ref(),
             instructions.as_deref(),
             &candidates,
             now,
@@ -148,7 +149,7 @@ pub(super) fn decide(
             &turn_id,
             &failure_code,
             &summary,
-            retry_item_id.as_deref(),
+            retry_item_id.as_ref(),
             now,
         ),
     }?;
@@ -164,8 +165,8 @@ pub(super) fn decide(
 )]
 fn decide_send_message(
     state: &BotDurableState,
-    turn_id: &str,
-    operation_id: &str,
+    turn_id: &TurnId,
+    operation_id: &OperationId,
     display_text: &str,
     prompt_text: &str,
     tainted: bool,
@@ -180,7 +181,7 @@ fn decide_send_message(
     if state
         .turns
         .iter()
-        .any(|turn| turn.origin.operation_id == operation_id)
+        .any(|turn| &turn.origin.operation_id == operation_id)
     {
         return Ok(Vec::new());
     }
@@ -239,8 +240,8 @@ fn decide_send_message(
 )]
 fn decide_steer_message(
     state: &BotDurableState,
-    turn_id: &str,
-    operation_id: &str,
+    turn_id: &TurnId,
+    operation_id: &OperationId,
     display_text: &str,
     prompt_text: &str,
     tainted: bool,
@@ -250,7 +251,7 @@ fn decide_steer_message(
     if state
         .turns
         .iter()
-        .any(|turn| turn.origin.operation_id == operation_id)
+        .any(|turn| &turn.origin.operation_id == operation_id)
     {
         return Ok(Vec::new());
     }
@@ -324,8 +325,8 @@ fn decide_steer_message(
 )]
 fn decide_tool_call(
     state: &BotDurableState,
-    turn_id: &str,
-    call_id: &str,
+    turn_id: &TurnId,
+    call_id: &ToolCallId,
     tool_name: &str,
     effect: ToolEffect,
     args: &Value,
@@ -394,8 +395,8 @@ fn decide_tool_call(
                 }
                 let card_id = existing
                     .card_id
-                    .as_deref()
-                    .or(turn.progress.parked_card_id.as_deref());
+                    .as_ref()
+                    .or(turn.progress.parked_card_id.as_ref());
                 let approved = card_id.and_then(|id| state.card(id)).is_some_and(|card| {
                     card.status == CardStatus::Answered
                         && card
@@ -440,7 +441,7 @@ fn decide_tool_call(
     if state
         .tool_calls
         .iter()
-        .any(|call| call.turn_id == turn_id && call.status == ToolCallStatus::InFlight)
+        .any(|call| &call.turn_id == turn_id && call.status == ToolCallStatus::InFlight)
     {
         return Err(TurnError::ToolCallInFlight {
             turn_id: turn_id.to_owned(),
@@ -588,8 +589,8 @@ fn decide_tool_call(
 
 fn decide_tool_committed(
     state: &BotDurableState,
-    turn_id: &str,
-    call_id: &str,
+    turn_id: &TurnId,
+    call_id: &ToolCallId,
     tool_name: &str,
     result: ToolExecutionResultState,
     tainted_output: bool,
@@ -645,7 +646,7 @@ fn decide_tool_committed(
 
 fn decide_answer_decision(
     state: &BotDurableState,
-    card_id: &str,
+    card_id: &DecisionCardId,
     expected_version: u32,
     answer: &Value,
     answered_by: &str,
@@ -699,7 +700,7 @@ fn decide_answer_decision(
     let parked_turn = state.turns.iter().find(|turn| {
         turn.progress.bot_id == state.bot_id
             && turn.progress.status == TurnStatus::ParkedDecision
-            && turn.progress.parked_card_id.as_deref() == Some(card_id)
+            && turn.progress.parked_card_id.as_ref() == Some(card_id)
     });
     let mut turn_update = None;
     let mut reject_tool_call = None;
@@ -710,7 +711,7 @@ fn decide_answer_decision(
         if !approved {
             next_turn.parked_call_id = None;
 
-            if let Some(call_id) = turn.progress.parked_call_id.as_deref()
+            if let Some(call_id) = turn.progress.parked_call_id.as_ref()
                 && let Some(tool) = state.tool_call(&state.bot_id, call_id)
             {
                 let note = answer
@@ -766,12 +767,12 @@ pub(crate) fn decide_expire_card_effect(
     let parked_turn = state.turns.iter().find(|turn| {
         turn.progress.bot_id == state.bot_id
             && turn.progress.status == TurnStatus::ParkedDecision
-            && turn.progress.parked_card_id.as_deref() == Some(card.id.as_str())
+            && turn.progress.parked_card_id.as_ref() == Some(&card.id)
     });
     let mut expired_tool_call = None;
     let mut turn_update = None;
     if let Some(turn) = parked_turn {
-        if let Some(call_id) = turn.progress.parked_call_id.as_deref()
+        if let Some(call_id) = turn.progress.parked_call_id.as_ref()
             && let Some(tool) = state.tool_call(&state.bot_id, call_id)
         {
             let result = ToolExecutionResultState {

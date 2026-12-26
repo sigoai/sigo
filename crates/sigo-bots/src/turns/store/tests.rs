@@ -18,8 +18,8 @@ fn test_msg(role: &str, text: &str) -> BrainMessage {
 async fn seed_test_bot(store: &BotStore, bot_id: &str) {
     let _ = store
         .insert_bot_with_opening(InsertBotRecord {
-            id: bot_id.to_owned(),
-            environment_id: "env_test".to_owned(),
+            id: bot_id.parse().unwrap(),
+            environment_id: "env_test".parse().unwrap(),
             name: "CursorBot".to_owned(),
             preset: "blank".to_owned(),
             avatar_seed: 1,
@@ -29,10 +29,10 @@ async fn seed_test_bot(store: &BotStore, bot_id: &str) {
             agent_driver: "claude-code".to_owned(),
             now_ms: 1_000,
             memory_note_count: 0,
-            notice_item_id: format!("item_n_{bot_id}"),
+            notice_item_id: format!("item_n_{bot_id}").parse().unwrap(),
             created_notice_text: "Created".to_owned(),
-            greeting_item_id: format!("item_g_{bot_id}"),
-            opening_turn_id: format!("turn_g_{bot_id}"),
+            greeting_item_id: format!("item_g_{bot_id}").parse().unwrap(),
+            opening_turn_id: format!("turn_g_{bot_id}").parse().unwrap(),
             opening_text: "Hello!".to_owned(),
             opening_preview: "Hello!".to_owned(),
         })
@@ -59,16 +59,16 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
 
         let prefix_hash = compute_cli_cursor_prefix_hash(
             "claude-agent-sdk",
-            "claude-sonnet-4-5",
+            &"claude-sonnet-4-5".parse().unwrap(),
             sys_v1,
             &messages_turn1,
         );
         turn_store
             .upsert_cli_cursor(CliCursorRecord {
-                bot_id: "bot_1".to_owned(),
+                bot_id: "bot_1".parse().unwrap(),
                 adapter: "claude-agent-sdk".to_owned(),
                 compaction_epoch: 0,
-                cli_session_id: "sess_alpha".to_owned(),
+                cli_session_id: "sess_alpha".parse().unwrap(),
                 synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
                 prefix_hash,
                 updated_at: 2_000,
@@ -88,9 +88,9 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     // 1. Exact 4-tuple match -> Resume at delta_start_index = 3.
     let res = turn_store
         .resolve_cli_cursor(
-            "bot_1",
+            &"bot_1".parse().unwrap(),
             "claude-agent-sdk",
-            "claude-sonnet-4-5",
+            &"claude-sonnet-4-5".parse().unwrap(),
             0,
             sys_v1,
             &messages_turn2,
@@ -100,7 +100,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     assert_eq!(
         res,
         CliCursorResolution::Resume {
-            cli_session_id: "sess_alpha".to_owned(),
+            cli_session_id: "sess_alpha".parse().unwrap(),
             delta_start_index: 3,
         }
     );
@@ -108,9 +108,9 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     // 2. Switching model_id invalidates & deletes cursor -> Seed.
     let model_changed = turn_store
         .resolve_cli_cursor(
-            "bot_1",
+            &"bot_1".parse().unwrap(),
             "claude-agent-sdk",
-            "claude-opus-4-5",
+            &"claude-opus-4-5".parse().unwrap(),
             0,
             sys_v1,
             &messages_turn2,
@@ -120,7 +120,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     assert_eq!(model_changed, CliCursorResolution::Seed);
     assert!(
         turn_store
-            .get_cli_cursor("bot_1", "claude-agent-sdk", 0)
+            .get_cli_cursor(&"bot_1".parse().unwrap(), "claude-agent-sdk", 0)
             .await
             .unwrap()
             .is_none()
@@ -129,16 +129,16 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     // Re-save cursor to test prompt-change invalidation.
     let prefix_hash = compute_cli_cursor_prefix_hash(
         "claude-agent-sdk",
-        "claude-sonnet-4-5",
+        &"claude-sonnet-4-5".parse().unwrap(),
         sys_v1,
         &messages_turn1,
     );
     turn_store
         .upsert_cli_cursor(CliCursorRecord {
-            bot_id: "bot_1".to_owned(),
+            bot_id: "bot_1".parse().unwrap(),
             adapter: "claude-agent-sdk".to_owned(),
             compaction_epoch: 0,
-            cli_session_id: "sess_beta".to_owned(),
+            cli_session_id: "sess_beta".parse().unwrap(),
             synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
             prefix_hash,
             updated_at: 3_000,
@@ -149,9 +149,9 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     // 3. System prompt changed -> Seed & deleted.
     let prompt_changed = turn_store
         .resolve_cli_cursor(
-            "bot_1",
+            &"bot_1".parse().unwrap(),
             "claude-agent-sdk",
-            "claude-sonnet-4-5",
+            &"claude-sonnet-4-5".parse().unwrap(),
             0,
             "<soul>\nUpdated soul.\n</soul>",
             &messages_turn2,
@@ -161,14 +161,18 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     assert_eq!(prompt_changed, CliCursorResolution::Seed);
 
     // 4. Compaction epoch bump deletes prior epoch cursors atomically.
-    let prefix_hash =
-        compute_cli_cursor_prefix_hash("codex-app-server", "gpt-5-codex", sys_v1, &messages_turn1);
+    let prefix_hash = compute_cli_cursor_prefix_hash(
+        "codex-app-server",
+        &"gpt-5-codex".parse().unwrap(),
+        sys_v1,
+        &messages_turn1,
+    );
     turn_store
         .upsert_cli_cursor(CliCursorRecord {
-            bot_id: "bot_1".to_owned(),
+            bot_id: "bot_1".parse().unwrap(),
             adapter: "codex-app-server".to_owned(),
             compaction_epoch: 0,
-            cli_session_id: "thread_1".to_owned(),
+            cli_session_id: "thread_1".parse().unwrap(),
             synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
             prefix_hash,
             updated_at: 4_000,
@@ -176,7 +180,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
         .await
         .unwrap();
     let checkpoint = turn_store
-        .start_clean_context("bot_1", 5_000)
+        .start_clean_context(&"bot_1".parse().unwrap(), 5_000)
         .await
         .unwrap()
         .unwrap()
@@ -184,7 +188,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     assert_eq!(checkpoint.compaction_epoch, 1);
     assert!(
         turn_store
-            .get_cli_cursor("bot_1", "codex-app-server", 0)
+            .get_cli_cursor(&"bot_1".parse().unwrap(), "codex-app-server", 0)
             .await
             .unwrap()
             .is_none()
@@ -197,9 +201,9 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
 async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i64) {
     store
         .insert_user_turn_and_message(InsertUserTurnInput {
-            bot_id: "bot_1".to_owned(),
-            turn_id: turn_id.to_owned(),
-            operation_id: format!("op_{turn_id}"),
+            bot_id: "bot_1".parse().unwrap(),
+            turn_id: turn_id.parse().unwrap(),
+            operation_id: format!("op_{turn_id}").parse().unwrap(),
             display_text: "Look at this".to_owned(),
             prompt_text: "Look at this".to_owned(),
             steered_turn_id: None,
@@ -217,13 +221,13 @@ async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i6
 /// Effects of an unapproved `bot_create_task` call without a command.
 async fn create_task_effects(store: &TurnStore, turn_id: &str) -> Vec<TurnEffect> {
     let state = store
-        .load_bot_durable_state("bot_1")
+        .load_bot_durable_state(&"bot_1".parse().unwrap())
         .await
         .unwrap()
         .unwrap();
     let event = TurnEvent::ToolCall {
-        turn_id: turn_id.to_owned(),
-        call_id: format!("call_{turn_id}"),
+        turn_id: turn_id.parse().unwrap(),
+        call_id: format!("call_{turn_id}").parse().unwrap(),
         tool_name: "bot_create_task".to_owned(),
         effect: ToolEffect::OwnWrite,
         args: serde_json::json!({ "title": "Injected" }),
@@ -243,7 +247,14 @@ async fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_sta
 
     insert_turn(&store, "turn_a", true, 2_000).await;
     store
-        .settle_turn_done("bot_1", "turn_a", "Read it.", &[], 10, 2_010)
+        .settle_turn_done(
+            &"bot_1".parse().unwrap(),
+            &"turn_a".parse().unwrap(),
+            "Read it.",
+            &[],
+            10,
+            2_010,
+        )
         .await
         .unwrap()
         .unwrap();
@@ -255,16 +266,26 @@ async fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_sta
 
     // The turn itself blocks a clean start until it ends.
     assert!(matches!(
-        store.start_clean_context("bot_1", 3_005).await.unwrap(),
+        store
+            .start_clean_context(&"bot_1".parse().unwrap(), 3_005)
+            .await
+            .unwrap(),
         Some(Err(TurnError::TurnNotSettled { .. }))
     ));
     store
-        .settle_turn_done("bot_1", "turn_b", "Done.", &[], 10, 3_010)
+        .settle_turn_done(
+            &"bot_1".parse().unwrap(),
+            &"turn_b".parse().unwrap(),
+            "Done.",
+            &[],
+            10,
+            3_010,
+        )
         .await
         .unwrap()
         .unwrap();
     store
-        .start_clean_context("bot_1", 4_000)
+        .start_clean_context(&"bot_1".parse().unwrap(), 4_000)
         .await
         .unwrap()
         .unwrap()
@@ -311,11 +332,15 @@ async fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
     store.reconcile_on_startup(2_000, "Mac").await.unwrap();
 
     let state = store
-        .load_bot_durable_state("bot_1")
+        .load_bot_durable_state(&"bot_1".parse().unwrap())
         .await
         .unwrap()
         .unwrap();
-    let card = state.cards.iter().find(|card| card.id == "card_1").unwrap();
+    let card = state
+        .cards
+        .iter()
+        .find(|card| card.id.as_str() == "card_1")
+        .unwrap();
     assert_eq!(card.version, 2);
     let approve = serde_json::json!({ "decision": "approve", "fullTextOpened": true });
     assert!(validate_card_answer("guardrail", &card.payload, &approve).is_err());

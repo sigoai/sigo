@@ -1,4 +1,5 @@
 use serde_json::Value;
+use sigo_types::id::{ToolCallId, TurnId};
 
 use super::types::{
     BotDurableState, CardStatus, ConversationItemState, DecisionCardState, ToolCallState,
@@ -6,10 +7,13 @@ use super::types::{
 };
 use crate::turns::taint::sha256_hex;
 
-pub(crate) fn short_id(prefix: &str, seed: &str) -> String {
+fn short_id<T>(prefix: &str, seed: &str) -> T
+where
+    T: TryFrom<String, Error = sigo_types::id::IdError>,
+{
     let digest = sha256_hex(seed.as_bytes());
     let short: String = digest.chars().take(12).collect();
-    format!("{prefix}_{short}")
+    T::try_from(format!("{prefix}_{short}")).expect("generated ID is valid")
 }
 
 pub(crate) fn next_item_seq(state: &BotDurableState) -> u32 {
@@ -22,11 +26,11 @@ pub(crate) fn next_item_seq(state: &BotDurableState) -> u32 {
         .saturating_add(1)
 }
 
-pub(crate) fn next_turn_message_seq(state: &BotDurableState, turn_id: &str) -> u32 {
+pub(crate) fn next_turn_message_seq(state: &BotDurableState, turn_id: &TurnId) -> u32 {
     state
         .turn_messages
         .iter()
-        .filter(|message| message.turn_id == turn_id)
+        .filter(|message| &message.turn_id == turn_id)
         .map(|message| message.seq)
         .max()
         .unwrap_or(0)
@@ -37,7 +41,7 @@ pub(crate) fn make_item(
     state: &BotDurableState,
     seq: u32,
     kind: &str,
-    turn_id: Option<&str>,
+    turn_id: Option<&TurnId>,
     payload: Value,
     created_at: i64,
 ) -> ConversationItemState {
@@ -173,7 +177,7 @@ pub(crate) fn ensure_not_terminal(turn: &TurnState, event: &'static str) -> Resu
 
 pub(crate) fn require_turn<'a>(
     state: &'a BotDurableState,
-    turn_id: &str,
+    turn_id: &TurnId,
     event: &'static str,
 ) -> Result<&'a TurnState, TurnError> {
     let turn = state.turn(turn_id).ok_or_else(|| TurnError::TurnNotFound {
@@ -209,10 +213,10 @@ pub(crate) fn effective_tainted(state: &BotDurableState, turn: &TurnState) -> bo
 )]
 pub(crate) fn make_turn_message(
     state: &BotDurableState,
-    turn_id: &str,
+    turn_id: &TurnId,
     role: &str,
     tool_name: Option<&str>,
-    tool_call_id: Option<&str>,
+    tool_call_id: Option<&ToolCallId>,
     content: &str,
     tainted: bool,
     created_at: i64,
