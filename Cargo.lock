@@ -4132,6 +4132,7 @@ dependencies = [
  "sigo-layout-client",
  "sigo-platform",
  "sigo-service-client",
+ "sigo-terminal-client",
  "sigo-types",
  "thiserror",
  "tokio",
