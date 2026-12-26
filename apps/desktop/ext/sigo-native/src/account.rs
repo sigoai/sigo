@@ -57,7 +57,7 @@ impl Default for AccountSnapshot {
             unreached_computers: Vec::new(),
             has_pending_confirmation: false,
             confirm_id: 0,
-            confirm_action_kind: String::new(),
+            confirm_action_kind: Default::default(),
             confirm_title: String::new(),
             confirm_message: String::new(),
             confirm_target: String::new(),
@@ -969,7 +969,9 @@ fn build_snapshot(
         unreached_computers: view.unreached_computers.clone(),
         has_pending_confirmation: pending.is_some(),
         confirm_id: pending.map_or(0, |p| p.id),
-        confirm_action_kind: pending.map(|p| p.action_kind.clone()).unwrap_or_default(),
+        confirm_action_kind: pending
+            .map(|p| p.action_kind.as_str().into())
+            .unwrap_or_default(),
         confirm_title: pending.map(|p| p.title.clone()).unwrap_or_default(),
         confirm_message: pending.map(|p| p.message.clone()).unwrap_or_default(),
         confirm_target: pending.map(|p| p.target.clone()).unwrap_or_default(),

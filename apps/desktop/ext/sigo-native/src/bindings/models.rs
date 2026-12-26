@@ -20,6 +20,7 @@ pub struct SigoModels;
 
 #[module]
 impl SigoModels {
+    /// Reads available models and configuration for the selected Computer and Bot.
     pub async fn get_overview(
         computer: String,
         bot_id: OptionalJsId<BotId>,
@@ -30,6 +31,7 @@ impl SigoModels {
         .await
     }
 
+    /// Reads the CLI agents installed on the selected Computer.
     pub async fn detect_cli_agents(computer: String) -> Result<DetectCliAgentsVm, ShellError> {
         model_call(&computer, |client| async move {
             client.detect_cli_agents().await
@@ -37,6 +39,7 @@ impl SigoModels {
         .await
     }
 
+    /// Updates the model targets used by a Bot.
     pub async fn update_slots(
         computer: String,
         bot_id: JsId<BotId>,
@@ -55,6 +58,7 @@ impl SigoModels {
         .await
     }
 
+    /// Connects a provider credential and returns its public metadata.
     pub async fn connect_credential(
         computer: String,
         provider: String,
@@ -77,6 +81,7 @@ impl SigoModels {
         .await
     }
 
+    /// Connects a custom endpoint and returns its public metadata.
     pub async fn connect_custom_endpoint(
         computer: String,
         base_url: String,
@@ -100,6 +105,7 @@ impl SigoModels {
         .await
     }
 
+    /// Replaces a credential without exposing the stored key.
     pub async fn replace_credential(
         computer: String,
         credential_id: JsId<CredentialId>,
@@ -120,6 +126,7 @@ impl SigoModels {
         .await
     }
 
+    /// Checks whether the credential can still be used.
     pub async fn recheck_credential(
         computer: String,
         credential_id: JsId<CredentialId>,
@@ -132,6 +139,7 @@ impl SigoModels {
         .await
     }
 
+    /// Disconnects a credential and applies any replacement target.
     pub async fn disconnect_credential(
         computer: String,
         credential_id: JsId<CredentialId>,
@@ -148,6 +156,7 @@ impl SigoModels {
         .await
     }
 
+    /// Reads the balance reported by a provider.
     pub async fn get_credential_balance(
         computer: String,
         credential_id: JsId<CredentialId>,
@@ -160,6 +169,7 @@ impl SigoModels {
         .await
     }
 
+    /// Lists models advertised by a custom endpoint.
     pub async fn discover_custom_models(
         computer: String,
         base_url: String,
@@ -179,6 +189,7 @@ impl SigoModels {
         .await
     }
 
+    /// Reads the selected Computer's current model quota.
     pub async fn get_quota(computer: String) -> Result<ModelQuotaVm, ShellError> {
         model_call(
             &computer,
@@ -187,6 +198,7 @@ impl SigoModels {
         .await
     }
 
+    /// Starts sign-in for the selected coding plan.
     pub async fn start_coding_plan_sign_in(
         computer: String,
         coding_plan: String,
@@ -253,7 +265,7 @@ mod tests {
             cli_kind: String::new(),
             effort: "high".into(),
         };
-        let snapshot = crate::bindings::models::snapshot::ModelSlotTargetVm::from(target.clone());
+        let snapshot = ModelSlotTargetVm::from(target.clone());
         assert_eq!(ModelSlotTargetInfo::from(snapshot), target);
     }
 
