@@ -145,7 +145,7 @@ impl References<'_> {
 impl<'ast> Visit<'ast> for References<'_> {
     fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
         imports("", &item.tree, &mut |_, path| {
-            self.check(&path, line(item.use_token.span))
+            self.check(&path, line(item.use_token.span));
         });
     }
 

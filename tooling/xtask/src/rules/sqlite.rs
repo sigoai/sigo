@@ -304,13 +304,13 @@ impl<'ast> Visit<'ast> for Opens<'_> {
 
     fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
         self.function_scope(&item.sig, &item.block, |checks| {
-            visit::visit_item_fn(checks, item)
+            visit::visit_item_fn(checks, item);
         });
     }
 
     fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
         self.function_scope(&item.sig, &item.block, |checks| {
-            visit::visit_impl_item_fn(checks, item)
+            visit::visit_impl_item_fn(checks, item);
         });
     }
 
@@ -457,11 +457,12 @@ struct Paths<'a> {
 
 impl<'ast> Visit<'ast> for Paths<'_> {
     fn visit_lit_str(&mut self, value: &'ast syn::LitStr) {
-        if value.value().ends_with(".sqlite")
-            || value.value().ends_with(".sqlite3")
-            || value.value().ends_with(".lock")
-        {
-            self.files.push(value.value());
+        let value = value.value();
+        if matches!(
+            value.rsplit_once('.'),
+            Some((_, "sqlite" | "sqlite3" | "lock"))
+        ) {
+            self.files.push(value);
         }
     }
 

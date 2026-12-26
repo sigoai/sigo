@@ -3,10 +3,10 @@
 mod futures;
 
 use crate::Violation;
-use crate::source::{SourceFile, Sources, line, path_text};
+use crate::source::{SourceFile, Sources, line, nested_metas, path_text};
 use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
-use syn::{Expr, ExprCall, FnArg, Pat, Signature, Stmt, Type, UseTree, Visibility};
+use syn::{Expr, ExprCall, FnArg, Pat, Signature, Stmt, Type, UseTree};
 
 pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
     let mut violations = Vec::new();
@@ -28,6 +28,7 @@ pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
                     file,
                     violations: &mut violations,
                     statement: 0,
+                    record: Record::Domain,
                     imports: Vec::new(),
                     reasons: BTreeSet::new(),
                 };
@@ -94,6 +95,7 @@ struct Checks<'a> {
     file: &'a SourceFile,
     violations: &'a mut Vec<Violation>,
     statement: usize,
+    record: Record,
     reasons: BTreeSet<usize>,
 }
 
@@ -182,18 +184,7 @@ impl Checks<'_> {
         if self.module.ids || !name.to_string().ends_with("_id") {
             return;
         }
-        let string = match ty {
-            Type::Path(path) => path
-                .path
-                .segments
-                .last()
-                .is_some_and(|segment| segment.ident == "String"),
-            Type::Reference(reference) => {
-                matches!(&*reference.elem, Type::Path(path) if path.path.is_ident("str"))
-            }
-            _ => false,
-        };
-        if string {
+        if string_id(ty) {
             self.report(line(name.span()), format!("{name} is a string ID; use a sigo-types newtype and parse at the boundary (ADR-0103 section 6)"));
         }
     }
@@ -222,9 +213,76 @@ impl Checks<'_> {
     }
 }
 
-fn visible(vis: &Visibility) -> bool {
-    matches!(vis, Visibility::Public(_))
-        || matches!(vis, Visibility::Restricted(vis) if vis.path.is_ident("crate"))
+#[derive(Clone, Copy)]
+enum Record {
+    Domain,
+    Protobuf,
+    Js,
+}
+
+impl Record {
+    fn classify(item: &syn::ItemStruct, krate: &str) -> Self {
+        let derives = item
+            .attrs
+            .iter()
+            .filter(|attr| attr.path().is_ident("derive"))
+            .filter_map(|attr| attr.meta.require_list().ok())
+            .flat_map(nested_metas)
+            .collect::<Vec<_>>();
+        let derives = |name: &str| {
+            derives
+                .iter()
+                .any(|meta| meta.path().segments.last().is_some_and(|s| s.ident == name))
+        };
+        if krate == "sigo-native" && derives("JsObject") {
+            return Self::Js;
+        }
+        if derives("Message") {
+            return Self::Protobuf;
+        }
+        Self::Domain
+    }
+
+    fn wire_field(self, field: &syn::Field) -> bool {
+        // Keep the existing public API checks even for wire records.
+        if matches!(field.vis, syn::Visibility::Public(_))
+            || matches!(&field.vis, syn::Visibility::Restricted(vis) if vis.path.is_ident("crate"))
+        {
+            return false;
+        }
+        match self {
+            Self::Domain => false,
+            Self::Js => true,
+            Self::Protobuf => field.attrs.iter().any(|attr| {
+                attr.path().is_ident("prost")
+                    && attr.meta.require_list().is_ok_and(|list| {
+                        nested_metas(list)
+                            .iter()
+                            .any(|meta| meta.path().is_ident("string"))
+                    })
+            }),
+        }
+    }
+}
+
+fn string_id(ty: &Type) -> bool {
+    match ty {
+        Type::Reference(reference) => string_id(&reference.elem),
+        Type::Group(group) => string_id(&group.elem),
+        Type::Paren(paren) => string_id(&paren.elem),
+        Type::Path(path) => {
+            let Some(segment) = path.path.segments.last() else {
+                return false;
+            };
+            match &segment.arguments {
+                syn::PathArguments::AngleBracketed(args) if segment.ident == "Option" => {
+                    matches!(args.args.first(), Some(syn::GenericArgument::Type(inner)) if string_id(inner))
+                }
+                _ => segment.ident == "String" || segment.ident == "str",
+            }
+        }
+        _ => false,
+    }
 }
 
 impl<'ast> Visit<'ast> for Checks<'_> {
@@ -261,32 +319,10 @@ impl<'ast> Visit<'ast> for Checks<'_> {
         visit::visit_item_type(self, item);
     }
 
-    fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
-        self.blocking(line(item.sig.ident.span()), &item.sig.ident.to_string());
-        if visible(&item.vis) {
-            self.signature(&item.sig);
-        }
-        visit::visit_item_fn(self, item);
-    }
-
-    fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
-        self.blocking(line(item.sig.ident.span()), &item.sig.ident.to_string());
-        if visible(&item.vis) {
-            self.signature(&item.sig);
-        }
-        visit::visit_impl_item_fn(self, item);
-    }
-
-    fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
-        for member in &item.items {
-            if let syn::TraitItem::Fn(method) = member {
-                self.blocking(line(method.sig.ident.span()), &method.sig.ident.to_string());
-                if visible(&item.vis) {
-                    self.signature(&method.sig);
-                }
-            }
-        }
-        visit::visit_item_trait(self, item);
+    fn visit_signature(&mut self, signature: &'ast Signature) {
+        self.blocking(line(signature.ident.span()), &signature.ident.to_string());
+        self.signature(signature);
+        visit::visit_signature(self, signature);
     }
 
     fn visit_path(&mut self, path: &'ast syn::Path) {
@@ -327,14 +363,19 @@ impl<'ast> Visit<'ast> for Checks<'_> {
     }
 
     fn visit_item_struct(&mut self, item: &'ast syn::ItemStruct) {
-        for field in &item.fields {
-            if visible(&field.vis)
-                && let Some(name) = &field.ident
-            {
-                self.id(name, &field.ty);
-            }
-        }
+        let previous = self.record;
+        self.record = Record::classify(item, self.krate);
         visit::visit_item_struct(self, item);
+        self.record = previous;
+    }
+
+    fn visit_field(&mut self, field: &'ast syn::Field) {
+        if !self.record.wire_field(field)
+            && let Some(name) = &field.ident
+        {
+            self.id(name, &field.ty);
+        }
+        visit::visit_field(self, field);
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
