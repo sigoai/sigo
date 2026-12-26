@@ -1,6 +1,6 @@
 //! Account and user confirmation methods on the automation socket.
 
-use super::{RpcResponse, rpc_shell_error};
+use super::{RpcResponse, rpc_shell_error, shell_response};
 use crate::account::{AccountController, SensitiveActionRequest};
 use serde_json::{Value, json};
 use sigo_account_client::ConfirmationDecision;
@@ -14,30 +14,21 @@ pub(super) async fn dispatch(
     match method {
         "account.snapshot" => RpcResponse::ok(id, json!(account.snapshot())),
         "account.signIn" => handle_account_sign_in(id, account).await,
-        "account.openBrowserAgain" => match account.open_browser_again().await {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
+        "account.openBrowserAgain" => shell_response(id, account.open_browser_again().await),
         "account.cancelSignIn" => RpcResponse::ok(id, json!(account.cancel_sign_in().await)),
         "account.signOut" => {
             let reason = params
                 .get("reason")
                 .and_then(Value::as_str)
                 .unwrap_or("user_action");
-            match account.sign_out(reason).await {
-                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-                Err(err) => rpc_shell_error(id, &err),
-            }
+            shell_response(id, account.sign_out(reason).await)
         }
         "account.mintJwt" => {
             let force_refresh = params
                 .get("forceRefresh")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            match account.mint_account_jwt(force_refresh).await {
-                Ok(jwt) => RpcResponse::ok(id, json!(jwt)),
-                Err(err) => rpc_shell_error(id, &err),
-            }
+            shell_response(id, account.mint_account_jwt(force_refresh).await)
         }
         "account.sensitiveAction" => handle_account_sensitive_action(id, params, account).await,
         "account.bridgeFrame" => handle_account_bridge_frame(id, params, account).await,
@@ -51,33 +42,23 @@ pub(super) async fn dispatch(
             let Some(address) = params.get("address").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: address", None);
             };
-            match account.switch_service_origin(address).await {
-                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-                Err(err) => rpc_shell_error(id, &err),
-            }
+            shell_response(id, account.switch_service_origin(address).await)
         }
-        "account.useOfficialServer" => match account.use_official_service().await {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "account.clearServiceSwitchError" => match account.clear_service_switch_error() {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
+        "account.useOfficialServer" => shell_response(id, account.use_official_service().await),
+        "account.clearServiceSwitchError" => {
+            shell_response(id, account.clear_service_switch_error())
+        }
         "test.confirmDialog.list" => {
             RpcResponse::ok(id, json!({ "dialogs": account.confirmation().records() }))
         }
         "test.confirmDialog.setAnswer" => handle_set_confirm_answer(id, &params, account),
         "test.confirmDialog.answer" => handle_answer_confirm_dialog(id, &params, account),
-        other => RpcResponse::err(id, -32601, format!("unknown method: {other}"), None),
+        other => RpcResponse::unknown(id, other),
     }
 }
 
 async fn handle_account_sign_in(id: Value, account: &AccountController) -> RpcResponse {
-    match account.begin_sign_in().await {
-        Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-        Err(err) => rpc_shell_error(id, &err),
-    }
+    shell_response(id, account.begin_sign_in().await)
 }
 
 async fn handle_account_sensitive_action(
@@ -215,8 +196,10 @@ fn handle_answer_confirm_dialog(
         }
     };
     let expected_id = params.get("id").and_then(Value::as_u64);
-    match account.resolve_confirmation(expected_id, confirmed) {
-        Ok(record) => RpcResponse::ok(id, json!({ "dialog": record })),
-        Err(err) => rpc_shell_error(id, &err),
-    }
+    shell_response(
+        id,
+        account
+            .resolve_confirmation(expected_id, confirmed)
+            .map(|record| json!({ "dialog": record })),
+    )
 }
