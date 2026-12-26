@@ -14,11 +14,13 @@ use herdr_client::types::{
 };
 use rusqlite::{OptionalExtension, params};
 use sigo_tasks::TaskRequirements;
+use sigo_types::id::TaskId;
 use sigo_types::report_command::{ReportCommand, shell_quote};
 use thiserror::Error;
 use tokio::time::Instant;
 
 use super::chat_hook::prepare_chat_hook;
+use super::cleanup::clean_up;
 use super::report::ReportToken;
 use super::worktree::DirectoryError;
 use super::{
@@ -26,12 +28,17 @@ use super::{
 };
 use crate::attempt_machine::{AttemptEffect, AttemptId, BotTerminal, SystemEvent, WorkDirectory};
 use crate::core_sessions::{CORE_RPC_TIMEOUT, CoreSessions};
+use crate::evidence::{Baseline, snapshot};
 use crate::store::BotStore;
 
 /// How long an agent has to say that it runs. One that ends within this time never started; one
 /// that is still there afterwards did.
 const START_WATCH: Duration = Duration::from_secs(10);
 const START_LOOK: Duration = Duration::from_millis(100);
+/// A large repository takes a while. Work without a snapshot can still be done and reported.
+const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a stopped terminal may take to end.
+const STOP_WATCH: Duration = Duration::from_secs(10);
 const COMMAND_NOT_FOUND: i32 = 127;
 const MAX_TERMINAL_NAME_CHARS: usize = 100;
 
@@ -63,14 +70,22 @@ impl AttemptExecutor for AttemptLauncher {
                     Err(NotStarted::Failed(reason)) => {
                         EffectOutcome::Saw(SystemEvent::StartFailed { attempt, reason })
                     }
+                    Err(NotStarted::NoDirectory(reason)) => {
+                        EffectOutcome::Saw(SystemEvent::NoDirectory { attempt, reason })
+                    }
                     Err(NotStarted::NotYet(why)) => not_yet(effect, &why),
                 }
             }),
             AttemptEffect::StopTerminal(terminal) => Box::pin(async move {
-                match self.stop(terminal).await {
-                    Ok(()) => EffectOutcome::Done,
-                    Err(why) => not_yet(effect, &why.to_string()),
+                if let Err(why) = self.stop(terminal).await {
+                    return not_yet(effect, &why.to_string());
                 }
+                let cleaned =
+                    clean_up(&self.attempts, &self.state_dir, &effect.task, terminal).await;
+                if let Err(error) = cleaned {
+                    tracing::warn!(task = %effect.task, %error, "Worktrees were not cleaned up");
+                }
+                EffectOutcome::Done
             }),
             _ => self.next.carry_out(effect),
         }
@@ -90,6 +105,8 @@ fn not_yet(effect: &PendingEffect, why: &str) -> EffectOutcome {
 }
 
 enum NotStarted {
+    /// There is no place to work. The text tells the owner why and what to do.
+    NoDirectory(String),
     /// It cannot start. The text tells the owner why and what to do.
     Failed(String),
     /// Nothing is decided. Look again later.
@@ -114,6 +131,8 @@ enum Unknown {
     NoCore,
     #[error("herdr-core did not answer")]
     NoAnswer,
+    #[error("the terminal does not end")]
+    StillRuns,
     #[error(transparent)]
     Core(#[from] CoreError),
     #[error(transparent)]
@@ -139,10 +158,13 @@ impl AttemptLauncher {
                 .map_err(wait_for)?
                 .pop()
         {
+            self.store_terminal(attempt, &found.address)
+                .await
+                .map_err(wait_for)?;
             return watch_start(&core, &found.address).await;
         }
 
-        let (task, driver) = self.asked_of(effect, attempt).await.map_err(wait_for)?;
+        let (task, feedback, driver) = self.asked_of(effect, attempt).await.map_err(wait_for)?;
         let agent = Agent::of_driver(&driver).ok_or_else(|| {
             NotStarted::Failed(
                 "Sigo can start only Claude Code or Codex for a Task. Choose one of them as the \
@@ -157,8 +179,12 @@ impl AttemptLauncher {
             Some(directory) => directory,
             None => worktree::prepare(&self.state_dir, attempt, directory)
                 .await
-                .map_err(|why| NotStarted::Failed(why.to_string()))?,
+                .map_err(|why| NotStarted::NoDirectory(why.to_string()))?,
         };
+        let baseline = self
+            .baseline(&effect.task, attempt, &directory)
+            .await
+            .map_err(wait_for)?;
         let token = ReportToken::new();
         let report = ReportCommand {
             program: utf8(&self.sigo_program)?,
@@ -166,9 +192,12 @@ impl AttemptLauncher {
             token: token.as_str().to_owned(),
         };
         let cwd = utf8(&directory)?;
-        let command = agent.command(&self.state_dir, &requirements::text(&task, &report));
+        let command = agent.command(
+            &self.state_dir,
+            &requirements::text(&task, &feedback, &report),
+        );
         let core_id = core.core_id().to_owned();
-        self.store_launch(attempt, Launch { core_id, directory }, token)
+        self.store_launch(attempt, Launch { core_id, directory }, baseline, token)
             .await
             .map_err(wait_for)?;
 
@@ -207,7 +236,12 @@ impl AttemptLauncher {
             ..Default::default()
         });
         match tokio::time::timeout(CORE_RPC_TIMEOUT, run).await {
-            Ok(Ok(started)) => watch_start(&core, &started.address).await,
+            Ok(Ok(started)) => {
+                self.store_terminal(attempt, &started.address)
+                    .await
+                    .map_err(wait_for)?;
+                watch_start(&core, &started.address).await
+            }
             // Core answered, so there is no terminal.
             Ok(Err(CoreError::Rpc(error))) if error.kind != CoreErrorKind::NameTaken => {
                 Err(NotStarted::Failed(format!(
@@ -232,35 +266,79 @@ impl AttemptLauncher {
             .with_id(&launch.core_id)
             .await
             .ok_or(Unknown::NoCore)?;
-        for found in find_terminals(&core, attempt).await? {
-            if found.state == TerminalState::Finished {
-                continue;
+        let deadline = Instant::now() + STOP_WATCH;
+        // Core answers a kill before the agent has ended, and until then it can still write.
+        loop {
+            let mut live = find_terminals(&core, attempt).await?;
+            live.retain(|terminal| terminal.state != TerminalState::Finished);
+            if live.is_empty() {
+                return Ok(());
             }
-            match core.terminal_kill(&found.address).await {
-                Ok(_) => {}
-                Err(CoreError::Rpc(error))
-                    if matches!(
-                        error.kind,
-                        CoreErrorKind::NotFound | CoreErrorKind::Finished
-                    ) => {}
-                Err(error) => return Err(error.into()),
+            if Instant::now() >= deadline {
+                return Err(Unknown::StillRuns);
             }
+            for terminal in live {
+                match core.terminal_kill(&terminal.address).await {
+                    Ok(_) => {}
+                    Err(CoreError::Rpc(error))
+                        if matches!(
+                            error.kind,
+                            CoreErrorKind::NotFound | CoreErrorKind::Finished
+                        ) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            tokio::time::sleep(START_LOOK).await;
         }
-        Ok(())
     }
 
-    /// What the Attempt asks for, and the coding agent of its Bot.
+    /// What `directory` holds before the agent starts. One that is known already counts: from before
+    /// a crash, from the first agent on this Task in the same directory, or from the Task that left
+    /// its Worktree to this one.
+    async fn baseline(
+        &self,
+        task: &TaskId,
+        attempt: &AttemptId,
+        directory: &Path,
+    ) -> Result<Baseline, AttemptsError> {
+        let (attempts, task, place) = (self.attempts.clone(), task.clone(), directory.to_owned());
+        let id = attempt.clone();
+        let earlier = tokio::task::spawn_blocking(move || {
+            attempts.snapshot(|conn| match Attempts::baseline_in(conn, &id)? {
+                Some(own) => Ok(Some(own)),
+                None => Attempts::first_baseline_in(conn, &task, &place),
+            })
+        })
+        .await??;
+        if let Some(earlier) = earlier {
+            return Ok(earlier);
+        }
+        let name = format!("attempts/{}/start", attempt.as_str());
+        Ok(snapshot(&self.state_dir, directory, &name, SNAPSHOT_TIMEOUT).await)
+    }
+
+    /// What the Attempt asks for, what earlier agents were asked to change, and the coding agent of
+    /// its Bot.
     async fn asked_of(
         &self,
         effect: &PendingEffect,
         attempt: &AttemptId,
-    ) -> Result<(TaskRequirements, String), AttemptsError> {
+    ) -> Result<(TaskRequirements, Vec<String>, String), AttemptsError> {
         let (attempts, bots) = (self.attempts.clone(), self.bots.clone());
         let (task, bot, attempt) = (effect.task.clone(), effect.bot.clone(), attempt.clone());
         tokio::task::spawn_blocking(move || {
             let requirements = attempts.requirements_of(&task, &attempt)?;
             let bot = bots.get_bot(bot.as_str())?.ok_or(AttemptsError::NotFound)?;
-            Ok((requirements, bot.agent_driver))
+            let feedback = attempts.snapshot(|conn| {
+                let (work, _) = attempts.read_in(conn, &task)?;
+                let earlier = work
+                    .attempts
+                    .iter()
+                    .map(|it| Attempts::feedback_in(conn, &it.id));
+                earlier.collect::<Result<Vec<_>, _>>()
+            })?;
+            let feedback = feedback.into_iter().flatten().collect();
+            Ok((requirements, feedback, bot.agent_driver))
         })
         .await?
     }
@@ -286,10 +364,30 @@ impl AttemptLauncher {
         .await?
     }
 
+    async fn store_terminal(
+        &self,
+        attempt: &AttemptId,
+        address: &str,
+    ) -> Result<(), AttemptsError> {
+        let (attempts, attempt) = (self.attempts.clone(), attempt.clone());
+        let address = address.to_owned();
+        tokio::task::spawn_blocking(move || {
+            attempts.store(move |_, tx, _| {
+                tx.execute(
+                    "UPDATE bot_attempt_launches SET terminal_id = ?2 WHERE attempt_id = ?1",
+                    params![attempt.as_str(), address],
+                )?;
+                Ok(())
+            })
+        })
+        .await?
+    }
+
     async fn store_launch(
         &self,
         attempt: &AttemptId,
         launch: Launch,
+        baseline: Baseline,
         token: ReportToken,
     ) -> Result<(), AttemptsError> {
         let (attempts, attempt) = (self.attempts.clone(), attempt.clone());
@@ -306,6 +404,7 @@ impl AttemptLauncher {
                         launch.directory.to_string_lossy()
                     ],
                 )?;
+                Attempts::set_baseline(tx, &attempt, &baseline)?;
                 token.give_to(tx, &attempt)?;
                 Ok(())
             })

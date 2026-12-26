@@ -243,7 +243,8 @@ fn checkout(repo: &Path) -> (String, String, String, Vec<PathBuf>) {
     files.sort();
     (
         git(repo, &["status", "--porcelain=v2", "--branch"]),
-        git(repo, &["for-each-ref"]),
+        // Sigo keeps its snapshots under `refs/sigo`.
+        git(repo, &["for-each-ref", "--exclude=refs/sigo"]),
         git(repo, &["reflog"]),
         files,
     )

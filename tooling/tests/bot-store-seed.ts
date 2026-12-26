@@ -80,8 +80,20 @@ export function seedPresentedTask(
     JSON.stringify({ delivered: attempt }),
     now,
   );
-  insert("INSERT INTO bot_delivery_evidence VALUES (?1, ?1, ?2, ?3)", attempt, task.summary, now);
-  insert(`INSERT INTO bot_delivery_revisions VALUES (?, 1, ?, '"open"', ?)`, id, attempt, now);
+  insert(
+    `INSERT INTO bot_delivery_evidence (id, attempt_id, summary, captured_at, changes)
+     VALUES (?1, ?1, ?2, ?3, '"no_repository"')`,
+    attempt,
+    task.summary,
+    now,
+  );
+  insert(
+    `INSERT INTO bot_delivery_revisions (task_id, number, attempt_id, review, presented_at)
+     VALUES (?, 1, ?, '"open"', ?)`,
+    id,
+    attempt,
+    now,
+  );
   store.exec("COMMIT");
   return { id };
 }

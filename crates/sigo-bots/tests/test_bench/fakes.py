@@ -112,6 +112,7 @@ class Agent:
                 self.settings = json.loads(next(args))
             elif not arg.startswith("-"):
                 self.prompt = arg
+        self.told = self.prompt  # The latest message with report commands.
         home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
         project = os.path.join(home, "projects", re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()))
         os.makedirs(project, exist_ok=True)
@@ -205,7 +206,7 @@ class Agent:
     def do_report(self, done, summary):
         """Does what the requirements say: the command as it stands there, with other words in the last quotes."""
         flag = " --done " if done else " --gave-up "
-        lines = [line for line in self.prompt.splitlines() if " attempt report " in line and flag in line]
+        lines = [line for line in self.told.splitlines() if " attempt report " in line and flag in line]
         if len(lines) != 1:
             refuse(f"the requirements have {len(lines)} commands with{flag}")
         words = summary.replace("'", "'\\''")
@@ -236,6 +237,8 @@ class Agent:
                     self.draw_field()
                     self.reports("working")
                     self.log("message", text=draft)
+                    if " attempt report " in draft:
+                        self.told = draft
                     return
                 if kind != "key":
                     draft += what

@@ -12,7 +12,7 @@ use tokio::sync::watch;
 use crate::attempt_machine::{AttemptId, WorkDirectory};
 
 /// Apart from `bot-worktrees`, which is deleted together with its Bot.
-const WORKTREES_FOLDER: &str = "attempt-worktrees";
+pub(super) const WORKTREES_FOLDER: &str = "attempt-worktrees";
 const GIT_READ_TIMEOUT: Duration = Duration::from_secs(15);
 /// A large repository takes minutes to check out.
 const GIT_ADD_TIMEOUT: Duration = Duration::from_secs(300);
@@ -163,6 +163,8 @@ async fn add_worktree(
 fn new_folder(state_dir: &Path, attempt: &AttemptId) -> io::Result<PathBuf> {
     let parent = state_dir.join(WORKTREES_FOLDER);
     sigo_store::ensure_private_dir(&parent).map_err(io::Error::other)?;
+    // One path for one place, however the state directory was named.
+    let parent = fs::canonicalize(parent)?;
     let name = sanitize_path_segment(attempt.as_str());
     let mut number = 1;
     loop {
@@ -205,7 +207,7 @@ async fn rev_parse(cwd: &Path, what: &str) -> Option<String> {
 }
 
 /// What Git gave as the reason, without its progress lines.
-fn git_words(stderr: &[u8]) -> String {
+pub(super) fn git_words(stderr: &[u8]) -> String {
     let said = String::from_utf8_lossy(stderr);
     let reason = said
         .lines()

@@ -6,6 +6,8 @@
 //! a stored effect that is handed out again.
 
 mod chat_hook;
+mod cleanup;
+mod evidence_rows;
 mod launcher;
 mod port;
 mod report;
@@ -28,8 +30,12 @@ use sigo_types::time::Clock;
 use thiserror::Error;
 use tokio::sync::watch;
 
+pub(crate) use self::cleanup::{Discarded, discard, others_work_in, was_made_by_sigo};
+pub(crate) use self::evidence_rows::{CAPTURE_EVIDENCE, KeptWorktree};
 pub(crate) use self::launcher::AttemptLauncher;
 pub use self::port::TaskPort;
+pub(crate) use self::report::Reporting;
+pub(crate) use self::requirements::{FEEDBACK_OPENING, NUDGE_OPENING, feedback_text, nudge_text};
 pub(crate) use self::rows::CREATE_ATTEMPTS;
 use self::rows::Rows;
 pub(crate) use self::runner::EffectRunner;
@@ -163,7 +169,7 @@ pub struct PendingEffect {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EffectOutcome {
     Done,
-    /// It is done, and this is what Sigo saw: `Started` or `StartFailed` of a terminal. The event
+    /// It is done, and this is what Sigo saw: `Started`, `NoDirectory` or `StartFailed`. The event
     /// is stored in the transaction that removes the effect.
     Saw(SystemEvent),
     /// It cannot happen yet, as while core cannot be reached or the agent's input holds text. The
@@ -438,6 +444,22 @@ impl Attempts {
         Ok(false)
     }
 
+    /// Whether Sigo still has to type something for `attempt`.
+    pub(crate) fn has_words_for(
+        conn: &Connection,
+        task: &TaskId,
+        attempt: &AttemptId,
+    ) -> Result<bool, AttemptsError> {
+        let pending = Rows { conn, task }.effects()?;
+        Ok(pending.iter().any(|(_, effect)| match effect {
+            AttemptEffect::GiveRequirements { attempt: told }
+            | AttemptEffect::SendFeedback { attempt: told, .. }
+            | AttemptEffect::Nudge { attempt: told }
+            | AttemptEffect::SendReply { attempt: told, .. } => told == attempt,
+            _ => false,
+        }))
+    }
+
     /// Whether a Bot terminal of `task` may run: one is held, or is still to be started or stopped.
     pub(crate) fn has_bot_terminal(
         &self,
@@ -501,15 +523,24 @@ impl Attempts {
     ) -> Result<usize, AttemptsError> {
         let mut tried = i64::MIN;
         let mut left = 0;
+        // An agent that may still run. Two must never work one Task, so the next one waits.
+        let mut may_run = false;
         while let Some(effect) = self.next_effect(task, tried).await? {
             tried = effect.id;
             if !executor.takes(&effect) {
                 continue;
             }
+            if may_run && matches!(effect.effect, AttemptEffect::StartTerminal { .. }) {
+                left += 1;
+                continue;
+            }
             match executor.carry_out(&effect).await {
                 EffectOutcome::Done => self.settle_effect(&effect, None).await?,
                 EffectOutcome::Saw(event) => self.settle_effect(&effect, Some(event)).await?,
-                EffectOutcome::NotYet => left += 1,
+                EffectOutcome::NotYet => {
+                    may_run |= matches!(effect.effect, AttemptEffect::StopTerminal(_));
+                    left += 1;
+                }
             }
         }
         Ok(left)
@@ -597,6 +628,7 @@ fn is_moot(effect: &AttemptEffect, work: &TaskWork) -> bool {
         AttemptEffect::StartTerminal { terminal, .. } => terminal.label(),
         AttemptEffect::GiveRequirements { attempt }
         | AttemptEffect::SendFeedback { attempt, .. }
+        | AttemptEffect::Nudge { attempt }
         | AttemptEffect::AllowReport { attempt, .. }
         | AttemptEffect::SendReply { attempt, .. }
         | AttemptEffect::SendGuardrailDecision { attempt, .. } => attempt,

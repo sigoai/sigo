@@ -146,7 +146,9 @@ pub enum AttemptOrigin {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum LossReason {
-    /// The Worktree, the terminal or the agent could not be started; says why.
+    /// The Worktree or the directory could not be used; says why.
+    NoDirectory(String),
+    /// The terminal or the agent could not be started; says why.
     StartFailed(String),
     TerminalGone,
 }
@@ -243,6 +245,8 @@ pub struct TaskWork {
     pub requests: Vec<AgentRequest>,
     pub failure_questions: Vec<FailureQuestion>,
     pub revisions: Vec<DeliveryRevision>,
+    /// Attempts whose agent stopped without a report and was asked for one.
+    pub nudged: BTreeSet<AttemptId>,
     pub applied: BTreeSet<EventId>,
 }
 
@@ -327,6 +331,12 @@ pub enum OwnerCommand {
         attempt: AttemptId,
         text: String,
     },
+    /// Answers the `Question` about `failed` by starting `attempt` right away.
+    RestartFailed {
+        failed: AttemptId,
+        attempt: AttemptId,
+        directory: WorkDirectory,
+    },
     DecideGuardrail {
         request: RequestId,
         decision: GuardrailDecision,
@@ -373,6 +383,11 @@ pub enum SystemEvent {
     Started {
         attempt: AttemptId,
     },
+    /// There is no place for the agent to work, so it was not started.
+    NoDirectory {
+        attempt: AttemptId,
+        reason: String,
+    },
     StartFailed {
         attempt: AttemptId,
         reason: String,
@@ -383,6 +398,7 @@ pub enum SystemEvent {
         class: RequestClass,
         judge: Judge,
     },
+    /// The agent ended its turn without a report. The second time in an Attempt the Bot looks.
     WentQuiet {
         attempt: AttemptId,
     },
@@ -466,6 +482,10 @@ pub enum AttemptEffect {
     SendFeedback {
         attempt: AttemptId,
         feedback: Feedback,
+    },
+    /// Ask the agent, which stopped without a report, to go on or to report. Once in an Attempt.
+    Nudge {
+        attempt: AttemptId,
     },
     /// Let the report command through this one time. Not a **Delegated answer**.
     AllowReport {
