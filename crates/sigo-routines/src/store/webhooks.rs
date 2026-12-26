@@ -1,9 +1,10 @@
 use super::{
     ConditionStateSnapshot, InboundDeliveryRecord, InsertRoutineProposal, OptionalExtension,
-    PushableRoutineOutput, RoutineOutputRecord, RoutineProposalRecord, RoutineStore, StoreError,
-    TriggerOneof, WebhookEndpointRecord, create_uninitialized_condition_state, decrypt_webhook_row,
-    encode_trigger_json, map_delivery_row, map_output_row, map_raw_webhook_row, params,
-    query_condition_state, query_routine_by_id, query_webhook_endpoint,
+    PushableRoutineOutput, RoutineOutputRecord, RoutineProposalRecord, RoutineStore,
+    RoutineTrigger, StoreError, WebhookEndpointRecord, create_uninitialized_condition_state,
+    decrypt_webhook_row, encode_trigger_json, map_delivery_row, map_output_row,
+    map_raw_webhook_row, params, query_condition_state, query_routine_by_id,
+    query_webhook_endpoint,
 };
 use sigo_types::id::{
     BotId, DecisionCardId, OperationId, RoutineId, RoutineProposalId, WebhookDeliveryId,
@@ -54,14 +55,14 @@ impl RoutineStore {
                     params![
                         routine_id.as_str(),
                         state.state,
-                        state.has_baseline_value.then_some(state.baseline_value),
-                        state.has_last_value.then_some(state.last_value),
-                        state.has_last_fingerprint.then_some(state.last_fingerprint),
-                        state.has_last_checked_at.then_some(state.last_checked_at),
-                        state.has_triggered_at.then_some(state.triggered_at),
-                        state.has_rearmed_at.then_some(state.rearmed_at),
+                        state.baseline_value,
+                        state.last_value,
+                        state.last_fingerprint,
+                        state.last_checked_at,
+                        state.triggered_at,
+                        state.rearmed_at,
                         state.consecutive_errors,
-                        state.has_last_error.then_some(state.last_error),
+                        state.last_error,
                         now_ms,
                     ],
                 )?;
@@ -175,11 +176,10 @@ impl RoutineStore {
                 .optional()?;
             if let Some(rid) = routine_id
                 && let Some(mut routine) = query_routine_by_id(&tx, &rid)?
-                && let Some(trigger) = routine.trigger.as_mut()
-                && let Some(TriggerOneof::Webhook(wh)) = trigger.trigger.as_mut()
+                && let RoutineTrigger::Webhook(wh) = &mut routine.trigger
             {
                 wh.relay_registered = registered;
-                let trigger_json = encode_trigger_json(trigger)?;
+                let trigger_json = encode_trigger_json(&routine.trigger)?;
                 tx.execute(
                     "UPDATE routine_routines SET trigger_json = ?1, updated_at = ?2 WHERE id = ?3",
                     params![trigger_json, now_ms, rid.as_str()],
@@ -444,18 +444,16 @@ impl RoutineStore {
                     output_text, model_slot, tainted, push_suppressed_reason, created_at
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
-                    output.id,
+                    output.id.as_str(),
                     output.routine_id.as_str(),
                     output.bot_id.as_str(),
-                    output.has_turn_id.then_some(output.turn_id.as_str()),
+                    output.turn_id.as_ref().map(sigo_types::id::TurnId::as_str),
                     output.trigger_kind,
                     output.trigger_summary,
                     output.output_text,
                     output.model_slot,
                     i32::from(output.tainted),
-                    output
-                        .has_push_suppressed_reason
-                        .then_some(output.push_suppressed_reason),
+                    output.push_suppressed_reason,
                     output.created_at,
                 ],
             )?;

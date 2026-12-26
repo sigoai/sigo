@@ -5,20 +5,17 @@ use sigo_types::id::{BotId, EnvironmentId, RoutineId, WebhookRouteId};
 
 use std::collections::HashMap;
 
+use crate::ScheduleTrigger;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sigo_protocol::routines::v1::{
-    ConditionSource, ConditionTrigger, RoutineTrigger, ScheduleTrigger, WebhookTrigger,
-    routine_trigger::Trigger as TriggerOneof,
-};
 use sigo_store::StoreError;
 use sigo_types::secret::SecretString;
 use sigo_types::time::UnixMs;
 use thiserror::Error;
 
 use crate::condition::create_uninitialized_condition_state;
-use crate::schedule::initial_next_run_at;
+use crate::schedule::{compute_next_schedule_at, initial_condition_wake};
 use crate::service::RoutinesServiceState;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -98,150 +95,46 @@ enum TriggerImportError {
     UnsupportedKind(String),
 }
 
-fn parse_routine_trigger_from_json(
-    value: &Value,
-) -> Result<(&'static str, RoutineTrigger), TriggerImportError> {
+// Older bundles allow missing fields. Only the timing fields are needed here, and
+// the original JSON, including any unknown fields, is stored below.
+fn imported_wake(
+    entry: &RoutineMigrationEntry,
+    now: UnixMs,
+) -> Result<(&'static str, Option<i64>), TriggerImportError> {
+    let value = &entry.trigger;
     let kind = value
         .get("kind")
         .and_then(Value::as_str)
         .ok_or(TriggerImportError::MissingKind)?;
-    match kind {
+    let wake = match kind {
         "schedule" => {
-            let schedule_kind = value
-                .get("scheduleKind")
-                .and_then(Value::as_str)
-                .unwrap_or("interval")
-                .to_owned();
-            let interval_ms = value.get("intervalMs").and_then(Value::as_i64);
-            let cron = value
-                .get("cron")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let timezone = value
-                .get("timezone")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            Ok((
-                "schedule",
-                RoutineTrigger {
-                    trigger: Some(TriggerOneof::Schedule(ScheduleTrigger {
-                        schedule_kind,
-                        has_interval_ms: interval_ms.is_some(),
-                        interval_ms: interval_ms.unwrap_or(0),
-                        cron,
-                        timezone,
-                    })),
-                },
-            ))
+            let schedule = ScheduleTrigger {
+                schedule_kind: value
+                    .get("scheduleKind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("interval")
+                    .to_owned(),
+                interval_ms: value.get("intervalMs").and_then(Value::as_i64),
+                cron: value
+                    .get("cron")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                timezone: String::new(),
+            };
+            ("schedule", compute_next_schedule_at(&schedule, now))
         }
         "condition" => {
-            let src = value.get("source").and_then(Value::as_object);
-            let source_kind = src
-                .and_then(|s| s.get("sourceKind"))
-                .and_then(Value::as_str)
-                .unwrap_or("repository")
-                .to_owned();
-            let args_json = src
-                .and_then(|s| s.get("args"))
-                .and_then(|v| serde_json::to_string(v).ok())
-                .unwrap_or_else(|| "{}".to_owned());
-            let source = ConditionSource {
-                source_kind,
-                repo_path: src
-                    .and_then(|s| s.get("repoPath"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                metric: src
-                    .and_then(|s| s.get("metric"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                connection_id: src
-                    .and_then(|s| s.get("connectionId"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                tool_name: src
-                    .and_then(|s| s.get("toolName"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                args_json,
-            };
-            let operator = value
-                .get("operator")
-                .and_then(Value::as_str)
-                .unwrap_or("changed")
-                .to_owned();
-            let threshold = value.get("threshold").and_then(Value::as_f64);
-            let rearm_threshold = value.get("rearmThreshold").and_then(Value::as_f64);
-            let poll_interval_ms = value
+            let poll = value
                 .get("pollIntervalMs")
                 .and_then(Value::as_i64)
                 .unwrap_or(300_000);
-            Ok((
-                "condition",
-                RoutineTrigger {
-                    trigger: Some(TriggerOneof::Condition(ConditionTrigger {
-                        source: Some(source),
-                        operator,
-                        has_threshold: threshold.is_some(),
-                        threshold: threshold.unwrap_or(0.0),
-                        has_rearm_threshold: rearm_threshold.is_some(),
-                        rearm_threshold: rearm_threshold.unwrap_or(0.0),
-                        poll_interval_ms,
-                    })),
-                },
-            ))
+            ("condition", initial_condition_wake(&entry.id, poll, now))
         }
-        "webhook" => {
-            let route_id = value
-                .get("routeId")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let masked_url = value
-                .get("maskedUrl")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let hmac_header = value
-                .get("hmacHeader")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let hmac_algorithm = value
-                .get("hmacAlgorithm")
-                .and_then(Value::as_str)
-                .unwrap_or("sha256")
-                .to_owned();
-            let has_hmac_secret = value
-                .get("hasHmacSecret")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let relay_registered = value
-                .get("relayRegistered")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
-            Ok((
-                "webhook",
-                RoutineTrigger {
-                    trigger: Some(TriggerOneof::Webhook(WebhookTrigger {
-                        route_id,
-                        masked_url,
-                        hmac_header,
-                        hmac_algorithm,
-                        has_hmac_secret,
-                        relay_registered,
-                    })),
-                },
-            ))
-        }
-        other => Err(TriggerImportError::UnsupportedKind(other.to_owned())),
-    }
+        "webhook" => ("webhook", None),
+        other => return Err(TriggerImportError::UnsupportedKind(other.to_owned())),
+    };
+    Ok((wake.0, wake.1.filter(|_| entry.enabled).map(|time| time.0)))
 }
 
 impl RoutinesServiceState {
@@ -275,11 +168,8 @@ impl RoutinesServiceState {
                 params![entry.id.as_str()],
             )?;
 
-            let (trigger_kind, parsed_trigger) = parse_routine_trigger_from_json(&entry.trigger)
+            let (trigger_kind, next_run_at) = imported_wake(entry, UnixMs(timestamp))
                 .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-            let next_run_at =
-                initial_next_run_at(&entry.id, &parsed_trigger, entry.enabled, UnixMs(timestamp))
-                    .map(|t| t.0);
 
             let mut stored_trigger = entry.trigger.clone();
             if trigger_kind == "webhook"

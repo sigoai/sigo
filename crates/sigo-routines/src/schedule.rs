@@ -5,9 +5,7 @@ use sigo_types::id::RoutineId;
 
 use std::collections::BTreeSet;
 
-use sigo_protocol::routines::v1::{
-    RoutineTrigger, ScheduleTrigger, routine_trigger::Trigger as TriggerOneof,
-};
+use crate::{ConditionSource, RoutineTrigger, ScheduleTrigger};
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::time::UnixMs;
@@ -184,10 +182,9 @@ impl IntoDomainError for ScheduleError {
 pub fn validate_schedule_trigger(trigger: &ScheduleTrigger) -> Result<(), ScheduleError> {
     match trigger.schedule_kind.as_str() {
         "interval" => {
-            if !trigger.has_interval_ms
-                || trigger.interval_ms < MIN_ROUTINE_INTERVAL_MS
-                || trigger.interval_ms > MAX_SCHEDULE_INTERVAL_MS
-            {
+            if !trigger.interval_ms.is_some_and(|ms| {
+                (MIN_ROUTINE_INTERVAL_MS..=MAX_SCHEDULE_INTERVAL_MS).contains(&ms)
+            }) {
                 return Err(ScheduleError::Interval);
             }
             Ok(())
@@ -263,11 +260,7 @@ fn dow_from_days(days: i64) -> u32 {
 /// Returns `None` if a cron expression has no matching calendar date within 4 years.
 pub fn compute_next_schedule_at(trigger: &ScheduleTrigger, after_ms: UnixMs) -> Option<UnixMs> {
     if trigger.schedule_kind == "interval" {
-        let interval = if trigger.has_interval_ms {
-            trigger.interval_ms
-        } else {
-            60_000
-        };
+        let interval = trigger.interval_ms.unwrap_or(60_000);
         return after_ms.0.checked_add(interval).map(UnixMs);
     }
     let parsed = parse_cron_expression(&trigger.cron)?;
@@ -350,27 +343,34 @@ pub fn initial_next_run_at(
     if !enabled {
         return None;
     }
-    match trigger.trigger.as_ref()? {
-        TriggerOneof::Schedule(sched) => compute_next_schedule_at(sched, now_ms),
-        TriggerOneof::Condition(cond) => {
-            let poll = if cond.poll_interval_ms >= MIN_ROUTINE_INTERVAL_MS {
-                cond.poll_interval_ms
-            } else {
-                DEFAULT_CONDITION_POLL_INTERVAL_MS
-            };
-            now_ms
-                .0
-                .checked_add(compute_stagger_offset_ms(routine_id, poll))
-                .map(UnixMs)
+    match trigger {
+        RoutineTrigger::Schedule(sched) => compute_next_schedule_at(sched, now_ms),
+        RoutineTrigger::Condition(cond) => {
+            initial_condition_wake(routine_id, cond.poll_interval_ms, now_ms)
         }
-        TriggerOneof::Webhook(_) => None,
+        RoutineTrigger::Webhook(_) => None,
     }
+}
+
+pub(crate) fn initial_condition_wake(
+    routine_id: &RoutineId,
+    poll_interval_ms: i64,
+    now: UnixMs,
+) -> Option<UnixMs> {
+    let poll = if poll_interval_ms >= MIN_ROUTINE_INTERVAL_MS {
+        poll_interval_ms
+    } else {
+        DEFAULT_CONDITION_POLL_INTERVAL_MS
+    };
+    now.0
+        .checked_add(compute_stagger_offset_ms(routine_id, poll))
+        .map(UnixMs)
 }
 
 /// Formats a concise human-readable summary of a Routine trigger matching TS `formatTriggerSummary`.
 pub fn format_trigger_summary(trigger: &RoutineTrigger) -> String {
-    match trigger.trigger.as_ref() {
-        Some(TriggerOneof::Schedule(sched)) => {
+    match trigger {
+        RoutineTrigger::Schedule(sched) => {
             if sched.schedule_kind == "cron" && !sched.cron.is_empty() {
                 let tz = if !sched.timezone.is_empty() && sched.timezone != "UTC" {
                     format!(" ({})", sched.timezone)
@@ -379,11 +379,7 @@ pub fn format_trigger_summary(trigger: &RoutineTrigger) -> String {
                 };
                 return format!("Cron {}{tz}", sched.cron);
             }
-            let ms = if sched.has_interval_ms {
-                sched.interval_ms
-            } else {
-                3_600_000
-            };
+            let ms = sched.interval_ms.unwrap_or(3_600_000);
             if ms >= 86_400_000 && ms % 86_400_000 == 0 {
                 let days = ms / 86_400_000;
                 return if days == 1 {
@@ -412,7 +408,7 @@ pub fn format_trigger_summary(trigger: &RoutineTrigger) -> String {
             let secs = (ms.saturating_add(500) / 1000).max(1);
             format!("Every {secs}s")
         }
-        Some(TriggerOneof::Condition(cond)) => {
+        RoutineTrigger::Condition(cond) => {
             let op_label = match cond.operator.as_str() {
                 "gt" => ">",
                 "gte" => ">=",
@@ -421,23 +417,20 @@ pub fn format_trigger_summary(trigger: &RoutineTrigger) -> String {
                 "increased" => "+=",
                 _ => "changed",
             };
-            let source_label = match cond.source.as_ref() {
-                Some(src) if src.source_kind == "repository" => format!("repo {}", src.metric),
-                Some(src) => format!("{} ({})", src.tool_name, src.metric),
-                None => "condition".to_owned(),
+            let source_label = match &cond.source {
+                ConditionSource::Repository { metric, .. } => format!("repo {metric}"),
+                ConditionSource::Connector {
+                    tool_name, metric, ..
+                } => format!("{tool_name} ({metric})"),
             };
             if cond.operator == "changed" {
                 format!("{source_label} changes")
             } else {
-                let threshold = if cond.has_threshold {
-                    cond.threshold
-                } else {
-                    0.0
-                };
+                let threshold = cond.threshold.unwrap_or_default();
                 format!("{source_label} {op_label} {threshold}")
             }
         }
-        Some(TriggerOneof::Webhook(wh)) => {
+        RoutineTrigger::Webhook(wh) => {
             let hmac_note = if wh.has_hmac_secret {
                 " · HMAC verified"
             } else {
@@ -450,7 +443,6 @@ pub fn format_trigger_summary(trigger: &RoutineTrigger) -> String {
             };
             format!("{preview}{hmac_note}")
         }
-        None => "Unknown trigger".to_owned(),
     }
 }
 
@@ -463,8 +455,7 @@ mod tests {
     fn cron_trigger(expr: &str) -> ScheduleTrigger {
         ScheduleTrigger {
             schedule_kind: "cron".to_owned(),
-            has_interval_ms: false,
-            interval_ms: 0,
+            interval_ms: None,
             cron: expr.to_owned(),
             timezone: "UTC".to_owned(),
         }
@@ -512,8 +503,7 @@ mod tests {
     fn interval_schedule_and_stagger_offset_match_contract() {
         let sched = ScheduleTrigger {
             schedule_kind: "interval".to_owned(),
-            has_interval_ms: true,
-            interval_ms: 3_500,
+            interval_ms: Some(3_500),
             cron: String::new(),
             timezone: String::new(),
         };
