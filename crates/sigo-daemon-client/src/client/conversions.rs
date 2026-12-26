@@ -14,10 +14,8 @@ pub struct LocalAccountLink {
     pub account_id: AccountId,
 }
 
-impl TryFrom<LinkedAccountInfo> for LocalAccountLink {
-    type Error = LocalClientError;
-
-    fn try_from(value: LinkedAccountInfo) -> Result<Self, Self::Error> {
+impl LocalAccountLink {
+    pub(super) fn from_wire(value: LinkedAccountInfo) -> Result<Self, LocalClientError> {
         Ok(Self {
             service: value.service,
             account_id: value
@@ -43,10 +41,8 @@ pub struct PendingDeviceApproval {
     pub expires_at_ms: i64,
 }
 
-impl TryFrom<PendingApproval> for PendingDeviceApproval {
-    type Error = LocalClientError;
-
-    fn try_from(value: PendingApproval) -> Result<Self, Self::Error> {
+impl PendingDeviceApproval {
+    pub(super) fn from_wire(value: PendingApproval) -> Result<Self, LocalClientError> {
         Ok(Self {
             device_id: value
                 .device_id

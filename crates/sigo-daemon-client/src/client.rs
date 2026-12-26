@@ -241,7 +241,7 @@ impl LocalDaemonClient {
             .await
             .map_err(map_rpc_error)?
             .linked
-            .map(TryInto::try_into)
+            .map(LocalAccountLink::from_wire)
             .transpose()
     }
 
@@ -264,7 +264,7 @@ impl LocalDaemonClient {
             .await
             .map_err(map_rpc_error)?
             .linked
-            .map(TryInto::try_into)
+            .map(LocalAccountLink::from_wire)
             .transpose()
     }
 
@@ -322,7 +322,9 @@ impl LocalDaemonClient {
             }),
             Some(AddDeviceCodeState::Pending) => response
                 .approval
-                .map(|approval| approval.try_into().map(OwnerAddDeviceStatus::Pending))
+                .map(|approval| {
+                    PendingDeviceApproval::from_wire(approval).map(OwnerAddDeviceStatus::Pending)
+                })
                 .transpose()?
                 .ok_or_else(|| {
                     LocalClientError::Rpc("The pending request has no approval details".into())
