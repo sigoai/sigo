@@ -58,8 +58,10 @@ test.each([
   ["an address without TLS", (c) => (c[0].serverUrl = "http://example.com/mcp"), /serverUrl/],
   ["an unknown way to sign in", (c) => (c[0].signIn = ["password"]), /signIn/],
   ["no way to sign in", (c) => (c[0].signIn = []), /signIn/],
+  ["a code without its addresses", (c) => delete c[0].deviceSignIn, /deviceSignIn/],
+  ["a client secret", (c) => (c[0].deviceSignIn.clientSecret = "x"), /deviceSignIn/],
   ["an unknown category", (c) => (c[0].category = "misc"), /category/],
-  ["own writes without a reason", (c) => (c[0].ownWriteTools = ["star"]), /ownWriteBasis/],
+  ["own writes without a reason", (c) => delete c[0].ownWriteBasis, /ownWriteBasis/],
   ["an unknown field", (c) => (c[0].secret = "x"), /unknown field "secret"/],
 ])("refuses %s", (_name, edit, problem) => {
   const violations = checkConnectorCatalog(workspace(edit));

@@ -85,11 +85,23 @@ async fn request_tokens(
     session: &OAuthSession,
     grant: &[(&str, &str)],
 ) -> Result<IssuedTokens, OAuthError> {
+    read_tokens(send_grant(http, session, grant).await?)
+}
+
+pub(super) async fn send_grant(
+    http: &ConnectorHttpClient,
+    session: &OAuthSession,
+    grant: &[(&str, &str)],
+) -> Result<JsonReply, ConnectorHttpError> {
     let mut form = grant.to_vec();
-    form.push(("resource", &session.resource));
-    let reply = post_as_client(http, session, &session.token_endpoint, &form).await?;
-    // GitHub sends its errors with `200`.
-    if !(200..300).contains(&reply.status) || reply.body.get("error").is_some() {
+    if let Some(resource) = &session.resource {
+        form.push(("resource", resource));
+    }
+    post_as_client(http, session, &session.token_endpoint, &form).await
+}
+
+pub(super) fn read_tokens(reply: JsonReply) -> Result<IssuedTokens, OAuthError> {
+    if reply.is_refused() {
         return Err(OAuthError::from_reply(&reply));
     }
     let reply: TokenReply = serde_json::from_value(reply.body)
@@ -142,6 +154,6 @@ async fn post_as_client(
     clippy::cast_possible_truncation,
     reason = "a float cast saturates, and no token lasts that long"
 )]
-fn seconds_to_ms(seconds: f64) -> i64 {
+pub(super) fn seconds_to_ms(seconds: f64) -> i64 {
     (seconds.max(0.0) * 1000.0).round() as i64
 }

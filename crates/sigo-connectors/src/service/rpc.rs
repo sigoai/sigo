@@ -6,10 +6,12 @@ use super::{
     ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectorsService,
     ConnectorsServiceState, ConversationKind, DisconnectConnectorRequest,
     DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
-    ListConnectorsRequest, ListConnectorsResponse, RefreshMcpServerRequest,
-    RefreshMcpServerResponse, RemoveMcpServerRequest, RemoveMcpServerResponse, RpcAuthorizer,
-    SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorOAuthRequest,
-    StartConnectorOAuthResponse, Trailer, WorkbenchCall, internal_err,
+    ListConnectorsRequest, ListConnectorsResponse, PollConnectorDeviceSignInRequest,
+    PollConnectorDeviceSignInResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
+    RemoveMcpServerRequest, RemoveMcpServerResponse, RpcAuthorizer, SetConnectionGrantRequest,
+    SetConnectionGrantResponse, StartConnectorDeviceSignInRequest,
+    StartConnectorDeviceSignInResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
+    Trailer, WorkbenchCall, internal_err,
 };
 
 /// Generated RPC service adapter for `sigo.connectors.v2.ConnectorsService`.
@@ -55,6 +57,24 @@ where
     ) -> Result<CompleteConnectorOAuthResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
         self.state.complete_oauth(request).await
+    }
+
+    async fn start_connector_device_sign_in(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: StartConnectorDeviceSignInRequest,
+    ) -> Result<StartConnectorDeviceSignInResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.start_device_sign_in(request).await
+    }
+
+    async fn poll_connector_device_sign_in(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: PollConnectorDeviceSignInRequest,
+    ) -> Result<PollConnectorDeviceSignInResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.poll_device_sign_in(request).await
     }
 
     async fn connect_connector_token(

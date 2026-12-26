@@ -8,15 +8,15 @@ use url::Url;
 use super::add_server::{AddError, host_of, token_required};
 use super::connections::check_sign_in_request;
 use super::{
-    CatalogEntry, CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse,
-    ConnectorHttpError, ConnectorsServiceState, PendingSignIn, SignInRequest, SignInTarget,
-    StartConnectorOAuthRequest, StartConnectorOAuthResponse, StatusCode, StoredConnectionSecret,
-    Trailer, codes, internal_err, invalid_request,
+    CatalogEntry, CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse, ConnectionGrant,
+    ConnectionView, ConnectorHttpError, ConnectorsServiceState, PendingSignIn, SignInRequest,
+    SignInTarget, StartConnectorOAuthRequest, StartConnectorOAuthResponse, StatusCode,
+    StoredConnectionSecret, Trailer, codes, internal_err, invalid_request,
 };
 use crate::config::AccountService;
 use crate::oauth::{
-    Authorization, OAuthClient, OAuthError, SignInOffer, discover, error_code, exchange_code,
-    generate_secret, register,
+    Authorization, IssuedTokens, OAuthClient, OAuthError, OAuthSession, SignInOffer, discover,
+    error_code, exchange_code, generate_secret, register,
 };
 
 /// Time to sign in on the page of the service, a second factor included.
@@ -257,7 +257,28 @@ impl ConnectorsServiceState {
                 )));
             }
         };
-        let scopes = tokens.scopes.unwrap_or(authorization.scopes);
+        let Authorization {
+            session, scopes, ..
+        } = authorization;
+        let (connection, grant) = self
+            .save_issued_tokens(target, &name, session, tokens, scopes)
+            .await?;
+        Ok(CompleteConnectorOAuthResponse {
+            connection: Some(connection),
+            grant,
+        })
+    }
+
+    /// Saves the connection that the tokens of a finished sign-in make or repair.
+    pub(super) async fn save_issued_tokens(
+        &self,
+        target: SignInTarget,
+        name: &str,
+        session: OAuthSession,
+        tokens: IssuedTokens,
+        asked_scopes: Vec<String>,
+    ) -> Result<(ConnectionView, Option<ConnectionGrant>), Trailer> {
+        let scopes = tokens.scopes.unwrap_or(asked_scopes);
         let now_ms = self.clock.now().0;
         let secret = StoredConnectionSecret {
             access_token: Some(tokens.access_token),
@@ -267,14 +288,14 @@ impl ConnectorsServiceState {
                 .expires_in_ms
                 .map(|lasts| now_ms.saturating_add(lasts)),
             bearer_token: None,
-            oauth: Some(authorization.session),
+            oauth: Some(session),
         };
         let no_tools = || {
             sign_in_failed(format!(
                 "{name} signed you in, but did not list its tools. Nothing was changed. Try again."
             ))
         };
-        let (connection, grant) = match target {
+        match target {
             SignInTarget::Catalog(request) => {
                 let entry = self.require_catalog_entry(&request.connector_id)?;
                 self.save_sign_in(entry, request, secret, scopes)
@@ -282,7 +303,7 @@ impl ConnectorsServiceState {
                     .map_err(|error| match error.domain_code.as_str() {
                         codes::AUTH_FAILED | codes::UPSTREAM_ERROR => no_tools(),
                         _ => error,
-                    })?
+                    })
             }
             SignInTarget::Server(server) => self
                 .save_server(server, Some(secret), scopes)
@@ -290,16 +311,12 @@ impl ConnectorsServiceState {
                 .map_err(|error| match error {
                     AddError::Refused => no_tools(),
                     AddError::Other(error) => error,
-                })?,
-        };
-        Ok(CompleteConnectorOAuthResponse {
-            connection: Some(connection),
-            grant,
-        })
+                }),
+        }
     }
 }
 
-fn invalid_state(message: &str) -> Trailer {
+pub(super) fn invalid_state(message: &str) -> Trailer {
     Trailer::error(
         StatusCode::InvalidArgument,
         codes::INVALID_OAUTH_STATE,
@@ -307,7 +324,7 @@ fn invalid_state(message: &str) -> Trailer {
     )
 }
 
-fn sign_in_failed(message: String) -> Trailer {
+pub(super) fn sign_in_failed(message: String) -> Trailer {
     Trailer::error(
         StatusCode::FailedPrecondition,
         codes::SIGN_IN_FAILED,
@@ -315,7 +332,7 @@ fn sign_in_failed(message: String) -> Trailer {
     )
 }
 
-fn cannot_sign_in(service: Service<'_>) -> Trailer {
+pub(super) fn cannot_sign_in(service: Service<'_>) -> Trailer {
     let Service::Catalog(entry) = service else {
         return token_required();
     };
@@ -327,10 +344,7 @@ fn cannot_sign_in(service: Service<'_>) -> Trailer {
     Trailer::error(
         StatusCode::FailedPrecondition,
         codes::UNSUPPORTED,
-        format!(
-            "Sigo cannot sign in to {} in the browser.{instead}",
-            entry.name
-        ),
+        format!("Sigo cannot sign in to {} this way.{instead}", entry.name),
     )
 }
 

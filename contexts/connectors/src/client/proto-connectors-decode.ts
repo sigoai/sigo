@@ -11,9 +11,11 @@ import type {
   ListConnectorsResponse as ProtoListConnectorsResponse,
   McpFrozenManifest as ProtoMcpFrozenManifest,
   McpManifestDiff as ProtoMcpManifestDiff,
+  PollConnectorDeviceSignInResponse as ProtoPollConnectorDeviceSignInResponse,
   RefreshMcpServerResponse as ProtoRefreshMcpServerResponse,
   RemoveMcpServerResponse as ProtoRemoveMcpServerResponse,
   SetConnectionGrantResponse as ProtoSetConnectionGrantResponse,
+  StartConnectorDeviceSignInResponse as ProtoStartConnectorDeviceSignInResponse,
   StartConnectorOAuthResponse as ProtoStartConnectorOAuthResponse,
 } from "@sigo/daemon-protocol";
 import { z } from "zod";
@@ -27,7 +29,9 @@ import {
   executeConnectorToolResponseSchema,
   mcpFrozenManifestSchema,
   mcpManifestDiffSchema,
+  pollConnectorDeviceSignInResponseSchema,
   removeMcpServerResponseSchema,
+  startConnectorDeviceSignInResponseSchema,
   startConnectorOAuthResponseSchema,
   type AddMcpServerResponse,
   type ApproveMcpDriftResponse,
@@ -41,9 +45,11 @@ import {
   type ListConnectorsResponse,
   type McpFrozenManifest,
   type McpManifestDiff,
+  type PollConnectorDeviceSignInResponse,
   type RefreshMcpServerResponse,
   type RemoveMcpServerResponse,
   type SetConnectionGrantResponse,
+  type StartConnectorDeviceSignInResponse,
   type StartConnectorOAuthResponse,
 } from "../contract.ts";
 
@@ -71,6 +77,7 @@ export function decodeProtoCatalogEntry(proto: ProtoConnectorCatalogEntry): Conn
     serverUrl: proto.serverUrl,
     signIn: proto.signIn,
     ownWriteTools: proto.ownWriteTools,
+    ...(proto.accessUrl !== undefined && { accessUrl: proto.accessUrl }),
   });
 }
 
@@ -183,6 +190,40 @@ export function decodeProtoCompleteOAuthResponse(
   return {
     connection: decodeProtoConnectionView(proto.connection),
     ...(proto.grant !== undefined && { grant: decodeProtoConnectionGrant(proto.grant) }),
+  };
+}
+
+export function decodeProtoStartDeviceSignInResponse(
+  proto: ProtoStartConnectorDeviceSignInResponse,
+): StartConnectorDeviceSignInResponse {
+  return startConnectorDeviceSignInResponseSchema.parse({
+    signInId: proto.signInId,
+    userCode: proto.userCode,
+    verificationUrl: proto.verificationUrl,
+    expiresAt: proto.expiresAt,
+    retryAfterMs: proto.retryAfterMs,
+  });
+}
+
+export function decodeProtoPollDeviceSignInResponse(
+  proto: ProtoPollConnectorDeviceSignInResponse,
+): PollConnectorDeviceSignInResponse {
+  const { outcome } = proto;
+  if (outcome.case === "waiting") {
+    return pollConnectorDeviceSignInResponseSchema.parse({
+      status: "waiting",
+      retryAfterMs: outcome.value.retryAfterMs,
+    });
+  }
+  if (!outcome.value?.connection) {
+    throw new Error("PollConnectorDeviceSignInResponse omitted its outcome.");
+  }
+  const { connection, grant, chooseAccessRetryAfterMs } = outcome.value;
+  return {
+    status: "done",
+    connection: decodeProtoConnectionView(connection),
+    ...(grant !== undefined && { grant: decodeProtoConnectionGrant(grant) }),
+    ...(chooseAccessRetryAfterMs !== undefined && { chooseAccessRetryAfterMs }),
   };
 }
 

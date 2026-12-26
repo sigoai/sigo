@@ -339,6 +339,7 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       const add = connectors.getByRole("button", { name: "Add a connector" });
       await add.click({ timeout: 15_000 });
       await dialog.getByRole("button", { name: "Connect GitHub" }).click();
+      await dialog.getByRole("button", { name: "Use a token instead" }).click();
       await dialog.getByLabel("Token").fill("gho_browser_secret_851");
       await dialog.getByRole("button", { name: /^Connect/ }).click();
       const githubRow = connectors.locator('[data-connector-id="github"]');
@@ -364,6 +365,7 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       await homePanel.getByRole("tab", { name: "Settings" }).click();
       await expect(githubRow).toContainText("Sign-in expired", { timeout: 15_000 });
       await githubRow.getByRole("button", { name: "Reconnect GitHub" }).click();
+      await dialog.getByRole("button", { name: "Use a token instead" }).click();
       await dialog.getByLabel("Token").fill("gho_browser_secret_851");
       await dialog.getByRole("button", { name: /^Connect/ }).click();
       await expect(githubRow).toContainText("octocat · Connected", { timeout: 10_000 });

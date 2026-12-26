@@ -29,7 +29,7 @@ A connection is kept on an ordinary computer. Connections on a Cloud computer ar
 - **One row for each connection**: the mark and name of the service, under it the account and the state, at the right what the Bot may do: `Read and write` or `Read only`.
 - **The state is always written**, `Connected` too, in quiet text. This is an exception to rule W3: people come here to ask whether it works.
 - **The button that fixes a row is on the row**: `Sign-in expired` has `Reconnect`, `Changed` has `Review`. Only `Sign-in expired` is in `danger`. `Computer offline` has one note above the list with `Try again`, because the rows share one cause; the rows are quiet and cannot be pressed.
-- **The level is a menu**: `Read and write`, `Read only`, `Use another account…`, `Turn off`, each level with one line that says what it means.
+- **The level is a menu**: `Read and write`, `Read only`, `Use another account…`, `Turn off`, each level with one line that says what it means. GitHub also has `Choose repositories…`, which opens the page of Sigo's app there.
 - **A server added by URL has no `Read only`.** Each of its tools asks every time, so nothing would be left to use.
 - **What the computer is signed in to and this Bot does not use** is one folded row, `Off`, with its count. Opened, each has `Turn on`.
 - **`Turn on` gives `Read and write`**, like connecting does, without a question. If the Bot used another account of that service, that one goes off, and the row says so.
@@ -43,7 +43,7 @@ A connection is kept on an ordinary computer. Connections on a Cloud computer ar
 - **Nothing is asked in Sigo before the browser opens.** The dialog says where to go on and waits; when the sign-in ends well it closes by itself and the new row is lit for a moment. Nobody presses `Done`.
 - **The dots between the service and the computer** show which way the sign-in goes. They run while Sigo waits, are full while it is saved, and stop short when it did not arrive. With reduced motion they stand still.
 - **It did not work** has one title, `Linear is not connected`, says `Nothing was changed`, and has `Try again`: cancelled, failed (with the words of the service), or the computer went away.
-- **GitHub** shows its code large, and one button copies it and opens GitHub. The address is written out, because it can be entered on any device. A code that ran out has `Get a new code`. If GitHub shares no repository yet, the next step is `Choose repositories`. `Use a token instead` stays at the left.
+- **GitHub** shows its code large, and one button copies it and opens GitHub. The address is written out, because it can be entered on any device. A code that ran out has `Get a new code`. Signing in does not share repositories: GitHub asks for them when Sigo's app is installed. If it is installed nowhere, the next step is `Choose repositories`. The connection works already, so its way out is `Not now` and not `Cancel`. `Use a token instead` stays at the left.
 
 ### Add by URL
 

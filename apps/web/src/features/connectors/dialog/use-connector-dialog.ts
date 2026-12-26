@@ -31,6 +31,8 @@ export type ConnectorStep =
       /** Only for a service that also takes a token. */
       readonly withToken?: SignInTarget | undefined;
     }
+  /** Signing in with a code that is entered on a page of the service, on any device. */
+  | { readonly name: "code"; readonly target: SignInTarget }
   | {
       readonly name: "token";
       readonly target: SignInTarget;
@@ -65,6 +67,8 @@ export interface MadeConnection {
 export interface ConnectorDialogFlow {
   readonly api: ConnectorsApi;
   readonly place: ConnectorPlace;
+  /** The Bot that a new connection is for. */
+  readonly botId: string | undefined;
   readonly step: ConnectorStep | undefined;
   readonly browser: BrowserSignIn;
   readonly openCatalog: () => void;
@@ -72,6 +76,8 @@ export interface ConnectorDialogFlow {
   readonly signIn: (target: SignInTarget) => void;
   readonly reconnect: (row: ConnectionRow) => void;
   readonly review: (row: ConnectionRow) => void;
+  /** The code was entered, and nothing is left to choose. */
+  readonly codeEntered: (connection: ConnectionView) => void;
   readonly chooseToken: (target: SignInTarget) => void;
   readonly connectToken: (target: SignInTarget, token: string) => void;
   readonly addByUrl: () => void;
@@ -171,8 +177,9 @@ export function useConnectorDialog({
   function signIn(target: SignInTarget) {
     const { entry, reconnect: again } = target;
     remember();
-    if (entry.signIn[0] !== "oauth") {
-      go({ name: "token", target });
+    const [method] = entry.signIn;
+    if (method !== "oauth") {
+      go({ name: method === "device_code" ? "code" : "token", target });
       return;
     }
     go({
@@ -306,6 +313,7 @@ export function useConnectorDialog({
   return {
     api,
     place,
+    botId: bot?.id,
     step,
     browser,
     openCatalog: () => void go({ name: "catalog" }),
@@ -315,6 +323,7 @@ export function useConnectorDialog({
       remember();
       read(connection, false);
     },
+    codeEntered: (connection) => void arrive(connection, stillHere()),
     chooseToken: (target) => void go({ name: "token", target }),
     connectToken,
     addByUrl,

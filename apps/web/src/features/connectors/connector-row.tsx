@@ -20,6 +20,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
+import { openBeside } from "../account/page-location.ts";
 import { BOT_SETTINGS_PILL_ACTION_CLASS } from "../bots/bot-settings-section.tsx";
 
 /**
@@ -183,6 +184,7 @@ export function ConnectorLevelMenu({
   readonly onUseAnother?: (() => void) | undefined;
 }) {
   const words = formatGrantLevelLabel(level);
+  const accessUrl = row.entry?.accessUrl;
   if (locked) return <span className="flex-none text-body leading-5 text-fg-subtle">{words}</span>;
   // The widest first; `off` is `Turn off`, which stands apart.
   const levels = grantLevelsOf(row.connection.kind)
@@ -220,6 +222,11 @@ export function ConnectorLevelMenu({
         <DropdownMenuSeparator />
         {onUseAnother && (
           <DropdownMenuItem onSelect={onUseAnother}>Use another account…</DropdownMenuItem>
+        )}
+        {accessUrl !== undefined && (
+          <DropdownMenuItem onSelect={() => openBeside(accessUrl)}>
+            Choose repositories…
+          </DropdownMenuItem>
         )}
         <DropdownMenuItem onSelect={() => onChangeLevel("off")}>
           <LevelText

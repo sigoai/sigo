@@ -3,7 +3,7 @@
 # Desktop · Add a connector (DeskAddConnector)
 
 - Source: [DeskAddConnector.dc.html](../DeskAddConnector.dc.html)
-- Source hash: `sha256:26cd05de6d868899`
+- Source hash: `sha256:72b1857b2a5c1692`
 - Page title: Desktop · Add a connector
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -25,13 +25,13 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=desktop, step=catalog / first / kind / search / noMatch | desktop | partial | 0 |
 | platform=desktop, step=waiting / waitingLong / another / saving / reconnect / cancelled / failed / offline | desktop | partial | 1 |
-| platform=desktop, step=code / codeOpened / codeExpired / repositories | desktop | not-started | 0 |
+| platform=desktop, step=code / codeOpened / codeExpired / repositories | desktop | partial | 0 |
 | platform=desktop, step=token / tokenRejected | desktop | partial | 0 |
 | platform=desktop, step=url / urlToken / urlOpen / urlChecking / urlNotFound / urlNoServer / urlNeedsToken / urlCommand / urlLimit | desktop | partial | 0 |
 | platform=desktop, step=review / reviewLong / reviewChanged | desktop | partial | 1 |
 | platform=web, step=catalog / first / kind / search / noMatch | web | partial | 0 |
 | platform=web, step=waiting / waitingLong / another / saving / reconnect / cancelled / failed / offline | web | partial | 1 |
-| platform=web, step=code / codeOpened / codeExpired / repositories | web | not-started | 0 |
+| platform=web, step=code / codeOpened / codeExpired / repositories | web | partial | 0 |
 | platform=web, step=token / tokenRejected | web | partial | 0 |
 | platform=web, step=url / urlToken / urlOpen / urlChecking / urlNotFound / urlNoServer / urlNeedsToken / urlCommand / urlLimit | web | partial | 0 |
 | platform=web, step=review / reviewLong / reviewChanged | web | partial | 1 |
@@ -275,7 +275,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - footer
       - if `{{step.quiet}}`
         - button type=“button” “{{step.quiet}}”
-      - button type=“button” “Cancel”
+      - button type=“button” “{{step.cancel}}”
       - if `{{step.button}}`
         - button type=“button”
           - if `{{step.button.spins}}`
@@ -314,7 +314,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Now”
 - “Takes {{t.takes}}”
 - “Show full text”
-- “Cancel”
 - “⌘⏎”
 
 ### Script (default data and state-switched copy)
@@ -354,7 +353,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Linear is not connected”
 - “Try again”
 - “Connect GitHub”
-- “Enter this code on GitHub, then choose the repositories Iris may see.”
+- “Enter this code on GitHub to sign in.”
 - “Copy”
 - “Use a token instead”
 - “Connect GitHub with a token”
@@ -404,7 +403,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The code was not entered in time. Nothing was changed.”
 - “Get a new code”
 - “Choose repositories on GitHub”
-- “You are signed in as zio-314, but GitHub does not show Sigo any repository yet. Choose the ones Iris may see. Sigo goes on by itself.”
+- “You are signed in as zio-314, but Iris can see only public repositories. Install Sigo’s app on GitHub and choose more. Sigo goes on by itself.”
+- “You can also do this later: Choose repositories… is in the menu of the connection.”
+- “Not now”
 - “Choose repositories”
 - “GitHub did not accept this token. Check that it has not expired, or make a new one.”
 - “Only for a server that everyone in your network may use.”
@@ -436,3 +437,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The other 2 are as you allowed them. Iris asks you each time before it uses one.”
 - “Allow the change”
 - “wide catalog”
+- “Cancel”

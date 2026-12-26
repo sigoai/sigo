@@ -4,6 +4,7 @@ import { type BotConnectionRow, type CatalogList } from "@sigo/connectors/headle
 import { cn, Dialog, DialogContent } from "../../../ui/index.ts";
 import { BrowserStep } from "./browser-step.tsx";
 import { CatalogStep } from "./catalog-step.tsx";
+import { CodeStep } from "./code-step.tsx";
 import { ReviewChangeStep, ReviewStep } from "./review-step.tsx";
 import { reviewAll, reviewChange } from "./server-tools.ts";
 import { TokenStep } from "./token-step.tsx";
@@ -122,6 +123,22 @@ function Step({
         />
       );
     }
+    case "code":
+      return (
+        <CodeStep
+          api={api}
+          target={step.target}
+          place={place}
+          botId={flow.botId}
+          onConnected={flow.codeEntered}
+          onUseToken={
+            step.target.entry.signIn.includes("token")
+              ? () => flow.chooseToken(step.target)
+              : undefined
+          }
+          onCancel={close}
+        />
+      );
     case "token":
       return (
         <TokenStep
@@ -131,6 +148,11 @@ function Step({
           problem={step.problem}
           onConnect={(token) => flow.connectToken(step.target, token)}
           onEdit={flow.clearProblem}
+          onUseCode={
+            step.target.entry.signIn.includes("device_code")
+              ? () => flow.signIn(step.target)
+              : undefined
+          }
           onCancel={close}
         />
       );

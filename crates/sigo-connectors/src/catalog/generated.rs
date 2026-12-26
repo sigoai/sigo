@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use super::{AccountTool, CatalogEntry};
+use super::{AccountTool, CatalogEntry, DeviceSignIn};
 
 /// Every connector that ships with this release (ADR-0107).
 #[rustfmt::skip]
@@ -15,8 +15,23 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
         category: "development",
         mark: "github",
         server_url: Cow::Borrowed("https://api.githubcopilot.com/mcp/"),
-        sign_in: &["token"],
-        own_write_tools: &[],
+        sign_in: &["device_code", "token"],
+        own_write_tools: &[
+            "add_comment_to_pending_review",
+            "add_issue_comment",
+            "add_reply_to_pull_request_comment",
+            "create_branch",
+            "issue_write",
+            "sub_issue_write",
+            "update_issue_comment",
+        ],
+        device_sign_in: Some(DeviceSignIn {
+            client_id: "Iv23liaWb7D5YXBzadsQ",
+            code_url: Cow::Borrowed("https://github.com/login/device/code"),
+            token_url: Cow::Borrowed("https://github.com/login/oauth/access_token"),
+            installations_url: Cow::Borrowed("https://api.github.com/user/installations"),
+        }),
+        access_url: Some(Cow::Borrowed("https://github.com/apps/sigoai/installations/new")),
         account: Some(AccountTool {
             tool: "get_me",
             id_field: "id",
@@ -39,6 +54,8 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
             "save_milestone",
             "save_project",
         ],
+        device_sign_in: None,
+        access_url: None,
         account: None,
         manage_url: Some("https://linear.app/settings/account/security"),
     },

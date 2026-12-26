@@ -1,7 +1,6 @@
 //! A remote MCP service on this computer, for tests. It answers `initialize`, `tools/list` and
 //! `tools/call`, can require a bearer token or offer a sign-in, and remembers the calls it got.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -14,8 +13,11 @@ use tokio::task::JoinHandle;
 
 use crate::catalog::{self, CatalogEntry};
 
+mod device;
 mod sign_in;
 
+use device::DeviceSignInServer;
+pub use device::FakeCodeAnswer;
 use sign_in::AuthorizationServer;
 pub use sign_in::{FakeOutage, FakeReturn, FakeSignIn};
 
@@ -93,6 +95,7 @@ struct State {
     sign_in: Option<AuthorizationServer>,
     /// Answers every request with this status, content type and body instead.
     only: Option<(&'static str, &'static str, &'static str)>,
+    device: Option<DeviceSignInServer>,
     /// The status that every tool call gets.
     refusal: Option<&'static str>,
     paused: watch::Sender<bool>,
@@ -156,6 +159,78 @@ impl FakeService {
         let mut state = self.state.lock_unpoisoned();
         state.tokens = Some(BTreeSet::new());
         state.sign_in = Some(AuthorizationServer::new(origin, offer));
+    }
+
+    /// Answers `401` to every caller without a token that a code entered here brought. A code lasts
+    /// 899 seconds and may be asked about every 5.
+    pub fn offer_device_sign_in(&self) {
+        let mut state = self.state.lock_unpoisoned();
+        state.tokens = Some(BTreeSet::new());
+        state.device = Some(DeviceSignInServer::default());
+    }
+
+    /// What the service says about the newest code from now on.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn answer_code(&self, answer: FakeCodeAnswer) {
+        let mut state = self.state.lock_unpoisoned();
+        let device = state.device.as_mut();
+        device.expect("`offer_device_sign_in` comes first").answer = answer;
+    }
+
+    /// Whether the owner installed the app, which GitHub asks apart from the sign-in. Installed
+    /// unless said otherwise.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn install_app(&self, installed: bool) {
+        let mut state = self.state.lock_unpoisoned();
+        let device = state.device.as_mut();
+        device
+            .expect("`offer_device_sign_in` comes first")
+            .not_installed = !installed;
+    }
+
+    /// The owner removes Sigo in the settings of the service: no token works, and no refresh.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn remove_app(&self) {
+        self.end_access_tokens();
+        let mut state = self.state.lock_unpoisoned();
+        let device = state.device.as_mut();
+        device
+            .expect("`offer_device_sign_in` comes first")
+            .end_sign_ins();
+    }
+
+    /// How often somebody asked where the app is installed.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn installation_requests(&self) -> usize {
+        let state = self.state.lock_unpoisoned();
+        let device = state.device.as_ref();
+        device.expect("`offer_device_sign_in` comes first").looks
+    }
+
+    /// The form of every request for a code or its token, oldest first.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn device_requests(&self) -> Vec<BTreeMap<String, String>> {
+        let state = self.state.lock_unpoisoned();
+        let device = state.device.as_ref();
+        device
+            .expect("`offer_device_sign_in` comes first")
+            .requests
+            .clone()
     }
 
     fn with_sign_in<T>(&self, run: impl FnOnce(&mut AuthorizationServer) -> T) -> T {
@@ -306,7 +381,7 @@ pub fn catalog_at(servers: &[(&str, &FakeService)]) -> Vec<CatalogEntry> {
     let mut catalog = catalog::bundled();
     for entry in &mut catalog {
         if let Some((_, service)) = servers.iter().find(|(id, _)| *id == entry.id) {
-            entry.server_url = Cow::Owned(service.url().to_owned());
+            entry.move_to(service.url());
         }
     }
     catalog
@@ -442,6 +517,11 @@ fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
             content_type,
             body: body.to_owned(),
         };
+    }
+    if request.path != "/mcp"
+        && let Some(device) = &mut state.device
+    {
+        return device.answer(request, state.tokens.get_or_insert_default());
     }
     if request.path != "/mcp"
         && let Some(sign_in) = &mut state.sign_in

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sigo_store::StoreError;
 
 use super::{ConnectorStore, ConnectorStoreError};
-use crate::oauth::{Authorization, OAuthClient, Registration};
+use crate::oauth::{Authorization, DeviceAuthorization, OAuthClient, Registration};
 use crate::store::rows::short_hex_12;
 use crate::vault::ConnectorVault;
 
@@ -41,6 +41,28 @@ pub(crate) struct PendingSignIn {
     pub target: SignInTarget,
     pub authorization: Authorization,
     pub expires_at: i64,
+}
+
+/// A sign-in with a code. It keeps its answer until the code expires, for a client that lost it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct PendingDeviceSignIn {
+    pub request: SignInRequest,
+    pub expires_at: i64,
+    pub state: DeviceSignInState,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) enum DeviceSignInState {
+    Waiting {
+        authorization: DeviceAuthorization,
+        /// The service must not be asked before.
+        next_ask_at: i64,
+    },
+    Done {
+        connection_id: String,
+        /// When to look again whether the owner chose what Sigo may see. `None` once they did.
+        next_look_at: Option<i64>,
+    },
 }
 
 /// Sigo's registration with one authorization server for one callback address.
@@ -144,9 +166,19 @@ impl ConnectorStore {
         now_ms: i64,
     ) -> Result<(), ConnectorStoreError> {
         let sealed = self.seal(pending, &self.sign_in_aad("oauth-state", state))?;
+        self.add_sign_in(state, sealed, registration, pending.expires_at, now_ms)
+    }
+
+    fn add_sign_in(
+        &self,
+        state: &str,
+        sealed: String,
+        registration: Option<String>,
+        expires_at: i64,
+        now_ms: i64,
+    ) -> Result<(), ConnectorStoreError> {
         let env_id = self.environment_id.clone();
         let state = state.to_owned();
-        let expires_at = pending.expires_at;
         self.sqlite
             .write(move |conn| {
                 let tx = conn.transaction()?;
@@ -181,6 +213,64 @@ impl ConnectorStore {
             .map_err(StoreError::from)
         })?;
         Ok(sealed.and_then(|sealed| self.unseal(&sealed, &self.sign_in_aad("oauth-state", state))))
+    }
+
+    /// Saves a sign-in with a code in the table of the others, under its own kind of seal.
+    pub(crate) fn add_device_sign_in(
+        &self,
+        id: &str,
+        pending: &PendingDeviceSignIn,
+        now_ms: i64,
+    ) -> Result<(), ConnectorStoreError> {
+        let sealed = self.seal(pending, &self.sign_in_aad("device-sign-in", id))?;
+        self.add_sign_in(id, sealed, None, pending.expires_at, now_ms)
+    }
+
+    pub(crate) fn device_sign_in(
+        &self,
+        id: &str,
+    ) -> Result<Option<PendingDeviceSignIn>, StoreError> {
+        let sealed: Option<String> = self.sqlite.read(|conn| {
+            conn.query_row(
+                "SELECT sealed_sign_in FROM conn_oauth_states
+                 WHERE state = ?1 AND environment_id = ?2",
+                params![id, self.environment_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })?;
+        Ok(sealed.and_then(|sealed| self.unseal(&sealed, &self.sign_in_aad("device-sign-in", id))))
+    }
+
+    pub(crate) fn save_device_sign_in(
+        &self,
+        id: &str,
+        pending: &PendingDeviceSignIn,
+    ) -> Result<(), ConnectorStoreError> {
+        let sealed = self.seal(pending, &self.sign_in_aad("device-sign-in", id))?;
+        let (id, env_id) = (id.to_owned(), self.environment_id.clone());
+        self.sqlite
+            .write(move |conn| {
+                conn.execute(
+                    "UPDATE conn_oauth_states SET sealed_sign_in = ?1
+                     WHERE state = ?2 AND environment_id = ?3",
+                    params![sealed, id, env_id],
+                )?;
+                Ok(())
+            })
+            .map_err(ConnectorStoreError::from)
+    }
+
+    pub(crate) fn end_device_sign_in(&self, id: &str) -> Result<(), StoreError> {
+        let (id, env_id) = (id.to_owned(), self.environment_id.clone());
+        self.sqlite.write(move |conn| {
+            conn.execute(
+                "DELETE FROM conn_oauth_states WHERE state = ?1 AND environment_id = ?2",
+                params![id, env_id],
+            )?;
+            Ok(())
+        })
     }
 
     /// Forgets a client that its authorization server does not know, so the next sign-in registers.

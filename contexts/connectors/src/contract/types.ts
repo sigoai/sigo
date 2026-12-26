@@ -2,7 +2,7 @@
 export const CONNECTION_KINDS = ["catalog", "owner_added"] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
-export const CONNECTOR_SIGN_IN_METHODS = ["oauth", "token"] as const;
+export const CONNECTOR_SIGN_IN_METHODS = ["oauth", "device_code", "token"] as const;
 export type ConnectorSignInMethod = (typeof CONNECTOR_SIGN_IN_METHODS)[number];
 
 /**
@@ -33,6 +33,8 @@ export interface ConnectorCatalogEntry {
   readonly signIn: readonly ConnectorSignInMethod[];
   /** Tools of the server that only change something of the Bot's own. */
   readonly ownWriteTools: readonly string[];
+  /** Page of the service where the owner chooses what Sigo may see, where that is a choice. */
+  readonly accessUrl?: string | undefined;
 }
 
 export const MCP_DRIFT_KINDS = ["added", "changed", "removed"] as const;

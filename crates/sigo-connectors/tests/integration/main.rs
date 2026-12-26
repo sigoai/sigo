@@ -2,6 +2,7 @@
 
 mod add_server;
 mod catalog;
+mod device_sign_in;
 mod disconnect;
 mod grants;
 mod keep_alive;

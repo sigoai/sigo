@@ -496,7 +496,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       "Requires compiled sigo daemon and SIGO_TEST_HC.",
     );
     linear = await startFakeConnectorService({
-      signIn: true,
+      signIn: "oauth",
       tools: [{ name: "list_issues", readOnly: true, reply: "PAY-7 is open" }],
     });
     const { session, client, account, stateDirectory } = await launchSignedIn(

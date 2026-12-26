@@ -179,7 +179,8 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 ## Open
 
 - **Tried with a fake service only:** the redirect through the account service (SIGO-1356).
-- **Not tried yet:** naming the client by a metadata document, a sign-in with any server but Linear, and whether a token from the device flow of a GitHub App is taken by GitHub's MCP server. Each is tried before its part is built.
+- **Tried with the owner on 2026-12-26 (SIGO-1367):** GitHub's MCP server takes a token from the device flow of a GitHub App, also after a refresh without a client secret. A refresh ends the old access token at once.
+- **Not tried yet:** naming the client by a metadata document, a sign-in with any server but Linear and GitHub, and what a GitHub token reads before the owner installs the app on repositories. Each is tried before its part is built.
 - **Which tools of each service are `own write`.** Without a list, every change a Bot makes in Linear asks first, 101 tools of 150. The list is written with each catalog entry.
 - **Not measured:** how well a model finds the right tool through search, by driver.
 - **Later:** servers started as a local command, request headers for owner-added servers, and adding a connector from a phone.

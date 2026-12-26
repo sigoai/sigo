@@ -7,9 +7,10 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE};
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT, WWW_AUTHENTICATE};
 use reqwest::redirect::Policy;
 use serde_json::{Value, json};
+use sigo_types::secret::SecretString;
 use thiserror::Error;
 use url::Url;
 
@@ -104,6 +105,13 @@ pub(crate) enum ServerProbe {
 pub(crate) struct JsonReply {
     pub status: u16,
     pub body: Value,
+}
+
+impl JsonReply {
+    /// Whether the endpoint said no. GitHub sends its OAuth errors with HTTP 200.
+    pub(crate) fn is_refused(&self) -> bool {
+        !(200..300).contains(&self.status) || self.body.get("error").is_some_and(Value::is_string)
+    }
 }
 
 /// Validates that a remote connector or MCP URL uses HTTPS or loopback HTTP (`127.0.0.1`,
@@ -231,6 +239,30 @@ impl ConnectorHttpClient {
 
     pub(crate) async fn get_json(&self, url: &Url) -> Result<JsonReply, ConnectorHttpError> {
         read_json(self.http.get(url.clone())).await
+    }
+
+    /// Reads from the REST API of a service, which may refuse a caller without a `User-Agent`.
+    pub(crate) async fn get_json_with_token(
+        &self,
+        url: &str,
+        token: Option<&SecretString>,
+    ) -> Result<Value, ConnectorHttpError> {
+        let url = assert_allowed_connector_url(url)?;
+        let mut request = self.http.get(url).header(USER_AGENT, "sigo");
+        if let Some(token) = token {
+            request = request.bearer_auth(token.expose_secret());
+        }
+        let JsonReply { status, body } = read_json(request).await?;
+        match status {
+            200 => Ok(body),
+            401 | 403 => Err(ConnectorHttpError::AuthFailed {
+                status,
+                message: format!("The service refused the request (HTTP {status})."),
+            }),
+            _ => Err(ConnectorHttpError::Upstream(format!(
+                "The service answered with HTTP {status}."
+            ))),
+        }
     }
 
     pub(crate) async fn post_json(

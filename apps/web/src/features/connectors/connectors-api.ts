@@ -9,6 +9,8 @@ import { useEnvironmentContext } from "../environment/environment-context.ts";
 
 export interface ConnectorsApi extends BotConnectors {
   readonly environmentId: string;
+  /** What the answers of the computer are kept under. */
+  readonly environmentKey: string;
   readonly rpc: DaemonRpcClient;
   /** Desktop, where a sign-in page opens in the system browser. */
   readonly host: boolean;
@@ -27,10 +29,12 @@ export function useBotConnectors(
 ): ConnectorsApi {
   const session = useEnvironmentContext();
   const client = computerClient(session, environmentId);
-  const connectors = useSharedConnectors(environmentKey(client.target), client.rpc, botId, enabled);
+  const key = environmentKey(client.target);
+  const connectors = useSharedConnectors(key, client.rpc, botId, enabled);
   return {
     ...connectors,
     environmentId,
+    environmentKey: key,
     rpc: client.rpc,
     host: session.host,
     service: session.service?.origin,

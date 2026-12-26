@@ -175,7 +175,7 @@ impl ConnectorsServiceState {
             return Ok(RemoteTarget {
                 server_url: entry.server_url.clone().into_owned(),
                 server_name: entry.name.to_owned(),
-                tools: ToolRule::Catalog(entry.clone()),
+                tools: ToolRule::Catalog(Box::new(entry.clone())),
             });
         }
         let Some(manifest) = connection.mcp_manifest.clone() else {
@@ -272,7 +272,7 @@ struct RemoteTarget {
 /// Which tools of a server may run (ADR-0107).
 enum ToolRule {
     /// The tools follow the server, and the catalog says which are the Bot's own writes.
-    Catalog(CatalogEntry),
+    Catalog(Box<CatalogEntry>),
     /// Only the tools the owner reviewed, as they were then.
     Frozen(Box<McpFrozenManifest>),
 }

@@ -18,6 +18,8 @@ import {
   disconnectConnector,
   executeConnectorTool,
   listConnectors,
+  pollConnectorDeviceSignIn,
+  startConnectorDeviceSignIn,
 } from "./proto-connectors.ts";
 
 async function connectRpc(): Promise<{
@@ -282,6 +284,53 @@ describe("proto-connectors client", () => {
     ]);
     close();
   });
+});
+
+it("signs in with a device code: the code, the wait, then the connection", async () => {
+  const { rpc, server, close } = await connectRpc();
+  const code = {
+    signInId: "device_1",
+    userCode: "WDJB-MJHT",
+    verificationUrl: "https://github.com/login/device",
+    expiresAt: 1_700_000_900_000,
+    retryAfterMs: 5000,
+  };
+  server.handleUnary(ConnectorsService.method.startConnectorDeviceSignIn, (request) => ({
+    ...code,
+    signInId: `device_${request.connectorId}`,
+  }));
+  let polls = 0;
+  server.handleUnary(ConnectorsService.method.pollConnectorDeviceSignIn, () => {
+    polls += 1;
+    if (polls === 1) return { outcome: { case: "waiting", value: { retryAfterMs: 10_000 } } };
+    const connection = {
+      id: "conn_1",
+      environmentId: "env-1",
+      connectorId: "github",
+      kind: "catalog",
+      displayName: "GitHub (zio-314)",
+      status: "active",
+    };
+    return {
+      outcome: {
+        case: "done",
+        value: { connection, grant: { botId: "bot_1", connectionId: "conn_1", level: "write" } },
+      },
+    };
+  });
+  try {
+    const started = await startConnectorDeviceSignIn(rpc, { connectorId: "github" });
+    expect(started).toEqual({ ...code, signInId: "device_github" });
+    const poll = () => pollConnectorDeviceSignIn(rpc, { signInId: started.signInId });
+    expect(await poll()).toEqual({ status: "waiting", retryAfterMs: 10_000 });
+    expect(await poll()).toMatchObject({
+      status: "done",
+      connection: { id: "conn_1", status: "active" },
+      grant: { level: "write" },
+    });
+  } finally {
+    close();
+  }
 });
 
 it("a drift kind that this client does not know leaves the manifest readable", () => {
