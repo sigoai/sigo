@@ -61,17 +61,17 @@ impl FilesSnapshotCache for MemoryCache {
         })
     }
 
-    fn retain_environments(&self, environment_ids: BTreeSet<String>) -> BoxFuture<'_, ()> {
+    fn retain_environments(&self, environment_ids: BTreeSet<EnvironmentId>) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             let mut kept = self.kept.lock().unwrap();
             kept.retain(|(_, snapshot)| environment_ids.contains(&snapshot.environment_id));
         })
     }
 
-    fn forget_environment<'a>(&'a self, environment_id: &'a str) -> BoxFuture<'a, ()> {
+    fn forget_environment<'a>(&'a self, environment_id: &'a EnvironmentId) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             let mut kept = self.kept.lock().unwrap();
-            kept.retain(|(_, snapshot)| snapshot.environment_id != environment_id);
+            kept.retain(|(_, snapshot)| snapshot.environment_id != *environment_id);
         })
     }
 }
@@ -138,7 +138,7 @@ async fn an_offline_computer_shows_its_last_tree_and_age_after_a_restart() {
     device.port.offline.store(true, Ordering::Release);
     device.clock.advance(4 * MINUTE);
     let proj = device.start();
-    proj.open_rail(&target(), "space-1");
+    proj.open_rail(&target(), &SpaceId::from_static("space-1"));
     settle().await;
 
     let rail = proj.files_rail_snapshot();
@@ -177,7 +177,10 @@ async fn without_a_selected_computer_the_rail_shows_what_it_showed_last() {
     settle().await;
     let rail = proj.files_rail_snapshot();
     assert_eq!(
-        (rail.core_id.as_str(), rail.space_id.as_str()),
+        (
+            rail.core_id.as_ref().unwrap().as_str(),
+            rail.space_id.as_ref().unwrap().as_str()
+        ),
         ("core-1", "space-1")
     );
     assert_eq!(names(&proj), ["apps", "FilesRail.tsx", "README.md"]);
@@ -187,7 +190,7 @@ async fn without_a_selected_computer_the_rail_shows_what_it_showed_last() {
     let detail = proj.files_rail_snapshot().offline_detail;
     assert!(detail.contains("5 minutes ago"), "{detail}");
 
-    proj.open_rail(&target(), "space-1");
+    proj.open_rail(&target(), &SpaceId::from_static("space-1"));
     settle().await;
     assert!(!proj.files_rail_snapshot().offline);
 }
@@ -210,10 +213,14 @@ async fn nothing_is_read_from_a_tree_the_computer_has_not_opened_again() {
 async fn another_core_or_space_never_shows_the_snapshot() {
     let device = Device::seen_once().await;
     device.port.offline.store(true, Ordering::Release);
-    let machine = FilesTarget::parse("env-1", "machine-1").unwrap();
+    let machine = FilesTarget::new(
+        EnvironmentId::from_static("env-1"),
+        CoreId::from_static("machine-1"),
+    )
+    .unwrap();
     for (target, space) in [(&machine, "space-1"), (&target(), "space-2")] {
         let proj = device.start();
-        proj.open_rail(target, space);
+        proj.open_rail(target, &SpaceId::from_static(space));
         settle().await;
         assert!(proj.files_rail_snapshot().offline && names(&proj).is_empty());
     }
@@ -228,7 +235,7 @@ async fn a_remote_machine_that_is_away_is_offline_once_its_tree_is_known() {
     let device = Device::seen_once().await;
     *device.port.refuse_with.lock().unwrap() = Some("unavailable");
     let proj = device.start();
-    proj.open_rail(&target(), "space-1");
+    proj.open_rail(&target(), &SpaceId::from_static("space-1"));
     settle().await;
     let rail = proj.files_rail_snapshot();
     assert!(rail.offline && rail.error.is_none() && !rail.entries.is_empty());
@@ -302,7 +309,7 @@ async fn signing_out_deletes_the_snapshots_of_the_account_and_hides_an_offline_t
     let device = Device::seen_once().await;
     device.port.offline.store(true, Ordering::Release);
     let proj = device.start();
-    proj.open_rail(&target(), "space-1");
+    proj.open_rail(&target(), &SpaceId::from_static("space-1"));
     settle().await;
     assert_ne!(names(&proj), [""; 0]);
 
@@ -336,7 +343,7 @@ async fn a_computer_that_revoked_this_device_loses_its_snapshots() {
     let device = Device::seen_once().await;
     device.port.revoked.store(true, Ordering::Release);
     let proj = device.start();
-    proj.open_rail(&target(), "space-1");
+    proj.open_rail(&target(), &SpaceId::from_static("space-1"));
     settle().await;
     let rail = proj.files_rail_snapshot();
     assert!(rail.entries.is_empty() && !rail.offline && rail.error.is_some());
@@ -346,11 +353,11 @@ async fn a_computer_that_revoked_this_device_loses_its_snapshots() {
     let device = Device::seen_once().await;
     device.port.offline.store(true, Ordering::Release);
     let proj = device.start();
-    proj.open_rail(&target(), "space-1");
+    proj.open_rail(&target(), &SpaceId::from_static("space-1"));
     settle().await;
     device.port.offline.store(false, Ordering::Release);
     device.port.revoked.store(true, Ordering::Release);
-    proj.forget_environment("env-1");
+    proj.forget_environment(&EnvironmentId::from_static("env-1"));
     settle().await;
     let rail = proj.files_rail_snapshot();
     assert!(rail.entries.is_empty() && !rail.loading && rail.error.is_some());

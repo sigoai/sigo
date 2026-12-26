@@ -5,6 +5,7 @@
 //! never get here: they stay in memory.
 
 use sigo_types::BoxFuture;
+use sigo_types::id::{CoreId, EnvironmentId, SpaceId};
 use sigo_types::time::UnixMs;
 
 use super::{
@@ -31,14 +32,14 @@ pub const FILES_SNAPSHOT_VERSION: u32 = 1;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FilesTreeSnapshot {
-    pub environment_id: String,
-    pub core_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
     pub computer_name: String,
     pub is_local: bool,
     /// Without its handle, which ends with the Host process.
     pub root: FilesRootInfo,
     /// Spaces that showed this root, each with when it last did, in Unix milliseconds.
-    pub spaces: BTreeMap<String, i64>,
+    pub spaces: BTreeMap<SpaceId, i64>,
     /// When the computer last confirmed the tree, in Unix milliseconds.
     pub saved_at_ms: i64,
     /// Loaded folders, the closest to the root first.
@@ -64,7 +65,7 @@ impl FilesTreeSnapshot {
 
     /// The Space that showed this root last.
     #[must_use]
-    pub fn last_space(&self) -> Option<(&str, i64)> {
+    pub fn last_space(&self) -> Option<(&SpaceId, i64)> {
         let last = self.spaces.iter().max_by_key(|(_, shown_at)| **shown_at)?;
         Some((last.0, *last.1))
     }
@@ -82,7 +83,7 @@ impl FilesTreeSnapshot {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FilesSnapshotQuery {
     pub target: Option<FilesTarget>,
-    pub space_id: Option<String>,
+    pub space_id: Option<SpaceId>,
 }
 
 impl FilesSnapshotQuery {
@@ -90,8 +91,8 @@ impl FilesSnapshotQuery {
     #[must_use]
     pub fn rank(&self, snapshot: &FilesTreeSnapshot) -> Option<i64> {
         let same_target = self.target.as_ref().is_none_or(|target| {
-            target.environment_id() == snapshot.environment_id
-                && target.core_id() == snapshot.core_id
+            target.environment_id() == &snapshot.environment_id
+                && target.core_id() == &snapshot.core_id
         });
         if !same_target {
             return None;
@@ -121,10 +122,10 @@ pub trait FilesSnapshotCache: Send + Sync {
     fn retain_scope<'a>(&'a self, scope: &'a str) -> BoxFuture<'a, ()>;
 
     /// Deletes the snapshots of every Computer that is not in `environment_ids`.
-    fn retain_environments(&self, environment_ids: BTreeSet<String>) -> BoxFuture<'_, ()>;
+    fn retain_environments(&self, environment_ids: BTreeSet<EnvironmentId>) -> BoxFuture<'_, ()>;
 
     /// Deletes the snapshots of one Computer and the Remote machines reached through it.
-    fn forget_environment<'a>(&'a self, environment_id: &'a str) -> BoxFuture<'a, ()>;
+    fn forget_environment<'a>(&'a self, environment_id: &'a EnvironmentId) -> BoxFuture<'a, ()>;
 }
 
 fn depth(path: &str) -> usize {
@@ -216,7 +217,7 @@ impl FilesState {
                 handle: String::new(),
                 ..root.clone()
             },
-            spaces: BTreeMap::from([(self.space_id.clone(), now.0)]),
+            spaces: BTreeMap::from([(self.space_id.clone()?, now.0)]),
             saved_at_ms: now.0,
             expanded: expanded.collect(),
             dirs,
@@ -240,11 +241,12 @@ impl FilesState {
     /// Shows `snapshot` as the last known tree of `target`.
     fn restore(&mut self, target: FilesTarget, snapshot: FilesTreeSnapshot) {
         self.clear_tree();
-        if !snapshot.spaces.contains_key(&self.space_id) {
-            self.space_id = snapshot
-                .last_space()
-                .map(|(space_id, _)| space_id.to_owned())
-                .unwrap_or_default();
+        if !self
+            .space_id
+            .as_ref()
+            .is_some_and(|space| snapshot.spaces.contains_key(space))
+        {
+            self.space_id = snapshot.last_space().map(|(space_id, _)| space_id.clone());
         }
         self.target = Some(target);
         self.as_of = Some(UnixMs(snapshot.saved_at_ms));
@@ -298,12 +300,12 @@ impl FilesProjection {
 
     /// Drops what is known about a Computer that no longer lets this device in. An open rail asks
     /// it again, which says why there is nothing to show.
-    pub fn forget_environment(self: &Arc<Self>, environment_id: &str) {
+    pub fn forget_environment(self: &Arc<Self>, environment_id: &EnvironmentId) {
         let mut guard = self.lock_state();
         let shown = guard.target.as_ref();
         let shown = shown.is_some_and(|target| target.environment_id() == environment_id);
         self.delete_environment(&mut guard, environment_id);
-        if shown && guard.open && !guard.space_id.is_empty() {
+        if shown && guard.open && guard.space_id.is_some() {
             guard.leave_rail_root();
             guard.offline = false;
             guard.loading = true;
@@ -313,7 +315,7 @@ impl FilesProjection {
     }
 
     /// Deletes the snapshots of Computers that left the account while Sigo was not running.
-    pub fn retain_environments(self: &Arc<Self>, environment_ids: BTreeSet<String>) {
+    pub fn retain_environments(self: &Arc<Self>, environment_ids: BTreeSet<EnvironmentId>) {
         let this = Arc::clone(self);
         self.connector.spawn(Box::pin(async move {
             let _writing = this.snapshot_io.lock().await;
@@ -324,7 +326,7 @@ impl FilesProjection {
     pub(super) fn delete_environment(
         self: &Arc<Self>,
         state: &mut FilesState,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) {
         state.snapshot_epoch += 1;
         let shown = state.target.as_ref();
@@ -378,7 +380,9 @@ impl FilesProjection {
         let Some(snapshot) = self.snapshots.load(&scope, &query).await else {
             return;
         };
-        let Ok(target) = FilesTarget::parse(&snapshot.environment_id, &snapshot.core_id) else {
+        let Ok(target) =
+            FilesTarget::new(snapshot.environment_id.clone(), snapshot.core_id.clone())
+        else {
             return;
         };
         let mut guard = self.lock_state();

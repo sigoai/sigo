@@ -25,6 +25,7 @@ use sigo_environment_client::{
     FilesTerminalTarget, FilesWatchChangesStreamPort, FilesWatchStreamPort, ListDirInfo,
     OpenRootForFileInfo, ResolveTerminalPathInfo,
 };
+use sigo_types::id::{CoreId, EnvironmentId, FilesSessionId, OperationId, SpaceId};
 use sigo_types::time::{Clock, UnixMs};
 use sigo_types::{BoxFuture, error::codes};
 use tokio_util::sync::CancellationToken;
@@ -46,6 +47,33 @@ const READ_MAX_BYTES: u64 = 8 * 1024 * 1024;
 const CHANGES_LOADING: &str = "loading";
 /// The most hits Host sends for one search (`FILES_SEARCH_MAX_RESULTS` in `sigo-files`).
 const SEARCH_LIMIT: u32 = 2_000;
+
+// The desktop snapshot contract represents a missing target by the empty string.
+mod optional_id {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use std::fmt::Display;
+    use std::str::FromStr;
+
+    pub(super) fn serialize<T: AsRef<str>, S: Serializer>(
+        value: &Option<T>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(value.as_ref().map_or("", AsRef::as_ref))
+    }
+
+    pub(super) fn deserialize<'de, T: FromStr, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<T>, D::Error>
+    where
+        T::Err: Display,
+    {
+        let raw = String::deserialize(deserializer)?;
+        if raw.is_empty() {
+            return Ok(None);
+        }
+        raw.parse().map(Some).map_err(serde::de::Error::custom)
+    }
+}
 
 /// One flattened row in the lazy-loaded `Files` right rail tree (`DeskFiles.dc.html`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,10 +127,13 @@ pub struct FilesRailSlice {
     pub open: bool,
     /// `"files"` | `"changes"`.
     pub active_tab: String,
-    pub environment_id: String,
+    #[serde(with = "optional_id")]
+    pub environment_id: Option<EnvironmentId>,
     /// Core of the listed root. A Remote machine shares its Environment and differs by this.
-    pub core_id: String,
-    pub space_id: String,
+    #[serde(with = "optional_id")]
+    pub core_id: Option<CoreId>,
+    #[serde(with = "optional_id")]
+    pub space_id: Option<SpaceId>,
     pub root_handle: String,
     pub root_name: String,
     pub root_detail: String,
@@ -140,9 +171,9 @@ impl Default for FilesRailSlice {
         Self {
             open: false,
             active_tab: String::from("files"),
-            environment_id: String::new(),
-            core_id: String::new(),
-            space_id: String::new(),
+            environment_id: None,
+            core_id: None,
+            space_id: None,
             root_handle: String::new(),
             root_name: String::new(),
             root_detail: String::new(),
@@ -205,8 +236,10 @@ pub struct FilePeekSlice {
     pub open: bool,
     /// `"rail"` | `"terminal"` | `"chat"` | `"link"` | `"pane"`.
     pub source: String,
-    pub environment_id: String,
-    pub core_id: String,
+    #[serde(with = "optional_id")]
+    pub environment_id: Option<EnvironmentId>,
+    #[serde(with = "optional_id")]
+    pub core_id: Option<CoreId>,
     pub root_handle: String,
     pub path: String,
     pub resolved_path: String,
@@ -247,8 +280,8 @@ impl Default for FilePeekSlice {
         Self {
             open: false,
             source: String::from("rail"),
-            environment_id: String::new(),
-            core_id: String::new(),
+            environment_id: None,
+            core_id: None,
             root_handle: String::new(),
             path: String::new(),
             resolved_path: String::new(),
@@ -441,15 +474,15 @@ pub trait ShellFilesPort: Send + Sync {
     fn open_root_for_space<'a>(
         &'a self,
         files_target: &'a FilesTarget,
-        space_id: &'a str,
-        operation_id: &'a str,
+        space_id: &'a SpaceId,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<FilesRootInfo, EnvironmentClientError>>;
 
     fn open_root_for_file<'a>(
         &'a self,
         files_target: &'a FilesTarget,
         path: &'a str,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<OpenRootForFileInfo, EnvironmentClientError>>;
 
     fn resolve_terminal_path<'a>(
@@ -457,14 +490,14 @@ pub trait ShellFilesPort: Send + Sync {
         source: &'a FilesTerminalSource,
         target: &'a FilesTerminalTarget,
         mode: FilesTerminalResolveModeInfo,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<ResolveTerminalPathInfo, EnvironmentClientError>>;
 
     fn list_dir<'a>(
         &'a self,
         root: &'a str,
         path: &'a str,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<ListDirInfo, EnvironmentClientError>>;
 
     fn read_file<'a>(
@@ -473,28 +506,28 @@ pub trait ShellFilesPort: Send + Sync {
         path: &'a str,
         max_bytes: Option<u64>,
         purpose: FilesReadPurpose,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<FilesReadFileResult, EnvironmentClientError>>;
 
     fn read_diff<'a>(
         &'a self,
         root: &'a str,
         path: &'a str,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<FilesReadDiffResult, EnvironmentClientError>>;
 
     fn watch_files<'a>(
         &'a self,
         root: &'a str,
-        operation_id: &'a str,
-        session_id: &'a str,
+        operation_id: &'a OperationId,
+        session_id: &'a FilesSessionId,
     ) -> BoxFuture<'a, Result<Box<dyn FilesWatchStreamPort>, EnvironmentClientError>>;
 
     fn watch_changes<'a>(
         &'a self,
         root: &'a str,
-        operation_id: &'a str,
-        session_id: &'a str,
+        operation_id: &'a OperationId,
+        session_id: &'a FilesSessionId,
     ) -> BoxFuture<'a, Result<Box<dyn FilesWatchChangesStreamPort>, EnvironmentClientError>>;
 
     fn search_files<'a>(
@@ -502,19 +535,19 @@ pub trait ShellFilesPort: Send + Sync {
         root: &'a str,
         query: &'a str,
         limit: Option<u32>,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<Box<dyn FilesSearchStreamPort>, EnvironmentClientError>>;
 
     fn set_open_files<'a>(
         &'a self,
-        session_id: &'a str,
+        session_id: &'a FilesSessionId,
         root: &'a str,
         paths: &'a [String],
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>>;
 
     fn cancel_operation<'a>(
         &'a self,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>>;
 }
 
@@ -527,7 +560,7 @@ struct FilesState {
     open: bool,
     active_tab: String,
     target: Option<FilesTarget>,
-    space_id: String,
+    space_id: Option<SpaceId>,
     root: Option<FilesRootInfo>,
     is_local: bool,
     pinned: bool,
@@ -603,7 +636,7 @@ struct CachedDir {
 
 /// On-demand projection controller for the `Files` right rail, `FilePeek` and the file panes.
 pub struct FilesProjection {
-    session_id: String,
+    session_id: FilesSessionId,
     connector: Arc<dyn FilesConnector>,
     snapshots: Arc<dyn FilesSnapshotCache>,
     clock: Arc<dyn Clock>,
@@ -623,7 +656,7 @@ impl FilesProjection {
     /// Cancelling `shutdown` ends all background work.
     #[must_use]
     pub fn new(
-        session_id: impl Into<String>,
+        session_id: FilesSessionId,
         connector: Arc<dyn FilesConnector>,
         snapshots: Arc<dyn FilesSnapshotCache>,
         clock: Arc<dyn Clock>,
@@ -635,7 +668,7 @@ impl FilesProjection {
             ..Default::default()
         };
         Self {
-            session_id: session_id.into(),
+            session_id,
             connector,
             snapshots,
             clock,
@@ -655,8 +688,8 @@ impl FilesProjection {
     }
 
     /// Host registers operations of all its clients in one map, so the id names the session.
-    fn next_operation_id(&self, prefix: &str) -> String {
-        format!("{}-{prefix}-{}", self.session_id, self.next_id())
+    fn next_operation_id(&self, prefix: &str) -> Result<OperationId, EnvironmentClientError> {
+        Ok(format!("{}-{prefix}-{}", self.session_id, self.next_id()).parse()?)
     }
 
     #[must_use]
@@ -686,17 +719,17 @@ impl FilesProjection {
 
     /// Opens the `Files` right rail for a Space: lists the root directory and keeps the tree and
     /// `Changes` live until the rail closes. While the computer is away it keeps trying.
-    pub fn open_rail(self: &Arc<Self>, target: &FilesTarget, space_id: &str) {
+    pub fn open_rail(self: &Arc<Self>, target: &FilesTarget, space_id: &SpaceId) {
         let mut guard = self.lock_state();
         self.retire_tree(&mut guard);
         guard.leave_rail_root();
         guard.open = true;
-        if guard.target.as_ref() != Some(target) || guard.space_id != space_id {
+        if guard.target.as_ref() != Some(target) || guard.space_id.as_ref() != Some(space_id) {
             // Never show the tree of one computer or Space under another one's error.
             guard.forget_root();
         }
         guard.target = Some(target.clone());
-        space_id.clone_into(&mut guard.space_id);
+        guard.space_id = Some(space_id.clone());
         guard.loading = true;
         guard.offline = false;
         guard.error = None;
@@ -706,14 +739,13 @@ impl FilesProjection {
 
     /// Loads the rail's target in the background, in place of any earlier load.
     fn start_rail(self: &Arc<Self>, state: &mut FilesState) {
-        let Some(target) = state.target.clone() else {
+        let Some((target, space_id)) = state.target.clone().zip(state.space_id.clone()) else {
             return;
         };
         let cancel = self.shutdown.child_token();
         if let Some(prev) = state.rail_cancel.replace(cancel.clone()) {
             prev.cancel();
         }
-        let space_id = state.space_id.clone();
         self.connector.spawn(Box::pin(
             Arc::clone(self).load_rail(cancel, target, space_id),
         ));
@@ -723,7 +755,7 @@ impl FilesProjection {
         self: Arc<Self>,
         cancel: CancellationToken,
         target: FilesTarget,
-        space_id: String,
+        space_id: SpaceId,
     ) {
         let load = async {
             let mut backoff = Backoff::new();
@@ -780,11 +812,11 @@ impl FilesProjection {
         self: &Arc<Self>,
         cancel: &CancellationToken,
         target: &FilesTarget,
-        space_id: &str,
+        space_id: &SpaceId,
     ) -> Result<(), EnvironmentClientError> {
         let connection = self.connector.connect(target).await?;
         let port = connection.port.as_ref();
-        let open_op = self.next_operation_id("open-root");
+        let open_op = self.next_operation_id("open-root")?;
         let root = port.open_root_for_space(target, space_id, &open_op).await?;
         {
             let mut guard = self.lock_state();
@@ -806,7 +838,7 @@ impl FilesProjection {
         }
 
         let ticket = self.next_id();
-        let list_op = self.next_operation_id("list-dir");
+        let list_op = self.next_operation_id("list-dir")?;
         let dir = port.list_dir(&root.handle, "", &list_op).await?;
         let mut guard = self.lock_state();
         if !cancel.is_cancelled() {
@@ -865,7 +897,7 @@ impl FilesProjection {
             if target.is_some_and(|target| guard.target.as_ref() != Some(target)) {
                 guard.forget_root();
                 guard.target = target.cloned();
-                guard.space_id.clear();
+                guard.space_id = None;
             }
             guard.offline = true;
             guard.loading = false;
@@ -953,7 +985,7 @@ impl FilesProjection {
         }
 
         let (connection, root_handle) = self.rail_connection().await?;
-        let op_id = self.next_operation_id("search");
+        let op_id = self.next_operation_id("search")?;
         let mut stream = connection
             .port
             .search_files(&root_handle, trimmed, Some(SEARCH_LIMIT), &op_id)
@@ -1001,7 +1033,7 @@ impl FilesProjection {
         let ticket = self.next_id();
         let listed = async {
             let (connection, root_handle) = self.rail_connection().await?;
-            let op_id = self.next_operation_id("list-dir");
+            let op_id = self.next_operation_id("list-dir")?;
             let listing = connection.port.list_dir(&root_handle, path, &op_id).await?;
             Ok::<_, EnvironmentClientError>((root_handle, listing))
         }
@@ -1132,13 +1164,8 @@ fn build_rail_slice(state: &FilesState, now: UnixMs) -> FilesRailSlice {
         environment_id: state
             .target
             .as_ref()
-            .map(|target| target.environment_id().to_owned())
-            .unwrap_or_default(),
-        core_id: state
-            .target
-            .as_ref()
-            .map(|target| target.core_id().to_owned())
-            .unwrap_or_default(),
+            .map(|target| target.environment_id().clone()),
+        core_id: state.target.as_ref().map(|target| target.core_id().clone()),
         space_id: state.space_id.clone(),
         root_handle,
         root_name,
