@@ -5,6 +5,7 @@ pub(crate) mod crypto;
 pub(crate) mod migration;
 mod migration_helpers;
 pub(crate) mod publisher;
+mod rpc;
 pub(crate) mod service;
 
 #[cfg(test)]

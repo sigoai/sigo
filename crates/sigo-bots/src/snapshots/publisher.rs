@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use sigo_protocol::bots::v1::PublishSnapshotsResponse;
 use sigo_service_client::cloud::{
     BotMigrationSnapshotUpload, BotPresenceSnapshotUpload, BotReadArchivePageUpload,
     BotReadSnapshotUpload,
@@ -32,6 +31,13 @@ use crate::snapshots::crypto::{
 use crate::snapshots::migration::build_migration_bundle;
 use crate::snapshots::migration_helpers::list_proofs_json_for_bot;
 use crate::turns::{bot_document_to_json, bot_item_to_json, bot_summary_to_json};
+
+#[derive(Debug, Default)]
+pub struct PublishResult {
+    pub published: bool,
+    pub presence_seq: Option<i64>,
+    pub bots_published: u32,
+}
 
 pub const DEFAULT_HOT_WINDOW_SIZE: usize = 80;
 pub const DEFAULT_ARCHIVE_PAGE_SIZE: usize = 40;
@@ -377,14 +383,9 @@ impl BotSnapshotPublisher {
 
     /// Publishes presence, hot-window read snapshots, cold-archive pages, and migration snapshots
     /// for all Bots immediately.
-    pub async fn publish_all_now(&self) -> PublishSnapshotsResponse {
+    pub async fn publish_all_now(&self) -> PublishResult {
         let _guard = self.inner.publish_lock.lock().await;
-        let unpublished = PublishSnapshotsResponse {
-            published: false,
-            has_presence_seq: false,
-            presence_seq: 0,
-            bots_published: 0,
-        };
+        let unpublished = PublishResult::default();
         // Also without an account link: the next one must not start with a key that was revoked.
         if let Err(error) = self.current_key().await {
             tracing::warn!(%error, "Bot snapshots were not published");
@@ -414,10 +415,9 @@ impl BotSnapshotPublisher {
                     if complete {
                         self.mark_published(&key.key_id).await;
                     }
-                    return PublishSnapshotsResponse {
+                    return PublishResult {
                         published: true,
-                        has_presence_seq: true,
-                        presence_seq,
+                        presence_seq: Some(presence_seq),
                         bots_published: count,
                     };
                 }
@@ -507,10 +507,10 @@ impl BotSnapshotPublisher {
         let Ok(Some(bot)) = self.inner.bots.core.bot_store.get_bot(bot_id).await else {
             return published;
         };
-        let Ok(items_proto) = self.inner.bots.core.bot_store.list_items(bot_id).await else {
+        let Ok(items) = self.inner.bots.core.bot_store.list_items(bot_id).await else {
             return published;
         };
-        let Ok(docs_proto) = self.inner.bots.build_documents(bot_id, &bot).await else {
+        let Ok(docs) = self.inner.bots.build_documents(bot_id, &bot).await else {
             return published;
         };
         let tasks = self
@@ -558,7 +558,7 @@ impl BotSnapshotPublisher {
             .unwrap_or("This computer");
         let updated_at = self.inner.bots.core.now_ms();
 
-        let items_json: Vec<Value> = items_proto.iter().map(bot_item_to_json).collect();
+        let items_json: Vec<Value> = items.iter().map(bot_item_to_json).collect();
         let split = split_conversation_archive_pages(
             &items_json,
             self.inner.config.hot_window_size,
@@ -640,7 +640,7 @@ impl BotSnapshotPublisher {
             next
         };
 
-        let docs_json: Vec<Value> = docs_proto.iter().map(bot_document_to_json).collect();
+        let docs_json: Vec<Value> = docs.iter().map(bot_document_to_json).collect();
         let snapshot_payload = json!({
             "version": BOT_CONVERSATION_PROTOCOL_VERSION,
             "environmentId": env_id,

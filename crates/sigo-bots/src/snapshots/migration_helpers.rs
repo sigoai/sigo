@@ -3,14 +3,11 @@ use super::migration::{
 };
 use crate::presets::count_memory_notes;
 use crate::store::query_bot_by_id;
-use sigo_rpc::{StatusCode, Trailer};
-use sigo_types::error::codes;
 use sigo_types::id::{BotId, ConversationItemId, DecisionCardId, EnvironmentId, RunId, TaskId};
 
 use crate::records::BotSummary;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use sigo_protocol::routines::v1::{RoutineTrigger, routine_trigger::Trigger as TriggerOneof};
 use sigo_store::{StoreError, row_id, row_optional_id};
 use uuid::Uuid;
 
@@ -32,14 +29,6 @@ pub(super) fn is_valid_uuid(raw: &str) -> bool {
 
 pub(super) fn is_valid_sha256_hex(raw: &str) -> bool {
     raw.len() == 64 && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-pub(super) fn invalid_request(msg: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, msg)
-}
-
-pub(super) fn internal_err(err: impl std::fmt::Display) -> Trailer {
-    Trailer::error(StatusCode::Internal, "", err.to_string())
 }
 
 pub(crate) fn table_exists(conn: &Connection, table_name: &str) -> bool {
@@ -133,85 +122,6 @@ pub(crate) fn list_proofs_json_for_bot(
     Ok(out)
 }
 
-pub(super) fn routine_trigger_to_json(trigger: &RoutineTrigger) -> Value {
-    match trigger.trigger.as_ref() {
-        Some(TriggerOneof::Schedule(s)) => {
-            let mut obj = json!({
-                "kind": "schedule",
-                "scheduleKind": s.schedule_kind,
-            });
-            if let Some(m) = obj.as_object_mut() {
-                if s.has_interval_ms {
-                    m.insert("intervalMs".to_owned(), Value::from(s.interval_ms));
-                }
-                if !s.cron.is_empty() {
-                    m.insert("cron".to_owned(), Value::String(s.cron.clone()));
-                }
-                if !s.timezone.is_empty() {
-                    m.insert("timezone".to_owned(), Value::String(s.timezone.clone()));
-                }
-            }
-            obj
-        }
-        Some(TriggerOneof::Condition(c)) => {
-            let source = match c.source.as_ref() {
-                Some(src) if src.source_kind == "connector" => {
-                    let args =
-                        serde_json::from_str::<Value>(&src.args_json).unwrap_or_else(|_| json!({}));
-                    json!({
-                        "sourceKind": "connector",
-                        "connectionId": src.connection_id,
-                        "toolName": src.tool_name,
-                        "args": args,
-                        "metric": src.metric,
-                    })
-                }
-                Some(src) => json!({
-                    "sourceKind": "repository",
-                    "repoPath": src.repo_path,
-                    "metric": src.metric,
-                }),
-                None => json!({ "sourceKind": "repository", "repoPath": "", "metric": "" }),
-            };
-            let mut obj = json!({
-                "kind": "condition",
-                "source": source,
-                "operator": c.operator,
-                "pollIntervalMs": c.poll_interval_ms,
-            });
-            if let Some(m) = obj.as_object_mut() {
-                if c.has_threshold {
-                    m.insert("threshold".to_owned(), Value::from(c.threshold));
-                }
-                if c.has_rearm_threshold {
-                    m.insert("rearmThreshold".to_owned(), Value::from(c.rearm_threshold));
-                }
-            }
-            obj
-        }
-        Some(TriggerOneof::Webhook(w)) => {
-            let mut obj = json!({
-                "kind": "webhook",
-                "routeId": w.route_id,
-                "maskedUrl": w.masked_url,
-                "hmacAlgorithm": if w.hmac_algorithm.is_empty() { "sha256" } else { w.hmac_algorithm.as_str() },
-                "hasHmacSecret": w.has_hmac_secret,
-                "relayRegistered": w.relay_registered,
-            });
-            if let Some(m) = obj.as_object_mut()
-                && !w.hmac_header.is_empty()
-            {
-                m.insert(
-                    "hmacHeader".to_owned(),
-                    Value::String(w.hmac_header.clone()),
-                );
-            }
-            obj
-        }
-        None => json!({ "kind": "schedule", "scheduleKind": "interval", "intervalMs": 3_600_000 }),
-    }
-}
-
 pub(super) fn export_skills_bundle(
     conn: &Connection,
     bot_id: &BotId,
@@ -267,6 +177,7 @@ fn migration_item_payload(item: &Value, kind: &str) -> Result<String, StoreError
 }
 
 pub(super) struct ImportDestination<'a> {
+    pub(super) bot_id: &'a BotId,
     pub(super) environment_id: &'a EnvironmentId,
     pub(super) environment_name: Option<&'a str>,
     pub(super) runtime: &'a str,
@@ -282,9 +193,7 @@ pub(super) fn import_bot_core_tx(
     timestamp: i64,
 ) -> Result<BotSummary, StoreError> {
     let b = &core.bot;
-    let bot_id: BotId = json_str(b, "id", "")
-        .parse()
-        .map_err(std::io::Error::other)?;
+    let bot_id = destination.bot_id;
     let dest_label = if destination.runtime == "cloud" {
         "cloud environment"
     } else {
@@ -638,8 +547,8 @@ pub(super) fn import_bot_core_tx(
         params![next_seq, preview, timestamp, bot_id.as_str()],
     )?;
 
-    sync_bot_task_counts_tx(tx, &bot_id)?;
-    query_bot_by_id(tx, &bot_id)?
+    sync_bot_task_counts_tx(tx, bot_id)?;
+    query_bot_by_id(tx, bot_id)?
         .ok_or_else(|| StoreError::Io(std::io::Error::other("Imported bot could not be reloaded")))
 }
 
