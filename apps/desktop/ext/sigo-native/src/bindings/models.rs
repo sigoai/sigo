@@ -1,9 +1,11 @@
-use super::json_response;
+pub(crate) mod snapshot;
+
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::composition::root;
 use crate::{ComputersManager, ShellError, models};
 use nsh_core::prelude::module;
 use sigo_types::id::{BotId, CredentialId, EnvironmentId, ModelId};
+use snapshot::*;
 
 /// Native `ModelAccessService` bridge exposed to TSX via `import { SigoModels } from "sigo-native"`
 /// (SIGO-1120). API keys are wrapped in `SecretString` immediately and never stored in any
@@ -16,14 +18,14 @@ impl SigoModels {
     pub async fn get_overview(
         computer: String,
         bot_id: OptionalJsId<BotId>,
-    ) -> Result<String, ShellError> {
+    ) -> Result<ModelAccessOverviewVm, ShellError> {
         model_call(&computer, |computers, environment| async move {
             models::get_overview(&computers, environment.as_ref(), bot_id.as_ref()).await
         })
         .await
     }
 
-    pub async fn detect_cli_agents(computer: String) -> Result<String, ShellError> {
+    pub async fn detect_cli_agents(computer: String) -> Result<DetectCliAgentsVm, ShellError> {
         model_call(&computer, |computers, environment| async move {
             models::detect_cli_agents(&computers, environment.as_ref()).await
         })
@@ -33,16 +35,16 @@ impl SigoModels {
     pub async fn update_slots(
         computer: String,
         bot_id: JsId<BotId>,
-        brain_json: String,
-        routine_cheap_json: String,
-    ) -> Result<String, ShellError> {
+        brain: Option<ModelSlotTargetVm>,
+        routine_cheap: Option<ModelSlotTargetVm>,
+    ) -> Result<UpdateModelSlotsVm, ShellError> {
         model_call(&computer, |computers, environment| async move {
             models::update_slots(
                 &computers,
                 environment.as_ref(),
                 bot_id.as_ref(),
-                &brain_json,
-                &routine_cheap_json,
+                brain.map(Into::into),
+                routine_cheap.map(Into::into),
             )
             .await
         })
@@ -55,7 +57,7 @@ impl SigoModels {
         api_key: String,
         model_id: OptionalJsId<ModelId>,
         bot_id: OptionalJsId<BotId>,
-    ) -> Result<String, ShellError> {
+    ) -> Result<ConnectModelCredentialVm, ShellError> {
         model_call(&computer, |computers, environment| async move {
             models::connect_credential(
                 &computers,
@@ -77,7 +79,7 @@ impl SigoModels {
         api_key: String,
         model_id: OptionalJsId<ModelId>,
         bot_id: OptionalJsId<BotId>,
-    ) -> Result<String, ShellError> {
+    ) -> Result<ConnectModelCredentialVm, ShellError> {
         model_call(&computer, |computers, environment| async move {
             models::connect_custom_endpoint(
                 &computers,
@@ -98,7 +100,7 @@ impl SigoModels {
         credential_id: JsId<CredentialId>,
         api_key: String,
         model_id: OptionalJsId<ModelId>,
-    ) -> Result<String, ShellError> {
+    ) -> Result<ReplaceModelCredentialVm, ShellError> {
         model_call(&computer, |computers, environment| async move {
             models::replace_credential(
                 &computers,
@@ -115,7 +117,7 @@ impl SigoModels {
     pub async fn recheck_credential(
         computer: String,
         credential_id: JsId<CredentialId>,
-    ) -> Result<String, ShellError> {
+    ) -> Result<RecheckModelCredentialVm, ShellError> {
         model_call(&computer, |computers, environment| async move {
             models::recheck_credential(&computers, environment.as_ref(), credential_id.as_ref())
                 .await
@@ -126,14 +128,14 @@ impl SigoModels {
     pub async fn disconnect_credential(
         computer: String,
         credential_id: JsId<CredentialId>,
-        replacement_json: String,
-    ) -> Result<String, ShellError> {
+        replacement: Option<ModelSlotTargetVm>,
+    ) -> Result<DisconnectModelCredentialVm, ShellError> {
         model_call(&computer, |computers, environment| async move {
             models::disconnect_credential(
                 &computers,
                 environment.as_ref(),
                 credential_id.as_ref(),
-                &replacement_json,
+                replacement.map(Into::into),
             )
             .await
         })
@@ -143,7 +145,7 @@ impl SigoModels {
     pub async fn get_credential_balance(
         computer: String,
         credential_id: JsId<CredentialId>,
-    ) -> Result<String, ShellError> {
+    ) -> Result<ModelCredentialBalanceVm, ShellError> {
         model_call(&computer, |computers, environment| async move {
             models::get_credential_balance(&computers, environment.as_ref(), credential_id.as_ref())
                 .await
@@ -156,7 +158,7 @@ impl SigoModels {
         base_url: String,
         protocol: String,
         api_key: String,
-    ) -> Result<String, ShellError> {
+    ) -> Result<DiscoverCustomModelsVm, ShellError> {
         model_call(&computer, |computers, environment| async move {
             models::discover_custom_models(
                 &computers,
@@ -170,7 +172,7 @@ impl SigoModels {
         .await
     }
 
-    pub async fn get_quota(computer: String) -> Result<String, ShellError> {
+    pub async fn get_quota(computer: String) -> Result<ModelQuotaVm, ShellError> {
         model_call(&computer, |computers, environment| async move {
             models::get_quota(&computers, environment.as_ref()).await
         })
@@ -180,7 +182,7 @@ impl SigoModels {
     pub async fn start_coding_plan_sign_in(
         computer: String,
         coding_plan: String,
-    ) -> Result<String, ShellError> {
+    ) -> Result<StartCodingPlanSignInVm, ShellError> {
         model_call(&computer, |computers, environment| async move {
             models::start_coding_plan_sign_in(&computers, environment.as_ref(), &coding_plan).await
         })
@@ -199,14 +201,20 @@ fn model_environment(value: &str) -> Result<Option<EnvironmentId>, ShellError> {
     }
 }
 
-async fn model_call<T, F>(
+async fn model_call<T, V, F>(
     computer: &str,
     call: impl FnOnce(ComputersManager, Option<EnvironmentId>) -> F,
-) -> Result<String, ShellError>
+) -> Result<V, ShellError>
 where
-    T: serde::Serialize + Send + 'static,
+    T: Send + 'static,
+    V: From<T>,
     F: Future<Output = Result<T, ShellError>> + Send + 'static,
 {
     let environment = model_environment(computer)?;
-    json_response(call(root()?.computers.clone(), environment)).await
+    let active = root()?;
+    let response = active
+        .runtime
+        .run_tracked(call(active.computers.clone(), environment))
+        .await??;
+    Ok(response.into())
 }
