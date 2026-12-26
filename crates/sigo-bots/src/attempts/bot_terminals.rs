@@ -4,7 +4,8 @@
 //! Every unfinished Attempt whose terminal was started is looked at when Sigo starts, when its core is
 //! reached again, and when core says that something ended. A terminal that does not run any more loses
 //! its Attempt. A core that cannot be reached proves nothing: it is tried again until it answers, and
-//! until then clients show that.
+//! until then clients show that, also for a **Lent terminal**. Whether that one still lives, the
+//! watcher learns from the Host daemon, which reads and types there.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -27,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Attempts, AttemptsError};
 use crate::attempt_machine::{
-    AttemptId, AttemptInput, AttemptStatus, AttemptTerminal, EventId, SystemEvent,
+    AttemptId, AttemptInput, AttemptStatus, AttemptTerminal, EventId, LentTerminal, SystemEvent,
 };
 use crate::core_sessions::{CORE_RPC_TIMEOUT, CoreSessions};
 
@@ -81,8 +82,8 @@ impl Attempts {
         .await?
     }
 
-    /// Every unfinished Attempt whose Bot terminal was started, by the ID of its core.
-    fn in_started_terminals(&self) -> Result<HashMap<String, Vec<Held>>, AttemptsError> {
+    /// Every unfinished Attempt that has a terminal, by the ID of its core.
+    fn in_terminals(&self) -> Result<HashMap<String, Vec<Held>>, AttemptsError> {
         self.snapshot(|conn| {
             let mut by_core: HashMap<String, Vec<Held>> = HashMap::new();
             for task in unfinished_tasks(conn)? {
@@ -90,8 +91,17 @@ impl Attempts {
                 let Some(attempt) = work.unfinished_attempt() else {
                     continue;
                 };
-                let AttemptTerminal::Bot(terminal) = &attempt.terminal else {
-                    continue;
+                let terminal = match &attempt.terminal {
+                    AttemptTerminal::Bot(terminal) => terminal,
+                    AttemptTerminal::Lent(LentTerminal(place)) => {
+                        let core_id = place.core_id.to_string();
+                        by_core.entry(core_id).or_default().push(Held {
+                            task,
+                            attempt: attempt.id.clone(),
+                            label: None,
+                        });
+                        continue;
+                    }
                 };
                 // The launcher starts this one, and sees itself what comes of it.
                 if attempt.status == AttemptStatus::Queued && !attempt.goes_on() {
@@ -103,7 +113,7 @@ impl Attempts {
                 by_core.entry(core_id).or_default().push(Held {
                     task,
                     attempt: attempt.id.clone(),
-                    label: terminal.label().clone(),
+                    label: Some(terminal.label().clone()),
                 });
             }
             Ok(by_core)
@@ -131,13 +141,13 @@ impl Attempts {
     }
 }
 
-/// An unfinished Attempt in a Bot terminal.
+/// An unfinished Attempt that has a terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Held {
     task: TaskId,
     attempt: AttemptId,
-    /// The Attempt that the terminal was started for.
-    label: AttemptId,
+    /// The Attempt that a Bot terminal was started for. `None` for a Lent terminal.
+    label: Option<AttemptId>,
 }
 
 fn unfinished_tasks(conn: &Connection) -> Result<Vec<TaskId>, AttemptsError> {
@@ -206,7 +216,7 @@ impl TerminalGuard {
         loop {
             news.borrow_and_update();
             let attempts = self.attempts.clone();
-            match tokio::task::spawn_blocking(move || attempts.in_started_terminals()).await {
+            match tokio::task::spawn_blocking(move || attempts.in_terminals()).await {
                 Ok(Ok(by_core)) => {
                     guarded.retain(|core, (_, guard)| {
                         let needed = by_core.contains_key(core);
@@ -282,42 +292,18 @@ impl TerminalGuard {
         let mut all_known = true;
         let held = held.borrow_and_update().clone();
         for it in held {
-            let terminals = find_terminals(&core, &it.label).await?;
+            let Some(label) = &it.label else {
+                self.attempts.note_core(&it.attempt, true);
+                continue;
+            };
+            let terminals = find_terminals(&core, label).await?;
             self.attempts.note_core(&it.attempt, true);
             if terminals.iter().any(runs) {
                 continue;
             }
-            // What the agent hands in at its end counts. The report ends the Attempt.
-            if self.attempts.is_reported_on(&it.attempt) {
-                all_known = false;
-                continue;
-            }
-            all_known &= self.lose(it).await;
+            all_known &= self.attempts.lose(&it.task, &it.attempt).await;
         }
         Ok((all_known, events))
-    }
-
-    async fn lose(&self, it: Held) -> bool {
-        let attempts = self.attempts.clone();
-        let lost = tokio::task::spawn_blocking(move || {
-            let event = EventId::new(format!("gone:{}", it.attempt.as_str()));
-            let gone = SystemEvent::TerminalLost {
-                attempt: it.attempt,
-            };
-            attempts.apply(&it.task, event, AttemptInput::System(gone))
-        });
-        match lost.await {
-            // Refused: it ended in another way meanwhile.
-            Ok(Ok(_) | Err(AttemptsError::Refused(_))) => true,
-            Ok(Err(error)) => {
-                tracing::error!(%error, "A lost terminal could not be noted");
-                false
-            }
-            Err(error) => {
-                tracing::error!(%error, "A lost terminal could not be noted");
-                false
-            }
-        }
     }
 }
 
@@ -351,6 +337,28 @@ impl Attempts {
             attempts: self.clone(),
             attempt: attempt.clone(),
         }
+    }
+
+    /// Ends `attempt` because its terminal is gone, or because its agent left a Lent one. Says whether
+    /// that is settled. What the agent hands in at its end counts: the report ends the Attempt.
+    pub(crate) async fn lose(&self, task: &TaskId, attempt: &AttemptId) -> bool {
+        if self.is_reported_on(attempt) {
+            return false;
+        }
+        let (attempts, task, attempt) = (self.clone(), task.clone(), attempt.clone());
+        let lost = tokio::task::spawn_blocking(move || {
+            let event = EventId::new(format!("gone:{}", attempt.as_str()));
+            let gone = SystemEvent::TerminalLost { attempt };
+            attempts.apply(&task, event, AttemptInput::System(gone))
+        });
+        let error: AttemptsError = match lost.await {
+            // Refused: it ended in another way meanwhile.
+            Ok(Ok(_) | Err(AttemptsError::Refused(_))) => return true,
+            Ok(Err(error)) => error,
+            Err(error) => error.into(),
+        };
+        tracing::error!(%error, "A lost terminal could not be noted");
+        false
     }
 
     fn is_reported_on(&self, attempt: &AttemptId) -> bool {

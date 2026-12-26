@@ -402,6 +402,52 @@ fn a_wake_up_that_a_restart_cut_off_runs_again() {
     });
 }
 
+/// The Bot started other work in the turn that was cut off. It has to know that, or it starts it twice.
+#[test]
+fn a_wake_up_that_runs_again_names_the_tasks_that_the_bot_made_before() {
+    isolated(
+        a_wake_up_that_runs_again_names_the_tasks_that_the_bot_made_before,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let agent = bench.next_agent([Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            office.says("Fix the login page").await;
+            let cut = bench.brain_replies(
+                &Reply::when("its agent reported it done")
+                    .call(
+                        "bot_create_task",
+                        json!({
+                            "title": "Fix the sign-up page",
+                            "repository": bench.repo("site"),
+                        }),
+                    )
+                    .hang(),
+            );
+            let second = bench.next_agent([Step::Stop]);
+            office.report(&agent, DONE, "Fixed it").await;
+            cut.event("called").await;
+            second.event("started").await;
+            let office = office.restart(&bench, cut_off).await;
+
+            let done = bench.brain_replies(&presents());
+            let prompt = done.event("prompted").await["prompt"].clone();
+            let prompt = prompt.as_str().unwrap();
+            let mut tasks = office.tasks().await;
+            tasks.retain(|task| task.title == "Fix the sign-up page");
+            let told = prompt
+                .split_once("These Tasks of yours began since then")
+                .unwrap_or_else(|| panic!("{prompt}"))
+                .1;
+            let line = format!("- Fix the sign-up page (open), Task ID {}", tasks[0].id);
+            assert!(told.contains(&line), "{prompt}");
+            assert!(!told.contains("- Fix the login page"), "{prompt}");
+            office.until_said("Have a look.").await;
+            assert_eq!(office.tasks().await.len(), 2);
+            office.stop();
+        },
+    );
+}
+
 /// A turn that ends Sigo each time must not do so for ever.
 #[test]
 fn a_wake_up_that_is_cut_off_again_and_again_is_left_to_the_owner() {

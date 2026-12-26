@@ -9,7 +9,7 @@ use sigo_protocol::runtime::v1::AttemptRecord;
 use sigo_types::id::TaskId;
 
 use super::requests::{self, Records};
-use super::state::{describe_task, fence};
+use super::state::{describe_since, describe_task, fence};
 use super::terminals::{AttemptTerminalsPort, reach};
 use crate::attempt_machine::{
     AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, AttemptTerminal, BotWake, MAX_SEND_BACKS,
@@ -17,6 +17,7 @@ use crate::attempt_machine::{
 };
 use crate::attempts::{AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect};
 use crate::local_tasks::LocalTaskWork;
+use crate::turns::store::query_turn_by_op;
 use crate::turns::{EarlierTurn, TurnEngine, WAKE_TURNS, WakeTurn, wake_operation};
 
 /// How long an agent waits for the Bot before the owner is asked. Until then nothing says `Needs you`,
@@ -207,9 +208,21 @@ impl BotWaker {
     async fn wake(&self, effect: &PendingEffect, why: &BotWake) -> EffectOutcome {
         for turn in 1..=WAKE_TURNS {
             let (work, task, reason) = (self.work.clone(), effect.task.clone(), why.clone());
+            let (bot, first) = (effect.bot.clone(), wake_operation(effect.id, 1));
             let prompt = tokio::task::spawn_blocking(move || {
-                work.attempts
-                    .snapshot(|conn| prompt(&work, conn, &task, &reason, turn > 1))
+                work.attempts.snapshot(|conn| {
+                    let made = if turn > 1 {
+                        // The earlier ones were cut off too.
+                        let began = query_turn_by_op(conn, &first)?.map(|turn| turn.started_at);
+                        Some(match began {
+                            Some(began) => describe_since(&work, conn, &bot, began)?,
+                            None => String::new(),
+                        })
+                    } else {
+                        None
+                    };
+                    prompt(&work, conn, &task, &reason, made.as_deref())
+                })
             })
             .await;
             let prompt = match prompt {
@@ -246,19 +259,20 @@ fn not_yet(effect: &PendingEffect, why: &dyn std::fmt::Display) -> EffectOutcome
     EffectOutcome::NotYet
 }
 
-/// What the Bot reads when it wakes. `None` when nothing is left to do. `again` says that a restart cut
-/// off an earlier turn for the same reason.
+/// What the Bot reads when it wakes. `None` when nothing is left to do. `made_before` is there when a
+/// restart cut off an earlier turn for the same reason, and lists the Tasks made since.
 fn prompt(
     work: &LocalTaskWork,
     conn: &Connection,
     task: &TaskId,
     why: &BotWake,
-    again: bool,
+    made_before: Option<&str>,
 ) -> Result<Option<String>, AttemptsError> {
     let (state, _) = work.attempts.read_in(conn, task)?;
     if state.outcome != TaskOutcome::Open {
         return Ok(None);
     }
+    let again = made_before.is_some();
     let lent = matches!(
         why,
         BotWake::WentQuiet(it) | BotWake::StoodStill(it) | BotWake::RanLong(it) if is_lent(&state, it)
@@ -334,11 +348,22 @@ fn prompt(
         BotWake::Asked(_) | BotWake::Lent(_) => return Ok(None),
     };
     let described = describe_task(work, conn, task)?;
-    let cut_off = if again {
-        "A restart of Sigo cut off your last turn about this. You may have done a part of it already, \
-         so look at the Task before you act.\n"
-    } else {
-        ""
+    let cut_off = match made_before {
+        None => String::new(),
+        Some(made) => {
+            let made = if made.is_empty() {
+                "No Task of yours began since then.\n".to_owned()
+            } else {
+                format!(
+                    "These Tasks of yours began since then, so do not create them again:\n{}\n",
+                    fence(made, "sigo:tasks")
+                )
+            };
+            format!(
+                "A restart of Sigo cut off your last turn about this. You may have done a part of it \
+                 already, so look at the Task before you act.\n{made}"
+            )
+        }
     };
     Ok(Some(format!(
         "[Message from Sigo, not from the owner. The owner does not see it.]\n{cut_off}{what}\n{next}\nReply \
@@ -418,6 +443,12 @@ fn next_step(work: &TaskWork, attempt: &AttemptId) -> &'static str {
                  the commands with bot_read_result, then present the result with bot_present_result. \
                  Say honestly for every checklist item whether it is met, not met or not verified."
             }
+        }
+        // The owner may have ended the agent or closed the terminal on purpose.
+        Some(AttemptStatus::Ended(AttemptEnd::Lost(_))) if is_lent(work, attempt) => {
+            "The loan is over and nothing more is typed there. Start no agent by yourself: ask the \
+             owner whether you should start one with bot_restart_task, or whether they lend you a \
+             terminal again."
         }
         Some(AttemptStatus::Ended(AttemptEnd::GaveUp { .. } | AttemptEnd::Lost(_)))
             if work.restart_used() =>

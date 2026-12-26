@@ -349,6 +349,22 @@ impl Attempts {
         parse_tasks(ids)
     }
 
+    /// Every Task that `bot` took on at `since_ms` or later, oldest first.
+    pub(crate) fn tasks_since(
+        conn: &Connection,
+        bot: &BotId,
+        since_ms: i64,
+    ) -> Result<Vec<TaskId>, AttemptsError> {
+        let ids: Vec<String> = conn
+            .prepare_cached(
+                "SELECT task_id FROM bot_task_work WHERE bot_id = ?1 AND created_at >= ?2
+                 ORDER BY created_at, task_id",
+            )?
+            .query_map((bot.as_str(), since_ms), |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        parse_tasks(ids)
+    }
+
     pub(crate) fn open_tasks(conn: &Connection) -> Result<Vec<TaskId>, AttemptsError> {
         let ids: Vec<String> = conn
             .prepare_cached("SELECT task_id FROM bot_task_work ORDER BY created_at, task_id")?

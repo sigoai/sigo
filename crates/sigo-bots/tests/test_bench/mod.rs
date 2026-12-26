@@ -266,6 +266,26 @@ impl Drop for House {
     }
 }
 
+/// The core of the bench out of reach. It comes back when this goes, also when a test fails, so that
+/// the bench can stop it.
+pub(crate) struct CoreAway {
+    socket: String,
+}
+
+impl CoreAway {
+    pub(crate) fn new() -> Self {
+        let socket = std::env::var("HC_SOCKET").unwrap();
+        fs::rename(&socket, format!("{socket}.away")).unwrap();
+        Self { socket }
+    }
+}
+
+impl Drop for CoreAway {
+    fn drop(&mut self) {
+        fs::rename(format!("{}.away", self.socket), &self.socket).unwrap();
+    }
+}
+
 /// Every process of the computer, with its command line.
 pub(crate) fn processes() -> Vec<(u32, String)> {
     let listed = Command::new("ps")

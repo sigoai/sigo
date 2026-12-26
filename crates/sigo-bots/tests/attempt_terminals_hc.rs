@@ -25,7 +25,7 @@ use sigo_protocol::bots::v1::{
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
 use sigo_types::id::{BotId, TaskId};
-use test_bench::{Step, TestBench, eventually, isolated};
+use test_bench::{CoreAway, Step, TestBench, eventually, isolated};
 use uuid::Uuid;
 
 /// A Bots service on the bench, with one Bot that has one Local Task.
@@ -216,26 +216,6 @@ impl Foreman {
         };
         let deleted = self.client.delete_bot(&request, RpcCallOptions::default());
         deleted.await.map(|_| ())
-    }
-}
-
-/// The core of the bench out of reach. It comes back when this goes, also when a test fails, so that
-/// the bench can stop it.
-struct CoreAway {
-    socket: String,
-}
-
-impl CoreAway {
-    fn new() -> Self {
-        let socket = std::env::var("HC_SOCKET").unwrap();
-        std::fs::rename(&socket, format!("{socket}.away")).unwrap();
-        Self { socket }
-    }
-}
-
-impl Drop for CoreAway {
-    fn drop(&mut self) {
-        std::fs::rename(format!("{}.away", self.socket), &self.socket).unwrap();
     }
 }
 
