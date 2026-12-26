@@ -177,9 +177,9 @@ impl SigoSchemeHandler {
             });
         };
 
-        if let Ok((spawner, _)) = crate::web_surface_handles() {
-            spawner.spawn_blocking_tracked(work);
-        } else {
+        if crate::web_surface_handles().map_or(true, |(_, surface)| {
+            surface.assets.try_submit(work).is_err()
+        }) {
             SCHEME_TASKS.with(|map| {
                 let _ = map.borrow_mut().remove(&key);
             });

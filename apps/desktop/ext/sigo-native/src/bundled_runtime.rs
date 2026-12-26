@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use sigo_types::sync::MutexExt;
 
 use crate::state::ShellError;
+use crate::worker::Worker;
 
 /// How this app was built. Only a [`Build::Release`] installs and upgrades the Host daemon service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +92,7 @@ struct Inner {
 #[derive(Clone)]
 pub(crate) struct BundledRuntime {
     inner: Arc<Inner>,
+    verification: Worker,
 }
 
 impl BundledRuntime {
@@ -101,6 +103,8 @@ impl BundledRuntime {
 
     fn new(locate: Locate, trust: Option<Trust>) -> Self {
         Self {
+            // File fingerprints and codesign must run together, off the async threads.
+            verification: Worker::new("sigo-runtime-signature", 4),
             inner: Arc::new(Inner {
                 locate,
                 trust,
@@ -134,23 +138,23 @@ impl BundledRuntime {
 
     /// Verifies the runtime without blocking the caller's thread.
     pub(crate) async fn verify(&self) -> Result<VerifiedRuntime, ShellError> {
-        let runtime = self.clone();
-        tokio::task::spawn_blocking(move || runtime.verify_blocking())
+        let runtime = Arc::clone(&self.inner);
+        self.verification
+            .run(move || runtime.verify())
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))?
             .map_err(ShellError::from)
     }
+}
 
-    /// Like [`Self::verify`], for callers that already run on a background thread.
-    pub(crate) fn verify_blocking(&self) -> Result<VerifiedRuntime, BundledRuntimeError> {
-        let executable = (self.inner.locate)().ok_or(BundledRuntimeError::Missing)?;
-        let Some(trust) = &self.inner.trust else {
+impl Inner {
+    fn verify(&self) -> Result<VerifiedRuntime, BundledRuntimeError> {
+        let executable = (self.locate)().ok_or(BundledRuntimeError::Missing)?;
+        let Some(trust) = &self.trust else {
             return Ok(VerifiedRuntime { executable });
         };
         let result = self.check(&executable, trust);
-        self.inner
-            .rejected
-            .store(result.is_err(), Ordering::Release);
+        self.rejected.store(result.is_err(), Ordering::Release);
         if result.is_err() {
             tracing::error!(
                 executable = %executable.display(),
@@ -166,7 +170,7 @@ impl BundledRuntime {
         trust: &Trust,
     ) -> Result<VerifiedRuntime, BundledRuntimeError> {
         // Holding the lock makes a concurrent caller wait for this result instead of repeating it.
-        let mut verified = self.inner.verified.lock_unpoisoned();
+        let mut verified = self.verified.lock_unpoisoned();
         let before = Fingerprint::read(executable).ok_or(BundledRuntimeError::Rejected)?;
         if verified.as_ref() != Some(&before) {
             *verified = None;
@@ -347,7 +351,7 @@ mod tests {
                 trusted.load(Ordering::Relaxed)
             }
         });
-        let verify = || runtime.verify_blocking().map(drop);
+        let verify = || runtime.inner.verify().map(drop);
 
         assert_eq!(verify(), Ok(()));
         assert_eq!(verify(), Ok(()));
@@ -376,7 +380,7 @@ mod tests {
             }
         });
         assert_eq!(
-            runtime.verify_blocking().map(drop),
+            runtime.inner.verify().map(drop),
             Err(BundledRuntimeError::Rejected)
         );
     }
@@ -401,7 +405,7 @@ mod tests {
         let executable = fake.executable();
         let runtime =
             BundledRuntime::new(Box::new(move || Some(executable.clone())), build_trust());
-        let result = runtime.verify_blocking().map(drop);
+        let result = runtime.inner.verify().map(drop);
         let expected = if BUILD == Build::Release {
             Err(BundledRuntimeError::Rejected)
         } else {
@@ -418,7 +422,8 @@ mod tests {
         let runtime =
             BundledRuntime::new(Box::new(move || Some(executable.clone())), build_trust());
         let status = runtime
-            .verify_blocking()
+            .inner
+            .verify()
             .expect("an unsigned runtime is allowed")
             .command(&fake.state_dir())
             .args(["daemon", "run"])

@@ -72,6 +72,9 @@ pub mod web_host;
 pub mod web_surface;
 pub mod window;
 pub mod workbench;
+mod worker {
+    pub(crate) use sigo_host_core::OwnedWorker as Worker;
+}
 
 #[cfg(all(target_os = "macos", feature = "test-support"))]
 pub use appkit::live_preview_isolation::run as run_live_preview_isolation;
@@ -208,8 +211,8 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             launch::current();
             host_service_port::refuse_installed_state();
         }
-        runtime::init_logging(&sigo_environment_client::default_local_state_dir());
         let runtime = ShellRuntime::new()?;
+        runtime.start_logging(&sigo_environment_client::default_local_state_dir());
 
         // Check `--agent` launch mode before booting UI or persisting credentials (`DP-040..043`).
         let verified_agent = match agent_mode::read_agent_launch_from_process() {
@@ -1812,27 +1815,21 @@ impl SigoUpdater {
     }
 
     /// Persists the `0600` handoff receipt, applies the verified update, and restarts Sigo.
-    pub fn install_and_restart(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+    pub async fn install_and_restart() -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.install_and_restart(false)?;
-        Ok(updated)
+        active.updater.install_and_restart(false).await
     }
 
     /// Persists dismissal of the current optional update prompt (`0600` preferences).
-    pub fn dismiss_update_prompt(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+    pub async fn dismiss_update_prompt() -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.dismiss_update_prompt()?;
-        Ok(updated)
+        active.updater.dismiss_update_prompt().await
     }
 
     /// Updates and persists the automatic update check/download preference (`0600` preferences).
-    pub fn set_auto_check_preference(
-        enabled: bool,
-        _cx: &mut ModuleCx,
-    ) -> Result<UpdaterSnapshot, UpdaterError> {
+    pub async fn set_auto_check_preference(enabled: bool) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.set_auto_check_preference(enabled)?;
-        Ok(updated)
+        active.updater.set_auto_check_preference(enabled).await
     }
 
     /// Opens the validated release notes URL in the system browser.
@@ -1953,10 +1950,8 @@ impl SigoComputer {
         let computer = active.computer.clone();
         active
             .runtime
-            .run_tracked(async move {
-                tokio::task::block_in_place(|| computer.set_login_item_manual(enabled))
-            })
-            .await
+            .run_tracked(async move { computer.set_login_item_manual(enabled).await })
+            .await?
     }
 
     /// Opens Login Items in System Settings, where the user allows or removes Sigo.

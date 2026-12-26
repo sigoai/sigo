@@ -20,6 +20,7 @@ use sigo_shell_client::{
 use sigo_types::BoxFuture;
 
 use crate::shortcuts::write_private_file;
+use crate::worker::Worker;
 
 const MAX_ROOTS: usize = 20;
 const DIRECTORY: &str = "files-snapshots";
@@ -58,6 +59,12 @@ fn file_name(scope: &str, snapshot: &FilesTreeSnapshot) -> String {
 
 #[derive(Clone)]
 pub struct FilesSnapshotStore {
+    files: SnapshotFiles,
+    worker: Worker,
+}
+
+#[derive(Clone)]
+struct SnapshotFiles {
     dir: PathBuf,
 }
 
@@ -65,7 +72,11 @@ impl FilesSnapshotStore {
     #[must_use]
     pub fn new(state_dir: &Path) -> Self {
         Self {
-            dir: state_dir.join(DIRECTORY),
+            files: SnapshotFiles {
+                dir: state_dir.join(DIRECTORY),
+            },
+            // One writer serializes the read-modify-rename sequence with deletion and eviction.
+            worker: Worker::new("sigo-files-snapshots", 8),
         }
     }
 
@@ -73,12 +84,13 @@ impl FilesSnapshotStore {
     fn run<T: Send + 'static>(
         &self,
         what: &'static str,
-        work: impl FnOnce(&Self) -> io::Result<T> + Send + 'static,
+        work: impl FnOnce(&SnapshotFiles) -> io::Result<T> + Send + 'static,
     ) -> BoxFuture<'static, Option<T>> {
-        let store = self.clone();
+        let store = self.files.clone();
+        let worker = self.worker.clone();
         Box::pin(async move {
-            let done = tokio::task::spawn_blocking(move || work(&store)).await;
-            match done.map_err(io::Error::other).flatten() {
+            let done = worker.run(move || work(&store)).await;
+            match done.flatten() {
                 Ok(value) => Some(value),
                 Err(error) => {
                     tracing::warn!(%error, "failed to {what} a Files snapshot");
@@ -87,7 +99,9 @@ impl FilesSnapshotStore {
             }
         })
     }
+}
 
+impl SnapshotFiles {
     /// Names of the files here, also of writes that were cut off.
     fn names(&self) -> io::Result<Vec<String>> {
         let entries = match fs::read_dir(&self.dir) {
@@ -263,14 +277,14 @@ mod tests {
 
         /// The one file here.
         fn file(&self) -> PathBuf {
-            let [name] = self.0.names().unwrap().try_into().unwrap();
-            self.0.dir.join(name)
+            let [name] = self.0.files.names().unwrap().try_into().unwrap();
+            self.0.files.dir.join(name)
         }
     }
 
     impl Drop for TempStore {
         fn drop(&mut self) {
-            let _ = fs::remove_dir_all(self.0.dir.parent().unwrap());
+            let _ = fs::remove_dir_all(self.0.files.dir.parent().unwrap());
         }
     }
 
@@ -328,6 +342,33 @@ mod tests {
         snapshot
     }
 
+    #[test]
+    fn snapshots_do_not_wait_for_the_tokio_blocking_pool() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_time()
+            .build()
+            .unwrap();
+        let (started, ready) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let busy = runtime.spawn_blocking(move || {
+            started.send(()).unwrap();
+            let _ = wait.recv();
+        });
+        ready.recv().unwrap();
+        let store = TempStore::new();
+        let result = runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(2), async {
+                store.0.save("a", snapshot()).await;
+                store.load("a", "core-1").await
+            })
+            .await
+        });
+        release.send(()).unwrap();
+        runtime.block_on(busy).unwrap();
+        assert_eq!(result.unwrap(), Some(snapshot()));
+    }
+
     #[tokio::test]
     async fn a_saved_tree_comes_back_the_same_from_a_private_v1_file() {
         let store = TempStore::new();
@@ -341,7 +382,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode(&store.file()), 0o600);
-            assert_eq!(mode(&store.0.dir), 0o700);
+            assert_eq!(mode(&store.0.files.dir), 0o700);
         }
     }
 
@@ -360,7 +401,7 @@ mod tests {
         ] {
             fs::write(store.file(), &bad).unwrap();
             assert_eq!(store.load("a", "core-1").await, None, "{bad}");
-            assert_eq!(store.0.names().unwrap(), [""; 0]);
+            assert_eq!(store.0.files.names().unwrap(), [""; 0]);
             store.0.save("a", snapshot()).await;
             assert!(store.load("a", "core-1").await.is_some());
         }
@@ -391,7 +432,7 @@ mod tests {
         for n in 0..20 {
             let mut root = of_root(&format!("/srv/{n}"));
             root.spaces = [(format!("old-{n}"), 1)].into();
-            let path = store.0.dir.join(file_name("a", &root));
+            let path = store.0.files.dir.join(file_name("a", &root));
             store.0.save("a", root).await;
             let file = File::options().append(true).open(path).unwrap();
             file.set_modified(long_ago + Duration::from_secs(n))
@@ -404,7 +445,7 @@ mod tests {
         // Shown again, so the oldest is now the second.
         assert!(store.0.load("a", &space(0)).await.is_some());
         store.0.save("a", of_root("/srv/new")).await;
-        assert_eq!(store.0.names().unwrap().len(), 20);
+        assert_eq!(store.0.files.names().unwrap().len(), 20);
         assert!(store.0.load("a", &space(1)).await.is_none());
         assert!(store.0.load("a", &space(0)).await.is_some());
         assert!(store.load("a", "core-1").await.is_some());
@@ -419,10 +460,10 @@ mod tests {
         store.0.save("a", elsewhere.clone()).await;
         let both = BTreeSet::from([String::from("env-1"), String::from("env-2")]);
         store.0.retain_environments(both).await;
-        assert_eq!(store.0.names().unwrap().len(), 2);
+        assert_eq!(store.0.files.names().unwrap().len(), 2);
         let second = BTreeSet::from([String::from("env-2")]);
         store.0.retain_environments(second).await;
-        assert_eq!(store.0.names().unwrap().len(), 1);
+        assert_eq!(store.0.files.names().unwrap().len(), 1);
         store.0.save("a", snapshot()).await;
         store.0.forget_environment("env-1").await;
         assert!(store.load("a", "core-1").await.is_none());
@@ -432,6 +473,6 @@ mod tests {
         // Also what cannot be read, and a write that was cut off.
         fs::write(store.file().with_extension("json.tmp"), "{").unwrap();
         store.0.retain_scope("signed-out").await;
-        assert_eq!(store.0.names().unwrap(), [""; 0]);
+        assert_eq!(store.0.files.names().unwrap(), [""; 0]);
     }
 }

@@ -422,13 +422,16 @@ impl AccountController {
         }));
 
         let revision = Arc::new(AtomicU64::new(0));
-        let initial_notice = read_cli_linked_notice(state_dir.as_deref(), service_origin);
-        if let Some(notice) = initial_notice {
-            let client_init = Arc::clone(&client);
-            runtime.handle().block_on(async move {
+        let client_init = Arc::clone(&client);
+        let notice_dir = state_dir.clone();
+        let origin = service_origin.clone();
+        runtime.spawn_tracked(async move {
+            if let Some(notice) = read_cli_linked_notice(notice_dir.as_deref(), &origin).await
+                && client_init.view_model().service_origin == origin.as_str()
+            {
                 let _ = client_init.set_linked_notice(Some(notice)).await;
-            });
-        }
+            }
+        });
 
         let initial_extra = extra_state.lock().map(|g| g.clone()).unwrap_or_default();
         let initial_snapshot = build_snapshot(
@@ -706,7 +709,7 @@ impl AccountController {
     /// Re-reads `<SIGO_STATE_DIR>/environment.sqlite` for any active CLI `sigo computer link` notice (`DP-046`).
     pub async fn refresh_linked_notice(&self) -> AccountSnapshot {
         let origin = self.client.service_origin();
-        let notice = read_cli_linked_notice(self.state_dir.as_deref(), &origin);
+        let notice = read_cli_linked_notice(self.state_dir.as_deref(), &origin).await;
         let view = self.client.set_linked_notice(notice).await;
         self.publish_now(&view)
     }
@@ -1080,13 +1083,13 @@ fn build_snapshot(
     }
 }
 
-fn read_cli_linked_notice(
+async fn read_cli_linked_notice(
     state_dir: Option<&std::path::Path>,
     active_origin: &ServiceOrigin,
 ) -> Option<LinkedAccountNotice> {
     let dir = state_dir?;
     let store = EnvironmentStore::new(dir.to_path_buf());
-    let link = store.read_active_account_link().ok().flatten()?;
+    let link = store.read_active_account_link().await.ok().flatten()?;
     if link.service != active_origin.as_str() {
         return None;
     }

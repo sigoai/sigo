@@ -139,7 +139,7 @@ pub(crate) trait HostServicePort: Send + Sync {
     fn remove(&self) -> BoxFuture<'_, Result<(), UpdateFailure>>;
     /// Writes the `sigo` command that runs the installed runtime.
     fn install_command(&self) -> BoxFuture<'_, Result<(), UpdateFailure>>;
-    fn start_failure(&self) -> StartFailure;
+    fn start_failure(&self) -> BoxFuture<'_, StartFailure>;
 }
 
 struct Inner {
@@ -239,11 +239,11 @@ impl HostServiceStore {
         let observed = self.inner.port.observe().await;
         let work = match self.decide(&observed) {
             Convergence::Current | Convergence::DesktopOutdated { .. } => {
-                return self.settle(&observed, None);
+                return self.settle(&observed, None).await;
             }
             // The workbench opens, and nothing says that an update waits.
             Convergence::UpgradeWhenIdle => {
-                self.settle(&observed, None);
+                self.settle(&observed, None).await;
                 return self.inner.update_waits.notify_one();
             }
             Convergence::UpgradeNow => HostService::Updating,
@@ -395,7 +395,7 @@ impl HostServiceStore {
     /// Settles on what serves now.
     async fn look(&self, failure: Option<UpdateFailure>) {
         let observed = self.inner.port.observe().await;
-        self.settle(&observed, failure);
+        self.settle(&observed, failure).await;
     }
 
     /// Returns once macOS allows a service that it blocked: nothing reports that change.
@@ -422,7 +422,7 @@ impl HostServiceStore {
     }
 
     /// The state after an attempt, from what serves now and why the attempt failed.
-    fn settle(&self, observed: &HostObservation, failure: Option<UpdateFailure>) {
+    async fn settle(&self, observed: &HostObservation, failure: Option<UpdateFailure>) {
         let blocked = failure == Some(UpdateFailure::Blocked)
             || (observed.permission == ServicePermission::Blocked && !observed.service_owned);
         let next = match &observed.serving {
@@ -446,7 +446,7 @@ impl HostServiceStore {
             },
             None if observed.permission == ServicePermission::TurnedOff => HostService::TurnedOff,
             None => {
-                let start = self.inner.port.start_failure();
+                let start = self.inner.port.start_failure().await;
                 let details = match failure {
                     Some(UpdateFailure::Failed { details }) if start.details.is_empty() => details,
                     Some(UpdateFailure::Failed { details }) => {

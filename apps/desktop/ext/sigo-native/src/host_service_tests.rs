@@ -141,12 +141,14 @@ impl HostServicePort for FakePort {
         self.request("install command")
     }
 
-    fn start_failure(&self) -> StartFailure {
-        StartFailure {
-            attempts: 4,
-            damaged: false,
-            details: String::from("store_corrupt"),
-        }
+    fn start_failure(&self) -> BoxFuture<'_, StartFailure> {
+        Box::pin(async {
+            StartFailure {
+                attempts: 4,
+                damaged: false,
+                details: String::from("store_corrupt"),
+            }
+        })
     }
 }
 
