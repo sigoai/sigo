@@ -502,7 +502,7 @@ ticket = "SIGO-1245"
 ticket = "SIGO-1245"
 "src/namespace.rs" = 2
 "src/runtime_ports.rs" = 2
-"src/server.rs" = 15
+"src/server.rs" = 13
 
 [trailer.sigo-skills]
 ticket = "SIGO-1245"
@@ -742,7 +742,7 @@ ticket = "SIGO-1245"
 "src/namespace.rs" = 5
 "src/runtime_ports.rs" = 7
 "src/server.rs" = 46
-"src/state_publisher.rs" = 27
+"src/state_publisher.rs" = 26
 "src/wake.rs" = 8
 
 [wire.sigo-skills]
