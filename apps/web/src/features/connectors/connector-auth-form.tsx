@@ -9,7 +9,7 @@ import {
 } from "../bots/bot-settings-section.tsx";
 
 /**
- * Sign-in form under a Connectors row (decision 0137): OAuth first, an API token behind
+ * Sign-in form under a Connectors row (decision 0137): the service's own page first, an API token behind
  * `Use an API token instead`. A service that only takes a token opens on it.
  */
 export function ConnectorAuthForm({
@@ -29,7 +29,7 @@ export function ConnectorAuthForm({
   readonly onSaveToken: (token: string) => void;
   readonly onCancel: () => void;
 }) {
-  const oauth = signIn.includes("oauth");
+  const oauth = signIn.includes("oauth") || signIn.includes("device_code");
   const [tokenOpen, setTokenOpen] = useState(!oauth);
   const [token, setToken] = useState("");
 

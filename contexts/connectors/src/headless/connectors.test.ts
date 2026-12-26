@@ -55,11 +55,7 @@ test("lists every connection, and the services that have none", () => {
   expect(
     summary(
       listed({
-        connections: [
-          connection("conn_a", "github"),
-          connection("conn_b", "github"),
-          connection("conn_old", "github", { status: "disconnected" }),
-        ],
+        connections: [connection("conn_a", "github"), connection("conn_b", "github")],
         grants: [grant("conn_a", "read"), grant("conn_b", "write", "bot_2")],
       }),
     ),
@@ -68,14 +64,6 @@ test("lists every connection, and the services that have none", () => {
     ["GitHub", "conn_b", undefined, false],
     ["Linear", undefined, undefined, false],
   ]);
-});
-
-test("a disconnected service shows once, so that connecting it again keeps its grants", () => {
-  const data = listed({
-    connections: [connection("conn_old", "github", { status: "disconnected" })],
-    grants: [grant("conn_old", "write")],
-  });
-  expect(summary(data, ["github"])).toEqual([["GitHub", "conn_old", "write", false]]);
 });
 
 test("a sign-in to a service that the catalog does not list yet is still shown", () => {
@@ -105,9 +93,9 @@ test("a server that the owner added is on or off", () => {
 
 test("names the state of a connection", () => {
   expect(formatConnectionStatus("active")).toBe("Connected");
+  expect(formatConnectionStatus("unreviewed")).toBe("Not reviewed");
   expect(formatConnectionStatus("changed")).toBe("Changed");
   expect(formatConnectionStatus("reauth_required")).toBe("Sign-in expired");
-  expect(formatConnectionStatus("disconnected")).toBe("Not connected");
 });
 
 test("shows the daemon's own words only when they name the next step", () => {

@@ -1,7 +1,6 @@
 //! A remote MCP service on this computer, for tests. It answers `initialize`, `tools/list` and
 //! `tools/call`, can require a bearer token or offer a sign-in, and remembers the calls it got.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -9,14 +8,18 @@ use serde_json::{Value, json};
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::catalog::{self, CatalogEntry};
 
+mod device;
 mod sign_in;
 
+use device::DeviceSignInServer;
+pub use device::FakeCodeAnswer;
 use sign_in::AuthorizationServer;
-pub use sign_in::{FakeReturn, FakeSignIn};
+pub use sign_in::{FakeOutage, FakeReturn, FakeSignIn};
 
 /// What a request gets back: a JSON-RPC result, or the message of a JSON-RPC error.
 #[derive(Debug, Clone)]
@@ -90,6 +93,12 @@ struct State {
     page_size: Option<usize>,
     calls: Vec<FakeCall>,
     sign_in: Option<AuthorizationServer>,
+    device: Option<DeviceSignInServer>,
+    /// Answers every request with this status, content type and body instead.
+    only: Option<(&'static str, &'static str, &'static str)>,
+    /// The status that every tool call gets.
+    refusal: Option<&'static str>,
+    paused: watch::Sender<bool>,
 }
 
 /// A remote MCP service on a loopback port. It stops when dropped.
@@ -152,6 +161,78 @@ impl FakeService {
         state.sign_in = Some(AuthorizationServer::new(origin, offer));
     }
 
+    /// Answers `401` to every caller without a token that a code entered here brought. A code lasts
+    /// 899 seconds and may be asked about every 5.
+    pub fn offer_device_sign_in(&self) {
+        let mut state = self.state.lock_unpoisoned();
+        state.tokens = Some(BTreeSet::new());
+        state.device = Some(DeviceSignInServer::default());
+    }
+
+    /// What the service says about the newest code from now on.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn answer_code(&self, answer: FakeCodeAnswer) {
+        let mut state = self.state.lock_unpoisoned();
+        let device = state.device.as_mut();
+        device.expect("`offer_device_sign_in` comes first").answer = answer;
+    }
+
+    /// Whether the owner installed the app, which GitHub asks apart from the sign-in. Installed
+    /// unless said otherwise.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn install_app(&self, installed: bool) {
+        let mut state = self.state.lock_unpoisoned();
+        let device = state.device.as_mut();
+        device
+            .expect("`offer_device_sign_in` comes first")
+            .not_installed = !installed;
+    }
+
+    /// The owner removes Sigo in the settings of the service: no token works, and no refresh.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn remove_app(&self) {
+        self.end_access_tokens();
+        let mut state = self.state.lock_unpoisoned();
+        let device = state.device.as_mut();
+        device
+            .expect("`offer_device_sign_in` comes first")
+            .end_sign_ins();
+    }
+
+    /// How often somebody asked where the app is installed.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn installation_requests(&self) -> usize {
+        let state = self.state.lock_unpoisoned();
+        let device = state.device.as_ref();
+        device.expect("`offer_device_sign_in` comes first").looks
+    }
+
+    /// The form of every request for a code or its token, oldest first.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_device_sign_in`].
+    pub fn device_requests(&self) -> Vec<BTreeMap<String, String>> {
+        let state = self.state.lock_unpoisoned();
+        let device = state.device.as_ref();
+        device
+            .expect("`offer_device_sign_in` comes first")
+            .requests
+            .clone()
+    }
+
     fn with_sign_in<T>(&self, run: impl FnOnce(&mut AuthorizationServer) -> T) -> T {
         let mut state = self.state.lock_unpoisoned();
         run(state.sign_in.as_mut().expect("`offer_sign_in` comes first"))
@@ -193,6 +274,93 @@ impl FakeService {
         self.with_sign_in(AuthorizationServer::forget_clients);
     }
 
+    /// Is no MCP server: answers every request with this status line, content type and body.
+    pub fn answer_only(
+        &self,
+        status: &'static str,
+        content_type: &'static str,
+        body: &'static str,
+    ) {
+        self.state.lock_unpoisoned().only = Some((status, content_type, body));
+    }
+
+    /// The form of every refresh.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_sign_in`].
+    pub fn refreshes(&self) -> Vec<BTreeMap<String, String>> {
+        let mut requests = self.token_requests();
+        requests.retain(|form| {
+            form.get("grant_type")
+                .is_some_and(|kind| kind == "refresh_token")
+        });
+        requests
+    }
+
+    /// The form of every request to revoke a token.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_sign_in`].
+    pub fn revocations(&self) -> Vec<BTreeMap<String, String>> {
+        self.with_sign_in(|server| server.revocations.clone())
+    }
+
+    /// Ends every access token before its time. A refresh still brings a new one.
+    pub fn end_access_tokens(&self) {
+        self.accept_only(&[]);
+    }
+
+    /// Ends every sign-in: a refresh is answered with `invalid_grant`.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_sign_in`].
+    pub fn end_sign_ins(&self) {
+        self.end_access_tokens();
+        self.with_sign_in(AuthorizationServer::end_sign_ins);
+    }
+
+    /// Makes the token endpoint fail, or work again.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_sign_in`].
+    pub fn break_token_endpoint(&self, outage: Option<FakeOutage>) {
+        self.with_sign_in(|server| server.token_outage = outage);
+    }
+
+    /// Makes the revocation endpoint fail, or work again.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_sign_in`].
+    pub fn break_revocation(&self, outage: Option<FakeOutage>) {
+        self.with_sign_in(|server| server.revocation_outage = outage);
+    }
+
+    /// Answers every tool call with this status, such as `403 Forbidden`.
+    pub fn refuse_calls(&self, status: &'static str) {
+        self.state.lock_unpoisoned().refusal = Some(status);
+    }
+
+    /// Holds every tool call that arrives, before its token is looked at.
+    pub fn pause_calls(&self) {
+        self.state.lock_unpoisoned().paused.send_replace(true);
+    }
+
+    pub fn resume_calls(&self) {
+        self.state.lock_unpoisoned().paused.send_replace(false);
+    }
+
+    /// Waits until `count` tool calls are held.
+    pub async fn held_calls(&self, count: usize) {
+        while self.state.lock_unpoisoned().paused.receiver_count() < count {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }
+
     pub fn set_tools(&self, tools: Vec<FakeTool>) {
         self.state.lock_unpoisoned().tools = tools;
     }
@@ -213,7 +381,7 @@ pub fn catalog_at(servers: &[(&str, &FakeService)]) -> Vec<CatalogEntry> {
     let mut catalog = catalog::bundled();
     for entry in &mut catalog {
         if let Some((_, service)) = servers.iter().find(|(id, _)| *id == entry.id) {
-            entry.server_url = Cow::Owned(service.url().to_owned());
+            entry.move_to(service.url());
         }
     }
     catalog
@@ -235,26 +403,35 @@ impl HttpRequest {
     }
 }
 
-struct HttpReply {
-    status: &'static str,
-    challenge: Option<String>,
-    body: String,
+enum HttpReply {
+    Answer {
+        status: &'static str,
+        challenge: Option<String>,
+        content_type: &'static str,
+        body: String,
+    },
+    /// The connection closes without an answer.
+    Closed,
+    /// The connection stays open without an answer.
+    Hanging,
 }
 
 impl HttpReply {
-    fn ok(body: &Value) -> Self {
-        Self {
-            status: "200 OK",
+    fn with(status: &'static str, body: &Value) -> Self {
+        Self::Answer {
+            status,
             challenge: None,
+            content_type: "application/json",
             body: body.to_string(),
         }
     }
 
+    fn ok(body: &Value) -> Self {
+        Self::with("200 OK", body)
+    }
+
     fn error(status: &'static str, code: &str) -> Self {
-        Self {
-            status,
-            ..Self::ok(&json!({ "error": code }))
-        }
+        Self::with(status, &json!({ "error": code }))
     }
 }
 
@@ -262,18 +439,27 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
     let Some(request) = read_request(&mut stream).await else {
         return;
     };
-    let HttpReply {
-        status,
-        challenge,
-        body,
-    } = answer(&state, &request);
+    if is_tool_call(&request) {
+        let mut paused = state.lock_unpoisoned().paused.subscribe();
+        let _ = paused.wait_for(|paused| !paused).await;
+    }
+    let (status, challenge, content_type, body) = match answer(&state, &request) {
+        HttpReply::Answer {
+            status,
+            challenge,
+            content_type,
+            body,
+        } => (status, challenge, content_type, body),
+        HttpReply::Closed => return,
+        HttpReply::Hanging => std::future::pending().await,
+    };
     let challenge = challenge.map_or_else(String::new, |challenge| {
         format!("WWW-Authenticate: {challenge}\r\n")
     });
     let _ = stream
         .write_all(
             format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{challenge}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\n{challenge}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             )
             .as_bytes(),
@@ -316,9 +502,27 @@ async fn read_request(stream: &mut TcpStream) -> Option<HttpRequest> {
     }
 }
 
+fn is_tool_call(request: &HttpRequest) -> bool {
+    serde_json::from_slice::<Value>(&request.body)
+        .is_ok_and(|message| message["method"] == "tools/call")
+}
+
 fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
     let mut state = state.lock_unpoisoned();
     let state = &mut *state;
+    if let Some((status, content_type, body)) = state.only {
+        return HttpReply::Answer {
+            status,
+            challenge: None,
+            content_type,
+            body: body.to_owned(),
+        };
+    }
+    if request.path != "/mcp"
+        && let Some(device) = &mut state.device
+    {
+        return device.answer(request, state.tokens.get_or_insert_default());
+    }
     if request.path != "/mcp"
         && let Some(sign_in) = &mut state.sign_in
     {
@@ -330,10 +534,17 @@ fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
     if let Some(tokens) = &state.tokens
         && !token.as_ref().is_some_and(|token| tokens.contains(token))
     {
-        return HttpReply {
+        return HttpReply::Answer {
+            status: "401 Unauthorized",
             challenge: state.sign_in.as_ref().map(AuthorizationServer::challenge),
-            ..HttpReply::error("401 Unauthorized", "unauthorized")
+            content_type: "application/json",
+            body: json!({ "error": "unauthorized" }).to_string(),
         };
+    }
+    if let Some(status) = state.refusal
+        && is_tool_call(request)
+    {
+        return HttpReply::error(status, "insufficient_scope");
     }
     let request: Value = serde_json::from_slice(&request.body).unwrap_or_default();
     let params = &request["params"];

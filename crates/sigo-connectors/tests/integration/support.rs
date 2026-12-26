@@ -7,13 +7,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::Value;
 use sigo_connectors::{
-    AccountService, AccountServicePort, ActivityLease, ActivityPort, BotConnectorTool,
-    CatalogEntry, Config, ConnectorsError, ConnectorsRpc, ConnectorsServiceState, WorkbenchCall,
+    AccountService, AccountServicePort, ActivityLease, ActivityPort, AddedServerPlan,
+    BotConnectorTool, CatalogEntry, Config, ConnectorsError, ConnectorsRpc, ConnectorsServiceState,
+    PlanPort, WorkbenchCall,
 };
+use sigo_protocol::connectors::v2::add_mcp_server_request::SignIn;
+use sigo_protocol::connectors::v2::add_mcp_server_response::Outcome;
 use sigo_protocol::connectors::v2::{
-    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectionGrant,
-    ConnectorsService, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
-    InspectMcpServerRequest, ListConnectorsRequest, ListConnectorsResponse, SaveMcpServerRequest,
+    AddMcpServerRequest, AddMcpServerResponse, ApproveMcpDriftRequest,
+    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectionGrant, ConnectionView,
+    ConnectorsService, DisconnectConnectorRequest, DisconnectConnectorResponse,
+    ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, ListConnectorsRequest,
+    ListConnectorsResponse, McpNoSignIn, SetConnectionGrantRequest,
 };
 use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, Trailer};
 use sigo_store::{SqliteStore, StoreConfig, ensure_private_dir};
@@ -142,6 +147,14 @@ impl AccountServicePort for FakeAccountService {
     }
 }
 
+struct FakePlan(Option<AddedServerPlan>);
+
+impl PlanPort for FakePlan {
+    fn added_servers(&self) -> Option<AddedServerPlan> {
+        self.0.clone()
+    }
+}
+
 /// A state directory that is deleted when the test ends.
 pub(crate) struct StateDir(PathBuf);
 
@@ -195,6 +208,24 @@ impl Fixture {
         dir: StateDir,
         catalog: Vec<CatalogEntry>,
     ) -> Result<Self, ConnectorsError> {
+        Self::on_plan(None, official, dir, catalog)
+    }
+
+    /// A computer whose owner may add `servers` by address.
+    pub(crate) fn with_places(servers: u32, catalog: Vec<CatalogEntry>) -> Self {
+        let plan = AddedServerPlan {
+            name: "Pro".to_owned(),
+            servers,
+        };
+        Self::on_plan(Some(plan), true, StateDir::new(), catalog).unwrap()
+    }
+
+    fn on_plan(
+        plan: Option<AddedServerPlan>,
+        official: bool,
+        dir: StateDir,
+        catalog: Vec<CatalogEntry>,
+    ) -> Result<Self, ConnectorsError> {
         let sqlite = SqliteStore::open(dir.database(), None, StoreConfig::default())?;
         let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
         let config = Config::new(
@@ -204,6 +235,7 @@ impl Fixture {
             Arc::new(FakeAccountService { official }),
         )
         .with_clock(Arc::<FakeClock>::clone(&clock))
+        .with_plan(Arc::new(FakePlan(plan)))
         .with_catalog(catalog);
         let max_leases = Arc::new(AtomicUsize::new(0));
         let activity = FakeActivity {
@@ -264,32 +296,112 @@ impl Fixture {
         self.dir.database()
     }
 
-    /// Adds the server at `server_url` for `bot` after a review of its tools.
-    pub(crate) async fn add_server(&self, server_url: &str, bot: &str) -> String {
-        let inspected = ConnectorsService::<TestAuthorizer>::inspect_mcp_server(
+    /// The files as a Runtime that is killed now would leave them, for [`Self::open`].
+    pub(crate) fn left_by_a_crash(&self) -> StateDir {
+        let copy = StateDir::new();
+        for file in fs::read_dir(self.dir.path()).unwrap() {
+            let file = file.unwrap();
+            // The shared memory of the write-ahead log does not outlive its process.
+            if file.file_type().unwrap().is_file()
+                && !file.file_name().to_string_lossy().ends_with("-shm")
+            {
+                fs::copy(file.path(), copy.path().join(file.file_name())).unwrap();
+            }
+        }
+        copy
+    }
+
+    /// The status of the only connection.
+    pub(crate) async fn status(&self) -> String {
+        let [connection] = &self.list().await.connections[..] else {
+            panic!("one connection");
+        };
+        connection.status.clone()
+    }
+
+    pub(crate) async fn set_level(&self, bot_id: &str, connection_id: &str, level: &str) {
+        ConnectorsService::<TestAuthorizer>::set_connection_grant(
             &self.rpc,
             TestCaller,
-            InspectMcpServerRequest {
-                server_url: server_url.to_owned(),
-                bearer_token: None,
+            SetConnectionGrantRequest {
+                bot_id: bot_id.to_owned(),
+                connection_id: connection_id.to_owned(),
+                level: level.to_owned(),
             },
         )
         .await
         .unwrap();
-        let saved = ConnectorsService::<TestAuthorizer>::save_mcp_server(
+    }
+
+    pub(crate) async fn disconnect(
+        &self,
+        connection_id: &str,
+    ) -> Result<DisconnectConnectorResponse, Trailer> {
+        ConnectorsService::<TestAuthorizer>::disconnect_connector(
             &self.rpc,
             TestCaller,
-            SaveMcpServerRequest {
+            DisconnectConnectorRequest {
+                connection_id: connection_id.to_owned(),
+            },
+        )
+        .await
+    }
+
+    /// Asks for the server at `server_url` to be added for [`BOT`].
+    pub(crate) async fn ask_to_add(
+        &self,
+        server_url: &str,
+        sign_in: SignIn,
+    ) -> Result<AddMcpServerResponse, Trailer> {
+        self.ask_to_add_for(BOT, server_url, sign_in).await
+    }
+
+    async fn ask_to_add_for(
+        &self,
+        bot: &str,
+        server_url: &str,
+        sign_in: SignIn,
+    ) -> Result<AddMcpServerResponse, Trailer> {
+        ConnectorsService::<TestAuthorizer>::add_mcp_server(
+            &self.rpc,
+            TestCaller,
+            AddMcpServerRequest {
                 server_url: server_url.to_owned(),
-                server_name: inspected.server_name,
-                expected_manifest_hash: inspected.manifest_hash,
+                sign_in: Some(sign_in),
                 bot_id: Some(bot.to_owned()),
-                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// The owner reviews the tools of an added server and allows them.
+    pub(crate) async fn allow_tools(&self, connection: &ConnectionView) {
+        ConnectorsService::<TestAuthorizer>::approve_mcp_drift(
+            &self.rpc,
+            TestCaller,
+            ApproveMcpDriftRequest {
+                connection_id: connection.id.clone(),
+                expected_manifest_hash: connection
+                    .mcp_manifest
+                    .as_ref()
+                    .and_then(|manifest| manifest.live_manifest_hash.clone())
+                    .unwrap(),
+                approved_by: None,
             },
         )
         .await
         .unwrap();
-        saved.connection.unwrap().id
+    }
+
+    /// Adds the server at `server_url` for `bot` and reviews its tools.
+    pub(crate) async fn add_server(&self, server_url: &str, bot: &str) -> String {
+        let answer = self
+            .ask_to_add_for(bot, server_url, SignIn::None(McpNoSignIn {}))
+            .await
+            .unwrap();
+        let connection = added(answer);
+        self.allow_tools(&connection).await;
+        connection.id
     }
 
     /// Runs a tool for [`BOT`] in a turn that holds no outside text.
@@ -317,6 +429,14 @@ impl Fixture {
         ConnectorsService::<TestAuthorizer>::execute_connector_tool(&self.rpc, TestCaller, request)
             .await
             .unwrap()
+    }
+}
+
+/// The connection of a server that asked for no page.
+pub(crate) fn added(answer: AddMcpServerResponse) -> ConnectionView {
+    match answer.outcome {
+        Some(Outcome::Added(added)) => added.connection.unwrap(),
+        other => panic!("not added: {other:?}"),
     }
 }
 

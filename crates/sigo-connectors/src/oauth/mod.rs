@@ -13,13 +13,15 @@ use crate::http::{ConnectorHttpError, JsonReply};
 
 mod authorize;
 mod client;
+mod device;
 mod discovery;
 mod token;
 
 pub(crate) use authorize::{Authorization, generate_secret};
 pub(crate) use client::{Registration, register};
+pub(crate) use device::{DeviceAnswer, DeviceAuthorization, DeviceCode, request_device_code};
 pub(crate) use discovery::{AuthorizationServer, SignInOffer, discover};
-pub(crate) use token::exchange_code;
+pub(crate) use token::{IssuedTokens, exchange_code, refresh, revoke};
 
 #[derive(Debug, Error)]
 pub(crate) enum OAuthError {
@@ -37,7 +39,7 @@ pub(crate) enum OAuthError {
 }
 
 impl OAuthError {
-    /// The error in a reply that is not a success.
+    /// The error in a reply that [`JsonReply::is_refused`].
     fn from_reply(reply: &JsonReply) -> Self {
         let code = reply.body.get("error").and_then(serde_json::Value::as_str);
         match code.map(error_code) {
@@ -52,6 +54,12 @@ impl OAuthError {
     /// The authorization server does not know the client any more.
     pub(crate) fn is_unknown_client(&self) -> bool {
         matches!(self, Self::Refused(code) if code == "invalid_client" || code == "unauthorized_client")
+    }
+
+    /// The authorization server says that the sign-in is over: `invalid_grant`, which GitHub calls
+    /// `bad_refresh_token`.
+    pub(crate) fn is_sign_in_gone(&self) -> bool {
+        matches!(self, Self::Refused(code) if code == "invalid_grant" || code == "bad_refresh_token")
     }
 }
 
@@ -98,8 +106,8 @@ pub(crate) enum ClientAuth {
 pub(crate) struct OAuthSession {
     pub token_endpoint: String,
     pub revocation_endpoint: Option<String>,
-    /// The server that the tokens are for (RFC 8707).
-    pub resource: String,
+    /// The server that the tokens are for (RFC 8707). Absent where the service does not ask for it.
+    pub resource: Option<String>,
     pub client: OAuthClient,
 }
 

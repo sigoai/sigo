@@ -30,6 +30,7 @@ export function ConnectorsSection({
     <BotSettingsSection label="Connectors" data-slot="bot-connectors">
       <ConnectorServiceRows
         api={api}
+        environmentId={environmentId}
         rows={projectBotConnectors(api.data, botId).services}
         botId={botId}
       />
@@ -61,5 +62,5 @@ export function RemoteMcpServersSection({
   }
 
   const { ownerAdded } = projectBotConnectors(api.data, botId);
-  return <OwnerAddedServers api={api} rows={ownerAdded} botId={botId} />;
+  return <OwnerAddedServers api={api} rows={ownerAdded} />;
 }

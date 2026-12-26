@@ -7,9 +7,10 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE};
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT, WWW_AUTHENTICATE};
 use reqwest::redirect::Policy;
 use serde_json::{Value, json};
+use sigo_types::secret::SecretString;
 use thiserror::Error;
 use url::Url;
 
@@ -81,11 +82,36 @@ pub(crate) struct BearerChallenge {
     pub scope: Option<String>,
 }
 
+/// What answers at an address that the owner entered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ServerProbe {
+    /// An MCP server that takes this caller.
+    Answers,
+    /// `401`: it takes a caller who signs in, or not with this token.
+    AsksForSignIn,
+    /// `403`: it does not take this caller and does not say what would help.
+    Forbids,
+    /// Something else, such as a web page.
+    NotMcp {
+        web_page: bool,
+    },
+    /// Something that is out of order, with its HTTP status.
+    Fails(u16),
+    Unreachable,
+}
+
 /// An answer of a sign-in endpoint. `body` is null when it is not JSON.
 #[derive(Debug, Clone)]
 pub(crate) struct JsonReply {
     pub status: u16,
     pub body: Value,
+}
+
+impl JsonReply {
+    /// Whether the endpoint said no. GitHub sends its OAuth errors with HTTP 200.
+    pub(crate) fn is_refused(&self) -> bool {
+        !(200..300).contains(&self.status) || self.body.get("error").is_some_and(Value::is_string)
+    }
 }
 
 /// Validates that a remote connector or MCP URL uses HTTPS or loopback HTTP (`127.0.0.1`,
@@ -134,6 +160,48 @@ impl ConnectorHttpClient {
         Ok(Self { http })
     }
 
+    /// Finds out what is at `url`, before anything is asked of it.
+    pub(crate) async fn probe(&self, url: &Url, token: Option<&str>) -> ServerProbe {
+        let Ok(response) = self
+            .build_mcp_request(url, token, None)
+            .json(&initialize_request())
+            .send()
+            .await
+        else {
+            return ServerProbe::Unreachable;
+        };
+        let status = response.status().as_u16();
+        match status {
+            401 => return ServerProbe::AsksForSignIn,
+            403 => return ServerProbe::Forbids,
+            500.. => return ServerProbe::Fails(status),
+            _ => {}
+        }
+        let web_page = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|kind| kind.to_ascii_lowercase().starts_with("text/html"));
+        // A small server may know no `initialize` and still answer in JSON-RPC.
+        let speaks_mcp = if response.status().is_success() {
+            parse_mcp_json_or_sse(response).await.ok()
+        } else {
+            read_capped(response)
+                .await
+                .ok()
+                .and_then(|body| serde_json::from_slice(&body).ok())
+        }
+        .is_some_and(|reply: Value| {
+            reply.get("jsonrpc").is_some()
+                && (reply.get("result").is_some() || reply.get("error").is_some())
+        });
+        if speaks_mcp {
+            ServerProbe::Answers
+        } else {
+            ServerProbe::NotMcp { web_page }
+        }
+    }
+
     /// What the server says about signing in to a caller without a token, or `None` when it answers
     /// that caller.
     pub(crate) async fn sign_in_challenge(
@@ -171,6 +239,30 @@ impl ConnectorHttpClient {
 
     pub(crate) async fn get_json(&self, url: &Url) -> Result<JsonReply, ConnectorHttpError> {
         read_json(self.http.get(url.clone())).await
+    }
+
+    /// Reads from the REST API of a service, which may refuse a caller without a `User-Agent`.
+    pub(crate) async fn get_json_with_token(
+        &self,
+        url: &str,
+        token: Option<&SecretString>,
+    ) -> Result<Value, ConnectorHttpError> {
+        let url = assert_allowed_connector_url(url)?;
+        let mut request = self.http.get(url).header(USER_AGENT, "sigo");
+        if let Some(token) = token {
+            request = request.bearer_auth(token.expose_secret());
+        }
+        let JsonReply { status, body } = read_json(request).await?;
+        match status {
+            200 => Ok(body),
+            401 | 403 => Err(ConnectorHttpError::AuthFailed {
+                status,
+                message: format!("The service refused the request (HTTP {status})."),
+            }),
+            _ => Err(ConnectorHttpError::Upstream(format!(
+                "The service answered with HTTP {status}."
+            ))),
+        }
     }
 
     pub(crate) async fn post_json(
@@ -385,11 +477,18 @@ fn unreachable(error: reqwest::Error) -> ConnectorHttpError {
 }
 
 async fn read_json(request: reqwest::RequestBuilder) -> Result<JsonReply, ConnectorHttpError> {
-    let mut response = request
+    let response = request
         .header(ACCEPT, "application/json")
         .send()
         .await
         .map_err(unreachable)?;
+    Ok(JsonReply {
+        status: response.status().as_u16(),
+        body: serde_json::from_slice(&read_capped(response).await?).unwrap_or_default(),
+    })
+}
+
+async fn read_capped(mut response: reqwest::Response) -> Result<Vec<u8>, ConnectorHttpError> {
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
         body.extend_from_slice(&chunk);
@@ -399,10 +498,7 @@ async fn read_json(request: reqwest::RequestBuilder) -> Result<JsonReply, Connec
             ));
         }
     }
-    Ok(JsonReply {
-        status: response.status().as_u16(),
-        body: serde_json::from_slice(&body).unwrap_or_default(),
-    })
+    Ok(body)
 }
 
 /// One parameter of a `WWW-Authenticate` header, quoted or not.

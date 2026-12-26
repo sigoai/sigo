@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use sigo_protocol::connectors::v2::ConnectorCatalogEntry;
+use url::Url;
 
 use crate::mcp_manifest::McpLiveTool;
 
@@ -23,11 +24,27 @@ pub struct CatalogEntry {
     pub category: &'static str,
     pub mark: &'static str,
     pub server_url: Cow<'static, str>,
-    /// `oauth` or `token`, the preferred one first.
+    /// `oauth`, `device_code` or `token`, the preferred one first.
     pub sign_in: &'static [&'static str],
+    /// Set when `sign_in` has `device_code`.
+    pub device_sign_in: Option<DeviceSignIn>,
+    /// Where the owner chooses what Sigo may see, when a sign-in alone does not decide it.
+    pub access_url: Option<Cow<'static, str>>,
     /// Tools that only change something of the Bot's own.
     pub own_write_tools: &'static [&'static str],
     pub account: Option<AccountTool>,
+    /// The page of the service where the owner ends a sign-in or deletes a token.
+    pub manage_url: Option<&'static str>,
+}
+
+/// Sigo's registration with a service that signs in with a code. It has no secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceSignIn {
+    pub client_id: &'static str,
+    pub code_url: Cow<'static, str>,
+    pub token_url: Cow<'static, str>,
+    /// Lists the accounts where the owner installed Sigo's app, to a caller with a token.
+    pub installations_url: Cow<'static, str>,
 }
 
 /// The tool of a server that says whose account a sign-in is.
@@ -41,6 +58,25 @@ pub struct AccountTool {
 impl CatalogEntry {
     pub(crate) fn signs_in(&self) -> bool {
         self.sign_in.contains(&"oauth")
+    }
+
+    /// Moves the service to the origin of `server_url`, so a test can put a fake one there.
+    pub(crate) fn move_to(&mut self, server_url: &str) {
+        self.server_url = Cow::Owned(server_url.to_owned());
+        let device = self.device_sign_in.iter_mut().flat_map(|device| {
+            [
+                &mut device.code_url,
+                &mut device.token_url,
+                &mut device.installations_url,
+            ]
+        });
+        for url in device.chain(&mut self.access_url) {
+            if let (Ok(to), Ok(from)) = (Url::parse(server_url), Url::parse(url))
+                && let Ok(moved) = to.join(from.path())
+            {
+                *url = Cow::Owned(moved.into());
+            }
+        }
     }
 
     pub(crate) fn accepts_token(&self) -> bool {
@@ -72,6 +108,7 @@ impl From<&CatalogEntry> for ConnectorCatalogEntry {
             server_url: entry.server_url.clone().into_owned(),
             sign_in: owned(entry.sign_in),
             own_write_tools: owned(entry.own_write_tools),
+            access_url: entry.access_url.clone().map(Cow::into_owned),
         }
     }
 }
@@ -88,7 +125,7 @@ pub(crate) fn bundled() -> Vec<CatalogEntry> {
     let overrides = test_server_urls();
     for entry in &mut catalog {
         if let Some(url) = overrides.get(entry.id) {
-            entry.server_url = Cow::Owned(url.clone());
+            entry.move_to(url);
         }
     }
     catalog

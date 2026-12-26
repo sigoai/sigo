@@ -1,12 +1,12 @@
 //! Connector tool execution handler with policy, drift, and credential checks.
 
+use super::credentials::SignedInError;
 use super::{
-    CatalogEntry, ConnectionKind, ConnectionView, ConnectorHttpError, ConnectorStoreError,
-    ConnectorsServiceState, ConversationKind, ExecuteConnectorToolRequest,
-    ExecuteConnectorToolResponse, FenceNonce, McpFrozenManifest, McpLiveTool, PolicyDecision,
-    PolicyInput, StoredConnectionSecret, Trailer, UNREADABLE_CREDENTIAL, Value, diff_mcp_manifest,
-    evaluate_connector_tool_access, exec_fail, format_untrusted_mcp_output, internal_err,
-    invalid_request, is_valid_id, json, refuse_connection, wrap_untrusted_content,
+    CatalogEntry, ConnectionKind, ConnectionView, ConnectorHttpError, ConnectorsServiceState,
+    ConversationKind, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, FenceNonce,
+    McpFrozenManifest, McpLiveTool, PolicyDecision, PolicyInput, SecretString, Trailer, Value,
+    diff_mcp_manifest, evaluate_connector_tool_access, exec_fail, format_untrusted_mcp_output,
+    internal_err, invalid_request, is_valid_id, json, refuse_connection, wrap_untrusted_content,
 };
 
 impl ConnectorsServiceState {
@@ -47,11 +47,7 @@ impl ConnectorsServiceState {
         .map_err(internal_err)?;
 
         let Some(connection) = connection else {
-            return Ok(exec_fail(
-                "denied",
-                "connection_not_found",
-                format!("Connection \"{}\" not found.", req.connection_id),
-            ));
+            return Ok(connection_gone(&req.connection_id));
         };
 
         let service = self.service_name(&connection);
@@ -59,29 +55,30 @@ impl ConnectorsServiceState {
             return Ok(exec_fail("denied", code, reason));
         }
 
-        let secret = match self.load_secret(&connection.id).await? {
-            Ok(secret) => secret,
-            Err(refusal) => return Ok(*refusal),
-        };
         let target = match self.remote_target(&connection) {
             Ok(target) => target,
             Err(refusal) => return Ok(*refusal),
         };
-        let token = secret.as_ref().and_then(StoredConnectionSecret::token);
 
         // The live list decides what the tool is now, so a tool that changed is never called under
         // what it used to be.
-        let listing = match self.http.list_tools(&target.server_url, token).await {
+        let (http, server_url) = (&self.http, &target.server_url);
+        let listed = self
+            .signed_in(&connection, |token| async move {
+                http.list_tools(server_url, token.as_ref().map(SecretString::expose_secret))
+                    .await
+            })
+            .await;
+        let listing = match listed {
             Ok(listing) => listing,
-            Err(ConnectorHttpError::AuthFailed { message, .. }) => {
-                return Ok(self.sign_in_expired(&connection.id, message).await);
-            }
-            Err(err) => {
+            Err(error) => {
                 return remote_failure(
+                    &connection.id,
+                    service,
                     "mcp_unreachable",
                     "The remote MCP server could not list its tools.",
                     &format!("mcp:{}:error:tools/list", connection.id),
-                    &err,
+                    error,
                 );
             }
         };
@@ -124,17 +121,20 @@ impl ConnectorsServiceState {
         }
 
         let nonce = FenceNonce::generate().map_err(internal_err)?;
-        match self
-            .http
-            .call_tool(
-                &target.server_url,
-                token,
-                session_id.as_deref(),
-                &req.tool_name,
-                &args,
-            )
-            .await
-        {
+        let (session_id, tool_name, args) = (session_id.as_deref(), &req.tool_name, &args);
+        let called = self
+            .signed_in(&connection, |token| async move {
+                http.call_tool(
+                    server_url,
+                    token.as_ref().map(SecretString::expose_secret),
+                    session_id,
+                    tool_name,
+                    args,
+                )
+                .await
+            })
+            .await;
+        match called {
             Ok(result) => Ok(ExecuteConnectorToolResponse {
                 ok: true,
                 text: format_untrusted_mcp_output(
@@ -148,41 +148,14 @@ impl ConnectorsServiceState {
                 data_json: serde_json::to_string(&result.data).ok(),
                 ..ExecuteConnectorToolResponse::default()
             }),
-            Err(ConnectorHttpError::AuthFailed { message, .. }) => {
-                Ok(self.sign_in_expired(&connection.id, message).await)
-            }
-            Err(err) => remote_failure(
+            Err(error) => remote_failure(
+                &connection.id,
+                service,
                 "mcp_call_failed",
                 &format!("{} returned an error.", target.server_name),
                 &format!("mcp:{}:error:{}", target.server_name, req.tool_name),
-                &err,
+                error,
             ),
-        }
-    }
-
-    /// The credential of a connection, or why it cannot be used. A credential that cannot be read
-    /// ends the sign-in.
-    async fn load_secret(
-        &self,
-        connection_id: &str,
-    ) -> Result<Result<Option<StoredConnectionSecret>, Refusal>, Trailer> {
-        let store = self.store.clone();
-        let id = connection_id.to_owned();
-        match tokio::task::spawn_blocking(move || store.get_decrypted_secret(&id))
-            .await
-            .map_err(internal_err)?
-        {
-            Ok(secret) => Ok(Ok(secret)),
-            Err(ConnectorStoreError::CorruptedCredential) => {
-                self.mark_reauth_required(connection_id, UNREADABLE_CREDENTIAL)
-                    .await;
-                Ok(Err(Box::new(exec_fail(
-                    "denied",
-                    "connection_reauth_required",
-                    UNREADABLE_CREDENTIAL,
-                ))))
-            }
-            Err(err) => Err(internal_err(err)),
         }
     }
 
@@ -202,7 +175,7 @@ impl ConnectorsServiceState {
             return Ok(RemoteTarget {
                 server_url: entry.server_url.clone().into_owned(),
                 server_name: entry.name.to_owned(),
-                tools: ToolRule::Catalog(entry.clone()),
+                tools: ToolRule::Catalog(Box::new(entry.clone())),
             });
         }
         let Some(manifest) = connection.mcp_manifest.clone() else {
@@ -285,15 +258,6 @@ impl ConnectorsServiceState {
             }
         }
     }
-
-    async fn sign_in_expired(
-        &self,
-        connection_id: &str,
-        message: String,
-    ) -> ExecuteConnectorToolResponse {
-        self.mark_reauth_required(connection_id, &message).await;
-        after_remote_contact(exec_fail("denied", "connection_reauth_required", message))
-    }
 }
 
 type Refusal = Box<ExecuteConnectorToolResponse>;
@@ -308,7 +272,7 @@ struct RemoteTarget {
 /// Which tools of a server may run (ADR-0107).
 enum ToolRule {
     /// The tools follow the server, and the catalog says which are the Bot's own writes.
-    Catalog(CatalogEntry),
+    Catalog(Box<CatalogEntry>),
     /// Only the tools the owner reviewed, as they were then.
     Frozen(Box<McpFrozenManifest>),
 }
@@ -324,20 +288,43 @@ fn after_remote_contact(response: ExecuteConnectorToolResponse) -> ExecuteConnec
     }
 }
 
-/// Reports a failed remote call. `message` is Sigo's own wording; whatever the remote service sent
-/// goes into `text`, capped and inside the untrusted-content fence.
+/// Reports a call that did not reach the tool or failed there. `message` is Sigo's own wording;
+/// whatever the remote service sent goes into `text`, capped and inside the untrusted-content fence.
 fn remote_failure(
+    connection_id: &str,
+    service: &str,
     code: &str,
     message: &str,
     source: &str,
-    err: &ConnectorHttpError,
+    error: SignedInError,
 ) -> Result<ExecuteConnectorToolResponse, Trailer> {
-    let detail = match err {
-        // Rejected on this computer before any request was sent.
-        ConnectorHttpError::InvalidUrl(reason) => {
-            return Ok(exec_fail("error", code, reason.clone()));
+    let (code, message, detail) = match error {
+        SignedInError::NotFound => return Ok(connection_gone(connection_id)),
+        SignedInError::Ended(reason) => {
+            return Ok(after_remote_contact(exec_fail(
+                "denied",
+                "connection_reauth_required",
+                reason,
+            )));
         }
-        ConnectorHttpError::AuthFailed { .. } | ConnectorHttpError::Upstream(_) => err.to_string(),
+        // Said by the authorization server, so nothing of the service's text is in it.
+        SignedInError::NotRefreshed(reason) => {
+            return Ok(exec_fail("error", "sign_in_not_renewed", reason));
+        }
+        SignedInError::Internal(trailer) => return Err(trailer),
+        // Rejected on this computer before any request was sent.
+        SignedInError::Http(ConnectorHttpError::InvalidUrl(reason)) => {
+            return Ok(exec_fail("error", code, reason));
+        }
+        // Only a `403` comes here: the sign-in works, and does not allow this.
+        SignedInError::Http(error @ ConnectorHttpError::AuthFailed { .. }) => (
+            "mcp_forbidden",
+            format!("{service} does not allow this with the current sign-in."),
+            error.to_string(),
+        ),
+        SignedInError::Http(error @ ConnectorHttpError::Upstream(_)) => {
+            (code, message.to_owned(), error.to_string())
+        }
     };
     let capped: String = detail.chars().take(MAX_REMOTE_ERROR_CHARS).collect();
     let nonce = FenceNonce::generate().map_err(internal_err)?;
@@ -345,4 +332,12 @@ fn remote_failure(
         text: wrap_untrusted_content(nonce, &capped, source),
         ..after_remote_contact(exec_fail("error", code, message))
     })
+}
+
+fn connection_gone(connection_id: &str) -> ExecuteConnectorToolResponse {
+    exec_fail(
+        "denied",
+        "connection_not_found",
+        format!("Connection \"{connection_id}\" not found."),
+    )
 }

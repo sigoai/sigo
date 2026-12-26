@@ -7,9 +7,30 @@
       "category": "development",
       "mark": "github",
       "serverUrl": "https://api.githubcopilot.com/mcp/",
-      "signIn": ["token"],
-      "ownWriteTools": [],
-      "account": { "tool": "get_me", "idField": "id", "labelField": "login" }
+      "signIn": ["device_code", "token"],
+      "deviceSignIn": {
+        "clientId": "Iv23liaWb7D5YXBzadsQ",
+        "codeUrl": "https://github.com/login/device/code",
+        "tokenUrl": "https://github.com/login/oauth/access_token",
+        "installationsUrl": "https://api.github.com/user/installations"
+      },
+      "accessUrl": "https://github.com/apps/sigoai/installations/new",
+      "ownWriteTools": [
+        "add_comment_to_pending_review",
+        "add_issue_comment",
+        "add_reply_to_pull_request_comment",
+        "create_branch",
+        "issue_write",
+        "sub_issue_write",
+        "update_issue_comment"
+      ],
+      "ownWriteBasis": "Chosen from the live list of 47 tools, 28 of them marked read-only (SIGO-1367, 2026-12-26). Everyday work on issues and comments: issue_write, sub_issue_write, add_issue_comment, update_issue_comment, add_reply_to_pull_request_comment. SIGO-1351 (story 23) counts editing an issue and adding a comment as the owner's own, as for Linear, although GitHub notifies people and a comment in a public repository reaches strangers. create_branch: a new name for commits that exist already, and it can be deleted. add_comment_to_pending_review: a draft that only its author sees until the review is submitted, which asks. Left out, so they ask: reviews (pull_request_review_write, request_copilot_review); pull requests (create_pull_request, update_pull_request, update_pull_request_branch, merge_pull_request); files, which may land on the default branch and start a deployment (create_or_update_file, push_files, delete_file); create_repository and fork_repository; and update_issue_status, which nobody has looked at.",
+      "account": {
+        "tool": "get_me",
+        "idField": "id",
+        "labelField": "login"
+      },
+      "manageUrl": "https://github.com/settings/apps/authorizations"
     },
     {
       "id": "linear",
@@ -26,7 +47,8 @@
         "save_milestone",
         "save_project"
       ],
-      "ownWriteBasis": "Everyday work on issues, comments, documents, milestones and projects: it can be edited back, and SIGO-1351 (story 23) counts editing an issue and adding a comment as the owner's own, although Linear may notify teammates. Left out, so they ask: every delete, retire and restore; merge and review of a diff; sharing an issue; status updates; customers, initiatives, releases, labels and attachments. The names come from public lists of other vendors' gateways (Speakeasy and Composio, read 2026-12-26), because Linear's own documentation names no tool; none is checked against the live list yet. A name the server does not have does nothing, and the real tool then asks each time."
+      "ownWriteBasis": "Everyday work on issues, comments, documents, milestones and projects: it can be edited back, and SIGO-1351 (story 23) counts editing an issue and adding a comment as the owner's own, although Linear may notify teammates. Left out, so they ask: every delete, retire and restore; merge and review of a diff; sharing an issue; status updates; customers, initiatives, releases, labels and attachments. The names come from public lists of other vendors' gateways (Speakeasy and Composio, read 2026-12-26), because Linear's own documentation names no tool; none is checked against the live list yet. A name the server does not have does nothing, and the real tool then asks each time.",
+      "manageUrl": "https://linear.app/settings/account/security"
     }
   ]
 }

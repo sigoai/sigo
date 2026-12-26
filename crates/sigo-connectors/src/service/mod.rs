@@ -5,16 +5,20 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
+use sigo_protocol::connectors::v2::poll_connector_device_sign_in_response::Outcome;
 use sigo_protocol::connectors::v2::{
-    ApproveMcpDriftRequest, ApproveMcpDriftResponse, CompleteConnectorOAuthRequest,
-    CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
-    ConnectionGrant, ConnectionView, ConnectorsService, DisconnectConnectorRequest,
-    DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
-    InspectMcpServerRequest, InspectMcpServerResponse, InspectedMcpTool, ListConnectorsRequest,
-    ListConnectorsResponse, McpFrozenManifest, RefreshMcpServerRequest, RefreshMcpServerResponse,
-    RemoveMcpServerRequest, RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
-    SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorOAuthRequest,
-    StartConnectorOAuthResponse,
+    AddMcpServerRequest, AddMcpServerResponse, AddedServerLimit, ApproveMcpDriftRequest,
+    ApproveMcpDriftResponse, CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse,
+    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectionGrant, ConnectionView,
+    ConnectorDeviceSignInDone, ConnectorDeviceSignInWaiting, ConnectorsService,
+    DisconnectConnectorRequest, DisconnectConnectorResponse, ExecuteConnectorToolRequest,
+    ExecuteConnectorToolResponse, ListConnectorsRequest, ListConnectorsResponse, ManualRevocation,
+    McpFrozenManifest, McpServerAdded, PollConnectorDeviceSignInRequest,
+    PollConnectorDeviceSignInResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
+    RemoveMcpServerRequest, RemoveMcpServerResponse, SetConnectionGrantRequest,
+    SetConnectionGrantResponse, StartConnectorDeviceSignInRequest,
+    StartConnectorDeviceSignInResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
+    add_mcp_server_request, add_mcp_server_response,
 };
 use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer};
 use sigo_store::SqliteStore;
@@ -22,17 +26,15 @@ use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
+use tokio_util::task::TaskTracker;
 
 use crate::catalog::CatalogEntry;
-use crate::config::{AccountServicePort, ActivityPort, Config, WorkbenchCall};
+use crate::config::{AccountServicePort, ActivityPort, Config, PlanPort, WorkbenchCall};
 use crate::error::ConnectorsError;
-use crate::http::{
-    ConnectorHttpClient, ConnectorHttpError, McpListing, assert_allowed_connector_url,
-};
+use crate::http::{ConnectorHttpClient, ConnectorHttpError, McpListing};
 use crate::mcp_manifest::{
-    FenceNonce, McpLiveTool, OWNER_ADDED_EFFECT, diff_mcp_manifest,
-    format_untrusted_mcp_description, format_untrusted_mcp_output, freeze_mcp_manifest,
-    hash_live_mcp_tools, hash_mcp_tool_schema, reapprove_mcp_manifest, schema_without_prose,
+    FenceNonce, McpLiveTool, diff_mcp_manifest, format_untrusted_mcp_description,
+    format_untrusted_mcp_output, hash_live_mcp_tools, reapprove_mcp_manifest, schema_without_prose,
     wrap_untrusted_content,
 };
 use crate::migration::ConnectionKind;
@@ -41,8 +43,9 @@ use crate::policy::{
     refuse_connection,
 };
 use crate::store::{
-    ConnectorStore, ConnectorStoreError, ExternalAccount, PendingSignIn, SetGrantInput,
-    SignInGrant, SignInRequest, SignedInConnection, StoredConnectionSecret, UNREADABLE_CREDENTIAL,
+    AddedServer, ConnectorStore, ConnectorStoreError, DeviceSignInState, ExternalAccount,
+    PendingDeviceSignIn, PendingSignIn, ServerToAdd, SetGrantInput, SignInGrant, SignInRequest,
+    SignInTarget, SignedInConnection, StoredConnectionSecret, UNREADABLE_CREDENTIAL,
 };
 use crate::vault::VaultError;
 
@@ -78,7 +81,12 @@ pub struct ConnectorsServiceState {
     clock: Arc<dyn Clock>,
     catalog: Arc<[CatalogEntry]>,
     account_service: Arc<dyn AccountServicePort>,
+    plan: Arc<dyn PlanPort>,
+    tasks: TaskTracker,
+    gates: credentials::Gates,
     on_change: Arc<Mutex<Option<ConnectorChangeHook>>>,
+    /// Held while a service is asked about a code.
+    device_sign_ins: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl ConnectorsServiceState {
@@ -98,7 +106,11 @@ impl ConnectorsServiceState {
             clock: config.clock,
             catalog: config.catalog.into(),
             account_service: config.account_service,
+            plan: config.plan,
+            tasks: config.tasks,
+            gates: credentials::Gates::default(),
             on_change: Arc::new(Mutex::new(None)),
+            device_sign_ins: Arc::default(),
         })
     }
 
@@ -154,8 +166,9 @@ impl ConnectorsServiceState {
             .map_or(connection.connector_id.as_str(), |entry| entry.name)
     }
 
-    /// The tools of every active connection this Bot has a grant for. A `changed` server offers none
-    /// until the owner reviewed it.
+    /// The tools of every connection this Bot has a grant for. One whose sign-in expired keeps the
+    /// tools it had, and a call says what to do. A server whose tools changed offers none until the
+    /// owner reviewed it.
     pub fn bot_tools(&self, bot_id: &str) -> Result<BotConnectorTools, ConnectorsError> {
         let Ok(connections) = self.store.list_connections() else {
             return Ok(BotConnectorTools::default());
@@ -176,7 +189,8 @@ impl ConnectorsServiceState {
             }
         };
         for connection in connections {
-            if connection.status != "active" || !active_grants.contains(&connection.id) {
+            let offers = matches!(connection.status.as_str(), "active" | "reauth_required");
+            if !offers || !active_grants.contains(&connection.id) {
                 continue;
             }
             if let Some(entry) = self.catalog_entry(&connection.connector_id) {
@@ -191,7 +205,7 @@ impl ConnectorsServiceState {
                         remote_tool_name: tool.name,
                     });
                 }
-            } else if let Some(manifest) = connection.mcp_manifest {
+            } else if let Some(manifest) = connection.mcp_manifest.filter(|m| !m.has_drift) {
                 out.has_mcp_connection = true;
                 for tool in manifest.tools {
                     if !tool.enabled || tool.drifted {
@@ -217,18 +231,6 @@ impl ConnectorsServiceState {
             }
         }
         Ok(out)
-    }
-
-    /// Records that the service no longer takes the credential of `connection_id`.
-    pub(crate) async fn mark_reauth_required(&self, connection_id: &str, reason: &str) {
-        let store = self.store.clone();
-        let connection_id = connection_id.to_owned();
-        let reason = reason.to_owned();
-        let now_ms = self.clock.now().0;
-        let _ = tokio::task::spawn_blocking(move || {
-            store.mark_reauth_required(&connection_id, &reason, now_ms)
-        })
-        .await;
     }
 }
 
@@ -316,10 +318,14 @@ fn internal_err(err: impl std::fmt::Display) -> Trailer {
     Trailer::error(StatusCode::Internal, "", err.to_string())
 }
 
+mod add_server;
 mod connections;
+mod credentials;
+mod device_sign_in;
 mod execute;
 mod mcp;
 mod rpc;
+mod server_address;
 mod sign_in;
 
 pub use rpc::ConnectorsRpc;

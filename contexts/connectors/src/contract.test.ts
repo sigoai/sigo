@@ -7,9 +7,9 @@ import {
   recommendedConnectorsForPreset,
 } from "./contract.ts";
 
-test("the catalog of this release is GitHub by token and Linear by OAuth or token", () => {
+test("the catalog of this release is GitHub by code or token and Linear by OAuth or token", () => {
   expect(CONNECTOR_CATALOG.map(({ id, serverUrl, signIn }) => [id, serverUrl, signIn])).toEqual([
-    ["github", "https://api.githubcopilot.com/mcp/", ["token"]],
+    ["github", "https://api.githubcopilot.com/mcp/", ["device_code", "token"]],
     ["linear", "https://mcp.linear.app/mcp", ["oauth", "token"]],
   ]);
   for (const entry of CONNECTOR_CATALOG) {
@@ -27,6 +27,6 @@ test("a preset is offered only the connectors that this release lists", () => {
 });
 
 test("a way to sign in that this client does not know leaves the entry usable", () => {
-  const entry = { ...CONNECTOR_CATALOG[0], signIn: ["device_code", "token", "oauth"] };
+  const entry = { ...CONNECTOR_CATALOG[0], signIn: ["passkey", "token", "oauth"] };
   expect(connectorCatalogEntrySchema.parse(entry).signIn).toEqual(["token", "oauth"]);
 });

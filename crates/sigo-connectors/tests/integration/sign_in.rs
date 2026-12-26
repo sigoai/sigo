@@ -20,7 +20,7 @@ const RETURN_TO: &str = "https://app.example/oauth/callback";
 const SERVICE: &str = "https://api.sigo.example";
 const CLIENT_DOCUMENT: &str = "https://api.sigo.example/oauth/client.json";
 
-async fn linear(offer: FakeSignIn) -> FakeService {
+pub(crate) async fn linear(offer: FakeSignIn) -> FakeService {
     let service = FakeService::start(vec![FakeTool::read("list_issues", "PAY-7 is open")]).await;
     service.offer_sign_in(offer);
     service
@@ -64,7 +64,10 @@ async fn complete(
     .await
 }
 
-async fn sign_in(fixture: &Fixture, service: &FakeService) -> CompleteConnectorOAuthResponse {
+pub(crate) async fn sign_in(
+    fixture: &Fixture,
+    service: &FakeService,
+) -> CompleteConnectorOAuthResponse {
     let started = start(fixture, request()).await.unwrap();
     let back = service.allow(&started.authorize_url);
     complete(fixture, returned(back)).await.unwrap()
@@ -256,7 +259,7 @@ async fn an_expired_connection_is_signed_in_again_in_place() {
     let service = linear(FakeSignIn::registering()).await;
     let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
     let id = sign_in(&fixture, &service).await.connection.unwrap().id;
-    service.accept_only(&[]);
+    service.end_sign_ins();
     let expired = fixture.execute(&id, "list_issues", json!({})).await;
     assert_eq!(expired.code, "connection_reauth_required");
 

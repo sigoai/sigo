@@ -4,7 +4,7 @@ use serde::Deserialize;
 use sigo_types::secret::SecretString;
 
 use super::{Authorization, ClientAuth, OAuthError, OAuthSession};
-use crate::http::{ConnectorHttpClient, ConnectorHttpError};
+use crate::http::{ConnectorHttpClient, ConnectorHttpError, JsonReply};
 
 #[derive(Debug, Clone)]
 pub(crate) struct IssuedTokens {
@@ -44,28 +44,64 @@ pub(crate) async fn exchange_code(
     .await
 }
 
+/// Exchanges a refresh token for new tokens. The old ones may stop working at once.
+pub(crate) async fn refresh(
+    http: &ConnectorHttpClient,
+    session: &OAuthSession,
+    refresh_token: &SecretString,
+) -> Result<IssuedTokens, OAuthError> {
+    request_tokens(
+        http,
+        session,
+        &[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token.expose_secret()),
+        ],
+    )
+    .await
+}
+
+/// Asks the authorization server at `endpoint` to end a token (RFC 7009). `kind` is `refresh_token`
+/// or `access_token`.
+pub(crate) async fn revoke(
+    http: &ConnectorHttpClient,
+    session: &OAuthSession,
+    endpoint: &str,
+    kind: &str,
+    token: &SecretString,
+) -> Result<(), OAuthError> {
+    let form = [("token", token.expose_secret()), ("token_type_hint", kind)];
+    let reply = post_as_client(http, session, endpoint, &form).await?;
+    if (200..300).contains(&reply.status) {
+        Ok(())
+    } else {
+        Err(OAuthError::from_reply(&reply))
+    }
+}
+
 /// Sends one grant for `session`. Every grant names the client and the resource alike.
 async fn request_tokens(
     http: &ConnectorHttpClient,
     session: &OAuthSession,
     grant: &[(&str, &str)],
 ) -> Result<IssuedTokens, OAuthError> {
-    let client_id = session.client.client_id.as_str();
+    read_tokens(send_grant(http, session, grant).await?)
+}
+
+pub(super) async fn send_grant(
+    http: &ConnectorHttpClient,
+    session: &OAuthSession,
+    grant: &[(&str, &str)],
+) -> Result<JsonReply, ConnectorHttpError> {
     let mut form = grant.to_vec();
-    form.push(("resource", &session.resource));
-    let mut basic = None;
-    match &session.client.auth {
-        ClientAuth::None => form.push(("client_id", client_id)),
-        ClientAuth::ClientSecretPost(secret) => {
-            form.push(("client_id", client_id));
-            form.push(("client_secret", secret.expose_secret()));
-        }
-        ClientAuth::ClientSecretBasic(secret) => basic = Some((client_id, secret.expose_secret())),
+    if let Some(resource) = &session.resource {
+        form.push(("resource", resource));
     }
-    let reply = http
-        .post_form(&session.token_endpoint, &form, basic)
-        .await?;
-    if !(200..300).contains(&reply.status) {
+    post_as_client(http, session, &session.token_endpoint, &form).await
+}
+
+pub(super) fn read_tokens(reply: JsonReply) -> Result<IssuedTokens, OAuthError> {
+    if reply.is_refused() {
         return Err(OAuthError::from_reply(&reply));
     }
     let reply: TokenReply = serde_json::from_value(reply.body)
@@ -92,11 +128,32 @@ async fn request_tokens(
     })
 }
 
+/// Posts a form to `endpoint` with the proof that Sigo is the client of `session`.
+async fn post_as_client(
+    http: &ConnectorHttpClient,
+    session: &OAuthSession,
+    endpoint: &str,
+    fields: &[(&str, &str)],
+) -> Result<JsonReply, ConnectorHttpError> {
+    let client_id = session.client.client_id.as_str();
+    let mut form = fields.to_vec();
+    let mut basic = None;
+    match &session.client.auth {
+        ClientAuth::None => form.push(("client_id", client_id)),
+        ClientAuth::ClientSecretPost(secret) => {
+            form.push(("client_id", client_id));
+            form.push(("client_secret", secret.expose_secret()));
+        }
+        ClientAuth::ClientSecretBasic(secret) => basic = Some((client_id, secret.expose_secret())),
+    }
+    http.post_form(endpoint, &form, basic).await
+}
+
 /// A JSON number of seconds, which some services send with a fraction, as whole milliseconds.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "a float cast saturates, and no token lasts that long"
 )]
-fn seconds_to_ms(seconds: f64) -> i64 {
+pub(super) fn seconds_to_ms(seconds: f64) -> i64 {
     (seconds.max(0.0) * 1000.0).round() as i64
 }
