@@ -38,7 +38,10 @@ use sigo_protocol::model_access::v1::{
     StartCodingPlanSignInResponse as ProtoStartCodingPlanSignInResponse,
     UpdateSlotsRequest as ProtoUpdateSlotsRequest, UpdateSlotsResponse as ProtoUpdateSlotsResponse,
 };
-use sigo_types::id::{CoreId, TerminalId};
+use sigo_types::id::{
+    BotId, CliAgentId, CoreId, CredentialId, EnvironmentId, ModelId, OperationId, RoutineId,
+    TaskId, TerminalId,
+};
 use sigo_types::secret::SecretString;
 
 use crate::EnvironmentClient;
@@ -70,11 +73,11 @@ pub(crate) const MODEL_ACCESS_START_CODING_PLAN_SIGN_IN_PATH: &str =
     "/sigo.model_access.v1.ModelAccessService/StartCodingPlanSignIn";
 
 /// Metadata for a saved model credential on an Environment (never includes the secret API key).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelCredentialSummaryInfo {
-    pub id: String,
-    pub environment_id: String,
+    pub id: CredentialId,
+    pub environment_id: EnvironmentId,
     pub provider: String,
     pub mode: String,
     pub base_url: String,
@@ -88,10 +91,10 @@ pub struct ModelCredentialSummaryInfo {
 }
 
 /// Detected local coding CLI agent (e.g. Claude Code, Codex, Antigravity).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DetectedCliAgentInfo {
-    pub id: String,
+    pub id: CliAgentId,
     pub binary: String,
     pub display_name: String,
     pub detected: bool,
@@ -109,17 +112,19 @@ pub struct DetectedCliAgentInfo {
 pub struct ModelSlotTargetInfo {
     pub mode: String,
     pub provider: String,
-    pub model_id: String,
-    pub credential_id: String,
+    #[serde(default, with = "optional_id")]
+    pub model_id: Option<ModelId>,
+    #[serde(default, with = "optional_id")]
+    pub credential_id: Option<CredentialId>,
     pub cli_kind: String,
     pub effort: String,
 }
 
 /// Per-Bot model slot configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelSlotConfigInfo {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub brain: Option<ModelSlotTargetInfo>,
     pub routine_cheap: Option<ModelSlotTargetInfo>,
     pub updated_at: i64,
@@ -134,7 +139,8 @@ pub struct ModelReadinessFixInfo {
     pub command: String,
     pub guide_url: String,
     pub resets_at: Option<i64>,
-    pub credential_id: String,
+    #[serde(default, with = "optional_id")]
+    pub credential_id: Option<CredentialId>,
     pub provider_name: String,
     pub billing_url: String,
 }
@@ -145,7 +151,8 @@ pub struct ModelReadinessFixInfo {
 pub struct ModelReadinessInfo {
     pub state: String,
     pub coding_plan: String,
-    pub credential_id: String,
+    #[serde(default, with = "optional_id")]
+    pub credential_id: Option<CredentialId>,
     pub fix: Option<ModelReadinessFixInfo>,
     pub checked_at: Option<i64>,
 }
@@ -189,31 +196,33 @@ pub struct CodingPlanChoicesInfo {
 }
 
 /// Subscription quota window state on an Environment.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuotaWindowStateInfo {
     pub subscription_key: String,
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub status: String,
     pub exhausted_at: Option<i64>,
     pub resets_at: Option<i64>,
     pub probe_count: u32,
     pub reason: Option<String>,
-    pub affected_bot_ids: Vec<String>,
+    pub affected_bot_ids: Vec<BotId>,
     pub queued_count: u32,
     pub updated_at: i64,
 }
 
 /// Coalesced event waiting for a quota window reset.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoalescedQuotaEventInfo {
-    pub id: String,
+    pub id: OperationId,
     pub subscription_key: String,
     pub target_key: String,
-    pub bot_id: String,
-    pub task_id: String,
-    pub routine_id: String,
+    pub bot_id: BotId,
+    #[serde(default, with = "optional_id")]
+    pub task_id: Option<TaskId>,
+    #[serde(default, with = "optional_id")]
+    pub routine_id: Option<RoutineId>,
     pub source: String,
     pub entity_key: String,
     pub latest_payload_json: String,
@@ -226,7 +235,8 @@ pub struct CoalescedQuotaEventInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelAccessOverviewInfo {
-    pub environment_id: String,
+    #[serde(default, with = "optional_id")]
+    pub environment_id: Option<EnvironmentId>,
     pub credentials: Vec<ModelCredentialSummaryInfo>,
     pub detected_clis: Vec<DetectedCliAgentInfo>,
     pub coding_plans: Vec<CodingPlanReadinessInfo>,
@@ -246,9 +256,9 @@ pub struct DetectCliAgentsInfo {
 }
 
 /// Request payload for `ModelAccessService/UpdateSlots`.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateModelSlotsSpec {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub brain: Option<ModelSlotTargetInfo>,
     pub routine_cheap: Option<ModelSlotTargetInfo>,
 }
@@ -268,8 +278,8 @@ pub struct UpdateModelSlotsInfo {
 pub struct ConnectModelCredentialSpec {
     pub provider: String,
     pub api_key: SecretString,
-    pub model_id: String,
-    pub bot_id: String,
+    pub model_id: Option<ModelId>,
+    pub bot_id: Option<BotId>,
 }
 
 /// Response from `ModelAccessService/ConnectCredential` and `ConnectCustomEndpoint`.
@@ -289,16 +299,16 @@ pub struct ConnectCustomEndpointSpec {
     pub base_url: String,
     pub protocol: String,
     pub api_key: Option<SecretString>,
-    pub model_id: String,
-    pub bot_id: String,
+    pub model_id: Option<ModelId>,
+    pub bot_id: Option<BotId>,
 }
 
 /// Request payload for `ModelAccessService/ReplaceCredential`.
 #[derive(Debug, Clone)]
 pub struct ReplaceModelCredentialSpec {
-    pub credential_id: String,
+    pub credential_id: CredentialId,
     pub api_key: SecretString,
-    pub model_id: String,
+    pub model_id: Option<ModelId>,
 }
 
 /// Response from `ModelAccessService/ReplaceCredential`.
@@ -318,19 +328,19 @@ pub struct RecheckModelCredentialInfo {
 }
 
 /// Response from `ModelAccessService/DisconnectCredential`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DisconnectModelCredentialInfo {
     pub deleted: bool,
-    pub credential_id: String,
-    pub updated_bot_ids: Vec<String>,
+    pub credential_id: CredentialId,
+    pub updated_bot_ids: Vec<BotId>,
 }
 
 /// Response from `ModelAccessService/GetCredentialBalance`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelCredentialBalanceInfo {
-    pub credential_id: String,
+    pub credential_id: CredentialId,
     pub provider: String,
     pub status: String,
     pub amount: Option<f64>,
@@ -351,7 +361,7 @@ pub struct DiscoverCustomModelsSpec {
 #[serde(rename_all = "camelCase")]
 pub struct DiscoverCustomModelsInfo {
     pub normalized_base_url: String,
-    pub models: Vec<String>,
+    pub models: Vec<ModelId>,
 }
 
 /// Response from `ModelAccessService/GetQuota`.
@@ -383,10 +393,42 @@ pub struct StartCodingPlanSignInInfo {
 // Private proto <-> domain translation
 // ---------------------------------------------------------------------------
 
-fn from_proto_credential(p: ProtoModelCredentialSummary) -> ModelCredentialSummaryInfo {
-    ModelCredentialSummaryInfo {
-        id: p.id,
-        environment_id: p.environment_id,
+/// Empty strings on the wire mean a slot or optional selection is absent.
+mod optional_id {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use std::str::FromStr;
+
+    pub(super) fn serialize<T: AsRef<str>, S: Serializer>(
+        value: &Option<T>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(value.as_ref().map_or("", AsRef::as_ref))
+    }
+
+    pub(super) fn deserialize<
+        'de,
+        T: FromStr<Err = sigo_types::id::IdError>,
+        D: Deserializer<'de>,
+    >(
+        deserializer: D,
+    ) -> Result<Option<T>, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        super::optional(&value).map_err(serde::de::Error::custom)
+    }
+}
+
+fn optional<T: std::str::FromStr<Err = sigo_types::id::IdError>>(
+    value: &str,
+) -> Result<Option<T>, sigo_types::id::IdError> {
+    (!value.is_empty()).then(|| value.parse()).transpose()
+}
+
+fn from_proto_credential(
+    p: ProtoModelCredentialSummary,
+) -> Result<ModelCredentialSummaryInfo, EnvironmentClientError> {
+    Ok(ModelCredentialSummaryInfo {
+        id: p.id.parse()?,
+        environment_id: p.environment_id.parse()?,
         provider: p.provider,
         mode: p.mode,
         base_url: p.base_url,
@@ -397,12 +439,14 @@ fn from_proto_credential(p: ProtoModelCredentialSummary) -> ModelCredentialSumma
         protocol: p.protocol,
         created_at: p.created_at,
         updated_at: p.updated_at,
-    }
+    })
 }
 
-fn from_proto_cli(p: ProtoDetectedCliAgent) -> DetectedCliAgentInfo {
-    DetectedCliAgentInfo {
-        id: p.id,
+fn from_proto_cli(
+    p: ProtoDetectedCliAgent,
+) -> Result<DetectedCliAgentInfo, EnvironmentClientError> {
+    Ok(DetectedCliAgentInfo {
+        id: p.id.parse()?,
         binary: p.binary,
         display_name: p.display_name,
         detected: p.detected,
@@ -412,69 +456,85 @@ fn from_proto_cli(p: ProtoDetectedCliAgent) -> DetectedCliAgentInfo {
         brain_adapter_kind: p.brain_adapter_kind,
         coding_run_command: p.coding_run_command,
         updated_at: p.updated_at,
-    }
+    })
 }
 
-fn from_proto_slot_target(p: ProtoModelSlotTarget) -> ModelSlotTargetInfo {
-    ModelSlotTargetInfo {
+fn from_proto_slot_target(
+    p: ProtoModelSlotTarget,
+) -> Result<ModelSlotTargetInfo, EnvironmentClientError> {
+    Ok(ModelSlotTargetInfo {
         mode: p.mode,
         provider: p.provider,
-        model_id: p.model_id,
-        credential_id: p.credential_id,
+        model_id: optional(&p.model_id)?,
+        credential_id: optional(&p.credential_id)?,
         cli_kind: p.cli_kind,
         effort: p.effort,
-    }
+    })
 }
 
 fn to_proto_slot_target(t: &ModelSlotTargetInfo) -> ProtoModelSlotTarget {
     ProtoModelSlotTarget {
         mode: t.mode.clone(),
         provider: t.provider.clone(),
-        model_id: t.model_id.clone(),
-        credential_id: t.credential_id.clone(),
+        model_id: t
+            .model_id
+            .as_ref()
+            .map_or_else(String::new, ModelId::to_string),
+        credential_id: t
+            .credential_id
+            .as_ref()
+            .map_or_else(String::new, CredentialId::to_string),
         cli_kind: t.cli_kind.clone(),
         effort: t.effort.clone(),
     }
 }
 
-fn from_proto_slot_config(p: ProtoModelSlotConfig) -> ModelSlotConfigInfo {
-    ModelSlotConfigInfo {
-        bot_id: p.bot_id,
-        brain: p.brain.map(from_proto_slot_target),
-        routine_cheap: p.routine_cheap.map(from_proto_slot_target),
+fn from_proto_slot_config(
+    p: ProtoModelSlotConfig,
+) -> Result<ModelSlotConfigInfo, EnvironmentClientError> {
+    Ok(ModelSlotConfigInfo {
+        bot_id: p.bot_id.parse()?,
+        brain: p.brain.map(from_proto_slot_target).transpose()?,
+        routine_cheap: p.routine_cheap.map(from_proto_slot_target).transpose()?,
         updated_at: p.updated_at,
-    }
+    })
 }
 
-fn from_proto_readiness_fix(p: ProtoModelReadinessFix) -> ModelReadinessFixInfo {
-    ModelReadinessFixInfo {
+fn from_proto_readiness_fix(
+    p: ProtoModelReadinessFix,
+) -> Result<ModelReadinessFixInfo, EnvironmentClientError> {
+    Ok(ModelReadinessFixInfo {
         kind: p.kind,
         coding_plan: p.coding_plan,
         command: p.command,
         guide_url: p.guide_url,
         resets_at: p.has_resets_at.then_some(p.resets_at),
-        credential_id: p.credential_id,
+        credential_id: optional(&p.credential_id)?,
         provider_name: p.provider_name,
         billing_url: p.billing_url,
-    }
+    })
 }
 
-fn from_proto_readiness(p: ProtoModelReadiness) -> ModelReadinessInfo {
-    ModelReadinessInfo {
+fn from_proto_readiness(
+    p: ProtoModelReadiness,
+) -> Result<ModelReadinessInfo, EnvironmentClientError> {
+    Ok(ModelReadinessInfo {
         state: p.state,
         coding_plan: p.coding_plan,
-        credential_id: p.credential_id,
-        fix: p.fix.map(from_proto_readiness_fix),
+        credential_id: optional(&p.credential_id)?,
+        fix: p.fix.map(from_proto_readiness_fix).transpose()?,
         checked_at: p.has_checked_at.then_some(p.checked_at),
-    }
+    })
 }
 
-fn from_proto_coding_plan_readiness(p: ProtoCodingPlanReadiness) -> CodingPlanReadinessInfo {
-    CodingPlanReadinessInfo {
+fn from_proto_coding_plan_readiness(
+    p: ProtoCodingPlanReadiness,
+) -> Result<CodingPlanReadinessInfo, EnvironmentClientError> {
+    Ok(CodingPlanReadinessInfo {
         coding_plan: p.coding_plan,
         display_name: p.display_name,
-        readiness: p.readiness.map(from_proto_readiness),
-    }
+        readiness: p.readiness.map(from_proto_readiness).transpose()?,
+    })
 }
 
 fn from_proto_choice(p: ProtoCodingPlanChoice) -> CodingPlanChoiceInfo {
@@ -503,41 +563,49 @@ fn from_proto_choices(p: ProtoCodingPlanChoices) -> CodingPlanChoicesInfo {
     }
 }
 
-fn from_proto_quota_window(p: ProtoQuotaWindowState) -> QuotaWindowStateInfo {
-    QuotaWindowStateInfo {
+fn from_proto_quota_window(
+    p: ProtoQuotaWindowState,
+) -> Result<QuotaWindowStateInfo, EnvironmentClientError> {
+    Ok(QuotaWindowStateInfo {
         subscription_key: p.subscription_key,
-        environment_id: p.environment_id,
+        environment_id: p.environment_id.parse()?,
         status: p.status,
         exhausted_at: p.has_exhausted_at.then_some(p.exhausted_at),
         resets_at: p.has_resets_at.then_some(p.resets_at),
         probe_count: p.probe_count,
         reason: p.has_reason.then_some(p.reason),
-        affected_bot_ids: p.affected_bot_ids,
+        affected_bot_ids: p
+            .affected_bot_ids
+            .into_iter()
+            .map(|id| id.parse())
+            .collect::<Result<_, _>>()?,
         queued_count: p.queued_count,
         updated_at: p.updated_at,
-    }
+    })
 }
 
-fn from_proto_quota_event(p: ProtoCoalescedQuotaEvent) -> CoalescedQuotaEventInfo {
-    CoalescedQuotaEventInfo {
-        id: p.id,
+fn from_proto_quota_event(
+    p: ProtoCoalescedQuotaEvent,
+) -> Result<CoalescedQuotaEventInfo, EnvironmentClientError> {
+    Ok(CoalescedQuotaEventInfo {
+        id: p.id.parse()?,
         subscription_key: p.subscription_key,
         target_key: p.target_key,
-        bot_id: p.bot_id,
-        task_id: p.task_id,
-        routine_id: p.routine_id,
+        bot_id: p.bot_id.parse()?,
+        task_id: optional(&p.task_id)?,
+        routine_id: optional(&p.routine_id)?,
         source: p.source,
         entity_key: p.entity_key,
         latest_payload_json: p.latest_payload_json,
         event_count: p.event_count,
         first_seen_at: p.first_seen_at,
         last_seen_at: p.last_seen_at,
-    }
+    })
 }
 
-pub(crate) fn encode_get_overview_request(bot_id: Option<&str>) -> Vec<u8> {
+pub(crate) fn encode_get_overview_request(bot_id: Option<&BotId>) -> Vec<u8> {
     ProtoGetOverviewRequest {
-        bot_id: bot_id.unwrap_or_default().to_owned(),
+        bot_id: bot_id.map_or_else(String::new, BotId::to_string),
     }
     .encode_to_vec()
 }
@@ -551,30 +619,34 @@ pub(crate) fn decode_get_overview_response(
         )))
     })?;
     Ok(ModelAccessOverviewInfo {
-        environment_id: resp.environment_id,
+        environment_id: optional(&resp.environment_id)?,
         credentials: resp
             .credentials
             .into_iter()
             .map(from_proto_credential)
-            .collect(),
-        detected_clis: resp.detected_clis.into_iter().map(from_proto_cli).collect(),
+            .collect::<Result<_, _>>()?,
+        detected_clis: resp
+            .detected_clis
+            .into_iter()
+            .map(from_proto_cli)
+            .collect::<Result<_, _>>()?,
         coding_plans: resp
             .coding_plans
             .into_iter()
             .map(from_proto_coding_plan_readiness)
-            .collect(),
-        bot_model: resp.bot_model.map(from_proto_slot_config),
+            .collect::<Result<_, _>>()?,
+        bot_model: resp.bot_model.map(from_proto_slot_config).transpose()?,
         bot_models: resp
             .bot_models
             .into_iter()
             .map(from_proto_slot_config)
-            .collect(),
-        readiness: resp.readiness.map(from_proto_readiness),
+            .collect::<Result<_, _>>()?,
+        readiness: resp.readiness.map(from_proto_readiness).transpose()?,
         quota_windows: resp
             .quota_windows
             .into_iter()
             .map(from_proto_quota_window)
-            .collect(),
+            .collect::<Result<_, _>>()?,
         coding_plan_choices: resp
             .coding_plan_choices
             .into_iter()
@@ -596,14 +668,18 @@ pub(crate) fn decode_detect_cli_agents_response(
         )))
     })?;
     Ok(DetectCliAgentsInfo {
-        detected_clis: resp.detected_clis.into_iter().map(from_proto_cli).collect(),
+        detected_clis: resp
+            .detected_clis
+            .into_iter()
+            .map(from_proto_cli)
+            .collect::<Result<_, _>>()?,
         recommended_coding_cli: resp.recommended_coding_cli,
     })
 }
 
 pub(crate) fn encode_update_slots_request(spec: &UpdateModelSlotsSpec) -> Vec<u8> {
     ProtoUpdateSlotsRequest {
-        bot_id: spec.bot_id.clone(),
+        bot_id: spec.bot_id.to_string(),
         brain: spec.brain.as_ref().map(to_proto_slot_target),
         routine_cheap: spec.routine_cheap.as_ref().map(to_proto_slot_target),
     }
@@ -619,8 +695,8 @@ pub(crate) fn decode_update_slots_response(
         )))
     })?;
     Ok(UpdateModelSlotsInfo {
-        slots: resp.slots.map(from_proto_slot_config),
-        readiness: resp.readiness.map(from_proto_readiness),
+        slots: resp.slots.map(from_proto_slot_config).transpose()?,
+        readiness: resp.readiness.map(from_proto_readiness).transpose()?,
     })
 }
 
@@ -628,8 +704,14 @@ pub(crate) fn encode_connect_credential_request(spec: &ConnectModelCredentialSpe
     ProtoConnectCredentialRequest {
         provider: spec.provider.clone(),
         api_key: spec.api_key.expose_secret().to_owned(),
-        model_id: spec.model_id.clone(),
-        bot_id: spec.bot_id.clone(),
+        model_id: spec
+            .model_id
+            .as_ref()
+            .map_or_else(String::new, ModelId::to_string),
+        bot_id: spec
+            .bot_id
+            .as_ref()
+            .map_or_else(String::new, BotId::to_string),
     }
     .encode_to_vec()
 }
@@ -643,9 +725,9 @@ pub(crate) fn decode_connect_credential_response(
         )))
     })?;
     Ok(ConnectModelCredentialInfo {
-        credential: resp.credential.map(from_proto_credential),
-        slots: resp.slots.map(from_proto_slot_config),
-        readiness: resp.readiness.map(from_proto_readiness),
+        credential: resp.credential.map(from_proto_credential).transpose()?,
+        slots: resp.slots.map(from_proto_slot_config).transpose()?,
+        readiness: resp.readiness.map(from_proto_readiness).transpose()?,
     })
 }
 
@@ -658,8 +740,14 @@ pub(crate) fn encode_connect_custom_endpoint_request(spec: &ConnectCustomEndpoin
             .as_ref()
             .map(|secret| secret.expose_secret().to_owned())
             .unwrap_or_default(),
-        model_id: spec.model_id.clone(),
-        bot_id: spec.bot_id.clone(),
+        model_id: spec
+            .model_id
+            .as_ref()
+            .map_or_else(String::new, ModelId::to_string),
+        bot_id: spec
+            .bot_id
+            .as_ref()
+            .map_or_else(String::new, BotId::to_string),
     }
     .encode_to_vec()
 }
@@ -673,17 +761,20 @@ pub(crate) fn decode_connect_custom_endpoint_response(
         )))
     })?;
     Ok(ConnectModelCredentialInfo {
-        credential: resp.credential.map(from_proto_credential),
-        slots: resp.slots.map(from_proto_slot_config),
-        readiness: resp.readiness.map(from_proto_readiness),
+        credential: resp.credential.map(from_proto_credential).transpose()?,
+        slots: resp.slots.map(from_proto_slot_config).transpose()?,
+        readiness: resp.readiness.map(from_proto_readiness).transpose()?,
     })
 }
 
 pub(crate) fn encode_replace_credential_request(spec: &ReplaceModelCredentialSpec) -> Vec<u8> {
     ProtoReplaceCredentialRequest {
-        credential_id: spec.credential_id.clone(),
+        credential_id: spec.credential_id.to_string(),
         api_key: spec.api_key.expose_secret().to_owned(),
-        model_id: spec.model_id.clone(),
+        model_id: spec
+            .model_id
+            .as_ref()
+            .map_or_else(String::new, ModelId::to_string),
     }
     .encode_to_vec()
 }
@@ -697,13 +788,13 @@ pub(crate) fn decode_replace_credential_response(
         )))
     })?;
     Ok(ReplaceModelCredentialInfo {
-        credential: resp.credential.map(from_proto_credential),
+        credential: resp.credential.map(from_proto_credential).transpose()?,
     })
 }
 
-pub(crate) fn encode_recheck_credential_request(credential_id: &str) -> Vec<u8> {
+pub(crate) fn encode_recheck_credential_request(credential_id: &CredentialId) -> Vec<u8> {
     ProtoRecheckCredentialRequest {
-        credential_id: credential_id.to_owned(),
+        credential_id: credential_id.to_string(),
     }
     .encode_to_vec()
 }
@@ -717,18 +808,18 @@ pub(crate) fn decode_recheck_credential_response(
         )))
     })?;
     Ok(RecheckModelCredentialInfo {
-        credential: resp.credential.map(from_proto_credential),
+        credential: resp.credential.map(from_proto_credential).transpose()?,
         ok: resp.ok,
         error_code: resp.error_code,
     })
 }
 
 pub(crate) fn encode_disconnect_credential_request(
-    credential_id: &str,
+    credential_id: &CredentialId,
     replacement: Option<&ModelSlotTargetInfo>,
 ) -> Vec<u8> {
     ProtoDisconnectCredentialRequest {
-        credential_id: credential_id.to_owned(),
+        credential_id: credential_id.to_string(),
         replacement: replacement.map(to_proto_slot_target),
     }
     .encode_to_vec()
@@ -744,14 +835,18 @@ pub(crate) fn decode_disconnect_credential_response(
     })?;
     Ok(DisconnectModelCredentialInfo {
         deleted: resp.deleted,
-        credential_id: resp.credential_id,
-        updated_bot_ids: resp.updated_bot_ids,
+        credential_id: resp.credential_id.parse()?,
+        updated_bot_ids: resp
+            .updated_bot_ids
+            .into_iter()
+            .map(|id| id.parse())
+            .collect::<Result<_, _>>()?,
     })
 }
 
-pub(crate) fn encode_get_credential_balance_request(credential_id: &str) -> Vec<u8> {
+pub(crate) fn encode_get_credential_balance_request(credential_id: &CredentialId) -> Vec<u8> {
     ProtoGetCredentialBalanceRequest {
-        credential_id: credential_id.to_owned(),
+        credential_id: credential_id.to_string(),
     }
     .encode_to_vec()
 }
@@ -765,7 +860,7 @@ pub(crate) fn decode_get_credential_balance_response(
         )))
     })?;
     Ok(ModelCredentialBalanceInfo {
-        credential_id: resp.credential_id,
+        credential_id: resp.credential_id.parse()?,
         provider: resp.provider,
         status: resp.status,
         amount: resp.has_amount.then_some(resp.amount),
@@ -797,7 +892,11 @@ pub(crate) fn decode_discover_custom_models_response(
     })?;
     Ok(DiscoverCustomModelsInfo {
         normalized_base_url: resp.normalized_base_url,
-        models: resp.models,
+        models: resp
+            .models
+            .into_iter()
+            .map(|id| id.parse())
+            .collect::<Result<_, _>>()?,
     })
 }
 
@@ -818,12 +917,12 @@ pub(crate) fn decode_get_quota_response(
             .windows
             .into_iter()
             .map(from_proto_quota_window)
-            .collect(),
+            .collect::<Result<_, _>>()?,
         queued_events: resp
             .queued_events
             .into_iter()
             .map(from_proto_quota_event)
-            .collect(),
+            .collect::<Result<_, _>>()?,
         next_wake_at: resp.has_next_wake_at.then_some(resp.next_wake_at),
     })
 }
@@ -861,7 +960,7 @@ impl EnvironmentClient {
     /// Executes `ModelAccessService/GetOverview` (idempotent read).
     pub async fn get_model_access_overview(
         &self,
-        bot_id: Option<&str>,
+        bot_id: Option<&BotId>,
     ) -> Result<ModelAccessOverviewInfo, EnvironmentClientError> {
         let req = encode_get_overview_request(bot_id);
         let bytes = self
@@ -930,7 +1029,7 @@ impl EnvironmentClient {
     /// Executes `ModelAccessService/RecheckCredential` (mutating verification; never auto-replayed).
     pub async fn recheck_model_credential(
         &self,
-        credential_id: &str,
+        credential_id: &CredentialId,
     ) -> Result<RecheckModelCredentialInfo, EnvironmentClientError> {
         let req = encode_recheck_credential_request(credential_id);
         let bytes = self
@@ -942,7 +1041,7 @@ impl EnvironmentClient {
     /// Executes `ModelAccessService/DisconnectCredential` (mutating; never auto-replayed).
     pub async fn disconnect_model_credential(
         &self,
-        credential_id: &str,
+        credential_id: &CredentialId,
         replacement: Option<&ModelSlotTargetInfo>,
     ) -> Result<DisconnectModelCredentialInfo, EnvironmentClientError> {
         let req = encode_disconnect_credential_request(credential_id, replacement);
@@ -955,7 +1054,7 @@ impl EnvironmentClient {
     /// Executes `ModelAccessService/GetCredentialBalance` (idempotent read).
     pub async fn get_model_credential_balance(
         &self,
-        credential_id: &str,
+        credential_id: &CredentialId,
     ) -> Result<ModelCredentialBalanceInfo, EnvironmentClientError> {
         let req = encode_get_credential_balance_request(credential_id);
         let bytes = self
@@ -1022,8 +1121,8 @@ mod tests {
         let connect = ConnectModelCredentialSpec {
             provider: "anthropic".into(),
             api_key: SecretString::new(secret.to_owned()),
-            model_id: "claude-sonnet-4-5".into(),
-            bot_id: "bot-1".into(),
+            model_id: Some("claude-sonnet-4-5".parse().unwrap()),
+            bot_id: Some("bot-1".parse().unwrap()),
         };
         assert!(!format!("{connect:?}").contains(secret));
 
@@ -1031,15 +1130,15 @@ mod tests {
             base_url: "http://127.0.0.1:11434/v1".into(),
             protocol: "openai".into(),
             api_key: Some(SecretString::new(secret.to_owned())),
-            model_id: "qwen2.5-coder:32b".into(),
-            bot_id: String::new(),
+            model_id: Some("qwen2.5-coder:32b".parse().unwrap()),
+            bot_id: None,
         };
         assert!(!format!("{custom:?}").contains(secret));
 
         let replace = ReplaceModelCredentialSpec {
-            credential_id: "cred-1".into(),
+            credential_id: CredentialId::from_static("cred-1"),
             api_key: SecretString::new(secret.to_owned()),
-            model_id: String::new(),
+            model_id: None,
         };
         assert!(!format!("{replace:?}").contains(secret));
 
@@ -1078,7 +1177,7 @@ mod tests {
                         app_version,
                         features,
                         daemon: Some(DaemonDescriptorInfo {
-                            environment_id: sigo_types::id::EnvironmentId::from_static("env-ma"),
+                            environment_id: EnvironmentId::from_static("env-ma"),
                             app_version: String::from("0.1.0"),
                             pid: 2026,
                             started_at_ms: 1_000,
@@ -1125,7 +1224,7 @@ mod tests {
             ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
                 Box::pin(async {
                     Ok(EnvironmentCatalog {
-                        environment_id: sigo_types::id::EnvironmentId::from_static("env-ma"),
+                        environment_id: EnvironmentId::from_static("env-ma"),
                         name: String::from("MacBook Pro"),
                         targets: vec![],
                     })
@@ -1421,10 +1520,13 @@ mod tests {
         .unwrap();
 
         let overview = client
-            .get_model_access_overview(Some("bot-iris"))
+            .get_model_access_overview(Some(&BotId::from_static("bot-iris")))
             .await
             .unwrap();
-        assert_eq!(overview.environment_id, "env-ma");
+        assert_eq!(
+            overview.environment_id.as_ref().map(EnvironmentId::as_str),
+            Some("env-ma")
+        );
         assert_eq!(overview.credentials.len(), 1);
         assert_eq!(overview.credentials[0].key_last4, "4f2a");
         assert_eq!(overview.coding_plans[0].coding_plan, "codex");
@@ -1434,12 +1536,12 @@ mod tests {
 
         let slots = client
             .update_model_slots(&UpdateModelSlotsSpec {
-                bot_id: "bot-iris".into(),
+                bot_id: BotId::from_static("bot-iris"),
                 brain: Some(ModelSlotTargetInfo {
                     mode: "api_key".into(),
                     provider: "anthropic".into(),
-                    model_id: "claude-sonnet-4-5".into(),
-                    credential_id: "cred-1".into(),
+                    model_id: Some("claude-sonnet-4-5".parse().unwrap()),
+                    credential_id: Some("cred-1".parse().unwrap()),
                     cli_kind: String::new(),
                     effort: String::new(),
                 }),
@@ -1447,26 +1549,26 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(slots.slots.unwrap().bot_id, "bot-iris");
+        assert_eq!(slots.slots.unwrap().bot_id.as_str(), "bot-iris");
 
         let connected = client
             .connect_model_credential(&ConnectModelCredentialSpec {
                 provider: "anthropic".into(),
                 api_key: SecretString::new("sk-ant-test-secret".into()),
-                model_id: "claude-sonnet-4-5".into(),
-                bot_id: "bot-iris".into(),
+                model_id: Some("claude-sonnet-4-5".parse().unwrap()),
+                bot_id: Some("bot-iris".parse().unwrap()),
             })
             .await
             .unwrap();
-        assert_eq!(connected.credential.unwrap().id, "cred-1");
+        assert_eq!(connected.credential.unwrap().id.as_str(), "cred-1");
 
         let custom = client
             .connect_custom_endpoint(&ConnectCustomEndpointSpec {
                 base_url: "http://127.0.0.1:11434/v1".into(),
                 protocol: "openai".into(),
                 api_key: None,
-                model_id: "qwen2.5-coder:32b".into(),
-                bot_id: String::new(),
+                model_id: Some("qwen2.5-coder:32b".parse().unwrap()),
+                bot_id: None,
             })
             .await
             .unwrap();
@@ -1474,25 +1576,34 @@ mod tests {
 
         let replaced = client
             .replace_model_credential(&ReplaceModelCredentialSpec {
-                credential_id: "cred-1".into(),
+                credential_id: CredentialId::from_static("cred-1"),
                 api_key: SecretString::new("sk-ant-replacement".into()),
-                model_id: String::new(),
+                model_id: None,
             })
             .await
             .unwrap();
         assert_eq!(replaced.credential.unwrap().key_last4, "99aa");
 
-        let rechecked = client.recheck_model_credential("cred-1").await.unwrap();
+        let rechecked = client
+            .recheck_model_credential(&CredentialId::from_static("cred-1"))
+            .await
+            .unwrap();
         assert!(rechecked.ok);
 
         let disconnected = client
-            .disconnect_model_credential("cred-1", None)
+            .disconnect_model_credential(&CredentialId::from_static("cred-1"), None)
             .await
             .unwrap();
         assert!(disconnected.deleted);
-        assert_eq!(disconnected.updated_bot_ids, vec!["bot-iris"]);
+        assert_eq!(
+            disconnected.updated_bot_ids,
+            vec![BotId::from_static("bot-iris")]
+        );
 
-        let balance = client.get_model_credential_balance("cred-1").await.unwrap();
+        let balance = client
+            .get_model_credential_balance(&CredentialId::from_static("cred-1"))
+            .await
+            .unwrap();
         assert_eq!(balance.formatted, "$12.40 left");
         assert_eq!(balance.amount, Some(12.4));
 
