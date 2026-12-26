@@ -223,6 +223,7 @@ impl BotSnapshotPublisher {
         revocations: Arc<dyn RevocationEpochPort>,
     ) -> Result<Self, DomainError> {
         let key = load_or_create_snapshot_key(&state_dir, revocations.revocation_epoch().await?)
+            .await
             .map_err(IntoDomainError::into_domain_error)?;
         Ok(Self {
             inner: Arc::new(PublisherInner {
@@ -266,14 +267,16 @@ impl BotSnapshotPublisher {
             .revocation_epoch()
             .await
             .map_err(SnapshotKeyError::Epoch)?;
-        let material = {
-            let mut key = inner.key.lock_unpoisoned();
-            if key.revocation_epoch == epoch {
-                return Ok(key.material.clone());
-            }
-            *key = load_or_create_snapshot_key(&inner.state_dir, epoch)?;
-            key.material.clone()
-        };
+        if let Some(material) = {
+            let key = inner.key.lock_unpoisoned();
+            (key.revocation_epoch == epoch).then(|| key.material.clone())
+        } {
+            return Ok(material);
+        }
+        // publish_all_now holds publish_lock throughout key rotation and upload.
+        let replacement = load_or_create_snapshot_key(&inner.state_dir, epoch).await?;
+        let material = replacement.material.clone();
+        *inner.key.lock_unpoisoned() = replacement;
         // Pages under the earlier key have to be uploaded again.
         inner.seqs.lock_unpoisoned().uploaded_archive_hashes.clear();
         // Connected devices fetch the key again when the Bot list changes.
@@ -282,13 +285,16 @@ impl BotSnapshotPublisher {
     }
 
     /// Records that the Service holds every snapshot under `key_id`.
-    fn mark_published(&self, key_id: &str) {
-        let mut key = self.inner.key.lock_unpoisoned();
-        if key.published || key.material.key_id != key_id {
-            return;
-        }
-        key.published = true;
-        if let Err(error) = write_snapshot_key(&self.inner.state_dir, &key) {
+    async fn mark_published(&self, key_id: &str) {
+        let published = {
+            let mut key = self.inner.key.lock_unpoisoned();
+            if key.published || key.material.key_id != key_id {
+                return;
+            }
+            key.published = true;
+            key.clone()
+        };
+        if let Err(error) = write_snapshot_key(&self.inner.state_dir, &published).await {
             tracing::warn!(%error, "Could not record the published snapshot key");
         }
     }
@@ -411,7 +417,7 @@ impl BotSnapshotPublisher {
                 BotsPublished::KeyReplaced => {}
                 BotsPublished::Done { count, complete } => {
                     if complete {
-                        self.mark_published(&key.key_id);
+                        self.mark_published(&key.key_id).await;
                     }
                     return PublishSnapshotsResponse {
                         published: true,
