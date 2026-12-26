@@ -2,7 +2,7 @@ import type { DesktopCommandId } from "@sigo/keymap";
 import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
 import type { MenuItem } from "nsh/desktop";
 import { expect, test } from "nsh/test";
-import type { NativeMenuItemVm } from "sigo-native";
+import type { NativeMenuItemVm, UpdaterStateKind } from "sigo-native";
 
 import { getIconAsset } from "../ui/index.ts";
 import { type AppMenuItems, buildApplicationMenuTree, updateMenuItem } from "./application-menu.ts";
@@ -97,7 +97,7 @@ test("View zoom items show their shortcut as text and work only while Web conten
 
 test("the Sigo menu shows the update item below About and runs the action of its state", () => {
   const ran: string[] = [];
-  const updateRow = (state: string, menuLabel: string, menuEnabled: boolean) => {
+  const updateRow = (state: UpdaterStateKind, menuLabel: string, menuEnabled: boolean) => {
     const updateItem = updateMenuItem(
       { state, menuLabel, menuEnabled },
       {
@@ -116,7 +116,7 @@ test("the Sigo menu shows the update item below About and runs the action of its
     return row;
   };
 
-  const states: readonly (readonly [string, string, string])[] = [
+  const states: readonly (readonly [UpdaterStateKind, string, string])[] = [
     ["upToDate", "Check for Updates...", "check"],
     ["error", "Check for Updates...", "check"],
     ["available", "Download Update (v0.2.0)...", "download"],

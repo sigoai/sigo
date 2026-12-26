@@ -13,9 +13,11 @@ import { loadPaletteFavorites, loadPaletteMemory } from "./palette-registry.ts";
 import { PaletteVisitRecorder } from "./PaletteVisitRecorder.tsx";
 
 const native = await SigoShortcuts.snapshot();
+const memory = loadPaletteMemory((await Storage.getItem("palette_memory")) ?? "");
+const favorites = loadPaletteFavorites((await Storage.getItem("palette_favorites")) ?? "");
 const stored = {
-  paletteMemory: loadPaletteMemory((await Storage.getItem("palette_memory")) ?? ""),
-  paletteFavorites: loadPaletteFavorites((await Storage.getItem("palette_favorites")) ?? ""),
+  paletteMemory: { ...memory, visits: [...memory.visits], choices: [...memory.choices] },
+  paletteFavorites: { ...favorites, items: [...favorites.items] },
 };
 const shortcuts = signal({ ...native(), ...stored, paletteOpen: false });
 const base = makeFixtureLayoutSnapshot("dark", false, true);

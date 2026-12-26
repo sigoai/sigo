@@ -2357,8 +2357,66 @@ async fn handle_account_sensitive_action(
         }
     };
     match account.execute_sensitive_action(request).await {
-        Ok(result) => RpcResponse::ok(id, result),
+        Ok(result) => RpcResponse::ok(id, sensitive_action_json(result)),
         Err(err) => rpc_shell_error(id, &err),
+    }
+}
+
+// The automation wire contract is independent of NSH. Keep its tagged result shape.
+fn sensitive_action_json(result: sigo_account_client::SensitiveActionResult) -> Value {
+    use sigo_account_client::SensitiveActionResult;
+    use sigo_service_client::{DeleteUserOutcome, EnvironmentLinkOutcome};
+
+    match result {
+        SensitiveActionResult::CreatedPersonalAccessToken(pat) => json!({
+            "kind": "createdPersonalAccessToken",
+            "id": pat.id,
+            "name": pat.name,
+            "displayPrefix": pat.display_prefix,
+            "expiresAt": pat.expires_at,
+            "createdAt": pat.created_at,
+            "token": pat.token.expose_secret(),
+        }),
+        SensitiveActionResult::EnvironmentLinked {
+            environment_id,
+            outcome,
+        } => json!({
+            "kind": "environmentLinked",
+            "environmentId": environment_id,
+            "outcome": match outcome {
+                EnvironmentLinkOutcome::Linked { .. } => "linked",
+                EnvironmentLinkOutcome::QuotaReached { .. } => "quota_reached",
+                EnvironmentLinkOutcome::EnvironmentTaken { .. } => "environment_taken",
+                EnvironmentLinkOutcome::ComputerActive { .. } => "computer_active",
+                EnvironmentLinkOutcome::UnlinkPending => "unlink_pending",
+                EnvironmentLinkOutcome::LinkPending => "link_pending",
+            },
+        }),
+        SensitiveActionResult::DeviceCodeDecided {
+            user_code,
+            approved,
+        } => json!({
+            "kind": "deviceCodeDecided",
+            "userCode": user_code,
+            "approved": approved,
+        }),
+        SensitiveActionResult::AddDeviceLoginIssued(issued) => json!({
+            "kind": "addDeviceLoginIssued",
+            "token": issued.token.expose_secret(),
+            "expiresAt": issued.expires_at,
+        }),
+        SensitiveActionResult::AddDeviceLoginCancelled => json!({
+            "kind": "addDeviceLoginCancelled",
+        }),
+        SensitiveActionResult::AccountDeletion(outcome) => json!({
+            "kind": "accountDeletion",
+            "outcome": match outcome {
+                DeleteUserOutcome::Deleted => "deleted",
+                DeleteUserOutcome::OwnedWorkspacesRequireAction(_) => "owned_workspaces_require_action",
+                DeleteUserOutcome::StaleSession => "stale_session",
+                DeleteUserOutcome::AppleRevokeFailed => "apple_revoke_failed",
+            },
+        }),
     }
 }
 
