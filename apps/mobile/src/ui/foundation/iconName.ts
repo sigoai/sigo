@@ -63,6 +63,7 @@ export const ICON_SF_SYMBOLS = {
   "ellipse-outline": "circle",
   "ellipsis-horizontal": "ellipsis",
   "ellipsis-vertical": "ellipsis",
+  "enter-outline": "arrow.right.to.line",
   "eye-off-outline": "eye.slash",
   "eye-outline": "eye",
   "file-tray-outline": "tray",

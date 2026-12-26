@@ -158,6 +158,9 @@ vi.mock("./app-signals.ts", () => ({
   },
 }));
 
+vi.mock("./lending/lending-host.tsx", () => ({
+  LendingHost: ({ children }: { children: unknown }) => children,
+}));
 vi.mock("./inbox/use-now.ts", () => ({ useNow: () => 1_000 }));
 vi.mock("./inbox/inbox-screen.tsx", () => ({}));
 

@@ -177,6 +177,12 @@ export {
   BotDecisionCard,
   type BotDecisionCardProps,
 } from "./patterns/bot-decision-card/BotDecisionCard.tsx";
+export {
+  LendProposalCard,
+  LendTaskCard,
+  type LendTaskCardProps,
+} from "./patterns/bot-lend-card/BotLendCard.tsx";
+export { LendSheet, type LendSheetProps } from "./patterns/lend-sheet/LendSheet.tsx";
 export { DateDivider } from "./patterns/chat/DateDivider.tsx";
 export { dateDividerLabel } from "./patterns/chat/dateDividerLabel.ts";
 export { CHAT_MENU_ACTIONS, hasMenuActions } from "./patterns/chat/chatActions.ts";

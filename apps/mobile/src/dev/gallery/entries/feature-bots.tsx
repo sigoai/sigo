@@ -6,10 +6,12 @@ import { addProviderGalleryEntry } from "./feature-bots-add-provider.tsx";
 import { botModelSectionGalleryEntry } from "./feature-bots-bot-model.tsx";
 import { botFreshStartGalleryEntry } from "./feature-bots-fresh-start.tsx";
 import { modelsScreenGalleryEntry } from "./feature-bots-models.tsx";
+import { lendingGalleryEntries } from "./lending.tsx";
 
 export const botFeatureEntries: readonly GalleryEntry[] = [
   addProviderGalleryEntry,
   modelsScreenGalleryEntry,
   botModelSectionGalleryEntry,
   botFreshStartGalleryEntry,
+  ...lendingGalleryEntries,
 ];

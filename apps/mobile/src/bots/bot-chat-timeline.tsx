@@ -22,6 +22,7 @@ import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { DECISION_NOT_SENT, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
+import { BotLendCards, type BotLendCardsProps } from "./bot-lend-cards.tsx";
 import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
@@ -71,12 +72,15 @@ export function BotChatTimeline({
   view,
   actions,
   active,
+  place,
 }: {
   readonly scroll: BotChatTimelineScroll;
   readonly conversation: BotConversationActions;
   readonly view: BotChatTimelineView;
   readonly actions: BotChatTimelineActions;
   readonly active: boolean;
+  /** Where the Bot runs, for the terminals that it looks after. */
+  readonly place: Pick<BotLendCardsProps, "service" | "computer" | "live">;
 }) {
   const colors = useThemeColors();
   const { list, timeline, scrollProps } = scroll;
@@ -169,11 +173,20 @@ export function BotChatTimeline({
         }
         ListFooterComponent={
           bot ? (
-            <BotLocalTaskCards
-              botName={bot.name}
-              tasks={conversation.localTasks}
-              onNotice={onNotice}
-            />
+            <>
+              <BotLendCards
+                {...place}
+                bot={bot}
+                now={now}
+                onNotice={onNotice}
+                onOpenTerminal={onOpenTerminal}
+              />
+              <BotLocalTaskCards
+                botName={bot.name}
+                tasks={conversation.localTasks}
+                onNotice={onNotice}
+              />
+            </>
           ) : null
         }
         renderItem={({ item }) => {

@@ -25,9 +25,11 @@ import {
   Inset,
   SkeletonList,
   useHomeTabBottomInset,
+  useSheetWith,
 } from "../ui/index.ts";
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
 import { ComputerUnreachable } from "./computer-unreachable.tsx";
+import { EntryMenu, type EntryMenuChoice } from "./entry-menu.tsx";
 import { BotInboxSections } from "./inbox-bot-rows.tsx";
 import { Degraded } from "./inbox-degraded.tsx";
 import { inboxFilterStore, selectInboxFilter as setFilter } from "./inbox-filter-store.ts";
@@ -144,6 +146,7 @@ export function InboxScreen({
   const chosen = useStore(inboxFilterStore, (current) => current);
   const [markFailed, setMarkFailed] = useState(false);
   const now = useNow();
+  const menu = useSheetWith<InboxEntry, EntryMenuChoice>();
   const { verification, replying, setReplying } = useInboxVerificationState({
     service,
     inboxes,
@@ -213,7 +216,10 @@ export function InboxScreen({
     onOpenTerminal: openDirect,
     onMark: mark,
     onQuickReply: quickReply,
+    onMenu: (entry) => void menu.present(entry),
   };
+  const showEntryInSpaces = ({ reference: { environmentId } }: InboxEntry) =>
+    showInSpaces({ id: environmentId, name: view.computers.get(environmentId)?.name ?? "" });
   const replyComputer = replying && view.computers.get(replying.entry.reference.environmentId);
   const { computersFailed, waiting, showEmpty, accountName, onConfirmDevice, showNoComputerGuide } =
     inboxVisibility({
@@ -396,14 +402,15 @@ export function InboxScreen({
             openTerminal(replying.entry.reference, replying.entry.title, placeOf(replying.entry));
           }}
           onMark={(action) => mark(replying.entry, action)}
-          onShowInComputers={() =>
-            showInSpaces({
-              id: replying.entry.reference.environmentId,
-              name: replyComputer?.name ?? "",
-            })
-          }
+          onShowInComputers={() => showEntryInSpaces(replying.entry)}
         />
       )}
+      <EntryMenu
+        controller={menu.controller}
+        entry={menu.subject}
+        onMark={mark}
+        onShowInComputers={showEntryInSpaces}
+      />
     </>
   );
   if (sidebar) return content;

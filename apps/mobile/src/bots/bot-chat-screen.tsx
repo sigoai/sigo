@@ -345,6 +345,7 @@ export function BotChatScreen({
               onOpenMedia: proofs.openMedia,
             }}
             active={active}
+            place={{ service, computer: environmentName, live: online }}
           />
         )}
 
