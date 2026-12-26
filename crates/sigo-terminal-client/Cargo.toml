@@ -23,5 +23,7 @@ tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
+prost = { workspace = true }
+sigo-protocol = { workspace = true }
 sigo-logging = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "test-util", "time"] }

@@ -1108,12 +1108,8 @@ mod tests {
 
     use super::*;
     use crate::error::ChannelError;
-    use crate::transport::{EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort};
-    use crate::types::{
-        CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus,
-        EnvironmentCatalog, EnvironmentClientOptions, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
-        TerminalStreamPriority, TransportTarget,
-    };
+    use crate::transport::{EnvironmentConnectionPort, EnvironmentConnector};
+    use crate::types::{EnvironmentClientOptions, TransportTarget};
     use sigo_types::BoxFuture;
 
     #[test]
@@ -1154,8 +1150,10 @@ mod tests {
     #[tokio::test]
     async fn model_access_service_wraps_all_twelve_rpcs_via_fake_connection() {
         use prost::Message as _;
+        use sigo_protocol::environment::v1::{
+            DaemonDescriptor, HelloRequest, HelloResponse, environment_service,
+        };
         use sigo_protocol::model_access::v1 as ma_proto;
-        use sigo_types::id::CoreId;
         use sigo_types::secret::SecretString;
         use std::sync::Mutex as StdMutex;
 
@@ -1164,111 +1162,6 @@ mod tests {
         }
 
         impl EnvironmentConnectionPort for ModelAccessFakeConn {
-            fn hello<'a>(
-                &'a self,
-                app_version: &'a str,
-                features: &'a [String],
-                _timeout: Duration,
-            ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
-                let app_version = app_version.to_owned();
-                let features = features.to_vec();
-                Box::pin(async move {
-                    Ok(HelloInfo {
-                        protocol_version: 2,
-                        app_version,
-                        features,
-                        daemon: Some(DaemonDescriptorInfo {
-                            environment_id: EnvironmentId::from_static("env-ma"),
-                            app_version: String::from("0.1.0"),
-                            pid: 2026,
-                            started_at_ms: 1_000,
-                            host: String::from("fake-host"),
-                        }),
-                        degraded: vec![],
-                    })
-                })
-            }
-
-            fn status(
-                &self,
-                _timeout: Duration,
-            ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(DaemonStatus {
-                        daemon: None,
-                        link_state: String::from("linked"),
-                        service_origin: String::new(),
-                        trusted_devices: 1,
-                        workbench_origin: String::new(),
-                        degraded: vec![],
-                        activity: None,
-                    })
-                })
-            }
-
-            fn diagnostics(
-                &self,
-                _timeout: Duration,
-            ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(DaemonDiagnostics {
-                        daemon: None,
-                        core_health: CoreHealth::Reachable,
-                        degraded: vec![],
-                    })
-                })
-            }
-
-            fn get_catalog(
-                &self,
-                _timeout: Duration,
-            ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(EnvironmentCatalog {
-                        environment_id: EnvironmentId::from_static("env-ma"),
-                        name: String::from("MacBook Pro"),
-                        targets: vec![],
-                    })
-                })
-            }
-
-            fn read_layout<'a>(
-                &'a self,
-                _core_id: &'a CoreId,
-                _timeout: Duration,
-            ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(LayoutSnapshot {
-                        version: 1,
-                        value_json: None,
-                    })
-                })
-            }
-
-            fn create_terminal<'a>(
-                &'a self,
-                _core_id: &'a CoreId,
-                _version: u64,
-                _spec: CreateTerminalSpec,
-                _timeout: Duration,
-            ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(LayoutEditOutcome::Settled {
-                        version: 1,
-                        created_tab_id: None,
-                        created_pane_id: None,
-                        focused_pane_id: None,
-                    })
-                })
-            }
-
-            fn open_terminal_records_stream(
-                &self,
-                _priority: TerminalStreamPriority,
-            ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-                Err(CallError::unsupported("terminal records").into())
-            }
-
             fn close(&self) {}
 
             fn unary_rpc_bytes<'a>(
@@ -1277,6 +1170,26 @@ mod tests {
                 request_bytes: Vec<u8>,
                 _timeout: Duration,
             ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
+                if path == environment_service::methods::HELLO {
+                    return Box::pin(async move {
+                        let req = HelloRequest::decode(request_bytes.as_slice()).unwrap();
+                        Ok(HelloResponse {
+                            protocol_version: 2,
+                            app_version: req.app_version,
+                            features: req.features,
+                            daemon: Some(DaemonDescriptor {
+                                environment_id: "env-ma".to_owned(),
+                                app_version: "0.1.0".into(),
+                                pid: 2026,
+                                started_at_ms: 1_000,
+                                host: "fake-host".into(),
+                                ..Default::default()
+                            }),
+                            degraded: vec![],
+                        }
+                        .encode_to_vec())
+                    });
+                }
                 let path_owned = path.to_owned();
                 let seen = Arc::clone(&self.seen_paths);
                 Box::pin(async move {

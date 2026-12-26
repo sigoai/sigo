@@ -697,7 +697,6 @@ fn map_open_error(err: &EnvironmentClientError) -> (i32, String, String) {
 
 #[cfg(test)]
 mod tests {
-    use sigo_types::id::CoreId;
     use std::collections::BTreeSet;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -709,12 +708,8 @@ mod tests {
     use sigo_types::time::FakeClock;
 
     use super::*;
-    use crate::transport::{EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort};
-    use crate::types::{
-        CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
-        EnvironmentClientOptions, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
-        TerminalStreamPriority, TransportTarget,
-    };
+    use crate::transport::{EnvironmentConnectionPort, EnvironmentConnector};
+    use crate::types::{EnvironmentClientOptions, TransportTarget};
     use sigo_types::BoxFuture;
 
     #[test]
@@ -885,67 +880,23 @@ mod tests {
     }
 
     impl EnvironmentConnectionPort for CountingFakeConnection {
-        fn hello<'a>(
+        fn unary_rpc_bytes<'a>(
             &'a self,
-            _app_version: &'a str,
-            _features: &'a [String],
+            method: &'a str,
+            _request: Vec<u8>,
             _timeout: Duration,
-        ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
-            Box::pin(async {
-                Ok(HelloInfo {
+        ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
+            Box::pin(async move {
+                use prost::Message as _;
+                use sigo_protocol::environment::v1::{HelloResponse, environment_service};
+                assert_eq!(method, environment_service::methods::HELLO);
+                Ok(HelloResponse {
                     protocol_version: 1,
                     app_version: "0.1.0".into(),
-                    features: Vec::new(),
-                    daemon: None,
-                    degraded: Vec::new(),
-                })
+                    ..Default::default()
+                }
+                .encode_to_vec())
             })
-        }
-
-        fn status(
-            &self,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-        }
-
-        fn diagnostics(
-            &self,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-        }
-
-        fn get_catalog(
-            &self,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-        }
-
-        fn read_layout<'a>(
-            &'a self,
-            _core_id: &'a CoreId,
-            _timeout: Duration,
-        ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-        }
-
-        fn create_terminal<'a>(
-            &'a self,
-            _core_id: &'a CoreId,
-            _version: u64,
-            _spec: CreateTerminalSpec,
-            _timeout: Duration,
-        ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-        }
-
-        fn open_terminal_records_stream(
-            &self,
-            _priority: TerminalStreamPriority,
-        ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-            Err(EnvironmentClientError::Channel(ChannelError::NotConnected))
         }
 
         fn open_raw_mux_stream(

@@ -4,11 +4,10 @@
 //! No generated `sigo_protocol` types appear in this module (ADR-0087 section 9).
 
 use sigo_environment_machine::CoreHealthEvent;
-use sigo_types::BoxFuture;
 use sigo_types::id::{AccountId, CoreId, EnvironmentId, ExplainerId, PaneId, TerminalId};
 
-use crate::EnvironmentClient;
 use crate::error::EnvironmentClientError;
+use crate::{EnvironmentClient, EnvironmentStream};
 
 /// Domain view of `CoreManagementService/GetLocalEnvironment`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -319,17 +318,6 @@ pub enum EnvironmentStreamEvent {
     ExplainerReady(ReadyExplainer),
 }
 
-/// Object-safe server stream port for `EnvironmentStreamService/StreamEnvironment`.
-pub trait EnvironmentStreamPort: Send + Sync {
-    /// Receives the next typed environment stream event, or `None` on clean stream end.
-    fn next_event(
-        &self,
-    ) -> BoxFuture<'_, Result<Option<EnvironmentStreamEvent>, EnvironmentClientError>>;
-
-    /// Closes/cancels the underlying stream.
-    fn close(&self);
-}
-
 impl EnvironmentClient {
     /// Executes `EnvironmentService/Ping` (typed liveness check).
     pub async fn ping(&self) -> Result<(), EnvironmentClientError> {
@@ -446,7 +434,7 @@ impl EnvironmentClient {
     pub async fn stream_environment(
         &self,
         resume_cursor: Option<EnvironmentStreamCursor>,
-    ) -> Result<Box<dyn EnvironmentStreamPort>, EnvironmentClientError> {
+    ) -> Result<EnvironmentStream, EnvironmentClientError> {
         self.call_replayable(move |conn, options| {
             let resume_cursor = resume_cursor.clone();
             Box::pin(async move {

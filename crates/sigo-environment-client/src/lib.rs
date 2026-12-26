@@ -36,8 +36,8 @@ pub use core_mgmt::{
     AccountLinkStatusInfo, CoreCandidateInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
     CorePowerStatus, CoreReportInfo, CoreSelectOutcomeInfo, CoreSourceInfo, CoreStateSnapshot,
     DirectoryFreshnessKind, EnvironmentDirectoryInfo, EnvironmentStreamCursor,
-    EnvironmentStreamEvent, EnvironmentStreamPort, HostDaemonStatusInfo, LinkedAccountSummary,
-    LocalCoreStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo, ProjectedCoreDirectoryInfo,
+    EnvironmentStreamEvent, HostDaemonStatusInfo, LinkedAccountSummary, LocalCoreStatusInfo,
+    LocalEnvironmentInfo, PrepareRestartInfo, ProjectedCoreDirectoryInfo,
     ProjectedMachineTargetInfo, ProjectedShellCompletionInfo, ProjectedTerminalInfo,
     ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo, ReadyExplainer,
 };
@@ -56,11 +56,11 @@ pub use files::{
 };
 pub use inbox_handoff::{
     ExplainerOperationApprovalInfo, HandoffFocusTarget, InboxAgentRequestInfo, InboxCursorInfo,
-    InboxDisplayEntryInfo, InboxDisplaySnapshotInfo, InboxDisplayStreamEvent,
-    InboxDisplayStreamPort, InboxEntryDetail, InboxFallbackTerminalInfo, InboxHandoffInfo,
-    InboxMarkActionKind, InboxMarkInfo, InboxMarkTarget, InboxPermissionOptionInfo,
-    InboxPermissionPromptInfo, InboxSnapshotInfo, InboxStreamEvent, InboxStreamPort,
-    OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
+    InboxDisplayEntryInfo, InboxDisplaySnapshotInfo, InboxDisplayStreamEvent, InboxEntryDetail,
+    InboxFallbackTerminalInfo, InboxHandoffInfo, InboxMarkActionKind, InboxMarkInfo,
+    InboxMarkTarget, InboxPermissionOptionInfo, InboxPermissionPromptInfo, InboxSnapshotInfo,
+    InboxStreamEvent, InboxStreamPort, OperationApprovalDecisionKind, OperationApprovalInfo,
+    OperationApprovalStateKind,
 };
 pub use live_preview::{LivePreviewOffer, LivePreviewRenewal, LivePreviewTerminal};
 pub use metrics::{EnvironmentClientMetrics, snapshot as environment_client_metrics_snapshot};
@@ -87,9 +87,10 @@ pub use transport::local::{
     LocalUnixConnector, default_local_state_dir, resolve_local_socket_endpoint,
 };
 pub use transport::relay::{RelayConnector, RelayCredentialPort};
+pub use transport::rpc::{ActivityStream, EnvironmentStream, InboxDisplayStream};
 pub use transport::{
-    ActivityStreamPort, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort,
-    EnvironmentConnector, RecordsStreamPort, RpcResponseStreamPort,
+    CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
+    RecordsStreamPort, RpcResponseStreamPort,
 };
 pub use types::{
     CarrierStreamPriority, CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo,
