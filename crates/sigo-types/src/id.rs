@@ -196,6 +196,8 @@ define_ids! {
     TabId: 256, is_opaque;
     /// A **Pane** in a Tab.
     PaneId: 256, is_opaque;
+    /// A native Live Preview window.
+    PreviewWindowId: 256, is_opaque;
     /// A **Terminal**, unique only within its core; see [`TerminalRef`].
     TerminalId: 256, is_opaque;
     /// A **Bot**.
