@@ -1,10 +1,9 @@
 //! Protobuf/domain conversions for Inbox DTOs and Operation Approvals.
 
 use sigo_protocol::terminals::v1::{
-    AgentRequest, InboxAgentSummary, InboxControlHolder, InboxControlHolderKind,
-    InboxEntry as ProtoInboxEntry, InboxEntryIdentity as ProtoInboxEntryIdentity,
-    InboxFallbackTerminal, InboxHandlerInfo, InboxHandoff as ProtoInboxHandoff,
-    InboxMark as ProtoInboxMark, InboxRequestStatus, InboxSnapshot,
+    AgentRequest, InboxControlHolder, InboxControlHolderKind, InboxEntry as ProtoInboxEntry,
+    InboxEntryIdentity as ProtoInboxEntryIdentity, InboxFallbackTerminal, InboxHandlerInfo,
+    InboxHandoff as ProtoInboxHandoff, InboxMark as ProtoInboxMark, InboxSnapshot,
     OperationApproval as ProtoOperationApproval, TerminalRef,
 };
 
@@ -12,8 +11,7 @@ pub(crate) mod display;
 
 use crate::approvals::OperationApproval;
 use crate::inbox::{
-    AgentState, InboxEntry, InboxGroup, InboxMark, InboxRequest, InboxResolution, ProjectedInbox,
-    TerminalInbox, TerminalReference,
+    AgentState, InboxEntry, InboxGroup, InboxMark, InboxRequest, TerminalInbox, TerminalReference,
 };
 use crate::marks::InboxEntryIdentity;
 
@@ -246,22 +244,6 @@ pub(crate) fn request_from_proto(proto: AgentRequest) -> Option<InboxRequest> {
     })
 }
 
-pub(crate) fn agent_summary_of(
-    projected: &ProjectedInbox,
-    reference: &TerminalReference,
-) -> Option<InboxAgentSummary> {
-    let entry = projected
-        .inbox
-        .entries
-        .iter()
-        .find(|candidate| candidate.reference == *reference)?;
-    Some(InboxAgentSummary {
-        state: entry.state.map_or(0, AgentState::to_proto),
-        title: entry.title.clone(),
-        has_since: entry.since.is_some(),
-        since: entry.since.unwrap_or(0),
-    })
-}
 fn holder_to_proto(holder: &crate::handler::HandlerHolder) -> InboxControlHolder {
     match holder {
         crate::handler::HandlerHolder::Computer => InboxControlHolder {
@@ -281,18 +263,102 @@ pub(crate) fn handler_to_proto(record: &crate::handler::InboxHandlerRecord) -> I
     InboxHandlerInfo {
         holder: Some(holder_to_proto(&record.holder)),
         at: record.at,
-        input: record.input.clone(),
+        input: record.input.as_ref().map(|input| {
+            use crate::handler::ReplyInput;
+            use sigo_protocol::terminals::v1::{
+                InboxQuickReplyInput, InboxQuickReplyInputKind as Kind,
+            };
+            let (kind, value, keys) = match input {
+                ReplyInput::Key(key) => (Kind::Key, key.clone(), Vec::new()),
+                ReplyInput::Text(text) => (Kind::Text, text.clone(), Vec::new()),
+                ReplyInput::Keys(keys) => (Kind::Keys, String::new(), keys.clone()),
+            };
+            InboxQuickReplyInput {
+                kind: kind as i32,
+                value,
+                keys,
+            }
+        }),
     }
 }
 
-pub(crate) fn resolution_to_stale_status(
-    resolution: &InboxResolution,
-) -> Option<InboxRequestStatus> {
-    match resolution {
-        InboxResolution::Handled => Some(InboxRequestStatus::Handled),
-        InboxResolution::Superseded => Some(InboxRequestStatus::Superseded),
-        InboxResolution::Unverifiable => Some(InboxRequestStatus::Unverifiable),
-        InboxResolution::TerminalUnavailable => Some(InboxRequestStatus::TerminalUnavailable),
-        InboxResolution::Current(_) | InboxResolution::CoreUnavailable => None,
+impl crate::approvals::OperationApprovalState {
+    pub const fn to_proto(self) -> i32 {
+        use sigo_protocol::terminals::v1::OperationApprovalState as ProtoState;
+        match self {
+            Self::Pending => ProtoState::Pending as i32,
+            Self::Executing => ProtoState::Executing as i32,
+            Self::Approved => ProtoState::Approved as i32,
+            Self::Declined => ProtoState::Declined as i32,
+            Self::Expired => ProtoState::Expired as i32,
+            Self::Unavailable => ProtoState::Unavailable as i32,
+            Self::OutcomeUnknown => ProtoState::OutcomeUnknown as i32,
+        }
+    }
+}
+
+impl AgentState {
+    pub const fn to_proto(self) -> i32 {
+        use sigo_protocol::terminals::v1::AgentState as ProtoState;
+        match self {
+            Self::Idle => ProtoState::Idle as i32,
+            Self::Working => ProtoState::InProgress as i32,
+            Self::Done => ProtoState::Done as i32,
+            Self::Blocked => ProtoState::NeedsYou as i32,
+            Self::Error => ProtoState::Error as i32,
+        }
+    }
+
+    pub fn from_proto(value: i32) -> Option<Self> {
+        use sigo_protocol::terminals::v1::AgentState as ProtoState;
+        match ProtoState::try_from(value).ok()? {
+            ProtoState::Unspecified => None,
+            ProtoState::Idle => Some(Self::Idle),
+            ProtoState::InProgress => Some(Self::Working),
+            ProtoState::Done => Some(Self::Done),
+            ProtoState::NeedsYou => Some(Self::Blocked),
+            ProtoState::Error => Some(Self::Error),
+        }
+    }
+}
+
+impl InboxGroup {
+    pub const fn to_proto(self) -> i32 {
+        use sigo_protocol::terminals::v1::InboxGroup as ProtoGroup;
+        match self {
+            Self::Attention => ProtoGroup::NeedsYou as i32,
+            Self::Done => ProtoGroup::Done as i32,
+            Self::Active => ProtoGroup::InProgress as i32,
+            Self::Idle => ProtoGroup::Idle as i32,
+        }
+    }
+
+    pub fn from_proto(value: i32) -> Option<Self> {
+        use sigo_protocol::terminals::v1::InboxGroup as ProtoGroup;
+        match ProtoGroup::try_from(value).ok()? {
+            ProtoGroup::Unspecified => None,
+            ProtoGroup::NeedsYou => Some(Self::Attention),
+            ProtoGroup::Done => Some(Self::Done),
+            ProtoGroup::InProgress => Some(Self::Active),
+            ProtoGroup::Idle => Some(Self::Idle),
+        }
+    }
+}
+
+impl From<&sigo_protocol::terminals::v1::InboxCursor> for crate::replay::InboxCursor {
+    fn from(cursor: &sigo_protocol::terminals::v1::InboxCursor) -> Self {
+        Self {
+            id: cursor.id.clone(),
+            seq: cursor.seq,
+        }
+    }
+}
+
+impl From<crate::replay::InboxCursor> for sigo_protocol::terminals::v1::InboxCursor {
+    fn from(cursor: crate::replay::InboxCursor) -> Self {
+        Self {
+            id: cursor.id,
+            seq: cursor.seq,
+        }
     }
 }

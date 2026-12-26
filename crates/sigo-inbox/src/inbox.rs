@@ -65,29 +65,6 @@ impl AgentState {
             Self::Error => "Error",
         }
     }
-
-    pub const fn to_proto(self) -> i32 {
-        use sigo_protocol::terminals::v1::AgentState as ProtoState;
-        match self {
-            Self::Idle => ProtoState::Idle as i32,
-            Self::Working => ProtoState::InProgress as i32,
-            Self::Done => ProtoState::Done as i32,
-            Self::Blocked => ProtoState::NeedsYou as i32,
-            Self::Error => ProtoState::Error as i32,
-        }
-    }
-
-    pub fn from_proto(value: i32) -> Option<Self> {
-        use sigo_protocol::terminals::v1::AgentState as ProtoState;
-        match ProtoState::try_from(value).ok()? {
-            ProtoState::Unspecified => None,
-            ProtoState::Idle => Some(Self::Idle),
-            ProtoState::InProgress => Some(Self::Working),
-            ProtoState::Done => Some(Self::Done),
-            ProtoState::NeedsYou => Some(Self::Blocked),
-            ProtoState::Error => Some(Self::Error),
-        }
-    }
 }
 
 /// Canonical display label for an optional `AgentState` (`None` maps to `Idle`).
@@ -139,27 +116,6 @@ impl InboxGroup {
             Self::Done => 1,
             Self::Active => 2,
             Self::Idle => 3,
-        }
-    }
-
-    pub const fn to_proto(self) -> i32 {
-        use sigo_protocol::terminals::v1::InboxGroup as ProtoGroup;
-        match self {
-            Self::Attention => ProtoGroup::NeedsYou as i32,
-            Self::Done => ProtoGroup::Done as i32,
-            Self::Active => ProtoGroup::InProgress as i32,
-            Self::Idle => ProtoGroup::Idle as i32,
-        }
-    }
-
-    pub fn from_proto(value: i32) -> Option<Self> {
-        use sigo_protocol::terminals::v1::InboxGroup as ProtoGroup;
-        match ProtoGroup::try_from(value).ok()? {
-            ProtoGroup::Unspecified => None,
-            ProtoGroup::NeedsYou => Some(Self::Attention),
-            ProtoGroup::Done => Some(Self::Done),
-            ProtoGroup::InProgress => Some(Self::Active),
-            ProtoGroup::Idle => Some(Self::Idle),
         }
     }
 }

@@ -2,12 +2,19 @@
 
 use std::collections::{HashMap, VecDeque};
 
+use crate::display::InboxDisplaySnapshot;
+use crate::proto::display::display_to_proto;
 use prost::Message;
-use sigo_protocol::terminals::v1::{InboxCursor, InboxDisplaySnapshot};
 use uuid::Uuid;
 
 use crate::inbox::{InboxEntry, TerminalInbox, TerminalReference};
 use crate::proto::inbox_to_proto;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InboxCursor {
+    pub id: String,
+    pub seq: u64,
+}
 
 pub(crate) const CHECKPOINT_COUNT: usize = 64;
 const CHECKPOINT_BYTES: usize = 2 * 1024 * 1024;
@@ -172,7 +179,7 @@ impl InboxDisplayReplay {
                 seq: last.seq,
             };
         }
-        let estimated_bytes = snapshot.encoded_len();
+        let estimated_bytes = display_to_proto(snapshot).encoded_len();
         self.seq = self.seq.saturating_add(1);
         let cursor = InboxCursor {
             id: self.id.clone(),

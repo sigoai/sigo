@@ -40,7 +40,7 @@ pub use cache::{
 pub use collation::icu_root_cmp;
 pub use config::{Config, INBOX_DB_FILE, InboxEvent, schema_plan};
 pub use error::InboxError;
-pub use handler::{HandlerHolder, InboxHandlerRecord};
+pub use handler::{HandlerHolder, InboxHandlerRecord, ReplyInput};
 pub use handoff::{DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffTarget};
 pub use inbox::{
     AgentState, BOT_OWNED_TERMINAL_LABEL, CoreMachineInfo, CoreTerminals, HERDR_PINNED_LABEL,

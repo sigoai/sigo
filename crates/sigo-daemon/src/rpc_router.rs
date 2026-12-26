@@ -515,7 +515,7 @@ impl DaemonRouter {
         {
             if let Err(rejection) = self.services.authorizer().check_workbench(caller) {
                 if !stream.is_cancelled() {
-                    let _ = stream.send(encode_trailer_frame(&rejection)).await;
+                    let _ = stream.send(encode_trailer_frame(&rejection.into())).await;
                     stream.close();
                 }
                 tokio::select! {
