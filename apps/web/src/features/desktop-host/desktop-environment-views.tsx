@@ -1,8 +1,10 @@
 import type { BotSummary } from "@sigo/bots/contract";
 
+import type { BotHomeRequest } from "../bots/bot-home-view.ts";
 import { BotPage } from "../bots/bot-page.tsx";
 import type { BotPanelHost } from "../bots/bot-panel-host.ts";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
+import { ConnectionFixDialog } from "../connectors/settings/connection-fix-dialog.tsx";
 import { environmentClient } from "../environment/environment-api.ts";
 import { EnvironmentContext, type EnvironmentSession } from "../environment/environment-context.ts";
 
@@ -25,12 +27,14 @@ export function DesktopBotSurface({
   botId,
   environmentId = "",
   panelHost,
+  request,
 }: {
   readonly service: URL;
   readonly botId: string;
   readonly environmentId?: string | undefined;
   /** The tab whose View menu shows Bot home; none on the address of a Bot outside the tabs. */
   readonly panelHost?: BotPanelHost | undefined;
+  readonly request?: BotHomeRequest | undefined;
 }) {
   const session = buildDesktopEnvironmentSession(service, environmentId);
   return (
@@ -39,7 +43,12 @@ export function DesktopBotSurface({
         data-slot="desktop-bot-surface"
         className="absolute inset-0 flex flex-col bg-surface-ground text-fg"
       >
-        <BotPage environmentId={environmentId} botId={botId} panelHost={panelHost} />
+        <BotPage
+          environmentId={environmentId}
+          botId={botId}
+          panelHost={panelHost}
+          request={request}
+        />
       </div>
     </EnvironmentContext>
   );
@@ -72,6 +81,34 @@ export function DesktopNewBotSurface({
         computerName="This computer"
         tab={{ active }}
         onCreated={onCreated}
+      />
+    </EnvironmentContext>
+  );
+}
+
+/** Embedded `host: "desktop"` dialog that native Settings opens for a connection. */
+export function DesktopConnectorSurface({
+  service,
+  connectionId,
+  environmentId = "",
+  active,
+  onClose,
+}: {
+  readonly service: URL;
+  readonly connectionId: string;
+  readonly environmentId?: string | undefined;
+  readonly active: boolean;
+  readonly onClose: () => void;
+}) {
+  const session = buildDesktopEnvironmentSession(service, environmentId);
+  return (
+    <EnvironmentContext value={session}>
+      <div data-slot="desktop-connector-surface" className="absolute inset-0 bg-surface-ground" />
+      <ConnectionFixDialog
+        environmentId={environmentId}
+        connectionId={connectionId}
+        active={active}
+        onClose={onClose}
       />
     </EnvironmentContext>
   );

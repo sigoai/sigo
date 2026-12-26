@@ -148,4 +148,5 @@ export function addServerErrorText(error: unknown): string {
 export * from "./catalog-list.ts";
 export * from "./connection-list.ts";
 export * from "./device-sign-in.ts";
+export * from "./disconnect.ts";
 export * from "./queries.ts";

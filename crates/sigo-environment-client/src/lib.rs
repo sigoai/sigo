@@ -9,6 +9,7 @@
 pub mod bots;
 pub mod carrier;
 mod client;
+pub mod connectors;
 pub mod core_mgmt;
 mod error;
 pub mod files;
@@ -32,6 +33,10 @@ pub use carrier::{
     MAX_CARRIER_STREAMS, classify_open_header, classify_service, parse_rpc_service_name,
 };
 pub use client::{EnvironmentClient, jitter_seed};
+pub use connectors::{
+    ConnectionGrantInfo, ConnectionInfo, ConnectorServiceInfo, ConnectorsInfo,
+    DisconnectConnectorInfo, ManualRevocationInfo,
+};
 pub use core_mgmt::{
     AccountLinkStatusInfo, CoreCandidateInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
     CorePowerStatus, CoreReportInfo, CoreSelectOutcomeInfo, CoreSourceInfo, CoreStateSnapshot,

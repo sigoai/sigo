@@ -131,6 +131,8 @@ export function BotChatHome({
               bot={bot}
               offlineComputer={offlineComputer}
               onTryAgain={onTryAgain}
+              request={view.tab === "settings" ? view.connectors : undefined}
+              onRequestDone={() => onViewChange({ tab: "settings" })}
             />
           )
         }

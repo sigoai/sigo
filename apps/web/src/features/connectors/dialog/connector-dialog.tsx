@@ -25,23 +25,28 @@ const NO_CATALOG: CatalogList = { unused: [], services: [], kinds: [] };
  */
 export function ConnectorDialog({
   flow,
+  hidden = false,
   catalog = NO_CATALOG,
   onTurnOn,
   onTurnOff,
   onOpenSettings,
 }: {
   readonly flow: ConnectorDialogFlow;
+  /** Its page is not in front. What was begun goes on. */
+  readonly hidden?: boolean | undefined;
   /** What `openCatalog` shows. Settings has none: nothing is added there. */
   readonly catalog?: CatalogList | undefined;
   readonly onTurnOn?: ((row: BotConnectionRow) => void) | undefined;
   /** The way out of a change that the owner does not want, for the Bot of the dialog. */
   readonly onTurnOff?: ((connectionId: string) => void) | undefined;
-  readonly onOpenSettings?: ((section: "plan") => void) | undefined;
+  readonly onOpenSettings?: ((section: "plan" | "connectors") => void) | undefined;
 }) {
   const { step, place } = flow;
   return (
     <Dialog
-      open={step !== undefined}
+      open={step !== undefined && !hidden}
+      // The page that shows the rows owns it. A change of the address there ends no sign-in.
+      closeOnRouteChange={false}
       onOpenChange={(open) => {
         if (!open) flow.close();
       }}
@@ -92,7 +97,7 @@ function Step({
   readonly catalog: CatalogList;
   readonly onTurnOn: ((row: BotConnectionRow) => void) | undefined;
   readonly onTurnOff: ((connectionId: string) => void) | undefined;
-  readonly onOpenSettings: ((section: "plan") => void) | undefined;
+  readonly onOpenSettings: ((section: "plan" | "connectors") => void) | undefined;
 }) {
   const { api, place, close } = flow;
   switch (step.name) {
@@ -178,7 +183,13 @@ function Step({
             close();
             onOpenSettings?.("plan");
           }}
-          onOpenConnectors={undefined}
+          onOpenConnectors={
+            onOpenSettings &&
+            (() => {
+              close();
+              onOpenSettings("connectors");
+            })
+          }
           onCancel={close}
         />
       );

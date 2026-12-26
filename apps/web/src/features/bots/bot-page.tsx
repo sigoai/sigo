@@ -21,6 +21,7 @@ import { BotChatDialogs, BotChatHome } from "./bot-chat-overlays.tsx";
 import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { useBotDraft } from "./bot-draft-storage.ts";
 import { BotHomeSkeleton } from "./bot-home-card.tsx";
+import type { BotHomeRequest } from "./bot-home-view.ts";
 import { BotReplyAnnouncement } from "./bot-live-reply.tsx";
 import { BotReadinessStatus } from "./bot-model-fix-card.tsx";
 import { BotPageLayout } from "./bot-page-layout.tsx";
@@ -49,9 +50,10 @@ interface BotPageProps {
   readonly botId: string;
   /** The shell that shows the command for Bot home itself, such as the Desktop View menu. */
   readonly panelHost?: BotPanelHost | undefined;
+  readonly request?: BotHomeRequest | undefined;
 }
 
-function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
+function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) {
   const navigate = useNavigate();
   const openTerminal = useOpenWorkbenchTerminal();
   const workbench = useEnvironmentContext();
@@ -119,7 +121,7 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
 
   const { bot, items, documents, tasks, decisionCards, proofs, activeTurn } = view;
   const botFailed = !isLoading && (Boolean(failure) || !bot);
-  const home = useBotHome(bot && tasks.length);
+  const home = useBotHome(bot && tasks.length, request);
   const openBotSettings = () => home.show({ tab: "settings" });
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
   const {

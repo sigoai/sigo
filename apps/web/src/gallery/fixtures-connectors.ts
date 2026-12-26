@@ -248,3 +248,33 @@ export const WIKI_CHANGE: McpFrozenManifest = {
     },
   ],
 };
+
+/** What Settings lists: both computers of the DeskConnectors board. */
+export function settingsSample(broken: boolean): {
+  readonly macbook: ListConnectorsResponse;
+  readonly mini: ListConnectorsResponse;
+} {
+  const all = listed({ broken });
+  return {
+    macbook: {
+      ...all,
+      connections: [...all.connections, connection("conn_vercel", "vercel", "zio-314")],
+      grants: [
+        ...all.grants,
+        grant("bot_acceptance", "conn_github", "write"),
+        grant("bot_nova", "conn_linear", "read"),
+      ],
+    },
+    mini: {
+      ...all,
+      connections: [
+        connection("conn_mini_sentry", "sentry", "acme-app"),
+        connection("conn_mini_linear", "linear", "Payments"),
+      ],
+      grants: [
+        grant("bot_on_call", "conn_mini_sentry", "write"),
+        grant("bot_on_call", "conn_mini_linear", "read"),
+      ],
+    },
+  };
+}

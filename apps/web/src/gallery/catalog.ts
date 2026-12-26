@@ -125,6 +125,7 @@ export const GALLERY_ENTRIES = [
   { id: "connector-sign-in", title: "Add a connector: Signing in" },
   { id: "model-needed-card", title: "ModelNeededCard" },
   { id: "computer-service", title: "Settings · This computer" },
+  { id: "connectors-page", title: "Settings · Connectors" },
   { id: "models-page", title: "Settings · Models" },
   { id: "workspace-share", title: "WorkspaceSharePopover" },
 ] as const satisfies readonly GalleryEntryMeta[];

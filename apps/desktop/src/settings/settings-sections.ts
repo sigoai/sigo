@@ -8,6 +8,7 @@ export const DESKTOP_SETTINGS_SECTIONS = [
   "appearance",
   "keyboard",
   "models",
+  "connectors",
   "account",
   "plan",
   "devices",
@@ -27,7 +28,7 @@ const SECTION_ALIASES: Readonly<Record<string, DesktopSettingsSection>> = {
 };
 
 export interface SettingsNavItemDescriptor {
-  readonly id: "general" | "appearance" | "keyboard" | "models";
+  readonly id: "general" | "appearance" | "keyboard" | "models" | "connectors";
   readonly label: string;
   readonly icon: IconName;
 }
@@ -38,6 +39,7 @@ export const DESKTOP_SETTINGS_NAV_ITEMS: readonly SettingsNavItemDescriptor[] = 
   { id: "appearance", label: "Appearance", icon: "sun" },
   { id: "keyboard", label: "Keyboard", icon: "keyboard" },
   { id: "models", label: "Models", icon: "bot" },
+  { id: "connectors", label: "Connectors", icon: "plug" },
 ];
 
 export const DESKTOP_SETTINGS_SECTION_TITLES: Readonly<Record<DesktopSettingsSection, string>> = {
@@ -45,6 +47,7 @@ export const DESKTOP_SETTINGS_SECTION_TITLES: Readonly<Record<DesktopSettingsSec
   appearance: "Appearance",
   keyboard: "Keyboard",
   models: "Models",
+  connectors: "Connectors",
   account: "Account",
   plan: "Plan",
   devices: "Devices",
@@ -57,6 +60,7 @@ const SECTION_SEARCH_TERMS: Partial<Record<DesktopSettingsSection, readonly stri
   general: ["This computer", "Updates", "Notifications"],
   appearance: ["Theme", "Terminal", "Font"],
   keyboard: ["Shortcuts", "Terminal"],
+  connectors: ["Services", "GitHub", "Linear"],
   account: ["Sign in"],
   devices: ["Computers", "Phones"],
 };

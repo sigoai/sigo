@@ -99,6 +99,7 @@ export function useConnectorDialog({
   bot,
   computerName,
   onMade,
+  onLeft,
 }: {
   readonly api: ConnectorsApi;
   /** The Bot that the connection is for. Absent in Settings, where nothing is turned on. */
@@ -106,6 +107,8 @@ export function useConnectorDialog({
   readonly computerName: string;
   /** Runs after the list was read again and the dialog closed. */
   readonly onMade: (made: MadeConnection) => void;
+  /** Runs whenever the dialog closes, done or not. */
+  readonly onLeft?: (() => void) | undefined;
 }): ConnectorDialogFlow {
   const [step, setStep] = useState<ConnectorStep>();
   /** Answers to a step that was left change nothing. */
@@ -164,6 +167,7 @@ export function useConnectorDialog({
   function leave() {
     browser.stop();
     go(undefined);
+    onLeft?.();
   }
 
   function close() {

@@ -113,7 +113,7 @@ pub struct WebSurfaceSnapshot {
     pub peek_tab_id: String,
     pub peek_route: String,
     pub peek_title: String,
-    /// The page in front is a dialog over the whole window (New Bot), so the stage keeps showing
+    /// The page in front is a dialog over the whole window (such as New Bot), so the stage keeps showing
     /// what was open before: the page at `behind_route`, or the terminals when that is empty.
     pub dialog: bool,
     pub behind_route: String,
@@ -1648,6 +1648,12 @@ impl WebSurfaceController {
         if guard.tab_requests.get(tab_id).map(String::as_str) != Some(request_id) {
             return false;
         }
+        // A page in a tab asks for Settings by its route, and stays where it is.
+        if let Some(section) = settings_section_of(&route) {
+            drop(guard);
+            self.shortcuts.set_settings_state(true, section);
+            return false;
+        }
         // `/` is My computers, which only a browser needs: here Settings has it. A page that goes
         // back there is done (New Bot was dismissed), so what was open before it is shown again.
         let was_elsewhere = |tab: &WebTabVm| tab.tab_id == tab_id && tab.route != "/";
@@ -2201,12 +2207,18 @@ fn settings_section_for_route(route: &str) -> Option<String> {
     }) {
         return None;
     }
+    settings_section_of(route)
+}
+
+/// The Settings page that a route names, whatever else is in it.
+fn settings_section_of(route: &str) -> Option<String> {
+    let url = url::Url::parse(&format!("https://desktop.local{route}")).ok()?;
     let section = url.query_pairs().find(|(key, _)| key == "settings")?.1;
     match section.as_ref() {
         // Settings knows which page holds an old section now, so those names pass through.
-        "general" | "appearance" | "keyboard" | "models" | "account" | "plan" | "devices"
-        | "add-phone" | "tokens" | "shortcuts" | "terminal" | "computer" | "updates"
-        | "notifications" => Some(section.into_owned()),
+        "general" | "appearance" | "keyboard" | "models" | "connectors" | "account" | "plan"
+        | "devices" | "add-phone" | "tokens" | "shortcuts" | "terminal" | "computer"
+        | "updates" | "notifications" => Some(section.into_owned()),
         _ => None,
     }
 }
@@ -2217,9 +2229,10 @@ fn bot_of_route(route: &str) -> Option<String> {
     Some(bot.into_owned())
 }
 
-/// Whether the page draws a dialog over the whole window: New Bot.
+/// Whether the page draws a dialog over the whole window: New Bot, and signing in to a connector
+/// again or reviewing it (`/?connector=<id>&env=<environmentId>`, opened by Settings).
 fn is_dialog_route(route: &str) -> bool {
-    bot_of_route(route).as_deref() == Some("new")
+    bot_of_route(route).as_deref() == Some("new") || route.contains("?connector=")
 }
 
 fn title_for_route(route: &str) -> String {
@@ -2291,6 +2304,7 @@ mod tests {
             "devices",
             "add-phone",
             "models",
+            "connectors",
             "tokens",
             "notifications",
         ] {
@@ -2396,6 +2410,19 @@ mod tests {
         let closed = report("bot:new", "/");
         assert_eq!(closed.presentation, WebSurfacePresentation::Page);
         assert_eq!(closed.active_route, BOT);
+
+        // A page that asks for Settings stays in front.
+        let asked = report("bot:b-1", "/?bot=b-1&env=e-1&settings=connectors");
+        assert_eq!(asked.active_route, BOT);
+        assert_eq!(web.shortcuts.snapshot().settings_section, "connectors");
+
+        // Signing in to a connector again is a dialog too.
+        const CONNECTOR: &str = "/?connector=conn-1&env=e-1";
+        assert!(
+            web.open_tab(Some("connector".into()), CONNECTOR, None)
+                .dialog
+        );
+        assert_eq!(report("connector", "/").active_route, BOT);
 
         // One that was opened there stays.
         web.open_tab(Some("home".into()), "/", None);

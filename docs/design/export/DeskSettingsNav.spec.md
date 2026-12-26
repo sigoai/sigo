@@ -28,8 +28,8 @@ Manifest records (`docs/design/manifest.json`):
 | page=general / appearance / keyboard / models / account, platform=desktop, signedIn=true | desktop | partial | 0 |
 | page=account, platform=desktop, signedIn=false | desktop | partial | 0 |
 | page=appearance / keyboard / models / account, platform=web, signedIn=true | web | partial | 0 |
-| page=connectors, platform=desktop, signedIn=true | desktop | not-started | 0 |
-| page=connectors, platform=web, signedIn=true | web | not-started | 0 |
+| page=connectors, platform=desktop, signedIn=true | desktop | partial | 0 |
+| page=connectors, platform=web, signedIn=true | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskSettingsNav` into `docs/design/export/DeskSettingsNav/`, 2×, not committed):
 

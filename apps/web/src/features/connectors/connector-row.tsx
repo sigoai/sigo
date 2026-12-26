@@ -85,25 +85,7 @@ export function ConnectorRow({
           {end}
         </span>
         <span className="flex items-center gap-2.5">
-          <span className="flex min-w-0 flex-1 text-label whitespace-nowrap text-fg-subtle">
-            {row.account && (
-              <>
-                <span className="truncate" title={row.account}>
-                  {row.account}
-                </span>
-                <span className="flex-none whitespace-pre"> · </span>
-              </>
-            )}
-            <span
-              className={cn(
-                "flex-none",
-                !off && state === "expired" && "text-danger",
-                !off && (state === "changed" || state === "unreviewed") && "text-fg",
-              )}
-            >
-              {label}
-            </span>
-          </span>
+          <AccountAndState row={row} state={off ? undefined : state} label={label} />
           {action}
         </span>
         {why !== undefined && (
@@ -117,6 +99,40 @@ export function ConnectorRow({
       </span>
       {aside && <span className="self-center">{aside}</span>}
     </div>
+  );
+}
+
+/** The second line of a connection: whose account it is, and the state in words. */
+export function AccountAndState({
+  row,
+  state,
+  label,
+}: {
+  readonly row: ConnectionRow;
+  /** Undefined where `label` says something else than the state. */
+  readonly state: ConnectionState | undefined;
+  readonly label: string;
+}) {
+  return (
+    <span className="flex min-w-0 flex-1 text-label whitespace-nowrap text-fg-subtle">
+      {row.account && (
+        <>
+          <span className="truncate" title={row.account}>
+            {row.account}
+          </span>
+          <span className="flex-none whitespace-pre"> · </span>
+        </>
+      )}
+      <span
+        className={cn(
+          "flex-none",
+          state === "expired" && "text-danger",
+          (state === "changed" || state === "unreviewed") && "text-fg",
+        )}
+      >
+        {label}
+      </span>
+    </span>
   );
 }
 

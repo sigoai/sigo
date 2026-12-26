@@ -25,6 +25,7 @@ pub mod chat;
 mod computer_watch;
 pub mod computers;
 pub mod confirm_dialog;
+mod connectors;
 pub mod core_log;
 pub mod daemon_supervisor;
 pub mod deep_link;
@@ -658,6 +659,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoProjection>();
     registry.module::<SigoFiles>();
     registry.module::<SigoModels>();
+    registry.module::<SigoConnectors>();
     registry.module::<SigoSidebarChrome>();
     registry.module::<SigoExplainerReady>();
     registry.module::<SigoLivePreview>();
@@ -1374,6 +1376,42 @@ impl SigoAccount {
             .run_tracked(async move { account.revoke_personal_access_token(&id).await })
             .await??;
         Ok(r#"{"revoked":true}"#.to_owned())
+    }
+}
+
+/// The sign-ins of a computer for Settings > Connectors (SIGO-1364).
+#[module]
+pub struct SigoConnectors;
+
+#[module]
+impl SigoConnectors {
+    /// Every sign-in of a computer and the Bots that use it, as JSON.
+    pub async fn list(environment_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move { connectors::list(&computers, &environment_id).await })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize connectors: {err}")))
+    }
+
+    /// Ends a sign-in for every Bot, as JSON what is left to do at the service.
+    pub async fn disconnect(
+        environment_id: String,
+        connection_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                connectors::disconnect(&computers, &environment_id, &connection_id).await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize disconnect: {err}")))
     }
 }
 

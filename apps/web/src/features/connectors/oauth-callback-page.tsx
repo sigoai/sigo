@@ -29,7 +29,7 @@ function signInClient({ service, environmentId }: ConnectorSignIn) {
 /** Where the sign-in was started from. */
 function startOf({ environmentId, botId, service }: ConnectorSignIn) {
   return botId === undefined
-    ? ({ to: "/", replace: true } as const)
+    ? ({ to: "/", search: { service, settings: "connectors" }, replace: true } as const)
     : { ...botLink(environmentId, botId), search: { service }, replace: true };
 }
 
@@ -155,7 +155,7 @@ function FinishHere({
         Try again
       </Button>
       <Button type="button" variant="ghost" onClick={() => void navigate(startOf(signIn))}>
-        Back to the Bot
+        {signIn.botId === undefined ? "Back to Settings" : "Back to the Bot"}
       </Button>
     </CallbackMessage>
   );

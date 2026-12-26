@@ -96,7 +96,8 @@ export function useBotConnectors(
   const disconnect = useMutation({
     ...policy,
     mutationFn: (connectionId: string) => disconnectConnector(rpc, { connectionId }),
-    onSuccess: invalidate,
+    // An answer that got lost may have ended the sign-in all the same.
+    onSettled: invalidate,
   });
 
   const setGrant = useMutation({
