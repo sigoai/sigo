@@ -2,6 +2,7 @@
 
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
+use sigo_types::id::SignInRequestId;
 use sigo_types::secret::SecretString;
 
 use crate::account::AccountUser;
@@ -57,7 +58,7 @@ async fn start_response(response: reqwest::Response) -> ServiceResult<reqwest::R
 #[serde(rename_all = "camelCase")]
 pub struct DesktopSignInRequest {
     version: u8,
-    pub request_id: String,
+    pub request_id: SignInRequestId,
     pub expires_at: i64,
     pub browser_url: String,
 }
@@ -108,7 +109,6 @@ impl ServiceClient {
             .await?;
         let request: DesktopSignInRequest = start_response(response).await?.json().await?;
         if request.version != VERSION
-            || !valid_reference(&request.request_id)
             || request.browser_url
                 != self
                     .endpoint(&format!("{PATH}/{}/browser", request.request_id))?
@@ -123,15 +123,10 @@ impl ServiceClient {
 
     pub async fn desktop_sign_in(
         &self,
-        request_id: &str,
+        request_id: &SignInRequestId,
         verifier: &SecretString,
         action: DesktopSignInAction,
     ) -> ServiceResult<DesktopSignInResult> {
-        if !valid_reference(request_id) {
-            return Err(ServiceError::Protocol(
-                "invalid Desktop sign-in reference".into(),
-            ));
-        }
         let action = match action {
             DesktopSignInAction::Claim => "claim",
             DesktopSignInAction::Confirm => "confirm",
@@ -153,11 +148,8 @@ impl ServiceClient {
             .json()
             .await
             .map_err(reqwest::Error::without_url)?;
-        if let DesktopSignInResult::Claimed {
-            ref bearer,
-            ref account,
-        } = result
-            && (!valid_reference(bearer.expose_secret()) || account.id.is_empty())
+        if let DesktopSignInResult::Claimed { ref bearer, .. } = result
+            && !valid_reference(bearer.expose_secret())
         {
             return Err(ServiceError::InvalidResponse(
                 "invalid pending Desktop session".into(),

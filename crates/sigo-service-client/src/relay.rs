@@ -1,5 +1,6 @@
 //! Relay v2 host registration and paired data WebSocket clients (`sigo-v2`).
 
+use sigo_types::id::EnvironmentId;
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -79,7 +80,7 @@ impl RelayHostConnection {
     /// completes the signed `challenge` -> `proof` -> `ready` (or standby) handshake.
     pub async fn connect(
         relay_origin: &ServiceOrigin,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         signer: &EnvironmentSigner,
         standby: bool,
     ) -> ServiceResult<Self> {
@@ -328,7 +329,7 @@ impl RelayDataChannel {
     /// Connects a Host daemon data socket for a Relay `pool` or `dial` ticket.
     pub async fn connect_host(
         relay_origin: &ServiceOrigin,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         ticket: &str,
     ) -> ServiceResult<Self> {
         if !is_relay_id(ticket) {
@@ -350,7 +351,7 @@ impl RelayDataChannel {
     /// Connects a client data socket (`Sec-WebSocket-Protocol: sigo-v2, <account_jwt>`).
     pub async fn connect_client(
         relay_origin: &ServiceOrigin,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         account_token: &str,
         origin: &str,
     ) -> ServiceResult<Self> {

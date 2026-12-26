@@ -9,6 +9,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use sigo_types::id::EnvironmentId;
 use sigo_types::secret::SecretBytes;
 
 use crate::error::{ServiceError, ServiceResult};
@@ -158,7 +159,7 @@ impl DeviceKeyJwk {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelKeyCertificate {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub protocol_version: u32,
     pub public_key: String,
     pub not_after: i64,
@@ -168,7 +169,7 @@ pub struct ChannelKeyCertificate {
 impl ChannelKeyCertificate {
     pub fn sign(
         identity: &EnvironmentSigner,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         channel_public_key_b64u: &str,
         not_after: i64,
     ) -> ServiceResult<Self> {
@@ -190,7 +191,7 @@ impl ChannelKeyCertificate {
 }
 
 pub fn channel_key_certificate_message(
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     protocol_version: u32,
     public_key: &str,
     not_after: i64,
@@ -222,7 +223,11 @@ pub fn format_environment_auth_header(
     Ok(format!("{ENVIRONMENT_REQUEST_SCHEME} {timestamp_ms}.{sig}"))
 }
 
-pub fn host_daemon_challenge_message(environment_id: &str, nonce: &str, standby: bool) -> String {
+pub fn host_daemon_challenge_message(
+    environment_id: &EnvironmentId,
+    nonce: &str,
+    standby: bool,
+) -> String {
     let audience = if standby { "host-standby" } else { "host" };
     format!("Sigo relay v2 {audience}\0{environment_id}\0{nonce}")
 }
