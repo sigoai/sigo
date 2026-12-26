@@ -1,5 +1,5 @@
 import { type Accessor, computed, effect, signal } from "nsh";
-import { type ChatRowVm, SigoChat, type TerminalTargetVm } from "sigo-native";
+import { type ChatRowVm, type ChatViewVm, SigoChat, type TerminalTargetVm } from "sigo-native";
 
 import type {
   ChatAnswer,
@@ -75,7 +75,7 @@ interface OpenChat {
   readonly id: string;
   readonly terminalId: string;
   readonly rows: Accessor<readonly ChatRowVm[]>;
-  readonly view: Accessor<string>;
+  readonly view: Accessor<ChatViewVm>;
 }
 
 /** The Chat of `terminal`, followed only while `active`. What it last showed stays meanwhile. */
@@ -114,20 +114,19 @@ export function createChatSession(
     };
   });
 
-  let kept = new Map<string, { readonly json: string; readonly row: ChatRow }>();
+  // NSH publishes every Option as a value or null. Its declaration also allows
+  // omitted fields for inputs, which a native output never contains.
+  let kept = new Map<string, ChatRow>();
   const rows = computed<readonly ChatRow[]>(() => {
-    const next = new Map<string, { readonly json: string; readonly row: ChatRow }>();
-    for (const { id, json } of shown()?.rows() ?? []) {
-      const before = kept.get(id);
-      next.set(id, before?.json === json ? before : { json, row: JSON.parse(json) as ChatRow });
+    const next = new Map<string, ChatRow>();
+    for (const row of shown()?.rows() ?? []) {
+      const before = kept.get(row.id);
+      next.set(row.id, before && JSON.stringify(before) === JSON.stringify(row) ? before : row as ChatRow);
     }
     kept = next;
-    return [...next.values()].map(({ row }) => row);
+    return [...next.values()];
   });
-  const view = computed<ChatView>(() => {
-    const json = shown()?.view();
-    return json === undefined ? NOTHING_YET : (JSON.parse(json) as ChatView);
-  });
+  const view = computed<ChatView>(() => (shown()?.view() as ChatView | undefined) ?? NOTHING_YET);
 
   return { rows, view, ...chatCalls(() => shown()?.id) };
 }
@@ -135,13 +134,13 @@ export function createChatSession(
 /** What can be asked of the view that is open. */
 export function chatCalls(open: Accessor<string | undefined>): Omit<ChatSession, "rows" | "view"> {
   /** Reads the message that the call answers with. */
-  const call = async <T>(run: (viewId: string) => Promise<string>): Promise<T> => {
+  const call = async <T>(run: (viewId: string) => Promise<T>): Promise<T> => {
     const id = open();
     if (id === undefined) throw new Error("This chat is closed");
-    return JSON.parse(await run(id)) as T;
+    return run(id);
   };
-  const act = (run: (viewId: string) => Promise<string>) =>
-    call<ChatRefusal | null>(run).catch(() => NOT_DONE);
+  const act = (run: (viewId: string) => Promise<ChatRefusal | null>) =>
+    call(run).catch(() => NOT_DONE);
 
   return {
     retry: () => {
@@ -159,7 +158,7 @@ export function chatCalls(open: Accessor<string | undefined>): Omit<ChatSession,
       act((viewId) => SigoChat.send(viewId, text, [...images], replaceDraft)),
     putImage: (mediaType, bytes) => call((viewId) => SigoChat.putImage(viewId, mediaType, bytes)),
     answer: (requestId, answers) =>
-      act((viewId) => SigoChat.answer(viewId, requestId, JSON.stringify(answers))),
+      act((viewId) => SigoChat.answer(viewId, requestId, answers.map((answer) => ({ ...answer, optionIds: [...answer.optionIds] })))),
     pressKey: (panelId, key) => act((viewId) => SigoChat.pressKey(viewId, panelId, key)),
     pressText: (panelId, text) => act((viewId) => SigoChat.pressText(viewId, panelId, text)),
     stop: () => act((viewId) => SigoChat.stop(viewId)),

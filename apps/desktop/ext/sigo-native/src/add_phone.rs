@@ -1,7 +1,7 @@
 //! Rust-owned coordination between the Account Service and this Computer's Access authority.
 
-pub(crate) use crate::bindings::account::snapshot::AccountStatus;
-use crate::bindings::add_phone::snapshot::{PhonePairingSnapshot, PhonePairingTarget};
+use crate::bindings::account::snapshot::AccountStatus;
+pub(crate) use crate::bindings::add_phone::snapshot::{PhonePairingSnapshot, PhonePairingTarget};
 use sigo_types::id::{AccountId, DeviceId, EnvironmentId};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
