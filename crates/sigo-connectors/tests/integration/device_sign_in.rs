@@ -69,7 +69,7 @@ async fn waits(fixture: &Fixture, sign_in_id: &str) -> i64 {
 
 async fn done(fixture: &Fixture, sign_in_id: &str) -> ConnectorDeviceSignInDone {
     match poll(fixture, sign_in_id).await.unwrap() {
-        Outcome::Done(done) => done,
+        Outcome::Done(done) => *done,
         Outcome::Waiting(waiting) => panic!("still waits: {waiting:?}"),
     }
 }
