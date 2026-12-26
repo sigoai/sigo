@@ -8,12 +8,16 @@ use super::{
     query_compaction_mirror, recompute_needs_you_count_tx,
 };
 use crate::presets::truncate_preview;
-use crate::store::{query_bot_by_id, query_items_by_bot};
+use crate::store::query_bot_by_id;
 use crate::turn_machine::{
     BotDurableState, CardStatus, CliCursorState, CompactionMirrorState, ConversationItemState,
     DecisionCardState, ToolCallState, ToolCallStatus, ToolExecutionResultState, TurnEffect,
-    TurnError, TurnEvent, TurnMessageState, TurnState, TurnStatus, step,
+    TurnError, TurnEvent, TurnMessageState, TurnOrigin, TurnProgress, TurnState, TurnStatus, step,
 };
+use sigo_store::{row_id, row_optional_id};
+use sigo_types::id::{BotId, DecisionCardId, TaskId, ToolCallId, TurnId};
+use std::sync::Arc;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_types::time::UnixMs;
 
@@ -23,20 +27,24 @@ fn json_string<T: serde::Serialize>(value: &T) -> Result<String, StoreError> {
 
 fn turn_state_from_record(record: TurnRecord) -> TurnState {
     TurnState {
-        id: record.id,
-        bot_id: record.bot_id,
-        operation_id: record.operation_id,
-        kind: record.kind,
-        status: TurnStatus::from_str_lossy(&record.status),
-        tainted: record.tainted,
-        taint_source: record.taint_source,
-        started_at: record.started_at,
-        finished_at: record.finished_at,
-        steering_count: record.steering_count,
-        parked_card_id: record.parked_card_id,
-        parked_call_id: record.parked_call_id,
-        prompt_text: record.prompt_text,
-        updated_at: record.updated_at,
+        origin: Arc::new(TurnOrigin {
+            operation_id: record.operation_id,
+            kind: record.kind,
+            started_at: record.started_at,
+            prompt_text: record.prompt_text,
+        }),
+        progress: TurnProgress {
+            id: record.id,
+            bot_id: record.bot_id,
+            status: TurnStatus::from_str_lossy(&record.status),
+            tainted: record.tainted,
+            taint_source: record.taint_source,
+            finished_at: record.finished_at,
+            steering_count: record.steering_count,
+            parked_card_id: record.parked_card_id,
+            parked_call_id: record.parked_call_id,
+            updated_at: record.updated_at,
+        },
     }
 }
 
@@ -65,7 +73,7 @@ fn tool_call_from_record(record: ToolIdempotencyRecord) -> ToolCallState {
 
 fn load_cards_with_intent(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Vec<DecisionCardState>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, scope_id, kind, intent_hash, status, version, payload_json, answer_json,
@@ -75,9 +83,9 @@ fn load_cards_with_intent(
          WHERE scope_id = ?1
          ORDER BY created_at ASC, id ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id], |row| {
-        let id: String = row.get(0)?;
-        let bot_id: String = row.get(1)?;
+    let rows = stmt.query_map(params![bot_id.as_str()], |row| {
+        let id: DecisionCardId = row_id(row, 0)?;
+        let bot_id: BotId = row_id(row, 1)?;
         let kind: String = row.get(2)?;
         let intent_hash: String = row.get(3)?;
         let status: String = row.get(4)?;
@@ -94,7 +102,7 @@ fn load_cards_with_intent(
             payload: serde_json::from_str(&payload_raw).unwrap_or(Value::Null),
             answer: answer_raw.and_then(|raw| serde_json::from_str(&raw).ok()),
             answered_by: row.get(8)?,
-            superseded_by: row.get(9)?,
+            superseded_by: row_optional_id(row, 9)?,
             stale_reason: row.get(10)?,
             created_at: row.get(11)?,
             updated_at: row.get(12)?,
@@ -111,7 +119,7 @@ fn load_cards_with_intent(
 
 fn load_mirror(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Option<CompactionMirrorState>, StoreError> {
     Ok(
         query_compaction_mirror(conn, bot_id)?.map(|record| CompactionMirrorState {
@@ -126,7 +134,7 @@ fn load_mirror(
     )
 }
 
-fn load_cli_cursors(conn: &Connection, bot_id: &str) -> Result<Vec<CliCursorState>, StoreError> {
+fn load_cli_cursors(conn: &Connection, bot_id: &BotId) -> Result<Vec<CliCursorState>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT bot_id, adapter, compaction_epoch, cli_session_id, synced_message_count,
                 prefix_hash, updated_at
@@ -134,12 +142,12 @@ fn load_cli_cursors(conn: &Connection, bot_id: &str) -> Result<Vec<CliCursorStat
          WHERE bot_id = ?1
          ORDER BY adapter ASC, compaction_epoch ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id], |row| {
+    let rows = stmt.query_map(params![bot_id.as_str()], |row| {
         Ok(CliCursorState {
-            bot_id: row.get(0)?,
+            bot_id: row_id(row, 0)?,
             adapter: row.get(1)?,
             compaction_epoch: row.get(2)?,
-            cli_session_id: row.get(3)?,
+            cli_session_id: row_id(row, 3)?,
             synced_message_count: row.get(4)?,
             prefix_hash: row.get(5)?,
             updated_at: row.get(6)?,
@@ -152,25 +160,29 @@ fn load_cli_cursors(conn: &Connection, bot_id: &str) -> Result<Vec<CliCursorStat
     Ok(out)
 }
 
-fn load_items(conn: &Connection, bot_id: &str) -> Result<Vec<ConversationItemState>, StoreError> {
-    let items = query_items_by_bot(conn, bot_id)?;
-    Ok(items
-        .into_iter()
-        .map(|item| ConversationItemState {
-            id: item.id,
-            bot_id: item.bot_id,
-            seq: item.seq,
-            kind: item.kind,
-            turn_id: (!item.turn_id.is_empty()).then_some(item.turn_id),
-            payload: serde_json::from_str(&item.payload_json).unwrap_or(Value::Null),
-            created_at: item.created_at,
+fn load_items(conn: &Connection, bot_id: &BotId) -> Result<Vec<ConversationItemState>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
+         FROM bot_conversation_items WHERE bot_id = ?1 ORDER BY seq ASC",
+    )?;
+    let rows = stmt.query_map(params![bot_id.as_str()], |row| {
+        let payload: String = row.get(5)?;
+        Ok(ConversationItemState {
+            id: row_id(row, 0)?,
+            bot_id: row_id(row, 1)?,
+            seq: row.get(2)?,
+            kind: row.get(3)?,
+            turn_id: row_optional_id(row, 4)?,
+            payload: serde_json::from_str(&payload).unwrap_or(Value::Null),
+            created_at: row.get(6)?,
         })
-        .collect())
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 fn load_turn_messages(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Vec<TurnMessageState>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, bot_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted,
@@ -179,15 +191,15 @@ fn load_turn_messages(
          WHERE bot_id = ?1
          ORDER BY turn_id ASC, seq ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id], |row| {
+    let rows = stmt.query_map(params![bot_id.as_str()], |row| {
         Ok(TurnMessageState {
-            id: row.get(0)?,
-            bot_id: row.get(1)?,
-            turn_id: row.get(2)?,
+            id: row_id(row, 0)?,
+            bot_id: row_id(row, 1)?,
+            turn_id: row_id(row, 2)?,
             seq: row.get(3)?,
             role: row.get(4)?,
             tool_name: row.get(5)?,
-            tool_call_id: row.get(6)?,
+            tool_call_id: row_optional_id(row, 6)?,
             content: row.get(7)?,
             tainted: row.get::<_, i32>(8)? != 0,
             created_at: row.get(9)?,
@@ -203,7 +215,7 @@ fn load_turn_messages(
 /// Loads one Bot's complete durable state from an open connection (for pure machine decisions).
 pub(crate) fn load_bot_state_conn(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
     computer_name: &str,
 ) -> Result<Option<BotDurableState>, StoreError> {
     let bot = query_bot_by_id(conn, bot_id)?;
@@ -218,7 +230,7 @@ pub(crate) fn load_bot_state_conn(
                 parked_call_id, prompt_text, updated_at
          FROM bot_turns WHERE bot_id = ?1 ORDER BY started_at ASC, id ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id], map_turn_row)?;
+    let rows = stmt.query_map(params![bot_id.as_str()], map_turn_row)?;
     let mut turns = Vec::new();
     for row in rows {
         turns.push(turn_state_from_record(row?));
@@ -230,7 +242,7 @@ pub(crate) fn load_bot_state_conn(
                 signal_key, card_id, tainted_at_call, updated_at
          FROM bot_tool_idempotency WHERE bot_id = ?1 ORDER BY updated_at ASC, pi_tool_call_id ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id], map_tool_row)?;
+    let rows = stmt.query_map(params![bot_id.as_str()], map_tool_row)?;
     let mut tool_calls = Vec::new();
     for row in rows {
         tool_calls.push(tool_call_from_record(row?));
@@ -265,11 +277,11 @@ fn insert_item_tx(
         "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
-            item.bot_id,
+            item.bot_id.as_str(),
             item.seq,
-            item.id,
+            item.id.as_str(),
             item.kind,
-            item.turn_id,
+            item.turn_id.as_ref().map(TurnId::as_str),
             payload_json,
             item.created_at,
         ],
@@ -289,7 +301,12 @@ fn insert_item_tx(
                  last_activity_at = MAX(last_activity_at, ?3),
                  updated_at = ?3
              WHERE id = ?4",
-            params![item.seq, preview_text, item.created_at, item.bot_id],
+            params![
+                item.seq,
+                preview_text,
+                item.created_at,
+                item.bot_id.as_str()
+            ],
         )?;
     } else {
         conn.execute(
@@ -297,7 +314,7 @@ fn insert_item_tx(
              SET last_activity_at = MAX(last_activity_at, ?1),
                  updated_at = ?1
              WHERE id = ?2",
-            params![item.created_at, item.bot_id],
+            params![item.created_at, item.bot_id.as_str()],
         )?;
     }
     Ok(())
@@ -309,13 +326,13 @@ fn insert_turn_message_tx(conn: &Connection, message: &TurnMessageState) -> Resu
             id, bot_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
-            message.id,
-            message.bot_id,
-            message.turn_id,
+            message.id.as_str(),
+            message.bot_id.as_str(),
+            message.turn_id.as_str(),
             message.seq,
             message.role,
             message.tool_name,
-            message.tool_call_id,
+            message.tool_call_id.as_ref().map(ToolCallId::as_str),
             message.content,
             i32::from(message.tainted),
             message.created_at,
@@ -332,26 +349,32 @@ fn insert_turn_row_tx(conn: &Connection, turn: &TurnState) -> Result<(), StoreEr
             prompt_text, updated_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
-            turn.id,
-            turn.bot_id,
-            turn.operation_id,
-            turn.kind,
-            turn.status.as_str(),
-            i32::from(turn.tainted),
-            turn.taint_source,
-            turn.started_at,
-            turn.finished_at,
-            turn.steering_count,
-            turn.parked_card_id,
-            turn.parked_call_id,
-            turn.prompt_text,
-            turn.updated_at,
+            turn.progress.id.as_str(),
+            turn.progress.bot_id.as_str(),
+            turn.origin.operation_id.as_str(),
+            turn.origin.kind,
+            turn.progress.status.as_str(),
+            i32::from(turn.progress.tainted),
+            turn.progress.taint_source,
+            turn.origin.started_at,
+            turn.progress.finished_at,
+            turn.progress.steering_count,
+            turn.progress
+                .parked_card_id
+                .as_ref()
+                .map(DecisionCardId::as_str),
+            turn.progress
+                .parked_call_id
+                .as_ref()
+                .map(ToolCallId::as_str),
+            turn.origin.prompt_text,
+            turn.progress.updated_at,
         ],
     )?;
     Ok(())
 }
 
-fn update_turn_row_tx(conn: &Connection, turn: &TurnState) -> Result<(), StoreError> {
+fn update_turn_row_tx(conn: &Connection, turn: &TurnProgress) -> Result<(), StoreError> {
     conn.execute(
         "UPDATE bot_turns
          SET status = ?1,
@@ -361,20 +384,18 @@ fn update_turn_row_tx(conn: &Connection, turn: &TurnState) -> Result<(), StoreEr
              steering_count = ?5,
              parked_card_id = ?6,
              parked_call_id = ?7,
-             prompt_text = ?8,
-             updated_at = ?9
-         WHERE id = ?10",
+             updated_at = ?8
+         WHERE id = ?9",
         params![
             turn.status.as_str(),
             i32::from(turn.tainted),
             turn.taint_source,
             turn.finished_at,
             turn.steering_count,
-            turn.parked_card_id,
-            turn.parked_call_id,
-            turn.prompt_text,
+            turn.parked_card_id.as_ref().map(DecisionCardId::as_str),
+            turn.parked_call_id.as_ref().map(ToolCallId::as_str),
             turn.updated_at,
-            turn.id,
+            turn.id.as_str(),
         ],
     )?;
     Ok(())
@@ -405,18 +426,18 @@ fn upsert_tool_call_tx(conn: &Connection, call: &ToolCallState) -> Result<(), St
             tainted_at_call = excluded.tainted_at_call,
             updated_at = excluded.updated_at",
         params![
-            call.bot_id,
-            call.call_id,
-            call.turn_id,
+            call.bot_id.as_str(),
+            call.call_id.as_str(),
+            call.turn_id.as_str(),
             call.tool_name,
             call.effect.as_str(),
             call.args_json,
             call.args_hash,
             call.status.as_str(),
             result_json,
-            call.task_id,
+            call.task_id.as_ref().map(TaskId::as_str),
             call.signal_key,
-            call.card_id,
+            call.card_id.as_ref().map(DecisionCardId::as_str),
             i32::from(call.tainted_at_call),
             call.updated_at,
         ],
@@ -437,8 +458,8 @@ fn insert_card_tx(conn: &Connection, card: &DecisionCardState) -> Result<(), Sto
             settled_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
-            card.id,
-            card.bot_id,
+            card.id.as_str(),
+            card.bot_id.as_str(),
             card.kind,
             card.intent_hash,
             card.status.as_str(),
@@ -446,7 +467,7 @@ fn insert_card_tx(conn: &Connection, card: &DecisionCardState) -> Result<(), Sto
             payload_json,
             answer_json,
             card.answered_by,
-            card.superseded_by,
+            card.superseded_by.as_ref().map(DecisionCardId::as_str),
             card.stale_reason,
             card.created_at,
             card.updated_at,
@@ -482,12 +503,12 @@ fn update_card_tx(conn: &Connection, card: &DecisionCardState) -> Result<(), Sto
             payload_json,
             answer_json,
             card.answered_by,
-            card.superseded_by,
+            card.superseded_by.as_ref().map(DecisionCardId::as_str),
             card.stale_reason,
             card.updated_at,
             card.expires_at,
             card.settled_at,
-            card.id,
+            card.id.as_str(),
         ],
     )?;
     Ok(())
@@ -518,7 +539,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
                         i32::from(*steered_tainted),
                         steered_taint_source,
                         steered_at,
-                        active_id,
+                        active_id.as_str(),
                     ],
                 )?;
             }
@@ -549,7 +570,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
         TurnEffect::ExecuteTool { .. } | TurnEffect::ReplayToolResult { .. } => {}
         TurnEffect::CommitToolResult {
             tool_call,
-            turn,
+            taint_source,
             message,
             tainted_result,
             now,
@@ -560,7 +581,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
                     "UPDATE bot_turns
                      SET tainted = 1, taint_source = COALESCE(?1, taint_source), updated_at = ?2
                      WHERE id = ?3",
-                    params![turn.taint_source, now, turn.id],
+                    params![taint_source, now, message.turn_id.as_str()],
                 )?;
             }
             insert_turn_message_tx(conn, message)?;
@@ -626,7 +647,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
                     tainted = CASE WHEN bot_compaction_mirror.tainted != 0 THEN 1 ELSE excluded.tainted END,
                     updated_at = excluded.updated_at",
                 params![
-                    record.bot_id,
+                    record.bot_id.as_str(),
                     record.compaction_epoch,
                     record.summary,
                     constraints_json,
@@ -637,7 +658,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
             )?;
             conn.execute(
                 "DELETE FROM bot_cli_cursors WHERE bot_id = ?1 AND compaction_epoch < ?2",
-                params![record.bot_id, delete_cursors_before_epoch],
+                params![record.bot_id.as_str(), delete_cursors_before_epoch],
             )?;
             if let Some(turn) = active_turn {
                 update_turn_row_tx(conn, turn)?;
@@ -659,7 +680,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
                     tainted = excluded.tainted,
                     updated_at = excluded.updated_at",
                 params![
-                    record.bot_id,
+                    record.bot_id.as_str(),
                     record.compaction_epoch,
                     record.summary,
                     json_string(&record.constraints)?,
@@ -670,7 +691,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
             )?;
             conn.execute(
                 "DELETE FROM bot_cli_cursors WHERE bot_id = ?1",
-                params![record.bot_id],
+                params![record.bot_id.as_str()],
             )?;
         }
         TurnEffect::SettleTurnDone {
@@ -750,12 +771,12 @@ fn insert_turn_if_missing_update(conn: &Connection, turn: &TurnState) -> Result<
     let exists: Option<String> = conn
         .query_row(
             "SELECT id FROM bot_turns WHERE id = ?1",
-            params![turn.id],
+            params![turn.progress.id.as_str()],
             |row| row.get(0),
         )
         .optional()?;
     if exists.is_some() {
-        update_turn_row_tx(conn, turn)
+        update_turn_row_tx(conn, &turn.progress)
     } else {
         insert_turn_row_tx(conn, turn)
     }
@@ -765,7 +786,7 @@ impl TurnStore {
     /// Loads a Bot's durable state for pure state-machine decisions.
     pub async fn load_bot_durable_state(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<Option<BotDurableState>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
@@ -777,7 +798,7 @@ impl TurnStore {
     /// check and the new checkpoint. Returns `None` for an unknown Bot.
     pub async fn start_clean_context(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         now_ms: i64,
     ) -> Result<Option<Result<CompactionMirrorState, TurnError>>, StoreError> {
         let bot_id = bot_id.to_owned();
@@ -830,10 +851,10 @@ impl TurnStore {
                     prefix_hash = excluded.prefix_hash,
                     updated_at = excluded.updated_at",
                     params![
-                        cursor.bot_id,
+                        cursor.bot_id.as_str(),
                         cursor.adapter,
                         cursor.compaction_epoch,
-                        cursor.cli_session_id,
+                        cursor.cli_session_id.as_str(),
                         cursor.synced_message_count,
                         cursor.prefix_hash,
                         cursor.updated_at,

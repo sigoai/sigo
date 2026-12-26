@@ -1,4 +1,5 @@
 //! Generated Protobuf `sigo.bots.v1.BotsService` RPC adapter for the Bots aggregate.
+use sigo_types::id::BotId;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,7 +24,7 @@ use sigo_types::error::codes;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::bots_service::{BotsServiceState, invalid_request};
-use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id};
+use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::stream_inbox::{InboxEntries, SentInbox, changes_inbox};
 
 /// Generated RPC service adapter for `sigo.bots.v1.BotsService`.
@@ -44,7 +45,7 @@ async fn read_inbox(state: &BotsServiceState) -> Result<InboxEntries, Trailer> {
 /// The whole state of a `StreamBots` subscriber, with the Inbox when it asked for it.
 async fn snapshot_frame(
     state: &BotsServiceState,
-    target_bot: Option<&str>,
+    target_bot: Option<&BotId>,
     sent_inbox: Option<&mut SentInbox>,
 ) -> Result<StreamBotsResponse, Trailer> {
     let snapshot = state.turns.build_snapshot_event(target_bot).await?;
@@ -112,7 +113,15 @@ where
     ) -> Result<DeleteBotResponse, Trailer> {
         let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        state.tasks.cleanup_bot(&request.bot_id).await;
+        state
+            .tasks
+            .cleanup_bot(
+                &request
+                    .bot_id
+                    .parse()
+                    .map_err(|_| invalid_request("Invalid botId."))?,
+            )
+            .await;
         state.delete_bot(request).await
     }
 
@@ -199,17 +208,18 @@ where
         let target_bot = if req.bot_id.trim().is_empty() {
             None
         } else {
-            let id = req.bot_id.trim().to_owned();
-            if !is_valid_bot_id(&id) {
-                return Err(invalid_request("Invalid botId."));
-            }
+            let id = req
+                .bot_id
+                .trim()
+                .parse()
+                .map_err(|_| invalid_request("Invalid botId."))?;
             Some(id)
         };
 
         // Subscribe BEFORE snapshotting so no live events are missed.
         let mut rx = state.turns.subscribe();
         let mut sent_inbox = req.include_inbox.then(SentInbox::default);
-        let snapshot = snapshot_frame(state, target_bot.as_deref(), sent_inbox.as_mut()).await?;
+        let snapshot = snapshot_frame(state, target_bot.as_ref(), sent_inbox.as_mut()).await?;
         if responses.send(&snapshot).await.is_err() {
             return Ok(());
         }
@@ -262,7 +272,7 @@ where
                             }
                         }
                         Err(RecvError::Lagged(_)) => {
-                            snapshot_frame(state, target_bot.as_deref(), sent_inbox.as_mut()).await?
+                            snapshot_frame(state, target_bot.as_ref(), sent_inbox.as_mut()).await?
                         }
                         Err(RecvError::Closed) => break,
                     }
@@ -300,7 +310,15 @@ where
     ) -> Result<ListBotTasksResponse, Trailer> {
         let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        state.tasks.list_tasks(&request.bot_id).await
+        state
+            .tasks
+            .list_tasks(
+                &request
+                    .bot_id
+                    .parse()
+                    .map_err(|_| invalid_request("Invalid botId."))?,
+            )
+            .await
     }
 
     async fn create_bot_task(

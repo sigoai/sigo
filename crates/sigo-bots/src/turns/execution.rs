@@ -9,13 +9,14 @@ use super::{
     render_compaction_mirror_section, short_hex_12, tool_effect_for_name, tools, wait_at_barrier,
 };
 use crate::approval_text::ApprovalText;
+use sigo_types::id::{BotId, ConnectionId, ToolCallId, TurnId};
 
 impl TurnEngine {
     pub(super) async fn execute_registered_tool(
         &self,
-        bot_id: &str,
-        turn_id: &str,
-        call_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
+        call_id: &ToolCallId,
         tool_name: &str,
         args: &Value,
         tainted: bool,
@@ -78,7 +79,7 @@ impl TurnEngine {
 
     pub(super) async fn execute_routine_tool(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         tool_name: &str,
         args: &Value,
     ) -> tools::ExecutedToolOutcome {
@@ -147,7 +148,9 @@ impl TurnEngine {
                     Ok((proposal_id, card_id)) => ToolExecutionResult {
                         text: format!(
                             "Opened an automation confirmation card ({}) for this routine. Confirm it to activate.",
-                            card_id.as_deref().unwrap_or(&proposal_id)
+                            card_id
+                                .as_ref()
+                                .map_or(proposal_id.as_str(), |id| id.as_str())
                         ),
                         is_error: false,
                         details: None,
@@ -164,7 +167,9 @@ impl TurnEngine {
                     Ok((proposal_id, card_id)) => ToolExecutionResult {
                         text: format!(
                             "Opened an automation update confirmation card ({}).",
-                            card_id.as_deref().unwrap_or(&proposal_id)
+                            card_id
+                                .as_ref()
+                                .map_or(proposal_id.as_str(), |id| id.as_str())
                         ),
                         is_error: false,
                         details: None,
@@ -181,7 +186,9 @@ impl TurnEngine {
                     Ok((proposal_id, card_id)) => ToolExecutionResult {
                         text: format!(
                             "Opened an automation delete confirmation card ({}).",
-                            card_id.as_deref().unwrap_or(&proposal_id)
+                            card_id
+                                .as_ref()
+                                .map_or(proposal_id.as_str(), |id| id.as_str())
                         ),
                         is_error: false,
                         details: None,
@@ -209,7 +216,7 @@ impl TurnEngine {
 
     pub(super) async fn execute_connect_services_card_tool(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         args: &Value,
     ) -> tools::ExecutedToolOutcome {
         let allowed = ["github", "linear", "sentry", "slack"];
@@ -287,7 +294,7 @@ impl TurnEngine {
 
     pub(super) async fn build_completed_history_prompt(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
         let soul = self
             .core
@@ -365,7 +372,7 @@ impl TurnEngine {
 
     pub(super) async fn build_mcp_toolset_for_bot(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<(Vec<BrainToolSpec>, McpToolRouting), ConnectorsError> {
         let mut specs = builtin_tool_specs();
         let mut seen: HashSet<String> = specs.iter().map(|t| t.name.clone()).collect();
@@ -432,8 +439,8 @@ impl TurnEngine {
     /// requests tools in parallel runs them one at a time, and none runs once the turn has parked.
     pub(super) async fn execute_mcp_bridge_tool(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         call: ModelToolCall,
         routing: &McpToolRouting,
         parked: &AsyncMutex<bool>,
@@ -512,7 +519,13 @@ impl TurnEngine {
                 effect,
             } => ConnectorCall {
                 call_id,
-                connection_id: non_empty("connectionId").unwrap_or_else(|| connection_id.clone()),
+                connection_id: non_empty("connectionId")
+                    .map(|id| {
+                        id.parse()
+                            .map_err(|_| ConnectorCallError::MissingArgument("connectionId"))
+                    })
+                    .transpose()?
+                    .unwrap_or_else(|| connection_id.clone()),
                 effect: *effect,
                 args: nested_args().unwrap_or_else(|| {
                     let mut own = arguments.as_object().cloned().unwrap_or_default();
@@ -535,6 +548,7 @@ impl TurnEngine {
             McpToolRoute::RemoteMcpGeneric => ConnectorCall {
                 call_id,
                 connection_id: non_empty("connectionId")
+                    .and_then(|id| id.parse().ok())
                     .ok_or(ConnectorCallError::MissingArgument("connectionId"))?,
                 tool_name: non_empty("toolName")
                     .ok_or(ConnectorCallError::MissingArgument("toolName"))?,
@@ -550,8 +564,8 @@ impl TurnEngine {
     /// the action, so the record has to be saved before asking.
     async fn handle_connector_call(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         call: &ConnectorCall,
     ) -> Result<ToolCallFlow, ToolRunError> {
         let store = &self.core.turn_store;
@@ -677,8 +691,8 @@ impl TurnEngine {
     /// model.
     async fn commit_refused_call(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         call: &ConnectorCall,
         reason: &str,
     ) -> Result<ToolCallFlow, ToolRunError> {
@@ -713,9 +727,9 @@ impl TurnEngine {
     )]
     pub(super) async fn run_connector_action(
         &self,
-        bot_id: &str,
-        turn_id: &str,
-        connection_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
+        connection_id: &ConnectionId,
         tool_name: &str,
         args_json: &str,
         tainted: bool,
@@ -742,8 +756,8 @@ impl TurnEngine {
         };
         let response = match connectors
             .execute_tool(ExecuteConnectorToolRequest {
-                bot_id: bot_id.to_owned(),
-                connection_id: connection_id.to_owned(),
+                bot_id: bot_id.to_string(),
+                connection_id: connection_id.to_string(),
                 tool_name: tool_name.to_owned(),
                 args_json: args_json.to_owned(),
                 tainted: Some(tainted),
@@ -787,7 +801,7 @@ impl TurnEngine {
     /// Announces the Decision card a turn has just parked behind.
     pub(super) async fn emit_parked(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         card_item: Option<&BotConversationItem>,
         card: &DecisionCardView,
         bot: &BotSummary,
@@ -824,8 +838,8 @@ impl TurnEngine {
 
     pub(crate) async fn build_turn_prompt(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
         let soul = self
             .core
@@ -871,7 +885,7 @@ impl TurnEngine {
             if item.seq <= after_seq {
                 continue;
             }
-            if item.turn_id == turn_id && item.kind == "user_message" {
+            if item.turn_id == turn_id.as_str() && item.kind == "user_message" {
                 // Current turn messages come from `bot_turn_messages` (preserving untrusted fences!).
                 continue;
             }

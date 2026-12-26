@@ -7,12 +7,13 @@ use super::{
     is_terminal_finished, short_hex_12,
 };
 use crate::presets::is_valid_agent_driver;
+use sigo_types::id::{BotId, CoreId, RunId, TaskId};
 use sigo_types::patch::Patch;
 
 impl TaskCoordinator {
     pub async fn start_run_for_task(
         self: &Arc<Self>,
-        task_id: &str,
+        task_id: &TaskId,
         command: Option<&str>,
         cwd: Option<&str>,
         branch: Option<&str>,
@@ -25,11 +26,13 @@ impl TaskCoordinator {
         };
 
         let attempt = task.attempt_count + 1;
-        let run_id = format!("run_{}", short_hex_12());
+        let run_id: RunId = format!("run_{}", short_hex_12())
+            .parse()
+            .map_err(|err| sigo_store::StoreError::Io(std::io::Error::other(err)))?;
         let started_at = self.core.now_ms();
 
         let spawned = Box::pin(self.supervisor.spawn_run(SpawnRunInput {
-            bot_id: bot.id.clone(),
+            bot_id: task.bot_id.clone(),
             task_id: task.id.clone(),
             task_number: task.number,
             run_id: run_id.clone(),
@@ -54,7 +57,7 @@ impl TaskCoordinator {
         let run_input = InsertRunInput {
             id: run_id,
             task_id: task.id.clone(),
-            bot_id: bot.id.clone(),
+            bot_id: task.bot_id.clone(),
             attempt,
             core_id: core_id.clone(),
             terminal_address: address.clone(),
@@ -81,7 +84,11 @@ impl TaskCoordinator {
         Ok(Some((updated_task, updated_bot)))
     }
 
-    pub(super) async fn handle_terminal_fact(self: &Arc<Self>, core_id: &str, terminal: Terminal) {
+    pub(super) async fn handle_terminal_fact(
+        self: &Arc<Self>,
+        core_id: &CoreId,
+        terminal: Terminal,
+    ) {
         let Ok(Some(run)) = self
             .task_store
             .find_run_by_terminal(core_id, &terminal.address)
@@ -177,7 +184,7 @@ impl TaskCoordinator {
         }
     }
 
-    pub(super) async fn handle_terminal_lost(self: &Arc<Self>, core_id: &str, address: &str) {
+    pub(super) async fn handle_terminal_lost(self: &Arc<Self>, core_id: &CoreId, address: &str) {
         let Ok(Some(run)) = self.task_store.find_run_by_terminal(core_id, address).await else {
             return;
         };
@@ -194,7 +201,7 @@ impl TaskCoordinator {
 
     pub(super) async fn handle_run_interruption(
         self: &Arc<Self>,
-        run_id: &str,
+        run_id: &RunId,
         prompt_text: &str,
         prompt_key: &str,
         request: RunRequest,
@@ -272,7 +279,7 @@ impl TaskCoordinator {
 
                 let ts = &self.task_store;
                 let del_input = InsertDelegatedInput {
-                    bot_id: bot.id.clone(),
+                    bot_id: task.bot_id.clone(),
                     task_id: task.id.clone(),
                     task_number: task.number,
                     run_id: Some(run.id.clone()),
@@ -288,7 +295,7 @@ impl TaskCoordinator {
                     self.core.emit_event(
                         "conversation_item",
                         rev,
-                        Some(&bot.id),
+                        Some(&task.bot_id),
                         &serde_json::json!({
                             "kind": "conversation_item",
                             "revision": rev,
@@ -300,7 +307,7 @@ impl TaskCoordinator {
                     self.core.emit_event(
                         "delegated_answer_updated",
                         rev2,
-                        Some(&bot.id),
+                        Some(&task.bot_id),
                         &serde_json::json!({
                             "kind": "delegated_answer_updated",
                             "revision": rev2,
@@ -330,8 +337,14 @@ impl TaskCoordinator {
                 });
                 add_release(&mut payload, releases.as_ref(), &request);
                 let intent_key = format!("{}:{prompt_key}:{rule_id}", run.id);
-                self.open_and_broadcast_card(&bot.id, "guardrail", &intent_key, payload, now_ms)
-                    .await;
+                self.open_and_broadcast_card(
+                    &task.bot_id,
+                    "guardrail",
+                    &intent_key,
+                    payload,
+                    now_ms,
+                )
+                .await;
             }
             RunInterruptionDecision::Question { prompt, options } => {
                 let mut payload = serde_json::json!({
@@ -364,15 +377,21 @@ impl TaskCoordinator {
                     }
                 }
                 let intent_key = format!("{}:{prompt_key}:question", run.id);
-                self.open_and_broadcast_card(&bot.id, "question", &intent_key, payload, now_ms)
-                    .await;
+                self.open_and_broadcast_card(
+                    &task.bot_id,
+                    "question",
+                    &intent_key,
+                    payload,
+                    now_ms,
+                )
+                .await;
             }
         }
     }
 
     pub async fn handle_run_failure(
         self: &Arc<Self>,
-        run_id: &str,
+        run_id: &RunId,
         reason: &str,
         detail: Option<&str>,
     ) {
@@ -447,17 +466,25 @@ impl TaskCoordinator {
             });
             let ts2 = &self.task_store;
 
-            let retry_turn_id = format!("retry_{}", run.id);
+            let Ok(retry_turn_id) = format!("retry_{}", run.id).parse() else {
+                return;
+            };
             let elapsed = (now_ms - run.started_at).max(1000);
             if let Ok(Some((item, _))) = ts2
-                .append_activity_entry(&bot.id, &retry_turn_id, activity_entry, elapsed, now_ms)
+                .append_activity_entry(
+                    &task.bot_id,
+                    &retry_turn_id,
+                    activity_entry,
+                    elapsed,
+                    now_ms,
+                )
                 .await
             {
                 let rev = self.core.next_revision();
                 self.core.emit_event(
                     "conversation_item",
                     rev,
-                    Some(&bot.id),
+                    Some(&task.bot_id),
                     &serde_json::json!({
                         "kind": "conversation_item",
                         "revision": rev,
@@ -510,12 +537,12 @@ impl TaskCoordinator {
             "runId": run.id,
         });
         let intent_key = format!("{}:error:{}", task.id, run.attempt);
-        self.open_and_broadcast_card(&bot.id, "error", &intent_key, payload, now_ms)
+        self.open_and_broadcast_card(&task.bot_id, "error", &intent_key, payload, now_ms)
             .await;
         self.refresh_active_lease().await;
     }
 
-    pub async fn handle_run_succeeded(self: &Arc<Self>, run_id: &str, summary: Option<&str>) {
+    pub async fn handle_run_succeeded(self: &Arc<Self>, run_id: &RunId, summary: Option<&str>) {
         let Ok(Some(run)) = self.task_store.get_run(run_id).await else {
             return;
         };
@@ -653,7 +680,7 @@ impl TaskCoordinator {
 
     pub(super) async fn open_and_broadcast_card(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         kind: &str,
         intent_key: &str,
         payload: Value,

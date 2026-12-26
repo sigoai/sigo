@@ -1,5 +1,6 @@
 //! Black-box contract tests for the `sigo-bots` public facade: Bot CRUD/materials with
 //! `FakeClock`, turn error cards, schema plan, and active-turn cancellation at durable checkpoints.
+use sigo_types::id::{BotId, CredentialId};
 
 mod common;
 
@@ -18,7 +19,6 @@ use sigo_protocol::bots::v1::{
 use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::BoxFuture;
-use sigo_types::id::BotId;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, UnixMs};
 use tokio_util::sync::CancellationToken;
@@ -49,12 +49,12 @@ impl ModelAccessPort for SlowModelAccess {
     ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
         Box::pin(async move {
             Ok(ResolvedModelTarget::HttpApi {
-                credential_id: "cred_1".to_owned(),
+                credential_id: "cred_1".parse().unwrap(),
                 provider: "openai".to_owned(),
                 protocol: "openai-completions".to_owned(),
                 base_url: self.base_url.clone(),
                 api_key: SecretString::new("test-key".to_owned()),
-                model_id: "test-model".to_owned(),
+                model_id: "test-model".parse().unwrap(),
             })
         })
     }
@@ -64,14 +64,14 @@ impl ModelAccessPort for SlowModelAccess {
         _cli_kind: &'a str,
         _summary: &'a str,
         _resets_at: Option<UnixMs>,
-        _affected_bot_ids: Vec<String>,
+        _affected_bot_ids: Vec<BotId>,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {})
     }
 
     fn report_credential_runtime_failure<'a>(
         &'a self,
-        _credential_id: &'a str,
+        _credential_id: &'a CredentialId,
         _status: &'a str,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {})
@@ -275,7 +275,7 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
     let store = BotsStore::open_in_state_dir(&state_dir).unwrap();
     let config = Config::new(
         &state_dir,
-        "env-drain",
+        "env-drain".parse().unwrap(),
         Some("Drain Mac".to_owned()),
         store,
         Arc::new(activity.clone()),
@@ -304,7 +304,11 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
         .unwrap();
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while state.turns.active_turn_json(&bot_id).is_empty() {
+    while state
+        .turns
+        .active_turn_json(&bot_id.parse().unwrap())
+        .is_empty()
+    {
         assert!(
             tokio::time::Instant::now() < deadline,
             "turn never became active"

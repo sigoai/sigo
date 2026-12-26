@@ -4,14 +4,14 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 use sigo_protocol::model_access::v1::{
-    CodingPlanReadiness, DetectedCliAgent, ModelCredentialSummary, ModelReadiness,
-    ModelReadinessFix, ModelSlotConfig, ModelSlotTarget, QuotaWindowState,
+    CodingPlanReadiness, DetectedCliAgent, ModelReadiness, ModelReadinessFix, QuotaWindowState,
 };
 
 use super::catalog::{
     CLI_SUBSCRIPTION_KINDS, brain_adapter_for_cli_kind, get_coding_plan_setup, get_model_provider,
     subscription_key_for_cli,
 };
+use super::store::{StoredCredential, StoredSlotTarget};
 
 /// Sanitized normalized model error matching `NormalizedModelError` in `@sigo/model-access/contract`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,19 +34,21 @@ fn checked_at_of(discovery: &[DetectedCliAgent]) -> Option<i64> {
 }
 
 fn resolve_slot_error(
-    target: &ModelSlotTarget,
+    target: &StoredSlotTarget,
     discovery: &[DetectedCliAgent],
-    credentials: &[ModelCredentialSummary],
+    credentials: &[StoredCredential],
     exhausted_subscriptions: &HashSet<String>,
 ) -> Option<&'static str> {
     match target.mode.as_str() {
         "byok_api" | "custom_https" => {
-            let credential = if target.credential_id.is_empty() {
+            let credential = if target.credential_id.is_none() {
                 credentials
                     .iter()
                     .find(|c| c.mode == target.mode && c.provider == target.provider)
             } else {
-                credentials.iter().find(|c| c.id == target.credential_id)
+                credentials
+                    .iter()
+                    .find(|c| Some(&c.id) == target.credential_id.as_ref())
             };
             let Some(cred) = credential else {
                 return Some("credential_rejected");
@@ -58,11 +60,7 @@ fn resolve_slot_error(
             }
         }
         "subscription_cli" => {
-            let cli_kind = if target.cli_kind.is_empty() {
-                "claude-code"
-            } else {
-                target.cli_kind.as_str()
-            };
+            let cli_kind = target.cli_kind.as_deref().unwrap_or("claude-code");
             if exhausted_subscriptions.contains(&subscription_key_for_cli(cli_kind)) {
                 return Some("limit_reached");
             }
@@ -142,9 +140,9 @@ fn open_model_settings_fix() -> ModelReadinessFix {
 
 fn fix_for(
     state: &str,
-    target: &ModelSlotTarget,
+    target: &StoredSlotTarget,
     quota_windows: &[QuotaWindowState],
-    credentials: &[ModelCredentialSummary],
+    credentials: &[StoredCredential],
 ) -> Option<ModelReadinessFix> {
     if state == "ready" {
         return None;
@@ -157,22 +155,36 @@ fn fix_for(
             guide_url: String::new(),
             has_resets_at: false,
             resets_at: 0,
-            credential_id: target.credential_id.clone(),
+            credential_id: target
+                .credential_id
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
             provider_name: String::new(),
             billing_url: String::new(),
         });
     }
     if state == "limit_reached" && (target.mode == "byok_api" || target.mode == "custom_https") {
-        let credential = if target.credential_id.is_empty() {
+        let credential = if target.credential_id.is_none() {
             credentials
                 .iter()
                 .find(|c| c.mode == target.mode && c.provider == target.provider)
         } else {
-            credentials.iter().find(|c| c.id == target.credential_id)
+            credentials
+                .iter()
+                .find(|c| Some(&c.id) == target.credential_id.as_ref())
         };
         let provider_def = credential.and_then(|c| get_model_provider(&c.provider));
-        let credential_id =
-            credential.map_or_else(|| target.credential_id.clone(), |c| c.id.clone());
+        let credential_id = credential.map_or_else(
+            || {
+                target
+                    .credential_id
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .unwrap_or_default()
+            },
+            |c| c.id.to_string(),
+        );
         return Some(ModelReadinessFix {
             kind: "add_credit".to_owned(),
             coding_plan: String::new(),
@@ -193,11 +205,7 @@ fn fix_for(
     if target.mode != "subscription_cli" || state == "no_model" {
         return Some(open_model_settings_fix());
     }
-    let coding_plan = if target.cli_kind.is_empty() {
-        "claude-code"
-    } else {
-        target.cli_kind.as_str()
-    };
+    let coding_plan = target.cli_kind.as_deref().unwrap_or("claude-code");
     let sub_key = subscription_key_for_cli(coding_plan);
     let resets_at = quota_windows
         .iter()
@@ -208,23 +216,13 @@ fn fix_for(
 
 /// Computes `ModelReadiness` for a Bot selection without performing I/O.
 pub(crate) fn bot_model_readiness(
-    selection: Option<&ModelSlotConfig>,
+    selection: Option<&StoredSlotTarget>,
     discovery: &[DetectedCliAgent],
-    credentials: &[ModelCredentialSummary],
+    credentials: &[StoredCredential],
     quota_windows: &[QuotaWindowState],
 ) -> ModelReadiness {
     let checked_at = checked_at_of(discovery);
-    let Some(selection) = selection else {
-        return ModelReadiness {
-            state: "no_model".to_owned(),
-            coding_plan: String::new(),
-            credential_id: String::new(),
-            fix: Some(open_model_settings_fix()),
-            has_checked_at: checked_at.is_some(),
-            checked_at: checked_at.unwrap_or(0),
-        };
-    };
-    let Some(target) = selection.brain.as_ref() else {
+    let Some(target) = selection else {
         return ModelReadiness {
             state: "no_model".to_owned(),
             coding_plan: String::new(),
@@ -244,16 +242,19 @@ pub(crate) fn bot_model_readiness(
     let state = resolve_slot_error(target, discovery, credentials, &exhausted).unwrap_or("ready");
 
     let coding_plan = if target.mode == "subscription_cli" {
-        if target.cli_kind.is_empty() {
-            "claude-code".to_owned()
-        } else {
-            target.cli_kind.clone()
-        }
+        target
+            .cli_kind
+            .clone()
+            .unwrap_or_else(|| "claude-code".to_owned())
     } else {
         String::new()
     };
     let credential_id = if target.mode == "byok_api" || target.mode == "custom_https" {
-        target.credential_id.clone()
+        target
+            .credential_id
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default()
     } else {
         String::new()
     };
@@ -271,25 +272,19 @@ pub(crate) fn bot_model_readiness(
 /// Computes readiness of all 3 coding plans in canonical order (`claude-code`, `codex`, `antigravity`).
 pub(crate) fn coding_plan_readiness(
     discovery: &[DetectedCliAgent],
-    credentials: &[ModelCredentialSummary],
+    credentials: &[StoredCredential],
     quota_windows: &[QuotaWindowState],
 ) -> Vec<CodingPlanReadiness> {
     CLI_SUBSCRIPTION_KINDS
         .iter()
         .map(|&coding_plan| {
-            let brain = ModelSlotTarget {
+            let brain = StoredSlotTarget {
                 mode: "subscription_cli".to_owned(),
                 provider: brain_adapter_for_cli_kind(coding_plan).to_owned(),
-                model_id: coding_plan.to_owned(),
-                credential_id: String::new(),
-                cli_kind: coding_plan.to_owned(),
-                effort: String::new(),
-            };
-            let synthetic = ModelSlotConfig {
-                bot_id: coding_plan.to_owned(),
-                brain: Some(brain.clone()),
-                routine_cheap: Some(brain),
-                updated_at: 0,
+                model_id: sigo_types::id::ModelId::from_static(coding_plan),
+                credential_id: None,
+                cli_kind: Some(coding_plan.to_owned()),
+                effort: None,
             };
             let display_name = get_coding_plan_setup(coding_plan)
                 .map_or(coding_plan, |s| s.display_name)
@@ -298,7 +293,7 @@ pub(crate) fn coding_plan_readiness(
                 coding_plan: coding_plan.to_owned(),
                 display_name,
                 readiness: Some(bot_model_readiness(
-                    Some(&synthetic),
+                    Some(&brain),
                     discovery,
                     credentials,
                     quota_windows,

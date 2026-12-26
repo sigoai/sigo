@@ -5,7 +5,7 @@ use super::{
     ExecuteConnectorToolResponse, FenceNonce, McpFrozenManifest, PolicyDecision, PolicyInput,
     StoredConnectionSecret, Trailer, UNREADABLE_CREDENTIAL, Value, bearer_token, diff_mcp_manifest,
     evaluate_connector_tool_access, exec_fail, find_first_party_tool, format_untrusted_mcp_output,
-    internal_err, invalid_request, is_valid_id, json, wrap_untrusted_content,
+    internal_err, invalid_request, json, wrap_untrusted_content,
 };
 
 impl ConnectorsServiceState {
@@ -14,11 +14,8 @@ impl ConnectorsServiceState {
         &self,
         req: ExecuteConnectorToolRequest,
     ) -> Result<ExecuteConnectorToolResponse, Trailer> {
-        if !is_valid_id(&req.bot_id)
-            || !is_valid_id(&req.connection_id)
-            || req.tool_name.is_empty()
-            || req.tool_name.len() > 160
-        {
+        let (bot_id, connection_id) = super::rpc::parse_tool_ids(&req)?;
+        if req.tool_name.is_empty() || req.tool_name.len() > 160 {
             return Err(invalid_request("Invalid execute tool request."));
         }
         let args: Value = if req.args_json.trim().is_empty() {
@@ -33,11 +30,8 @@ impl ConnectorsServiceState {
         };
 
         let (connection, grant) = async {
-            let conn = self.store.get_connection(&req.connection_id).await?;
-            let grant = self
-                .store
-                .get_grant(&req.bot_id, &req.connection_id)
-                .await?;
+            let conn = self.store.get_connection(&connection_id).await?;
+            let grant = self.store.get_grant(&bot_id, &connection_id).await?;
             Ok::<_, sigo_store::StoreError>((conn, grant))
         }
         .await
@@ -68,7 +62,7 @@ impl ConnectorsServiceState {
                     ),
                 ));
             };
-            if manifest.id != connection.connector_id {
+            if manifest.id != connection.connector_id.as_str() {
                 return Ok(exec_fail(
                     "denied",
                     "unknown_tool",
@@ -139,7 +133,10 @@ impl ConnectorsServiceState {
             let (compared_manifest, diff) = diff_mcp_manifest(&manifest, &live, now_ms);
             if diff.has_drift {
                 let to_save = compared_manifest.clone();
-                let _ = self.store.save_mcp_manifest(to_save, now_ms).await;
+                let _ = self
+                    .store
+                    .save_mcp_manifest(&connection_id, to_save, now_ms)
+                    .await;
             }
             let tool_entry = compared_manifest
                 .tools
@@ -173,7 +170,7 @@ impl ConnectorsServiceState {
         }
 
         let decision = evaluate_connector_tool_access(&PolicyInput {
-            bot_id: &req.bot_id,
+            bot_id: &bot_id,
             connection: &connection,
             grant: grant.as_ref(),
             tool_name: &req.tool_name,

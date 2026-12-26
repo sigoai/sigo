@@ -3,8 +3,9 @@ use super::{
     ConditionSourceError, ConditionTrigger, DEFAULT_CONDITION_POLL_INTERVAL_MS,
     MIN_ROUTINE_INTERVAL_MS, REPOSITORY_CONDITION_TIMEOUT, RoutineSummary, RoutineTrigger,
     RoutinesServiceState, Trailer, TriggerOneof, evaluate_condition_step, internal_err,
-    invalid_request, is_valid_bot_id, is_valid_routine_id, read_local_repository_condition,
+    invalid_request, read_local_repository_condition,
 };
+use sigo_types::id::{BotId, RoutineId};
 use sigo_types::patch::Patch;
 
 impl RoutinesServiceState {
@@ -13,26 +14,22 @@ impl RoutinesServiceState {
         req: CheckConditionsRequest,
     ) -> Result<CheckConditionsResponse, Trailer> {
         let _lease = self.activity.acquire_lease();
-        let bot_id = (!req.bot_id.is_empty()).then_some(req.bot_id.as_str());
-        let routine_id = (!req.routine_id.is_empty()).then_some(req.routine_id.as_str());
-        if let Some(bid) = bot_id
-            && !is_valid_bot_id(bid)
-        {
-            return Err(invalid_request("Invalid botId."));
-        }
-        if let Some(rid) = routine_id
-            && !is_valid_routine_id(rid)
-        {
-            return Err(invalid_request("Invalid routineId."));
-        }
-
+        let bot_id = (!req.bot_id.is_empty())
+            .then(|| req.bot_id.parse())
+            .transpose()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+        let routine_id = (!req.routine_id.is_empty())
+            .then(|| req.routine_id.parse())
+            .transpose()
+            .map_err(|_| invalid_request("Invalid routineId."))?;
         let now_ms = self.now_ms();
         let targets = self
-            .select_condition_targets(bot_id, routine_id, req.force, now_ms)
+            .select_condition_targets(bot_id.as_ref(), routine_id.as_ref(), req.force, now_ms)
             .await?;
 
         let mut checked = Vec::with_capacity(targets.len());
         for routine in targets {
+            let id: RoutineId = routine.id.parse().map_err(internal_err)?;
             let Some(RoutineTrigger {
                 trigger: Some(TriggerOneof::Condition(ref cond)),
             }) = routine.trigger
@@ -48,7 +45,7 @@ impl RoutinesServiceState {
 
             let previous = self
                 .store
-                .get_condition_state(&routine.id)
+                .get_condition_state(&id)
                 .await
                 .map_err(internal_err)?;
 
@@ -65,11 +62,11 @@ impl RoutinesServiceState {
                     failed_state.last_error = err.to_string().chars().take(1000).collect();
 
                     self.store
-                        .save_condition_state(&routine.id, failed_state, now_ms)
+                        .save_condition_state(&id, failed_state, now_ms)
                         .await
                         .map_err(internal_err)?;
                     self.store
-                        .set_next_run_at(&routine.id, Some(next_check_at), now_ms)
+                        .set_next_run_at(&id, Some(next_check_at), now_ms)
                         .await
                         .map_err(internal_err)?;
 
@@ -92,7 +89,7 @@ impl RoutinesServiceState {
             let next_state = evaluation.next_state.clone();
 
             self.store
-                .save_condition_state(&routine.id, next_state, now_ms)
+                .save_condition_state(&id, next_state, now_ms)
                 .await
                 .map_err(internal_err)?;
 
@@ -129,7 +126,7 @@ impl RoutinesServiceState {
                     .await?;
             } else {
                 self.store
-                    .set_next_run_at(&routine.id, Some(next_check_at), now_ms)
+                    .set_next_run_at(&id, Some(next_check_at), now_ms)
                     .await
                     .map_err(internal_err)?;
             }
@@ -153,8 +150,8 @@ impl RoutinesServiceState {
 
     async fn select_condition_targets(
         &self,
-        bot_id: Option<&str>,
-        routine_id: Option<&str>,
+        bot_id: Option<&BotId>,
+        routine_id: Option<&RoutineId>,
         force: bool,
         now_ms: i64,
     ) -> Result<Vec<RoutineSummary>, Trailer> {
@@ -194,7 +191,10 @@ impl RoutinesServiceState {
             let due = self.store.list_due_routines("condition", now_ms).await?;
             Ok((
                 match bot_id {
-                    Some(bid) => due.into_iter().filter(|r| r.bot_id == bid).collect(),
+                    Some(bid) => due
+                        .into_iter()
+                        .filter(|r| r.bot_id == bid.as_str())
+                        .collect(),
                     None => due,
                 },
                 true,

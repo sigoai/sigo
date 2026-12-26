@@ -3,6 +3,7 @@
 //! before its write-ahead record is saved (`docs/bot-durable-turn-state-machine.md` section 4).
 
 #![cfg(unix)]
+use sigo_types::id::{BotId, CredentialId, DecisionCardId, TurnId};
 
 mod common;
 
@@ -31,7 +32,6 @@ use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnecto
 use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_rpc::Trailer;
 use sigo_types::BoxFuture;
-use sigo_types::id::BotId;
 use sigo_types::time::UnixMs;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -71,7 +71,7 @@ impl ModelAccessPort for CliModelAccess {
                 adapter: "codex-app-server".to_owned(),
                 cli_kind: "codex".to_owned(),
                 executable_path: self.executable.to_string_lossy().into_owned(),
-                model_id: "gpt-5-codex".to_owned(),
+                model_id: "gpt-5-codex".parse().unwrap(),
                 effort: None,
             })
         })
@@ -82,14 +82,14 @@ impl ModelAccessPort for CliModelAccess {
         _cli_kind: &'a str,
         _summary: &'a str,
         _resets_at: Option<UnixMs>,
-        _affected_bot_ids: Vec<String>,
+        _affected_bot_ids: Vec<BotId>,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {})
     }
 
     fn report_credential_runtime_failure<'a>(
         &'a self,
-        _credential_id: &'a str,
+        _credential_id: &'a CredentialId,
         _status: &'a str,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {})
@@ -115,7 +115,7 @@ impl FakeConnectors {
 impl ConnectorsPort for FakeConnectors {
     fn bot_tools<'a>(
         &'a self,
-        _bot_id: &'a str,
+        _bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<BotConnectorTools, ConnectorsError>> {
         Box::pin(async move {
             let tool = |name: &str| BotConnectorTool {
@@ -129,7 +129,7 @@ impl ConnectorsPort for FakeConnectors {
                 }
                 .to_owned(),
                 route: BotConnectorToolRoute::FirstParty {
-                    connection_id: CONNECTION.to_owned(),
+                    connection_id: CONNECTION.parse().unwrap(),
                 },
             };
             Ok(BotConnectorTools {
@@ -179,7 +179,7 @@ struct Fixture {
     root: PathBuf,
     state: Arc<BotsServiceState>,
     connectors: Arc<FakeConnectors>,
-    bot_id: String,
+    bot_id: BotId,
 }
 
 async fn open_bots(root: &Path, connectors: &Arc<FakeConnectors>) -> Arc<BotsServiceState> {
@@ -187,7 +187,7 @@ async fn open_bots(root: &Path, connectors: &Arc<FakeConnectors>) -> Arc<BotsSer
     let port: Arc<dyn ConnectorsPort> = Arc::<FakeConnectors>::clone(connectors);
     let config = Config::new(
         &state_dir,
-        "env-approvals",
+        "env-approvals".parse().unwrap(),
         Some("Approval Mac".to_owned()),
         BotsStore::open_in_state_dir(&state_dir).unwrap(),
         Arc::new(FakeActivity::new()),
@@ -248,7 +248,9 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             .unwrap()
             .bot
             .expect("created bot")
-            .id;
+            .id
+            .parse()
+            .unwrap();
         Self {
             root,
             state,
@@ -257,28 +259,30 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
         }
     }
 
-    async fn send(&self) -> String {
+    async fn send(&self) -> TurnId {
         self.send_as("op_connector").await
     }
 
-    async fn send_as(&self, operation_id: &str) -> String {
+    async fn send_as(&self, operation_id: &str) -> TurnId {
         self.state
             .turns
             .send_message(SendBotMessageRequest {
-                bot_id: self.bot_id.clone(),
+                bot_id: self.bot_id.to_string(),
                 text: "File the checkout bug".to_owned(),
-                operation_id: operation_id.to_owned(),
+                operation_id: operation_id.to_string(),
                 untrusted_source: String::new(),
             })
             .await
             .unwrap()
             .turn_id
+            .parse()
+            .unwrap()
     }
 
     async fn bot(&self) -> GetBotResponse {
         self.state
             .get_bot(&GetBotRequest {
-                bot_id: self.bot_id.clone(),
+                bot_id: self.bot_id.to_string(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
             })
             .await
@@ -295,23 +299,23 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             .collect()
     }
 
-    async fn pending_guardrail(&self) -> String {
+    async fn pending_guardrail(&self) -> DecisionCardId {
         eventually("a pending guardrail card", async || {
             self.cards("guardrail")
                 .await
                 .into_iter()
                 .find(|card| card["status"] == "pending")
-                .map(|card| card["id"].as_str().unwrap().to_owned())
+                .map(|card| card["id"].as_str().unwrap().parse().unwrap())
         })
         .await
     }
 
-    async fn answer(&self, card_id: &str, answer: &str) -> AnswerDecisionCardResponse {
+    async fn answer(&self, card_id: &DecisionCardId, answer: &str) -> AnswerDecisionCardResponse {
         self.state
             .turns
             .answer_decision(AnswerDecisionCardRequest {
-                bot_id: self.bot_id.clone(),
-                card_id: card_id.to_owned(),
+                bot_id: self.bot_id.to_string(),
+                card_id: card_id.to_string(),
                 expected_version: 1,
                 answer_json: answer.to_owned(),
                 device_label: "Test".to_owned(),
@@ -320,7 +324,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             .unwrap()
     }
 
-    async fn turn_status(&self, turn_id: &str) -> String {
+    async fn turn_status(&self, turn_id: &TurnId) -> String {
         let store = self.state.turns.turn_store();
         store
             .get_turn(turn_id)
@@ -330,7 +334,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             .status
     }
 
-    async fn turn_reaches(&self, turn_id: &str, status: &str) {
+    async fn turn_reaches(&self, turn_id: &TurnId, status: &str) {
         eventually(&format!("turn status {status}"), async || {
             (self.turn_status(turn_id).await == status
                 && self.bot().await.active_turn_json.is_empty())
@@ -340,7 +344,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     }
 
     /// `(tool, status, result is an error)` for every write-ahead row of the turn.
-    async fn journal(&self, turn_id: &str) -> Vec<(String, String, Option<bool>)> {
+    async fn journal(&self, turn_id: &TurnId) -> Vec<(String, String, Option<bool>)> {
         self.state
             .turns
             .turn_store()
@@ -500,7 +504,7 @@ async fn approving_while_the_cli_is_still_finishing_runs_the_action_once() {
         .await
         .items
         .iter()
-        .filter(|item| item.kind == "assistant_message" && item.turn_id == turn_id)
+        .filter(|item| item.kind == "assistant_message" && item.turn_id == turn_id.as_str())
         .map(|item| item.payload_json.clone())
         .collect();
     assert_eq!(replies.len(), 1, "one turn gives one answer: {replies:?}");
@@ -542,10 +546,10 @@ async fn two_turns_asking_for_the_same_action_each_get_their_own_card() {
     let cards = fixture.cards("guardrail").await;
     assert_eq!(cards.len(), 2);
     for (index, card) in cards.iter().enumerate() {
-        let card_id = card["id"].as_str().unwrap();
+        let card_id: DecisionCardId = card["id"].as_str().unwrap().parse().unwrap();
         assert!(
             fixture
-                .answer(card_id, r#"{"decision":"approve"}"#)
+                .answer(&card_id, r#"{"decision":"approve"}"#)
                 .await
                 .ok
         );
@@ -653,7 +657,7 @@ fn first_then(first: &str, later: &str) -> String {
     )
 }
 
-async fn turn_tainted(fixture: &Fixture, turn_id: &str) -> bool {
+async fn turn_tainted(fixture: &Fixture, turn_id: &TurnId) -> bool {
     let store = fixture.state.turns.turn_store();
     store
         .get_turn(turn_id)
@@ -696,7 +700,7 @@ async fn a_clean_context_start_ends_the_taint_and_drops_the_old_conversation() {
         .state
         .turns
         .start_clean_context(StartCleanBotContextRequest {
-            bot_id: fixture.bot_id.clone(),
+            bot_id: fixture.bot_id.to_string(),
         })
         .await
         .unwrap();
@@ -724,7 +728,7 @@ async fn a_clean_context_start_waits_for_a_parked_turn() {
         .state
         .turns
         .start_clean_context(StartCleanBotContextRequest {
-            bot_id: fixture.bot_id.clone(),
+            bot_id: fixture.bot_id.to_string(),
         })
         .await
         .unwrap_err();
@@ -840,7 +844,7 @@ async fn an_approval_opened_before_the_upgrade_shows_its_whole_text_after_it() {
         "UPDATE bot_decision_cards SET payload_json =
            json_set(json_remove(payload_json, '$.fields'), '$.actionCommand', 'linear_cre')
          WHERE id = ?1",
-        [&card_id],
+        [card_id.as_str()],
     )
     .unwrap();
 

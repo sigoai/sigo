@@ -1,6 +1,8 @@
 //! Protobuf `sigo.routines.v1.RoutinesService` handlers, scheduler tick, condition runner,
 //! and Relay webhook ingestion/sync inside `sigo-runtime` (SIGO-850).
 
+use sigo_types::id::{BotId, DecisionCardId, EnvironmentId, RoutineId};
+
 use sigo_types::patch::Patch;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -24,7 +26,6 @@ use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
 use sigo_service_client::webhooks::SealedWebhookDeliveryJson;
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
-use sigo_types::id::{BotId, RoutineId};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, UnixMs, format_rfc3339_millis};
@@ -66,7 +67,7 @@ pub struct RoutineRuntimeSnapshot {
     pub due_now: bool,
     pub next_wake_at_ms: Option<i64>,
     pub has_webhook_endpoints: bool,
-    pub muted_bot_ids: Vec<String>,
+    pub muted_bot_ids: Vec<BotId>,
     pub pushable_outputs: Vec<PushableRoutineOutput>,
 }
 
@@ -76,13 +77,13 @@ pub type RoutineChangeHook = Arc<dyn Fn() + Send + Sync>;
 /// Shared state backing `sigo.routines.v1.RoutinesService` inside `sigo-runtime`.
 #[derive(Clone)]
 pub struct RoutinesServiceState {
-    environment_id: String,
+    environment_id: EnvironmentId,
     store: RoutineStore,
     clock: Arc<dyn Clock>,
     activity: Arc<dyn RoutineActivityPort>,
     bots: Arc<dyn BotDirectoryPort>,
     relay: RelayWebhookHttpClient,
-    pending_proposal_urls: Arc<Mutex<HashMap<String, (String, String)>>>,
+    pending_proposal_urls: Arc<Mutex<HashMap<DecisionCardId, (String, RoutineId)>>>,
     on_change: Arc<Mutex<Option<RoutineChangeHook>>>,
 }
 
@@ -109,28 +110,21 @@ impl RoutinesServiceState {
         self.clock.now().0
     }
 
-    pub fn environment_id(&self) -> &str {
+    pub fn environment_id(&self) -> &EnvironmentId {
         &self.environment_id
     }
 
     pub async fn list_routines_for_bot(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<Vec<RoutineSummary>, DomainError> {
-        let bot_id = BotId::try_from(bot_id.to_owned()).map_err(|err| {
-            DomainError::new(
-                ErrorKind::InvalidArgument,
-                codes::INVALID_REQUEST,
-                err.to_string(),
-            )
-        })?;
         self.store
-            .list_routines(Some(bot_id.as_str()))
+            .list_routines(Some(bot_id))
             .await
             .map_err(store_domain_error)
     }
 
-    pub async fn is_bot_routine_muted(&self, bot_id: &str) -> Result<bool, DomainError> {
+    pub async fn is_bot_routine_muted(&self, bot_id: &BotId) -> Result<bool, DomainError> {
         self.store
             .is_bot_muted(bot_id)
             .await
@@ -139,7 +133,7 @@ impl RoutinesServiceState {
 
     pub async fn webhook_endpoint_for_routine(
         &self,
-        routine_id: &str,
+        routine_id: &RoutineId,
     ) -> Result<Option<WebhookEndpointRecord>, DomainError> {
         self.store
             .get_webhook_endpoint_by_routine_id(routine_id)
@@ -179,7 +173,7 @@ impl RoutinesServiceState {
     pub async fn refresh_next_wake(&self) -> Option<i64> {
         let mut next = None;
         for (bot_id, wake_at) in self.store.list_scheduled_wakes().await.unwrap_or_default() {
-            if self.is_bot_active(&bot_id).await.unwrap_or(true) {
+            if self.bots.is_bot_active(&bot_id).await.unwrap_or(true) {
                 next = Some(next.map_or(wake_at, |current: i64| current.min(wake_at)));
             }
         }
@@ -192,9 +186,7 @@ impl RoutinesServiceState {
             return false;
         };
         for bot_id in bot_ids {
-            if let Ok(id) = BotId::try_from(bot_id)
-                && self.bots.is_bot_active(&id).await.unwrap_or(false)
-            {
+            if self.bots.is_bot_active(&bot_id).await.unwrap_or(false) {
                 return true;
             }
         }
@@ -244,7 +236,12 @@ impl RoutinesServiceState {
         }
     }
 
-    pub fn register_pending_proposal_url(&self, card_id: String, url: String, routine_id: String) {
+    pub fn register_pending_proposal_url(
+        &self,
+        card_id: DecisionCardId,
+        url: String,
+        routine_id: RoutineId,
+    ) {
         self.pending_proposal_urls
             .lock_unpoisoned()
             .insert(card_id, (url, routine_id));
@@ -254,18 +251,16 @@ impl RoutinesServiceState {
         &self,
         req: &ListRoutinesRequest,
     ) -> Result<ListRoutinesResponse, Trailer> {
-        let bot_id = (!req.bot_id.is_empty()).then_some(req.bot_id.as_str());
-        if let Some(bid) = bot_id
-            && !is_valid_bot_id(bid)
-        {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id = (!req.bot_id.is_empty())
+            .then(|| req.bot_id.parse())
+            .transpose()
+            .map_err(|_| invalid_request("Invalid botId."))?;
         let routines = self
             .store
-            .list_routines(bot_id)
+            .list_routines(bot_id.as_ref())
             .await
             .map_err(internal_err)?;
-        let notifications_muted = match bot_id {
+        let notifications_muted = match bot_id.as_ref() {
             Some(bid) => self.store.is_bot_muted(bid).await.map_err(internal_err)?,
             None => false,
         };
@@ -282,12 +277,13 @@ impl RoutinesServiceState {
         &self,
         req: &GetRoutineRequest,
     ) -> Result<GetRoutineResponse, Trailer> {
-        if !is_valid_routine_id(&req.routine_id) {
-            return Err(invalid_request("Invalid routineId."));
-        }
+        let routine_id = req
+            .routine_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid routineId."))?;
         let Some(routine) = self
             .store
-            .get_routine(&req.routine_id)
+            .get_routine(&routine_id)
             .await
             .map_err(internal_err)?
         else {
@@ -295,7 +291,7 @@ impl RoutinesServiceState {
         };
         let outputs = self
             .store
-            .list_recent_outputs(&routine.id, 10)
+            .list_recent_outputs(&routine_id, 10)
             .await
             .map_err(internal_err)?;
         Ok(GetRoutineResponse {
@@ -308,9 +304,10 @@ impl RoutinesServiceState {
         &self,
         req: CreateRoutineRequest,
     ) -> Result<CreateRoutineResponse, Trailer> {
-        if !is_valid_bot_id(&req.bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id = req
+            .bot_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId."))?;
         let name = req.name.trim();
         let name_len = name.chars().count();
         if name_len == 0 || name_len > MAX_ROUTINE_NAME_CHARS {
@@ -346,9 +343,11 @@ impl RoutinesServiceState {
             .ok_or_else(|| invalid_request("Routine trigger is required."))?;
 
         let now_ms = self.now_ms();
-        let routine_id = format!("rtn_{}", short_hex_12());
+        let routine_id = format!("rtn_{}", short_hex_12())
+            .parse()
+            .map_err(internal_err)?;
         let (resolved_trigger, one_time_webhook_url, webhook_upsert) = self
-            .resolve_trigger_for_create(&routine_id, &req.bot_id, trigger_input, now_ms)
+            .resolve_trigger_for_create(&routine_id, &bot_id, trigger_input, now_ms)
             .await?;
 
         let next_run_at =
@@ -357,7 +356,7 @@ impl RoutinesServiceState {
         let params = InsertRoutineParams {
             id: routine_id,
             environment_id: self.environment_id.clone(),
-            bot_id: req.bot_id,
+            bot_id,
             name: name.to_owned(),
             instructions: instructions.to_owned(),
             trigger: resolved_trigger,
@@ -387,16 +386,17 @@ impl RoutinesServiceState {
         &self,
         req: UpdateRoutineRequest,
     ) -> Result<UpdateRoutineResponse, Trailer> {
-        if !is_valid_routine_id(&req.routine_id) {
-            return Err(invalid_request("Invalid routineId."));
-        }
+        let routine_id = req
+            .routine_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid routineId."))?;
         if req.has_expected_version && req.expected_version == 0 {
             return Err(invalid_request("expectedVersion must be positive."));
         }
 
         let existing = self
             .store
-            .get_routine(&req.routine_id)
+            .get_routine(&routine_id)
             .await
             .map_err(internal_err)?
             .ok_or_else(routine_not_found)?;
@@ -478,7 +478,7 @@ impl RoutinesServiceState {
         let next_run_at = if next_trigger.is_some() || enabled.is_some() {
             Patch::Set(
                 initial_next_run_at(
-                    &existing.id,
+                    &routine_id,
                     effective_trigger,
                     effective_enabled,
                     UnixMs(now_ms),
@@ -490,7 +490,7 @@ impl RoutinesServiceState {
         };
 
         let params = UpdateRoutineParams {
-            routine_id: existing.id.clone(),
+            routine_id,
             expected_version: Some(if req.has_expected_version {
                 req.expected_version
             } else {
@@ -531,16 +531,17 @@ impl RoutinesServiceState {
         &self,
         req: &ToggleRoutineRequest,
     ) -> Result<ToggleRoutineResponse, Trailer> {
-        if !is_valid_routine_id(&req.routine_id) {
-            return Err(invalid_request("Invalid routineId."));
-        }
+        let routine_id = req
+            .routine_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid routineId."))?;
         if req.has_expected_version && req.expected_version == 0 {
             return Err(invalid_request("expectedVersion must be positive."));
         }
         let now_ms = self.now_ms();
         let Some(existing) = self
             .store
-            .get_routine(&req.routine_id)
+            .get_routine(&routine_id)
             .await
             .map_err(internal_err)?
         else {
@@ -551,11 +552,11 @@ impl RoutinesServiceState {
             .as_ref()
             .ok_or_else(|| internal_err("missing trigger"))?;
         let next_run_at =
-            initial_next_run_at(&existing.id, trigger, req.enabled, UnixMs(now_ms)).map(|t| t.0);
+            initial_next_run_at(&routine_id, trigger, req.enabled, UnixMs(now_ms)).map(|t| t.0);
         let res = self
             .store
             .update_routine(UpdateRoutineParams {
-                routine_id: existing.id,
+                routine_id,
                 expected_version: req.has_expected_version.then_some(req.expected_version),
                 name: None,
                 instructions: None,
@@ -586,16 +587,17 @@ impl RoutinesServiceState {
         &self,
         req: DeleteRoutineRequest,
     ) -> Result<DeleteRoutineResponse, Trailer> {
-        if !is_valid_routine_id(&req.routine_id) {
-            return Err(invalid_request("Invalid routineId."));
-        }
+        let routine_id = req
+            .routine_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid routineId."))?;
         if req.has_expected_version && req.expected_version == 0 {
             return Err(invalid_request("expectedVersion must be positive."));
         }
         let res = self
             .store
             .delete_routine(
-                &req.routine_id,
+                &routine_id,
                 req.has_expected_version.then_some(req.expected_version),
                 self.now_ms(),
             )
@@ -620,9 +622,10 @@ impl RoutinesServiceState {
         req: RunRoutineNowRequest,
     ) -> Result<RunRoutineNowResponse, Trailer> {
         let _lease = self.activity.acquire_lease();
-        if !is_valid_routine_id(&req.routine_id) {
-            return Err(invalid_request("Invalid routineId."));
-        }
+        let routine_id = req
+            .routine_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid routineId."))?;
         let custom_summary = if req.trigger_summary.is_empty() {
             None
         } else {
@@ -635,7 +638,7 @@ impl RoutinesServiceState {
 
         let routine = self
             .store
-            .get_routine(&req.routine_id)
+            .get_routine(&routine_id)
             .await
             .map_err(internal_err)?
             .ok_or_else(routine_not_found)?;
@@ -767,14 +770,6 @@ fn requires_hmac(routine: &RoutineSummary) -> bool {
         routine.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
         Some(TriggerOneof::Webhook(webhook)) if webhook.has_hmac_secret
     )
-}
-
-fn is_valid_bot_id(id: &str) -> bool {
-    BotId::try_from(id.to_owned()).is_ok()
-}
-
-fn is_valid_routine_id(id: &str) -> bool {
-    RoutineId::try_from(id.to_owned()).is_ok()
 }
 
 fn is_uuid_lower(value: &str) -> bool {

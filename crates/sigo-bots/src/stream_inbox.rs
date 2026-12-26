@@ -1,12 +1,13 @@
 //! The Bot Inbox of one `StreamBots` subscriber: what it already has, so that a frame carries only
 //! what changed (ADR-0095).
 
+use sigo_types::id::TaskId;
 use std::collections::{HashMap, HashSet};
 
 use sigo_protocol::bots::v1::BotInboxChange;
 
 /// Task ID and the JSON form of its entry, in Inbox order.
-pub(crate) type InboxEntries = Vec<(String, String)>;
+pub(crate) type InboxEntries = Vec<(TaskId, String)>;
 
 /// Events after which the Inbox can be different.
 pub(crate) fn changes_inbox(kind: &str) -> bool {
@@ -18,7 +19,7 @@ pub(crate) fn changes_inbox(kind: &str) -> bool {
 
 /// Entries that were sent on one stream, by task ID.
 #[derive(Debug, Default)]
-pub(crate) struct SentInbox(HashMap<String, String>);
+pub(crate) struct SentInbox(HashMap<TaskId, String>);
 
 impl SentInbox {
     /// Everything, for a snapshot.
@@ -33,11 +34,11 @@ impl SentInbox {
 
     /// What is different since the last call, or `None`.
     pub(crate) fn change(&mut self, entries: InboxEntries) -> Option<BotInboxChange> {
-        let present: HashSet<&str> = entries.iter().map(|(id, _)| id.as_str()).collect();
-        let mut removed_task_ids: Vec<String> = self
+        let present: HashSet<&TaskId> = entries.iter().map(|(id, _)| id).collect();
+        let mut removed_task_ids: Vec<TaskId> = self
             .0
             .keys()
-            .filter(|id| !present.contains(id.as_str()))
+            .filter(|id| !present.contains(id))
             .cloned()
             .collect();
         removed_task_ids.sort_unstable();
@@ -54,7 +55,10 @@ impl SentInbox {
         (!entries_json.is_empty() || !removed_task_ids.is_empty()).then_some(BotInboxChange {
             reset: false,
             entries_json,
-            removed_task_ids,
+            removed_task_ids: removed_task_ids
+                .into_iter()
+                .map(TaskId::into_inner)
+                .collect(),
         })
     }
 }
@@ -66,7 +70,7 @@ mod tests {
     fn entries(items: &[(&str, &str)]) -> InboxEntries {
         items
             .iter()
-            .map(|(id, json)| ((*id).to_owned(), (*json).to_owned()))
+            .map(|(id, json)| (id.parse().unwrap(), (*json).to_owned()))
             .collect()
     }
 

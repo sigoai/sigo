@@ -7,10 +7,11 @@ use super::{
     params, patch_delegated_in_activity_items_tx, query_bot_by_id, query_delegated_by_id,
     query_task_by_id, short_hex_12, sync_bot_task_counts_tx, truncate_preview, update_task_tx,
 };
+use sigo_types::id::{BotId, DelegatedAnswerId, RunId, TaskId, TurnId};
 use sigo_types::patch::Patch;
 
 impl TaskStore {
-    pub async fn list_tasks(&self, bot_id: Option<&str>) -> Result<Vec<BotTask>, StoreError> {
+    pub async fn list_tasks(&self, bot_id: Option<&BotId>) -> Result<Vec<BotTask>, StoreError> {
         let bot_id = bot_id.map(ToOwned::to_owned);
         let env_id = self.environment_id.clone();
         self.sqlite
@@ -25,7 +26,8 @@ impl TaskStore {
                  WHERE bot_id = ?1
                  ORDER BY number DESC",
                     )?;
-                    let rows = stmt.query_map(params![bid], |r| map_task_row(r, &env_id))?;
+                    let rows =
+                        stmt.query_map(params![bid.as_str()], |r| map_task_row(r, &env_id))?;
                     rows.collect::<Result<Vec<_>, _>>()
                         .map_err(StoreError::from)
                 } else {
@@ -45,7 +47,7 @@ impl TaskStore {
             .await
     }
 
-    pub async fn get_task(&self, task_id: &str) -> Result<Option<BotTask>, StoreError> {
+    pub async fn get_task(&self, task_id: &TaskId) -> Result<Option<BotTask>, StoreError> {
         let task_id = task_id.to_owned();
         let env_id = self.environment_id.clone();
         self.sqlite
@@ -63,7 +65,7 @@ impl TaskStore {
             let next_num: Option<u32> = tx
                 .query_row(
                     "SELECT next_task_number FROM bot_bots WHERE id = ?1",
-                    params![input.bot_id],
+                    params![input.bot_id.as_str()],
                     |r| r.get(0),
                 )
                 .optional()?;
@@ -73,9 +75,9 @@ impl TaskStore {
             let number = raw_num.max(1);
             tx.execute(
                 "UPDATE bot_bots SET next_task_number = ?1, updated_at = ?2 WHERE id = ?3",
-                params![number + 1, input.now_ms, input.bot_id],
+                params![number + 1, input.now_ms, input.bot_id.as_str()],
             )?;
-            let task_id = format!("task_{}", short_hex_12());
+            let task_id: TaskId = format!("task_{}", short_hex_12()).parse().map_err(std::io::Error::other)?;
             let criteria_json = serde_json::to_string(&input.acceptance_criteria)
                 .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
             tx.execute(
@@ -86,8 +88,8 @@ impl TaskStore {
                     pr_url, pr_label, read, created_at, updated_at, completed_at
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, 0, 0, ?8, NULL, NULL, NULL, NULL, NULL, 0, ?9, ?9, NULL)",
                 params![
-                    task_id,
-                    input.bot_id,
+                    task_id.as_str(),
+                    input.bot_id.as_str(),
                     number,
                     input.title,
                     input.source,
@@ -109,7 +111,7 @@ impl TaskStore {
 
     pub async fn update_task(
         &self,
-        task_id: &str,
+        task_id: &TaskId,
         patch: TaskPatch,
     ) -> Result<Option<(BotTask, BotSummary)>, StoreError> {
         let task_id = task_id.to_owned();
@@ -131,8 +133,8 @@ impl TaskStore {
     /// Atomically cancels a task, marks its active runs canceled, and supersedes its pending cards.
     pub async fn cancel_task(
         &self,
-        bot_id: &str,
-        task_id: &str,
+        bot_id: &BotId,
+        task_id: &TaskId,
         now_ms: i64,
     ) -> Result<Option<CancelTaskOutcome>, StoreError> {
         let bot_id = bot_id.to_owned();
@@ -151,7 +153,7 @@ impl TaskStore {
                     "UPDATE bot_runs
                  SET status = 'canceled', finished_at = ?1, exit_summary = 'Canceled by user'
                  WHERE task_id = ?2 AND status IN ('running', 'blocked')",
-                    params![now_ms, task_id],
+                    params![now_ms, task_id.as_str()],
                 )?;
                 let stale_reason =
                     format!("Expired · task #{} was canceled by you", existing.number);
@@ -196,18 +198,20 @@ impl TaskStore {
                 if query_bot_by_id(&tx, &input.bot_id)?.is_none() {
                     return Ok(None);
                 }
-                let del_id = format!("del_{}", short_hex_12());
+                let del_id: DelegatedAnswerId = format!("del_{}", short_hex_12())
+                    .parse()
+                    .map_err(std::io::Error::other)?;
                 tx.execute(
                     "INSERT INTO bot_delegated_answers (
                     id, bot_id, task_id, task_number, run_id, question, answer, policy_reason,
                     corrected, correction_text, corrected_at, created_at
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, NULL, NULL, ?9)",
                     params![
-                        del_id,
-                        input.bot_id,
-                        input.task_id,
+                        del_id.as_str(),
+                        input.bot_id.as_str(),
+                        input.task_id.as_str(),
                         input.task_number,
-                        input.run_id,
+                        input.run_id.as_ref().map(RunId::as_str),
                         input.question,
                         input.answer,
                         input.policy_reason,
@@ -217,7 +221,15 @@ impl TaskStore {
                 let delegated = query_delegated_by_id(&tx, &del_id)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("delegated missing")))?;
 
-                let turn_id = format!("run_{}", input.run_id.as_deref().unwrap_or(&input.task_id));
+                let turn_id: TurnId = format!(
+                    "run_{}",
+                    input
+                        .run_id
+                        .as_ref()
+                        .map_or(input.task_id.as_str(), |id| id.as_str())
+                )
+                .parse()
+                .map_err(std::io::Error::other)?;
                 let entry = serde_json::json!({
                     "kind": "delegated_answer",
                     "id": format!("act_{}", short_hex_12()),
@@ -256,8 +268,8 @@ impl TaskStore {
     /// Appends a standalone `activity_summary` item with a single activity entry (e.g. `task_event`).
     pub async fn append_activity_entry(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         entry: Value,
         duration_ms: i64,
         now_ms: i64,
@@ -296,7 +308,7 @@ impl TaskStore {
 
     pub async fn list_delegated_answers(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<Vec<BotDelegatedAnswer>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
@@ -308,7 +320,7 @@ impl TaskStore {
                  WHERE bot_id = ?1
                  ORDER BY created_at DESC",
                 )?;
-                let rows = stmt.query_map(params![bot_id], map_delegated_row)?;
+                let rows = stmt.query_map(params![bot_id.as_str()], map_delegated_row)?;
                 rows.collect::<Result<Vec<_>, _>>()
                     .map_err(StoreError::from)
             })
@@ -317,7 +329,7 @@ impl TaskStore {
 
     pub async fn get_delegated_answer(
         &self,
-        delegated_answer_id: &str,
+        delegated_answer_id: &DelegatedAnswerId,
     ) -> Result<Option<BotDelegatedAnswer>, StoreError> {
         let id = delegated_answer_id.to_owned();
         self.sqlite
@@ -328,8 +340,8 @@ impl TaskStore {
     /// Marks a delegated answer corrected and patches its embedded `activity_summary` item.
     pub async fn correct_delegated_answer(
         &self,
-        bot_id: &str,
-        delegated_answer_id: &str,
+        bot_id: &BotId,
+        delegated_answer_id: &DelegatedAnswerId,
         correction_text: &str,
         now_ms: i64,
     ) -> Result<Option<CorrectDelegatedOutcome>, StoreError> {
@@ -349,7 +361,7 @@ impl TaskStore {
                     "UPDATE bot_delegated_answers
                  SET corrected = 1, correction_text = ?1, corrected_at = ?2
                  WHERE id = ?3",
-                    params![correction_text, now_ms, delegated_answer_id],
+                    params![correction_text, now_ms, delegated_answer_id.as_str()],
                 )?;
                 let updated = query_delegated_by_id(&tx, &delegated_answer_id)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("delegated missing")))?;
@@ -374,7 +386,7 @@ impl TaskStore {
     /// Updates a Bot's `autonomy_level` and/or `guardrails_json`.
     pub async fn update_bot_policy(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         autonomy_level: Option<&str>,
         guardrails: Option<&[BotGuardrailRule]>,
         now_ms: i64,
@@ -426,7 +438,7 @@ impl TaskStore {
                      guardrails_json = COALESCE(?2, guardrails_json),
                      updated_at = ?3
                  WHERE id = ?4",
-                    params![autonomy_level, guardrails_json, now_ms, bot_id],
+                    params![autonomy_level, guardrails_json, now_ms, bot_id.as_str()],
                 )?;
                 let bot = query_bot_by_id(&tx, &bot_id)?;
                 tx.commit()?;
@@ -440,7 +452,7 @@ impl TaskStore {
     /// recomputes Bot task counts atomically.
     pub async fn open_task_decision_card(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         kind: &str,
         intent_key: &str,
         payload: Value,
@@ -485,7 +497,7 @@ impl TaskStore {
                     if let Some(ref tid) = task_id {
                         updated_task = update_task_tx(
                             &tx,
-                            tid,
+                            &tid.parse().map_err(std::io::Error::other)?,
                             &TaskPatch {
                                 status: Some("needs_you".to_owned()),
                                 waiting_reason: Patch::Set(None),
@@ -543,7 +555,7 @@ impl TaskStore {
     /// Appends a quoted reply `user_message` item for a DecisionCard without starting a brain turn.
     pub async fn append_decision_reply_item(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         card: &DecisionCardView,
         text: &str,
         now_ms: i64,
@@ -564,7 +576,9 @@ impl TaskStore {
                 if query_bot_by_id(&tx, &bot_id)?.is_none() {
                     return Ok(None);
                 }
-                let turn_id = format!("turn_{}", short_hex_12());
+                let turn_id: TurnId = format!("turn_{}", short_hex_12())
+                    .parse()
+                    .map_err(std::io::Error::other)?;
                 let mut payload = serde_json::json!({
                     "kind": "user_message",
                     "turnId": turn_id,

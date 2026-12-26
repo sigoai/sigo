@@ -1,4 +1,7 @@
 //! Port adapters wiring `sigo-bots` and the four capability crates to the Runtime shell.
+use sigo_types::id::{
+    BotId, CredentialId, DecisionCardId, EnvironmentId, RoutineId, RoutineProposalId, TurnId,
+};
 
 use std::sync::Arc;
 
@@ -24,7 +27,6 @@ use sigo_skills::{
 use sigo_store::StoreError;
 use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
-use sigo_types::id::BotId;
 use sigo_types::time::UnixMs;
 
 use crate::namespace::Namespace;
@@ -101,7 +103,7 @@ impl ModelAccessPort for ModelAccessAdapter {
         cli_kind: &'a str,
         summary: &'a str,
         resets_at: Option<UnixMs>,
-        affected_bot_ids: Vec<String>,
+        affected_bot_ids: Vec<BotId>,
     ) -> BoxFuture<'a, ()> {
         Box::pin(self.state.report_cli_quota_exhausted(
             cli_kind,
@@ -113,7 +115,7 @@ impl ModelAccessPort for ModelAccessAdapter {
 
     fn report_credential_runtime_failure<'a>(
         &'a self,
-        credential_id: &'a str,
+        credential_id: &'a CredentialId,
         status: &'a str,
     ) -> BoxFuture<'a, ()> {
         Box::pin(
@@ -143,31 +145,31 @@ impl SkillsAdapter {
 impl SkillsPort for SkillsAdapter {
     fn bind_preset_official_skill<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
         preset: &'a str,
     ) -> BoxFuture<'a, ()> {
         Box::pin(self.state.bind_preset_official_skill(bot_id, preset))
     }
 
-    fn delete_bot_bindings<'a>(&'a self, bot_id: &'a str) -> BoxFuture<'a, ()> {
+    fn delete_bot_bindings<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()> {
         Box::pin(self.state.delete_bot_bindings(bot_id))
     }
 
     fn preprocess_user_message<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
         text: &'a str,
     ) -> BoxFuture<'a, Option<PreprocessedSkillMessage>> {
         Box::pin(self.state.preprocess_user_message(bot_id, text))
     }
 
-    fn prompt_section_for_bot<'a>(&'a self, bot_id: &'a str) -> BoxFuture<'a, Option<String>> {
+    fn prompt_section_for_bot<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, Option<String>> {
         Box::pin(self.state.prompt_section_for_bot(bot_id))
     }
 
     fn execute_read_skill<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
         args: &'a serde_json::Value,
     ) -> BoxFuture<'a, ExecutedSkillTool> {
         Box::pin(self.state.execute_read_skill(bot_id, args))
@@ -175,8 +177,8 @@ impl SkillsPort for SkillsAdapter {
 
     fn execute_save_skill<'a>(
         &'a self,
-        bot_id: &'a str,
-        turn_id: &'a str,
+        bot_id: &'a BotId,
+        turn_id: &'a TurnId,
         tainted: bool,
         args: &'a serde_json::Value,
     ) -> BoxFuture<'a, ExecutedSkillTool> {
@@ -201,7 +203,7 @@ impl ConnectorsAdapter {
 impl ConnectorsPort for ConnectorsAdapter {
     fn bot_tools<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<BotConnectorTools, ConnectorsError>> {
         Box::pin(self.state.bot_tools(bot_id))
     }
@@ -228,42 +230,42 @@ impl RoutinesAdapter {
 impl RoutinesPort for RoutinesAdapter {
     fn list_routines_for_bot<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<Vec<RoutineSummary>, DomainError>> {
         Box::pin(self.state.list_routines_for_bot(bot_id))
     }
 
     fn is_bot_routine_muted<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<bool, DomainError>> {
         Box::pin(self.state.is_bot_routine_muted(bot_id))
     }
 
     fn webhook_endpoint_for_routine<'a>(
         &'a self,
-        routine_id: &'a str,
+        routine_id: &'a RoutineId,
     ) -> BoxFuture<'a, Result<Option<WebhookEndpointRecord>, DomainError>> {
         Box::pin(self.state.webhook_endpoint_for_routine(routine_id))
     }
 
     fn apply_proposal_by_card_id<'a>(
         &'a self,
-        card_id: &'a str,
+        card_id: &'a DecisionCardId,
     ) -> BoxFuture<'a, Result<(), AutomationError>> {
         Box::pin(async move { self.state.apply_proposal_by_card_id(card_id).await })
     }
 
-    fn reject_proposal_by_card_id<'a>(&'a self, card_id: &'a str) -> BoxFuture<'a, ()> {
+    fn reject_proposal_by_card_id<'a>(&'a self, card_id: &'a DecisionCardId) -> BoxFuture<'a, ()> {
         Box::pin(self.state.reject_proposal_by_card_id(card_id))
     }
 
     fn propose_create_from_tool<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
         args: &'a serde_json::Value,
         open_card: &'a ProposalCardOpener<'_>,
-    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+    ) -> BoxFuture<'a, Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>> {
         Box::pin(self.state.propose_create_from_tool(bot_id, args, open_card))
     }
 
@@ -271,7 +273,7 @@ impl RoutinesPort for RoutinesAdapter {
         &'a self,
         args: &'a serde_json::Value,
         open_card: &'a ProposalCardOpener<'_>,
-    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+    ) -> BoxFuture<'a, Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>> {
         Box::pin(self.state.propose_update_from_tool(args, open_card))
     }
 
@@ -279,17 +281,17 @@ impl RoutinesPort for RoutinesAdapter {
         &'a self,
         args: &'a serde_json::Value,
         open_card: &'a ProposalCardOpener<'_>,
-    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+    ) -> BoxFuture<'a, Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>> {
         Box::pin(self.state.propose_delete_from_tool(args, open_card))
     }
 
     fn import_migration_routines_tx(
         &self,
         tx: &rusqlite::Connection,
-        env_id: &str,
-        bot_id: &str,
+        env_id: &EnvironmentId,
+        bot_id: &BotId,
         bundle: &BotRoutinesMigrationBundle,
-        prepared_keys: &std::collections::HashMap<String, PreparedWebhookKeys>,
+        prepared_keys: &std::collections::HashMap<RoutineId, PreparedWebhookKeys>,
         timestamp: i64,
     ) -> Result<Vec<RepointedWebhookRoute>, StoreError> {
         self.state.import_migration_routines_tx(

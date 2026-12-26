@@ -453,12 +453,12 @@ fn exported_credentials_redact_secrets_and_errors_project_to_domain_error() {
     assert!(rendered.contains("[REDACTED]"), "{rendered}");
 
     let target = ResolvedModelTarget::HttpApi {
-        credential_id: "cred_1".to_owned(),
+        credential_id: "cred_1".parse().unwrap(),
         provider: "openai".to_owned(),
         protocol: "openai-completions".to_owned(),
         base_url: "http://127.0.0.1".to_owned(),
         api_key: sentinel.to_owned().into(),
-        model_id: "m".to_owned(),
+        model_id: "m".parse().unwrap(),
     };
     let rendered = format!("{target:?} {target:#?}");
     assert!(!rendered.contains(sentinel), "{rendered}");

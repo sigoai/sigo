@@ -11,16 +11,16 @@ use sigo_protocol::model_access::v1::{
     DetectCliAgentsResponse, DetectedCliAgent, DisconnectCredentialRequest,
     DisconnectCredentialResponse, DiscoverCustomModelsRequest, DiscoverCustomModelsResponse,
     GetCredentialBalanceRequest, GetCredentialBalanceResponse, GetOverviewRequest,
-    GetOverviewResponse, GetQuotaRequest, GetQuotaResponse, ModelAccessService,
-    ModelCredentialSummary, ModelSlotTarget, RecheckCredentialRequest, RecheckCredentialResponse,
-    ReplaceCredentialRequest, ReplaceCredentialResponse, ReportQuotaRequest, ReportQuotaResponse,
+    GetOverviewResponse, GetQuotaRequest, GetQuotaResponse, ModelAccessService, ModelSlotTarget,
+    RecheckCredentialRequest, RecheckCredentialResponse, ReplaceCredentialRequest,
+    ReplaceCredentialResponse, ReportQuotaRequest, ReportQuotaResponse,
     StartCodingPlanSignInRequest, StartCodingPlanSignInResponse, UpdateSlotsRequest,
     UpdateSlotsResponse,
 };
 use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer};
 use sigo_store::SqliteStore;
 use sigo_types::error::codes;
-use sigo_types::id::BotId;
+use sigo_types::id::{BotId, CredentialId, ModelId};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, UnixMs};
@@ -44,7 +44,8 @@ use super::readiness::{NormalizedModelError, bot_model_readiness, coding_plan_re
 use super::sign_in::{SignInError, start_coding_plan_sign_in};
 use super::store::{
     DisconnectCredentialOutcome, ModelAccessStore, ModelStoreError, ReplaceCredentialSecretInput,
-    SaveCredentialInput, UpdateCredentialCheckInput, UpsertQuotaWindowInput,
+    SaveCredentialInput, StoredCredential, StoredSlotTarget, UpdateCredentialCheckInput,
+    UpsertQuotaWindowInput,
 };
 use crate::config::{ActivityPort, BotExistsPort, Config, WorkbenchCall};
 use crate::error::{ModelAccessError, ModelAccessHttpError, ModelTargetError};
@@ -70,16 +71,16 @@ pub enum ResolvedModelTarget {
         adapter: String,
         cli_kind: String,
         executable_path: String,
-        model_id: String,
+        model_id: ModelId,
         effort: Option<String>,
     },
     HttpApi {
-        credential_id: String,
+        credential_id: CredentialId,
         provider: String,
         protocol: String,
         base_url: String,
         api_key: SecretString,
-        model_id: String,
+        model_id: ModelId,
     },
 }
 
@@ -105,7 +106,7 @@ impl ModelAccessServiceState {
         bots: Arc<dyn BotExistsPort>,
         activity: Arc<dyn ActivityPort>,
     ) -> Result<Self, ModelAccessError> {
-        let environment_id = config.environment_id.as_str().to_owned();
+        let environment_id = config.environment_id;
         let store = ModelAccessStore::open(sqlite, &config.state_dir, environment_id).await?;
         let state = Self {
             store,
@@ -141,12 +142,7 @@ impl ModelAccessServiceState {
         &self,
         bot_id: &BotId,
     ) -> sigo_protocol::model_access::v1::ModelReadiness {
-        let selection = self
-            .store
-            .get_bot_model(bot_id.as_str())
-            .await
-            .ok()
-            .flatten();
+        let selection = self.store.get_bot_model(bot_id).await.ok().flatten();
         let discovery = self
             .store
             .list_cli_detections()
@@ -160,7 +156,12 @@ impl ModelAccessServiceState {
             .await
             .ok()
             .unwrap_or_default();
-        bot_model_readiness(selection.as_ref(), &discovery, &credentials, &quota_windows)
+        bot_model_readiness(
+            selection.as_ref().and_then(|s| s.brain.as_ref()),
+            &discovery,
+            &credentials,
+            &quota_windows,
+        )
     }
 
     /// Auto-assigns the first ready Coding coding_plan to a newly created Bot (ADR-0057 / SIGO-638).
@@ -175,26 +176,20 @@ impl ModelAccessServiceState {
             return;
         };
         for &cli_kind in CLI_SUBSCRIPTION_KINDS {
-            let brain = ModelSlotTarget {
+            let brain = StoredSlotTarget {
                 mode: "subscription_cli".to_owned(),
                 provider: brain_adapter_for_cli_kind(cli_kind).to_owned(),
-                model_id: CODING_PLAN_DEFAULT_MODEL_ID.to_owned(),
-                credential_id: String::new(),
-                cli_kind: cli_kind.to_owned(),
-                effort: String::new(),
-            };
-            let synthetic = sigo_protocol::model_access::v1::ModelSlotConfig {
-                bot_id: bot_id.as_str().to_owned(),
-                brain: Some(brain.clone()),
-                routine_cheap: None,
-                updated_at: 0,
+                model_id: ModelId::from_static(CODING_PLAN_DEFAULT_MODEL_ID),
+                credential_id: None,
+                cli_kind: Some(cli_kind.to_owned()),
+                effort: None,
             };
             let readiness =
-                bot_model_readiness(Some(&synthetic), &discovery, &credentials, &quota_windows);
+                bot_model_readiness(Some(&brain), &discovery, &credentials, &quota_windows);
             if readiness.state == "ready" {
                 let _ = self
                     .store
-                    .upsert_bot_model(bot_id.as_str(), &brain, None, self.clock.now().0)
+                    .upsert_bot_model(bot_id, &brain, None, self.clock.now().0)
                     .await;
                 return;
             }
@@ -208,17 +203,13 @@ impl ModelAccessServiceState {
     ) -> Result<ResolvedModelTarget, ModelTargetError> {
         let selection = self
             .store
-            .get_bot_model(bot_id.as_str())
+            .get_bot_model(bot_id)
             .await?
             .ok_or(ModelTargetError::NoModel)?;
         let brain = selection.brain.ok_or(ModelTargetError::NoBrainSlot)?;
         match brain.mode.as_str() {
             "subscription_cli" => {
-                let cli_kind = if brain.cli_kind.is_empty() {
-                    "claude-code".to_owned()
-                } else {
-                    brain.cli_kind.clone()
-                };
+                let cli_kind = brain.cli_kind.unwrap_or_else(|| "claude-code".to_owned());
                 let adapter = if brain.provider.is_empty() {
                     brain_adapter_for_cli_kind(&cli_kind).to_owned()
                 } else {
@@ -236,19 +227,19 @@ impl ModelAccessServiceState {
                     adapter,
                     cli_kind,
                     executable_path: agent.executable_path.clone(),
-                    model_id: coding_plan_model_id(&brain.model_id).to_owned(),
-                    effort: (!brain.effort.is_empty()).then(|| brain.effort.clone()),
+                    model_id: coding_plan_model_id(brain.model_id),
+                    effort: brain.effort,
                 })
             }
             "byok_api" | "custom_https" => {
-                let cred = if brain.credential_id.is_empty() {
+                let cred = if let Some(id) = &brain.credential_id {
+                    self.store.get_credential(id).await?
+                } else {
                     self.store
                         .list_credentials()
                         .await?
                         .into_iter()
                         .find(|c| c.mode == brain.mode && c.provider == brain.provider)
-                } else {
-                    self.store.get_credential(&brain.credential_id).await?
                 }
                 .ok_or(ModelTargetError::CredentialNotFound)?;
                 let api_key = match self.store.read_decrypted_secret(&cred.id).await? {
@@ -319,8 +310,12 @@ impl ModelAccessServiceState {
 
     /// Marks an API credential unhealthy (`invalid_key` or `out_of_credit`) after a live turn
     /// receives an authentication or billing failure, then notifies open clients immediately.
-    pub async fn report_credential_runtime_failure(&self, credential_id: &str, status: &str) {
-        if credential_id.is_empty() || !matches!(status, "invalid_key" | "out_of_credit") {
+    pub async fn report_credential_runtime_failure(
+        &self,
+        credential_id: &CredentialId,
+        status: &str,
+    ) {
+        if !matches!(status, "invalid_key" | "out_of_credit") {
             return;
         }
         let now = self.clock.now().0;
@@ -414,17 +409,10 @@ impl ModelAccessServiceState {
         }));
     }
 
-    async fn check_bot_exists(&self, bot_id: &str) -> Result<(), Trailer> {
-        let Ok(bot_id) = BotId::try_from(bot_id.to_owned()) else {
-            return Err(Trailer::error(
-                StatusCode::NotFound,
-                codes::BOT_NOT_FOUND,
-                "Bot not found.",
-            ));
-        };
+    async fn check_bot_exists(&self, bot_id: &BotId) -> Result<(), Trailer> {
         let exists = self
             .bots
-            .bot_exists(&bot_id)
+            .bot_exists(bot_id)
             .await
             .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?;
         if !exists {
@@ -440,27 +428,27 @@ impl ModelAccessServiceState {
 
 async fn find_slot_model_id_for_credential(
     store: &ModelAccessStore,
-    credential_id: &str,
-) -> Option<String> {
+    credential_id: &CredentialId,
+) -> Option<ModelId> {
     let models = store.list_bot_models().await.ok()?;
     for config in models {
         if let Some(ref b) = config.brain
-            && b.credential_id == credential_id
-            && !b.model_id.trim().is_empty()
+            && b.credential_id.as_ref() == Some(credential_id)
+            && !b.model_id.as_str().trim().is_empty()
         {
-            return Some(b.model_id.trim().to_owned());
+            return b.model_id.as_str().trim().parse().ok();
         }
         if let Some(ref r) = config.routine_cheap
-            && r.credential_id == credential_id
-            && !r.model_id.trim().is_empty()
+            && r.credential_id.as_ref() == Some(credential_id)
+            && !r.model_id.as_str().trim().is_empty()
         {
-            return Some(r.model_id.trim().to_owned());
+            return r.model_id.as_str().trim().parse().ok();
         }
     }
     None
 }
 
-fn validate_slot_target(target: &ModelSlotTarget) -> Result<(), Trailer> {
+fn validate_slot_target(target: ModelSlotTarget) -> Result<StoredSlotTarget, Trailer> {
     if !is_valid_mode(&target.mode)
         || target.provider.trim().is_empty()
         || target.provider.len() > 120
@@ -476,7 +464,9 @@ fn validate_slot_target(target: &ModelSlotTarget) -> Result<(), Trailer> {
     if !target.effort.is_empty() && !is_valid_effort(&target.effort) {
         return Err(invalid_request("Invalid effort in model slot target."));
     }
-    Ok(())
+    target
+        .try_into()
+        .map_err(|_| invalid_request("Invalid model slot target."))
 }
 
 fn model_error_trailer(error: NormalizedModelError) -> Trailer {
