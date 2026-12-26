@@ -318,7 +318,7 @@ impl RpcAuthorizer for Everybody {
 
 /// The Host daemon's Chat service around one terminal, with the homes of the agents in `home`.
 pub struct Service {
-    client: ChatServiceClient,
+    pub client: ChatServiceClient,
     terminal: Arc<OneTerminal>,
     pub home: Folder,
 }
@@ -356,6 +356,16 @@ impl Service {
             terminal,
             home,
         }
+    }
+
+    pub async fn caller_context(&self) -> (sigo_conversations::CallerContext, Option<u64>) {
+        let paths = AdapterPaths::new(self.home.join("claude"), self.home.join("reports"));
+        let input = NativeCallerInput {
+            account_id: Some("account".parse().unwrap()),
+            service_origin: Some("https://service.example".to_owned()),
+            ..Default::default()
+        };
+        sigo_conversations::caller_context(self.terminal.as_ref(), &paths, input).await
     }
 
     /// What core says about the terminal from now on.
@@ -398,7 +408,7 @@ impl Service {
     }
 }
 
-fn the_terminal() -> WireTerminal {
+pub fn the_terminal() -> WireTerminal {
     WireTerminal {
         environment_id: "environment".to_owned(),
         core_id: "core".to_owned(),

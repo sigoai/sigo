@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use sigo_protocol::chat::v1::{ChatCommand, ChatCommandKind, ChatCommandSource};
+use crate::chat::{ChatCommand, ChatCommandKind, ChatCommandSource};
 
 use crate::claude::transcript::cut_ellipsis;
 use crate::query::QueryFailed;
@@ -30,8 +30,8 @@ pub(crate) fn entry(
         name,
         description: cut_ellipsis(&one_line(description), DESCRIPTION_CHARS),
         hint: cut_ellipsis(&one_line(hint), HINT_CHARS),
-        kind: kind as i32,
-        source: source as i32,
+        kind,
+        source,
         aliases: Vec::new(),
     })
 }

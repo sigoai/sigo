@@ -17,6 +17,7 @@ sigo-protocol.workspace = true
 sigo-rpc.workspace = true
 sigo-store.workspace = true
 sigo-types.workspace = true
+thiserror.workspace = true
 tokio = { workspace = true, features = [
   "io-util",
   "macros",

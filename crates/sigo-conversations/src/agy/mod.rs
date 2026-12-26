@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
+use crate::chat::ChatChoice;
 use serde_json::Value;
-use sigo_protocol::chat::v1::ChatChoice;
 
 use self::resolve::{
     agy_transcript_path, detect_agy_version, find_agy_lock_for_pid, resolve_agy_binary, run_agy,
@@ -86,7 +86,7 @@ fn find(terminal: &TerminalFacts, paths: &AdapterPaths, stops: &CancellationToke
     };
     let path = agy_transcript_path(&paths.agy_home, &conversation_id);
     Found::Open(Box::new(Conversation {
-        id,
+        id: conversation_id,
         started_at: 0,
         source: Source {
             path: path.clone(),

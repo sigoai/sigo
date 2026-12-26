@@ -2,34 +2,31 @@
 //!
 //! Every action looks again before it presses a key, so an answer to something that is gone fails.
 
-use sigo_types::id::{ChatPanelId, ChatRequestId, ChatSendId};
+use sigo_types::id::{ChatPanelId, ChatRequestId, ChatRowId, ChatSendId, CliSessionId};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::ChatTerminal;
-use herdr_client::types::AgentStatusState;
-use sigo_protocol::chat::v1::{
-    ChatAnswered, ChatAsking, ChatChoice, ChatDetail, ChatIdle, ChatNotStarted, ChatPanel,
-    ChatQuestionAnswer, ChatRefusal, ChatRefusalCode, ChatRequest, ChatRow, ChatSetting,
-    ChatStatus, ChatUnavailable, ChatUnavailableReason, ChatWorking, chat_row::Kind,
-    chat_service_press_request::Input, chat_status::Phase as StatusPhase,
+use crate::chat::{
+    ChatAnswered, ChatChoice, ChatDetail, ChatPanel, ChatQuestionAnswer, ChatRefusal,
+    ChatRefusalCode, ChatRequest, ChatRow, ChatUnavailableReason, Input, Kind,
 };
+use herdr_client::types::AgentStatusState;
 use tokio::time::{Instant, sleep};
 
 use crate::adapter::{Adapter, AdapterPaths, Change, Choices, Setting, TerminalFacts, adapter};
 use crate::constants::may_be_typed;
 use crate::fold::{Folded, with_images};
 use crate::keys::{Miss, Seat, still_there};
-use crate::limits::{Reading, to_chat};
+use crate::limits::Reading;
 use crate::lists::Lists;
 use crate::look::{Hint, Look, same_words};
 use crate::paint::Screen;
 use crate::phase::{self, Phase};
 use crate::ports::{InputFailure, TerminalPort};
 use crate::query::Queries;
-use crate::updates::Snapshot;
 use crate::words::now_ms;
 
 /// How often a screen is looked at that can change without a report.
@@ -56,6 +53,7 @@ pub(crate) struct Host {
 
 mod files;
 mod sends;
+mod status;
 use files::{Files, Seen};
 pub(crate) use files::{Late, Work};
 pub(crate) use sends::Sends;
@@ -99,9 +97,9 @@ pub(crate) struct Session {
     panel: Option<ChatPanel>,
     panels: u64,
     /// The request answered last, and since when the agent waited for it.
-    done_with: Option<(String, i64)>,
+    done_with: Option<(ChatRequestId, i64)>,
     /// A request whose keys got stuck half way. The person finishes it on the agent's screen.
-    stuck: Option<String>,
+    stuck: Option<ChatRequestId>,
     /// The agent state that `Stop` did not end.
     stop_failed: Option<i64>,
     /// A stopped message that came back to the agent's message field.
@@ -120,7 +118,7 @@ pub(crate) struct Session {
 
 fn refuse(code: ChatRefusalCode, text: impl Into<String>) -> ChatRefusal {
     ChatRefusal {
-        code: code as i32,
+        code,
         text: text.into(),
         draft: String::new(),
     }
@@ -258,7 +256,12 @@ impl Session {
                 }
                 _ => Files::new(adapter, &host.paths, &facts),
             };
-            let seen = files.look(&facts, &screen, done_with.as_deref(), stops);
+            let seen = files.look(
+                &facts,
+                &screen,
+                done_with.as_ref().map(ChatRequestId::as_str),
+                stops,
+            );
             (files, seen)
         });
         // It fails only while the Host daemon stops.
@@ -294,10 +297,13 @@ impl Session {
         if self.panel.is_none() {
             self.panels += 1;
         }
+        let Ok(id) = format!("panel-{}", self.panels).parse() else {
+            return;
+        };
         self.panel = Some(ChatPanel {
             title: title.to_owned(),
             text: text.to_owned(),
-            ..phase::panel(format!("panel-{}", self.panels), &self.screen, keys, link)
+            ..phase::panel(id, &self.screen, keys, link)
         });
     }
 
@@ -316,9 +322,8 @@ impl Session {
         if seen.limits.is_some() {
             self.limits = seen.limits.take();
         }
-        if let Some(before) = seen.before.take() {
-            self.work
-                .push(Work::Seed(seen.conversation.clone(), before));
+        if let (Some(conversation), Some(before)) = (&seen.conversation, seen.before.take()) {
+            self.work.push(Work::Seed(conversation.clone(), before));
         }
         let working = seen.phase == Phase::Working;
         if self.stop_failed != Some(self.facts.state_ms) || !working {
@@ -327,7 +332,7 @@ impl Session {
         let request = phase::request(&seen.phase, &self.facts, seen.report.as_ref())
             .filter(|_| seen.unreadable.is_none());
         self.note_answer(request.as_ref(), working);
-        if self.stuck.as_deref() != request.as_ref().map(|request| request.id.as_str()) {
+        if self.stuck.as_ref() != request.as_ref().map(|request| &request.id) {
             self.stuck = None;
         }
         self.request = request;
@@ -400,7 +405,8 @@ impl Session {
             request_id: before.id.clone(),
             question: question_of(before),
             at: now_ms(),
-            ..Default::default()
+            device: String::new(),
+            answer: String::new(),
         });
     }
 
@@ -415,7 +421,7 @@ impl Session {
             .as_ref()
             .is_some_and(|of| Arc::ptr_eq(of, folded));
         for row in &folded.rows {
-            let Some(Kind::You(you)) = &row.kind else {
+            let Kind::You(you) = &row.kind else {
                 continue;
             };
             if self.sends.waiting.is_empty() {
@@ -437,134 +443,12 @@ impl Session {
         }
         let mut rows = folded.rows.clone();
         for row in &mut rows {
-            if let (Some(Kind::You(you)), Some(id)) = (&mut row.kind, self.sends.rows.get(&row.id))
-            {
-                you.send_id.clone_from(id);
+            if let (Kind::You(you), Some(id)) = (&mut row.kind, self.sends.rows.get(&row.id)) {
+                you.send_id = Some(id.clone());
             }
         }
         self.rows = Arc::new(rows);
         self.rows_of = Some(Arc::clone(folded));
-    }
-
-    /// What clients are told.
-    pub(crate) fn snapshot(&self) -> Snapshot {
-        let (Some(adapter), Some(seen), None) = (self.adapter, &self.seen, &self.nothing) else {
-            let nothing = self.nothing.as_ref();
-            return Snapshot {
-                agent: self.facts.app.clone().unwrap_or_default(),
-                status: ChatStatus {
-                    phase: Some(StatusPhase::Unavailable(ChatUnavailable {
-                        reason: nothing.map_or(0, |nothing| nothing.reason as i32),
-                        text: nothing.map_or("", |nothing| nothing.text).to_owned(),
-                        panel: self.panel.clone(),
-                    })),
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-        };
-        let folded = &seen.folded;
-        let mut waiting: Vec<&Sent> = self.sends.waiting.iter().collect();
-        let queued = folded
-            .queued
-            .iter()
-            .cloned()
-            .map(|mut queued| {
-                let of = waiting
-                    .iter()
-                    .position(|sent| same_words(&queued.text, &sent.text));
-                if let Some(at) = of {
-                    queued.send_id.clone_from(&waiting.remove(at).id);
-                }
-                queued
-            })
-            .collect();
-        Snapshot {
-            agent: adapter.app.to_owned(),
-            agent_name: adapter.name.to_owned(),
-            conversation: seen.conversation.clone(),
-            epoch: seen.epoch,
-            rows: Arc::clone(&self.rows),
-            older: seen.older,
-            status: ChatStatus {
-                phase: Some(self.phase(seen)),
-                tasks: folded.tasks.clone(),
-                background: folded.background.clone(),
-                queued,
-                settings: self.settings(seen),
-                limits: self
-                    .limits
-                    .as_ref()
-                    .map(|reading| to_chat(reading, now_ms())),
-                answered: self.answered.clone(),
-            },
-        }
-    }
-
-    fn phase(&self, seen: &Seen) -> StatusPhase {
-        if let Some(why) = seen.unreadable {
-            return StatusPhase::Unavailable(ChatUnavailable {
-                reason: ChatUnavailableReason::NotReadable as i32,
-                text: why.to_owned(),
-                panel: self.panel.clone(),
-            });
-        }
-        if let Some(panel) = &self.panel {
-            return StatusPhase::Panel(panel.clone());
-        }
-        if let Some(request) = &self.request {
-            return StatusPhase::Asking(ChatAsking {
-                request: Some(request.clone()),
-            });
-        }
-        let folded = &seen.folded;
-        match &seen.phase {
-            Phase::Idle { example, .. }
-                if seen.conversation.is_empty() && folded.rows.is_empty() =>
-            {
-                StatusPhase::NotStarted(ChatNotStarted {
-                    example: example.clone(),
-                })
-            }
-            Phase::Idle { suggestion, .. } => StatusPhase::Idle(ChatIdle {
-                suggestion: suggestion.clone(),
-            }),
-            _ => StatusPhase::Working(ChatWorking {
-                // The record of a turn that has just begun still ends with the one before.
-                since: if folded.open_turn {
-                    folded.since
-                } else {
-                    self.facts.state_ms
-                },
-                line: folded.line.clone(),
-                agents: folded.agents,
-            }),
-        }
-    }
-
-    fn settings(&self, seen: &Seen) -> Vec<ChatSetting> {
-        SETTINGS
-            .iter()
-            .filter_map(|(id, name)| {
-                let now = seen.settings.iter().find(|setting| setting.id == *id)?;
-                let chosen = self.chosen.get(id);
-                let taken = chosen
-                    .and_then(|chosen| chosen.taken.as_ref())
-                    .filter(|(_, before)| *before == now.value);
-                Some(ChatSetting {
-                    id: (*id).to_owned(),
-                    name: (*name).to_owned(),
-                    value: taken.map_or(&now.value, |(label, _)| label).clone(),
-                    waiting: chosen
-                        .and_then(|chosen| chosen.waiting.as_ref())
-                        .map(|(_, label)| label.clone())
-                        .unwrap_or_default(),
-                    problem: chosen
-                        .map(|chosen| chosen.problem.clone())
-                        .unwrap_or_default(),
-                })
-            })
-            .collect()
     }
 
     /// When to look again although nothing is reported; none lets the reader sleep.
@@ -640,17 +524,17 @@ impl Session {
 
     // --- Reading more ---
 
-    fn is_open(&self, conversation: &str) -> bool {
+    fn is_open(&self, conversation: &CliSessionId) -> bool {
         self.seen
             .as_ref()
-            .is_some_and(|seen| seen.conversation == conversation)
+            .is_some_and(|seen| seen.conversation.as_ref() == Some(conversation))
     }
 
     /// Up to `count` rows before the row `before`, and whether there are more; none when that row is gone.
     pub(crate) async fn read_older(
         &mut self,
-        conversation: &str,
-        before: &str,
+        conversation: &CliSessionId,
+        before: &ChatRowId,
         count: usize,
     ) -> Option<(Vec<ChatRow>, bool)> {
         self.refresh().await;
@@ -658,7 +542,7 @@ impl Session {
             if !self.is_open(conversation) {
                 return None;
             }
-            let at = self.rows.iter().position(|row| row.id == before)?;
+            let at = self.rows.iter().position(|row| &row.id == before)?;
             let more = self.seen.as_ref().is_some_and(|seen| seen.older);
             if at >= count || !more || !self.with_files(|files, _| files.reader.grow()).await? {
                 let from = at.saturating_sub(count);
@@ -669,7 +553,11 @@ impl Session {
         }
     }
 
-    pub(crate) async fn read_detail(&mut self, conversation: &str, id: &str) -> Option<ChatDetail> {
+    pub(crate) async fn read_detail(
+        &mut self,
+        conversation: &CliSessionId,
+        id: &ChatRowId,
+    ) -> Option<ChatDetail> {
         if !self.is_open(conversation) || self.files.is_none() {
             self.refresh().await;
         }
@@ -677,7 +565,7 @@ impl Session {
             return None;
         }
         let id = id.to_owned();
-        self.with_files(move |files, _| files.reader.detail(&id, &files.folded.groups))
+        self.with_files(move |files, _| files.reader.detail(id.as_str(), &files.folded.groups))
             .await?
     }
 
@@ -825,7 +713,7 @@ impl Session {
             self.sends.waiting.pop_front();
         }
         self.sends.waiting.push_back(Sent {
-            id: send_id.to_string(),
+            id: send_id.clone(),
             text: text.to_owned(),
             at,
         });
@@ -836,7 +724,7 @@ impl Session {
     pub(crate) async fn answer(
         &mut self,
         request_id: &ChatRequestId,
-        answers: &[ChatQuestionAnswer],
+        answers: Result<&[ChatQuestionAnswer], &sigo_types::id::IdError>,
         device: &str,
     ) -> Result<Ended, ChatRefusal> {
         self.refresh().await;
@@ -844,8 +732,9 @@ impl Session {
         let request = self
             .request
             .clone()
-            .filter(|request| request.id == request_id.as_str() && self.panel.is_none())
+            .filter(|request| &request.id == request_id && self.panel.is_none())
             .ok_or_else(stale)?;
+        let answers = answers.map_err(|_| unknown_text())?;
         let replies = phase::replies(&request, answers)
             .filter(|replies| {
                 replies
@@ -896,7 +785,7 @@ impl Session {
         let panel = self
             .panel
             .clone()
-            .filter(|panel| panel.id == panel_id.as_str())
+            .filter(|panel| &panel.id == panel_id)
             .ok_or_else(stale)?;
         let host = Arc::clone(&self.host);
         match input {
