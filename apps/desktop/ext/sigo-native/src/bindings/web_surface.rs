@@ -1,7 +1,7 @@
 pub(crate) mod snapshot;
 
 use super::labels::{DisplayDensity, PreferredScheme};
-use super::signals::root_signal;
+use super::signals::mapped_signal;
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::composition::root;
 use crate::{ShellError, WebSurfaceSnapshot};
@@ -27,12 +27,7 @@ pub struct SigoWebSurface;
 impl SigoWebSurface {
     /// Returns a read-only reactive signal of the Web surface view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<WebSurfaceSnapshot> {
-        root_signal(|active| {
-            (
-                active.web_surface.snapshot(),
-                active.web_surface.subscribe(),
-            )
-        })
+        mapped_signal(|active| active.web_surface.subscribe())
     }
 
     /// Sends a `PaletteSearchRequest` to the embedded Web SPA when ready; returns `false` when

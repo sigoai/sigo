@@ -122,5 +122,59 @@ pub struct WebSurfaceSnapshot {
     pub store_wipe_count: u64,
     pub last_wiped_account_id: OptionalJsId<AccountId>,
     pub last_wiped_store_uuid: String,
-    pub revision: u64,
+}
+
+impl Default for WebSurfaceSnapshot {
+    fn default() -> Self {
+        sigo_web_surface_client::Snapshot::default().into()
+    }
+}
+
+impl From<sigo_web_surface_client::Snapshot> for WebSurfaceSnapshot {
+    fn from(snapshot: sigo_web_surface_client::Snapshot) -> Self {
+        use sigo_web_surface_client::Presentation;
+        let theme = PreferredScheme::from(snapshot.theme);
+        Self {
+            host: snapshot.host.into(),
+            presentation: match snapshot.presentation {
+                Presentation::Workbench => WebSurfacePresentation::Workbench,
+                Presentation::Page => WebSurfacePresentation::Page,
+                Presentation::Peek => WebSurfacePresentation::Peek,
+            },
+            active_tab_id: snapshot.active_tab_id.into(),
+            active_route: snapshot.active_route,
+            active_title: snapshot.active_title,
+            mounted_tabs: snapshot.mounted_tabs,
+            open_tabs: snapshot
+                .open_tabs
+                .into_iter()
+                .map(|tab| WebTabVm {
+                    tab_id: tab.tab_id.into(),
+                    route: tab.route,
+                    title: tab.title,
+                    active: tab.active,
+                    right_panel: tab.right_panel.into(),
+                })
+                .collect(),
+            right_panel: snapshot.right_panel.into(),
+            peek_tab_id: snapshot.peek_tab_id.into(),
+            peek_route: snapshot.peek_route,
+            peek_title: snapshot.peek_title,
+            dialog: snapshot.dialog,
+            behind_route: snapshot.behind_route,
+            theme,
+            resolved_theme: theme.into(),
+            density: snapshot.density.into(),
+            page_zoom_percent: snapshot.page_zoom.percent(),
+            reduced_motion: snapshot.reduced_motion,
+            service_origin: snapshot.service_origin,
+            account_id: snapshot.account_id.into(),
+            last_focus_target: snapshot.last_focus_target,
+            blocked_bridge_count: snapshot.blocked_bridge_count,
+            blocked_navigation_count: snapshot.blocked_navigation_count,
+            store_wipe_count: snapshot.store_wipe_count,
+            last_wiped_account_id: snapshot.last_wiped_account_id.into(),
+            last_wiped_store_uuid: snapshot.last_wiped_store_uuid,
+        }
+    }
 }
