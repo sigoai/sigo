@@ -5,6 +5,7 @@ mod account_link;
 mod clock;
 mod cloud_host;
 mod computer;
+mod computer_update;
 mod conversations_port;
 mod core_manage;
 mod core_probe;

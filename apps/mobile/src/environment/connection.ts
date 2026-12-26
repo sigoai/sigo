@@ -6,6 +6,7 @@ import {
   StatusCode,
   type DaemonRpcClient,
 } from "@sigo/daemon-protocol";
+import type { ComputerUpdateProgress } from "@sigo/environment/client";
 import type { ChannelTopic, TopicState } from "@sigo/relay/channel-client";
 import type { TopicCursor } from "@sigo/relay/contract";
 import { ProtoInboxUnauthorizedError } from "@sigo/terminals/client";
@@ -42,6 +43,8 @@ export interface EnvironmentConnection {
   join(signal: AbortSignal): Promise<void>;
   /** Call `listener` now if calls can reach the computer, and each time they can again. */
   observeLive(listener: () => void): () => void;
+  /** Asks a computer that is too old for this app to update itself. */
+  readonly requestUpdate: (signal: AbortSignal) => AsyncIterable<ComputerUpdateProgress>;
   /** Explicitly allow a grant for the next admission attempt. */
   enableEnrollment?(): void;
   approvalStatus?(waiting?: WaitingApproval): ApprovalStatus | undefined;

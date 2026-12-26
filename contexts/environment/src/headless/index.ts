@@ -173,3 +173,4 @@ export function useInboxProjections<T>(
 }
 
 export { useConnectionNotice, type ConnectionNoticePhase } from "./connection-notice.ts";
+export { useComputerUpdate } from "./computer-update.ts";

@@ -12,9 +12,11 @@ use sigo_protocol::environment::v1::{
     EnvironmentMutationOutcome, EnvironmentService, EnvironmentSnapshotReason,
     EnvironmentStreamService, HelloRequest, HelloResponse, HostActivity, MutateEnvironmentRequest,
     MutateEnvironmentResponse, PingRequest, PingResponse, PrepareRestartRequest,
-    PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse, StatusRequest, StatusResponse,
-    StreamEnvironmentRequest, StreamEnvironmentResponse, WatchActivityRequest,
-    WatchActivityResponse, stream_environment_response,
+    PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse, ReportUpdateRequest,
+    ReportUpdateResponse, RequestUpdateRequest, RequestUpdateResponse, StatusRequest,
+    StatusResponse, StreamEnvironmentRequest, StreamEnvironmentResponse, UpdateStage,
+    WatchActivityRequest, WatchActivityResponse, WatchUpdateRequestsRequest,
+    WatchUpdateRequestsResponse, stream_environment_response,
 };
 use sigo_protocol::negotiate_hello;
 use sigo_rpc::{ResponseSink, StatusCode, Trailer};
@@ -23,9 +25,10 @@ use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{broadcast, oneshot, watch};
 
 use crate::computer::{handle_mutate_environment, handle_refresh_link};
+use crate::computer_update::ComputerUpdates;
 use crate::explainer_outbox::sees_publications;
 use crate::relay_link::{RelayState, read_environment_snapshot};
-use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
+use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, TrustedRelayCtx, WorkbenchCtx};
 use crate::rpc_server::RestartRequest;
 use crate::streams::TerminalStreamManager;
 use sigo_host_core::{EndedLink, LinkEnd, SupervisionRegistry};
@@ -54,6 +57,7 @@ pub(crate) struct EnvironmentDeps {
     pub allow_remote_writes: bool,
     pub agents: AgentProjectionManager,
     pub activity: watch::Receiver<HostActivity>,
+    pub updates: ComputerUpdates,
 }
 
 impl EnvironmentDeps {
@@ -120,8 +124,13 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                     } else {
                         "Update the Host daemon to negotiate with the CLI."
                     };
-                    let details =
+                    let mut details =
                         HashMap::from([("daemon_version".to_owned(), state.app_version.clone())]);
+                    // Additive, and only for a device that `RequestUpdate` admits.
+                    if caller.is_trusted() && state.allow_remote_writes && state.updates.available()
+                    {
+                        details.insert("can_update".to_owned(), "true".to_owned());
+                    }
                     Err(
                         Trailer::error(StatusCode::FailedPrecondition, domain_code, message)
                             .with_details(details),
@@ -190,6 +199,72 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                 },
             }
         }
+    }
+
+    async fn request_update(
+        &self,
+        caller: TrustedRelayCtx,
+        _request: RequestUpdateRequest,
+        responses: ResponseSink<RequestUpdateResponse>,
+    ) -> Result<(), Trailer> {
+        let ctx = caller.call();
+        let updates = &self.state.updates;
+        if !updates.available() {
+            return Err(Trailer::error(
+                StatusCode::FailedPrecondition,
+                codes::UPDATE_UNAVAILABLE,
+                "The Sigo app is not installed on this computer.",
+            ));
+        }
+        let mut stages = updates.request();
+        loop {
+            let stage = (*stages.borrow_and_update()).unwrap_or(UpdateStage::Checking);
+            let response = RequestUpdateResponse {
+                stage: stage as i32,
+            };
+            if responses.send(&response).await.is_err()
+                || matches!(stage, UpdateStage::UpToDate | UpdateStage::Failed)
+            {
+                return Ok(());
+            }
+            tokio::select! {
+                // The update goes on without the device that asked.
+                () = ctx.cancelled() => return Ok(()),
+                () = updates.next(&mut stages) => {}
+            }
+        }
+    }
+
+    async fn watch_update_requests(
+        &self,
+        caller: LocalOwnerCtx,
+        _request: WatchUpdateRequestsRequest,
+        responses: ResponseSink<WatchUpdateRequestsResponse>,
+    ) -> Result<(), Trailer> {
+        let ctx = caller.call();
+        let mut app = self.state.updates.serve();
+        loop {
+            tokio::select! {
+                () = ctx.cancelled() => return Ok(()),
+                () = app.requested() => {}
+            }
+            if responses
+                .send(&WatchUpdateRequestsResponse {})
+                .await
+                .is_err()
+            {
+                return Ok(());
+            }
+        }
+    }
+
+    fn report_update(
+        &self,
+        _caller: LocalOwnerCtx,
+        request: ReportUpdateRequest,
+    ) -> impl Future<Output = Result<ReportUpdateResponse, Trailer>> + Send {
+        self.state.updates.report(request.stage());
+        std::future::ready(Ok(ReportUpdateResponse {}))
     }
 
     /// Probes `herdr-core` on demand.

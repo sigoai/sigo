@@ -842,10 +842,6 @@ describe("without a conversation", () => {
   });
 
   it("says why it will not come", () => {
-    const old = open(chatSnapshot({}, { ...nothing, connection: "unsupported" }));
-    expect(textOf(byTestID(old.renderer, "chat-page"))).toBe(
-      "Update Sigo on MacBook Pro to read this conversation.",
-    );
     const ended = open(chatSnapshot({}, { ...nothing, connection: "ended" }));
     expect(textOf(byTestID(ended.renderer, "chat-page"))).toBe(
       "This device can no longer open MacBook Pro.",

@@ -24,7 +24,48 @@ service EnvironmentService {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
   rpc RefreshLink(RefreshLinkRequest) returns (RefreshLinkResponse);
+  // Asks the Sigo app on this computer to update itself, and says how far it is until the update ends
+  // or the Host daemon restarts (ADR-0108). A device calls it because Hello refused its protocol
+  // version, so this call and its messages only ever grow.
+  rpc RequestUpdate(RequestUpdateRequest) returns (stream RequestUpdateResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_TRUSTED_RELAY_DEVICE;
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
+  // The Sigo app waits here for the updates that devices ask for.
+  rpc WatchUpdateRequests(WatchUpdateRequestsRequest) returns (stream WatchUpdateRequestsResponse);
+  // The Sigo app says how far the update is.
+  rpc ReportUpdate(ReportUpdateRequest) returns (ReportUpdateResponse);
 }
+
+enum UpdateStage {
+  UPDATE_STAGE_UNSPECIFIED = 0;
+  // Sigo looks for an update, and opens first if it is closed.
+  UPDATE_STAGE_CHECKING = 1;
+  UPDATE_STAGE_DOWNLOADING = 2;
+  // Sigo replaces itself. The connection ends when the new Host daemon takes over.
+  UPDATE_STAGE_INSTALLING = 3;
+  // Ends the update: this is the newest published version.
+  UPDATE_STAGE_UP_TO_DATE = 4;
+  // Ends the update: nothing changed.
+  UPDATE_STAGE_FAILED = 5;
+}
+
+message RequestUpdateRequest {}
+
+message RequestUpdateResponse {
+  UpdateStage stage = 1;
+}
+
+message WatchUpdateRequestsRequest {}
+
+// One update to run.
+message WatchUpdateRequestsResponse {}
+
+message ReportUpdateRequest {
+  UpdateStage stage = 1;
+}
+
+message ReportUpdateResponse {}
 
 message HelloRequest {
   repeated uint32 protocol_versions = 1;
