@@ -160,7 +160,8 @@ impl FakeInbox {
             use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(state_dir, fs::Permissions::from_mode(0o700));
         }
-        let config = sigo_inbox::Config::new(ENV_ID, state_dir, tasks).with_clock(clock);
+        let config = sigo_inbox::Config::new(EnvironmentId::from_static(ENV_ID), state_dir, tasks)
+            .with_clock(clock);
         let marks =
             InboxMarksStore::with_snooze_ms(config.clone(), SupervisionRegistry::new(), snooze_ms);
         let title = Arc::new(Mutex::new(None));
@@ -185,9 +186,9 @@ impl FakeInbox {
 
     pub(crate) fn emit(&self, terminal: herdr_client::types::Terminal, origin: ProjectionOrigin) {
         let projected = project_inbox(
-            ENV_ID,
+            &EnvironmentId::from_static(ENV_ID),
             &[CoreTerminals {
-                core_id: CORE_ID.to_owned(),
+                core_id: CoreId::from_static(CORE_ID),
                 core_name: None,
                 terminals: vec![terminal],
                 placed: None,
@@ -292,9 +293,7 @@ impl InboxPort for FakeInbox {
     }
 
     fn handoff_opened(&self, core_id: &CoreId, terminal_id: &TerminalId) {
-        self.inner
-            .handoff
-            .opened(core_id.as_str(), terminal_id.as_str());
+        self.inner.handoff.opened(core_id, terminal_id);
     }
 
     fn handoff_focus(&self, target: Option<HandoffTarget>, since: UnixMs) {
@@ -576,7 +575,9 @@ pub(crate) fn decrypt_sealed(key_bytes: &[u8; 32], registration: &str, sealed_b6
     let plain = key
         .open_in_place(
             Nonce::assume_unique_for_key(iv),
-            Aad::from(sigo_notifications::push_associated_data(registration).as_bytes()),
+            Aad::from(
+                sigo_notifications::push_associated_data(&registration.parse().unwrap()).as_bytes(),
+            ),
             &mut ct_tag,
         )
         .unwrap();

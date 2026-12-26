@@ -1,8 +1,9 @@
 //! Bot DecisionCard push delivery, Live Activity counts, and "Handled elsewhere" withdrawals.
 
+use sigo_types::id::DeviceId;
 use std::collections::HashSet;
 
-use uuid::Uuid;
+use crate::ids::{AlertKey, DeliveryId, ForwardId};
 
 use super::NotificationsManager;
 use crate::bot_push::BotPushAlert;
@@ -18,9 +19,9 @@ impl NotificationsManager {
     pub(super) async fn withdraw_handled_bots(
         &self,
         bot_source: &dyn BotPushSnapshotPort,
-        trusted: &HashSet<String>,
+        trusted: &HashSet<DeviceId>,
     ) {
-        let active_keys: HashSet<String> = bot_source
+        let active_keys: HashSet<AlertKey> = bot_source
             .list_alerts()
             .into_iter()
             .filter(|a| !a.resolved)
@@ -34,7 +35,7 @@ impl NotificationsManager {
                 continue;
             }
             self.inner.store.mark_bot_replaced(&row.id, self.now_ms());
-            if !trusted.contains(row.recipient.device.as_str()) {
+            if !trusted.contains(&row.recipient.device) {
                 continue;
             }
             let Ok(target) = serde_json::from_str::<BotPushTarget>(&row.request_json) else {
@@ -68,7 +69,7 @@ impl NotificationsManager {
                 &content,
                 badge,
             );
-            let forward_id = Uuid::new_v4().to_string();
+            let forward_id = ForwardId::withdrawal();
             let _ = self
                 .inner
                 .transport
@@ -80,7 +81,7 @@ impl NotificationsManager {
     pub(super) async fn send_pending_bots(
         &self,
         bot_source: &dyn BotPushSnapshotPort,
-        trusted: &HashSet<String>,
+        trusted: &HashSet<DeviceId>,
     ) -> bool {
         let recipients = self.inner.store.list_recipients(trusted);
         if recipients.is_empty() {
@@ -118,10 +119,10 @@ impl NotificationsManager {
             let alert_tag = format!("bot:{}", alert.category.as_str());
             let now = self.now_ms();
             for recipient in &recipients {
-                let id = Uuid::new_v4().to_string();
+                let id = DeliveryId::generate();
                 let reserved = self.inner.store.reserve_delivery(
                     &id,
-                    recipient.device.as_str(),
+                    &recipient.device,
                     &alert.key,
                     &target_json,
                     DeliveryState::Pending,
