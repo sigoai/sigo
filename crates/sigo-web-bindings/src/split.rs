@@ -12,6 +12,7 @@ use sigo_layout_machine::{
     DividerDragSession, PaneDropTarget, SplitNode, StageSize, parse_layout_document,
     resolve_pane_drop_zone, solve_layout_geometry,
 };
+use sigo_types::id::{SpaceId, SplitChildId, SplitId, TabId};
 use wasm_bindgen::prelude::*;
 
 use crate::layout::data;
@@ -84,7 +85,7 @@ fn tree(root_json: &str) -> Result<SplitNode, JsError> {
         .ok_or_else(|| JsError::new("the tab has no panes"))
 }
 
-fn sizes_json(split_id: &str, weights: &[(String, f64)]) -> Value {
+fn sizes_json(split_id: &SplitId, weights: &[(SplitChildId, f64)]) -> Value {
     let sizes: Vec<Value> = weights
         .iter()
         .map(|(id, weight)| json!({ "id": id, "weight": weight }))
@@ -92,8 +93,19 @@ fn sizes_json(split_id: &str, weights: &[(String, f64)]) -> Value {
     json!({ "splitId": split_id, "sizes": sizes })
 }
 
-fn session(root: &SplitNode, split_id: &str, divider_index: usize) -> Option<DividerDragSession> {
-    DividerDragSession::for_split("space", "tab", root, split_id, divider_index, true)
+fn session(
+    root: &SplitNode,
+    split_id: &SplitId,
+    divider_index: usize,
+) -> Option<DividerDragSession> {
+    DividerDragSession::for_split(
+        &SpaceId::from_static("space"),
+        &TabId::from_static("tab"),
+        root,
+        split_id,
+        divider_index,
+        true,
+    )
 }
 
 /// Where the panes and dividers of a tab are in `width` x `height`.
@@ -105,7 +117,7 @@ pub fn solve_splits(
 ) -> Result<SplitGeometry, JsError> {
     let root = tree(root_json)?;
     let solved = solve_layout_geometry(&root, StageSize::new(width, height), None);
-    let share = |split_id: &str, index| session(&root, split_id, index)?.first_share();
+    let share = |split_id: &SplitId, index| session(&root, split_id, index)?.first_share();
     let panes: Vec<Value> = solved
         .panes
         .iter()
@@ -139,11 +151,15 @@ impl DividerMove {
     /// Undefined when another device removed the split.
     pub fn start(
         #[wasm_bindgen(js_name = rootJson)] root_json: &str,
-        #[wasm_bindgen(js_name = splitId)] split_id: &str,
+        #[wasm_bindgen(js_name = splitId)] raw_split: &str,
         #[wasm_bindgen(js_name = dividerIndex)] divider_index: usize,
     ) -> Result<Option<DividerMove>, JsError> {
         let root = tree(root_json)?;
-        Ok(session(&root, split_id, divider_index).map(|inner| Self { inner }))
+        Ok(raw_split
+            .parse()
+            .ok()
+            .and_then(|split| session(&root, &split, divider_index))
+            .map(|inner| Self { inner }))
     }
 
     /// Moves it to `fraction` of the split's length away from where it started.
@@ -193,7 +209,10 @@ pub fn pane_drop(
         SplitNode::Split { children, .. } => children.len(),
         _ => 1,
     };
-    let drop = resolve_pane_drop_zone(&solved, source, children, x, y, previous.as_ref());
+    let drop = source
+        .parse()
+        .ok()
+        .and_then(|pane| resolve_pane_drop_zone(&solved, &pane, children, x, y, previous.as_ref()));
     let drop = drop.map_or(JsValue::UNDEFINED, |drop| {
         data(&json!({ "target": drop.target, "highlightRect": drop.highlight_rect }))
     });

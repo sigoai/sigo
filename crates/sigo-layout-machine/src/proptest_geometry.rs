@@ -65,11 +65,11 @@ fn materialize(shape: &TreeShape, next_pane: &mut usize, next_split: &mut usize)
             let id = format!("p-{}", *next_pane);
             *next_pane += 1;
             SplitNode::Pane(PaneNode {
-                id: id.clone(),
+                id: id.parse().unwrap(),
                 title: None,
                 weight: *weight,
                 content: PaneContent::Terminal {
-                    terminal_id: format!("t-{id}"),
+                    terminal_id: format!("t-{id}").parse().unwrap(),
                 },
             })
         }
@@ -85,7 +85,7 @@ fn materialize(shape: &TreeShape, next_pane: &mut usize, next_split: &mut usize)
                 .map(|c| materialize(c, next_pane, next_split))
                 .collect();
             SplitNode::Split {
-                id,
+                id: id.parse().unwrap(),
                 axis: *axis,
                 title: None,
                 weight: *weight,
@@ -198,7 +198,7 @@ proptest! {
         let mut next_pane = 0;
         let mut next_split = 0;
         let root = materialize(&shape, &mut next_pane, &mut next_split);
-        let target_id = format!("p-{}", zoom_selector % next_pane);
+        let target_id = format!("p-{}", zoom_selector % next_pane).parse().unwrap();
         let stage = StageSize::new(stage_w, stage_h);
         let solved = solve_layout_geometry(&root, stage, Some(&target_id));
 

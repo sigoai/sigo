@@ -4,9 +4,10 @@
 //! then closed at the old one with its program kept, so a failure in between never hides a terminal.
 
 use alloc::borrow::ToOwned;
-use alloc::string::{String, ToString as _};
+use alloc::string::ToString as _;
 use alloc::vec;
 use alloc::vec::Vec;
+use sigo_types::id::{LayoutIntentId, PaneId, SpaceId, TabId, TerminalId};
 
 use serde_json::json;
 
@@ -17,9 +18,9 @@ use crate::model::{LayoutModel, PaneNode, SplitDirection, layout_ids};
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaneTransfer {
     /// The tab that has the pane afterwards.
-    pub tab_id: String,
+    pub tab_id: TabId,
     /// The pane that shows the terminal there.
-    pub pane_id: String,
+    pub pane_id: PaneId,
     pub intents: Vec<LayoutIntent>,
 }
 
@@ -37,21 +38,23 @@ pub enum PaneTransferError {
     OnlyPane,
     #[error("the pane shows no terminal")]
     NoTerminal,
+    #[error("layout intent produces an invalid node ID")]
+    InvalidIntent,
 }
 
 /// Where a pane is now.
 #[derive(Clone, Copy, Debug)]
 pub struct PaneSource<'a> {
-    pub space_id: &'a str,
-    pub tab_id: &'a str,
-    pub pane_id: &'a str,
+    pub space_id: &'a SpaceId,
+    pub tab_id: &'a TabId,
+    pub pane_id: &'a PaneId,
 }
 
 impl PaneSource<'_> {
     fn find<'m>(
         &self,
         model: &'m LayoutModel,
-    ) -> Result<(&'m PaneNode, String), PaneTransferError> {
+    ) -> Result<(&'m PaneNode, TerminalId), PaneTransferError> {
         let tab = model
             .tab(self.space_id, self.tab_id)
             .ok_or(PaneTransferError::UnknownPane)?;
@@ -80,8 +83,8 @@ impl PaneSource<'_> {
 pub fn plan_pane_to_tab(
     model: &LayoutModel,
     source: PaneSource<'_>,
-    target_tab_id: &str,
-    id: &str,
+    target_tab_id: &TabId,
+    id: &LayoutIntentId,
 ) -> Result<PaneTransfer, PaneTransferError> {
     if source.tab_id == target_tab_id {
         return Err(PaneTransferError::SameTab);
@@ -91,7 +94,9 @@ pub fn plan_pane_to_tab(
         .tab(source.space_id, target_tab_id)
         .and_then(|tab| tab.panes().first().map(|pane| pane.id.clone()))
         .ok_or(PaneTransferError::UnknownTarget)?;
-    let pane_id = layout_ids(id).pane_id;
+    let pane_id = layout_ids(id)
+        .ok_or(PaneTransferError::InvalidIntent)?
+        .pane_id;
     let mut intents = vec![LayoutIntent::SplitPane {
         id: id.to_owned(),
         space_id: source.space_id.to_owned(),
@@ -122,16 +127,16 @@ pub fn plan_pane_to_tab(
 pub fn plan_pane_to_new_tab(
     model: &LayoutModel,
     source: PaneSource<'_>,
-    id: &str,
+    id: &LayoutIntentId,
 ) -> Result<PaneTransfer, PaneTransferError> {
     let (pane, terminal) = source.find(model)?;
     let (space_index, space) = model
         .spaces
         .iter()
         .enumerate()
-        .find(|(_, space)| space.id == source.space_id)
+        .find(|(_, space)| space.id == *source.space_id)
         .ok_or(PaneTransferError::UnknownPane)?;
-    let ids = layout_ids(id);
+    let ids = layout_ids(id).ok_or(PaneTransferError::InvalidIntent)?;
     let mut root = json!({
         "id": ids.pane_id,
         "type": "block",
@@ -187,10 +192,13 @@ mod tests {
         parse_layout_document(1, document).unwrap()
     }
 
-    fn source(pane_id: &str) -> PaneSource<'_> {
+    static SPACE: std::sync::OnceLock<SpaceId> = std::sync::OnceLock::new();
+    static TAB: std::sync::OnceLock<TabId> = std::sync::OnceLock::new();
+
+    fn source(pane_id: &PaneId) -> PaneSource<'_> {
         PaneSource {
-            space_id: "s",
-            tab_id: "one",
+            space_id: SPACE.get_or_init(|| SpaceId::from_static("s")),
+            tab_id: TAB.get_or_init(|| TabId::from_static("one")),
             pane_id,
         }
     }
@@ -218,7 +226,7 @@ mod tests {
                     .map(|tab| {
                         let panes = tab.panes();
                         let shown = panes.iter().filter_map(|pane| pane.terminal_id());
-                        shown.map(ToOwned::to_owned).collect()
+                        shown.map(ToString::to_string).collect()
                     })
                     .collect(),
             );
@@ -229,7 +237,13 @@ mod tests {
 
     #[test]
     fn a_pane_goes_beside_the_first_pane_of_the_other_tab_and_keeps_its_name() {
-        let plan = plan_pane_to_tab(&model(&document()), source("b"), "two", ID).unwrap();
+        let plan = plan_pane_to_tab(
+            &model(&document()),
+            source(&PaneId::from_static("b")),
+            &TabId::from_static("two"),
+            &LayoutIntentId::from_static(ID),
+        )
+        .unwrap();
         let (steps, after) = steps(&plan);
         for step in &steps {
             assert!(step.iter().flatten().any(|id| id == "t-b"), "{step:?}");
@@ -241,7 +255,7 @@ mod tests {
                 vec!["t-c".to_owned(), "t-b".to_owned()]
             ]
         );
-        let moved = after.tab("s", &plan.tab_id).unwrap();
+        let moved = after.tab(&SpaceId::from_static("s"), &plan.tab_id).unwrap();
         let moved = moved.root.find_pane(&plan.pane_id).unwrap();
         assert_eq!(moved.title.as_deref(), Some("Build"));
         assert!(plan.intents.iter().any(
@@ -251,7 +265,12 @@ mod tests {
 
     #[test]
     fn a_pane_goes_into_a_new_tab_at_the_end_and_keeps_its_name() {
-        let plan = plan_pane_to_new_tab(&model(&document()), source("b"), ID).unwrap();
+        let plan = plan_pane_to_new_tab(
+            &model(&document()),
+            source(&PaneId::from_static("b")),
+            &LayoutIntentId::from_static(ID),
+        )
+        .unwrap();
         let (steps, after) = steps(&plan);
         for step in &steps {
             assert!(step.iter().flatten().any(|id| id == "t-b"), "{step:?}");
@@ -260,31 +279,49 @@ mod tests {
         let last = &after.spaces[0].tabs[2];
         assert_eq!(last.id, plan.tab_id);
         let moved = last.root.find_pane(&plan.pane_id).unwrap();
-        assert_eq!(moved.terminal_id(), Some("t-b"));
+        assert_eq!(moved.terminal_id().map(TerminalId::as_str), Some("t-b"));
         assert_eq!(moved.title.as_deref(), Some("Build"));
     }
 
     #[test]
     fn what_cannot_move_says_why() {
         let model = model(&document());
-        let to_two = |pane| plan_pane_to_tab(&model, source(pane), "two", ID).unwrap_err();
+        let to_two = |pane: &str| {
+            plan_pane_to_tab(
+                &model,
+                source(&pane.parse().unwrap()),
+                &TabId::from_static("two"),
+                &LayoutIntentId::from_static(ID),
+            )
+            .unwrap_err()
+        };
         assert_eq!(to_two("gone"), PaneTransferError::UnknownPane);
         assert_eq!(to_two("f"), PaneTransferError::NoTerminal);
         assert_eq!(
-            plan_pane_to_tab(&model, source("a"), "one", ID),
+            plan_pane_to_tab(
+                &model,
+                source(&PaneId::from_static("a")),
+                &TabId::from_static("one"),
+                &LayoutIntentId::from_static(ID)
+            ),
             Err(PaneTransferError::SameTab)
         );
         assert_eq!(
-            plan_pane_to_tab(&model, source("a"), "gone", ID),
+            plan_pane_to_tab(
+                &model,
+                source(&PaneId::from_static("a")),
+                &TabId::from_static("gone"),
+                &LayoutIntentId::from_static(ID)
+            ),
             Err(PaneTransferError::UnknownTarget)
         );
         let only = PaneSource {
-            space_id: "s",
-            tab_id: "two",
-            pane_id: "c",
+            space_id: &SpaceId::from_static("s"),
+            tab_id: &TabId::from_static("two"),
+            pane_id: &PaneId::from_static("c"),
         };
         assert_eq!(
-            plan_pane_to_new_tab(&model, only, ID),
+            plan_pane_to_new_tab(&model, only, &LayoutIntentId::from_static(ID)),
             Err(PaneTransferError::OnlyPane)
         );
     }
