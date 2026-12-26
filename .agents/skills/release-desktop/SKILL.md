@@ -19,6 +19,7 @@ node .agents/skills/release-desktop/scripts/preflight.mjs 0.1.28
 Without a version, inspect the highest reserved tag first. Advance its patch after publication. Explicitly select a greater version after abandoning a failed release. Keep the selected commit and version while monitoring.
 
 - `waiting-for-ci`: wait for the exact main push's `ci-ok`. Cloudflare promotion is separate.
+- `waiting-for-macos`: the required tier has no macOS checks. Wait for a running `macos.yml` run of the candidate, or dispatch `macos.yml` on `main` and confirm the run SHA matches the candidate. It can run beside the preview. Diagnose a failed run before retrying.
 - `waiting-for-preview`: wait for a running preview or dispatch `desktop-nsh-package.yml` on `main` with the selected version. Confirm the run SHA matches the candidate. Require a successful run with the verified preview artifact. Diagnose a failed preview before retrying.
 - `signing-blocked`: report missing configuration names or the pin mismatch. Use [Desktop release operations](../../../docs/agents/desktop-release-operations.md) for credential setup or recovery.
 - `ready`: collect the [terminal control evidence](../../../docs/agents/desktop-release-operations.md#terminal-control-evidence-adr-0095) on the candidate commit, then proceed to the protected tag.

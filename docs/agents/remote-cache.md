@@ -17,7 +17,7 @@ See [CI task cache](./ci-task-cache.md) for Turbo task hashing and cache isolati
 
 ## Security boundary: read-only on developer machines
 
-- Only trusted CI runs (`push` to `main` and nightly `schedule`) hold write credentials (`TURBO_TOKEN` and `SCCACHE_RW_*`).
+- Only trusted CI runs (`push` to `main` and the `schedule` runs of `ci.yml` and `macos.yml`) hold write credentials (`TURBO_TOKEN` and `SCCACHE_RW_*`).
 - **Never distribute write tokens or read-write R2 keys to developer machines or pull request runs.** A compromised write credential can poison build artifacts for every contributor and CI run.
 - Always pair developer read-only R2 keys with `SCCACHE_S3_RW_MODE=READ_ONLY` so `sccache` never attempts startup write probes or `PUT` uploads.
 

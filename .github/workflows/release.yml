@@ -1,5 +1,6 @@
 name: Release
-# Both entry points plan against observed production before building one immutable artifact.
+# Both entry points plan against observed production before promoting one immutable artifact. A push to main passes the
+# artifact that CI built beside its checks; a manual dispatch, or a rerun of failed jobs, builds it here.
 # The reusable promotion workflow holds the lock across staging and production or rollback.
 # Per ADR-0041, browser E2E, real-Core, and GPU suites run on nightly and ci:full rather than blocking release.
 on:
@@ -8,6 +9,13 @@ on:
       sha:
         type: string
         required: true
+      artifact-id:
+        description: Artifact of build-official-service.yml from this run, with its digest and run attempt
+        type: string
+      archive-digest:
+        type: string
+      build-attempt:
+        type: string
     secrets:
       CLOUDFLARE_RELEASE_READ_TOKEN:
         description: Read-only access to Official Service Worker deployments and the release record
@@ -108,71 +116,28 @@ jobs:
         run: node tooling/check/plan-official-release.mjs
   build:
     needs: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    outputs:
-      artifact-id: ${{ steps.upload.outputs.artifact-id }}
-      archive-digest: ${{ steps.pack.outputs.archive-digest }}
-      build-attempt: ${{ steps.pack.outputs.build-attempt }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
-          path: candidate
-          persist-credentials: false
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .nvmrc
-      - run: pnpm --filter @sigo/release... install --frozen-lockfile --ignore-scripts
-      - run: pnpm install --frozen-lockfile
-        working-directory: candidate
-      - uses: ./.github/actions/setup-rust
-        with:
-          checkout: candidate
-      - uses: ./.github/actions/setup-terminal-vt
-        with:
-          cache: "false"
-          checkout: candidate
-      - name: Build Official Service
-        working-directory: candidate
-        env:
-          VITE_SIGO_OFFICIAL_RELEASE: "1"
-          SIGO_RELEASE_SHA: ${{ needs.plan.outputs.sha }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SIGO_RELEASE_SHA"
-          pnpm exec turbo run build --cache=local:w --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
-      - name: Package the compiled release
-        id: pack
-        env:
-          RELEASE_SHA: ${{ needs.plan.outputs.sha }}
-        run: |
-          set -euo pipefail
-          identity=$(node tooling/release/src/cli.ts pack-artifact --workspace candidate \
-            --sha "$RELEASE_SHA" --archive "$RUNNER_TEMP/official-service.tar.gz")
-          echo "archive-digest=$(jq -er '.digest' <<< "$identity")" >> "$GITHUB_OUTPUT"
-          echo "build-attempt=$(jq -er '.buildAttempt' <<< "$identity")" >> "$GITHUB_OUTPUT"
-      - name: Upload immutable release archive
-        id: upload
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: official-service-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/official-service.tar.gz
-          compression-level: 0
-          if-no-files-found: error
+    # Authorization accepts only an artifact of the current run attempt.
+    if: ${{ inputs.build-attempt != github.run_attempt }}
+    uses: ./.github/workflows/build-official-service.yml
+    with:
+      sha: ${{ needs.plan.outputs.sha }}
   authorize:
     needs: [plan, build]
     if: >-
-      ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result == 'success' }}
+      ${{ !cancelled() && needs.plan.result == 'success' &&
+      (needs.build.result == 'success' ||
+      (needs.build.result == 'skipped' && inputs.build-attempt == github.run_attempt)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      ARTIFACT_ID: ${{ needs.build.outputs.artifact-id || inputs.artifact-id }}
+      ARCHIVE_DIGEST: ${{ needs.build.outputs.archive-digest || inputs.archive-digest }}
+      BUILD_ATTEMPT: ${{ needs.build.outputs.build-attempt || inputs.build-attempt }}
     outputs:
       authorization: ${{ steps.authorize.outputs.authorization }}
+      artifact-id: ${{ env.ARTIFACT_ID }}
+      archive-digest: ${{ env.ARCHIVE_DIGEST }}
+      build-attempt: ${{ env.BUILD_ATTEMPT }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -186,21 +151,18 @@ jobs:
       - id: authorize
         env:
           RELEASE_PLAN: ${{ needs.plan.outputs.plan }}
-          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
-          ARCHIVE_DIGEST: ${{ needs.build.outputs.archive-digest }}
-          BUILD_ATTEMPT: ${{ needs.build.outputs.build-attempt }}
         run: |
           node tooling/release/src/cli.ts authorize --artifact-id "$ARTIFACT_ID" \
             --digest "$ARCHIVE_DIGEST" --build-attempt "$BUILD_ATTEMPT"
   promote:
-    needs: [plan, build, authorize]
+    needs: [plan, authorize]
     if: ${{ !cancelled() && needs.authorize.result == 'success' }}
     uses: ./.github/workflows/promote-official-service.yml
     with:
       sha: ${{ needs.plan.outputs.sha }}
-      artifact-id: ${{ needs.build.outputs.artifact-id }}
-      digest: ${{ needs.build.outputs.archive-digest }}
-      build-attempt: ${{ needs.build.outputs.build-attempt }}
+      artifact-id: ${{ needs.authorize.outputs.artifact-id }}
+      digest: ${{ needs.authorize.outputs.archive-digest }}
+      build-attempt: ${{ needs.authorize.outputs.build-attempt }}
       authorization: ${{ needs.authorize.outputs.authorization }}
     secrets: inherit
   rollback:

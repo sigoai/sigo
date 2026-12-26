@@ -23,6 +23,11 @@ full candidate SHA and a successful `ci-ok` job in its exact-SHA `main` push CI
 run. Dispatch from the current workflow on `main` to retry a candidate after an
 earlier release failed.
 
+On a push to `main`, CI builds the artifact beside its checks
+(`build-official-service.yml`). Nothing is authorized or deployed before `ci-ok`
+passes. A manual dispatch, or a rerun of failed jobs, builds the artifact in the
+Release workflow.
+
 The release plan verifies that the candidate is on `main` and advances forward
 from active production. The build is bound to the current workflow attempt and
 the promotion uses its immutable artifact ID and digest. Per ADR-0041, browser

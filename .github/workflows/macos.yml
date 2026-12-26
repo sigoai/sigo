@@ -1,0 +1,39 @@
+name: macOS
+# macOS checks outside the required tier (ADR-0041). They run three times a day, and the nightly full tier in ci.yml
+# is the fourth run. A Desktop release needs a green run of this workflow for its exact commit: dispatch it on main.
+on:
+  schedule:
+    # 09:40, 15:40, and 21:40 Asia/Shanghai.
+    - cron: "40 1,7,13 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    uses: ./.github/workflows/macos-checks.yml
+    secrets:
+      SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+      SCCACHE_RO_ACCESS_KEY_ID: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+      SCCACHE_RO_SECRET_ACCESS_KEY: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
+      SCCACHE_RW_ACCESS_KEY_ID: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+      SCCACHE_RW_SECRET_ACCESS_KEY: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+      TURBO_READ_TOKEN: ${{ secrets.TURBO_READ_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+  report:
+    # A failed scheduled run opens or updates one `ci-macos` issue; a green one closes it. Releases are not blocked.
+    if: always() && github.event_name == 'schedule'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/report-scheduled-run
+        with:
+          label: ci-macos
+          name: macOS CI
+          result: ${{ needs.checks.result }}

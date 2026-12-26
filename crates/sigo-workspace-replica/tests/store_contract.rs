@@ -348,6 +348,7 @@ fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writ
     let writer_scope = scope.clone();
     let writer_flag = Arc::clone(&writer_done);
     let writer_handle = std::thread::spawn(move || {
+        let started = Instant::now();
         let res = writer_store
             .apply_snapshot(
                 &writer_scope,
@@ -362,6 +363,7 @@ fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writ
             .unwrap();
         assert_eq!(res, SyncResult::Ok);
         writer_flag.store(true, Ordering::Release);
+        started.elapsed()
     });
 
     let mut cli_read_us = Vec::new();
@@ -395,29 +397,36 @@ fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writ
         }
     }
 
-    writer_handle.join().unwrap();
+    let write_ms = writer_handle.join().unwrap().as_secs_f64() * 1000.0;
     cli_read_us.sort_unstable();
     access_read_us.sort_unstable();
     let cli_p50_ms = f64::from(u32::try_from(cli_read_us[cli_read_us.len() / 2]).unwrap()) / 1000.0;
-    let cli_p99_ms =
-        f64::from(u32::try_from(cli_read_us[(cli_read_us.len() * 99) / 100]).unwrap()) / 1000.0;
+    let cli_max_ms = f64::from(u32::try_from(*cli_read_us.last().unwrap()).unwrap()) / 1000.0;
     let access_p50_ms =
         f64::from(u32::try_from(access_read_us[access_read_us.len() / 2]).unwrap()) / 1000.0;
-    let access_p99_ms =
-        f64::from(u32::try_from(access_read_us[(access_read_us.len() * 99) / 100]).unwrap())
-            / 1000.0;
+    let access_max_ms = f64::from(u32::try_from(*access_read_us.last().unwrap()).unwrap()) / 1000.0;
 
     eprintln!(
-        "Concurrent batch-write latency (5000 rows, {} samples): CLI read p50={cli_p50_ms:.2}ms p99={cli_p99_ms:.2}ms | Access read p50={access_p50_ms:.2}ms p99={access_p99_ms:.2}ms",
+        "Concurrent batch write of 5000 rows in {write_ms:.0}ms, {} samples: CLI read p50={cli_p50_ms:.2}ms max={cli_max_ms:.2}ms | Access read p50={access_p50_ms:.2}ms max={access_max_ms:.2}ms",
         cli_read_us.len()
     );
+    // The snapshot is one transaction, so a blocked read takes about as long as the whole write. Comparing with the
+    // write holds on a busy computer, where a fixed limit for the slowest read measures the scheduler.
     assert!(
-        cli_p99_ms < 50.0,
-        "CLI query_only read p99 was blocked by batch write: {cli_p99_ms:.2}ms"
+        cli_max_ms < write_ms / 2.0,
+        "a CLI query_only read waited for the batch write: {cli_max_ms:.2}ms of {write_ms:.0}ms"
     );
     assert!(
-        access_p99_ms < 20.0,
-        "Access read p99 was blocked by batch write: {access_p99_ms:.2}ms"
+        access_max_ms < write_ms / 2.0,
+        "an Access read waited for the batch write: {access_max_ms:.2}ms of {write_ms:.0}ms"
+    );
+    assert!(
+        cli_p50_ms < 10.0,
+        "CLI query_only reads are slow during a batch write: p50={cli_p50_ms:.2}ms"
+    );
+    assert!(
+        access_p50_ms < 10.0,
+        "Access reads are slow during a batch write: p50={access_p50_ms:.2}ms"
     );
 
     store.close();

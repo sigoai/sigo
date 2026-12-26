@@ -41,12 +41,13 @@ runs:
           cargo-registry-${{ runner.os }}-${{ runner.arch }}-
     # The one place that decides read-write versus read-only: only trusted runs with both
     # read-write keys write; every other run reads with the read-only keys (docs/agents/remote-cache.md).
+    # The nightly run of ci.yml recompiles and rewrites every entry; the more frequent macos.yml schedule reuses them.
     - name: Select sccache credentials
       id: credentials
       shell: bash
       env:
         TRUSTED: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' }}
-        RECACHE: ${{ github.event_name == 'schedule' }}
+        RECACHE: ${{ github.event_name == 'schedule' && github.workflow == 'CI' }}
         RW_ACCESS_KEY_ID: ${{ inputs.read-write-access-key-id }}
         RW_SECRET_ACCESS_KEY: ${{ inputs.read-write-secret-access-key }}
         RO_ACCESS_KEY_ID: ${{ inputs.access-key-id }}
