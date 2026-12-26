@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:6cf2db865360be1f`
+- Source hash: `sha256:288f8caaa032d56a`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | tasks / tasksEmpty / list / listNew / settings / settingsFix / rules / memory / skill / skillOfficial / skillUntrusted / import / importError | "tasks" |
+| `view` | enum | tasks / tasksEmpty / list / listNew / settings / settingsFix / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError | "tasks" |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -29,6 +29,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=skill / skillOfficial / skillUntrusted | web | implemented | 4 |
 | view=import / importError | web | implemented | 1 |
 | view=settings / settingsFix | web | implemented | 2 |
+| view=connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/export/DeskBotMaterials/`, 2×, not committed):
 
@@ -60,14 +61,35 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=settings | light | `DeskBotMaterials/view-settings.light.png` |
 | view=settingsFix | dark | `DeskBotMaterials/view-settingsFix.dark.png` |
 | view=settingsFix | light | `DeskBotMaterials/view-settingsFix.light.png` |
+| view=connectorsEmpty | dark | `DeskBotMaterials/view-connectorsEmpty.dark.png` |
+| view=connectorsEmpty | light | `DeskBotMaterials/view-connectorsEmpty.light.png` |
+| view=connectorsMenu | dark | `DeskBotMaterials/view-connectorsMenu.dark.png` |
+| view=connectorsMenu | light | `DeskBotMaterials/view-connectorsMenu.light.png` |
+| view=connectorsOff | dark | `DeskBotMaterials/view-connectorsOff.dark.png` |
+| view=connectorsOff | light | `DeskBotMaterials/view-connectorsOff.light.png` |
+| view=connectorsBroken | dark | `DeskBotMaterials/view-connectorsBroken.dark.png` |
+| view=connectorsBroken | light | `DeskBotMaterials/view-connectorsBroken.light.png` |
+| view=connectorsOffline | dark | `DeskBotMaterials/view-connectorsOffline.dark.png` |
+| view=connectorsOffline | light | `DeskBotMaterials/view-connectorsOffline.light.png` |
+| view=connectorsLoading | dark | `DeskBotMaterials/view-connectorsLoading.dark.png` |
+| view=connectorsLoading | light | `DeskBotMaterials/view-connectorsLoading.light.png` |
+| view=connectorsSlow | dark | `DeskBotMaterials/view-connectorsSlow.dark.png` |
+| view=connectorsSlow | light | `DeskBotMaterials/view-connectorsSlow.light.png` |
+| view=connectorsTurnedOff | dark | `DeskBotMaterials/view-connectorsTurnedOff.dark.png` |
+| view=connectorsTurnedOff | light | `DeskBotMaterials/view-connectorsTurnedOff.light.png` |
+| view=connectorsReplaced | dark | `DeskBotMaterials/view-connectorsReplaced.dark.png` |
+| view=connectorsReplaced | light | `DeskBotMaterials/view-connectorsReplaced.light.png` |
+| view=connectorsAdded | dark | `DeskBotMaterials/view-connectorsAdded.dark.png` |
+| view=connectorsAdded | light | `DeskBotMaterials/view-connectorsAdded.light.png` |
 
 ## Shared components
 
+- **ConnectorMark** (theme={{theme}}, of={{c.of}}, quiet={{c.quiet}}, size=16)
 - **StateMark** (theme={{theme}}, state=working)
 
 ## Token
 
-`--danger`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-switch-`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-focus`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-row`, `--status-attention`, `--surface-ground`, `--surface-pane`
+`--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-switch-`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-attention`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -76,7 +98,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - aside aria-label=“{{label}}”
   - header
     - if `{{tabs}}`
-      - div role=“tablist” aria-label=“Iris”
+      - div role=“tablist” aria-label=“{{who}}”
         - each `{{tabs}}` as `t`
           - button role=“tab” aria-selected=“{{t.on}}” type=“button” “{{t.name}}”
     - if `{{page}}`
@@ -92,6 +114,45 @@ Only semantic elements, control flow (if / each) and component references are ke
         - h3 “{{g.name}}”
         - if `{{g.action}}`
           - button type=“button” “{{g.action}}”
+        - if `{{g.note}}`
+          - div role=“status”
+            - “{{g.note.title}}”
+            - “{{g.note.body}}”
+            - button type=“button” “Try again”
+        - if `{{g.bars}}`
+          - div aria-label=“Loading connectors”
+            - each `{{g.bars}}` as `b`
+        - each `{{g.links}}` as `c`
+          - if `{{c.fold}}`
+            - button aria-expanded=“{{c.fold.open}}” type=“button”
+              - “Off”
+              - “{{c.fold.count}}”
+              - svg
+          - if `{{c.of}}`
+            - div role=“group” aria-label=“{{c.label}}”
+              - component **ConnectorMark**
+              - “{{c.name}}”
+              - if `{{c.level}}`
+                - button aria-label=“{{c.levelLabel}}” aria-expanded=“{{c.menuOpen}}” type=“button”
+                  - “{{c.level}}”
+                  - if `{{c.opens}}`
+                    - svg
+              - “{{c.account}}”
+              - “·”
+              - “{{c.state}}”
+              - if `{{c.button}}`
+                - button aria-label=“{{c.button}} {{c.name}}” type=“button” “{{c.button}}”
+              - if `{{c.why}}` “{{c.why}}”
+              - if `{{c.turnOn}}`
+                - button aria-label=“Turn on {{c.name}}, {{c.account}}” type=“button” “Turn on”
+              - if `{{c.menu}}`
+                - div role=“menu” aria-label=“What Iris may do with {{c.name}}”
+                  - each `{{c.menu}}` as `m`
+                    - button role=“{{m.role}}” aria-checked=“{{m.on}}” type=“button”
+                      - if `{{m.on}}`
+                        - svg
+                      - “{{m.name}}”
+                      - if `{{m.sub}}` “{{m.sub}}”
         - each `{{g.rows}}` as `r`
           - “{{r.name}}”
           - if `{{r.sub}}` “{{r.sub}}”
@@ -149,8 +210,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Iris”
 - “Back to Materials”
+- “Try again”
+- “Loading connectors”
+- “Off”
+- “·”
+- “Turn on {{c.name}}, {{c.account}}”
+- “Turn on”
+- “What Iris may do with {{c.name}}”
 - “+{{r.diff.add}}”
 - “−{{r.diff.del}}”
 - “Needs you”
@@ -165,6 +232,50 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Tasks”
 - “Materials”
 - “Settings”
+- “Offline”
+- “Sentry on-call”
+- “Iris”
+- “Computer offline”
+- “Off”
+- “Connected”
+- “Sign-in expired”
+- “Changed”
+- “Undo”
+- “Reconnect”
+- “Review”
+- “Its tools changed. Iris can’t use it until you review them.”
+- “What Iris may do with”
+- “Read and write”
+- “Also makes changes. Asks you before it sends or deletes.”
+- “Read only”
+- “Looks things up. Can’t change anything.”
+- “Use another account…”
+- “Turn off”
+- “Only for Iris. The sign-in stays on Cloud computer.”
+- “Broken”
+- “Replaced”
+- “Sentry”
+- “Linear”
+- “Payments”
+- “GitHub”
+- “zio-314, only acme-app”
+- “It takes the place of zio-314, which is off now.”
+- “TurnedOff”
+- “Menu”
+- “Acme wiki”
+- “Added”
+- “Notion”
+- “Payments wiki”
+- “Loading”
+- “Slow”
+- “Empty”
+- “Connectors”
+- “Add…”
+- “With a connector, Iris can read and change things in services like GitHub and Linear.”
+- “Mac mini is offline”
+- “Wake it or turn it on. Then its connectors can be changed.”
+- “Still waiting for Cloud computer”
+- “The sign-ins are kept there, so Sigo has to ask it.”
 - “Needs you”
 - “Add an index to the orders table”
 - “SIDE-12 · 9m”
@@ -194,7 +305,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Skills”
 - “Team lint”
 - “Added 2m ago, not used yet”
-- “Review”
 - “Issue to pull request”
 - “Turn a Linear issue into a pull request”
 - “Sentry fix”
@@ -203,33 +313,28 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Compare a pull request with its issue”
 - “Release notes”
 - “Draft them from what was merged”
-- “Add…”
 - “Model”
 - “DeepSeek”
 - “Key rejected. Iris can’t answer.”
 - “Replace key”
 - “Answers with”
+- “OpenRouter”
+- “Claude Sonnet 5.5”
 - “DeepSeek Chat”
 - “Working alone”
 - “Decides by itself”
 - “Everyday questions”
 - “Always asks you first”
 - “This conversation”
-- “Iris remembers it”
+- “remembers it”
 - “Start fresh…”
 - “Starts by itself”
 - “Check Sentry for new errors”
 - “Weekdays at 9:00”
 - “Notify me about these”
-- “Connected”
-- “GitHub”
-- “Linear”
-- “Payments”
-- “Sentry”
-- “Slack”
-- “Connect”
 - “Computer”
 - “Works on”
+- “Mac mini”
 - “Cloud computer”
 - “Iris reads these before every task.”
 - “Its work”
@@ -278,5 +383,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “For example team-lint”
 - “The file has no name. Write one here.”
 - “Add a skill”
-- “More for Iris”
 - “More for”

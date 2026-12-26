@@ -21,9 +21,11 @@ Sidebar of the native Settings window (Decision 0167).
 
 ## States
 
-- `page`: general / appearance / keyboard / models / account
+- `page`: general / appearance / keyboard / models / connectors / account
 - `signedIn`: true / false
 - `platform`: desktop / web
+
+`connectors` (decision 0209) has no page in code yet.
 
 ## Props mapping
 

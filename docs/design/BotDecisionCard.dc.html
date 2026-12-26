@@ -35,6 +35,7 @@ body{margin:0}
     <header style="{{s.head}}">
       <sc-if value="{{card.guardrail}}" hint-placeholder-val="{{ false }}"><span style="{{s.guardrail}}"><svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.500-3 8-7 10-4-2-7-5.500-7-10V6zM12 8v4M12 15.500h.01"></path></svg>Guardrail</span></sc-if>
       <sc-if value="{{card.error}}" hint-placeholder-val="{{ false }}"><span style="{{s.error}}">Error</span></sc-if>
+      <sc-if value="{{card.of}}" hint-placeholder-val="{{ false }}"><dc-import name="ConnectorMark" theme="{{theme}}" platform="{{platform}}" of="{{card.of}}" size="{{s.icon}}" hint-size="14px,14px"></dc-import></sc-if>
       <span style="{{s.what}}">{{card.what}}</span>
       <time style="{{s.time}}">{{card.time}}</time>
     </header>
@@ -122,6 +123,8 @@ body{margin:0}
       </label>
     </sc-if>
 
+    <!-- Signing in happens in the browser; the card stays, says what it waits for, and goes on by itself -->
+    <sc-if value="{{waits}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.waits}}">{{waits}}</p></sc-if>
     <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">{{problem}}</p></sc-if>
     <sc-if value="{{cut}}" hint-placeholder-val="{{ false }}"><p id="approve-reason" style="{{s.effect}}">Show the full text to approve.</p></sc-if>
     <sc-if value="{{effect}}" hint-placeholder-val="{{ false }}"><p style="{{s.effect}}">{{effect}}</p></sc-if>
@@ -137,7 +140,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting"],"default":"delivery"},"state":{"editor":"enum","options":["open","longOptions","longText","outsideText","note","notSent","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable"],"default":"ready"},"cause":{"editor":"enum","options":["task","model","interrupted"],"default":"task"},"focused":{"editor":"boolean","default":false},"item":{"editor":null},"when":{"editor":null},"$preview":{"width":680,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting","reconnect","connect","turnOn"],"default":"delivery"},"state":{"editor":"enum","options":["open","longOptions","longText","outsideText","note","notSent","signingIn","notSignedIn","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable"],"default":"ready"},"cause":{"editor":"enum","options":["task","model","interrupted"],"default":"task"},"focused":{"editor":"boolean","default":false},"item":{"editor":null},"when":{"editor":null},"$preview":{"width":680,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -145,8 +148,9 @@ class Component extends DCLogic {
     // Both phones have the same card; Android has Material's radius, weights, sizes and 48dp targets
     const phone = platform !== 'desk', ios = platform === 'ios';
     const strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
-    const kind = this.props.kind ?? 'delivery';
-    // longOptions: a question whose options do not fit on buttons. longText: a guardrail whose action does not fit; the cut is marked and Approve waits for the whole text. outsideText: a guardrail that asks only because the Bot received text from outside; a fresh start of the Bot ends that. note: Decline with note or Request changes was pressed. notSent: the answer did not leave (rule A14). resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
+    // reconnect: a connector the Bot was using has a sign-in that expired. connect: the Bot needs a service nobody has signed in to on its computer. turnOn: its computer is signed in, only this Bot is not allowed to use it (decision 0209)
+    const kind = this.props.kind ?? 'delivery', connector = ['reconnect', 'connect', 'turnOn'].includes(kind);
+    // longOptions: a question whose options do not fit on buttons. longText: a guardrail whose action does not fit; the cut is marked and Approve waits for the whole text. outsideText: a guardrail that asks only because the Bot received text from outside; a fresh start of the Bot ends that. note: Decline with note or Request changes was pressed. notSent: the answer did not leave (rule A14). signingIn and notSignedIn: a connector card while its page is open in the browser, and when that ended without a sign-in. resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
     const state = this.props.state ?? 'open';
     const preview = this.props.preview ?? 'ready';
     // when: how long ago it was settled, so the line fits what is around it. Setting card: repo or connect, set by the first messages of a new Bot
@@ -216,6 +220,7 @@ class Component extends DCLogic {
       key: 'width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-inner, 6px); background: var(--fill-faint); font-size: 12px; color: var(--fg-subtle);',
       noteLabel: 'display: flex; flex-direction: column; gap: 6px; margin-top: 16px; ' + z.small + ' font-weight: 500; color: var(--fg-muted);',
       noteField: 'box-sizing: border-box; width: 100%; height: ' + (phone ? 76 : 64) + 'px; resize: none; padding: ' + (phone ? '12px 14px' : '10px 12px') + '; border: 0; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; outline: none; background: var(--fill-faint); box-shadow: 0 0 0 2px var(--line-focus); color: var(--fg); font: inherit; font-weight: 400; ' + z.body,
+      waits: 'margin: 14px 0 0; ' + z.mid + ' color: var(--fg-muted);',
       problem: 'margin: 12px 0 0; ' + z.mid + ' color: var(--danger);',
       effect: 'margin: 12px 0 0; ' + z.small + ' color: ' + quietText + ';',
       foot: 'display: flex; ' + (phone ? 'flex-direction: column; gap: 4px; padding-top: 16px;' : 'align-items: center; gap: 8px; padding-top: 18px;'),
@@ -237,17 +242,25 @@ class Component extends DCLogic {
         : cause === 'interrupted' ? { error: true, time: '2m', title: 'Your message was not finished', about: 'The Cloud computer restarted while Iris was working on it. Part of it may be done already.', message: 'Checkout totals round wrong for JPY. Take a look.', actions: ['Retry', 'Dismiss'] }
         : { error: true, what: 'SIDE-10 · Upgrade Vite to 7.2', time: '6m', title: 'The Vite upgrade does not build', about: 'One plugin does not work with it yet. Iris reinstalled everything and tried the plugin’s beta: the same error.', code: 'vite-plugin-pwa 0.19\nError [ERR_REQUIRE_ESM]: require() of ES Module not supported', codeLabel: 'Last output', actions: ['Try another way…', 'Stop the task'], quiet: 'Open terminal' },
       setting: item === 'connect' ? { what: 'Set up Iris', title: 'Where does Iris pick up work?', about: 'Connect one now. You can add more later: just ask Iris.', quiet: 'Later' }
-        : { what: 'Set up Iris', title: 'Let Iris work in zio-314/sigo?', about: 'It is the repository open in sigo. Iris makes branches and pull requests there and nowhere else.', actions: ['Use this one', 'Choose another…'], quiet: 'Later' }
+        : { what: 'Set up Iris', title: 'Let Iris work in zio-314/sigo?', about: 'It is the repository open in sigo. Iris makes branches and pull requests there and nowhere else.', actions: ['Use this one', 'Choose another…'], quiet: 'Later' },
+      reconnect: { of: 'linear', what: 'Linear', time: '2m', title: 'Linear needs you to sign in again', about: 'The sign-in for Payments expired. Iris goes on by itself once you are back.', actions: ['Reconnect'], quiet: 'Not now' },
+      // A phone cannot add a new service, only allow one its computer is signed in to
+      connect: { of: 'notion', what: 'Notion', time: '1m', title: 'Connect Notion for Iris?', about: 'Iris needs it to read the page you linked.', ...(phone ? { effect: 'To connect a new service, open Sigo on your computer or on the web.' } : { actions: ['Connect'] }), quiet: 'Not now' },
+      turnOn: { of: 'notion', what: 'Notion', time: '1m', title: 'Turn on Notion for Iris?', about: 'Iris needs it to read the page you linked. Cloud computer is already signed in as Payments wiki.', actions: ['Turn on'], quiet: 'Not now' }
     };
-    const c = { guardrail: false, error: false, what: '', time: '', code: '', codeLabel: '', facts: '', message: '', options: null, actions: null, quiet: '', effect: '', note: null, ...cards[kind] };
+    const c = { of: '', guardrail: false, error: false, what: '', time: '', code: '', codeLabel: '', facts: '', message: '', options: null, actions: null, quiet: '', effect: '', note: null, ...cards[kind] };
 
     if (state === 'outsideText' && kind === 'guardrail') Object.assign(c, { title: 'Save a line in MEMORY.md?', about: 'Iris received text from outside, such as from a connected service, so its changes need your approval. To end this, decide here, then start fresh in Bot settings.', code: 'Use pnpm, never npm', facts: '', quiet: 'Bot settings' });
+    // Only what opens the browser can wait for it
+    const service = connector ? c.what : '', signsIn = connector && kind !== 'turnOn', waiting = signsIn && state === 'signingIn', ended = signsIn && state === 'notSignedIn';
+    if (waiting) Object.assign(c, { actions: ['Open ' + service + ' again'], quiet: 'Cancel' });
+    if (ended) c.actions = ['Try again'];
     const longText = state === 'longText' && kind === 'guardrail';
     if (longText) c.code = 'psql "$PROD_DATABASE_URL" <<\'SQL\'\n' + Array.from({ length: 11 }, (_, i) => 'UPDATE orders SET region = \'eu-' + (i + 1) + '\' WHERE shard = ' + (i + 1) + ';').join('\n');
 
     // One line each: what was chosen, about what, and when or where (rule A13)
-    const chosen = { question: 'Only Safari', guardrail: 'Approved', delivery: 'Accepted', failed: cause === 'task' ? 'Stopped' : 'Sent again', setting: item === 'connect' ? 'GitHub Issues connected' : 'zio-314/sigo' }[kind];
-    const changed = { question: 'You cancelled PAY-41', guardrail: 'Someone else ran it', delivery: 'A newer version is below', failed: cause === 'task' ? 'Iris went on by itself' : 'A newer message went through', setting: 'Changed in settings' }[kind];
+    const chosen = { question: 'Only Safari', guardrail: 'Approved', delivery: 'Accepted', failed: cause === 'task' ? 'Stopped' : 'Sent again', setting: item === 'connect' ? 'GitHub Issues connected' : 'zio-314/sigo', reconnect: 'Signed in again', connect: 'Connected', turnOn: 'Turned on' }[kind];
+    const changed = { question: 'You cancelled PAY-41', guardrail: 'Someone else ran it', delivery: 'A newer version is below', failed: cause === 'task' ? 'Iris went on by itself' : 'A newer message went through', setting: 'Changed in settings', reconnect: 'Signed in again in settings', connect: 'Connected in settings', turnOn: 'Turned on in settings' }[kind];
     const when = this.props.when ?? '2m';
     const line = !settled ? null : state === 'stale' ? { result: 'No longer needed', title: c.title, note: changed } : { result: chosen, title: c.title, note: state === 'resolvedElsewhere' ? 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone') + ' · ' + when : when };
 
@@ -255,7 +268,7 @@ class Component extends DCLogic {
     const rows = c.options && (phone || long) ? c.options.map((text, i) => ({ text, key: focused ? i + 1 : '' })) : null;
     const names = noting ? [c.note[0], 'Cancel'] : c.options && !rows ? c.options : c.actions;
     const buttons = names && names.map((text, i) => {
-      const main = !i && !c.options;
+      const main = !i && !c.options && !waiting;
       const command = main && (kind === 'guardrail' || kind === 'delivery');
       return { text, disabled: longText && main, style: button(main) + (longText && main ? ' opacity: .6;' : '') + (noting && i ? ' background: transparent; color: var(--fg-muted);' : ''), key: noting && !phone ? (main ? '⌘⏎' : '') : !focused ? '' : command ? '⌘⏎' : c.options ? String(i + 1) : '', shortcut: command || (noting && main) ? 'Meta+Enter' : '' };
     });
@@ -263,12 +276,13 @@ class Component extends DCLogic {
     const ran = (text) => ({ proven: true, open: false, text, style: '', how: '', note: 'Tested', button: '', below: '' });
     const quiet = noting ? '' : c.quiet;
     return {
-      s, kind, state, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
+      theme, platform, s, kind, state, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
       ariaLabel: (c.guardrail ? 'Guardrail: ' : c.error ? 'Error: ' : '') + c.title,
       line, card: settled ? null : c, rows, buttons, group: c.options && !noting ? 'Options' : 'Actions', quiet, hasFoot: !!(buttons || quiet),
       note: noting ? { label: c.note[1], text: c.note[2] } : null,
       cut: longText ? 'Cut here. 1,083 more characters' : '',
-      problem: state === 'notSent' ? 'Not sent. The Cloud computer did not reply.' : '',
+      problem: ended ? 'Not signed in. Nothing was changed.' : state === 'notSent' ? 'Not sent. The Cloud computer did not reply.' : '',
+      waits: waiting ? 'Waiting for ' + service + '… Finish the sign-in in your browser.' : '',
       effect: noting ? '' : c.effect,
       services: kind === 'setting' && item === 'connect' ? [{ name: 'GitHub Issues', note: 'Issues assigned to Iris' }, { name: 'Linear', note: 'Issues with the label bot' }] : null,
       delivery: kind !== 'delivery' ? null : {

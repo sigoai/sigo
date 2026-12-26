@@ -21,16 +21,20 @@ What a Bot asks for, in its conversation on the desk and on the phone. Only the 
 
 `platform` changes type sizes, corner radius, target height and the direction of the buttons.
 
+- `reconnect`, `connect`, `turnOn` (decision 0209, no code yet): a connector the Bot needs. The head has the mark and name of the service instead of a kind. `Reconnect` and `Connect` open the sign-in in the browser; `Turn on` needs none. `Not now` lets the Bot go on without the service.
+
 ## States
 
 - `platform`: desk / ios / android
-- `kind`: question / guardrail / delivery / failed / setting
-- `state`: open / longOptions / longText / outsideText / note / notSent / resolved / resolvedElsewhere / stale
+- `kind`: question / guardrail / delivery / failed / setting / reconnect / connect / turnOn
+- `state`: open / longOptions / longText / outsideText / note / notSent / signingIn / notSignedIn / resolved / resolvedElsewhere / stale
 - `preview`: ready / unavailable
 - `cause`: task / model / interrupted
 - `focused`: true / false
 
 `longOptions` belongs to a question, `longText` to a guardrail; `note` and `notSent` to a guardrail or a delivery. `preview` matters on a delivery only, `cause` on a failure only.
+
+`signingIn` and `notSignedIn` exist only for `reconnect` and `connect`: the sign-in is open in the browser, or it ended without one.
 
 ## Props mapping
 
