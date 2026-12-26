@@ -8,7 +8,9 @@
 
 use std::collections::HashMap;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -37,7 +39,7 @@ use sigo_rpc::{
     StatusCode, Trailer, encode_open_header, encode_trailer_frame, in_rpc_span, new_trace_id,
 };
 use sigo_types::error::{DomainError, codes};
-use sigo_types::id::{BotId, EnvironmentId, ProofId};
+use sigo_types::id::{BotId, ProofId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::net::UnixStream;
@@ -49,25 +51,10 @@ use tokio_util::task::TaskTracker;
 
 use crate::live_preview::LivePreviewBroker;
 use crate::relay_link::read_environment_snapshot;
-use sigo_host_state::{
-    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DegradedCode, SupervisionRegistry,
-    startup_retry_delay_ms_with_bounds,
-};
+use sigo_host_state::{DegradedCode, SupervisionRegistry, startup_retry_delay_ms_with_bounds};
+pub(crate) use sigo_runtime_supervisor::RuntimeSupervisorConfig;
 #[cfg(test)]
 use sigo_runtime_supervisor::has_webhook_endpoints;
-
-/// Default Runtime idle exit window (7 minutes — within the ADR-0072 5..10 min range).
-pub(crate) const DEFAULT_RUNTIME_IDLE_MS: u64 = 7 * 60 * 1000;
-
-/// Environment variable overriding the Runtime idle exit timeout in milliseconds (for testing).
-pub(crate) const ENV_RUNTIME_IDLE_MS: &str = "SIGO_RUNTIME_IDLE_MS";
-
-/// Environment variable overriding the Runtime executable path (for crash/unavailability testing).
-pub(crate) const ENV_RUNTIME_EXECUTABLE: &str = "SIGO_RUNTIME_EXECUTABLE";
-
-/// Environment variables overriding ADR-0068 Runtime crash backoff bounds in milliseconds.
-pub(crate) const ENV_RUNTIME_RETRY_BASE_MS: &str = "SIGO_RUNTIME_RETRY_BASE_MS";
-pub(crate) const ENV_RUNTIME_RETRY_MAX_MS: &str = "SIGO_RUNTIME_RETRY_MAX_MS";
 
 /// Environment override for the deterministic Drain deadline in milliseconds (default 3000).
 pub(crate) const ENV_RUNTIME_DRAIN_MS: &str = "SIGO_RUNTIME_DRAIN_MS";
@@ -179,50 +166,6 @@ impl RuntimeUnavailable {
             trailer = trailer.with_details(details);
         }
         trailer
-    }
-}
-
-/// Configuration for [`RuntimeSupervisor`].
-#[derive(Debug, Clone)]
-pub(crate) struct RuntimeSupervisorConfig {
-    pub state_dir: PathBuf,
-    pub fallback_environment_id: EnvironmentId,
-    pub executable: Option<PathBuf>,
-    pub idle_timeout: Duration,
-    pub retry_base_ms: u64,
-    pub retry_max_ms: u64,
-}
-
-impl RuntimeSupervisorConfig {
-    pub(crate) fn from_env(state_dir: PathBuf, fallback_environment_id: EnvironmentId) -> Self {
-        let idle_ms = std::env::var(ENV_RUNTIME_IDLE_MS)
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .filter(|&v| v > 0)
-            .unwrap_or(DEFAULT_RUNTIME_IDLE_MS)
-            .max(50);
-        let executable = std::env::var_os(ENV_RUNTIME_EXECUTABLE)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from);
-        let retry_base_ms = std::env::var(ENV_RUNTIME_RETRY_BASE_MS)
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .filter(|&v| v > 0)
-            .unwrap_or(DEFAULT_FIRST_RETRY_MS);
-        let retry_max_ms = std::env::var(ENV_RUNTIME_RETRY_MAX_MS)
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .filter(|&v| v >= retry_base_ms)
-            .unwrap_or(DEFAULT_MAX_RETRY_MS.max(retry_base_ms));
-
-        Self {
-            state_dir,
-            fallback_environment_id,
-            executable,
-            idle_timeout: Duration::from_millis(idle_ms),
-            retry_base_ms,
-            retry_max_ms,
-        }
     }
 }
 

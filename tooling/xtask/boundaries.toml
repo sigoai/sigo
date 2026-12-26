@@ -29,7 +29,6 @@ ticket = "SIGO-1246"
 [trailer.sigo-daemon]
 ticket = "SIGO-1246"
 "src/access_ports.rs" = 3
-"src/core_manage.rs" = 13
 "src/environment_service.rs" = 16
 "src/explainer_native.rs" = 18
 "src/peer_environment_wiring.rs" = 3
@@ -218,7 +217,7 @@ ticket = "SIGO-1246"
 "src/account_link.rs" = 21
 "src/computer.rs" = 21
 "src/conversations_port.rs" = 3
-"src/core_manage.rs" = 78
+"src/core_manage.rs" = 55
 "src/core_probe.rs" = 21
 "src/daemon.rs" = 10
 "src/environment_service.rs" = 47
@@ -227,7 +226,7 @@ ticket = "SIGO-1246"
 "src/peer_environment_wiring.rs" = 16
 "src/relay_link.rs" = 19
 "src/relay_responder.rs" = 5
-"src/runtime_supervisor.rs" = 58
+"src/runtime_supervisor.rs" = 57
 "src/streams.rs" = 11
 "src/workbench.rs" = 24
 
