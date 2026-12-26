@@ -335,12 +335,8 @@ impl TaskCoordinator {
     pub async fn interrupt_active_tasks_for_migration(
         self: &Arc<Self>,
         bot_id: &BotId,
-    ) -> Result<(Vec<TaskId>, u32), Trailer> {
-        let tasks = self
-            .task_store
-            .list_tasks(Some(bot_id))
-            .await
-            .map_err(internal_err)?;
+    ) -> Result<(Vec<TaskId>, u32), StoreError> {
+        let tasks = self.task_store.list_tasks(Some(bot_id)).await?;
         let pending_acceptance =
             u32::try_from(tasks.iter().filter(|t| t.status == "needs_you").count())
                 .unwrap_or(u32::MAX);
@@ -368,10 +364,7 @@ impl TaskCoordinator {
         for task_id in active_ids {
             let ts = &self.task_store;
 
-            let cancelled = ts
-                .cancel_task(bot_id, &task_id, now_ms)
-                .await
-                .map_err(internal_err)?;
+            let cancelled = ts.cancel_task(bot_id, &task_id, now_ms).await?;
             if cancelled.is_some() {
                 interrupted.push(task_id);
             }

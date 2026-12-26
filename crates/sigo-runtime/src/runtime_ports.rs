@@ -13,7 +13,7 @@ use sigo_connectors::{BotConnectorTools, ConnectorsError, ConnectorsServiceState
 use sigo_connectors::{ConnectorToolInput, ConnectorToolResult};
 use sigo_model_access::ModelReadiness;
 use sigo_model_access::{ModelAccessServiceState, ModelTargetError, ResolvedModelTarget};
-use sigo_protocol::routines::v1::RoutineSummary;
+use sigo_routines::RoutineSummary;
 use sigo_routines::{
     ActivityLease as RoutineLease, AutomationError, BotDirectoryPort, BotRoutinesMigrationBundle,
     PreparedWebhookKeys, RepointedWebhookRoute, RoutineActivityPort, RoutinesServiceState,
