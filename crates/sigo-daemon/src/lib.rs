@@ -15,7 +15,6 @@ mod files_wiring;
 mod foreground;
 mod handoff;
 mod inbox_wiring;
-mod live_preview;
 mod notifications_wiring;
 mod peer;
 mod peer_environment_wiring;

@@ -42,7 +42,7 @@ use crate::core_manage::CoreManagementDeps;
 use crate::drain::AdmissionGate;
 use crate::environment_service::EnvironmentDeps;
 use crate::environment_service::{Environment, EnvironmentStream};
-use crate::live_preview::{LivePreview, LivePreviewDeps};
+use sigo_live_preview::LivePreview;
 
 use crate::peer::PeerCredentials;
 use crate::peer_environment_wiring::{PeerEnvironmentDeps, new_peer_environment};
@@ -272,9 +272,19 @@ impl DaemonRouter {
             started_at_ms: wiring.started_at_ms,
             streams: wiring.streams.clone(),
         });
-        let live_deps = Arc::new(LivePreviewDeps {
-            runtime: wiring.runtime.clone(),
-        });
+        let runtime = wiring.runtime.clone();
+        let live_preview = LivePreview::new(
+            runtime.live_preview().clone(),
+            Arc::new(move |bot, proof, wake| {
+                let runtime = runtime.clone();
+                Box::pin(async move {
+                    runtime
+                        .prepare_live_preview(&bot, &proof, wake)
+                        .await
+                        .map_err(Into::into)
+                })
+            }),
+        );
         let authorizer = DaemonAuthorizer::new(wiring.access.clone(), wiring.allow_remote_writes);
         let router = RpcRouter::new(authorizer)
             .with_service(EnvironmentServiceServer::new(Environment::new(Arc::clone(
@@ -341,9 +351,7 @@ impl DaemonRouter {
             .with_service(WorktreeServiceServer::new(WorktreeRpcService::new(
                 wiring.worktree.clone(),
             )))
-            .with_service(LivePreviewServiceServer::new(LivePreview::new(Arc::clone(
-                &live_deps,
-            ))));
+            .with_service(LivePreviewServiceServer::new(live_preview));
         let mut router = explainers.register(router);
         Self::register_raw_streams(
             &mut router,

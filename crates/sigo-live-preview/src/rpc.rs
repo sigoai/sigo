@@ -9,25 +9,25 @@ use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
 use sigo_types::id::{BotId, DeviceId, ProofId};
 
-use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
-use crate::runtime_supervisor::RuntimeSupervisor;
+use sigo_access::{DaemonAuthorizer, WorkbenchCtx};
+use sigo_types::BoxFuture;
 
-use super::{IssuePreviewGrantInput, PreviewSessionId};
+use super::{IssuePreviewGrantInput, LivePreviewBroker, PreviewResult, PreviewSessionId};
 
-/// Constructor-injected dependencies of the `LivePreviewService` implementation.
-#[derive(Clone)]
-pub(crate) struct LivePreviewDeps {
-    pub runtime: RuntimeSupervisor,
-}
+/// Runtime preparation is injected at composition time to keep launch policy out of the broker.
+type Prepare = dyn Fn(BotId, ProofId, bool) -> BoxFuture<'static, Result<PreviewResult, Trailer>>
+    + Send
+    + Sync;
 
-/// Generated `sigo.bots.v1.LivePreviewService` mounted under `AUTH_POLICY_WORKBENCH` (ADR-0081).
-pub(crate) struct LivePreview {
-    state: Arc<LivePreviewDeps>,
+/// Generated service mounted under AUTH_POLICY_WORKBENCH (ADR-0081).
+pub struct LivePreview {
+    broker: LivePreviewBroker,
+    prepare: Arc<Prepare>,
 }
 
 impl LivePreview {
-    pub(crate) fn new(state: Arc<LivePreviewDeps>) -> Self {
-        Self { state }
+    pub fn new(broker: LivePreviewBroker, prepare: Arc<Prepare>) -> Self {
+        Self { broker, prepare }
     }
 }
 
@@ -38,7 +38,7 @@ impl LivePreviewService<DaemonAuthorizer> for LivePreview {
         request: OpenLivePreviewRequest,
     ) -> Result<OpenLivePreviewResponse, Trailer> {
         let (bot_id, proof_id) = parse_target(&request.bot_id, &request.proof_id)?;
-        execute_open_or_wake_preview(&self.state, &caller, bot_id, proof_id, request.wake).await
+        execute_open_or_wake_preview(self, &caller, bot_id, proof_id, request.wake).await
     }
 
     async fn wake_live_preview(
@@ -47,8 +47,7 @@ impl LivePreviewService<DaemonAuthorizer> for LivePreview {
         request: WakeLivePreviewRequest,
     ) -> Result<WakeLivePreviewResponse, Trailer> {
         let (bot_id, proof_id) = parse_target(&request.bot_id, &request.proof_id)?;
-        let open =
-            execute_open_or_wake_preview(&self.state, &caller, bot_id, proof_id, true).await?;
+        let open = execute_open_or_wake_preview(self, &caller, bot_id, proof_id, true).await?;
         Ok(WakeLivePreviewResponse {
             ok: open.ok,
             reason: open.reason,
@@ -70,9 +69,8 @@ impl LivePreviewService<DaemonAuthorizer> for LivePreview {
     ) -> Result<RenewLivePreviewResponse, Trailer> {
         let expires_at = match PreviewSessionId::parse(&request.session_id) {
             Some(id) => {
-                self.state
-                    .runtime
-                    .live_preview()
+                self.broker
+                    .proxy
                     .renew(&id, caller_device_id(&caller))
                     .await
             }
@@ -90,10 +88,7 @@ impl LivePreviewService<DaemonAuthorizer> for LivePreview {
         request: EndLivePreviewRequest,
     ) -> impl Future<Output = Result<EndLivePreviewResponse, Trailer>> + Send {
         if let Some(id) = PreviewSessionId::parse(&request.session_id) {
-            self.state
-                .runtime
-                .live_preview()
-                .end(&id, caller_device_id(&caller));
+            self.broker.proxy.end(&id, caller_device_id(&caller));
         }
         std::future::ready(Ok(EndLivePreviewResponse {}))
     }
@@ -119,16 +114,13 @@ fn parse_target(bot: &str, proof: &str) -> Result<(BotId, ProofId), Trailer> {
 }
 
 async fn execute_open_or_wake_preview(
-    state: &LivePreviewDeps,
+    state: &LivePreview,
     caller: &WorkbenchCtx,
     bot_id: BotId,
     proof_id: ProofId,
     wake: bool,
 ) -> Result<OpenLivePreviewResponse, Trailer> {
-    let prep = state
-        .runtime
-        .prepare_live_preview(&bot_id, &proof_id, wake)
-        .await?;
+    let prep = (state.prepare)(bot_id, proof_id.clone(), wake).await?;
 
     if !prep.ok {
         return Ok(OpenLivePreviewResponse {
@@ -146,17 +138,13 @@ async fn execute_open_or_wake_preview(
     // load via Relay's `/v1/environments/:id/preview/*` tunnel and never touch loopback).
     let device_id = caller_device_id(caller).cloned();
     if device_id.is_none() {
-        let _ = state.runtime.live_preview().start_isolated_server().await;
+        let _ = state.broker.start_isolated_server().await;
     }
 
-    let Some(grant) = state
-        .runtime
-        .live_preview()
-        .issue_grant(IssuePreviewGrantInput {
-            target_url,
-            device_id,
-        })
-    else {
+    let Some(grant) = state.broker.issue_grant(IssuePreviewGrantInput {
+        target_url,
+        device_id,
+    }) else {
         return Ok(OpenLivePreviewResponse {
             reason: "invalid_target".to_owned(),
             note: "Preview target must be a local environment service.".to_owned(),

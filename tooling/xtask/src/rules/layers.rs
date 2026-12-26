@@ -61,6 +61,7 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     ("sigo-chat-client", 3),
     ("sigo-bots", 4),
     ("sigo-explainers", 4),
+    ("sigo-live-preview", 4),
     ("sigo-runtime-supervisor", 4),
     ("sigo-shell-client", 4),
     // The Web workbench's binding crate (ADR-0098).
@@ -121,6 +122,7 @@ const DAEMON_BRANCH_CRATES: &[&str] = &[
     "sigo-bots",
     "sigo-daemon",
     "sigo-explainers",
+    "sigo-live-preview",
     "sigo-runtime-supervisor",
     "sigo-runtime",
     "sigo-cli",
@@ -160,6 +162,7 @@ const ALLOWED_SAME_LAYER_EDGES: &[(&str, &str)] = &[
     ("sigo-terminal-client", "sigo-environment-client"),
     ("sigo-layout-client", "sigo-environment-client"),
     ("sigo-chat-client", "sigo-environment-client"),
+    ("sigo-runtime-supervisor", "sigo-live-preview"),
     ("sigo", "sigo-cli"),
     ("sigo", "sigo-daemon"),
     ("sigo", "sigo-runtime"),

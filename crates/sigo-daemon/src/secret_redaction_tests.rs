@@ -1,6 +1,5 @@
 use std::fs;
 
-use crate::live_preview::IssuedPreviewGrant;
 use crate::relay_link::LinkedEnvironmentSnapshot;
 use sigo_logging::{LogRotationConfig, build_daemon_subscriber, daemon_log_path};
 use sigo_notifications::{
@@ -46,12 +45,6 @@ fn credential_carriers() -> Vec<Box<dyn std::fmt::Debug>> {
             platform: PushPlatform::Android,
             registered_at: UnixMs(1),
             done_only_when_away: false,
-        }),
-        Box::new(IssuedPreviewGrant {
-            grant_token: sentinel(),
-            redeem_path: sentinel(),
-            preview_origin: None,
-            expires_at: 1,
         }),
     ]
 }

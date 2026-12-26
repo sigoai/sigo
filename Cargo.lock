@@ -3375,6 +3375,7 @@ dependencies = [
  "sigo-files",
  "sigo-host-state",
  "sigo-inbox",
+ "sigo-live-preview",
  "sigo-logging",
  "sigo-notifications",
  "sigo-peer-environment",
@@ -3611,6 +3612,25 @@ dependencies = [
  "serde_json",
  "sigo-types",
  "thiserror",
+]
+
+[[package]]
+name = "sigo-live-preview"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-access",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-types",
+ "tokio",
+ "tokio-util",
+ "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -3930,6 +3950,7 @@ dependencies = [
  "sigo-channel",
  "sigo-environment-store",
  "sigo-host-state",
+ "sigo-live-preview",
  "sigo-notifications",
  "sigo-platform",
  "sigo-protocol",
