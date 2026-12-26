@@ -7,10 +7,8 @@ import {
   desktopPageZoomAction,
   isFixedShortcut,
   isNavigationShortcut,
-  isShortcutId,
   isTerminalEditShortcut,
   isTerminalViewShortcut,
-  keyboardPreferencesSchema,
   resolveShortcutBindings,
   shortcutTriggerLabel,
   triggerFromDefault,
@@ -23,11 +21,7 @@ import {
   type ShortcutTrigger,
 } from "@sigo/keymap";
 import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
-import type {
-  KeyboardPreferences as NativeKeyboardPreferences,
-  NativeMenuItemVm,
-  RegisteredKeyBindingVm,
-} from "sigo-native";
+import type { NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
 
 import type { ScratchMenuState } from "../workbench/scratch/scratch-sheet-model.ts";
 import {
@@ -43,13 +37,12 @@ export const MACOS_DESKTOP_ENVIRONMENT: ShortcutBindingEnvironment = {
   apple: true,
 };
 
-export const DEFAULT_DESKTOP_KEYBOARD_PREFERENCES: KeyboardPreferences = {
-  version: 3,
-  host: "desktop",
-  platform: "macos",
-  autoCopy: false,
-  bindings: [],
-};
+export {
+  DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+  desktopPreferences,
+  parseDesktopKeyboardPreferences,
+  sameShortcutValues,
+} from "./keyboard-preferences.ts";
 
 /**
  * Editor keys that MUST NEVER be bound with `{ when: "always" }` so TipTap in `sigo.webview`
@@ -287,45 +280,6 @@ export function nshWhenForBinding(
   if (scope === "workbench" || isEditorProtectedKeystroke(keystroke)) return "notEditing";
   if (ALWAYS_WHEN_ACTIONS.has(action)) return "always";
   return "notEditing";
-}
-
-export function parseDesktopKeyboardPreferences(stored: unknown): KeyboardPreferences {
-  // A saved key of a Command that is gone is left out, so the other keys still load.
-  const value =
-    typeof stored === "object" &&
-    stored !== null &&
-    "bindings" in stored &&
-    Array.isArray(stored.bindings)
-      ? {
-          ...stored,
-          bindings: stored.bindings.filter((entry: { action?: unknown } | null) =>
-            isShortcutId(entry?.action),
-          ),
-        }
-      : stored;
-  const parsed = keyboardPreferencesSchema.safeParse(value);
-  return parsed.success && parsed.data.host === "desktop"
-    ? parsed.data
-    : DEFAULT_DESKTOP_KEYBOARD_PREFERENCES;
-}
-
-export function desktopPreferences(preferences: KeyboardPreferences): NativeKeyboardPreferences {
-  if (preferences.host !== "desktop") throw new Error("Choose a Desktop keyboard backup.");
-  return {
-    ...preferences,
-    optionMode: preferences.optionMode ?? null,
-    terminalExit: preferences.terminalExit ?? null,
-    bindings: preferences.bindings.map((entry) =>
-      entry.kind === "bind"
-        ? {
-            ...entry,
-            aliases: entry.aliases ?? null,
-            allowProgramInput: entry.allowProgramInput ?? null,
-            keepDefault: entry.keepDefault ?? null,
-          }
-        : entry,
-    ),
-  };
 }
 
 export function resolveDesktopBindings(

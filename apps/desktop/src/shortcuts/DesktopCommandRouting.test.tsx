@@ -18,6 +18,7 @@ import {
   buildTerminalEditBindings,
   DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
   pageZoomForBinding,
+  desktopPreferences,
   parseDesktopKeyboardPreferences,
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
@@ -151,6 +152,26 @@ test("default bindings reach a focused terminal without taking a text field's ke
     { action: "line-end", keystroke: "cmd+right", when: "terminal" },
     { action: "delete-line", keystroke: "cmd+backspace", when: "terminal" },
   ]);
+});
+
+test("native nullable shortcut fields preserve saved bindings and explicit false options", () => {
+  const saved = desktopPreferences({
+    ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+    bindings: [
+      { action: "command-palette", scope: "workbench", kind: "unbound" },
+      {
+        action: "word-left",
+        scope: "terminal",
+        kind: "bind",
+        trigger: { kind: "character", key: "u", modifiers: ["Shift", "Meta"] },
+        keepDefault: false,
+      },
+    ],
+  });
+  const parsed = parseDesktopKeyboardPreferences(saved);
+  expect(parsed.bindings.map(({ action }) => action)).toEqual(["command-palette", "word-left"]);
+  const binding = parsed.bindings[1];
+  expect(binding?.kind === "bind" && binding.keepDefault).toBe(false);
 });
 
 test("a saved key of a removed Command does not reset the other keys", () => {
