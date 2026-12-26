@@ -58,6 +58,7 @@ The owner's computer is the OAuth client. Sigo's servers hold no client secret a
 - **The redirect goes through the account service and not to a port on the computer,** because the app the owner holds may be a phone or a browser on another machine.
 - **Desktop opens the system browser,** never a web view of its own, and comes back to the front when the sign-in ends.
 - **Read on 2026-12-26, not signed in to:** of fourteen servers, twelve allow this without an agreement with the vendor: Linear, Sentry, Notion, Atlassian, Vercel, Cloudflare, PostHog, Neon and Context7 by metadata document or registration, and Supabase, Netlify and Stripe by registration only. All fourteen offer PKCE with S256 and refresh tokens. GitHub and Slack accept only clients registered with them beforehand.
+- **Tried once, on 2026-12-26, with Linear,** by a throwaway script that registered itself and redirected to a port on the computer: no client secret was issued, the access token lasts a day, a refresh returns a new refresh token, the access token from before the refresh still worked, and revoking ended it. The redirect through the account service and the metadata document were not part of it.
 - **GitHub uses the device flow** of a GitHub App that Sigo registers. The flow needs a public client id and no secret, and GitHub's MCP server accepts any valid token (GitHub's documentation, read on 2026-12-26). The owner chooses the repositories when installing the app. A pasted token stays possible.
 - **Slack is not in the catalog.** Its MCP server admits only clients it approved. A Bot is reached from Slack as a chat app.
 
@@ -87,6 +88,7 @@ The owner's computer is the OAuth client. Sigo's servers hold no client secret a
 - **The model is given the Bot's connections and two tools:** one that finds tools by what they do, and one that calls a tool of a connection. It is never handed every tool of every server.
 - **One path for every connector and every model driver,** with no number of tools below which they are listed instead. A service's first use in a turn costs one more step.
 - The policy is applied when a tool is called, as it is today.
+- **Linear alone lists 150 tools in 540 KB of definitions** (seen on 2026-12-26), more than a model's context holds beside a conversation. It marks 49 of them read-only and every other one destructive, so a server's marks tell reads from writes and nothing more.
 
 ### When a connection breaks
 
@@ -111,6 +113,13 @@ Each state names what to do next (P1).
 - It signs in by the discovery above, by one pasted bearer token, or not at all.
 - **Not in it:** request headers the owner sets, and servers started as a local command.
 
+### A Routine condition no longer reads a connector (P3)
+
+- **A `Condition` trigger reads a repository and nothing else.** The connector source is removed from the form, the protocol and the store.
+- **It never worked in the Rust Host daemon:** every check of one answers that the connector port is not configured. It also named a tool written by hand and a value in its answer, and both go away.
+- **A Routine that has one is turned off** by the migration, and says why.
+- **Watching a service** is a `Schedule` whose Bot looks with its connector tools, or a `Webhook` the service sends.
+
 ### Plans
 
 The limit `Custom MCP servers` of ADR-0046 counts owner-added servers only. A connector from the catalog is not counted on any plan.
@@ -119,6 +128,7 @@ The limit `Custom MCP servers` of ADR-0046 counts owner-added servers only. A co
 
 - **`sigo.connectors.v1` is replaced by a new version.** It loses the client id and the address overrides of the OAuth request, the grant's switch for own writes, and the first-party manifest. It gains the catalog entry, the sign-in by device code, and finding a tool. An older client is told to update.
 - **`bots.sqlite` gets one migration.** A connection to GitHub, Linear or Sentry becomes a connection to the catalog entry in `Sign-in expired`, with its grants kept and its old token deleted: a token for a service's REST API is not known to work with its MCP server. A Slack connection is removed with its grants. Owner-added servers keep their reviewed tools.
+- **`sigo.routines.v1` loses the connector source of a condition,** and the same migration turns off the Routines that have one.
 
 ### In Sigo
 
@@ -155,13 +165,14 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 - **A broker such as Composio.** Rejected: tokens and calls would pass through a third party.
 - **Have the owner review the tools of catalog servers too.** Rejected: dozens of tools for each service, and the catalog is the review.
 - **Hand every tool to the model, or do so below some number.** Rejected: a few services are hundreds of tools, and a threshold is a second path to test.
+- **Rebuild the connector condition on MCP:** call a read tool on a schedule and take a number from its answer. Rejected: a condition is a check that needs no model, and what an MCP tool answers is mostly text for one. A condition on one named figure of one service can come when someone needs it.
 - **Redirect to a port on the computer** (Orca). Rejected above.
 - **A GitHub OAuth App.** Rejected: one scope opens every repository of the account, and GitHub recommends a GitHub App for this.
 - **GitHub through the `gh` on the computer** (Orca). Rejected: it exists only where the owner installed and signed in to it, and it is outside the grant and the policy.
 
 ## Open
 
-- **Not tried yet:** a whole sign-in with any of the twelve servers, and whether a token from the device flow of a GitHub App is taken by GitHub's MCP server. Both are tried before their part is built.
-- **Routine conditions that read a connector** name a tool written by hand and a path into its answer. Both go away with those tools. What such a condition names afterwards is decided before the first part is built; until then an existing one would stop with a notice.
+- **Not tried yet:** the redirect through the account service, naming the client by a metadata document, a sign-in with any server but Linear, and whether a token from the device flow of a GitHub App is taken by GitHub's MCP server. Each is tried before its part is built.
+- **Which tools of each service are `own write`.** Without a list, every change a Bot makes in Linear asks first, 101 tools of 150. The list is written with each catalog entry.
 - **Not measured:** how well a model finds the right tool through search, by driver.
 - **Later:** servers started as a local command, request headers for owner-added servers, and adding a connector from a phone.
