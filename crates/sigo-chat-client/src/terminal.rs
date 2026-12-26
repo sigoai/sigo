@@ -336,9 +336,10 @@ impl ChatTerminal {
                 && state.conversation == conversation
                 && state.rows.first().is_some_and(|row| row.id == before)
             {
-                prepend_older(state, older);
+                prepend_older(state, older)?;
             }
-        });
+            Ok::<_, sigo_types::id::IdError>(())
+        })?;
         Ok(())
     }
 
@@ -548,12 +549,13 @@ impl Inner {
     }
 
     /// Changes the data and publishes what a view then draws differently.
-    fn update(&self, change: impl FnOnce(&mut Data)) {
+    fn update<T>(&self, change: impl FnOnce(&mut Data) -> T) -> T {
         let mut data = self.lock();
-        change(&mut data);
+        let result = change(&mut data);
         // Rows first: a sent message then never leaves before its row is there.
         put(&self.rows, data.rows());
         put(&self.view, data.view());
+        result
     }
 
     fn terminal(&self) -> TerminalRef {
@@ -732,15 +734,15 @@ impl Inner {
             let mut stream = port.watch(request.encode_to_vec()).await?;
             while let Some(bytes) = stream.recv().await? {
                 let update: pb::ChatServiceWatchResponse = decode(&bytes)?;
-                *failures = 0;
                 self.update(|data| {
-                    if stop.is_cancelled() {
-                        return;
+                    if !stop.is_cancelled() {
+                        apply(&mut data.state, update, now_ms())?;
+                        data.connection = Connection::Live;
+                        data.drop_arrived();
                     }
-                    data.connection = Connection::Live;
-                    data.state = apply(data.state.take(), update, now_ms());
-                    data.drop_arrived();
-                });
+                    Ok::<_, sigo_types::id::IdError>(())
+                })?;
+                *failures = 0;
             }
             Ok(())
         };
