@@ -65,3 +65,55 @@ pub enum HandoffStatus {
     AwayNoHandoff,
     Surfaced,
 }
+
+impl From<sigo_shell_client::HandoffSnapshot> for HandoffStateVm {
+    fn from(state: sigo_shell_client::HandoffSnapshot) -> Self {
+        let phase = &state.phase;
+        let (focused_core_id, focused_terminal_id, focused_since_ms) = match phase.focus() {
+            Some(f) => (
+                Some(f.target.core_id.clone()),
+                Some(f.target.terminal_id.clone()),
+                f.since_ms,
+            ),
+            None => (None, None, 0),
+        };
+        let (
+            handoff_active,
+            handoff_terminal_id,
+            handoff_title,
+            handoff_left_at,
+            handoff_expires_at,
+        ) = match phase.entry() {
+            Some(e) => (
+                true,
+                Some(e.terminal_id.clone()),
+                e.title.clone(),
+                e.left_at_ms,
+                e.expires_at_ms,
+            ),
+            None => (false, None, String::new(), 0, 0),
+        };
+        HandoffStateVm {
+            phase: {
+                use sigo_terminal_client::HandoffPhase;
+                match phase {
+                    HandoffPhase::Idle => HandoffStatus::Idle,
+                    HandoffPhase::Focusing { .. } => HandoffStatus::Focusing,
+                    HandoffPhase::AwayNoHandoff { .. } => HandoffStatus::AwayNoHandoff,
+                    HandoffPhase::Surfaced { .. } => HandoffStatus::Surfaced,
+                }
+            },
+            away: phase.is_away(),
+            focused_core_id: focused_core_id.into(),
+            focused_terminal_id: focused_terminal_id.into(),
+            focused_since_ms,
+            handoff_active,
+            handoff_terminal_id: handoff_terminal_id.into(),
+            handoff_title,
+            handoff_left_at,
+            handoff_expires_at,
+            focus_reports_sent: state.focus_reports_sent,
+            presence_reports_sent: state.presence_reports_sent,
+        }
+    }
+}

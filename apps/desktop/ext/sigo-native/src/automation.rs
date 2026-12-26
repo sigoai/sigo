@@ -629,7 +629,7 @@ async fn dispatch_method(
         "handoff.reportRemoteOpened" => {
             let core = required_id!("coreId", CoreId);
             let terminal = required_id!("terminalId", TerminalId);
-            let state = handoff.report_remote_opened(&core, &terminal);
+            let state = handoff.report_remote_opened(&core, &terminal).await;
             RpcResponse::ok(id, json!(state))
         }
         "layout.snapshot" => RpcResponse::ok(id, json!(layout.snapshot())),
@@ -2778,7 +2778,14 @@ mod tests {
             web_surface.clone(),
             projection,
         );
-        let handoff = HandoffController::new(workbench.clone(), layout.clone());
+        let handoff = HandoffController::start(
+            &runtime,
+            &workbench,
+            &layout,
+            crate::presence::system_sources(
+                sigo_environment_client::PowerEvents::new().subscribe(),
+            ),
+        );
         start_on_socket(
             &runtime,
             store.clone(),

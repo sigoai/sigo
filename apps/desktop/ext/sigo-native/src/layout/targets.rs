@@ -364,15 +364,16 @@ fn target_error(handle: &ConnectedCoreHandle, error: &LayoutClientError) -> Shel
 mod tests {
     use super::super::LayoutShellIntent;
     use super::*;
-    use crate::handoff::tests::fake_environment;
     use crate::state::ShellStore;
     use crate::workbench::WorkbenchManager;
+    use sigo_environment_client::FakeHost;
 
     #[tokio::test]
     async fn a_computer_has_one_layout_stream_and_it_ends_with_the_window() {
         let workbench = WorkbenchManager::new(ShellStore::new());
         let layout = LayoutController::new(workbench.clone());
-        let (first, second) = (fake_environment().await, fake_environment().await);
+        let first = FakeHost::connect("env-fake").await.client;
+        let second = FakeHost::connect("env-fake").await.client;
         workbench.window_demand().set_open(true);
         let hub = layout.watch_hub(&first).expect("the window is open");
         let same = layout.watch_hub(&first).expect("the window is open");
