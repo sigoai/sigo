@@ -1,0 +1,520 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use sigo_types::id::TerminalRef;
+use thiserror::Error;
+
+/// Times the Bot may send work back before a person sees it.
+pub const MAX_SEND_BACKS: usize = 2;
+
+macro_rules! text_ids {
+    ($($(#[$doc:meta])* $name:ident;)+) => {$(
+        $(#[$doc])*
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub struct $name(String);
+
+        impl $name {
+            pub fn new(value: impl Into<String>) -> Self {
+                Self(value.into())
+            }
+
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+    )+};
+}
+
+text_ids! {
+    /// The ID an input carries from its source, so a repeated one does nothing.
+    EventId;
+    /// An **Attempt**.
+    AttemptId;
+    /// A **Request** from an agent.
+    RequestId;
+    /// The **Delivery evidence** Sigo captured at the end of an Attempt.
+    EvidenceId;
+}
+
+/// What the agent must change. Never blank.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Feedback(String);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("Say what should change.")]
+pub struct BlankFeedback;
+
+impl Feedback {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for Feedback {
+    type Error = BlankFeedback;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        if value.trim().is_empty() {
+            return Err(BlankFeedback);
+        }
+        Ok(Self(value))
+    }
+}
+
+/// Where a dispatched agent works. There is no "nowhere", so an Attempt cannot fall back to the
+/// owner's checkout or the home directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkDirectory {
+    /// A new Worktree of this repository.
+    NewWorktree { repository: PathBuf },
+    /// A directory the owner named.
+    Named(PathBuf),
+}
+
+/// A **Bot terminal**, known by the Attempt it was started for, whose ID it carries as a label.
+///
+/// Only the state machine makes one, and only this type can be stopped:
+///
+/// ```compile_fail
+/// use sigo_bots::{BotCommand, LentTerminal};
+///
+/// fn stop(terminal: LentTerminal) -> BotCommand {
+///     BotCommand::Stop { terminal }
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BotTerminal(AttemptId);
+
+impl BotTerminal {
+    pub(super) const fn started_for(attempt: AttemptId) -> Self {
+        Self(attempt)
+    }
+
+    pub const fn label(&self) -> &AttemptId {
+        &self.0
+    }
+}
+
+/// A **Lent terminal**. No command or effect stops one.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LentTerminal(pub TerminalRef);
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AttemptTerminal {
+    Bot(BotTerminal),
+    Lent(LentTerminal),
+}
+
+/// Whether the Bot may still use a terminal. Not whether it is alive, which core knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerminalHold {
+    Held,
+    /// Stopped, gone, returned or taken back.
+    LetGo,
+}
+
+/// What started an Attempt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttemptOrigin {
+    Dispatched,
+    Lent,
+    /// The Bot sent back the result of this Attempt.
+    SentBack(AttemptId),
+    /// A person asked for changes to this Delivery revision.
+    ChangesRequested(RevisionNumber),
+    Restarted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LossReason {
+    /// The Worktree, the terminal or the agent could not be started; says why.
+    StartFailed(String),
+    TerminalGone,
+}
+
+/// How an Attempt ended. Never changes afterwards.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttemptEnd {
+    Delivered(EvidenceId),
+    GaveUp { summary: String },
+    Lost(LossReason),
+    Canceled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttemptStatus {
+    Queued,
+    Running,
+    Ended(AttemptEnd),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attempt {
+    pub id: AttemptId,
+    pub terminal: AttemptTerminal,
+    pub origin: AttemptOrigin,
+    pub status: AttemptStatus,
+}
+
+/// Who an agent's Request waits for, or who answered it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskedOf {
+    Bot,
+    /// A `Question` for the owner.
+    OwnerQuestion,
+    /// A `Guardrail` for the owner.
+    OwnerGuardrail,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnswerStatus {
+    Open,
+    Answered,
+    Expired,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentRequest {
+    pub id: RequestId,
+    pub attempt: AttemptId,
+    pub asked_of: AskedOf,
+    pub status: AnswerStatus,
+}
+
+/// A `Question` to the owner about an Attempt that failed after the Bot used its restart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailureQuestion {
+    pub attempt: AttemptId,
+    pub status: AnswerStatus,
+}
+
+/// The number of a **Delivery revision**, shown as `r1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RevisionNumber(pub usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewStatus {
+    Open,
+    Accepted,
+    ChangesRequested,
+    /// A newer revision was presented.
+    Superseded {
+        by: RevisionNumber,
+    },
+    /// The Task was canceled.
+    Expired,
+}
+
+/// A result the Bot presented, with its `Review`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliveryRevision {
+    pub number: RevisionNumber,
+    /// The Attempt that delivered it.
+    pub attempt: AttemptId,
+    pub review: ReviewStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TaskOutcome {
+    #[default]
+    Open,
+    Accepted(RevisionNumber),
+    Canceled,
+}
+
+/// The work done on one Task: everything a transition depends on, and nothing else.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TaskWork {
+    pub outcome: TaskOutcome,
+    /// Oldest first. At most the last one is unfinished.
+    pub attempts: Vec<Attempt>,
+    pub terminals: BTreeMap<AttemptTerminal, TerminalHold>,
+    pub requests: Vec<AgentRequest>,
+    pub failure_questions: Vec<FailureQuestion>,
+    pub revisions: Vec<DeliveryRevision>,
+    pub applied: BTreeSet<EventId>,
+}
+
+/// An answer to an agent: one of the options it showed, or typed text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentReply {
+    Option(usize),
+    Text(String),
+}
+
+/// What the Bot does with a Request it was asked to judge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BotAnswer {
+    Reply(AgentReply),
+    PassToOwner,
+}
+
+/// Everything a Bot can ask for. Accepting, approving a guardrail and lending are not here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BotCommand {
+    Dispatch {
+        attempt: AttemptId,
+        directory: WorkDirectory,
+    },
+    Answer {
+        request: RequestId,
+        answer: BotAnswer,
+    },
+    /// Starts `attempt` in the terminal that delivered `result`.
+    SendBack {
+        result: AttemptId,
+        attempt: AttemptId,
+        feedback: Feedback,
+    },
+    Present {
+        result: AttemptId,
+    },
+    Restart {
+        attempt: AttemptId,
+        directory: WorkDirectory,
+    },
+    Stop {
+        terminal: BotTerminal,
+    },
+}
+
+/// Why a terminal cannot be lent, as the Host daemon sees it across Tasks and computers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum CannotLend {
+    #[error("A Bot started this terminal.")]
+    StartedByBot,
+    #[error("The agent's conversation cannot be found.")]
+    ConversationUnresolved,
+    #[error("This terminal is not on the Bot's computer.")]
+    NotOnThisComputer,
+    #[error("This terminal is already lent to a Bot.")]
+    AlreadyLent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuardrailDecision {
+    Approve,
+    Decline,
+}
+
+/// What only a person can do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnerCommand {
+    Lend {
+        attempt: AttemptId,
+        terminal: LentTerminal,
+        lendable: Result<(), CannotLend>,
+    },
+    AnswerQuestion {
+        request: RequestId,
+        reply: AgentReply,
+    },
+    /// Answers the `Question` about a failed Attempt. The Bot may then restart once more.
+    AnswerFailure {
+        attempt: AttemptId,
+        text: String,
+    },
+    DecideGuardrail {
+        request: RequestId,
+        decision: GuardrailDecision,
+    },
+    Accept {
+        revision: RevisionNumber,
+    },
+    /// Starts `attempt` in the terminal that delivered `revision`.
+    RequestChanges {
+        revision: RevisionNumber,
+        attempt: AttemptId,
+        feedback: Feedback,
+    },
+    TakeBack {
+        terminal: LentTerminal,
+    },
+    CancelTask,
+}
+
+/// A Request as Sigo's code classified it, before the Bot sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestClass {
+    /// Exactly this Attempt's report command with its token, and nothing after it.
+    ReportCommand,
+    Guardrail,
+    /// Sigo cannot read it in full.
+    Unreadable,
+    SeveralQuestions,
+    /// Anything else.
+    Judgeable,
+}
+
+/// Who judges a [`RequestClass::Judgeable`] Request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Judge {
+    Bot,
+    /// `Ask me everything`, or the Bot's own model is not `Ready`.
+    Owner,
+}
+
+/// What Sigo itself saw. An agent's report is one of these, never a verdict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SystemEvent {
+    Started {
+        attempt: AttemptId,
+    },
+    StartFailed {
+        attempt: AttemptId,
+        reason: String,
+    },
+    Asked {
+        attempt: AttemptId,
+        request: RequestId,
+        class: RequestClass,
+        judge: Judge,
+    },
+    WentQuiet {
+        attempt: AttemptId,
+    },
+    RanLong {
+        attempt: AttemptId,
+    },
+    /// Sent once the evidence is captured.
+    ReportedDone {
+        attempt: AttemptId,
+        evidence: EvidenceId,
+    },
+    ReportedGaveUp {
+        attempt: AttemptId,
+        summary: String,
+    },
+    TerminalLost {
+        attempt: AttemptId,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttemptInput {
+    Bot(BotCommand),
+    Owner(OwnerCommand),
+    System(SystemEvent),
+}
+
+/// Why the Bot is woken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BotWake {
+    Asked(RequestId),
+    WentQuiet(AttemptId),
+    RanLong(AttemptId),
+    /// The Attempt delivered, gave up or was lost.
+    AttemptEnded(AttemptId),
+    OwnerAnsweredFailure {
+        attempt: AttemptId,
+        text: String,
+    },
+}
+
+/// A decision only the owner can make.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnerDecision {
+    Question(RequestId),
+    /// A `Question` that names a failure and the next steps.
+    Failure(AttemptId),
+    Guardrail(RequestId),
+    Review(RevisionNumber),
+}
+
+/// How a Task's work reads to its owner. Always derived, never stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskDisplay {
+    NeedsYou,
+    Working,
+    /// Open, with nobody working and nothing to decide. The UI must offer a next step.
+    NobodyWorking,
+    Done,
+    Canceled,
+}
+
+/// Something to carry out after the transition is stored. Each can be checked before it is
+/// repeated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttemptEffect {
+    /// Start an agent with the Task's requirements, once the computer has room for another
+    /// dispatched Attempt. The Attempt is `Queued` until then.
+    StartTerminal {
+        terminal: BotTerminal,
+        directory: WorkDirectory,
+    },
+    /// Type the Task's requirements at the agent's next empty input.
+    GiveRequirements {
+        attempt: AttemptId,
+    },
+    /// Type what must change, with a new report token, in the same Conversation.
+    SendFeedback {
+        attempt: AttemptId,
+        feedback: Feedback,
+    },
+    /// Let the report command through this one time. Not a **Delegated answer**.
+    AllowReport {
+        attempt: AttemptId,
+        request: RequestId,
+    },
+    SendReply {
+        attempt: AttemptId,
+        request: RequestId,
+        reply: AgentReply,
+    },
+    SendGuardrailDecision {
+        attempt: AttemptId,
+        request: RequestId,
+        decision: GuardrailDecision,
+    },
+    StopTerminal(BotTerminal),
+    /// End the loan. The terminal and its agent keep running.
+    ReturnTerminal(LentTerminal),
+    WakeBot(BotWake),
+    AskOwner(OwnerDecision),
+}
+
+/// Refused inputs. A refusal changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum AttemptRefused {
+    #[error("This Task is closed.")]
+    TaskClosed,
+    #[error("Nothing here has the ID {id}.")]
+    NotFound { id: String },
+    #[error("The ID {id} is already in use.")]
+    IdTaken { id: String },
+    #[error("Attempt {} is not finished yet.", .attempt.as_str())]
+    AttemptUnfinished { attempt: AttemptId },
+    #[error("Attempt {} is not queued.", .attempt.as_str())]
+    AttemptNotQueued { attempt: AttemptId },
+    #[error("Attempt {} is not running.", .attempt.as_str())]
+    AttemptNotRunning { attempt: AttemptId },
+    #[error("No unfinished Attempt works in this terminal.")]
+    TerminalIdle,
+    #[error("The Bot no longer has this terminal.")]
+    TerminalLetGo,
+    /// The loan ended, or never began. Only a person can lend the terminal again.
+    #[error("This terminal is not lent to the Bot. Lend it again or cancel the Task.")]
+    NotLent { terminal: LentTerminal },
+    #[error(transparent)]
+    CannotLend(#[from] CannotLend),
+    #[error("The latest result must be reviewed, presented or sent back first.")]
+    ResultWaiting,
+    #[error("The last Attempt failed: restart it instead.")]
+    RestartInstead,
+    #[error("The last Attempt did not fail.")]
+    NothingFailed,
+    #[error("The Bot already restarted once. The owner decides what happens next.")]
+    RestartUsed,
+    #[error("Attempt {} has no result, or a newer result replaced it.", .attempt.as_str())]
+    NotLatestResult { attempt: AttemptId },
+    #[error("This result was already sent back.")]
+    AlreadySentBack,
+    #[error("This result was already presented.")]
+    AlreadyPresented,
+    #[error("The Bot already sent work back {MAX_SEND_BACKS} times. Present the result.")]
+    SendBacksUsed,
+    #[error("This decision belongs to someone else.")]
+    NotAskedOfYou,
+    #[error("This decision is no longer open.")]
+    DecisionClosed,
+}
