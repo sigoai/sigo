@@ -29,6 +29,44 @@ pub enum PaneViewMode {
     Chat,
 }
 
+impl From<sigo_chat_client::ViewMode> for PaneViewMode {
+    fn from(mode: sigo_chat_client::ViewMode) -> Self {
+        match mode {
+            sigo_chat_client::ViewMode::Terminal => Self::Terminal,
+            sigo_chat_client::ViewMode::Chat => Self::Chat,
+        }
+    }
+}
+
+impl From<sigo_chat_client::ViewModes> for ChatViewModesSnapshot {
+    fn from(modes: sigo_chat_client::ViewModes) -> Self {
+        Self {
+            pane_modes: modes
+                .pane_modes
+                .into_iter()
+                .map(|(id, mode)| (id.to_string(), mode.into()))
+                .collect(),
+            terminal_prefs: modes
+                .terminal_prefs
+                .into_iter()
+                .map(|(id, mode)| (id.to_string(), mode.into()))
+                .collect(),
+        }
+    }
+}
+
+impl From<&sigo_chat_client::ChatRow> for ChatRowVm {
+    fn from(row: &sigo_chat_client::ChatRow) -> Self {
+        serde_json::from_str(&row.json).unwrap_or_else(|err| {
+            tracing::warn!(%err, "cannot display a chat row");
+            Self {
+                id: row.id.to_string(),
+                ..Self::default()
+            }
+        })
+    }
+}
+
 #[derive(Debug, JsObject)]
 #[prop(exact)]
 pub struct ChatAnswerInput {
