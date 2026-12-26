@@ -101,6 +101,62 @@ export const completeConnectorOAuthResponseSchema: z.ZodType<CompleteConnectorOA
     grant: connectionGrantSchema.optional(),
   });
 
+export interface StartConnectorDeviceSignInRequest {
+  readonly connectorId: string;
+  readonly botId?: string | undefined;
+  readonly grantLevel?: ConnectionGrantLevel | undefined;
+  /** The connection to sign in again. Absent, the sign-in makes a new one. */
+  readonly reconnectConnectionId?: string | undefined;
+}
+export const startConnectorDeviceSignInRequestSchema: z.ZodType<StartConnectorDeviceSignInRequest> =
+  z.object({
+    connectorId: connectorIdSchema,
+    botId: z.string().regex(idPattern).optional(),
+    grantLevel: connectionGrantLevelSchema.optional(),
+    reconnectConnectionId: z.string().regex(idPattern).optional(),
+  });
+
+/** A code that the owner enters on a page of the service (RFC 8628). */
+export interface StartConnectorDeviceSignInResponse {
+  readonly signInId: string;
+  readonly userCode: string;
+  readonly verificationUrl: string;
+  readonly expiresAt: number;
+  /** When to poll first. */
+  readonly retryAfterMs: number;
+}
+export const startConnectorDeviceSignInResponseSchema: z.ZodType<StartConnectorDeviceSignInResponse> =
+  z.object({
+    signInId: z.string().regex(idPattern),
+    userCode: z.string().min(1).max(64),
+    verificationUrl: z.url({ protocol: /^https?$/ }).max(1024),
+    expiresAt: z.number().int(),
+    retryAfterMs: z.number().int().nonnegative(),
+  });
+
+export interface PollConnectorDeviceSignInRequest {
+  readonly signInId: string;
+}
+export const pollConnectorDeviceSignInRequestSchema: z.ZodType<PollConnectorDeviceSignInRequest> =
+  z.object({ signInId: z.string().regex(idPattern) });
+
+export type PollConnectorDeviceSignInResponse =
+  | { readonly status: "waiting"; readonly retryAfterMs: number }
+  | {
+      readonly status: "done";
+      readonly connection: ConnectionView;
+      readonly grant?: ConnectionGrant | undefined;
+    };
+export const pollConnectorDeviceSignInResponseSchema: z.ZodType<PollConnectorDeviceSignInResponse> =
+  z.discriminatedUnion("status", [
+    z.object({ status: z.literal("waiting"), retryAfterMs: z.number().int().nonnegative() }),
+    z.object({
+      status: z.literal("done"),
+      connection: connectionViewSchema,
+      grant: connectionGrantSchema.optional(),
+    }),
+  ]);
+
 export interface ConnectConnectorTokenRequest {
   readonly connectorId: string;
   readonly token: string;

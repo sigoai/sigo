@@ -6,10 +6,12 @@ import {
   executeConnectorTool,
   inspectMcpServer,
   listConnectors,
+  pollConnectorDeviceSignIn,
   refreshMcpServer,
   removeMcpServer,
   saveMcpServer,
   setConnectionGrant,
+  startConnectorDeviceSignIn,
   startConnectorOAuth,
 } from "../../../contexts/connectors/src/client.ts";
 import {
@@ -20,10 +22,12 @@ import {
   executeConnectorToolRequestSchema,
   inspectMcpServerRequestSchema,
   listConnectorsRequestSchema,
+  pollConnectorDeviceSignInRequestSchema,
   refreshMcpServerRequestSchema,
   removeMcpServerRequestSchema,
   saveMcpServerRequestSchema,
   setConnectionGrantRequestSchema,
+  startConnectorDeviceSignInRequestSchema,
   startConnectorOAuthRequestSchema,
 } from "../../../contexts/connectors/src/contract.ts";
 import {
@@ -85,6 +89,14 @@ const CONNECTOR_ROUTES = {
   "/api/connectors/oauth/complete": typedRoute(
     completeConnectorOAuthRequestSchema,
     completeConnectorOAuth,
+  ),
+  "/api/connectors/device/start": typedRoute(
+    startConnectorDeviceSignInRequestSchema,
+    startConnectorDeviceSignIn,
+  ),
+  "/api/connectors/device/poll": typedRoute(
+    pollConnectorDeviceSignInRequestSchema,
+    pollConnectorDeviceSignIn,
   ),
   "/api/connectors/token/connect": typedRoute(
     connectConnectorTokenRequestSchema,

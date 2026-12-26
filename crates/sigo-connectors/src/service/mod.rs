@@ -11,10 +11,11 @@ use sigo_protocol::connectors::v2::{
     ConnectionGrant, ConnectionView, ConnectorsService, DisconnectConnectorRequest,
     DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
     InspectMcpServerRequest, InspectMcpServerResponse, InspectedMcpTool, ListConnectorsRequest,
-    ListConnectorsResponse, McpFrozenManifest, RefreshMcpServerRequest, RefreshMcpServerResponse,
+    ListConnectorsResponse, McpFrozenManifest, PollConnectorDeviceSignInRequest,
+    PollConnectorDeviceSignInResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
     RemoveMcpServerRequest, RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
-    SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorOAuthRequest,
-    StartConnectorOAuthResponse,
+    SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorDeviceSignInRequest,
+    StartConnectorDeviceSignInResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
 };
 use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer};
 use sigo_store::SqliteStore;
@@ -317,6 +318,7 @@ fn internal_err(err: impl std::fmt::Display) -> Trailer {
 }
 
 mod connections;
+mod device_sign_in;
 mod execute;
 mod mcp;
 mod rpc;

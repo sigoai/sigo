@@ -27,6 +27,6 @@ test("a preset is offered only the connectors that this release lists", () => {
 });
 
 test("a way to sign in that this client does not know leaves the entry usable", () => {
-  const entry = { ...CONNECTOR_CATALOG[0], signIn: ["device_code", "token", "oauth"] };
+  const entry = { ...CONNECTOR_CATALOG[0], signIn: ["passkey", "token", "oauth"] };
   expect(connectorCatalogEntrySchema.parse(entry).signIn).toEqual(["token", "oauth"]);
 });

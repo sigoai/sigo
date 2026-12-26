@@ -15,6 +15,8 @@ import type {
   InspectMcpServerResponse,
   ListConnectorsRequest,
   ListConnectorsResponse,
+  PollConnectorDeviceSignInRequest,
+  PollConnectorDeviceSignInResponse,
   RefreshMcpServerRequest,
   RefreshMcpServerResponse,
   RemoveMcpServerRequest,
@@ -23,6 +25,8 @@ import type {
   SaveMcpServerResponse,
   SetConnectionGrantRequest,
   SetConnectionGrantResponse,
+  StartConnectorDeviceSignInRequest,
+  StartConnectorDeviceSignInResponse,
   StartConnectorOAuthRequest,
   StartConnectorOAuthResponse,
 } from "../contract.ts";
@@ -34,10 +38,12 @@ import {
   decodeProtoExecuteToolResponse,
   decodeProtoInspectMcpResponse,
   decodeProtoListConnectorsResponse,
+  decodeProtoPollDeviceSignInResponse,
   decodeProtoRefreshMcpResponse,
   decodeProtoRemoveMcpResponse,
   decodeProtoSaveMcpResponse,
   decodeProtoSetGrantResponse,
+  decodeProtoStartDeviceSignInResponse,
   decodeProtoStartOAuthResponse,
 } from "./proto-connectors-decode.ts";
 
@@ -91,6 +97,39 @@ export async function completeConnectorOAuth(
     signal && { signal },
   );
   return decodeProtoCompleteOAuthResponse(resp);
+}
+
+export async function startConnectorDeviceSignIn(
+  rpc: DaemonRpcClient,
+  input: StartConnectorDeviceSignInRequest,
+  signal?: AbortSignal,
+): Promise<StartConnectorDeviceSignInResponse> {
+  const resp = await rpc.unary(
+    ConnectorsService.method.startConnectorDeviceSignIn,
+    {
+      connectorId: input.connectorId,
+      ...(input.botId !== undefined && { botId: input.botId }),
+      ...(input.grantLevel !== undefined && { grantLevel: input.grantLevel }),
+      ...(input.reconnectConnectionId !== undefined && {
+        reconnectConnectionId: input.reconnectConnectionId,
+      }),
+    },
+    signal && { signal },
+  );
+  return decodeProtoStartDeviceSignInResponse(resp);
+}
+
+export async function pollConnectorDeviceSignIn(
+  rpc: DaemonRpcClient,
+  input: PollConnectorDeviceSignInRequest,
+  signal?: AbortSignal,
+): Promise<PollConnectorDeviceSignInResponse> {
+  const resp = await rpc.unary(
+    ConnectorsService.method.pollConnectorDeviceSignIn,
+    { signInId: input.signInId },
+    signal && { signal },
+  );
+  return decodeProtoPollDeviceSignInResponse(resp);
 }
 
 export async function connectConnectorToken(

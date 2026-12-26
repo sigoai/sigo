@@ -15,6 +15,13 @@ service ConnectorsService {
   rpc CompleteConnectorOAuth(CompleteConnectorOAuthRequest) returns (CompleteConnectorOAuthResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
+  rpc StartConnectorDeviceSignIn(StartConnectorDeviceSignInRequest) returns (StartConnectorDeviceSignInResponse);
+  // The Host daemon asks the service at most as often as the service allows, however often clients
+  // ask here. A sign-in that is done keeps its answer until its code expires, so a client that lost
+  // the answer asks again. One that nobody asks about any more connects nothing.
+  rpc PollConnectorDeviceSignIn(PollConnectorDeviceSignInRequest) returns (PollConnectorDeviceSignInResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc ConnectConnectorToken(ConnectConnectorTokenRequest) returns (ConnectConnectorTokenResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
@@ -48,7 +55,7 @@ message ConnectorCatalogEntry {
   string mark = 5;
   // Address of the service's remote MCP server.
   string server_url = 6;
-  // Ways to sign in, the preferred one first: "oauth" or "token".
+  // Ways to sign in, the preferred one first: "oauth", "device_code" or "token".
   repeated string sign_in = 7;
   // Tools of the server that only change something of the Bot's own.
   repeated string own_write_tools = 8;
@@ -190,6 +197,51 @@ message CompleteConnectorOAuthRequest {
 }
 
 message CompleteConnectorOAuthResponse {
+  ConnectionView connection = 1;
+  ConnectionGrant grant = 2;
+}
+
+// Signing in with a short code that the owner enters on a page of the service, on any device
+// (RFC 8628).
+message StartConnectorDeviceSignInRequest {
+  string connector_id = 1;
+  optional string bot_id = 2;
+  // Defaults to "write" for the Bot that signs in.
+  optional string grant_level = 3;
+  // The connection to sign in again. Absent, the sign-in makes a new one.
+  optional string reconnect_connection_id = 4;
+}
+
+message StartConnectorDeviceSignInResponse {
+  string sign_in_id = 1;
+  // What the owner enters.
+  string user_code = 2;
+  // The page where the owner enters it.
+  string verification_url = 3;
+  int64 expires_at = 4 [jstype = JS_NUMBER];
+  // When to poll first.
+  int64 retry_after_ms = 5 [jstype = JS_NUMBER];
+}
+
+message PollConnectorDeviceSignInRequest {
+  string sign_in_id = 1;
+}
+
+// A code that expired answers `invalid_oauth_state`, a sign-in that the owner or the service refused
+// `sign_in_failed`. Both end the sign-in.
+message PollConnectorDeviceSignInResponse {
+  oneof outcome {
+    ConnectorDeviceSignInWaiting waiting = 1;
+    ConnectorDeviceSignInDone done = 2;
+  }
+}
+
+message ConnectorDeviceSignInWaiting {
+  // When to poll next. It grows when the service asks to slow down.
+  int64 retry_after_ms = 1 [jstype = JS_NUMBER];
+}
+
+message ConnectorDeviceSignInDone {
   ConnectionView connection = 1;
   ConnectionGrant grant = 2;
 }

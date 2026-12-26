@@ -2,7 +2,7 @@
 export const CONNECTION_KINDS = ["catalog", "owner_added"] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
-export const CONNECTOR_SIGN_IN_METHODS = ["oauth", "token"] as const;
+export const CONNECTOR_SIGN_IN_METHODS = ["oauth", "device_code", "token"] as const;
 export type ConnectorSignInMethod = (typeof CONNECTOR_SIGN_IN_METHODS)[number];
 
 /** `changed`: a server that the owner added changed its tools, and none runs until the review. */
