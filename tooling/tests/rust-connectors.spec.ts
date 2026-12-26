@@ -139,14 +139,16 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       expect(execGh.ok).toBe(true);
       if (execGh.ok) expect(execGh.text).toContain("Connectors proto green");
 
-      // Disconnect GitHub -> status becomes disconnected, execution denied.
+      // Disconnect GitHub -> the connection is gone, and the owner deletes the pasted token.
       const discRes = await owner("/api/connectors/disconnect", {
         connectionId: gh.connection.id,
       });
       expect(discRes.status).toBe(200);
-      expect(disconnectConnectorResponseSchema.parse(await discRes.json()).connection.status).toBe(
-        "disconnected",
-      );
+      expect(disconnectConnectorResponseSchema.parse(await discRes.json())).toMatchObject({
+        connectionId: gh.connection.id,
+        endedGrants: [{ botId, level: "read" }],
+        manualRevocation: { message: expect.stringContaining("GitHub") },
+      });
 
       // 2. Add, review, drift-detect, approve, and remove an MCP server -> grants disappear!
       const addRes = await owner("/api/connectors/mcp/add", {

@@ -19,7 +19,7 @@ mod token;
 pub(crate) use authorize::{Authorization, generate_secret};
 pub(crate) use client::{Registration, register};
 pub(crate) use discovery::{AuthorizationServer, SignInOffer, discover};
-pub(crate) use token::exchange_code;
+pub(crate) use token::{exchange_code, refresh, revoke};
 
 #[derive(Debug, Error)]
 pub(crate) enum OAuthError {
@@ -52,6 +52,12 @@ impl OAuthError {
     /// The authorization server does not know the client any more.
     pub(crate) fn is_unknown_client(&self) -> bool {
         matches!(self, Self::Refused(code) if code == "invalid_client" || code == "unauthorized_client")
+    }
+
+    /// The authorization server says that the sign-in is over: `invalid_grant`, which GitHub calls
+    /// `bad_refresh_token`.
+    pub(crate) fn is_sign_in_gone(&self) -> bool {
+        matches!(self, Self::Refused(code) if code == "invalid_grant" || code == "bad_refresh_token")
     }
 }
 

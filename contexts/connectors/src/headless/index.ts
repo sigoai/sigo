@@ -54,9 +54,7 @@ export function projectBotConnectors(
     .flatMap((connectorId): BotServiceRow[] => {
       const entry = entries.get(connectorId);
       const all = signIns.filter((connection) => connection.connectorId === connectorId);
-      const live = all.filter((connection) => connection.status !== "disconnected");
-      // What is left of a disconnected service matters only while nothing replaced it.
-      const shown = live.length > 0 ? live : [all[0]];
+      const shown = all.length > 0 ? all : [undefined];
       return shown.map((connection) => {
         const grant = connection && grants.get(connection.id);
         return {
@@ -110,8 +108,6 @@ export function formatConnectionStatus(status: ConnectionStatus): string {
       return "Changed";
     case "reauth_required":
       return "Sign-in expired";
-    case "disconnected":
-      return "Not connected";
   }
 }
 

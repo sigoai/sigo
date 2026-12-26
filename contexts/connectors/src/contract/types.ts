@@ -9,13 +9,7 @@ export type ConnectorSignInMethod = (typeof CONNECTOR_SIGN_IN_METHODS)[number];
  * Of a server that the owner added, and no tool of it runs until the review: `unreviewed` waits for
  * the first one, `changed` no longer offers the tools that were reviewed.
  */
-export const CONNECTION_STATUSES = [
-  "active",
-  "unreviewed",
-  "changed",
-  "reauth_required",
-  "disconnected",
-] as const;
+export const CONNECTION_STATUSES = ["active", "unreviewed", "changed", "reauth_required"] as const;
 export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
 
 export const CONNECTION_GRANT_LEVELS = ["off", "read", "write"] as const;

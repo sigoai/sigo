@@ -36,7 +36,7 @@ fn sigo_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_sigo"))
 }
 
-fn temp_dir(prefix: &str) -> PathBuf {
+pub(crate) fn temp_dir(prefix: &str) -> PathBuf {
     let dir = PathBuf::from("/tmp").join(format!(
         "{prefix}-{}-{}",
         std::process::id(),
@@ -47,7 +47,7 @@ fn temp_dir(prefix: &str) -> PathBuf {
 }
 
 #[cfg(unix)]
-fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
+pub(crate) fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     let out = Command::new("ps")
         .args(["-o", "pid=,ppid=,command=", "-ax"])
         .output()
@@ -73,13 +73,13 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     pids
 }
 
-struct SpawnedDaemon {
+pub(crate) struct SpawnedDaemon {
     child: Child,
-    pid: u32,
+    pub(crate) pid: u32,
 }
 
 impl SpawnedDaemon {
-    fn start(root: &Path, state_dir: &Path, extra_env: &[(&str, &str)]) -> Self {
+    pub(crate) fn start(root: &Path, state_dir: &Path, extra_env: &[(&str, &str)]) -> Self {
         let mut cmd = Command::new(sigo_bin());
         cmd.args(["daemon", "run"])
             .env("HOME", root)
@@ -124,7 +124,7 @@ impl SpawnedDaemon {
         Self { child, pid }
     }
 
-    fn stop(mut self) {
+    pub(crate) fn stop(mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -379,7 +379,7 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
     assert!(exec_gh.text.contains("Rust connectors ready"));
     assert!(exec_gh.text.contains("<untrusted_content"));
 
-    // 4. Disconnect GitHub -> status becomes disconnected and tool execution is denied.
+    // 4. Disconnect GitHub -> the connection is gone and tool execution is denied.
     let disconnected: DisconnectConnectorResponse = client
         .rpc()
         .unary(
@@ -391,7 +391,10 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
         )
         .await
         .unwrap();
-    assert_eq!(disconnected.connection.unwrap().status, "disconnected");
+    assert_eq!(disconnected.connection_id, gh_conn.id);
+    assert_eq!(disconnected.ended_grants.len(), 1);
+    // The token was pasted, so only the owner can end it.
+    assert!(disconnected.manual_revocation.is_some());
 
     let denied_after_disconnect: ExecuteConnectorToolResponse = client
         .rpc()
@@ -411,7 +414,7 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
         .unwrap();
     assert!(!denied_after_disconnect.ok);
     assert_eq!(denied_after_disconnect.outcome, "denied");
-    assert_eq!(denied_after_disconnect.code, "connection_not_active");
+    assert_eq!(denied_after_disconnect.code, "connection_not_found");
 
     // 5. Add a remote MCP server (Streamable HTTP SSE), verify mismatch rejection, then approve it.
     let answer: AddMcpServerResponse = client

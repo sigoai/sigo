@@ -18,7 +18,11 @@ service ConnectorsService {
   rpc ConnectConnectorToken(ConnectConnectorTokenRequest) returns (ConnectConnectorTokenResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
-  rpc DisconnectConnector(DisconnectConnectorRequest) returns (DisconnectConnectorResponse);
+  // Ends a sign-in for every Bot: asks the service to revoke it, and deletes it from the computer
+  // whatever the service answers.
+  rpc DisconnectConnector(DisconnectConnectorRequest) returns (DisconnectConnectorResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc SetConnectionGrant(SetConnectionGrantRequest) returns (SetConnectionGrantResponse);
   rpc ExecuteConnectorTool(ExecuteConnectorToolRequest) returns (ExecuteConnectorToolResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -125,8 +129,9 @@ message ConnectionView {
   string external_account_label = 7;
   repeated string scopes = 8;
   // "active", "unreviewed" (a server that the owner added, whose tools the owner has not approved
-  // yet), "changed" (it no longer offers the tools that were reviewed), "reauth_required" or
-  // "disconnected". Tools run only while it is "active".
+  // yet), "changed" (it no longer offers the tools that were reviewed) or "reauth_required" (the
+  // service said that the sign-in is gone, or this computer never had it). Tools run only while it is
+  // "active".
   string status = 9;
   optional string last_error = 10;
   optional int64 authorized_at = 11 [jstype = JS_NUMBER];
@@ -218,8 +223,22 @@ message DisconnectConnectorRequest {
   string connection_id = 1;
 }
 
+// The connection is gone, with its credential and every grant.
 message DisconnectConnectorResponse {
-  ConnectionView connection = 1;
+  string connection_id = 1;
+  // What the Bots that used it could do. Before the call, ListConnectors without a Bot has the same.
+  repeated ConnectionGrant ended_grants = 2;
+  // Set when the service may still take the old sign-in. Absent when it confirmed the end, and when
+  // there was nothing to revoke.
+  ManualRevocation manual_revocation = 3;
+}
+
+// What the owner can do at the service itself.
+message ManualRevocation {
+  // One or two sentences for the owner.
+  string message = 1;
+  // The page of the service that lists its sign-ins, when Sigo knows it.
+  optional string url = 2;
 }
 
 // Any level but "off" turns off the grant that the Bot has on another connection of the connector.

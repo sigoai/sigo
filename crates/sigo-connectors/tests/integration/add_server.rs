@@ -6,9 +6,8 @@ use sigo_connectors::test_support::{FakeService, FakeSignIn, FakeTool, catalog_a
 use sigo_protocol::connectors::v2::add_mcp_server_request::SignIn;
 use sigo_protocol::connectors::v2::add_mcp_server_response::Outcome;
 use sigo_protocol::connectors::v2::{
-    CompleteConnectorOAuthRequest, ConnectionView, ConnectorsService, DisconnectConnectorRequest,
-    ExecuteConnectorToolRequest, McpDiscoverSignIn, McpNoSignIn, McpTokenSignIn,
-    StartConnectorOAuthResponse,
+    CompleteConnectorOAuthRequest, ConnectionView, ConnectorsService, ExecuteConnectorToolRequest,
+    McpDiscoverSignIn, McpNoSignIn, McpTokenSignIn, StartConnectorOAuthResponse,
 };
 use sigo_rpc::Trailer;
 use sigo_types::error::codes;
@@ -270,13 +269,7 @@ async fn a_full_plan_refuses_a_new_server_but_not_a_catalog_service() {
         .await
         .unwrap();
 
-    ConnectorsService::<TestAuthorizer>::disconnect_connector(
-        &fixture.rpc,
-        TestCaller,
-        DisconnectConnectorRequest { connection_id: id },
-    )
-    .await
-    .unwrap();
+    fixture.disconnect(&id).await.unwrap();
     let started = page(&fixture, &second).await;
     come_back(&fixture, &second, &started).await.unwrap();
 }

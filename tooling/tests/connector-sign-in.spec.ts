@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 
 import { createBotResponseSchema } from "../../contexts/bots/src/contract.ts";
 import {
+  disconnectConnectorResponseSchema,
   executeConnectorToolResponseSchema,
   listConnectorsResponseSchema,
 } from "../../contexts/connectors/src/contract.ts";
@@ -106,15 +107,20 @@ test("the owner signs in to Linear from a Bot through the account service (SIGO-
     await panel.getByRole("tab", { name: "Settings" }).click();
     await expect(row).toContainText("Connected · Read and write", { timeout: 15_000 });
 
-    const called = await owner("/api/connectors/execute", {
-      botId,
-      connectionId: connections[0]?.id,
-      toolName: "list_issues",
-      args: {},
-    });
-    const result = executeConnectorToolResponseSchema.parse(await called.json());
+    const connectionId = connections[0]?.id;
+    const listIssues = async () => {
+      const call = { botId, connectionId, toolName: "list_issues", args: {} };
+      const called = await owner("/api/connectors/execute", call);
+      return executeConnectorToolResponseSchema.parse(await called.json());
+    };
+    const result = await listIssues();
     expect(result.ok && result.text).toContain("PAY-7 is open");
     expect(linear.calls).toEqual(["list_issues"]);
+
+    // The service ends the token early. The computer renews the sign-in without the owner.
+    linear.signIn?.expireAccessTokens();
+    expect((await listIssues()).ok).toBe(true);
+    expect(linear.signIn?.refreshes).toBe(1);
 
     // A server that the owner adds by its address signs in the same way, and waits for the review
     // (SIGO-1361).
@@ -139,6 +145,15 @@ test("the owner signs in to Linear from a Bot through the account service (SIGO-
     expect(secrets.length).toBeGreaterThanOrEqual(7);
     expect(filesUnder(root).length).toBeGreaterThan(5);
     expect(leaks(root, secrets)).toEqual([]);
+
+    // Disconnecting revokes the refresh token and the access token.
+    const ended = await owner("/api/connectors/disconnect", { connectionId });
+    expect(disconnectConnectorResponseSchema.parse(await ended.json())).toEqual({
+      connectionId,
+      endedGrants: [expect.objectContaining({ botId, level: "write" })],
+    });
+    expect(linear.signIn?.revocations).toHaveLength(2);
+    expect((await connectors()).connections.map(({ id }) => id)).toEqual([server?.id]);
   } finally {
     await environment?.dispose();
     await linear?.close();

@@ -46,6 +46,11 @@ pub(crate) fn compute_intent_hash(value: &Value) -> String {
     sha256_hex(canonical_json(value).as_bytes())
 }
 
+/// What the Bot and the owner read about a sign-in that the service ended.
+pub(crate) fn sign_in_expired(service: &str) -> String {
+    format!("The sign-in to {service} expired. Reconnect it in Connectors.")
+}
+
 /// Refuses a call that no tool of the connection may answer: its sign-in is gone, or this Bot has no
 /// grant. Checked before the service is contacted. A `changed` server passes: the live list then
 /// tells whether it is back to what the owner reviewed.
@@ -55,10 +60,7 @@ pub(crate) fn refuse_connection(
     grant: Option<&ConnectionGrant>,
 ) -> Option<(&'static str, String)> {
     if connection.status == "reauth_required" {
-        return Some((
-            "connection_reauth_required",
-            format!("The sign-in to {service} expired. Reconnect it in Connectors."),
-        ));
+        return Some(("connection_reauth_required", sign_in_expired(service)));
     }
     if connection.status == "unreviewed" {
         return Some((

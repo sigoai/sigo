@@ -16,8 +16,9 @@ use sigo_protocol::connectors::v2::add_mcp_server_response::Outcome;
 use sigo_protocol::connectors::v2::{
     AddMcpServerRequest, AddMcpServerResponse, ApproveMcpDriftRequest,
     ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectionGrant, ConnectionView,
-    ConnectorsService, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
-    ListConnectorsRequest, ListConnectorsResponse, McpNoSignIn,
+    ConnectorsService, DisconnectConnectorRequest, DisconnectConnectorResponse,
+    ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, ListConnectorsRequest,
+    ListConnectorsResponse, McpNoSignIn, SetConnectionGrantRequest,
 };
 use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, Trailer};
 use sigo_store::{SqliteStore, StoreConfig, ensure_private_dir};
@@ -293,6 +294,57 @@ impl Fixture {
 
     pub(crate) fn database(&self) -> PathBuf {
         self.dir.database()
+    }
+
+    /// The files as a Runtime that is killed now would leave them, for [`Self::open`].
+    pub(crate) fn left_by_a_crash(&self) -> StateDir {
+        let copy = StateDir::new();
+        for file in fs::read_dir(self.dir.path()).unwrap() {
+            let file = file.unwrap();
+            // The shared memory of the write-ahead log does not outlive its process.
+            if file.file_type().unwrap().is_file()
+                && !file.file_name().to_string_lossy().ends_with("-shm")
+            {
+                fs::copy(file.path(), copy.path().join(file.file_name())).unwrap();
+            }
+        }
+        copy
+    }
+
+    /// The status of the only connection.
+    pub(crate) async fn status(&self) -> String {
+        let [connection] = &self.list().await.connections[..] else {
+            panic!("one connection");
+        };
+        connection.status.clone()
+    }
+
+    pub(crate) async fn set_level(&self, bot_id: &str, connection_id: &str, level: &str) {
+        ConnectorsService::<TestAuthorizer>::set_connection_grant(
+            &self.rpc,
+            TestCaller,
+            SetConnectionGrantRequest {
+                bot_id: bot_id.to_owned(),
+                connection_id: connection_id.to_owned(),
+                level: level.to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    pub(crate) async fn disconnect(
+        &self,
+        connection_id: &str,
+    ) -> Result<DisconnectConnectorResponse, Trailer> {
+        ConnectorsService::<TestAuthorizer>::disconnect_connector(
+            &self.rpc,
+            TestCaller,
+            DisconnectConnectorRequest {
+                connection_id: connection_id.to_owned(),
+            },
+        )
+        .await
     }
 
     /// Asks for the server at `server_url` to be added for [`BOT`].

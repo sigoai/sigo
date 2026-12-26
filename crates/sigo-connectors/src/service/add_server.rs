@@ -126,7 +126,7 @@ impl ConnectorsServiceState {
             server_name, tools, ..
         } = self
             .http
-            .list_tools(&server_url, token)
+            .list_tools(&server_url, token.map(SecretString::expose_secret))
             .await
             .map_err(|error| match error {
                 ConnectorHttpError::AuthFailed { .. } => AddError::Refused,

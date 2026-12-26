@@ -23,6 +23,7 @@ import {
   connectionGrantSchema,
   connectionViewSchema,
   connectorCatalogEntrySchema,
+  disconnectConnectorResponseSchema,
   executeConnectorToolResponseSchema,
   mcpFrozenManifestSchema,
   mcpManifestDiffSchema,
@@ -198,10 +199,14 @@ export function decodeProtoConnectTokenResponse(
 export function decodeProtoDisconnectResponse(
   proto: ProtoDisconnectConnectorResponse,
 ): DisconnectConnectorResponse {
-  if (!proto.connection) throw new Error("DisconnectConnectorResponse omitted connection.");
-  return {
-    connection: decodeProtoConnectionView(proto.connection),
-  };
+  return disconnectConnectorResponseSchema.parse({
+    connectionId: proto.connectionId,
+    endedGrants: proto.endedGrants.map(decodeProtoConnectionGrant),
+    manualRevocation: proto.manualRevocation && {
+      message: proto.manualRevocation.message,
+      url: proto.manualRevocation.url,
+    },
+  });
 }
 
 export function decodeProtoSetGrantResponse(

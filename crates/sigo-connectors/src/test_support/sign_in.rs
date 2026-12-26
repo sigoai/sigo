@@ -1,5 +1,5 @@
-//! The authorization server of a [`FakeService`](super::FakeService): metadata, registration and the
-//! exchange of codes. The owner's browser is [`FakeService::allow`](super::FakeService::allow).
+//! The authorization server of a [`FakeService`](super::FakeService): metadata, registration, the
+//! exchange of codes, refresh and revocation. The owner's browser is [`FakeService::allow`](super::FakeService::allow).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,6 +23,7 @@ pub struct FakeSignIn {
     client_secrets: bool,
     s256: bool,
     metadata: bool,
+    rotates: bool,
 }
 
 impl FakeSignIn {
@@ -34,6 +35,7 @@ impl FakeSignIn {
             client_secrets: false,
             s256: true,
             metadata: true,
+            rotates: true,
         }
     }
 
@@ -66,6 +68,47 @@ impl FakeSignIn {
         self.metadata = false;
         self
     }
+
+    /// A refresh brings no new refresh token: the old one stays good.
+    pub fn without_rotation(mut self) -> Self {
+        self.rotates = false;
+        self
+    }
+}
+
+/// How an endpoint of the authorization server fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FakeOutage {
+    /// The connection closes without an answer, and nothing happens.
+    Unreachable,
+    /// `503`, and nothing happens.
+    Unavailable,
+    /// The request is carried out, and the connection closes before the answer.
+    LostAnswer,
+    /// The connection stays open without an answer, and nothing happens.
+    Hanging,
+    /// The request is carried out, and the connection stays open without an answer.
+    HangingAnswer,
+}
+
+impl FakeOutage {
+    /// Runs `carry_out` when this outage lets the service get that far.
+    fn of(outage: Option<Self>, carry_out: impl FnOnce() -> HttpReply) -> HttpReply {
+        match outage {
+            None => carry_out(),
+            Some(Self::Unreachable) => HttpReply::Closed,
+            Some(Self::Hanging) => HttpReply::Hanging,
+            Some(Self::Unavailable) => HttpReply::error("503 Service Unavailable", "unavailable"),
+            Some(Self::LostAnswer) => {
+                carry_out();
+                HttpReply::Closed
+            }
+            Some(Self::HangingAnswer) => {
+                carry_out();
+                HttpReply::Hanging
+            }
+        }
+    }
 }
 
 /// What the browser brings back to the callback of the account service.
@@ -84,12 +127,23 @@ struct IssuedCode {
     resource: String,
 }
 
+/// A sign-in that can be refreshed.
+struct LiveSignIn {
+    client_id: String,
+    access_token: String,
+}
+
 pub(super) struct AuthorizationServer {
     origin: String,
     pub(super) offer: FakeSignIn,
     /// Client id to secret, the empty string for a client without one.
     clients: BTreeMap<String, String>,
     codes: BTreeMap<String, IssuedCode>,
+    /// By refresh token.
+    sign_ins: BTreeMap<String, LiveSignIn>,
+    pub(super) token_outage: Option<FakeOutage>,
+    pub(super) revocation_outage: Option<FakeOutage>,
+    pub(super) revocations: Vec<BTreeMap<String, String>>,
     pub(super) registrations: Vec<Value>,
     pub(super) token_requests: Vec<BTreeMap<String, String>>,
     issued: usize,
@@ -102,6 +156,10 @@ impl AuthorizationServer {
             offer,
             clients: BTreeMap::new(),
             codes: BTreeMap::new(),
+            sign_ins: BTreeMap::new(),
+            token_outage: None,
+            revocation_outage: None,
+            revocations: Vec::new(),
             registrations: Vec::new(),
             token_requests: Vec::new(),
             issued: 0,
@@ -120,6 +178,10 @@ impl AuthorizationServer {
 
     pub(super) fn forget_clients(&mut self) {
         self.clients.clear();
+    }
+
+    pub(super) fn end_sign_ins(&mut self) {
+        self.sign_ins.clear();
     }
 
     /// The owner allows the client on the page at `authorize_url`.
@@ -178,7 +240,14 @@ impl AuthorizationServer {
                 HttpReply::ok(&self.metadata())
             }
             ("POST", "/register") if self.offer.registers => self.register(&request.body),
-            ("POST", "/token") => self.exchange(request, tokens),
+            ("POST", "/token") => {
+                self.token_requests.push(form_of(request));
+                FakeOutage::of(self.token_outage, || self.issue_tokens(request, tokens))
+            }
+            ("POST", "/revoke") => {
+                self.revocations.push(form_of(request));
+                FakeOutage::of(self.revocation_outage, || self.revoke(request, tokens))
+            }
             _ => HttpReply::error("404 Not Found", "not_found"),
         }
     }
@@ -217,18 +286,12 @@ impl AuthorizationServer {
             client["client_secret_expires_at"] = json!(0);
         }
         self.clients.insert(id, secret);
-        HttpReply {
-            status: "201 Created",
-            ..HttpReply::ok(&client)
-        }
+        HttpReply::with("201 Created", &client)
     }
 
-    fn exchange(&mut self, request: &HttpRequest, tokens: &mut BTreeSet<String>) -> HttpReply {
-        let form: BTreeMap<String, String> = url::form_urlencoded::parse(&request.body)
-            .into_owned()
-            .collect();
-        self.token_requests.push(form.clone());
-        let of = |name: &str| form.get(name).map(String::as_str).unwrap_or_default();
+    /// The form of a request, and the client that sent it when the server knows that client.
+    fn authenticate(&self, request: &HttpRequest) -> (BTreeMap<String, String>, Option<String>) {
+        let form = form_of(request);
         let (client_id, secret) = request
             .header("authorization")
             .and_then(|value| STANDARD.decode(value.strip_prefix("Basic ")?).ok())
@@ -237,18 +300,36 @@ impl AuthorizationServer {
                 let (id, secret) = pair.split_once(':')?;
                 Some((id.to_owned(), secret.to_owned()))
             })
-            .unwrap_or_else(|| (of("client_id").to_owned(), String::new()));
-        if self.clients.get(&client_id).map(String::as_str) != Some(secret.as_str())
-            && !self.offer.client_documents.contains(&client_id)
-        {
+            .unwrap_or_else(|| (field(&form, "client_id").to_owned(), String::new()));
+        let known = self.clients.get(&client_id) == Some(&secret)
+            || self.offer.client_documents.contains(&client_id);
+        (form, known.then_some(client_id))
+    }
+
+    fn issue_tokens(&mut self, request: &HttpRequest, tokens: &mut BTreeSet<String>) -> HttpReply {
+        let (form, client_id) = self.authenticate(request);
+        let Some(client_id) = client_id else {
             return HttpReply::error("401 Unauthorized", "invalid_client");
+        };
+        match field(&form, "grant_type") {
+            "authorization_code" => self.exchange(&form, client_id, tokens),
+            "refresh_token" => self.refresh(&form, client_id, tokens),
+            _ => HttpReply::error("400 Bad Request", "unsupported_grant_type"),
         }
+    }
+
+    fn exchange(
+        &mut self,
+        form: &BTreeMap<String, String>,
+        client_id: String,
+        tokens: &mut BTreeSet<String>,
+    ) -> HttpReply {
+        let of = |name: &str| field(form, name);
         let Some(code) = self.codes.remove(of("code")) else {
             return HttpReply::error("400 Bad Request", "invalid_grant");
         };
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(of("code_verifier").as_bytes()));
-        if of("grant_type") != "authorization_code"
-            || code.client_id != client_id
+        if code.client_id != client_id
             || code.challenge != challenge
             || code.redirect_uri != of("redirect_uri")
             || code.resource != of("resource")
@@ -256,14 +337,85 @@ impl AuthorizationServer {
         {
             return HttpReply::error("400 Bad Request", "invalid_grant");
         }
-        let token = format!("access-token-{}", self.issued);
-        tokens.insert(token.clone());
-        HttpReply::ok(&json!({
-            "access_token": token,
-            "refresh_token": format!("refresh-token-{}", self.issued),
+        self.sign_in(client_id, None, tokens)
+    }
+
+    /// Issues new tokens and ends the access token from before, as GitHub does.
+    fn refresh(
+        &mut self,
+        form: &BTreeMap<String, String>,
+        client_id: String,
+        tokens: &mut BTreeSet<String>,
+    ) -> HttpReply {
+        let refresh_token = field(form, "refresh_token");
+        let known = self
+            .sign_ins
+            .get(refresh_token)
+            .is_some_and(|live| live.client_id == client_id);
+        if !known || field(form, "resource") != format!("{}/mcp", self.origin) {
+            return HttpReply::error("400 Bad Request", "invalid_grant");
+        }
+        self.end(refresh_token, tokens);
+        self.issued += 1;
+        let kept = (!self.offer.rotates).then(|| refresh_token.to_owned());
+        self.sign_in(client_id, kept, tokens)
+    }
+
+    /// Issues an access token, with a new refresh token unless `kept` stays good.
+    fn sign_in(
+        &mut self,
+        client_id: String,
+        kept: Option<String>,
+        tokens: &mut BTreeSet<String>,
+    ) -> HttpReply {
+        let access_token = format!("access-token-{}", self.issued);
+        tokens.insert(access_token.clone());
+        let mut reply = json!({
+            "access_token": access_token,
             "token_type": "bearer",
             "expires_in": 3600,
             "scope": "read write",
-        }))
+        });
+        let refresh_token = kept.unwrap_or_else(|| {
+            let new = format!("refresh-token-{}", self.issued);
+            reply["refresh_token"] = json!(new);
+            new
+        });
+        self.sign_ins.insert(
+            refresh_token,
+            LiveSignIn {
+                client_id,
+                access_token,
+            },
+        );
+        HttpReply::ok(&reply)
     }
+
+    fn end(&mut self, refresh_token: &str, tokens: &mut BTreeSet<String>) {
+        if let Some(live) = self.sign_ins.remove(refresh_token) {
+            tokens.remove(&live.access_token);
+        }
+    }
+
+    /// RFC 7009: a token that the server does not know is no error.
+    fn revoke(&mut self, request: &HttpRequest, tokens: &mut BTreeSet<String>) -> HttpReply {
+        let (form, client_id) = self.authenticate(request);
+        if client_id.is_none() {
+            return HttpReply::error("401 Unauthorized", "invalid_client");
+        }
+        let token = field(&form, "token");
+        self.end(token, tokens);
+        tokens.remove(token);
+        HttpReply::ok(&json!({}))
+    }
+}
+
+fn form_of(request: &HttpRequest) -> BTreeMap<String, String> {
+    url::form_urlencoded::parse(&request.body)
+        .into_owned()
+        .collect()
+}
+
+fn field<'a>(form: &'a BTreeMap<String, String>, name: &str) -> &'a str {
+    form.get(name).map(String::as_str).unwrap_or_default()
 }

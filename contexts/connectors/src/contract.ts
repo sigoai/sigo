@@ -56,6 +56,7 @@ export {
   type ListConnectorsRequest,
   type ListConnectorsResponse,
   type McpServerSignIn,
+  type ManualRevocation,
   type RefreshMcpServerRequest,
   type RefreshMcpServerResponse,
   type RemoveMcpServerRequest,

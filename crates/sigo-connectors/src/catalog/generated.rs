@@ -22,6 +22,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
             id_field: "id",
             label_field: "login",
         }),
+        manage_url: Some("https://github.com/settings/apps/authorizations"),
     },
     CatalogEntry {
         id: "linear",
@@ -39,5 +40,6 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
             "save_project",
         ],
         account: None,
+        manage_url: Some("https://linear.app/settings/account/security"),
     },
 ];
