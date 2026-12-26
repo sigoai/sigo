@@ -2,6 +2,7 @@
 
 mod actions;
 mod closing;
+pub mod history;
 pub mod input;
 pub mod sidebar;
 pub use actions::{LayoutActionError, LayoutEffect, terminal_launch};

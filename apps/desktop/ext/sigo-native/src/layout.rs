@@ -17,10 +17,6 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use sigo_layout_client::{AgentState, LayoutClient, LayoutSceneView, StageSize, ThemeMode};
-#[cfg(target_os = "macos")]
-use sigo_layout_client::{
-    DividerDragSession, SolvedLayoutGeometry, SplitNode, solve_layout_geometry_with_overrides,
-};
 use tokio::sync::watch;
 
 #[cfg(target_os = "macos")]
@@ -38,17 +34,14 @@ pub use sigo_shell_client::inbox_actions::PEEK_PANE_ID;
 
 mod actions;
 mod closing;
+mod file_actions;
 mod follow;
 mod geometry;
-mod history;
 mod initial;
 mod input;
+mod pane_resize;
 mod projection;
 mod reconcile;
-#[cfg(test)]
-use history::{FileClosedHistoryStore, load_last_spaces, save_last_space};
-mod file_actions;
-mod pane_resize;
 mod row_actions;
 mod targets;
 mod worktree_picker;
@@ -59,9 +52,6 @@ pub use row_actions::WorktreeStateVm;
 
 pub(crate) use targets::refusal;
 
-const CLOSED_HISTORY_FILE: &str = "closed-history.json";
-const CLOSED_HISTORY_VERSION: u32 = 2;
-const LAST_SPACES_FILE: &str = "last-spaces.json";
 const INPUT_REFUSED: &str =
     "Your last input was not sent. Too much was waiting for control of the terminal. Try again.";
 const METADATA_COALESCE_INTERVAL: Duration = Duration::from_millis(50);
@@ -100,27 +90,7 @@ impl HiddenPaneSizing {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) struct NativeDividerDrag {
-    preview: DividerDragSession,
-    root: SplitNode,
-    stage_size: StageSize,
-    extent: f64,
-    version: u64,
-    core_id: CoreId,
-}
-
-#[cfg(target_os = "macos")]
-impl NativeDividerDrag {
-    pub(crate) fn update(&mut self, delta_points: f64) -> SolvedLayoutGeometry {
-        self.preview.apply_delta(delta_points / self.extent);
-        solve_layout_geometry_with_overrides(
-            &self.root,
-            self.stage_size,
-            None,
-            &[(&self.preview.split_id, &self.preview.preview_weights)],
-        )
-    }
-}
+pub(crate) use sigo_layout_client::LayoutDividerDrag as NativeDividerDrag;
 
 struct LayoutControllerInner {
     workbench: WorkbenchManager,
@@ -254,19 +224,9 @@ impl LayoutController {
     }
 
     pub(crate) fn can_split_focused_terminal(&self) -> bool {
-        let Some(client) = self.current_client() else {
-            return false;
-        };
-        let scene = client.snapshot();
-        scene
-            .focused_pane_id
-            .as_ref()
-            .is_some_and(|id| scene.waiting_pane_ids.contains(id))
-            || scene
-                .focused_pane_id
-                .as_ref()
-                .and_then(|id| scene.model.locate_pane(id))
-                .is_some_and(|(_, _, pane)| pane.terminal_id().is_some())
+        self.current_client().is_some_and(|client| {
+            client.with_current_view(LayoutSceneView::can_split_focused_terminal)
+        })
     }
 
     /// Subscribes to layout snapshot updates.
@@ -619,7 +579,7 @@ mod tests {
     use crate::bindings::labels::ResolvedScheme;
     use crate::state::ShellStore;
     use sigo_environment_client::{AgentAvailabilityInfo, AgentPresetAvailabilityInfo};
-    use sigo_layout_client::{ClosedHistoryStore, SplitDirection};
+    use sigo_layout_client::SplitDirection;
     use sigo_types::id::TabId;
 
     #[test]
@@ -647,42 +607,6 @@ mod tests {
             attention(serde_json::json!({ "type": "setStageSize", "width": 800, "height": 600 })),
             PaneAttention::None
         );
-    }
-
-    #[test]
-    fn closed_history_upgrades_unversioned_entries_and_persists_tab_focus() {
-        let dir =
-            std::env::temp_dir().join(format!("sigo-closed-history-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let store = FileClosedHistoryStore {
-            path: dir.join(CLOSED_HISTORY_FILE),
-        };
-        std::fs::write(
-            &store.path,
-            r#"[{
-            "id": "undo",
-            "label": "Cargo",
-            "isTab": true,
-            "closedSpaceJson": "{}",
-            "paneId": null,
-            "spaceIndex": 0,
-            "tabIndex": 1,
-            "sharedTerminals": []
-        }]"#,
-        )
-        .unwrap();
-        let mut entries = store.load();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].focused_pane_id, None);
-        entries[0].focused_pane_id = Some(PaneId::from_static("p-right"));
-        store.save(&entries);
-        assert_eq!(store.load(), entries);
-        let saved = std::fs::read_to_string(&store.path).unwrap();
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&saved).unwrap()["version"],
-            2
-        );
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn intent(json: &str) -> LayoutShellIntent {
@@ -818,21 +742,6 @@ mod tests {
             intent(r#"{"type":"copyTerminalId"}"#),
             LayoutShellIntent::CopyTerminalId { terminal_id: None }
         );
-    }
-
-    #[test]
-    fn last_space_is_kept_for_each_core_and_a_broken_file_is_ignored() {
-        let dir = std::env::temp_dir().join(format!("sigo-last-spaces-{}", uuid::Uuid::new_v4()));
-        assert!(load_last_spaces(&dir).is_empty());
-        save_last_space(&dir, "core-a", &SpaceId::from_static("sp-1"));
-        save_last_space(&dir, "core-b", &SpaceId::from_static("sp-9"));
-        save_last_space(&dir, "core-a", &SpaceId::from_static("sp-2"));
-        let spaces = load_last_spaces(&dir);
-        assert_eq!(spaces["core-a"].as_str(), "sp-2");
-        assert_eq!(spaces["core-b"].as_str(), "sp-9");
-        std::fs::write(dir.join(LAST_SPACES_FILE), "{not json").unwrap();
-        assert!(load_last_spaces(&dir).is_empty());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

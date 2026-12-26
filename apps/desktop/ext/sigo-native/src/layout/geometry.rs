@@ -1,31 +1,15 @@
 use super::{LayoutController, LayoutShellSnapshot, NativeDividerDrag};
 use crate::runtime::RuntimeSpawner;
 use crate::state::ShellError;
-#[cfg(target_os = "macos")]
-use sigo_layout_client::DividerDragSession;
 use sigo_layout_client::{
-    LayoutSceneView, SolvedLayoutGeometry, SplitChildSize, SplitNode, StageSize,
-    presize_grid_from_rect, solve_layout_geometry_with_overrides,
+    LayoutSceneView, SolvedLayoutGeometry, StageSize, presize_grid_from_rect,
 };
 use sigo_terminal_client::ControlPhase;
-use sigo_types::id::{SplitChildId, SplitId};
+use sigo_types::id::SplitId;
 
 impl LayoutController {
     pub(super) fn solve_active_geometry(&self, view: &LayoutSceneView) -> SolvedLayoutGeometry {
-        let active_tab = view
-            .active_space_id
-            .as_ref()
-            .zip(view.active_tab_id.as_ref())
-            .and_then(|(space, tab)| view.model.tab(space, tab));
-        let Some(tab) = active_tab else {
-            return SolvedLayoutGeometry::default();
-        };
-        solve_layout_geometry_with_overrides(
-            &tab.root,
-            self.current_stage_size(),
-            view.zoomed_pane_id.as_ref(),
-            &live_weights(view),
-        )
+        view.geometry(self.current_stage_size())
     }
 
     /// Captures the active split for an AppKit-only drag preview.
@@ -36,37 +20,11 @@ impl LayoutController {
         divider_index: usize,
         stage_size: StageSize,
     ) -> Option<NativeDividerDrag> {
-        let view = self.current_client()?.snapshot();
-        let space_id = view.active_space_id.as_ref()?;
-        let tab_id = view.active_tab_id.as_ref()?;
-        let tab = view.model.tab(space_id, tab_id)?;
-        let preview = DividerDragSession::for_split(
-            space_id,
-            tab_id,
-            &tab.root,
-            split_id,
-            divider_index,
-            self.infer_writer_mode(&view),
-        )?;
-        let geometry = solve_layout_geometry_with_overrides(
-            &tab.root,
-            stage_size,
-            view.zoomed_pane_id.as_ref(),
-            &[],
-        );
-        let extent = geometry.divider(split_id, divider_index)?.container_extent;
-        if extent <= 0.0 {
-            return None;
-        }
+        let client = self.current_client()?;
+        let writer = client.with_current_view(|view| self.infer_writer_mode(view));
+        let preview = client.divider_preview(split_id, divider_index, stage_size, writer)?;
         let _ = self.set_stage_size_internal(stage_size.width, stage_size.height);
-        Some(NativeDividerDrag {
-            preview,
-            root: tab.root.clone(),
-            extent,
-            stage_size,
-            version: view.version,
-            core_id: view.core_id,
-        })
+        Some(preview)
     }
 
     /// Persists the final preview against the version observed at pointer down.
@@ -75,12 +33,7 @@ impl LayoutController {
         let Some(client) = self.current_client() else {
             return;
         };
-        if client.core_id() != &drag.core_id {
-            return;
-        }
-        if let Some(intent) = drag.preview.into_resize_intent()
-            && let Err(error) = client.edit_at_version(drag.version, intent).await
-        {
+        if let Err(error) = drag.commit(&client).await {
             tracing::debug!(%error, "Divider resize did not commit");
         }
         let _ = self.publish_if_changed(&client.snapshot());
@@ -92,11 +45,7 @@ impl LayoutController {
         &self,
         drag: &NativeDividerDrag,
     ) -> Option<SolvedLayoutGeometry> {
-        let view = self.current_client()?.snapshot();
-        (view.core_id == drag.core_id
-            && view.active_space_id.as_ref() == Some(&drag.preview.space_id)
-            && view.active_tab_id.as_ref() == Some(&drag.preview.tab_id))
-        .then(|| self.solve_active_geometry(&view))
+        drag.settled_geometry(&self.current_client()?, self.current_stage_size())
     }
 
     /// Called directly from native AppKit `sigo.divider` on double-click — equalizes split weights.
@@ -132,32 +81,13 @@ impl LayoutController {
         split_id: &SplitId,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let client = self.ensure_client().await?;
-        let snap = client.snapshot();
-        let sp = snap
-            .active_space_id
-            .clone()
-            .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
-        let tb = snap
-            .active_tab_id
-            .clone()
-            .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
-        let child_ids = snap
-            .model
-            .space(&sp)
-            .and_then(|space| space.tabs.iter().find(|t| t.id == tb))
-            .and_then(|tab| find_split_child_ids(&tab.root, split_id))
-            .unwrap_or_default();
-        if child_ids.is_empty() {
+        if !client
+            .equalize_split(split_id)
+            .await
+            .map_err(|error| ShellError::Workbench(error.to_string()))?
+        {
             return Ok(self.snapshot());
         }
-        let sizes: Vec<SplitChildSize> = child_ids
-            .into_iter()
-            .map(|id| SplitChildSize { id, weight: 1.0 })
-            .collect();
-        let _ = client
-            .resize_split(sp, tb, split_id.to_owned(), sizes)
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))?;
         let view = client.snapshot();
         if self.infer_writer_mode(&view) {
             self.apply_solved_presize(&view, None, None);
@@ -219,32 +149,5 @@ impl LayoutController {
                 }
             }
         }
-    }
-}
-
-/// Preview weights of the splits being resized by the mouse or the keyboard.
-fn live_weights(view: &LayoutSceneView) -> Vec<(&SplitId, &[(SplitChildId, f64)])> {
-    let mut live: Vec<_> = view
-        .divider_drag
-        .iter()
-        .map(|drag| (&drag.split_id, drag.preview_weights.as_slice()))
-        .collect();
-    if let Some(resize) = &view.pane_resize {
-        live.extend(resize.preview_weights());
-    }
-    live
-}
-
-fn find_split_child_ids(node: &SplitNode, target_split_id: &SplitId) -> Option<Vec<SplitChildId>> {
-    match node {
-        SplitNode::Split { id, children, .. } => {
-            if id == target_split_id {
-                return Some(children.iter().map(SplitNode::id).collect());
-            }
-            children
-                .iter()
-                .find_map(|c| find_split_child_ids(c, target_split_id))
-        }
-        SplitNode::Pane(_) | SplitNode::Unknown { .. } => None,
     }
 }
