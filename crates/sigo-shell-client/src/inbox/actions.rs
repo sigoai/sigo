@@ -97,6 +97,15 @@ pub trait InboxPort: Clone + Send + Sync + 'static {
     fn environment_error(&self, computer: &str, error: EnvironmentClientError) -> Self::Error;
 }
 
+pub struct SeenSources<L, W> {
+    pub foreground: watch::Receiver<bool>,
+    pub handoff: watch::Receiver<HandoffSnapshot>,
+    pub layout: watch::Receiver<L>,
+    pub web: watch::Receiver<W>,
+    pub visible: fn(&L) -> Layout,
+    pub shows_terminals: fn(&W) -> bool,
+}
+
 type SettledTurns = BTreeMap<TerminalTarget, u64>;
 
 #[derive(Clone)]
@@ -334,14 +343,17 @@ impl<P: InboxPort> InboxActions<P> {
 
     pub fn seen_watcher<L: Send + Sync + 'static, W: Send + Sync + 'static>(
         &self,
-        mut foreground: watch::Receiver<bool>,
-        mut handoff: watch::Receiver<HandoffSnapshot>,
-        mut layout: watch::Receiver<L>,
-        mut web: watch::Receiver<W>,
-        visible: fn(&L) -> Layout,
-        shows_terminals: fn(&W) -> bool,
+        sources: SeenSources<L, W>,
         shutdown: CancellationToken,
     ) -> impl Future<Output = ()> + Send + 'static {
+        let SeenSources {
+            mut foreground,
+            mut handoff,
+            mut layout,
+            mut web,
+            visible,
+            shows_terminals,
+        } = sources;
         let (tx, mut incoming) = mpsc::channel(16);
         self.settlement.send_replace(Some(tx));
         let controller = self.clone();
@@ -382,7 +394,7 @@ impl<P: InboxPort> InboxActions<P> {
                             settled.insert(target, entry.turn);
                         }
                         Err(error) => {
-                            tracing::debug!(%error, "a finished turn on screen stayed unread")
+                            tracing::debug!(%error, "a finished turn on screen stayed unread");
                         }
                     }
                 }

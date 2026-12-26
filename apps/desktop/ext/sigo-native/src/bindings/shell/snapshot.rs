@@ -49,47 +49,6 @@ pub struct PaneSearchSnapshot {
     pub active_index: u32,
 }
 
-#[cfg(test)]
-impl PaneSummarySnapshot {
-    pub(crate) fn mounted(pane_id: PaneId, terminal_id: TerminalId) -> Self {
-        Self {
-            pane_id: pane_id.into(),
-            terminal_id: terminal_id.into(),
-            mount_key: 1,
-            title: String::new(),
-            cols: 80,
-            rows: 24,
-            visible: true,
-            focused: true,
-            control_state: ControlLabel::default(),
-            input: PaneInputSnapshot {
-                input_gated: false,
-                password_input: false,
-                keyboard_access: KeyboardAccess::Input,
-            },
-            other_holder: String::new(),
-            viewers: Vec::new(),
-            viewer_presence_label: String::new(),
-            viewport: PaneViewportSnapshot {
-                scrollback_rows_from_bottom: 0,
-                at_bottom: true,
-                history_boundary: HistoryEdge::None,
-            },
-            search: PaneSearchSnapshot {
-                open: false,
-                query: String::new(),
-                case_sensitive: false,
-                match_total: 0,
-                active_index: 0,
-            },
-            font_family: String::new(),
-            font_size_px: 14,
-            is_remote_machine: false,
-            kitty_placement_count: 0,
-        }
-    }
-}
-
 /// Acyclic view-model summary for one mounted terminal pane (zero terminal bytes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
