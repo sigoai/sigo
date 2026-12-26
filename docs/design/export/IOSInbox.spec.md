@@ -3,7 +3,7 @@
 # iOS · Home (IOSInbox)
 
 - Source: [IOSInbox.dc.html](../IOSInbox.dc.html)
-- Source hash: `sha256:e1c9fe029efed638`
+- Source hash: `sha256:c9a12a071a75c93f`
 - Page title: iOS · Home
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | needsYou / longOptions / guardrail / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / menu / long | "needsYou" |
+| `state` | enum | needsYou / longOptions / guardrail / terminalOnly / review / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / menu / long | "needsYou" |
 | `handoff` | boolean | true / false | false |
 | `scroll` | enum | top / scrolled | "top" |
 
@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=needsYou / longOptions / guardrail / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / menu / long, handoff=false, scroll=top | ios | not-started | 0 |
+| state=needsYou / longOptions / guardrail / terminalOnly / review / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / menu / long, handoff=false, scroll=top | ios | not-started | 0 |
 | handoff=true | ios | not-started | 0 |
 | scroll=scrolled | ios | not-started | 0 |
 
@@ -40,8 +40,8 @@ State screenshots (run `pnpm design:render IOSInbox` into `docs/design/export/IO
 | state=guardrail, handoff=false, scroll=top | light | `IOSInbox/state-guardrail__handoff-false__scroll-top.light.png` |
 | state=terminalOnly, handoff=false, scroll=top | dark | `IOSInbox/state-terminalOnly__handoff-false__scroll-top.dark.png` |
 | state=terminalOnly, handoff=false, scroll=top | light | `IOSInbox/state-terminalOnly__handoff-false__scroll-top.light.png` |
-| state=delivery, handoff=false, scroll=top | dark | `IOSInbox/state-delivery__handoff-false__scroll-top.dark.png` |
-| state=delivery, handoff=false, scroll=top | light | `IOSInbox/state-delivery__handoff-false__scroll-top.light.png` |
+| state=review, handoff=false, scroll=top | dark | `IOSInbox/state-review__handoff-false__scroll-top.dark.png` |
+| state=review, handoff=false, scroll=top | light | `IOSInbox/state-review__handoff-false__scroll-top.light.png` |
 | state=answered, handoff=false, scroll=top | dark | `IOSInbox/state-answered__handoff-false__scroll-top.dark.png` |
 | state=answered, handoff=false, scroll=top | light | `IOSInbox/state-answered__handoff-false__scroll-top.light.png` |
 | state=answeredElsewhere, handoff=false, scroll=top | dark | `IOSInbox/state-answeredElsewhere__handoff-false__scroll-top.dark.png` |

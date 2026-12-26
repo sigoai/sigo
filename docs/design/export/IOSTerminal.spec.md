@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:84bbb59bf817f006`
+- Source hash: `sha256:887e6bac76451f76`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -18,6 +18,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
 | `state` | enum | question / next / working / typing / ctrl / arrows / page2 / page3 / message / writing / draft / attach / picture / sendMenu / dictating / shell / scrolledUp / pinch / menu / otherDevice / reconnecting / noConnection / offline / restarted / restartedShell / opening | "question" |
+| `lendItem` | data | — | — |
+| `lentTo` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -150,6 +152,10 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - “Copy ID for an agent”
       - “t7”
+    - if `{{lendItem}}`
+      - button role=“menuitem” type=“button”
+        - svg
+        - “{{lendItem}}”
 - if `{{lines}}`
   - pre aria-label=“Terminal”
     - each `{{lines}}` as `l`
@@ -406,6 +412,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “End”
 - “Page up”
 - “Page down”
+- “Lent to”
 - “Wait for Android”
 - “Listening…”
 - “Close message box”

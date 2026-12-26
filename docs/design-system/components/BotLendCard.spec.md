@@ -1,0 +1,53 @@
+---
+board: BotLendCard
+---
+
+# BotLendCard (Pending Implementation)
+
+What a Bot shows in its conversation about terminals it looks after: the ones it proposes, then the Task it drafted. Board [BotLendCard](../../design/BotLendCard.dc.html), rules [answering](../../design/rules/answering.md), design decision [0209](../../design/decisions/0209-lent-terminals-stay-with-agents.md).
+
+## Structure
+
+- The surface and sizes of [BotDecisionCard](./BotDecisionCard.spec.md), at most 680px.
+- Proposal: the question, the sentence of ADR-0104, then one row for each terminal with its agent, Space, state and `Lend`. Under them why another one is missing.
+- Settled: one line in the conversation.
+- Task: its title, what to do, `Done when` with one line for each thing to check, and when the agent gets it. Then `Edit`, `Take back` and `Open terminal`.
+- `Edit` opens fields in the card with `Save` and `Cancel`.
+
+## Variants
+
+`platform` changes type sizes, corner radius, target height and the direction of the buttons.
+
+## States
+
+- `platform`: desk / ios / android
+- `state`: candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline
+
+## Props mapping
+
+| Board      | Code | Notes                                                                                                                                                                    |
+| ---------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `platform` | —    | Separate Web, Desktop and Mobile components                                                                                                                              |
+| `state`    | —    | From the proposal, the Attempt and the Task. `draftWaits` is a draft that cannot be typed because the person has text in the field; `editConflict` is `version_conflict` |
+
+## Tokens
+
+- `surface-float`, `surface-card`: the card on the desk and on the phone
+- `elevation-composer`: the card on the desk
+- `fill-regular`, `fill-strong`: the buttons
+- `fill-primary`, `fg-on-primary`: `Save`
+- `fill-faint`, `line`, `line-well`: the fields; `Computer offline` is a block, as on the Review card
+- `danger`: not lent, not saved
+- `fg`, `fg-muted`, `fg-subtle`, `fg-disabled`: text
+
+## Accessibility
+
+- The `section` is named by its question or its Task. Each `Lend` is named with its terminal.
+- What changes by itself is a status and moves no focus.
+- Each field has a label; each line to check has its own remove button.
+
+## Do not
+
+- Do not count a proposal or a draft as `Needs you`.
+- Do not give one terminal a filled button, or a number key.
+- Do not empty the fields when saving fails.

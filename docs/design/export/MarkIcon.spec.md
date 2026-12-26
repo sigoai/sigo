@@ -3,7 +3,7 @@
 # Component · MarkIcon who does the work (MarkIcon)
 
 - Source: [MarkIcon.dc.html](../MarkIcon.dc.html)
-- Source hash: `sha256:af82b8e95b57c43e`
+- Source hash: `sha256:3f0b02793aae5b9d`
 - Page title: Component · Mark icon
 - Group: Shared components
 - Preview size: 48 × 48
@@ -170,6 +170,7 @@ The template has no copy.
 - “Iris”
 - “Sentry on-call”
 - “PR acceptance”
+- “Nova”
 - “L”
 - “Terminal”
 - “Person”

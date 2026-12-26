@@ -43,12 +43,15 @@ body{margin:0}
         <dc-import name="ChatToolRow" theme="{{theme}}" kind="group" bare="{{ true }}" words="{{talk.work}}" hint-size="100%,20px"></dc-import>
         <!-- What was settled stays as one line; the card that still waits is whole, and has the keyboard focus when it was opened because it needs you (rule A16) -->
         <sc-if value="{{talk.settled}}" hint-placeholder-val="{{ true }}">
-          <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" kind="delivery" state="resolved" when="20m" hint-size="100%,32px"></dc-import>
+          <dc-import name="ReviewCard" theme="{{theme}}" platform="desk" state="resolved" when="20m" hint-size="100%,32px"></dc-import>
         </sc-if>
+        <!-- A result: r1 stays as a line when r2 is there; what the Worktree still holds is said once, under the line of Accept -->
+        <sc-for list="{{talk.reviews}}" as="v" hint-placeholder-count="1"><dc-import name="ReviewCard" theme="{{theme}}" platform="desk" state="{{v.state}}" checks="{{v.checks}}" focused="{{v.focused}}" when="{{v.when}}" revision="{{v.revision}}" hint-size="100%,420px"></dc-import></sc-for>
         <sc-if value="{{talk.again}}" hint-placeholder-val="{{ true }}"><div style="{{s.mine}}">{{talk.again}}</div></sc-if>
         <sc-if value="{{talk.then}}" hint-placeholder-val="{{ true }}"><p style="{{s.p}}">{{talk.then}}</p></sc-if>
+        <sc-for list="{{talk.after}}" as="v" hint-placeholder-count="1"><dc-import name="ReviewCard" theme="{{theme}}" platform="desk" state="{{v.state}}" checks="{{v.checks}}" focused="{{v.focused}}" when="{{v.when}}" revision="{{v.revision}}" hint-size="100%,420px"></dc-import></sc-for>
         <sc-if value="{{talk.card}}" hint-placeholder-val="{{ true }}">
-          <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" kind="{{talk.card.kind}}" cause="{{talk.card.cause}}" state="open" focused="{{talk.card.focused}}" hint-size="100%,240px"></dc-import>
+          <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" kind="{{talk.card.kind}}" cause="{{talk.card.cause}}" state="{{talk.card.state}}" focused="{{talk.card.focused}}" hint-size="100%,240px"></dc-import>
         </sc-if>
         <sc-if value="{{talk.now}}" hint-placeholder-val="{{ false }}">
           <div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--fg-muted)"><span style="background: linear-gradient(100deg, var(--fg-subtle) 18%, var(--fg) 46%, var(--fg-subtle) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;">{{talk.now}}</span><span style="color: var(--fg-subtle)">2m</span></div>
@@ -110,11 +113,11 @@ body{margin:0}
   <sc-if value="{{said}}" hint-placeholder-val="{{ false }}"><div role="status" style="{{s.said}}">{{said}}</div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["guardrail","delivery","question","working","modelError","interrupted","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","materials","settings"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"fresh":{"editor":"enum","options":["none","confirm","starting","answering","deciding","offline","outdated","unconfirmed","done"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["guardrail","review","reviewOffline","superseded","leftover","question","failure","working","modelError","interrupted","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","materials","settings"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"fresh":{"editor":"enum","options":["none","confirm","starting","answering","deciding","offline","outdated","unconfirmed","done"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // guardrail, delivery, question: a card waits. working: nothing waits. modelError, interrupted: a turn ended without an answer.
+    // guardrail, review, question, failure: a card waits. reviewOffline: its computer cannot be reached. superseded: r2 took the place of r1. leftover: r1 is accepted, and the Worktree holds more. working: nothing waits. modelError, interrupted: a turn ended without an answer.
     // offline: the Bot's computer cannot be reached. outOfTime: the cloud computer is used up for today. noModel to keyRejected: its model cannot answer now (board ModelNeededCard).
     // loading and loadingLong; notLoaded, updateNeeded and deleted have no conversation to show
     const state = this.props.fresh === 'answering' ? 'working' : this.props.state ?? 'guardrail';
@@ -126,18 +129,23 @@ class Component extends DCLogic {
     const offline = state === 'offline', spent = state === 'outOfTime';
     const bot = offline ? { name: 'Sentry on-call', who: 'sentry', place: 'Mac mini · offline', quiet: 'true' } : { name: 'Iris', who: 'iris', place: 'Cloud computer', quiet: String(spent) };
 
-    const pay = { when: 'Today, 8:58', ask: 'People can’t pay in Safari. Can you look?', first: 'I found it. Safari holds the click back until the payment window is ready.', work: 'Read 12 files, edited 6 files, ran 9 commands', settled: true, then: '', again: '', card: null, now: '' };
-    const card = (kind, focused, cause) => ({ kind, focused: String(!!focused && !behind), cause: cause ?? 'task' });
+    const pay = { when: 'Today, 8:58', ask: 'People can’t pay in Safari. Can you look?', first: 'I found it. Safari holds the click back until the payment window is ready.', work: 'Read 12 files, edited 6 files, ran 9 commands', settled: true, then: '', again: '', card: null, now: '', reviews: [], after: [] };
+    const card = (kind, focused, cause) => ({ kind, focused: String(!!focused && !behind), cause: cause ?? 'none', state: 'open' });
+    const review = (state, checks, focused) => ({ state, checks: checks ?? 'unverified', focused: String(!!focused && !behind), when: state === 'supersededLine' ? '40m' : '2m', revision: state === 'open' && checks === 'met' ? 2 : 1 });
     // The same words as on the phone (IOSBotChat)
     const orders = { again: 'The orders page takes a second to open. Can you find out why?', then: 'It reads the whole orders table every time. An index fixes that: on staging it went from 1.2 s to 90 ms.' };
     const talks = {
       guardrail: { ...pay, ...orders, card: card('guardrail', true) },
-      delivery: { ...pay, settled: false, card: card('delivery', true) },
+      review: { ...pay, settled: false, reviews: [review('open', 'unverified', true)] },
+      reviewOffline: { ...pay, settled: false, reviews: [review('offline')] },
+      superseded: { ...pay, settled: false, reviews: [review('supersededLine')], again: 'Show the total on the button too.', then: 'Done. I had it checked again, with VoiceOver this time.', after: [review('open', 'met', true)] },
+      leftover: { ...pay, settled: false, reviews: [review('resolved'), review('leftover')] },
+      failure: { ...pay, again: 'Update Vite to 7.2, please.', then: 'I started an agent on it in its own Worktree.', card: card('question', true, 'gaveUp') },
       question: { ...pay, settled: false, card: card('question', true) },
       working: { ...pay, again: 'Now make the checkout page open faster.', then: 'I am measuring what makes it slow first.', now: 'Measuring the checkout page' },
-      modelError: { ...pay, again: 'Write the release notes for 0.2.0 from what was merged.', card: card('failed', false, 'model') },
-      interrupted: { ...pay, card: card('failed', false, 'interrupted') },
-      offline: { when: 'Today, 8:31', ask: 'Watch checkout errors and fix what you can.', first: 'I look every hour. Error 8F21 is new since this morning, and I am tracing it.', work: 'Read 18 files, ran 6 commands', settled: false, then: 'It happens when a coupon is removed twice. I am writing a test for that first.', again: '', card: null, now: '' }
+      modelError: { ...pay, again: 'Write the release notes for 0.2.0 from what was merged.', card: card('question', false, 'model') },
+      interrupted: { ...pay, card: card('question', false, 'interrupted') },
+      offline: { when: 'Today, 8:31', ask: 'Watch checkout errors and fix what you can.', first: 'I look every hour. Error 8F21 is new since this morning, and I am tracing it.', work: 'Read 18 files, ran 6 commands', settled: false, then: 'It happens when a coupon is removed twice. I am writing a test for that first.', again: '', card: null, now: '', reviews: [], after: [] }
     };
     const capsule = (filled) => 'height: 32px; flex: none; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: ' + (filled ? 'var(--fill-primary); color: var(--fg-on-primary)' : 'var(--fill-regular); color: var(--fg)') + '; font: inherit; line-height: 18px; font-weight: 500; white-space: nowrap;';
     const blocks = {
@@ -168,7 +176,7 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       shellBots: spent ? 'quotaExhausted' : 'populated', offlineMachine: offline ? 'Mac mini' : undefined,
       // Iris waits for an answer in most states; while it works, its red dot is gone
-      inbox: state === 'working' ? { answered: ['Add an index to the orders table'] } : null,
+      inbox: state === 'working' || state === 'leftover' ? { answered: ['Add an index to the orders table'] } : ['review', 'reviewOffline', 'superseded'].includes(state) ? { asks: ['Fix Safari pay click', '18m'] } : state === 'failure' ? { asks: ['Upgrade Vite to 7.2', '6m'] } : null,
       bot, talk: loading || page ? null : talks[state === 'guardrail' && (fresh === 'done' || asks && fresh !== 'deciding') ? '' : state] ?? { ...pay, ...orders }, loading, dock: !page,
       page: page ? { title: page[0], body: page[1], button: page[2] } : null,
       model, block: blocks ? { title: blocks[0], body: blocks[1], buttons: blocks.slice(2).map((text, i) => ({ text, style: capsule(!i) })) } : null,
