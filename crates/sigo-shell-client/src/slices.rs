@@ -20,14 +20,14 @@ pub(crate) mod optional_id {
         clippy::ref_option,
         reason = "serde with passes the field by reference"
     )]
-    pub(super) fn serialize<T: AsRef<str>, S: Serializer>(
+    pub(crate) fn serialize<T: AsRef<str>, S: Serializer>(
         value: &Option<T>,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(value.as_ref().map_or("", AsRef::as_ref))
     }
 
-    pub(super) fn deserialize<
+    pub(crate) fn deserialize<
         'de,
         T: FromStr<Err = sigo_types::id::IdError>,
         D: Deserializer<'de>,
