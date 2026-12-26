@@ -87,8 +87,9 @@ pub(crate) fn root() -> Result<&'static CompositionRoot, ShellError> {
         let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
         computers.start_background(&runtime);
         layout.attach_computers(computers.clone());
-        let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone());
+        let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone(), &runtime);
         let computer = ComputerController::from_env(
+            &runtime,
             workbench.clone(),
             account.clone(),
             store.clone(),
