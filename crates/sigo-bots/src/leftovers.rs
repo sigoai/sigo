@@ -103,7 +103,10 @@ impl LocalTaskWork {
                 if kept.iter().any(|kept| kept.attempt == attempt) {
                     return work.kept(conn, &id, &attempt).map(Some);
                 }
-                if Attempts::follow_up_of(conn, &id, &attempt)?.is_some() {
+                let result = Attempts::result_directory_in(conn, &id)?;
+                if Attempts::follow_up_of(conn, &id, &attempt)?.is_some()
+                    || result.is_some_and(|(holder, _)| holder == attempt)
+                {
                     return Err(settled());
                 }
                 let (known, _) = work.attempts.read_in(conn, &id)?;
