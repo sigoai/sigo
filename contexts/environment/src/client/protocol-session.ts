@@ -12,8 +12,10 @@ import {
 export class EnvironmentUpdateRequired extends Error {
   readonly action: EnvironmentUpdateAction;
   readonly daemonVersion: string | undefined;
+  /** The computer updates itself when this device asks (`requestComputerUpdate`). */
+  readonly canUpdate: boolean;
 
-  constructor(action: EnvironmentUpdateAction, daemonVersion?: string) {
+  constructor(action: EnvironmentUpdateAction, daemonVersion?: string, canUpdate = false) {
     const version = daemonVersion ? ` (${daemonVersion})` : "";
     super(
       action === "update_client"
@@ -23,7 +25,18 @@ export class EnvironmentUpdateRequired extends Error {
     this.name = "EnvironmentUpdateRequired";
     this.action = action;
     this.daemonVersion = daemonVersion;
+    this.canUpdate = canUpdate;
   }
+}
+
+/**
+ * How long to wait before an outdated side is asked again. A computer can be updated meanwhile, so its
+ * work opens by itself then. This app cannot change while it runs.
+ */
+export function updateRecheckDelay(error: unknown): number | undefined {
+  return error instanceof EnvironmentUpdateRequired && error.action === "update_daemon"
+    ? 10_000
+    : undefined;
 }
 
 export class EnvironmentHelloRefused extends Error {

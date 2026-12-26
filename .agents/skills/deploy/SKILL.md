@@ -65,6 +65,8 @@ Full `pnpm build` is mandatory because `apps/web`, `apps/server`, and `apps/rela
 
 ## Official Service Release
 
+An automatic release is held, with a warning in the `plan` job, while the commit speaks an Environment protocol that no published Desktop speaks ([ADR-0108](../../../docs/adr/0108-one-answer-to-compatibility.md)). Publish Desktop, then dispatch as below; for an urgent fix, set `ahead-of-desktop`.
+
 Dispatch **Release** from `main` with `action=release` and the exact commit SHA. The workflow checks the push's `ci-ok` job, verifies the whole active production-to-candidate range, and compiles one artifact for both environments. After staging passes, the workflow rechecks the production baseline and promotes the same archive. When the baseline or verified staging changes, start a new dispatch or rerun all jobs to obtain a new plan and artifact.
 
 The operator manages runtime secrets separately in each GitHub/Cloudflare environment. Keep secret files outside the workspace and deploy only through the workflow's staging and production jobs. Rotating `BETTER_AUTH_SECRET` invalidates existing sessions, signing keys, and OAuth refresh tokens encrypted with the old value. All five `APPLE_*` secrets must be present for Apple sign-in to appear in `/.well-known/sigo`. The API mints short-lived Apple client secrets from the configured key.

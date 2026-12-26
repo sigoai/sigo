@@ -969,8 +969,10 @@ mod tests {
         DaemonDescriptor, DiagnosticsRequest, DiagnosticsResponse, EnvironmentService,
         EnvironmentServiceServer, HelloRequest, HelloResponse, MutateEnvironmentRequest,
         MutateEnvironmentResponse, PingRequest, PingResponse, PrepareRestartRequest,
-        PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse, StatusRequest,
-        StatusResponse, WatchActivityRequest, WatchActivityResponse,
+        PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse, ReportUpdateRequest,
+        ReportUpdateResponse, RequestUpdateRequest, RequestUpdateResponse, StatusRequest,
+        StatusResponse, WatchActivityRequest, WatchActivityResponse, WatchUpdateRequestsRequest,
+        WatchUpdateRequestsResponse,
     };
     use sigo_protocol::terminals::v1::{
         CatalogTarget, CatalogTerminal, EnvironmentCatalog as ProtoCatalog, GetCatalogRequest,
@@ -1218,6 +1220,44 @@ mod tests {
             _request: WatchActivityRequest,
             _responses: sigo_rpc::ResponseSink<WatchActivityResponse>,
         ) -> impl Future<Output = Result<(), Trailer>> + Send {
+            std::future::ready(Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                codes::OWNER_ONLY,
+                "owner only",
+            )))
+        }
+
+        fn request_update(
+            &self,
+            _caller: TestCap,
+            _request: RequestUpdateRequest,
+            _responses: sigo_rpc::ResponseSink<RequestUpdateResponse>,
+        ) -> impl Future<Output = Result<(), Trailer>> + Send {
+            std::future::ready(Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                codes::OWNER_ONLY,
+                "owner only",
+            )))
+        }
+
+        fn watch_update_requests(
+            &self,
+            _caller: TestCap,
+            _request: WatchUpdateRequestsRequest,
+            _responses: sigo_rpc::ResponseSink<WatchUpdateRequestsResponse>,
+        ) -> impl Future<Output = Result<(), Trailer>> + Send {
+            std::future::ready(Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                codes::OWNER_ONLY,
+                "owner only",
+            )))
+        }
+
+        fn report_update(
+            &self,
+            _caller: TestCap,
+            _request: ReportUpdateRequest,
+        ) -> impl Future<Output = Result<ReportUpdateResponse, Trailer>> + Send {
             std::future::ready(Err(Trailer::error(
                 StatusCode::PermissionDenied,
                 codes::OWNER_ONLY,
