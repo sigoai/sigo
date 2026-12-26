@@ -2314,7 +2314,7 @@ mod tests {
             );
             // The person chose to be asked, and the device asks on purpose.
             store.set_auto_check_preference(false).unwrap();
-            let stages = std::sync::Mutex::new(Vec::new());
+            let stages = Mutex::new(Vec::new());
             rt.handle()
                 .block_on(store.update_for_device(false, |stage| {
                     stages.lock().unwrap().push(stage);
