@@ -29,6 +29,10 @@ pub enum Effect {
     TrayClick(String),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("Invalid external URL: {0}")]
+pub struct InvalidUrl(pub String);
+
 impl WindowState {
     pub fn new(reduced_motion: bool) -> Self {
         Self {
@@ -41,7 +45,7 @@ impl WindowState {
         }
     }
 
-    pub fn apply(&mut self, command: WindowCommand) -> Result<Option<Effect>, String> {
+    pub fn apply(&mut self, command: WindowCommand) -> Result<Option<Effect>, InvalidUrl> {
         match command {
             WindowCommand::Status(label) => self.status_label = label,
             WindowCommand::Increment => self.counter = self.counter.saturating_add(1),
@@ -66,20 +70,20 @@ impl WindowState {
     }
 }
 
-pub fn validate_external_url(url: &str) -> Result<(), String> {
+pub fn validate_external_url(url: &str) -> Result<(), InvalidUrl> {
     let trimmed = url.trim();
     if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
         Ok(())
     } else {
-        Err(trimmed.to_owned())
+        Err(InvalidUrl(trimmed.to_owned()))
     }
 }
 
-pub fn validate_link_url(url: &str) -> Result<(), String> {
+pub fn validate_link_url(url: &str) -> Result<(), InvalidUrl> {
     if sigo_terminal_client::is_allowed_link_url(url) {
         Ok(())
     } else {
-        Err(url.trim().to_owned())
+        Err(InvalidUrl(url.trim().to_owned()))
     }
 }
 

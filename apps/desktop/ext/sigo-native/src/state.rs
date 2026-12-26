@@ -661,7 +661,7 @@ impl ShellStore {
                 let mut window = WindowState::from(&state.snapshot.window);
                 match window
                     .apply(command)
-                    .map_err(ShellError::InvalidExternalUrl)?
+                    .map_err(|error| ShellError::InvalidExternalUrl(error.0))?
                 {
                     Some(Effect::Open(url)) => state.hooks.opened_urls.push(url),
                     Some(Effect::TrayClick(id)) => {
@@ -732,12 +732,12 @@ impl ShellStore {
 /// Validates a URL the app opens by itself, such as account sign-in and update pages: `http` and
 /// `https` only (ADR-0087 section 5). Links the user clicks use [`validate_link_url`].
 pub fn validate_external_url(url: &str) -> Result<(), ShellError> {
-    state::validate_external_url(url).map_err(ShellError::InvalidExternalUrl)
+    state::validate_external_url(url).map_err(|error| ShellError::InvalidExternalUrl(error.0))
 }
 
 /// User-clicked links also support mail addresses.
 pub fn validate_link_url(url: &str) -> Result<(), ShellError> {
-    state::validate_link_url(url).map_err(ShellError::InvalidExternalUrl)
+    state::validate_link_url(url).map_err(|error| ShellError::InvalidExternalUrl(error.0))
 }
 
 #[cfg(test)]
