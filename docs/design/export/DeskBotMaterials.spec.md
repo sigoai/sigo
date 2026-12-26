@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:288f8caaa032d56a`
+- Source hash: `sha256:60c9b793704fb3bf`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -251,7 +251,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Looks things up. Can’t change anything.”
 - “Use another account…”
 - “Turn off”
-- “Only for Iris. The sign-in stays on Cloud computer.”
+- “Only for Iris. The sign-in stays on MacBook Pro.”
 - “Broken”
 - “Replaced”
 - “Sentry”
@@ -274,7 +274,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “With a connector, Iris can read and change things in services like GitHub and Linear.”
 - “Mac mini is offline”
 - “Wake it or turn it on. Then its connectors can be changed.”
-- “Still waiting for Cloud computer”
+- “Still waiting for MacBook Pro”
 - “The sign-ins are kept there, so Sigo has to ask it.”
 - “Needs you”
 - “Add an index to the orders table”
@@ -335,7 +335,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Computer”
 - “Works on”
 - “Mac mini”
-- “Cloud computer”
+- “MacBook Pro”
 - “Iris reads these before every task.”
 - “Its work”
 - “Checkout and payments in acme-app”

@@ -124,7 +124,9 @@ class Component extends DCLogic {
     // Bot home lies over it, below the title row, so its button still closes it. A card behind it keeps its buttons but not the keys (rule A7)
     const width = this.props.width ?? 'wide', narrow = width === 'narrow', behind = narrow && open;
     const offline = state === 'offline', spent = state === 'outOfTime';
-    const bot = offline ? { name: 'Sentry on-call', who: 'sentry', place: 'Mac mini · offline', quiet: 'true' } : { name: 'Iris', who: 'iris', place: 'Cloud computer', quiet: String(spent) };
+    // A service is signed in to on an ordinary computer, so where one is asked for or listed Iris works on MacBook Pro
+    const local = panel === 'settings' || ['reconnect', 'connect', 'turnOn', 'signIn'].includes(state);
+    const bot = offline ? { name: 'Sentry on-call', who: 'sentry', place: 'Mac mini · offline', quiet: 'true' } : { name: 'Iris', who: 'iris', place: local ? 'MacBook Pro' : 'Cloud computer', quiet: String(spent) };
 
     const pay = { when: 'Today, 8:58', ask: 'People can’t pay in Safari. Can you look?', first: 'I found it. Safari holds the click back until the payment window is ready.', work: 'Read 12 files, edited 6 files, ran 9 commands', settled: true, then: '', again: '', card: null, now: '' };
     const card = (kind, focused, cause) => ({ kind, focused: String(!!focused && !behind), cause: cause ?? 'task' });

@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:05f7893eec813927`
+- Source hash: `sha256:a3d55512a75303b7`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -244,6 +244,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sentry on-call”
 - “Mac mini · offline”
 - “Iris”
+- “MacBook Pro”
 - “Cloud computer”
 - “Today, 8:58”
 - “People can’t pay in Safari. Can you look?”

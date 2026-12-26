@@ -3,7 +3,7 @@
 # Desktop · Add a connector (DeskAddConnector)
 
 - Source: [DeskAddConnector.dc.html](../DeskAddConnector.dc.html)
-- Source hash: `sha256:3e1a247e38e0ed18`
+- Source hash: `sha256:26cd05de6d868899`
 - Page title: Desktop · Add a connector
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -176,7 +176,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button aria-label=“Close” type=“button”
       - svg
     - h2 “Add a connector”
-    - p “Choose what Iris may use. Sign-ins stay on Cloud computer.”
+    - p “Choose what Iris may use. Sign-ins stay on MacBook Pro.”
     - svg
     - input aria-label=“Search services” type=“search” placeholder=“Search services”
     - div role=“radiogroup” aria-label=“Kind of service”
@@ -279,7 +279,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Close”
 - “Add a connector”
-- “Choose what Iris may use. Sign-ins stay on Cloud computer.”
+- “Choose what Iris may use. Sign-ins stay on MacBook Pro.”
 - “Search services”
 - “Kind of service”
 - “Connect another account of {{r.name}}”
@@ -331,12 +331,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Payments”
 - “Iris uses”
 - “Services”
-- “Already on Cloud computer”
+- “Already on MacBook Pro”
 - “Figma”
 - “All”
 - “Linear is open in a new tab.”
 - “Linear is open in your browser.”
-- “The sign-in stays on Cloud computer. Sigo’s servers never see it.”
+- “The sign-in stays on MacBook Pro. Sigo’s servers never see it.”
 - “Connect Linear”
 - “Sign in there and choose what Iris may see. Sigo goes on by itself.”
 - “Waiting for Linear…”
@@ -349,7 +349,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Use a token instead”
 - “Connect GitHub with a token”
 - “For an organization that does not allow the Sigo app on GitHub.”
-- “It stays on Cloud computer. What the token may see, Iris may see.”
+- “It stays on MacBook Pro. What the token may see, Iris may see.”
 - “Use a code instead”
 - “Find out for me”
 - “Paste a token”
@@ -359,7 +359,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “For a service with an MCP server, such as one your company runs.”
 - “Sigo asks the server. If it wants you to sign in, its page opens in your browser.”
 - “For a server that gave you a token.”
-- “It stays on Cloud computer and is sent only to this server.”
+- “It stays on MacBook Pro and is sent only to this server.”
 - “Search the pages of the wiki by words.”
 - “query, limit”
 - “Return the text of one page.”
@@ -374,17 +374,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Nothing has come back yet”
 - “If you closed the page, open it again. If you are done there, wait a moment.”
 - “Connect another Linear account”
-- “Iris uses one Linear account at a time. The new one takes the place of Payments, which stays on Cloud computer.”
+- “Iris uses one Linear account at a time. The new one takes the place of Payments, which stays on MacBook Pro.”
 - “You are signed in.”
 - “You can close the other tab.”
 - “You can close the page in your browser.”
-- “Saving it on Cloud computer…”
+- “Saving it on MacBook Pro…”
 - “Reconnect Linear”
 - “Sign in as Payments again. Every Bot that uses it goes on by itself.”
 - “The sign-in was cancelled. Nothing was changed.”
 - “Linear did not finish the sign-in. Nothing was changed. If it happens again, try later.”
 - “temporarily_unavailable: Sign-in is under maintenance.”
-- “Cloud computer could not be reached to save the sign-in. Nothing was changed. Try again when it is back.”
+- “MacBook Pro could not be reached to save the sign-in. Nothing was changed. Wake it, then try again.”
+- “Sigo on this computer did not answer, so the sign-in was not saved. Nothing was changed.”
 - “Copy and open GitHub”
 - “Copied”
 - “Waiting for GitHub…”
@@ -399,7 +400,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Only for a server that everyone in your network may use.”
 - “Connecting…”
 - “https://wiki.acme.exmple/mcp”
-- “Nothing answers at this address. Check the spelling, and that Cloud computer can reach it.”
+- “Nothing answers at this address. Check the spelling, and that MacBook Pro can reach it.”
 - “https://wiki.acme.example”
 - “This is a web page, not an MCP server. Its address often ends in /mcp.”
 - “The server does not say how to sign in. Paste a token from the people who run it.”

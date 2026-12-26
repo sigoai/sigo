@@ -20,6 +20,10 @@ date: 2026-12-26
 
 The label is **`Connectors`** everywhere: the section in Bot settings, the page in Settings, `Add a connector`. Not `Connected services`, not `app`.
 
+### Which computer
+
+A connection is kept on an ordinary computer. Connections on a Cloud computer are not part of this decision, so the boards show Iris on MacBook Pro wherever a service is listed or asked for.
+
 ### In a Bot (P1)
 
 - **One row for each connection**: the mark and name of the service, under it the account and the state, at the right what the Bot may do: `Read and write` or `Read only`.
@@ -87,4 +91,5 @@ The label is **`Connectors`** everywhere: the section in Bot settings, the page 
 ## Corresponding check rules
 
 - `design:check` draws every state of these boards; `plain-words`, `sample-data` and `answer-one-shortcut` read them.
-- Pending check: the marks of Notion, Vercel and Cloudflare are drawn from memory of the vendors' public marks. Compare each with the official file before release.
+- The marks of Notion, Vercel and Cloudflare are the paths of the vendors' own files (2026-12-26). Pending check: the same for GitHub, Linear and Sentry.
+- Pending check before release: Cloudflare asks for written permission to use its logos, Vercel asks to keep the colors of its files (black or white), and Notion allows its one-color mark, in pure black or white, only where color is limited.

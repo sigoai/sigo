@@ -118,7 +118,9 @@ class Component extends DCLogic {
     // loading: the bar and the message box are there at once, the bones only after 300 ms. loadingSlow: after 8 s. connecting: the saved chat, until the computer answers; a draft can be written, not sent
     const state = this.props.state ?? 'guardrail';
     // bot: whose chat it is when another board shows this one behind a sheet; the chat itself is Iris's
-    const who = { sentry: { mark: 'sentry', name: 'Sentry on-call', place: 'Mac mini' }, nova: { mark: 'acceptance', name: 'Nova', place: 'Cloud computer' } }[this.props.bot] ?? { mark: 'iris', name: 'Iris', place: 'Cloud computer' };
+    // A service is signed in to on an ordinary computer, so where one is asked for or listed Iris works on MacBook Pro
+    const local = this.props.bot === 'iris' || ['menu', 'signIn', 'reconnect', 'reconnectWaiting', 'reconnectNotSignedIn', 'reconnected', 'turnOn', 'turnedOn', 'connect'].includes(this.props.state);
+    const who = { sentry: { mark: 'sentry', name: 'Sentry on-call', place: 'Mac mini' }, nova: { mark: 'acceptance', name: 'Nova', place: 'MacBook Pro' } }[this.props.bot] ?? { mark: 'iris', name: 'Iris', place: local ? 'MacBook Pro' : 'Cloud computer' };
     // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
     const big = 'width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: ' + strong + ';';
     const filled = big + ' background: var(--fill-primary); color: var(--fg-on-primary);';

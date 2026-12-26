@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:cfba023fdfc30f91`
+- Source hash: `sha256:18f91716d5d266aa`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -447,7 +447,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “To connect a new service, open Sigo on your computer or on the web.”
 - “Connect”
 - “Turn on Notion for Iris?”
-- “Iris needs it to read the page you linked. Cloud computer is already signed in as Payments wiki.”
+- “Iris needs it to read the page you linked. MacBook Pro is already signed in as Payments wiki.”
 - “Turn on”
 - “Save a line in MEMORY.md?”
 - “Iris received text from outside, such as from a connected service, so its changes need your approval. To end this, decide here, then start fresh in Bot settings.”

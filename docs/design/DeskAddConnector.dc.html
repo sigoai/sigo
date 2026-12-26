@@ -104,7 +104,7 @@ body{margin:0}
     <sc-if value="{{catalog}}" hint-placeholder-val="{{ true }}">
       <button type="button" class="ac-close" aria-label="Close"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
       <h2 id="ac-title">Add a connector</h2>
-      <p class="ac-lead">Choose what Iris may use. Sign-ins stay on Cloud computer.</p>
+      <p class="ac-lead">Choose what Iris may use. Sign-ins stay on MacBook Pro.</p>
       <div class="ac-input focus" style="margin-top: 16px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 21l-4.300-4.300M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0"></path></svg><input type="search" aria-label="Search services" placeholder="Search services" value="{{catalog.typed}}"></div>
       <div class="ac-picks" role="radiogroup" aria-label="Kind of service" style="margin-top: 10px"><sc-for list="{{catalog.kinds}}" as="k" hint-placeholder-count="4"><button type="button" role="radio" class="ac-pick" aria-checked="{{k.on}}">{{k.name}}</button></sc-for></div>
       <div class="ac-list">
@@ -126,7 +126,7 @@ body{margin:0}
     <!-- Every step after the catalog has one shape: what happens, what is needed, then the buttons -->
     <sc-if value="{{step}}" hint-placeholder-val="{{ false }}">
       <sc-if value="{{step.way}}" hint-placeholder-val="{{ true }}">
-        <div class="ac-way {{step.way}}" aria-hidden="true"><dc-import name="ConnectorMark" theme="{{theme}}" of="{{step.of}}" size="28" hint-size="28px,28px"></dc-import><span class="ac-dots"><sc-for list="{{dots}}" as="d" hint-placeholder-count="9"><i style="{{d}}"></i></sc-for></span><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round"><path d="M17.500 19H9a7 7 0 1 1 6.710-9h1.790a4.500 4.500 0 1 1 0 9Z"></path></svg></div>
+        <div class="ac-way {{step.way}}" aria-hidden="true"><dc-import name="ConnectorMark" theme="{{theme}}" of="{{step.of}}" size="28" hint-size="28px,28px"></dc-import><span class="ac-dots"><sc-for list="{{dots}}" as="d" hint-placeholder-count="9"><i style="{{d}}"></i></sc-for></span><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9M4 16h16l1.280 2.550a1 1 0 0 1-.900 1.450H3.620a1 1 0 0 1-.900-1.450z"></path></svg></div>
       </sc-if>
       <h2 id="ac-title">{{step.title}}</h2>
       <p class="ac-lead">{{step.lead}}</p>
@@ -186,33 +186,33 @@ class Component extends DCLogic {
     const here = [{ ...all[0], sub: 'zio-314, only acme-app · used by Nova', button: 'Turn on', another: true }, { ...all[2], sub: 'Payments wiki · used by Nova', button: 'Turn on', another: true }];
     const rest = all.filter((s) => !here.some((h) => h.of === s.of)).map((s) => ({ linear: 'Payments', sentry: 'acme-app' })[s.of] ? { ...s, sub: 'Iris uses ' + { linear: 'Payments', sentry: 'acme-app' }[s.of], button: '', another: true } : s);
     const shown = { catalog: () => true, first: () => true, kind: (s) => s.kind === 'Operations', search: (s) => s.name === 'Notion', noMatch: () => false }[step];
-    const groups = !shown ? [] : (step === 'first' ? [{ name: 'Services', rows: all }] : [{ name: 'Already on Cloud computer', rows: here.filter(shown) }, { name: 'Services', rows: rest.filter(shown) }]).filter((g) => g.rows.length);
+    const groups = !shown ? [] : (step === 'first' ? [{ name: 'Services', rows: all }] : [{ name: 'Already on MacBook Pro', rows: here.filter(shown) }, { name: 'Services', rows: rest.filter(shown) }]).filter((g) => g.rows.length);
     const catalog = shown ? { typed: { search: 'not', noMatch: 'Figma' }[step] ?? '', none: step === 'noMatch', groups, kinds: ['All', 'Code', 'Planning', 'Operations'].map((name) => ({ name, on: String(name === (step === 'kind' ? 'Operations' : 'All')) })) } : null;
 
     const main = (text, o = {}) => ({ text, tone: 'main', off: !!o.off, spins: !!o.spins, busy: String(!!o.spins), key: !o.off && !o.plain && !o.spins }), soft = (text) => ({ text, tone: 'soft', off: false, spins: false, busy: 'false', key: false });
     const opened = web ? 'Linear is open in a new tab.' : 'Linear is open in your browser.';
-    const kept = 'The sign-in stays on Cloud computer. Sigo’s servers never see it.';
+    const kept = 'The sign-in stays on MacBook Pro. Sigo’s servers never see it.';
     const linear = { of: 'linear', title: 'Connect Linear', way: 'go', lead: opened + ' Sign in there and choose what Iris may see. Sigo goes on by itself.', now: 'Waiting for Linear…', help: kept, button: soft('Open Linear again') };
     const ended = { ...linear, title: 'Linear is not connected', way: 'cut', now: '', help: '', button: main('Try again') };
     const github = { of: 'github', title: 'Connect GitHub', way: 'go', lead: 'Enter this code on GitHub, then choose the repositories Iris may see.', code: { copy: 'Copy', tone: '' }, quiet: 'Use a token instead' };
-    const token = { of: 'github', title: 'Connect GitHub with a token', lead: 'For an organization that does not allow the Sigo app on GitHub.', token: { focus: 'focus', value: '', invalid: 'false', make: true, help: 'It stays on Cloud computer. What the token may see, Iris may see.', tone: '' }, quiet: 'Use a code instead', button: main('Connect', { off: true }) };
+    const token = { of: 'github', title: 'Connect GitHub with a token', lead: 'For an organization that does not allow the Sigo app on GitHub.', token: { focus: 'focus', value: '', invalid: 'false', make: true, help: 'It stays on MacBook Pro. What the token may see, Iris may see.', tone: '' }, quiet: 'Use a code instead', button: main('Connect', { off: true }) };
     const ways = (on) => ['Find out for me', 'Paste a token', 'No sign-in'].map((name) => ({ name, on: String(name === on) }));
     const address = (value, trouble) => ({ value, trouble: trouble ?? '', invalid: String(!!trouble), focus: value && !trouble ? '' : 'focus' });
     const wiki = 'https://wiki.acme.example/mcp';
     const url = { of: 'url', title: 'Add by URL', lead: 'For a service with an MCP server, such as one your company runs.', address: address(wiki), ways: ways('Find out for me'), hint: 'Sigo asks the server. If it wants you to sign in, its page opens in your browser.', button: main('Connect') };
-    const byToken = { ...url, ways: ways('Paste a token'), hint: 'For a server that gave you a token.', token: { focus: '', value: '••••••••••••••••••••', invalid: 'false', make: false, help: 'It stays on Cloud computer and is sent only to this server.', tone: '' } };
+    const byToken = { ...url, ways: ways('Paste a token'), hint: 'For a server that gave you a token.', token: { focus: '', value: '••••••••••••••••••••', invalid: 'false', make: false, help: 'It stays on MacBook Pro and is sent only to this server.', tone: '' } };
     const tool = (name, about, takes, o = {}) => ({ name, about, takes, was: o.was ?? '', now: o.now ?? '', cut: o.cut ?? '' });
     const pages = [tool('search_pages', 'Search the pages of the wiki by words.', 'query, limit'), tool('read_page', 'Return the text of one page.', 'page'), tool('update_page', 'Replace the text of a page.', 'page, text'), tool('delete_page', 'Delete a page and everything below it.', 'page')];
     const review = { of: 'url', title: 'Let Iris use Acme wiki?', lead: 'These are its 4 tools, in the server’s own words. Iris asks you each time before it uses one.', tools: [{ label: 'Tools', name: '', tools: pages }], help: 'If the server changes a tool, Iris stops using all of them until you have read the change.', button: main('Allow 4 tools') };
     const steps = {
       waiting: linear,
       waitingLong: { ...linear, now: 'Nothing has come back yet', help: 'If you closed the page, open it again. If you are done there, wait a moment.', button: main('Open Linear again') },
-      another: { ...linear, title: 'Connect another Linear account', help: 'Iris uses one Linear account at a time. The new one takes the place of Payments, which stays on Cloud computer.' },
-      saving: { ...linear, way: 'full', lead: 'You are signed in. ' + (web ? 'You can close the other tab.' : 'You can close the page in your browser.'), now: 'Saving it on Cloud computer…', help: '', button: null },
+      another: { ...linear, title: 'Connect another Linear account', help: 'Iris uses one Linear account at a time. The new one takes the place of Payments, which stays on MacBook Pro.' },
+      saving: { ...linear, way: 'full', lead: 'You are signed in. ' + (web ? 'You can close the other tab.' : 'You can close the page in your browser.'), now: 'Saving it on MacBook Pro…', help: '', button: null },
       reconnect: { ...linear, title: 'Reconnect Linear', lead: opened + ' Sign in as Payments again. Every Bot that uses it goes on by itself.' },
       cancelled: { ...ended, lead: 'The sign-in was cancelled. Nothing was changed.' },
       failed: { ...ended, lead: 'Linear did not finish the sign-in. Nothing was changed. If it happens again, try later.', said: 'temporarily_unavailable: Sign-in is under maintenance.' },
-      offline: { ...ended, lead: 'Cloud computer could not be reached to save the sign-in. Nothing was changed. Try again when it is back.' },
+      offline: { ...ended, lead: web ? 'MacBook Pro could not be reached to save the sign-in. Nothing was changed. Wake it, then try again.' : 'Sigo on this computer did not answer, so the sign-in was not saved. Nothing was changed.' },
       code: { ...github, way: '', help: '', button: main('Copy and open GitHub') },
       codeOpened: { ...github, way: '', code: { copy: 'Copied', tone: '' }, now: 'Waiting for GitHub…', help: 'The code works for 15 minutes. ' + kept, button: soft('Open GitHub again') },
       codeExpired: { ...github, way: '', lead: 'The code was not entered in time. Nothing was changed.', code: { copy: '', tone: 'old' }, now: '', help: '', button: main('Get a new code') },
@@ -223,7 +223,7 @@ class Component extends DCLogic {
       urlToken: byToken,
       urlOpen: { ...url, ways: ways('No sign-in'), hint: 'Only for a server that everyone in your network may use.' },
       urlChecking: { ...url, button: main('Connecting…', { spins: true }) },
-      urlNotFound: { ...url, address: address('https://wiki.acme.exmple/mcp', 'Nothing answers at this address. Check the spelling, and that Cloud computer can reach it.') },
+      urlNotFound: { ...url, address: address('https://wiki.acme.exmple/mcp', 'Nothing answers at this address. Check the spelling, and that MacBook Pro can reach it.') },
       urlNoServer: { ...url, address: address('https://wiki.acme.example', 'This is a web page, not an MCP server. Its address often ends in /mcp.') },
       urlNeedsToken: { ...byToken, hint: 'The server does not say how to sign in. Paste a token from the people who run it.', token: { ...byToken.token, value: '', focus: 'focus' }, button: main('Connect', { off: true }) },
       urlCommand: { ...url, address: address('npx -y @acme/wiki-mcp', 'This is a command. Sigo connects only to a server with an address that starts with https://.') },
