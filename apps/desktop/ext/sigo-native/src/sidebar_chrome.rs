@@ -9,8 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::binding_id::JsId;
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{BotId, EnvironmentId};
 use tokio::sync::watch;
 
 use crate::shortcuts::{resolve_data_dir, write_private_file};
@@ -32,8 +34,8 @@ pub struct SidebarChrome {
     pub sidebar_collapsed: bool,
     pub files_rail_open: bool,
     /// By Environment ID.
-    pub computers: BTreeMap<String, ComputerFold>,
-    pub hidden_bot_ids: BTreeSet<String>,
+    pub computers: BTreeMap<EnvironmentId, ComputerFold>,
+    pub hidden_bot_ids: BTreeSet<BotId>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -47,7 +49,7 @@ struct StoredSidebarChrome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct ComputerFoldVm {
-    pub environment_id: String,
+    pub environment_id: JsId<EnvironmentId>,
     pub open: bool,
 }
 
@@ -70,7 +72,7 @@ impl From<&SidebarChrome> for SidebarChromeSnapshot {
                 .computers
                 .iter()
                 .map(|(environment_id, fold)| ComputerFoldVm {
-                    environment_id: environment_id.clone(),
+                    environment_id: environment_id.clone().into(),
                     open: *fold == ComputerFold::Open,
                 })
                 .collect(),
@@ -125,19 +127,13 @@ impl SidebarChromeController {
         self.change(|chrome| chrome.files_rail_open = open);
     }
 
-    pub fn set_computer_fold(&self, environment_id: &str, fold: ComputerFold) {
-        if environment_id.is_empty() {
-            return;
-        }
+    pub fn set_computer_fold(&self, environment_id: &EnvironmentId, fold: ComputerFold) {
         self.change(|chrome| {
             chrome.computers.insert(environment_id.to_owned(), fold);
         });
     }
 
-    pub fn hide_bot(&self, bot_id: &str) {
-        if bot_id.trim().is_empty() {
-            return;
-        }
+    pub fn hide_bot(&self, bot_id: &BotId) {
         self.change(|chrome| {
             chrome.hidden_bot_ids.insert(bot_id.to_owned());
         });
@@ -215,13 +211,13 @@ mod tests {
         assert_eq!(
             chrome.computers,
             BTreeMap::from([
-                (String::from("env-a"), ComputerFold::Closed),
-                (String::from("env-b"), ComputerFold::Open),
+                ("env-a".parse().unwrap(), ComputerFold::Closed),
+                ("env-b".parse().unwrap(), ComputerFold::Open),
             ])
         );
         assert_eq!(
             chrome.hidden_bot_ids,
-            BTreeSet::from([String::from("bot-1")])
+            BTreeSet::from(["bot-1".parse().unwrap()])
         );
     }
 
@@ -253,9 +249,9 @@ mod tests {
         let controller = SidebarChromeController::new(&dir.0);
         controller.toggle_sidebar();
         controller.set_files_rail_open(true);
-        controller.set_computer_fold("env-a", ComputerFold::Closed);
-        controller.hide_bot("bot-1");
-        controller.hide_bot("bot-2");
+        controller.set_computer_fold(&"env-a".parse().unwrap(), ComputerFold::Closed);
+        controller.hide_bot(&"bot-1".parse().unwrap());
+        controller.hide_bot(&"bot-2".parse().unwrap());
 
         let restarted = SidebarChromeController::new(&dir.0);
         let chrome = restarted.chrome();
