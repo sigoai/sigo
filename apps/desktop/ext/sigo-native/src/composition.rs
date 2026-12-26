@@ -113,25 +113,40 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         store.clone(),
         updater.clone(),
     );
-    let shortcuts = ShortcutsController::from_env(&runtime);
+    let power_events = PowerEvents::new();
+    #[cfg(target_os = "macos")]
+    appkit::power::observe_system_power(power_events.clone());
+    let live_previews = LivePreviewController::new(
+        DesktopPreviewPort {
+            computers: computers.clone(),
+            spawner: runtime.spawner(),
+            store: store.clone(),
+        },
+        runtime.spawner(),
+    );
+    live_previews.renew_after_sleep(power_events.subscribe());
+    live_previews.follow_account(account.subscribe(), computers.clone());
+    let commands =
+        ShortcutsController::start_client(&runtime, crate::shortcuts::resolve_data_dir());
     let sidebar_chrome = SidebarChromeController::from_env(&runtime);
-    shortcuts.attach_sidebar_chrome(sidebar_chrome.clone());
-    let web_surface = WebSurfaceController::from_env(
+    let web_surface = WebSurfaceController::new(
         store.clone(),
         layout.clone(),
         account.clone(),
         computers.clone(),
-        shortcuts.clone(),
+        commands.clone(),
+        Some((live_previews.clone(), runtime.spawner())),
+        projection.clone(),
     );
     web_surface.start_watchers(&runtime);
     let scratch = ScratchController::new(
         workbench.clone(),
         layout.clone(),
-        shortcuts.clone(),
+        commands.clone(),
         web_surface.clone(),
         runtime.spawner(),
     );
-    shortcuts.attach_scratch(scratch.clone());
+    let shortcuts = ShortcutsController::new(commands, scratch.clone(), sidebar_chrome.clone());
     scratch::install_global_capture(scratch.clone());
     scratch.start_watchers(&runtime, &computer);
     let explainer_ready = ExplainerReadyController::new(
@@ -141,20 +156,6 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         &account,
         web_surface.clone(),
     );
-    let power_events = PowerEvents::new();
-    #[cfg(target_os = "macos")]
-    appkit::power::observe_system_power(power_events.clone());
-    let live_previews = LivePreviewController::new(
-        DesktopPreviewPort {
-            computers: computers.clone(),
-            spawner: runtime.spawner(),
-            web_surface: web_surface.clone(),
-        },
-        runtime.spawner(),
-    );
-    live_previews.renew_after_sleep(power_events.subscribe());
-    live_previews.follow_account(account.subscribe(), computers.clone());
-    web_surface.attach_live_previews(live_previews.clone());
     computer.start(
         &runtime,
         layout.clone(),
@@ -182,7 +183,6 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         layout.clone(),
         computers.clone(),
     );
-    web_surface.attach_projection(projection.clone());
     projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
     projection.start(&runtime, explainer_ready.clone());
     let inbox = InboxController::new(
@@ -197,13 +197,13 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
     #[cfg(target_os = "macos")]
     appkit::window_focus::observe_window_foreground(window_foreground);
     let snapshots = files::FilesSnapshotStore::new(&workbench.state_dir());
-    let mut files = FilesController::new(
+    let files = FilesController::new(
         runtime.spawner(),
         computers.clone(),
         workbench.clone(),
         Arc::new(snapshots.clone()),
+        Some(layout.clone()),
     );
-    files.attach_layout(layout.clone());
     files.follow_access(account.subscribe(), computers.subscribe());
     if sidebar_chrome.chrome().files_rail_open {
         files.restore_rail();

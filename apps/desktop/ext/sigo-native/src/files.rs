@@ -231,6 +231,7 @@ impl FilesController {
         computers: ComputersManager,
         workbench: WorkbenchManager,
         snapshots: Arc<dyn FilesSnapshotCache>,
+        layout: Option<crate::layout::LayoutController>,
     ) -> Self {
         let shutdown = runtime.shutdown_token();
         let connector = DesktopFilesConnector {
@@ -256,7 +257,7 @@ impl FilesController {
             )),
             runtime,
             workbench,
-            layout: None,
+            layout,
             // Keep macOS package checks and /usr/bin/open off NSH and the snapshot writer.
             local_files: Worker::new("sigo-local-files", 4),
         }
@@ -269,12 +270,6 @@ impl FilesController {
     ) {
         self.projection
             .follow_access(account, computers, scope, directory);
-    }
-
-    /// Attaches the layout controller so Files and Scratch share one Files root resolver
-    /// (`Decision 0113`, `SIGO-1189`).
-    pub fn attach_layout(&mut self, layout: crate::layout::LayoutController) {
-        self.layout = Some(layout);
     }
 
     /// Resolves the focused-pane Files root target with the same rule as Scratch.

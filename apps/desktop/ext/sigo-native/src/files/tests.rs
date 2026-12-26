@@ -190,6 +190,7 @@ impl Harness {
             computers,
             workbench,
             Arc::new(FilesSnapshotStore::new(&dir)),
+            None,
         );
         Self {
             runtime,

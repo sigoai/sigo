@@ -6,11 +6,11 @@ use crate::bindings::scratch::snapshot::{ScratchPhase, ScratchPlacement};
 use crate::daemon_supervisor::{ComputerController, ComputerSnapshot};
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
-use crate::shortcuts::ShortcutsController;
 use crate::state::{ShellError, SplitPlacementFailure};
 use crate::web_surface::{WebSurfaceController, WebSurfacePresentation};
 use crate::workbench::{ConnectedCoreHandle, WorkbenchManager};
 use nsh_core::prelude::PropEnum;
+use sigo_command_client::{Command as ShortcutCommand, Controller as Commands};
 use sigo_environment_client::{EnvironmentClient, EnvironmentStreamEvent};
 use sigo_layout_client::{LayoutSceneView, SplitDirection};
 use sigo_scratch_client::{
@@ -49,7 +49,7 @@ pub struct ScratchController {
 struct NativePort {
     workbench: WorkbenchManager,
     layout: LayoutController,
-    shortcuts: ShortcutsController,
+    shortcuts: Commands,
     web_surface: WebSurfaceController,
     spawner: RuntimeSpawner,
 }
@@ -59,7 +59,7 @@ impl ScratchController {
     pub fn new(
         workbench: WorkbenchManager,
         layout: LayoutController,
-        shortcuts: ShortcutsController,
+        shortcuts: Commands,
         web_surface: WebSurfaceController,
         spawner: RuntimeSpawner,
     ) -> Self {
@@ -171,9 +171,16 @@ impl ScratchController {
                 };
                 if previous != Some(current) {
                     previous = Some(current);
-                    shortcuts
-                        .set_scratch_menu_state(current.0, current.1, current.2)
-                        .await;
+                    if let Err(error) = shortcuts
+                        .apply(ShortcutCommand::ScratchMenu {
+                            open: current.0,
+                            can_open: current.1,
+                            foreground_busy: current.2,
+                        })
+                        .await
+                    {
+                        tracing::warn!(%error, "failed to publish Scratch menu state");
+                    }
                 }
                 tokio::select! {
                     () = menu_shutdown.cancelled() => break,

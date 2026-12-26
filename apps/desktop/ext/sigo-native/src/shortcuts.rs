@@ -12,7 +12,6 @@ use crate::bindings::shortcuts::{
     preferences::KeyboardPreferences,
 };
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
 
 use crate::ShellRuntime;
 use serde::{Deserialize, Serialize};
@@ -102,42 +101,58 @@ impl KeyDispatchOutcome {
 #[derive(Clone)]
 pub struct ShortcutsController {
     client: Controller,
-    scratch: Arc<OnceLock<ScratchController>>,
-    sidebar_chrome: Arc<OnceLock<SidebarChromeController>>,
+    scratch: Option<ScratchController>,
+    sidebar_chrome: Option<SidebarChromeController>,
 }
 
 impl ShortcutsController {
-    pub(crate) fn from_env(runtime: &ShellRuntime) -> Self {
-        Self::with_runtime(runtime, resolve_data_dir())
-    }
-
-    pub(crate) fn with_runtime(runtime: &ShellRuntime, dir: PathBuf) -> Self {
+    pub(crate) fn start_client(runtime: &ShellRuntime, dir: PathBuf) -> Controller {
         let (client, owner) = Controller::new(dir);
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
             shutdown.run_until_cancelled(owner).await;
         });
-        Self::with_client(client)
+        client
     }
 
-    fn with_client(client: Controller) -> Self {
+    pub(crate) fn new(
+        client: Controller,
+        scratch: ScratchController,
+        sidebar_chrome: SidebarChromeController,
+    ) -> Self {
         Self {
             client,
-            scratch: Arc::new(OnceLock::new()),
-            sidebar_chrome: Arc::new(OnceLock::new()),
+            scratch: Some(scratch),
+            sidebar_chrome: Some(sidebar_chrome),
         }
     }
 
-    pub fn attach_scratch(&self, scratch: ScratchController) {
-        let _ = self.scratch.set(scratch);
+    #[cfg(test)]
+    pub(crate) fn from_env(runtime: &ShellRuntime) -> Self {
+        Self::with_runtime(runtime, resolve_data_dir())
     }
 
-    pub fn attach_sidebar_chrome(&self, sidebar_chrome: SidebarChromeController) {
-        let _ = self.sidebar_chrome.set(sidebar_chrome);
+    #[cfg(test)]
+    pub(crate) fn with_runtime(runtime: &ShellRuntime, dir: PathBuf) -> Self {
+        Self::with_client(Self::start_client(runtime, dir))
+    }
+
+    #[cfg(test)]
+    fn with_client(client: Controller) -> Self {
+        Self {
+            client,
+            scratch: None,
+            sidebar_chrome: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn client(&self) -> &Controller {
+        &self.client
     }
 
     fn scratch_owns_focus(&self) -> Option<&ScratchController> {
-        let scratch = self.scratch.get()?;
+        let scratch = self.scratch.as_ref()?;
         let snap = scratch.snapshot();
         (snap.open && crate::scratch::owns_scratch_focus(&snap.focus_target)).then_some(scratch)
     }
@@ -775,13 +790,13 @@ impl ShortcutsController {
                 Ok(true)
             }
             "toggle-sidebar" => {
-                if let Some(sidebar_chrome) = self.sidebar_chrome.get() {
+                if let Some(sidebar_chrome) = self.sidebar_chrome.as_ref() {
                     sidebar_chrome.toggle_sidebar().await;
                 }
                 Ok(true)
             }
             "toggle-scratch" => {
-                if let Some(scratch) = self.scratch.get() {
+                if let Some(scratch) = self.scratch.as_ref() {
                     let _ = scratch.toggle_and_wait().await;
                 }
                 Ok(true)

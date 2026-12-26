@@ -625,7 +625,7 @@ mod tests {
             );
             assert_eq!(page().as_str(), "bot:iris");
 
-            computers.add_remote_for_test(
+            inbox.actions.port().computers.add_remote_for_test(
                 &EnvironmentId::from_static("env-remote"),
                 crate::computers::ComputerStatus::Online,
                 Some(remote.client),

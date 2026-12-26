@@ -15,12 +15,12 @@ use super::machine::{NoLink, Renewal};
 use super::{PreviewEntry, PreviewHost};
 use crate::computers::ComputersManager;
 use crate::runtime::RuntimeSpawner;
-use crate::web_surface::WebSurfaceController;
+use crate::state::{ShellIntent, ShellStore};
 
 pub(crate) struct DesktopPreviewPort {
     pub computers: ComputersManager,
     pub spawner: RuntimeSpawner,
-    pub web_surface: WebSurfaceController,
+    pub store: ShellStore,
 }
 
 impl PreviewPort for DesktopPreviewPort {
@@ -125,7 +125,15 @@ impl PreviewPort for DesktopPreviewPort {
     }
 
     fn open_in_browser(&self, url: &str) {
-        if self.web_surface.handle_external_navigation(url).is_err() {
+        if crate::web_surface::open_outside(
+            &self.store,
+            ShellIntent::OpenExternal {
+                url: url.to_owned(),
+            },
+            url,
+        )
+        .is_err()
+        {
             tracing::warn!("a link of a Live Preview was not opened");
         }
     }

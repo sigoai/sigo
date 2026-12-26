@@ -119,7 +119,7 @@ impl BridgePort for WebSurfaceController {
     }
 
     fn shortcuts(&self) -> BridgeOutgoing {
-        shortcut_payload(&self.shortcuts.snapshot())
+        shortcut_payload(&self.shortcuts.snapshot().into())
     }
 
     fn sync_visibility(&self) {
@@ -128,29 +128,26 @@ impl BridgePort for WebSurfaceController {
     }
 
     fn explainer_summary(&self, available: bool, count: u32, unread: bool) {
-        if let Some(projection) = self.projection.get() {
-            projection.set_explainer_summary(available, count, unread);
-        }
+        self.projection
+            .set_explainer_summary(available, count, unread);
     }
 
     fn palette_results(&self, items: Vec<BridgePaletteSearchResultItem>) {
-        if let Some(projection) = self.projection.get() {
-            projection.set_web_palette_results(
-                items
-                    .into_iter()
-                    .map(|item| sigo_shell_client::PaletteWebResultItem {
-                        kind: item.kind.as_str().to_owned(),
-                        id: item.id,
-                        title: item.title,
-                        subtitle: item.subtitle,
-                        route: item.route,
-                        workspace_id: item.workspace_id,
-                        workspace_name: item.workspace_name,
-                        unread: item.unread,
-                    })
-                    .collect(),
-            );
-        }
+        self.projection.set_web_palette_results(
+            items
+                .into_iter()
+                .map(|item| sigo_shell_client::PaletteWebResultItem {
+                    kind: item.kind.as_str().to_owned(),
+                    id: item.id,
+                    title: item.title,
+                    subtitle: item.subtitle,
+                    route: item.route,
+                    workspace_id: item.workspace_id,
+                    workspace_name: item.workspace_name,
+                    unread: item.unread,
+                })
+                .collect(),
+        );
     }
 
     fn deliver(&self, frame: String) {
