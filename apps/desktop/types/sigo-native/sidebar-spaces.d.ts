@@ -30,7 +30,6 @@ export interface SidebarSpaceSliceVm {
   readonly linked: boolean;
   readonly highestAgentState: string | null;
   readonly tabCount: number;
-  readonly active: boolean;
   readonly folder: string;
   readonly checkoutPath: string | null;
   /** Its layout belongs to a Remote machine, so `folder` is not on this computer's disk. */

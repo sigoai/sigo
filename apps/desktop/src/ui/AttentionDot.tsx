@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { View, split } from "nsh";
 
 /** The 7px red dot: something needs you (decision 0168). */
 export function AttentionDot(props: {
@@ -6,9 +6,10 @@ export function AttentionDot(props: {
   readonly class?: string;
   readonly testID?: string;
 }) {
+  const [passed] = split(props, ["testID"]);
   return (
     <View
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       accessible={true}
       role="image"
       accessibilityLabel={props.accessibilityLabel ?? "Needs you"}

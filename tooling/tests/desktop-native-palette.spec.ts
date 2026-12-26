@@ -33,7 +33,6 @@ const menuItemSchema = z.object({
   accelerator: z.string(),
   enabled: z.boolean(),
   generation: z.number(),
-  targetSpaceId: z.string(),
 });
 
 const shortcutsSnapshotSchema = z.object({

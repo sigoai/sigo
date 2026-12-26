@@ -4,6 +4,7 @@ import { type Accessor, computed, effect, keymap, untracked } from "nsh";
 import { focusedWindow, Menu } from "nsh/desktop";
 import {
   type LayoutShellSnapshot,
+  type NativeMenuItemVm,
   type ScratchSnapshot,
   type ShortcutsSnapshot,
   type SidebarChromeSnapshot,
@@ -23,6 +24,8 @@ import {
 import { readyExplainerOn } from "../explainer-ready/ready-explainers.ts";
 import { isLivePreviewWindow } from "../live-preview/index.ts";
 import { openSettings, SETTINGS_WINDOW_ID } from "../settings/index.ts";
+import { reuse } from "../shell/reuse.ts";
+import { createSettled } from "../shell/settled.ts";
 import { copyTerminalId } from "../workbench/copy-terminal-id.ts";
 import {
   scratchMenuStateFromSnapshot,
@@ -288,6 +291,9 @@ const updateMenuActions: UpdateMenuActions = {
   installAndRestart: () => void SigoUpdater.installAndRestart(),
 };
 
+/** Longer than a switch takes, and shorter than the way to the menu bar. */
+const MENU_SETTLE_MS = 100;
+
 /**
  * Headless native bootstrap component mounted in `DesktopShell`:
  * - Generates NSH `keymap.bind(...)` registrations from `@sigo/commands` + `@sigo/keymap`
@@ -295,7 +301,6 @@ const updateMenuActions: UpdateMenuActions = {
  * - Synchronizes native macOS `Menu.setApplicationMenu(...)` and `SigoShortcuts` state
  */
 export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps) {
-  let lastSyncKey = "";
   let lastTerminalCommand = 0;
 
   const install = createInstallCommand();
@@ -372,27 +377,31 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     };
   });
 
-  effect(() => {
-    const snap = props.shortcuts();
-    const layoutSnap = props.layout?.();
+  // Most switches change none of the items, and a new menu costs AppKit a rebuild of all of it. So
+  // the items say nothing about what is in front, and stay the same object while they are equal. The
+  // menu is closed while someone switches, so it follows the panes instead of holding them up.
+  const settledLayout = createSettled(() => props.layout?.(), MENU_SETTLE_MS);
+  const menuItems = computed<readonly NativeMenuItemVm[]>((previous) => {
+    const layoutSnap = settledLayout();
     const scratchSnap = props.scratch?.();
-    const menuItems = buildDesktopMenuItems(effective(), {
+    const next = buildDesktopMenuItems(effective(), {
       sidebarCollapsed: props.sidebarChrome?.().sidebarCollapsed ?? false,
       rightPanel: rightPanel(),
-      paletteOpen: snap.paletteOpen,
+      paletteOpen: props.shortcuts().paletteOpen,
       layout: layoutSnap,
       scratchFocused: Boolean(scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)),
       explainerReady: readyExplainerOn(layoutSnap?.focusedPaneId ?? "") !== undefined,
-      activeSpaceId: layoutSnap?.activeSpaceId ?? "",
-      menuGeneration: snap.menuGeneration,
       ...(scratchSnap ? { scratch: scratchMenuStateFromSnapshot(scratchSnap) } : {}),
     });
+    return reuse(previous, next);
+  });
 
+  effect(() => {
     // Update native macOS application menu immediately.
     try {
       Menu.setApplicationMenu(
         buildApplicationMenuTree(
-          menuItems,
+          menuItems(),
           (action) => {
             runDesktopCommand(action, props.layout?.(), props.scratch?.());
           },
@@ -408,22 +417,18 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     } catch {
       // Headless NSH test runner without a native menu bar ignores setApplicationMenu safely.
     }
+  });
 
-    const syncPayload = {
-      menuItems,
+  effect(() => {
+    const payload = {
+      menuItems: menuItems(),
       registeredBindings: [
         ...specs().map(toRegisteredBindingVm),
         ...buildTerminalEditBindings(effective()),
       ],
       terminalPassChords: buildTerminalPassKeystrokes(effective()),
-      targetSpaceId: layoutSnap?.activeSpaceId ?? "",
-      targetPaneId: layoutSnap?.focusedPaneId ?? "",
     };
-    const nextKey = JSON.stringify(syncPayload);
-    if (nextKey !== lastSyncKey) {
-      lastSyncKey = nextKey;
-      void SigoShortcuts.syncRuntimeBindings(nextKey);
-    }
+    void SigoShortcuts.syncRuntimeBindings(JSON.stringify(payload));
   });
 
   return null;

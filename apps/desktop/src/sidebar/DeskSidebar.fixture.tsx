@@ -56,7 +56,6 @@ function makeSpaces(): SidebarSpacesSliceVm {
     ...first,
     spaceId,
     displayName: spaceId,
-    active: false,
     terminals: terminalIds.map((terminalId) => ({
       coreId: "core",
       terminalId,
@@ -103,7 +102,6 @@ function makeSpaces(): SidebarSpacesSliceVm {
             displayName: "sigo",
             branch: "feat/sigo-13",
             isDefaultBranch: false,
-            active: true,
           }),
           space("edgex-web", ["review"], { behind: 4 }),
           space("fix/safari-pay", ["pay"], {
@@ -169,14 +167,17 @@ const bots = signal(makeFixtureBotsSlice("populated", "solo", true, false, false
 const layout = signal(makeFixtureLayoutSnapshot(theme, false, true));
 const waiting = signal(false);
 const lastAction = signal("");
+const actionCount = signal(0);
 let failsOnce = true;
 let finishReconnect: () => void = () => undefined;
 
 function DeskSidebarFixture() {
   const log =
     (name: string) =>
-    (...args: readonly unknown[]) =>
+    (...args: readonly unknown[]) => {
+      actionCount.update((count) => count + 1);
       lastAction.set([name, ...args.filter((arg) => typeof arg !== "function").map(say)].join(" "));
+    };
   return (
     <View class="flex-1 px-2.5 pt-4 pb-2.5 flex-col bg-surface-ground">
       <DeskSidebar
@@ -249,6 +250,7 @@ function DeskSidebarFixture() {
         testID="fixture-device"
         accessible
         accessibilityLabel={`Last action: ${lastAction()}`}
+        accessibilityDescription={`${actionCount()} actions`}
         class="absolute top-0 left-0 w-2 h-2"
         onPress={() => {
           waiting.set(!waiting());

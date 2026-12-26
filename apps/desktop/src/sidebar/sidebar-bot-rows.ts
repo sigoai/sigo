@@ -5,7 +5,7 @@ import type {
   SidebarBotsSliceVm,
 } from "sigo-native";
 
-import { PLAIN_ROW, type SidebarCurrent, type SidebarRow } from "./sidebar-row.ts";
+import { PLAIN_ROW, type SidebarRow } from "./sidebar-row.ts";
 
 /** Its computer cannot be reached, or it does not run now. */
 export function isBotQuiet(bot: SidebarBotItemSliceVm): boolean {
@@ -16,12 +16,9 @@ export function isBotQuiet(bot: SidebarBotItemSliceVm): boolean {
  * The Bots group: every Bot in use. What a Bot works on is in the list of agents, so its row has
  * no mark.
  */
-export function buildBotRows(
-  bots: SidebarBotsSliceVm,
-  current: SidebarCurrent,
-): readonly SidebarRow[] {
+export function buildBotRows(bots: SidebarBotsSliceVm): readonly SidebarRow[] {
   const listed = [...bots.activeBots, ...bots.pausedBots.filter((bot) => bot.quotaExhausted)];
-  return listed.map((bot) => botRow(bot, current));
+  return listed.map(botRow);
 }
 
 /** The newest result of a Bot that nobody has seen. Opening it marks it read. */
@@ -39,7 +36,7 @@ export function unseenResultOf(
   )?.target;
 }
 
-function botRow(bot: SidebarBotItemSliceVm, current: SidebarCurrent): SidebarRow {
+function botRow(bot: SidebarBotItemSliceVm): SidebarRow {
   const offline = bot.offlineComputerName !== null;
   const off = isBotQuiet(bot);
   return {
@@ -48,7 +45,6 @@ function botRow(bot: SidebarBotItemSliceVm, current: SidebarCurrent): SidebarRow
     target: { kind: "bot", bot },
     name: bot.name,
     bot: { seed: bot.avatarSeed, tone: off ? null : bot.avatarTone },
-    selected: current.route !== "" && current.route === bot.route,
     unread: bot.unread && !off,
     off,
     extra: offline ? "Offline" : off ? "Paused" : "",

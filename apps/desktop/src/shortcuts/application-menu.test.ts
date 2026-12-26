@@ -24,7 +24,6 @@ function scratchItem(overrides: Partial<NativeMenuItemVm> = {}): NativeMenuItemV
     enabled: true,
     statusDot: false,
     generation: 1,
-    targetSpaceId: "sp-1",
     ...overrides,
   };
 }

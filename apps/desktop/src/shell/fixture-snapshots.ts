@@ -133,8 +133,20 @@ export function makeFixtureLayoutSnapshot(
       : [],
     activeTreeJson: "",
     stagePanes: hasSpace
-      ? [{ paneId: "p1", x: 0, y: 0, width: 960, height: 760, visible: true, zoomed: false }]
+      ? [
+          {
+            paneId: "p1",
+            x: 0,
+            y: 0,
+            width: 960,
+            height: 760,
+            visible: true,
+            zoomed: false,
+            alone: true,
+          },
+        ]
       : [],
+    keptPanes: [],
     stageDividers: [],
     stageGap: 6,
     panes: hasSpace
@@ -250,7 +262,6 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
             highestAgentState: "In progress",
             tabCount: 1,
             terminals: [],
-            active: true,
             folder: "/Users/dev/sigo",
             checkoutPath: "/Users/dev/sigo",
             isRemoteMachine: false,

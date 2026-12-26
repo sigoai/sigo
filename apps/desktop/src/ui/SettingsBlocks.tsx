@@ -1,4 +1,4 @@
-import { type JSX, Text, View } from "nsh";
+import { type JSX, Text, View, split } from "nsh";
 
 import { SETTINGS_ROW_LINE } from "./SettingsForm.tsx";
 
@@ -14,12 +14,9 @@ export interface SettingsNoticeProps {
 
 /** Says what needs you, above the groups of a page. No tint: its place and its button are enough. */
 export function SettingsNotice(props: SettingsNoticeProps) {
+  const [passed] = split(props, ["testID"]);
   return (
-    <View
-      role={props.role ?? "status"}
-      class="flex-row items-center gap-2.5"
-      {...(props.testID !== undefined && { testID: props.testID })}
-    >
+    <View role={props.role ?? "status"} class="flex-row items-center gap-2.5" {...passed}>
       <View class="flex-1 min-w-0 flex-col">
         <Text class="text-(--text-body) font-semibold text-fg">{props.title}</Text>
         {() =>
@@ -37,11 +34,12 @@ export function SettingsNotice(props: SettingsNoticeProps) {
 
 /** Page name in the window header (17/22, the only use of that size). */
 export function SettingsPageTitle(props: { title: string; testID?: string }) {
+  const [passed] = split(props, ["testID"]);
   return (
     <Text
       role="header"
       class="shrink text-[17px] leading-[22px] font-semibold text-fg select-none"
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
     >
       {props.title}
     </Text>
@@ -50,11 +48,9 @@ export function SettingsPageTitle(props: { title: string; testID?: string }) {
 
 /** A page with nothing on it yet: one sentence, then what to do about it. */
 export function SettingsEmpty(props: { text: string; testID?: string; children?: JSX.Element }) {
+  const [passed] = split(props, ["testID"]);
   return (
-    <View
-      class="flex-col items-start gap-[26px]"
-      {...(props.testID !== undefined && { testID: props.testID })}
-    >
+    <View class="flex-col items-start gap-[26px]" {...passed}>
       <Text class="text-(--text-body) text-fg">{props.text}</Text>
       {props.children}
     </View>
@@ -63,12 +59,9 @@ export function SettingsEmpty(props: { text: string; testID?: string; children?:
 
 /** Three quiet bars where rows will be. */
 export function SettingsLoading(props: { label: string; testID?: string }) {
+  const [passed] = split(props, ["testID"]);
   return (
-    <View
-      role="status"
-      accessibilityLabel={props.label}
-      {...(props.testID !== undefined && { testID: props.testID })}
-    >
+    <View role="status" accessibilityLabel={props.label} {...passed}>
       {(["34%", "26%", "40%"] as const).map((width) => (
         <View class={`h-[40px] justify-center ${SETTINGS_ROW_LINE}`}>
           <View class="h-2 rounded-(--radius-capsule) bg-fill-regular" style={{ width }} />

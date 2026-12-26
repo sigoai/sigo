@@ -1,5 +1,5 @@
 import type { Accessor, JSX } from "nsh";
-import { View } from "nsh";
+import { computed, View } from "nsh";
 import {
   type AccountSnapshot,
   type ComputerSnapshot,
@@ -198,6 +198,8 @@ export interface DeskOverlayRootProps {
 
 export function DeskOverlayRoot(props: DeskOverlayRootProps) {
   if (props.layout) askBeforeClosing(props.layout);
+  // A slice is a new object each time, so reading it below would build the overlay again.
+  const overWorkbench = computed(() => stageKind(props.webSurface?.()) === "workbench");
   return (
     <View
       testID="desk-overlay-root"
@@ -222,9 +224,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
       />
 
       {() =>
-        !props.overlays?.peek &&
-        props.filePeek &&
-        stageKind(props.webSurface?.()) === "workbench" ? (
+        !props.overlays?.peek && props.filePeek && overWorkbench() ? (
           <FilePeekOverlay
             peek={props.filePeek}
             rail={props.filesRail}

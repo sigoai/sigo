@@ -347,7 +347,6 @@ export interface NativeMenuItemVm {
   /** Hidden Scratch has an active foreground process (Create/View menu status). */
   readonly statusDot: boolean;
   readonly generation: number;
-  readonly targetSpaceId: string;
 }
 
 export interface RegisteredKeyBindingVm {
@@ -385,8 +384,6 @@ export interface ShortcutsSnapshot {
   readonly diagnosticLastAction: string;
   readonly diagnosticLastExecutable: boolean;
   readonly menuGeneration: number;
-  readonly menuTargetSpaceId: string;
-  readonly menuTargetPaneId: string;
   readonly menuItems: readonly NativeMenuItemVm[];
   readonly keymapRevision: number;
   readonly registeredBindings: readonly RegisteredKeyBindingVm[];

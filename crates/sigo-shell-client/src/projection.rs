@@ -1506,27 +1506,38 @@ impl WorkbenchProjection {
             .unwrap_or_default();
         let active_freshness =
             active_record.map_or_else(|| String::from("fresh"), |r| r.freshness.label().to_owned());
-        let active_space_name = sidebar_spaces_slice
-            .computers
-            .iter()
-            .flat_map(|computer| &computer.spaces)
-            .find(|space| space.active)
-            .map(|space| space.display_name.clone())
+        let space_name = |environment_id: &str, core_id: &str, space_id: &str| {
+            sidebar_spaces_slice
+                .computers
+                .iter()
+                .flat_map(|computer| &computer.spaces)
+                .find(|space| {
+                    space.environment_id == environment_id
+                        && space.core_id == core_id
+                        && space.space_id == space_id
+                })
+                .map(|space| space.display_name.clone())
+                .unwrap_or_default()
+        };
+        let active_space_name = state
+            .active_scene
+            .as_ref()
+            .map(|active| {
+                space_name(
+                    &active.environment_id,
+                    &active.scene.core_id,
+                    &state.active_space_id,
+                )
+            })
             .unwrap_or_default();
 
         let (active_tab_id, mut tab_bar_slice, pane_slices, active_viewer_presence) =
             project_active_tab_and_panes(active_record, &state);
-        tab_bar_slice.space_name = sidebar_spaces_slice
-            .computers
-            .iter()
-            .flat_map(|computer| &computer.spaces)
-            .find(|space| {
-                space.environment_id == tab_bar_slice.environment_id
-                    && space.core_id == tab_bar_slice.core_id
-                    && space.space_id == tab_bar_slice.space_id
-            })
-            .map(|space| space.display_name.clone())
-            .unwrap_or_default();
+        tab_bar_slice.space_name = space_name(
+            &tab_bar_slice.environment_id,
+            &tab_bar_slice.core_id,
+            &tab_bar_slice.space_id,
+        );
 
         let window_chrome_slice = WindowChromeSlice {
             window_title: state.window_title.clone(),
@@ -1571,6 +1582,17 @@ impl WorkbenchProjection {
             .pane_chromes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Only the Space in front is projected. A pane of another one may still be mounted, and must
+        // not go on saying that it is seen and has the keyboard.
+        for (pane_id, slot) in pane_slots.iter() {
+            if !pane_slices.contains_key(pane_id) {
+                slot.publish(PaneChromeSlice {
+                    visible: false,
+                    focused: false,
+                    ..slot.current()
+                });
+            }
+        }
         for (pane_id, slice) in pane_slices {
             if let Some(slot) = pane_slots.get(&pane_id) {
                 slot.publish(slice);
@@ -1643,7 +1665,7 @@ struct ProjectedSpaces {
 fn project_computer_spaces(record: &ComputerRecord, state: &ProjectionState) -> ProjectedSpaces {
     let mut projected = ProjectedSpaces::default();
     for layout in record.target_layouts(state.active_scene.as_ref()) {
-        project_target_spaces(record, &layout, state, &mut projected);
+        project_target_spaces(record, &layout, &mut projected);
     }
     projected
 }
@@ -1651,7 +1673,6 @@ fn project_computer_spaces(record: &ComputerRecord, state: &ProjectionState) -> 
 fn project_target_spaces(
     record: &ComputerRecord,
     layout: &TargetLayout,
-    state: &ProjectionState,
     projected: &mut ProjectedSpaces,
 ) {
     let grouped = group_spaces_by_worktree(
@@ -1664,10 +1685,6 @@ fn project_target_spaces(
         layout.spaces.iter().map(|s| (s.id.as_str(), s)).collect();
     let terminal_lookup = record.terminal_lookup(&layout.core_id);
     let machine = record.machine_of_core(&layout.core_id);
-    let in_front = state.active_scene.as_ref().is_some_and(|active| {
-        active.environment_id == record.meta.environment_id
-            && active.scene.core_id == layout.core_id
-    });
 
     for entry in grouped {
         let space_model = space_by_id.get(entry.space_id.as_str()).copied();
@@ -1733,7 +1750,6 @@ fn project_target_spaces(
             linked,
             highest_agent_state: highest_agent,
             tab_count,
-            active: in_front && entry.space_id == state.active_space_id,
             folder,
             checkout_path,
             is_remote_machine: machine.is_some(),

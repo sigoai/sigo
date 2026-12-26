@@ -24,25 +24,25 @@ import type {
 } from "sigo-native";
 
 import { inboxTargetKey } from "../inbox/inbox-target.ts";
+import { reuse } from "../shell/reuse.ts";
 import type { MainStageMode } from "../shell/slots.ts";
-import { terminalInFront } from "../shell/terminal-ref.ts";
 import { handleTargetedCommand } from "../shortcuts/index.ts";
 import { Scroll } from "../ui/index.ts";
-import { stageRoute } from "../web-surface/index.ts";
 import { nativeSidebarActions, type SidebarActions } from "./sidebar-actions.ts";
-import { buildAgentGroups, type SidebarSort } from "./sidebar-agent-groups.ts";
+import {
+  buildAgentGroups,
+  groupRows,
+  isGroupOpen,
+  type SidebarAgentGroup,
+  type SidebarSort,
+} from "./sidebar-agent-groups.ts";
 import { collectAgents } from "./sidebar-agents.ts";
 import { buildBotRows } from "./sidebar-bot-rows.ts";
+import { createSidebarFront } from "./sidebar-front.ts";
 import { createRowOpener } from "./sidebar-open-row.ts";
 import { buildPlaceRows } from "./sidebar-places.ts";
 import { createRowMenus } from "./sidebar-row-menus.ts";
-import {
-  computerKey,
-  type SidebarCurrent,
-  type SidebarFolds,
-  type SidebarRow,
-  spaceKey,
-} from "./sidebar-row.ts";
+import { computerKey, type SidebarFolds, type SidebarRow, spaceKey } from "./sidebar-row.ts";
 import { createAgentSelection } from "./sidebar-selection.ts";
 import { SidebarAccountRow } from "./SidebarAccountRow.tsx";
 import { SidebarAgentList } from "./SidebarAgentList.tsx";
@@ -115,19 +115,15 @@ export function DeskSidebar(props: DeskSidebarProps) {
   });
   const now = () => props.nowMs ?? clock();
 
-  const route = computed(() => stageRoute(props.webSurface?.()));
-  const current = computed<SidebarCurrent>(() => {
-    const mode = props.stageMode();
-    return {
-      work: route() === "" && (mode === "workbench" || mode === "emptyWork"),
-      route: route(),
-      terminal: terminalInFront(props.layout?.()),
-    };
-  });
-
-  const closing = computed(() => {
+  const front = createSidebarFront(props);
+  const computerGroups = computed<readonly ComputerGroupSliceVm[]>((previous) =>
+    reuse(previous, props.spaces().computers),
+  );
+  const activeEnvironmentId = computed(() => props.spaces().activeEnvironmentId);
+  const closing = computed<readonly string[]>((previous) => {
     const { environmentId = "", coreId = "", closingTerminalIds = [] } = props.layout?.() ?? {};
-    return new Set(
+    return reuse(
+      previous,
       closingTerminalIds.map((terminalId) =>
         inboxTargetKey({ kind: "terminal", environmentId, coreId, terminalId }),
       ),
@@ -135,41 +131,45 @@ export function DeskSidebar(props: DeskSidebarProps) {
   });
   const agents = computed(() =>
     collectAgents({
-      spaces: props.spaces(),
+      computers: computerGroups(),
       inbox: props.inbox?.(),
       bots: props.bots?.(),
-      closing: closing(),
+      closing: new Set(closing()),
     }),
   );
-  const groups = computed(() =>
-    buildAgentGroups(agents(), {
-      sort: sort(),
-      current: current(),
-      folds: folds(),
-      nowMs: now(),
-    }),
+  const groups = computed<readonly SidebarAgentGroup[]>((previous) =>
+    reuse(previous, buildAgentGroups(agents(), { sort: sort(), nowMs: now() })),
   );
-  const selection = createAgentSelection(() => groups().flatMap((group) => group.rows));
-  const botRows = computed(() => {
+  const selection = createAgentSelection(
+    () =>
+      groups()
+        .filter((group) => isGroupOpen(group, folds(), front.agent()))
+        .flatMap((group) => groupRows(group, front.agent())),
+    front.has,
+  );
+  const botRows = computed<readonly SidebarRow[]>((previous) => {
     const bots = props.bots?.();
-    return bots ? buildBotRows(bots, current()) : [];
+    return reuse(previous, bots ? buildBotRows(bots) : []);
   });
   const noSpace = computed(() => {
     const layout = props.layout?.();
     return !layout || (layout.connected && layout.spaces.length === 0);
   });
-  const placeRows = computed(() =>
-    buildPlaceRows({
-      spaces: props.spaces(),
-      agents: agents(),
-      current: current(),
-      computerFolds: props.computerFolds?.() ?? [],
-      icons: spaceIcons(),
-      reconnecting: reconnecting(),
-      verificationCodes: verificationCodes(props.computers?.().computers ?? []),
-      nowMs: now(),
-      noSpace: noSpace(),
-    }),
+  const placeRows = computed<readonly SidebarRow[]>((previous) =>
+    reuse(
+      previous,
+      buildPlaceRows({
+        computers: computerGroups(),
+        activeEnvironmentId: activeEnvironmentId(),
+        agents: agents(),
+        computerFolds: props.computerFolds?.() ?? [],
+        icons: spaceIcons(),
+        reconnecting: reconnecting(),
+        verificationCodes: verificationCodes(props.computers?.().computers ?? []),
+        nowMs: now(),
+        noSpace: noSpace(),
+      }),
+    ),
   );
   const signedIn = computed(() => Boolean(props.bots?.().signedIn));
   const hasAgents = computed(() => agents().length > 0);
@@ -281,6 +281,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
       {(row) => (
         <SidebarTreeRow
           row={row}
+          front={() => front.has(row())}
           renaming={() => renamingKey() === row().key}
           picked={() =>
             row().target.kind === "agent" && selection.rows().length > 0
@@ -361,6 +362,8 @@ export function DeskSidebar(props: DeskSidebarProps) {
             <SidebarAgentList
               agents={agents}
               groups={groups}
+              folds={folds}
+              front={front.agent}
               sort={sort}
               onGroupBy={() => menus.groupBy(sort(), (next) => sort.set(next))}
               onFold={setFold}
@@ -400,7 +403,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
       <SidebarAccountRow
         account={() => props.account?.()}
         bots={() => props.bots?.()}
-        route={route}
+        route={front.route}
         computerNotice={() => Boolean(props.computerNotice?.())}
         deviceWaiting={() => Boolean(props.deviceWaiting?.())}
         actions={actions}

@@ -8,6 +8,7 @@ import {
   type StagePaneRectVm,
 } from "sigo-native";
 
+import { reuse } from "../../shell/reuse.ts";
 import { Button, CARD_CLASS, toast } from "../../ui/index.ts";
 import { resolvePaneSpace, type PaneSpace } from "../chrome/pane-space.ts";
 import { PaneChrome } from "../chrome/PaneChrome.tsx";
@@ -72,16 +73,18 @@ function PaneStageSlot(props: {
   readonly onlyPaneId: Accessor<string>;
   readonly files?: PaneSurroundings["files"];
 }) {
-  const rect = computed<StagePaneRectVm | undefined>(() =>
-    props.layout().stagePanes?.find((entry) => entry.paneId === props.paneId),
-  );
+  const rect = computed<StagePaneRectVm | undefined>((previous) => {
+    const isThis = (entry: StagePaneRectVm) => entry.paneId === props.paneId;
+    const { stagePanes, keptPanes } = props.layout();
+    return reuse(previous, stagePanes.find(isThis) ?? keptPanes.find(isThis));
+  });
   const fillsStage = computed(() => {
     const current = rect();
-    if (!current || !current.visible) return false;
+    if (!current) return false;
+    // A tab that is kept waits as it comes back: showing it lays nothing out.
+    if (current.alone) return true;
     // The hidden ones keep the same size, so a change of focus does not resize their programs.
-    return (
-      props.onlyPaneId() !== "" || current.zoomed || (props.layout().stagePanes?.length ?? 0) === 1
-    );
+    return current.visible && (props.onlyPaneId() !== "" || current.zoomed);
   });
   const slotVisible = computed(
     () =>
@@ -222,6 +225,8 @@ function handleStageDragLeave(): void {
  * - Panes are keyed by stable `paneId` via `<Each>` in insertion-stable order so split (including
  *   left/up), close-sibling, Zoom/unzoom, and Web-tab switches never unmount, reorder, or recreate
  *   `sigo.pane` instances or render threads.
+ * - Panes of tabs that were in front before (`keptPanes`) stay mounted and hidden, so going back to
+ *   one only shows it.
  * - TSX never parses `activeTreeJson`; Rust solves all pane and divider rectangles.
  * - Live `sigo.divider` drags update AppKit `NSView` frames and present inside a main-thread
  *   `CATransaction` with 0 QuickJS commits per frame.
@@ -246,8 +251,8 @@ export function SplitTree(props: SplitTreeProps) {
   const paneIds = createStableKeySelector(
     () => {
       const layout = props.layout();
-      const paneIds = (layout.stagePanes ?? []).map((entry) => entry.paneId);
-      return [...new Set([...paneIds, ...(layout.closingPaneIds ?? [])])];
+      const paneIds = [...layout.stagePanes, ...layout.keptPanes].map((entry) => entry.paneId);
+      return [...new Set([...paneIds, ...layout.closingPaneIds])];
     },
     (paneId) => paneId,
     true,

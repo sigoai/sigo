@@ -199,6 +199,8 @@ export interface StagePaneRectVm {
   readonly height: number;
   readonly visible: boolean;
   readonly zoomed: boolean;
+  /** Its tab has no other pane. */
+  readonly alone: boolean;
 }
 
 export interface StageDividerRectVm {
@@ -230,7 +232,7 @@ export interface LayoutShellSnapshot {
   readonly focusedPaneId: string;
   readonly waitingPaneIds?: readonly string[];
   readonly pendingInputRecoveryIds?: readonly string[];
-  readonly closingPaneIds?: readonly string[];
+  readonly closingPaneIds: readonly string[];
   readonly paneEditFrame: number;
   readonly paneEditNotice?: string;
   readonly paneEditNoticeId?: number;
@@ -242,6 +244,8 @@ export interface LayoutShellSnapshot {
   readonly panes: readonly PaneChromeVm[];
   readonly activeTreeJson: string;
   readonly stagePanes: readonly StagePaneRectVm[];
+  /** Hidden panes of tabs that were in front before, which stay mounted to come back at once. */
+  readonly keptPanes: readonly StagePaneRectVm[];
   readonly stageDividers?: readonly StageDividerRectVm[];
   readonly stageGap?: number;
   readonly paneResize?: PaneResizeVm;

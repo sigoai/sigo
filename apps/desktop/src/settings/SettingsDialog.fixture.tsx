@@ -193,8 +193,6 @@ const shortcutsSnap = signal<ShortcutsSnapshot>({
   diagnosticLastAction: "",
   diagnosticLastExecutable: false,
   menuGeneration: 1,
-  menuTargetSpaceId: "",
-  menuTargetPaneId: "",
   menuItems: [],
   keymapRevision: 1,
   registeredBindings: [],

@@ -402,8 +402,6 @@ export interface DesktopMenuContext extends DesktopCommandContext {
   readonly paletteOpen: boolean;
   /** Scratch has the keyboard, so the pane zoom acts on it. */
   readonly scratchFocused?: boolean;
-  readonly activeSpaceId: string;
-  readonly menuGeneration: number;
   readonly scratch?: ScratchMenuState;
 }
 
@@ -460,8 +458,8 @@ export function buildDesktopMenuItems(
       accelerator: "",
       enabled,
       statusDot,
-      generation: context.menuGeneration,
-      targetSpaceId: context.activeSpaceId,
+      // Rust numbers the menu when it changes.
+      generation: 0,
     };
   });
 }

@@ -103,7 +103,6 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           highestAgentState: "Needs you",
           tabCount: 2,
           terminals: [],
-          active: true,
           folder: "~/repos/sigo",
           checkoutPath: "~/repos/sigo",
           isRemoteMachine: false,

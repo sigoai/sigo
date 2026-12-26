@@ -1,4 +1,4 @@
-import { type JSX, Text } from "nsh";
+import { type JSX, Text, split } from "nsh";
 import { Button as NshButton, Checkbox, Radio, RadioGroup } from "nsh/base";
 
 import type { IconName } from "./icon-catalog.ts";
@@ -68,11 +68,12 @@ export function MenuField(props: {
   readonly testID?: string;
   readonly onPress: () => void;
 }) {
+  const [passed] = split(props, ["testID"]);
   return (
     <NshButton
       class={`h-9 w-full flex-row items-center gap-2 px-3 rounded-(--radius-row) bg-fill-faint border border-line-well cursor-default select-none hover:bg-fill-hover ${FOCUS}`}
       accessibilityLabel={props.accessibilityLabel}
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       onPress={() => props.onPress()}
     >
       <Icon name={props.icon} size="md" tone="muted" />
@@ -92,12 +93,13 @@ export function MoreButton(props: {
   readonly testID?: string;
   readonly onPress: () => void;
 }) {
+  const [passed] = split(props, ["testID"]);
   return (
     <NshButton
       class={`-ml-2 h-7 self-start flex-row items-center gap-1.5 pl-2 pr-2.5 rounded-(--radius-capsule) cursor-default select-none hover:bg-fill-hover active:bg-fill-selected ${FOCUS}`}
       accessibilityLabel={props.label}
       accessibilityState={{ expanded: props.open }}
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       onPress={() => props.onPress()}
     >
       <Icon name={props.open ? "chevron-down" : "chevron-right"} size="xs" tone="muted" />
@@ -113,6 +115,7 @@ export function CheckField(props: {
   readonly testID?: string;
   readonly onChange: (checked: boolean) => void;
 }) {
+  const [passed] = split(props, ["testID"]);
   return (
     <Checkbox
       checked={props.checked}
@@ -120,7 +123,7 @@ export function CheckField(props: {
       class={`-ml-1 p-1 flex-row items-center gap-2 rounded-(--radius-inner) cursor-default select-none ${FOCUS}`}
       indicatorClass="w-3.5 h-3.5 shrink-0 items-center justify-center rounded-[3px] corner-squircle border border-line-control checked:border-fill-primary checked:bg-fill-primary"
       indicator={() => (props.checked ? <Icon name="check" size="xs" tone="on-primary" /> : null)}
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       onChange={({ checked }) => props.onChange(checked)}
     >
       <Text class="text-(--text-label) leading-[16px] text-fg-muted select-none">

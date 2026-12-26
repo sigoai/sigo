@@ -20,6 +20,7 @@ Shared NSH UI primitives for the native macOS desktop workbench (`ADR-0087`). Fe
 3. **Prefer `<Each>` for dynamic lists**: `<Each of={...} key={...}>` reconciles by key without rebuilding unchanged items. Array `.map()` works for static tuples, but rebuilds elements on every update.
 4. **Declare `overFocused: true` on global and overlay shortcuts**: Keyboard shortcuts that must fire while a text input, search field, or terminal view holds focus must declare `overFocused: true`.
 5. **Do not drive state machines from `LayoutAnimation.onEnd`**: On native hosts, `LayoutAnimation`'s `onEnd` callback is a duration timer rather than a real completion signal. Keep state transitions independent of `onEnd`.
+6. **Pass props on with `split`**: a JSX prop is a getter, so `props.tooltip` builds a new element at every read, and NSH evaluates a computed spread again at every read of any prop. `{...(props.tooltip !== undefined && { tooltip: props.tooltip })}` built 52 tooltips for one `IconButton`. Write `const [passed] = split(props, ["testID", "tooltip"])` and `{...passed}`: the getters stay live and nothing is built twice. `sigo/plain-spread` rejects any other spread in `src/ui/`. `split` passes on the keys that the parent had at mount, so a prop that comes later must be there from the start with the value `undefined`.
 
 ## Native Menus & Confirmations
 

@@ -26,8 +26,8 @@ use sigo_layout_client::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, ClosedHistoryStore, LayoutClient,
     LayoutClientConfig, LayoutIntent, LayoutModel, LayoutSceneView, LayoutWatchHub, MovePaneTarget,
     MovePaneZone, PeekControlMode, PeekFitMode, PeekStackFrame, SolvedLayoutGeometry,
-    SplitChildSize, SplitDirection, SplitNode, StageSize, TerminalLaunch, ThemeMode,
-    presize_grid_from_rect, solve_layout_geometry_with_overrides,
+    SolvedPaneRect, SplitChildSize, SplitDirection, SplitNode, StageSize, TerminalLaunch,
+    ThemeMode, presize_grid_from_rect, solve_layout_geometry_with_overrides,
 };
 use sigo_terminal_client::{ControlPhase, KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
 use tokio::sync::watch;
@@ -62,6 +62,7 @@ fn current_input_binding<'a>(
 
 mod closing;
 mod file_actions;
+mod kept_tabs;
 mod pane_resize;
 mod row_actions;
 mod shell_completion;
@@ -69,6 +70,7 @@ mod targets;
 mod worktree_picker;
 
 pub use closing::CloseQuestionVm;
+use kept_tabs::KeptTabs;
 pub use pane_resize::{PaneResizeDividerVm, PaneResizeVm};
 pub use row_actions::WorktreeStateVm;
 use row_actions::target_of;
@@ -333,6 +335,30 @@ pub struct StagePaneRectVm {
     pub height: f64,
     pub visible: bool,
     pub zoomed: bool,
+    /// Its tab has no other pane.
+    pub alone: bool,
+}
+
+impl StagePaneRectVm {
+    fn new(pane: &SolvedPaneRect, alone: bool) -> Self {
+        Self {
+            pane_id: pane.pane_id.clone(),
+            x: pane.rect.x,
+            y: pane.rect.y,
+            width: pane.rect.width,
+            height: pane.rect.height,
+            visible: pane.visible,
+            zoomed: pane.zoomed,
+            alone,
+        }
+    }
+
+    fn hidden(self) -> Self {
+        Self {
+            visible: false,
+            ..self
+        }
+    }
 }
 
 /// Solved flat-stage rectangle for one split divider handle (`sigo-layout-machine`, SIGO-1117).
@@ -428,6 +454,9 @@ pub struct LayoutShellSnapshot {
     /// Flat Rust-solved pane rectangles for the active Tab (`SIGO-1117`).
     #[serde(default)]
     pub stage_panes: Vec<StagePaneRectVm>,
+    /// Hidden panes of tabs that were in front before, which stay mounted to come back at once.
+    #[serde(default)]
+    pub kept_panes: Vec<StagePaneRectVm>,
     /// Flat Rust-solved divider rectangles for the active Tab (`SIGO-1117`).
     #[serde(default)]
     pub stage_dividers: Vec<StageDividerRectVm>,
@@ -479,6 +508,7 @@ impl Default for LayoutShellSnapshot {
             panes: Vec::new(),
             active_tree_json: String::new(),
             stage_panes: Vec::new(),
+            kept_panes: Vec::new(),
             stage_dividers: Vec::new(),
             stage_gap: sigo_layout_client::PANE_GAP,
             pane_resize: PaneResizeVm::default(),
@@ -1009,6 +1039,7 @@ struct LayoutControllerInner {
     scene_tx: watch::Sender<Option<LayoutSceneView>>,
     revision: AtomicU64,
     live_resize_presents: AtomicU64,
+    kept_tabs: Mutex<KeptTabs>,
     clipboard: Mutex<String>,
     /// Tracks mounted layout pane IDs managed by this controller (`pane_id -> terminal_id`).
     mounted_layout_panes: Mutex<BTreeMap<String, String>>,
@@ -1062,6 +1093,7 @@ impl LayoutController {
                 scene_tx,
                 revision: AtomicU64::new(0),
                 live_resize_presents: AtomicU64::new(0),
+                kept_tabs: Mutex::new(KeptTabs::default()),
                 clipboard: Mutex::new(String::new()),
                 mounted_layout_panes: Mutex::new(BTreeMap::new()),
                 #[cfg(target_os = "macos")]
@@ -2882,6 +2914,9 @@ impl LayoutController {
                                 if controller.inner.workbench.take_input_refusal(&view.visible_pane_ids) {
                                     controller.record_pane_edit_notice(INPUT_REFUSED);
                                 }
+                                controller
+                                    .kept_tabs()
+                                    .ready_one(&view.model, view.active_space_id.as_deref());
                                 #[cfg(target_os = "macos")]
                                 controller.size_hidden_panes(view, false);
                                 let _ = controller.publish_if_changed(view);
@@ -3124,7 +3159,7 @@ impl LayoutController {
     }
 
     /// Gives every pane out of sight the grid it will have on screen, so it mounts, passively, and
-    /// its first take already has the right size (ADR-0095). Its surface does not exist, so the
+    /// its first take already has the right size (ADR-0095). Its surface may not exist, so the
     /// measure comes from a pane on screen: same font, same frame, another place in the layout.
     /// Until one has been measured the panes out of sight stay unmounted.
     #[cfg(target_os = "macos")]
@@ -3392,16 +3427,15 @@ impl LayoutController {
         let stage_panes: Vec<StagePaneRectVm> = solved
             .panes
             .iter()
-            .map(|p| StagePaneRectVm {
-                pane_id: p.pane_id.clone(),
-                x: p.rect.x,
-                y: p.rect.y,
-                width: p.rect.width,
-                height: p.rect.height,
-                visible: p.visible,
-                zoomed: p.zoomed,
-            })
+            .map(|pane| StagePaneRectVm::new(pane, solved.panes.len() == 1))
             .collect();
+
+        let kept_panes = self.kept_tabs().panes(
+            &view.model,
+            view.active_space_id.as_deref(),
+            view.active_tab_id.as_deref(),
+            self.current_stage_size(),
+        );
 
         let stage_dividers: Vec<StageDividerRectVm> = solved
             .dividers
@@ -3538,6 +3572,7 @@ impl LayoutController {
             panes,
             active_tree_json,
             stage_panes,
+            kept_panes,
             stage_dividers,
             stage_gap,
             pane_resize: PaneResizeVm::from_view(view),
@@ -3553,7 +3588,21 @@ impl LayoutController {
         }
     }
 
+    fn kept_tabs(&self) -> std::sync::MutexGuard<'_, KeptTabs> {
+        self.inner
+            .kept_tabs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn publish_from_view(&self, view: &LayoutSceneView) -> LayoutShellSnapshot {
+        {
+            let mut kept = self.kept_tabs();
+            kept.retain_in(&view.model);
+            if let Some(tab_id) = &view.active_tab_id {
+                kept.bring_to_front(tab_id);
+            }
+        }
         let rev = self.inner.revision.fetch_add(1, Ordering::AcqRel) + 1;
         let next = self.build_snapshot(view, rev);
         #[cfg(target_os = "macos")]

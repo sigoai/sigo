@@ -3,10 +3,9 @@ import type {
   ComputerGroupSliceVm,
   RemoteMachineGroupSliceVm,
   SidebarSpaceSliceVm,
-  SidebarSpacesSliceVm,
 } from "sigo-native";
 
-import { type SpaceRef, spaceRefKey } from "../shell/space-ref.ts";
+import { spaceRefKey } from "../shell/space-ref.ts";
 import { menuLabel } from "../ui/index.ts";
 import type { SidebarAgent } from "./sidebar-agents.ts";
 import { newSpaceUnavailableReason } from "./sidebar-menus.ts";
@@ -14,7 +13,6 @@ import {
   computerIcon,
   computerKey,
   PLAIN_ROW,
-  type SidebarCurrent,
   type SidebarRow,
   spaceKey,
   tailOf,
@@ -29,9 +27,10 @@ import {
 } from "./spaces-model.ts";
 
 export interface SidebarPlacesInput {
-  readonly spaces: SidebarSpacesSliceVm;
+  readonly computers: readonly ComputerGroupSliceVm[];
+  /** The computer in use, which is open by itself. */
+  readonly activeEnvironmentId: string;
   readonly agents: readonly SidebarAgent[];
-  readonly current: SidebarCurrent;
   /** The computers that a person opened or folded. */
   readonly computerFolds: readonly ComputerFoldVm[];
   readonly icons: SpaceIcons;
@@ -49,7 +48,7 @@ export interface SidebarPlacesInput {
  * computer has no row until it has a Space or something to say (decision 0186).
  */
 export function buildPlaceRows(input: SidebarPlacesInput): readonly SidebarRow[] {
-  const [only, ...others] = input.spaces.computers;
+  const [only, ...others] = input.computers;
   if (
     input.noSpace &&
     only &&
@@ -60,7 +59,7 @@ export function buildPlaceRows(input: SidebarPlacesInput): readonly SidebarRow[]
     return [];
   }
   let spaceIndex = 0;
-  return input.spaces.computers.flatMap((computer) => {
+  return input.computers.flatMap((computer) => {
     const first = spaceIndex;
     const groups = groupSpaces(computer.spaces);
     // The icon of a Space comes from its place among all of them, folded ones too.
@@ -102,7 +101,7 @@ function computerRow(computer: ComputerGroupSliceVm, input: SidebarPlacesInput):
   const off = status.offlineVisual;
   // Out of reach it still lists the places it had, so a person sees what is there.
   const holds = !off || computer.spaces.length + computer.remoteMachines.length > 0;
-  const inUse = environmentId === input.spaces.activeEnvironmentId;
+  const inUse = environmentId === input.activeEnvironmentId;
   const chosen = input.computerFolds.find((fold) => fold.environmentId === environmentId);
   const open = holds && (chosen?.open ?? (inUse && !off));
   const addUnavailable = newSpaceUnavailableReason(computer);
@@ -133,21 +132,14 @@ function spaceRow(
   computer: ComputerGroupSliceVm,
   space: SidebarSpaceSliceVm,
   index: number | null,
-  { spaces, agents, current, icons }: SidebarPlacesInput,
+  { agents, icons }: SidebarPlacesInput,
 ): SidebarRow {
   const { displayName: name } = space;
   const off = !space.online || resolveComputerStatusInfo(computer).offlineVisual;
-  const isThis = (other: SpaceRef) => spaceRefKey(other) === spaceRefKey(space);
-  const selected =
-    current.work &&
-    isThis({
-      environmentId: spaces.activeEnvironmentId,
-      coreId: spaces.activeCoreId,
-      spaceId: spaces.activeSpaceId,
-    });
-  const inside = agents.filter(({ place }) => place.space !== null && isThis(place.space));
-  // The Space in front has its tabs above, which say it (rule M4).
-  const hidden = selected ? null : tailOf(inside);
+  const ref = spaceRefKey(space);
+  const hidden = tailOf(
+    agents.filter(({ place }) => place.space !== null && spaceRefKey(place.space) === ref),
+  );
   const working = hidden !== null && hidden.working > 0;
   const branch = space.branch?.trim() ?? "";
   const behind = space.behind ? `↓${space.behind}` : "";
@@ -160,7 +152,6 @@ function spaceRow(
     name,
     icon: index === null ? "git-branch" : null,
     space: index === null ? null : { icon: spaceIconOf(icons, key, index), working },
-    selected,
     off,
     quiet: index === null,
     // A worktree has no dots that could move, so it shows the mark of an agent instead.

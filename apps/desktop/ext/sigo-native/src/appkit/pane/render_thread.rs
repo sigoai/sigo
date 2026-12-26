@@ -106,6 +106,14 @@ pub(crate) enum WindowVisibility {
     OnScreen,
 }
 
+/// How long a hidden pane keeps the frames it is not showing, so going back and forth between two
+/// tabs allocates nothing.
+const KEEP_SPARE_FRAMES: Duration = Duration::from_secs(1);
+
+/// The surface size of a pane that let its spare frames go. A full-window frame is 44 MB on a 5K
+/// display, and a layer has three.
+const NO_SPARE_FRAMES: (u32, u32) = (1, 1);
+
 /// Frames a pane may present before its window is on screen. A window's drawables are not recycled
 /// until it is composited, so this must stay below `CAMetalLayer.maximumDrawableCount` (3).
 const OPENING_FRAMES: u8 = 2;
@@ -508,6 +516,24 @@ impl Drop for AliveGuard {
     }
 }
 
+fn surface_configuration(
+    width: u32,
+    height: u32,
+    present_mode: wgpu::PresentMode,
+) -> wgpu::SurfaceConfiguration {
+    wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format: SURFACE_FORMAT,
+        color_space: wgpu::SurfaceColorSpace::Srgb,
+        width,
+        height,
+        present_mode,
+        desired_maximum_frame_latency: FRAME_LATENCY,
+        alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+        view_formats: vec![],
+    }
+}
+
 fn present_mode() -> wgpu::PresentMode {
     match std::env::var("SIGO_PRESENT_MODE").as_deref() {
         Ok("fifo") => wgpu::PresentMode::Fifo,
@@ -621,10 +647,12 @@ fn render_loop(
     let mut last_preedit_gen = u64::MAX;
     let mut last_preedit_cursor = (u16::MAX, u16::MAX, 0_u16, 0_u16);
     let mut was_hidden = true;
+    let mut hidden_since: Option<Instant> = None;
     let mut sync_hold_since: Option<Instant> = None;
 
     loop {
         // Park cleanly when idle or hidden so idle panes run at 0 FPS and hidden panes do 0 renders.
+        let mut let_go = false;
         {
             let mut wake = shared
                 .wake
@@ -643,8 +671,24 @@ fn render_loop(
                 if *wake && visible && dirty {
                     break;
                 }
-                if !visible {
+                if visible {
+                    hidden_since = None;
+                } else {
                     was_hidden = true;
+                    if configured != (0, 0) && configured != NO_SPARE_FRAMES {
+                        let since = *hidden_since.get_or_insert_with(Instant::now);
+                        let left = KEEP_SPARE_FRAMES.saturating_sub(since.elapsed());
+                        if left.is_zero() {
+                            let_go = true;
+                            break;
+                        }
+                        *wake = false;
+                        (wake, _) = shared
+                            .cv
+                            .wait_timeout(wake, left)
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        continue;
+                    }
                 }
                 *wake = false;
                 wake = shared
@@ -656,6 +700,16 @@ fn render_loop(
         }
         if shared.quit.load(Ordering::Acquire) {
             break;
+        }
+        if let_go {
+            // A new size makes the layer drop the frames it has to spare. The one it shows stays
+            // until the next is presented, so the pane comes back with it.
+            ack.wait_for(submitted_frames);
+            let (width, height) = NO_SPARE_FRAMES;
+            gpu.configure_surface(&surface, &surface_configuration(width, height, mode));
+            configured = NO_SPARE_FRAMES;
+            hidden_since = None;
+            continue;
         }
         if !shared.effective_visible(pane) {
             was_hidden = true;
@@ -1029,20 +1083,7 @@ fn render_loop(
                 .shared()
                 .device()
                 .push_error_scope(wgpu::ErrorFilter::Validation);
-            gpu.configure_surface(
-                &surface,
-                &wgpu::SurfaceConfiguration {
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    format: SURFACE_FORMAT,
-                    color_space: wgpu::SurfaceColorSpace::Srgb,
-                    width,
-                    height,
-                    present_mode: mode,
-                    desired_maximum_frame_latency: FRAME_LATENCY,
-                    alpha_mode: wgpu::CompositeAlphaMode::Opaque,
-                    view_formats: vec![],
-                },
-            );
+            gpu.configure_surface(&surface, &surface_configuration(width, height, mode));
             if let Some(error) = rt_handle.block_on(validation.pop()) {
                 tracing::warn!(pane_id = pane.pane_id(), %error, "Metal surface configuration failed");
                 configured = (0, 0);

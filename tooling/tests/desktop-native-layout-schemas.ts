@@ -95,6 +95,7 @@ export const stagePaneRectSchema = z.object({
   height: z.number(),
   visible: z.boolean(),
   zoomed: z.boolean(),
+  alone: z.boolean(),
 });
 
 export const stageDividerRectSchema = z.object({
@@ -131,6 +132,7 @@ export const layoutSnapshotSchema = z.object({
   panes: z.array(paneChromeSchema),
   activeTreeJson: z.string(),
   stagePanes: z.array(stagePaneRectSchema).optional(),
+  keptPanes: z.array(stagePaneRectSchema).optional(),
   stageDividers: z.array(stageDividerRectSchema).optional(),
   stageGap: z.number().optional(),
   paneResize: z

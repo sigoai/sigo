@@ -38,7 +38,6 @@ const menuItemSchema = z.object({
   accelerator: z.string(),
   enabled: z.boolean(),
   generation: z.number(),
-  targetSpaceId: z.string(),
 });
 
 const shortcutsSnapshotSchema = z.object({
@@ -57,7 +56,6 @@ const shortcutsSnapshotSchema = z.object({
   diagnosticLastAction: z.string(),
   diagnosticLastExecutable: z.boolean(),
   menuGeneration: z.number(),
-  menuTargetSpaceId: z.string(),
   keymapRevision: z.number(),
   menuItems: z.array(menuItemSchema),
   registeredBindings: z.array(registeredBindingSchema),
@@ -292,11 +290,10 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       .toBe(3);
 
     // DP-108 & DP-111: Capture `new-terminal` handle for `sp-old`, then trigger held/repeated
-    // `Cmd+N` (New Space): creates ONLY ONE new Space (`sp-new`), bumps menu generation, and
-    // rejects the stale `new-terminal` handle from `sp-old` while fresh handle targets new Space!
-    const beforeSpaceSnap = await getShortcutsSnapshot(session);
+    // `Cmd+N` (New Space): creates ONLY ONE new Space (`sp-new`), and rejects the stale
+    // `new-terminal` handle from `sp-old` while a fresh handle targets the new Space. The Space
+    // alone makes it stale: a switch that changes no menu item leaves the menu as it is.
     const oldSpaceId = (await session.client.layoutSnapshot()).activeSpaceId;
-    const oldMenuGen = beforeSpaceSnap.menuGeneration;
     const spacesBefore = (await session.client.layoutSnapshot()).spaces.length;
 
     await dispatchShortcutKey(session, {
@@ -319,13 +316,9 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
 
     const afterSpaceLayout = await session.client.layoutSnapshot();
     expect(afterSpaceLayout.activeSpaceId).not.toBe(oldSpaceId);
-    await expect
-      .poll(async () => (await getShortcutsSnapshot(session!)).menuGeneration, { timeout: 10_000 })
-      .toBeGreaterThan(oldMenuGen);
 
     const staleNewTerminal = await invokeMenuItem(session, {
       id: "new-terminal",
-      expectedGeneration: oldMenuGen,
       expectedSpaceId: oldSpaceId,
     });
     expect(staleNewTerminal.outcome).toBe("stale");

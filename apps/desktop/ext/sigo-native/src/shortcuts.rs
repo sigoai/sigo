@@ -91,7 +91,6 @@ pub struct NativeMenuItemVm {
     /// Hidden Scratch has an active foreground process (Create/View menu status).
     pub status_dot: bool,
     pub generation: u64,
-    pub target_space_id: String,
 }
 
 /// One live NSH `keymap.bind(...)` registration synchronized from `@sigo/commands` + `@sigo/keymap`.
@@ -160,8 +159,6 @@ pub struct ShortcutsSnapshot {
     pub diagnostic_last_action: String,
     pub diagnostic_last_executable: bool,
     pub menu_generation: u64,
-    pub menu_target_space_id: String,
-    pub menu_target_pane_id: String,
     pub menu_items: Vec<NativeMenuItemVm>,
     pub keymap_revision: u64,
     pub registered_bindings: Vec<RegisteredKeyBindingVm>,
@@ -200,8 +197,6 @@ impl Default for ShortcutsSnapshot {
             diagnostic_last_action: String::new(),
             diagnostic_last_executable: false,
             menu_generation: 0,
-            menu_target_space_id: String::new(),
-            menu_target_pane_id: String::new(),
             menu_items: Vec::new(),
             keymap_revision: 0,
             registered_bindings: Vec::new(),
@@ -222,10 +217,6 @@ pub struct RuntimeSyncPayload {
     pub registered_bindings: Vec<RegisteredKeyBindingVm>,
     #[serde(default)]
     pub terminal_pass_chords: Vec<String>,
-    #[serde(default)]
-    pub target_space_id: String,
-    #[serde(default)]
-    pub target_pane_id: String,
 }
 
 /// Payload sent from TSX palette UI to mirror palette state into `ShortcutsSnapshot`.
@@ -585,8 +576,6 @@ impl ShortcutsController {
                 != payload.registered_bindings
                 || inner.snapshot.terminal_pass_chords != payload.terminal_pass_chords;
             let menu_changed = inner.snapshot.menu_items.len() != payload.menu_items.len()
-                || inner.snapshot.menu_target_space_id != payload.target_space_id
-                || inner.snapshot.menu_target_pane_id != payload.target_pane_id
                 || inner
                     .snapshot
                     .menu_items
@@ -607,14 +596,6 @@ impl ShortcutsController {
             }
             if menu_changed || inner.snapshot.menu_generation == 0 {
                 inner.snapshot.menu_generation = inner.snapshot.menu_generation.saturating_add(1);
-                inner
-                    .snapshot
-                    .menu_target_space_id
-                    .clone_from(&payload.target_space_id);
-                inner
-                    .snapshot
-                    .menu_target_pane_id
-                    .clone_from(&payload.target_pane_id);
                 let next_gen = inner.snapshot.menu_generation;
                 let scratch_available = inner.scratch_enabled || inner.snapshot.scratch_open;
                 let scratch_open = inner.snapshot.scratch_open;
@@ -623,7 +604,6 @@ impl ShortcutsController {
                     .into_iter()
                     .map(|mut item| {
                         item.generation = next_gen;
-                        item.target_space_id.clone_from(&payload.target_space_id);
                         if item.id == "toggle-scratch" {
                             let enabled = item.enabled && scratch_available;
                             let status_dot = item.status_dot && !scratch_open && scratch_available;
@@ -846,12 +826,7 @@ impl ShortcutsController {
         workbench: &WorkbenchManager,
     ) -> Result<MenuInvokeResult, ShortcutError> {
         let current = self.snapshot();
-        let live_layout = layout.snapshot();
-        let current_space_id = if live_layout.active_space_id.is_empty() {
-            current.menu_target_space_id.clone()
-        } else {
-            live_layout.active_space_id.clone()
-        };
+        let current_space_id = layout.snapshot().active_space_id;
 
         // Stale menu handle guard: reject if generation OR target Space moved on (`DP-108`, `DP-110`, `DP-111`).
         let stale_gen =
@@ -2232,8 +2207,6 @@ mod tests {
                         label: String::from("⌘B"),
                     }],
                     terminal_pass_chords: Vec::new(),
-                    target_space_id: String::new(),
-                    target_pane_id: String::new(),
                 })
                 .unwrap_err();
             assert!(matches!(err, ShortcutError::ForbiddenBinding(_)));
@@ -2252,8 +2225,6 @@ mod tests {
                     label: String::from("⌘B"),
                 }],
                 terminal_pass_chords: Vec::new(),
-                target_space_id: String::new(),
-                target_pane_id: String::new(),
             })
             .unwrap();
         assert_eq!(ok.keymap_revision, 1);
@@ -2271,8 +2242,6 @@ mod tests {
                         label: String::new(),
                     }],
                     terminal_pass_chords: Vec::new(),
-                    target_space_id: String::new(),
-                    target_pane_id: String::new(),
                 })
                 .unwrap_err();
             assert!(matches!(err, ShortcutError::ForbiddenBinding(_)));
@@ -2301,38 +2270,41 @@ mod tests {
                     enabled: true,
                     status_dot: false,
                     generation: 0,
-                    target_space_id: String::from("sp-old"),
                 }],
                 registered_bindings: Vec::new(),
                 terminal_pass_chords: Vec::new(),
-                target_space_id: String::from("sp-old"),
-                target_pane_id: String::from("p-1"),
             })
             .unwrap();
         let old_gen = synced.menu_generation;
 
-        // Moving target Space bumps menu generation.
-        let _ = controller
+        // A handle of a menu that changed since, then one of a Space that is not in front.
+        let mut renamed = synced.menu_items;
+        for item in &mut renamed {
+            item.title = String::from("New terminal in Space");
+        }
+        let current_gen = controller
             .sync_runtime_bindings(RuntimeSyncPayload {
-                menu_items: synced.menu_items,
+                menu_items: renamed,
                 registered_bindings: Vec::new(),
                 terminal_pass_chords: Vec::new(),
-                target_space_id: String::from("sp-new"),
-                target_pane_id: String::from("p-1"),
             })
-            .unwrap();
+            .unwrap()
+            .menu_generation;
+        assert!(current_gen > old_gen);
 
-        let stale = rt
-            .block_on(controller.invoke_menu_item(
-                "new-terminal",
-                Some(old_gen),
-                Some("sp-old"),
-                &layout,
-                &workbench,
-            ))
-            .unwrap();
-        assert_eq!(stale.outcome, "stale");
-        assert!(!stale.executed);
+        for (generation, space_id) in [(old_gen, None), (current_gen, Some("sp-old"))] {
+            let stale = rt
+                .block_on(controller.invoke_menu_item(
+                    "new-terminal",
+                    Some(generation),
+                    space_id,
+                    &layout,
+                    &workbench,
+                ))
+                .unwrap();
+            assert_eq!(stale.outcome, "stale");
+            assert!(!stale.executed);
+        }
         assert!(!controller.snapshot().new_terminal_dialog_open);
 
         // Diagnostic focus records `Cmd+=` and clears the record on blur.
@@ -2396,12 +2368,9 @@ mod tests {
                     enabled: true,
                     status_dot: false,
                     generation: 0,
-                    target_space_id: String::new(),
                 }],
                 registered_bindings: Vec::new(),
                 terminal_pass_chords: Vec::new(),
-                target_space_id: String::new(),
-                target_pane_id: String::new(),
             })
             .unwrap();
         let hidden = controller.set_scratch_menu_state(false, true, true);

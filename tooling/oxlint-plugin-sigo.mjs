@@ -16,6 +16,7 @@
 // - terminology: block names retired by the Workspace / Space / Document rename (ADR-0056; logic and allowlists in
 //   terminology-rule.mjs).
 // - no-function-style: NativeWind drops a function `style` (logic in no-function-style-rule.mjs).
+// - plain-spread: NSH evaluates a computed JSX spread at every prop read (logic in plain-spread-rule.mjs).
 // - sqlite-reader: production SQLite reads go through openSqliteReader (ADR-0068, logic in sqlite-reader-rule.mjs).
 import { relative, sep } from "node:path";
 
@@ -25,6 +26,7 @@ import { designDecisionRules } from "./design-decision-rules.mjs";
 import { motionRule } from "./motion-rule.mjs";
 import { noFunctionStyleRule } from "./no-function-style-rule.mjs";
 import { noPseudoHttpShimRule } from "./no-pseudo-http-shim-rule.mjs";
+import { plainSpreadRule } from "./plain-spread-rule.mjs";
 import { sqliteReaderRule } from "./sqlite-reader-rule.mjs";
 import { stateRule } from "./state-rule.mjs";
 import { terminologyRule } from "./terminology-rule.mjs";
@@ -260,6 +262,7 @@ export default {
     "derive-from-schema": deriveFromSchemaRule,
     "no-test-doubles": noTestDoublesRule,
     "no-function-style": noFunctionStyleRule,
+    "plain-spread": plainSpreadRule,
     "no-pseudo-http-shim": noPseudoHttpShimRule,
     terminology: terminologyRule,
     "sqlite-reader": sqliteReaderRule,

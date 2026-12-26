@@ -30,6 +30,7 @@ func usage() -> Never {
       desktop-driver drag-divider <x0> <y0> <x1> <y1> <steps> <interval-ms> [--one-way]
       desktop-driver inertial-scroll <x> <y> <v0-pt-per-frame> <decay> <frames> <interval-ms>
       desktop-driver capture-frames <pid> <duration-ms> <fps> <outdir> [--display] [--timestamps-only]
+      desktop-driver click-to-pixel <pid> <rounds> <roi-x,y,w,h> <element-id-a> <element-id-b>
       desktop-driver watch-marker
       desktop-driver audit-resize <frames-dir> [--out report.json]
       desktop-driver audit-tear <frames-dir> [--out report.json]
@@ -898,6 +899,198 @@ func cmdWatchMarker() async {
     }
 }
 
+/// Finds an element of a window by its accessibility identifier, where one `*` stands for anything.
+func axElement(_ root: AXUIElement, id: String) -> CGRect? {
+    let parts = id.split(separator: "*", maxSplits: 1, omittingEmptySubsequences: false)
+    let matches = { (found: String) in
+        parts.count == 2 ? found.hasPrefix(parts[0]) && found.hasSuffix(parts[1]) : found == id
+    }
+    var queue = [root]
+    var next = 0
+    var near: [String] = []
+    while next < queue.count {
+        let element = queue[next]
+        next += 1
+        var value: AnyObject?
+        if AXUIElementCopyAttributeValue(element, kAXIdentifierAttribute as CFString, &value) == .success,
+           let found = value as? String {
+            if matches(found) {
+                var position: AnyObject?
+                var size: AnyObject?
+                AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position)
+                AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size)
+                var frame = CGRect.zero
+                guard let position, let size,
+                      AXValueGetValue(position as! AXValue, .cgPoint, &frame.origin),
+                      AXValueGetValue(size as! AXValue, .cgSize, &frame.size)
+                else { return nil }
+                return frame
+            }
+            if found.prefix(4) == id.prefix(4) { near.append(found) }
+        }
+        var children: AnyObject?
+        if AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &children) == .success,
+           let children = children as? [AXUIElement] {
+            queue.append(contentsOf: children)
+        }
+    }
+    fputs("click-to-pixel: no element \(id) among \(near.joined(separator: " "))\n", stderr)
+    return nil
+}
+
+/// One channel of a window's frames with the time each was shown, kept while a click is measured.
+final class WindowFrames: NSObject, SCStreamOutput {
+    struct Frame {
+        let ms: Double
+        let pixels: [UInt8]
+    }
+
+    let width: Int
+    let height: Int
+    private let lock = NSLock()
+    private var frames: [Frame] = []
+    private var keeping = false
+
+    init(width: Int, height: Int) {
+        self.width = width
+        self.height = height
+    }
+
+    func stream(_: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of _: SCStreamOutputType) {
+        guard let info = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+            as? [[SCStreamFrameInfo: Any]])?.first,
+            info[.status] as? Int == SCFrameStatus.complete.rawValue,
+            let shown = info[.displayTime] as? UInt64,
+            let buffer = sample.imageBuffer
+        else { return }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self) else { return }
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        var green = [UInt8](repeating: 0, count: width * height)
+        for y in 0..<height {
+            for x in 0..<width { green[y * width + x] = base[y * stride + x * 4 + 1] }
+        }
+        lock.withLock {
+            // Until a click only the latest frame matters: it is what the click changes.
+            if !keeping { frames.removeAll(keepingCapacity: true) }
+            frames.append(Frame(ms: Double(hostTimeToUptimeNs(shown)) / 1e6, pixels: green))
+        }
+    }
+
+    func start() { lock.withLock { keeping = true } }
+
+    func take() -> [Frame] {
+        lock.withLock {
+            keeping = false
+            defer { frames = Array(frames.suffix(1)) }
+            return frames
+        }
+    }
+
+    /// Pixels that differ by more than `step`. A row in front is only a little lighter than the others.
+    func changed(_ a: Frame, _ b: Frame, in area: CGRect, step: Int) -> Int {
+        var count = 0
+        for y in max(0, Int(area.minY))..<min(height, Int(area.maxY)) {
+            for x in max(0, Int(area.minX))..<min(width, Int(area.maxX))
+            where abs(Int(a.pixels[y * width + x]) - Int(b.pixels[y * width + x])) > step { count += 1 }
+        }
+        return count
+    }
+}
+
+/// Clicks two elements in turn with the real mouse. For each click it reports how long after the
+/// button went down the pressed element and the region of the content showed most of their change.
+func cmdClickToPixel(_ args: [String]) async {
+    let roi = args.count >= 3 ? args[2].split(separator: ",").compactMap { Double($0) } : []
+    guard args.count >= 5, let pid = pid_t(args[0]), let rounds = Int(args[1]), roi.count == 4 else { usage() }
+    let content = CGRect(x: roi[0], y: roi[1], width: roi[2], height: roi[3])
+    func fail(_ message: String) -> Never {
+        fputs("click-to-pixel: \(message)\n", stderr)
+        exit(1)
+    }
+    func post(_ type: CGEventType, _ point: CGPoint) {
+        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+        if type != .mouseMoved { event?.setIntegerValueField(.mouseEventClickState, value: 1) }
+        event?.post(tap: .cghidEventTap)
+    }
+    func mouse() -> CGPoint { CGEvent(source: nil)?.location ?? .zero }
+    // `NSRunningApplication` never updates here: this process runs no event loop.
+    let app = AXUIElementCreateApplication(pid)
+    func isInFront() -> Bool {
+        var value: AnyObject?
+        AXUIElementCopyAttributeValue(app, kAXFrontmostAttribute as CFString, &value)
+        return value as? Bool == true
+    }
+    /// A row out of sight has a place too, where another app may be.
+    func isOverApp(_ point: CGPoint) -> Bool {
+        var hit: AXUIElement?
+        var owner: pid_t = 0
+        AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit)
+        return hit.map { AXUIElementGetPid($0, &owner) == .success && owner == pid } ?? false
+    }
+
+    _ = CGMainDisplayID()
+    guard let axWindow = firstAxWindow(pid: pid) else { fail("no window") }
+    do {
+        let shareable = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let window = shareable.windows.first(where: {
+            $0.owningApplication?.processID == pid && $0.frame.width > 100 && $0.frame.height > 100
+        }) else { fail("no shareable window") }
+        let frames = WindowFrames(width: Int(window.frame.width), height: Int(window.frame.height))
+        let config = SCStreamConfiguration()
+        config.width = frames.width
+        config.height = frames.height
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 120)
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.queueDepth = 8
+        config.showsCursor = false
+        let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: window), configuration: config, delegate: nil)
+        try stream.addStreamOutput(frames, type: .screen, sampleHandlerQueue: DispatchQueue(label: "sh.sigo.bench.click", qos: .userInteractive))
+        try await stream.startCapture()
+
+        AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        try await Task.sleep(nanoseconds: 600_000_000)
+        let home = mouse()
+        var clicks: [[String: Any]] = []
+        // The first click of each element opens it, which is measured apart.
+        for index in 0..<(rounds + 1) * 2 {
+            let id = args[3 + index % 2]
+            guard let element = axElement(axWindow, id: id) else { exit(1) }
+            let point = CGPoint(x: element.midX, y: element.midY)
+            guard isOverApp(point) else { fail("\(id) at \(point) is covered or out of sight") }
+            post(.mouseMoved, point)
+            // Hover and the frames it causes are over by then.
+            try await Task.sleep(nanoseconds: 450_000_000)
+            guard hypot(point.x - mouse().x, point.y - mouse().y) < 3 else { fail("the mouse was moved") }
+            guard isInFront() else { fail("the app is not in front") }
+            frames.start()
+            let down = Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1e6
+            post(.leftMouseDown, point)
+            try await Task.sleep(nanoseconds: 60_000_000)
+            post(.leftMouseUp, point)
+            try await Task.sleep(nanoseconds: 440_000_000)
+            let taken = frames.take()
+            guard let before = taken.last(where: { $0.ms <= down }) ?? taken.first, let last = taken.last else { fail("no frames") }
+            let after = taken.filter { $0.ms > down }
+            func shown(_ area: CGRect, step: Int) -> Double? {
+                let whole = frames.changed(before, last, in: area, step: step)
+                guard whole > 40 else { return nil }
+                return after.first { frames.changed($0, last, in: area, step: step) * 4 <= whole }.map { $0.ms - down }
+            }
+            var click: [String: Any] = ["element": id, "first": index < 2, "frames": after.count]
+            click["elementMs"] = shown(element.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY), step: 3)
+            click["contentMs"] = shown(content, step: 12)
+            clicks.append(click)
+        }
+        try await stream.stopCapture()
+        post(.mouseMoved, home)
+        writeJson(["clicks": clicks])
+    } catch {
+        fail("\(error)")
+    }
+}
+
 @main
 struct DesktopDriver {
     static func main() async {
@@ -926,6 +1119,7 @@ struct DesktopDriver {
         case "drag-divider": cmdDragDivider(rest)
         case "inertial-scroll": cmdInertialScroll(rest)
         case "capture-frames": await cmdCaptureFrames(rest)
+        case "click-to-pixel": await cmdClickToPixel(rest)
         case "watch-marker": await cmdWatchMarker()
         case "audit-resize": cmdAuditResize(rest)
         case "audit-tear": cmdAuditTear(rest)

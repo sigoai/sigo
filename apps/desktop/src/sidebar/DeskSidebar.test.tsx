@@ -193,3 +193,21 @@ test("sidebar rendered: a Space and an agent of another computer are changed the
   await app.keyboard.press("enter");
   await app.waitFor(lastAction("renameAgent tokyo:core:metrics Metrics"));
 });
+
+test("sidebar rendered: a row opens as the button goes down, once per click", async () => {
+  const app = await openSidebar();
+  const opened = "label:Last action: openTarget local:core:review";
+  // Released off the row, which is no click: only the button that went down can have opened it.
+  await app.drag(agent("review"), { x: 400 });
+  expect(app.shows(opened)).toBe(true);
+
+  await app.press(agent("slow"));
+  await app.press(agent("review"));
+  expect(app.accessibility(opened)?.description).toBe("3 actions");
+});
+
+test("sidebar rendered: what folds waits for the release", async () => {
+  const app = await openSidebar();
+  await app.drag("id:sidebar-row-computer:tokyo", { x: 400 });
+  expect(app.shows("id:sidebar-tail-computer:tokyo")).toBe(true);
+});

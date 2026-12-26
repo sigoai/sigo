@@ -1,6 +1,7 @@
 import { computed, effect, type JSX, keymap, Text, View } from "nsh";
 
 import { CapsuleButton, IconButton } from "./Button.tsx";
+import { testIdOf } from "./test-id.ts";
 
 export interface DialogAction {
   readonly label: string;
@@ -17,6 +18,9 @@ export interface DialogMainAction extends DialogAction {
   readonly waiting?: boolean;
 }
 
+/** `Cancel` when it has no label. */
+type QuietAction = Partial<DialogAction> & Pick<DialogAction, "onPress">;
+
 export interface DialogBodyProps {
   /** A verb and its object for a question, a name for a form. */
   readonly title: string;
@@ -27,7 +31,7 @@ export interface DialogBodyProps {
   readonly problemTestID?: string;
   /** Only in a dialog that shows something and asks nothing. It never has `Cancel` as well. */
   readonly close?: Omit<DialogAction, "label" | "disabled">;
-  readonly cancel?: Partial<DialogAction> & Pick<DialogAction, "onPress">;
+  readonly cancel?: QuietAction;
   /** A second answer, as quiet as `Cancel`. */
   readonly other?: DialogAction;
   readonly action?: DialogMainAction;
@@ -36,6 +40,20 @@ export interface DialogBodyProps {
   /** False while the dialog is closed but still mounted, so its key does nothing. */
   readonly open?: boolean;
   readonly children?: JSX.Element;
+}
+
+function QuietAnswer(props: { readonly answer: QuietAction }) {
+  const id = testIdOf(props.answer.testID);
+  return (
+    <CapsuleButton
+      size="lg"
+      tone="quiet"
+      label={props.answer.label ?? "Cancel"}
+      disabled={props.answer.disabled ?? false}
+      {...id}
+      onPress={() => props.answer.onPress()}
+    />
+  );
 }
 
 /**
@@ -54,12 +72,16 @@ export function DialogBody(props: DialogBodyProps) {
     return keymap.bind("mod+enter", press, { when: "always", repeat: false, overFocused: true });
   });
 
+  const titleId = testIdOf(props.titleTestID);
+  const problemId = testIdOf(props.problemTestID);
+  const closeId = testIdOf(props.close?.testID);
+
   return (
     <View class="flex-col">
       <Text
         role="header"
         class={`text-[17px] leading-[24px] font-semibold text-fg select-none ${props.close ? "pr-9" : ""}`}
-        {...(props.titleTestID !== undefined && { testID: props.titleTestID })}
+        {...titleId}
       >
         {props.title}
       </Text>
@@ -76,7 +98,7 @@ export function DialogBody(props: DialogBodyProps) {
           <Text
             role="alert"
             class="mt-4 text-(--text-label) leading-[16px] text-danger"
-            {...(props.problemTestID !== undefined && { testID: props.problemTestID })}
+            {...problemId}
           >
             {props.problem}
           </Text>
@@ -84,26 +106,8 @@ export function DialogBody(props: DialogBodyProps) {
       }
       {props.close ? null : (
         <View class="relative mt-6 flex-row items-center justify-end gap-2">
-          {props.cancel ? (
-            <CapsuleButton
-              size="lg"
-              tone="quiet"
-              label={props.cancel.label ?? "Cancel"}
-              disabled={props.cancel.disabled ?? false}
-              {...(props.cancel.testID !== undefined && { testID: props.cancel.testID })}
-              onPress={props.cancel.onPress}
-            />
-          ) : null}
-          {props.other ? (
-            <CapsuleButton
-              size="lg"
-              tone="quiet"
-              label={props.other.label}
-              disabled={props.other.disabled ?? false}
-              {...(props.other.testID !== undefined && { testID: props.other.testID })}
-              onPress={props.other.onPress}
-            />
-          ) : null}
+          {props.cancel ? <QuietAnswer answer={props.cancel} /> : null}
+          {props.other ? <QuietAnswer answer={props.other} /> : null}
           {() =>
             asks() ? (
               <CapsuleButton
@@ -131,7 +135,7 @@ export function DialogBody(props: DialogBodyProps) {
           tone="subtle"
           class="absolute -top-1 -right-1 rounded-(--radius-capsule)"
           accessibilityLabel="Close"
-          {...(props.close.testID !== undefined && { testID: props.close.testID })}
+          {...closeId}
           onPress={props.close.onPress}
         />
       ) : null}
