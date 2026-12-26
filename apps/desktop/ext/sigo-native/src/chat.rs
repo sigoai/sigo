@@ -78,7 +78,7 @@ impl ChatController {
         let state_dir = workbench.state_dir();
         let port = Arc::new(FrontComputer(workbench));
         Self {
-            views: ChatViews::new(state_dir, port),
+            views: ChatViews::new(&state_dir, port),
         }
     }
 

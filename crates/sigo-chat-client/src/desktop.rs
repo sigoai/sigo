@@ -219,7 +219,7 @@ pub struct ChatViews {
 }
 
 impl ChatViews {
-    pub fn new(state_dir: PathBuf, port: Arc<dyn ChatViewPort>) -> Self {
+    pub fn new(state_dir: &Path, port: Arc<dyn ChatViewPort>) -> Self {
         let path = state_dir.join("chat-view-prefs.json");
         let initial = ViewModes {
             terminal_prefs: load_prefs(&path),
@@ -461,7 +461,7 @@ mod tests {
             std::env::temp_dir().join(format!("sigo-chat-prefs-test-{}", uuid::Uuid::new_v4()));
         let pane = PaneId::from_static("pane");
         let terminal = TerminalId::from_static("t1");
-        let views = ChatViews::new(dir.clone(), Arc::new(Front));
+        let views = ChatViews::new(&dir, Arc::new(Front));
         assert_eq!(
             views.modes().for_terminal(&terminal),
             (ViewMode::Terminal, false)
@@ -484,7 +484,7 @@ mod tests {
             );
         }
         drop(views);
-        let restarted = ChatViews::new(dir.clone(), Arc::new(Front));
+        let restarted = ChatViews::new(&dir, Arc::new(Front));
         assert_eq!(
             restarted.modes().for_terminal(&terminal),
             (ViewMode::Chat, true)
@@ -499,7 +499,7 @@ mod tests {
     #[tokio::test]
     async fn a_pane_resolves_its_latest_view_and_closes_only_the_requested_generation() {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let views = ChatViews::new(path, Arc::new(Front));
+        let views = ChatViews::new(&path, Arc::new(Front));
         let pane = PaneId::from_static("pane");
         let selection = || ChatSelection {
             environment_id: None,
