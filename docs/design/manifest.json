@@ -3194,6 +3194,94 @@
           "what": "The time says `just now`",
           "reason": "All cards of a Bot use the same words for time",
           "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidates"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidateGone"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidatesNone"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidatesOffline"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "lent"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "lentElsewhere"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "draft"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "draftWaits"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "given"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "takenBack"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "taskOffline"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
         }
       ]
     },
@@ -3224,6 +3312,94 @@
           },
           "what": "The time says `just now`",
           "reason": "All cards of a Bot use the same words for time",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidates"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidateGone"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidatesNone"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidatesOffline"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "lent"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "lentElsewhere"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "draft"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "draftWaits"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "given"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "takenBack"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "taskOffline"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
           "ticket": "SIGO-1326"
         }
       ]

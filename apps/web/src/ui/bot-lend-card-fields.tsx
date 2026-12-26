@@ -2,7 +2,7 @@ import type { LendTaskView } from "@sigo/bots/contract";
 import { X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
-import { Action, Effect, FOCUS, Footer, Offline, SMALL } from "./bot-lend-card-parts.tsx";
+import { Action, FOCUS, Footer, Offline, SMALL } from "./bot-lend-card-parts.tsx";
 import { cn } from "./lib/utils.ts";
 
 const FIELD = cn(
@@ -61,7 +61,8 @@ export function TaskFields({
 
   return (
     <form
-      className="flex flex-col"
+      // The pages give every form a width and a margin of their own.
+      className="m-0 flex max-w-none flex-col gap-0"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
@@ -138,7 +139,6 @@ export function TaskFields({
           Add a line
         </button>
       </div>
-      {view.says && <Effect role="status">{view.says}</Effect>}
       {view.offline && <Offline text={view.offline} />}
       {problem && (
         <p role="status" className="m-0 mt-3 text-pretty text-danger">

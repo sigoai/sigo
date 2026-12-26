@@ -3,7 +3,7 @@
 # Component · Lent terminal card (BotLendCard)
 
 - Source: [BotLendCard.dc.html](../BotLendCard.dc.html)
-- Source hash: `sha256:2dc52ee22372ebac`
+- Source hash: `sha256:de9c71a27d5a9c7e`
 - Page title: Component · Lent terminal card
 - Group: Shared components
 - Preview size: 680 × 740
@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | desktop | partial | 2 |
-| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | web | partial | 2 |
+| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | desktop | partial | 13 |
+| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | web | partial | 13 |
 | platform=ios, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | ios | partial | 2 |
 | platform=android, state=candidates | android | partial | 0 |
 
@@ -186,7 +186,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Does not ask before it acts, so guardrails will not see what it does.”
 - “No terminal here can be lent”
-- “No agent is at work on MacBook Pro. Start one and lend it, or tell PR acceptance what to do and it starts one itself.”
+- “No agent that can be lent is at work on MacBook Pro. Start one and lend it, or tell PR acceptance what to do and it starts one itself.”
 - “Which terminal should PR acceptance look after?”
 - “PR acceptance answers that agent for you. The agent keeps your access; Sigo does not sandbox it.”
 - “SIGO-13 wrap-up”

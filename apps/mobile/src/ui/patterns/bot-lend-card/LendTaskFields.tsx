@@ -117,7 +117,6 @@ export function LendTaskFields({
           </Button>
         </View>
       </View>
-      {view.says !== undefined && <Text className="text-body text-fg-muted">{view.says}</Text>}
       {view.offline !== undefined && <CardOffline text={view.offline} />}
       {problem !== undefined && (
         <Text accessibilityRole="alert" testID="bot-lend-problem" className="text-body text-danger">

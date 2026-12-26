@@ -96,7 +96,7 @@ function LendDialogGallery() {
 }
 
 const terminal = (terminalId: string) => ({ coreId: "core", terminalId });
-const pick: ProposalView = {
+const pick = {
   kind: "pick",
   title: "Which terminal should PR acceptance look after?",
   about:
@@ -131,7 +131,12 @@ const pick: ProposalView = {
   ],
   others:
     "Metrics API cannot be lent here. It is on vps-tokyo, and PR acceptance looks after terminals on MacBook Pro only.",
-};
+} satisfies ProposalView;
+/** The same rows before any of them ended. */
+const candidates = {
+  ...pick,
+  rows: pick.rows.map(({ problem: _ended, ...row }) => ({ ...row, off: false })),
+} satisfies ProposalView;
 const draft: LendTaskView = {
   what: "Task for SIGO-13 wrap-up",
   time: "1m",
@@ -161,8 +166,21 @@ function BotLendCardGallery() {
   };
   return (
     <div className="flex w-170 max-w-full flex-col gap-5">
-      <GalleryState title="Terminals to choose from" code="state=candidateGone">
+      <GalleryState title="Terminals to choose from" code="state=candidates">
+        <LendProposalCard {...proposal} view={candidates} />
+      </GalleryState>
+      <GalleryState title="One of them ended" code="state=candidateGone">
         <LendProposalCard {...proposal} view={pick} />
+      </GalleryState>
+      <GalleryState title="Their computer is offline" code="state=candidatesOffline">
+        <LendProposalCard
+          {...proposal}
+          view={{
+            ...candidates,
+            rows: candidates.rows.map((row) => ({ ...row, off: true })),
+            offline: "You can lend a terminal when MacBook Pro is back.",
+          }}
+        />
       </GalleryState>
       <GalleryState title="Nothing can be lent" code="state=candidatesNone">
         <LendProposalCard
@@ -200,6 +218,16 @@ function BotLendCardGallery() {
       </GalleryState>
       <GalleryState title="The Task it wrote" code="state=draft">
         <LendTaskCard {...task} view={waits} />
+      </GalleryState>
+      <GalleryState title="Your words are in the field" code="state=draftWaits">
+        <LendTaskCard
+          {...task}
+          view={{
+            ...draft,
+            time: "4m",
+            says: "Your text is in the message field of the terminal. The agent gets this Task after you send or clear it.",
+          }}
+        />
       </GalleryState>
       <GalleryState title="The agent has it" code="state=given">
         <LendTaskCard
