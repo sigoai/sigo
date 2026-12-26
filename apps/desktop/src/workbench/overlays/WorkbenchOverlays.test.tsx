@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import type { InboxEntrySliceVm, SidebarInboxSliceVm } from "sigo-native";
+import type { InboxEntrySliceVm, PeekSnapshotVm, SidebarInboxSliceVm } from "sigo-native";
 
 import {
   buildCreateTerminalIntent,
@@ -58,7 +58,7 @@ test("new-terminal model names what is missing and builds the intents", () => {
 });
 
 test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox browsing, and outside click", () => {
-  const basePeek = {
+  const basePeek: PeekSnapshotVm = {
     open: true,
     paneId: "__sigo_peek__",
     terminalId: "t2k",
@@ -67,7 +67,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
     parentTitle: "Review MR 769",
     agentState: "In progress",
     controlMode: "Observing",
-    fitMode: "auto",
+    fitMode: "fitted",
     boardState: "observing",
     loading: false,
     exited: false,
@@ -93,7 +93,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
   ]);
 
   // Controlled: hides strip, hides Esc & Up/Down, switches to Click outside to close.
-  const controlledPeek = { ...basePeek, controlMode: "Controlled" };
+  const controlledPeek = { ...basePeek, controlMode: "Controlled" as const };
   expect(resolvePeekStrip(controlledPeek).visible).toBe(false);
   expect(resolvePeekFooterHints(controlledPeek)).toEqual([
     { key: "Cmd+Enter", label: "Open as pane" },

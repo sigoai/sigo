@@ -60,7 +60,7 @@ const layout = signal<LayoutShellSnapshot>({
     parentTitle: isNested ? "Run e2e regression" : "Review MR 769",
     agentState: isExited ? "Done" : "In progress",
     controlMode: isControl ? "Controlled" : "Observing",
-    fitMode: isFitted ? "fitted" : "auto",
+    fitMode: isFitted ? "fitted" : "actual",
     boardState: boot.peek,
     loading: isLoading,
     exited: isExited,

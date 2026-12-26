@@ -1,5 +1,6 @@
 //! Typed commands accepted from the Desktop shell.
 
+use super::snapshot::WorktreeMode;
 use crate::LayoutShellIntent;
 use crate::binding_id::JsId;
 use crate::layout::LayoutTarget;
@@ -117,12 +118,6 @@ impl From<JsThemeMode> for ThemeMode {
             JsThemeMode::Light => Self::Light,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
-pub enum WorktreeMode {
-    Open,
-    New,
 }
 
 #[derive(Debug, JsObject)]
@@ -433,30 +428,34 @@ pub enum LayoutCommand {
         branch: String,
     },
 }
-impl From<LayoutCommand> for LayoutShellIntent {
-    fn from(command: LayoutCommand) -> Self {
-        match command {
-            LayoutCommand::SyncLayout { retry_pane_id } => Self::SyncLayout {
+impl LayoutCommand {
+    fn into_layout_change(self) -> Result<LayoutShellIntent, Self> {
+        Ok(match self {
+            LayoutCommand::SyncLayout { retry_pane_id } => LayoutShellIntent::SyncLayout {
                 retry_pane_id: retry_pane_id.map(JsId::into_inner),
             },
-            LayoutCommand::CopyPendingInput { recovery_id } => Self::CopyPendingInput {
-                recovery_id: recovery_id.into_inner(),
-            },
-            LayoutCommand::DiscardPendingInput { recovery_id } => Self::DiscardPendingInput {
-                recovery_id: recovery_id.into_inner(),
-            },
-            LayoutCommand::CloseSpace { target, space_id } => Self::CloseSpace {
+            LayoutCommand::CopyPendingInput { recovery_id } => {
+                LayoutShellIntent::CopyPendingInput {
+                    recovery_id: recovery_id.into_inner(),
+                }
+            }
+            LayoutCommand::DiscardPendingInput { recovery_id } => {
+                LayoutShellIntent::DiscardPendingInput {
+                    recovery_id: recovery_id.into_inner(),
+                }
+            }
+            LayoutCommand::CloseSpace { target, space_id } => LayoutShellIntent::CloseSpace {
                 target: target.map(Into::into),
                 space_id: space_id.into_inner(),
             },
             LayoutCommand::AnswerCloseQuestion { seq, close } => {
-                Self::AnswerCloseQuestion { seq, close }
+                LayoutShellIntent::AnswerCloseQuestion { seq, close }
             }
             LayoutCommand::RenameTerminal {
                 target,
                 terminal_id,
                 name,
-            } => Self::RenameTerminal {
+            } => LayoutShellIntent::RenameTerminal {
                 target: target.map(Into::into),
                 terminal_id: terminal_id.into_inner(),
                 name,
@@ -467,7 +466,7 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 command,
                 environment_id,
                 machine_id,
-            } => Self::CreateSpace {
+            } => LayoutShellIntent::CreateSpace {
                 name,
                 folder,
                 command,
@@ -477,7 +476,7 @@ impl From<LayoutCommand> for LayoutShellIntent {
             LayoutCommand::SelectRemoteMachine {
                 environment_id,
                 machine_id,
-            } => Self::SelectRemoteMachine {
+            } => LayoutShellIntent::SelectRemoteMachine {
                 environment_id: environment_id.into_inner(),
                 machine_id: machine_id.into_inner(),
             },
@@ -486,7 +485,7 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 space_id,
                 command,
                 name,
-            } => Self::CreateTab {
+            } => LayoutShellIntent::CreateTab {
                 target: target.map(Into::into),
                 space_id: space_id.map(JsId::into_inner),
                 command,
@@ -497,7 +496,7 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 preset,
                 prompt,
                 name,
-            } => Self::CreateAgentTab {
+            } => LayoutShellIntent::CreateAgentTab {
                 space_id: space_id.map(JsId::into_inner),
                 preset: preset.into(),
                 prompt,
@@ -508,7 +507,7 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 direction,
                 command,
                 name,
-            } => Self::CreateSplit {
+            } => LayoutShellIntent::CreateSplit {
                 pane_id: pane_id.map(JsId::into_inner),
                 direction: direction.into(),
                 command,
@@ -521,7 +520,7 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 terminal,
                 direction,
                 title,
-            } => Self::SplitPane {
+            } => LayoutShellIntent::SplitPane {
                 space_id: space_id.map(JsId::into_inner),
                 tab_id: tab_id.map(JsId::into_inner),
                 pane_id: pane_id.map(JsId::into_inner),
@@ -534,13 +533,13 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 core_id,
                 path,
                 direction,
-            } => Self::OpenFilePane {
+            } => LayoutShellIntent::OpenFilePane {
                 environment_id: environment_id.into_inner(),
                 core_id: core_id.into_inner(),
                 path,
                 direction: direction.map(Into::into),
             },
-            LayoutCommand::InsertFile { pane_id } => Self::InsertFile {
+            LayoutCommand::InsertFile { pane_id } => LayoutShellIntent::InsertFile {
                 pane_id: pane_id.map(JsId::into_inner),
             },
             LayoutCommand::ClosePane {
@@ -548,20 +547,20 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 tab_id,
                 pane_id,
                 disposition,
-            } => Self::ClosePane {
+            } => LayoutShellIntent::ClosePane {
                 space_id: space_id.map(JsId::into_inner),
                 tab_id: tab_id.map(JsId::into_inner),
                 pane_id: pane_id.map(JsId::into_inner),
                 disposition: disposition.map(Into::into),
             },
-            LayoutCommand::RerunPane { pane_id } => Self::RerunPane {
+            LayoutCommand::RerunPane { pane_id } => LayoutShellIntent::RerunPane {
                 pane_id: pane_id.into_inner(),
             },
             LayoutCommand::CloseTab {
                 space_id,
                 tab_id,
                 disposition,
-            } => Self::CloseTab {
+            } => LayoutShellIntent::CloseTab {
                 space_id: space_id.map(JsId::into_inner),
                 tab_id: tab_id.map(JsId::into_inner),
                 disposition: disposition.map(Into::into),
@@ -571,19 +570,19 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 tab_id,
                 pane_id,
                 disposition,
-            } => Self::QueueRapidClosePane {
+            } => LayoutShellIntent::QueueRapidClosePane {
                 space_id: space_id.map(JsId::into_inner),
                 tab_id: tab_id.map(JsId::into_inner),
                 pane_id: pane_id.into_inner(),
                 disposition: disposition.map(Into::into),
             },
-            LayoutCommand::FlushRapidCloses => Self::FlushRapidCloses,
-            LayoutCommand::ReopenClosed => Self::ReopenClosed,
+            LayoutCommand::FlushRapidCloses => LayoutShellIntent::FlushRapidCloses,
+            LayoutCommand::ReopenClosed => LayoutShellIntent::ReopenClosed,
             LayoutCommand::RenameSpace {
                 target,
                 space_id,
                 name,
-            } => Self::RenameSpace {
+            } => LayoutShellIntent::RenameSpace {
                 target: target.map(Into::into),
                 space_id: space_id.map(JsId::into_inner),
                 name,
@@ -592,7 +591,7 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 space_id,
                 tab_id,
                 name,
-            } => Self::RenameTab {
+            } => LayoutShellIntent::RenameTab {
                 space_id: space_id.map(JsId::into_inner),
                 tab_id: tab_id.map(JsId::into_inner),
                 name,
@@ -602,7 +601,7 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 tab_id,
                 pane_id,
                 name,
-            } => Self::RenamePane {
+            } => LayoutShellIntent::RenamePane {
                 space_id: space_id.map(JsId::into_inner),
                 tab_id: tab_id.map(JsId::into_inner),
                 pane_id: pane_id.map(JsId::into_inner),
@@ -612,7 +611,7 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 space_id,
                 tab_id,
                 index,
-            } => Self::MoveTab {
+            } => LayoutShellIntent::MoveTab {
                 space_id: space_id.map(JsId::into_inner),
                 tab_id: tab_id.into_inner(),
                 index,
@@ -624,7 +623,7 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 target_pane_id,
                 zone,
                 expected_version,
-            } => Self::MovePane {
+            } => LayoutShellIntent::MovePane {
                 space_id: space_id.map(JsId::into_inner),
                 tab_id: tab_id.map(JsId::into_inner),
                 pane_id: pane_id.into_inner(),
@@ -638,7 +637,7 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 pane_id,
                 target_tab_id,
                 expected_version,
-            } => Self::MovePaneToTab {
+            } => LayoutShellIntent::MovePaneToTab {
                 space_id: space_id.map(JsId::into_inner),
                 source_tab_id: source_tab_id.map(JsId::into_inner),
                 pane_id: pane_id.into_inner(),
@@ -650,12 +649,24 @@ impl From<LayoutCommand> for LayoutShellIntent {
                 source_tab_id,
                 pane_id,
                 expected_version,
-            } => Self::DetachPaneToNewTab {
+            } => LayoutShellIntent::DetachPaneToNewTab {
                 space_id: space_id.map(JsId::into_inner),
                 source_tab_id: source_tab_id.map(JsId::into_inner),
                 pane_id: pane_id.into_inner(),
                 expected_version,
             },
+            command => return Err(command),
+        })
+    }
+}
+
+impl From<LayoutCommand> for LayoutShellIntent {
+    fn from(command: LayoutCommand) -> Self {
+        let command = match command.into_layout_change() {
+            Ok(change) => return change,
+            Err(command) => command,
+        };
+        match command {
             LayoutCommand::SetStageSize { width, height } => Self::SetStageSize { width, height },
             LayoutCommand::EqualizeSplit { split_id } => Self::EqualizeSplit {
                 split_id: split_id.into_inner(),
@@ -796,6 +807,7 @@ impl From<LayoutCommand> for LayoutShellIntent {
             LayoutCommand::CloseWorktreePicker => Self::CloseWorktreePicker,
             LayoutCommand::EnterWorktree { path } => Self::EnterWorktree { path },
             LayoutCommand::EnterWorktreeBranch { branch } => Self::EnterWorktreeBranch { branch },
+            _ => unreachable!("layout changes are converted above"),
         }
     }
 }

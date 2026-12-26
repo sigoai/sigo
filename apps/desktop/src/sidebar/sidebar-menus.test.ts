@@ -420,7 +420,12 @@ test("a question says what is lost and what stays", () => {
 });
 
 test("closing names the agent it would end", () => {
-  const asks = (working: string[], waiting: string[], kind = "tab", name = "") => {
+  const asks = (
+    working: string[],
+    waiting: string[],
+    kind: "tab" | "pane" | "space" = "tab",
+    name = "",
+  ) => {
     const { title, description, action } = closeQuestion(
       { seq: 1, kind, name, working, waiting },
       async () => undefined,

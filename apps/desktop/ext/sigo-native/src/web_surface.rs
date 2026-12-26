@@ -5,8 +5,8 @@
 //! 100% safe Rust and never imports `sigo_protocol` (all protobuf encoding/decoding is delegated
 //! to Layer 3 `sigo-account-client`).
 
-use crate::bindings::account::snapshot::AccountStatus;
 use crate::binding_id::OptionalJsId;
+use crate::bindings::account::snapshot::AccountStatus;
 pub use crate::bindings::web_surface::snapshot::{
     WebRightPanel, WebSurfacePresentation, WebSurfaceSnapshot, WebTabVm,
 };
@@ -524,9 +524,11 @@ impl WebSurfaceController {
                     }
                 }
                 let next = account_rx.borrow_and_update().clone();
-                let became_signed_out = last_phase == AccountStatus::SignedIn && next.phase != AccountStatus::SignedIn;
+                let became_signed_out =
+                    last_phase == AccountStatus::SignedIn && next.phase != AccountStatus::SignedIn;
                 let became_signed_in = next.phase == AccountStatus::SignedIn
-                    && (last_phase != AccountStatus::SignedIn || next.account_id != last_account_id);
+                    && (last_phase != AccountStatus::SignedIn
+                        || next.account_id != last_account_id);
                 let service_origin_changed =
                     !next.service_origin.is_empty() && next.service_origin != last_service_origin;
                 let prev_account_id = last_account_id.clone();
@@ -1345,79 +1347,6 @@ impl WebSurfaceController {
         (focused, snap)
     }
 
-    /// Updates theme, density, and/or reduced motion from either native shell or Web surface,
-    /// persists to disk (`DP-118`), updates native `LayoutController` theme, and broadcasts
-    /// `SyncPreferences` to the embedded Web surface.
-    pub async fn set_appearance(
-        &self,
-        theme: Option<BridgeThemePreference>,
-        density: Option<BridgeDensityPreference>,
-        reduced_motion: Option<bool>,
-    ) -> WebSurfaceSnapshot {
-        let (next_theme, next_density, next_reduced, resolved, snap, projection) = {
-            let Ok(mut guard) = self.inner.lock() else {
-                return self.snapshot();
-            };
-            if let Some(t) = theme
-                && t != BridgeThemePreference::Unspecified
-            {
-                t.as_str().clone_into(&mut guard.snapshot.theme);
-                resolve_theme(&guard.snapshot.theme).clone_into(&mut guard.snapshot.resolved_theme);
-            }
-            if let Some(d) = density
-                && d != BridgeDensityPreference::Unspecified
-            {
-                d.as_str().clone_into(&mut guard.snapshot.density);
-            }
-            if let Some(rm) = reduced_motion {
-                guard.snapshot.reduced_motion = rm;
-            }
-            let next_theme = BridgeThemePreference::parse(&guard.snapshot.theme);
-            let next_density = BridgeDensityPreference::parse(&guard.snapshot.density);
-            let next_reduced = guard.snapshot.reduced_motion;
-            let resolved = guard.snapshot.resolved_theme.clone();
-            let snap = self.publish_locked(&mut guard);
-            let projection = guard.projection.clone();
-            self.save_appearance(guard);
-            (
-                next_theme,
-                next_density,
-                next_reduced,
-                resolved,
-                snap,
-                projection,
-            )
-        };
-        if let Some(proj) = projection {
-            proj.set_appearance(&snap.theme, &snap.resolved_theme, &snap.density);
-        }
-
-        if let Some(rm) = reduced_motion {
-            let _ = self
-                .store
-                .dispatch(ShellIntent::SetReducedMotion { enabled: rm });
-        }
-        let layout_theme = if resolved == "light" {
-            ThemeMode::Light
-        } else {
-            ThemeMode::Dark
-        };
-        let _ = self
-            .layout
-            .dispatch_intent_async(LayoutShellIntent::SetTheme {
-                theme: layout_theme,
-            })
-            .await;
-
-        self.push_outgoing(&BridgeOutgoing::SyncPreferences {
-            request_id: None,
-            theme: next_theme,
-            density: next_density,
-            reduced_motion: next_reduced,
-        });
-        snap
-    }
-
     /// Dispatches an incoming base64-encoded `sigo.desktop_bridge.v1.WebToNative` frame received
     /// directly from `WKScriptMessageHandler` (never crossing TSX).
     pub fn handle_incoming_bridge_frame_b64(
@@ -1681,12 +1610,7 @@ impl WebSurfaceController {
             BridgeIncoming::UpdateShortcuts {
                 preferences_json, ..
             } => {
-                let result = serde_json::from_str(&preferences_json)
-                    .map_err(|err| crate::ShortcutError::InvalidPreferences(err.to_string()))
-                    .and_then(|preferences| self.shortcuts.save_preferences(preferences));
-                if let Err(err) = result {
-                    tracing::warn!(error = %err, "rejected shortcut update from Web surface");
-                }
+                self.save_web_shortcuts(&preferences_json);
                 Ok(None)
             }
             BridgeIncoming::WebSurfaceReady {

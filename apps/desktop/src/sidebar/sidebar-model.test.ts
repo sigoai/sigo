@@ -50,13 +50,13 @@ const terminal = (
 
 const entry = (
   terminalId: string,
-  state: string,
+  state: InboxEntrySliceVm["state"],
   over: Parameters<typeof makeFixtureInboxEntry>[0] = {},
 ) => makeFixtureInboxEntry({ terminalId, title: terminalId, state, unread: false, ...over });
 
 const botTask = (
   botId: string,
-  state: string,
+  state: InboxEntrySliceVm["state"],
   over: Parameters<typeof makeFixtureInboxEntry>[0] = {},
 ) =>
   entry(`task of ${botId}`, state, {

@@ -2,7 +2,7 @@ use crate::binding_id::{JsId, OptionalJsId};
 use crate::bindings::labels::{
     AgentLabel, CloseTarget, ControlLabel, PeekBoard, PeekControl, PeekFit,
 };
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
     CoreId, EnvironmentId, OperationId, PaneId, SpaceId, SplitId, TabId, TerminalId,
@@ -162,12 +162,20 @@ pub struct WorktreeEntryVm {
     pub is_main: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum WorktreeMode {
+    #[default]
+    Open,
+    New,
+}
+
 /// Acyclic Worktree picker view model (`DP-078`, `DU-012`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreePickerVm {
     pub open: bool,
-    pub mode: String,
+    pub mode: WorktreeMode,
     pub query: String,
     pub error: String,
     pub source_common_dir: String,

@@ -1,6 +1,10 @@
 import type { TabBarSliceVm, TabItemSliceVm } from "sigo-native";
 
-const FIXTURE_TABS: readonly [name: string, program: string, state: string | null][] = [
+const FIXTURE_TABS: readonly [
+  name: string,
+  program: string,
+  state: Exclude<TabItemSliceVm["agentState"], undefined>,
+][] = [
   ["Adapt React Native keyboard interactions", "claude", "Needs you"],
   ["Computer slowdown check", "antigravity", "Needs you"],
   ["Audit terminal shortcuts", "claude", "Done"],

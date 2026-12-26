@@ -99,22 +99,22 @@ function walk(places: readonly Parameters<typeof front>[0][], stored = "") {
 
 function recentIds(memoryJson: string, webResults: Parameters<typeof rowIdsForItemKeys>[1] = []) {
   const request = buildPaletteQueryRequest({
-        query: "",
-        stack: [],
-        actionsOpen: false,
-        quickSwitchPhase: "idle",
-        selectedId: "",
-        context: {
-          layout: undefined,
-          sidebarCollapsed: false,
-          rightPanel: NO_RIGHT_PANEL,
-        },
-        effective: resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES),
-        memory: loadPaletteMemory(memoryJson),
-        favorites: loadPaletteFavorites(""),
-        webResults,
-        currentIds: [],
-        signedIn: true,
+    query: "",
+    stack: [],
+    actionsOpen: false,
+    quickSwitchPhase: "idle",
+    selectedId: "",
+    context: {
+      layout: undefined,
+      sidebarCollapsed: false,
+      rightPanel: NO_RIGHT_PANEL,
+    },
+    effective: resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES),
+    memory: loadPaletteMemory(memoryJson),
+    favorites: loadPaletteFavorites(""),
+    webResults,
+    currentIds: [],
+    signedIn: true,
   });
   return request.recentIds;
 }
@@ -221,7 +221,7 @@ test("the memory of a released app is read as it is and keeps every visit", () =
 test("a page is found by its link, also after a rename", () => {
   const visited = itemRefForRoute("/?workspaces=ws-1&project=old-name-0123456789ab");
   const page = {
-    kind: "project",
+    kind: "project" as const,
     id: "11111111-2222-4333-8444-555555555555",
     title: "New name",
     subtitle: "",

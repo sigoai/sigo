@@ -121,7 +121,10 @@ export function createChatSession(
     const next = new Map<string, ChatRow>();
     for (const row of shown()?.rows() ?? []) {
       const before = kept.get(row.id);
-      next.set(row.id, before && JSON.stringify(before) === JSON.stringify(row) ? before : row as ChatRow);
+      next.set(
+        row.id,
+        before && JSON.stringify(before) === JSON.stringify(row) ? before : (row as ChatRow),
+      );
     }
     kept = next;
     return [...next.values()];
@@ -152,13 +155,28 @@ export function chatCalls(open: Accessor<string | undefined>): Omit<ChatSession,
       if (id !== undefined) await SigoChat.loadOlder(id);
     },
     readDetail: (id) => call((viewId) => SigoChat.readDetail(viewId, id)),
-    readCommands: () => call((viewId) => SigoChat.readCommands(viewId)),
-    readChoices: (setting) => call((viewId) => SigoChat.readChoices(viewId, setting)),
+    readCommands: async () => {
+      const result = await call((viewId) => SigoChat.readCommands(viewId));
+      return { ...result, problem: result.problem ?? null };
+    },
+    readChoices: async (setting) => {
+      const result = await call((viewId) => SigoChat.readChoices(viewId, setting));
+      return { ...result, refusal: result.refusal ?? null };
+    },
     send: (text, images, replaceDraft) =>
       act((viewId) => SigoChat.send(viewId, text, [...images], replaceDraft)),
-    putImage: (mediaType, bytes) => call((viewId) => SigoChat.putImage(viewId, mediaType, bytes)),
+    putImage: async (mediaType, bytes) => {
+      const result = await call((viewId) => SigoChat.putImage(viewId, mediaType, bytes));
+      return { ...result, refusal: result.refusal ?? null };
+    },
     answer: (requestId, answers) =>
-      act((viewId) => SigoChat.answer(viewId, requestId, answers.map((answer) => ({ ...answer, optionIds: [...answer.optionIds] })))),
+      act((viewId) =>
+        SigoChat.answer(
+          viewId,
+          requestId,
+          answers.map((answer) => ({ ...answer, optionIds: [...answer.optionIds] })),
+        ),
+      ),
     pressKey: (panelId, key) => act((viewId) => SigoChat.pressKey(viewId, panelId, key)),
     pressText: (panelId, text) => act((viewId) => SigoChat.pressText(viewId, panelId, text)),
     stop: () => act((viewId) => SigoChat.stop(viewId)),

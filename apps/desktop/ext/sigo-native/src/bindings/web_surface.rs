@@ -40,10 +40,8 @@ impl SigoWebSurface {
     }
 
     /// Zooms the visible Web content; `action` is `"in"`, `"out"` or `"reset"`.
-    pub fn zoom_page(action: String) -> Result<(), ShellError> {
-        let zoom = page_zoom::PageZoom::from_action(&action)
-            .ok_or_else(|| ShellError::InvalidIntent(format!("unknown page zoom: {action}")))?;
-        root()?.web_surface.zoom_page(zoom);
+    pub fn zoom_page(action: page_zoom::PageZoom) -> Result<(), ShellError> {
+        root()?.web_surface.zoom_page(action);
         Ok(())
     }
 

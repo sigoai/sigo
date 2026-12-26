@@ -8,7 +8,7 @@ const MAX_PERCENT: u32 = 200;
 const DEFAULT_PERCENT: u32 = 100;
 
 /// One page zoom request (`DesktopPageZoom` in `@sigo/keymap`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, nsh_core::prelude::PropEnum)]
 pub enum PageZoom {
     In,
     Out,
@@ -16,17 +16,6 @@ pub enum PageZoom {
 }
 
 impl PageZoom {
-    /// Parses the `@sigo/keymap` action name.
-    #[must_use]
-    pub fn from_action(action: &str) -> Option<Self> {
-        match action {
-            "in" => Some(Self::In),
-            "out" => Some(Self::Out),
-            "reset" => Some(Self::Reset),
-            _ => None,
-        }
-    }
-
     /// The zoom a canonical keystroke asks for. `+` is Shift and `=` on a US keyboard.
     #[must_use]
     pub fn from_keystroke(keystroke: &str) -> Option<Self> {

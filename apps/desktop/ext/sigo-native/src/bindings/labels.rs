@@ -223,6 +223,9 @@ pub enum WorkspaceKind {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
 pub enum MachineStatus {
+    #[serde(rename = "disconnected")]
+    #[prop(rename = "disconnected")]
+    Disconnected,
     #[serde(rename = "online")]
     #[prop(rename = "online")]
     Online,
@@ -385,6 +388,7 @@ impl From<&str> for WorkspaceKind {
 impl From<&str> for MachineStatus {
     fn from(value: &str) -> Self {
         match value {
+            "disconnected" => Self::Disconnected,
             "online" => Self::Online,
             "ready" => Self::Ready,
             "live" => Self::Live,
