@@ -34,7 +34,7 @@ pub(crate) mod optional_id {
     >(
         deserializer: D,
     ) -> Result<Option<T>, D::Error> {
-        let value = String::deserialize(deserializer)?;
+        let value = Option::<String>::deserialize(deserializer)?.unwrap_or_default();
         (!value.is_empty())
             .then(|| value.parse())
             .transpose()

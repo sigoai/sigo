@@ -1665,6 +1665,24 @@ mod tests {
     use sigo_types::id::PaneId;
 
     #[test]
+    fn palette_accepts_the_desktop_request_with_no_active_selection() {
+        let request: PaletteQueryRequest = serde_json::from_value(serde_json::json!({
+            "activeSpaceId": null,
+            "activeEnvironmentId": null,
+            "activeCoreId": null,
+            "selectedId": null,
+            "scopeStack": [{"kind": "spaces"}]
+        }))
+        .unwrap();
+        assert!(request.active_space_id.is_none());
+        assert!(request.active_environment_id.is_none());
+        assert!(request.active_core_id.is_none());
+        assert!(request.selected_id.is_none());
+        let result = query_palette(&PaletteIndexSlice::default(), &request);
+        assert_eq!(result.chips.len(), 1);
+    }
+
+    #[test]
     fn empty_selections_round_trip_as_empty_strings_and_malformed_ids_fail() {
         let request: PaletteQueryRequest = serde_json::from_value(serde_json::json!({
             "activeEnvironmentId": "",
