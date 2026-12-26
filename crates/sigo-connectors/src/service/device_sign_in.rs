@@ -132,8 +132,8 @@ impl ConnectorsServiceState {
                 let target = SignInTarget::Catalog(pending.request.clone());
                 let saved = self
                     .save_issued_tokens(
-                        target,
                         entry.name,
+                        target,
                         authorization.session,
                         tokens,
                         Vec::new(),

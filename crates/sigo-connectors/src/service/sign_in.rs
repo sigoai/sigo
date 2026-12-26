@@ -261,7 +261,7 @@ impl ConnectorsServiceState {
             session, scopes, ..
         } = authorization;
         let (connection, grant) = self
-            .save_issued_tokens(target, &name, session, tokens, scopes)
+            .save_issued_tokens(&name, target, session, tokens, scopes)
             .await?;
         Ok(CompleteConnectorOAuthResponse {
             connection: Some(connection),
@@ -272,8 +272,8 @@ impl ConnectorsServiceState {
     /// Saves the connection that the tokens of a finished sign-in make or repair.
     pub(super) async fn save_issued_tokens(
         &self,
-        target: SignInTarget,
         name: &str,
+        target: SignInTarget,
         session: OAuthSession,
         tokens: IssuedTokens,
         asked_scopes: Vec<String>,

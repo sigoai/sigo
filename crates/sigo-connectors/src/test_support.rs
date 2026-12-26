@@ -93,9 +93,9 @@ struct State {
     page_size: Option<usize>,
     calls: Vec<FakeCall>,
     sign_in: Option<AuthorizationServer>,
+    device: Option<DeviceSignInServer>,
     /// Answers every request with this status, content type and body instead.
     only: Option<(&'static str, &'static str, &'static str)>,
-    device: Option<DeviceSignInServer>,
     /// The status that every tool call gets.
     refusal: Option<&'static str>,
     paused: watch::Sender<bool>,
