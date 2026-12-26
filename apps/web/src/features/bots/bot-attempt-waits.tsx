@@ -1,6 +1,6 @@
 import type { AttemptWait } from "@sigo/bots/contract";
 
-/** The Tasks whose agent waits without needing anybody: for a place on the computer, or for its limit. */
+/** The Tasks whose agent waits without needing anybody: for a place, for its limit or for herdr-core. */
 export function BotAttemptWaits({ waits }: { readonly waits: readonly AttemptWait[] }) {
   if (waits.length === 0) return null;
   return (

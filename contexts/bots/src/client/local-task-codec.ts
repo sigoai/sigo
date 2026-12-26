@@ -294,6 +294,7 @@ export function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
     openDecisions: proto.openDecisions.map(decodeDecision),
     keptWorktrees: proto.keptWorktrees.map(decodeKeptWorktree),
     ...(proto.resultDirectory !== undefined && { resultDirectory: proto.resultDirectory }),
+    ...(proto.coreUnreachable && { coreUnreachable: true }),
     agentRequests: proto.agentRequests.map(decodeRequest),
   };
 }

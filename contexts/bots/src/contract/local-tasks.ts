@@ -172,6 +172,8 @@ export interface LocalTask {
    * absent once the folder is gone.
    */
   readonly resultDirectory?: string;
+  /** The terminal of its agent cannot be reached now, so what the agent does is not known. */
+  readonly coreUnreachable?: boolean;
   /** What waits for an answer, and every answer of the Bot, oldest first. */
   readonly agentRequests: readonly AgentRequest[];
 }
