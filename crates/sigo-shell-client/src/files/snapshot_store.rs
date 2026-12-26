@@ -11,15 +11,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use super::{FILES_SNAPSHOT_VERSION, FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sigo_shell_client::{
-    FILES_SNAPSHOT_VERSION, FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot,
-};
 use sigo_types::{BoxFuture, id::EnvironmentId};
 
-use crate::worker::Worker;
 use sigo_platform::private_file::write_private_file;
+use sigo_platform::worker::OwnedWorker as Worker;
 
 const MAX_ROOTS: usize = 20;
 const DIRECTORY: &str = "files-snapshots";
@@ -56,7 +54,7 @@ fn file_name(scope: &str, snapshot: &FilesTreeSnapshot) -> String {
 #[derive(Clone)]
 pub struct FilesSnapshotStore {
     files: SnapshotFiles,
-    pub(crate) worker: Worker,
+    worker: Worker,
 }
 
 #[derive(Clone)]
@@ -74,6 +72,11 @@ impl FilesSnapshotStore {
             // One writer serializes the read-modify-rename sequence with deletion and eviction.
             worker: Worker::new("sigo-files-snapshots", 8),
         }
+    }
+
+    /// Waits for the private writer to finish the snapshots queued before shutdown.
+    pub async fn drain(&self) {
+        let _ = self.worker.run(|| ()).await;
     }
 
     /// Runs `work` off the async threads. A failure costs an offline tree and nothing else.

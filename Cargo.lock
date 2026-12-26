@@ -4132,6 +4132,7 @@ dependencies = [
  "imara-diff",
  "serde",
  "serde_json",
+ "sha2",
  "sigo-environment-client",
  "sigo-layout-client",
  "sigo-platform",
