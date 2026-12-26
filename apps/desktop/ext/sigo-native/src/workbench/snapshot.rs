@@ -6,7 +6,7 @@ use crate::bindings::shell::snapshot::{
 };
 use crate::numeric::saturating_u16;
 use crate::state::{PaneSummarySnapshot, ShellError, ShellSnapshot};
-use sigo_environment_client::EnvironmentClient;
+
 use sigo_types::id::PaneId;
 
 impl WorkbenchManager {
@@ -39,76 +39,56 @@ impl WorkbenchManager {
 
     /// Recomputes `ShellSnapshot.panes` and connection metadata from live Rust state.
     pub fn sync_store_snapshot(&self) -> Result<ShellSnapshot, ShellError> {
-        let env_snap = self
-            .inner
-            .environment
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .map(EnvironmentClient::snapshot);
-        let session = self.terminal_session();
-        let order = self
-            .inner
-            .pane_order
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-
+        let observation = self.inner.client.observation();
         let mut pane_summaries = Vec::new();
-        if let Some(session) = session {
-            for pane_id in order {
-                if let Some(pane) = session.pane(&pane_id) {
-                    let vm = pane.view_model();
-                    pane_summaries.push(PaneSummarySnapshot {
-                        pane_id: vm.pane_id.into(),
-                        terminal_id: vm.terminal_id.into(),
-                        mount_key: pane.mount_key(),
-                        title: vm.title,
-                        cols: vm.cols,
-                        rows: vm.rows,
-                        visible: vm.drawn,
-                        focused: vm.focused,
-                        control_state: vm.control_state.into(),
-                        other_holder: vm.other_holder.unwrap_or_default(),
-                        viewers: vm
-                            .viewers
-                            .iter()
-                            .map(|v| v.display_name().to_owned())
-                            .collect(),
-                        viewer_presence_label: vm.viewer_presence_label.unwrap_or_default(),
-                        font_family: vm.font_family,
-                        font_size_px: vm.font_size_px,
-                        is_remote_machine: vm.is_remote_machine,
-                        kitty_placement_count: u32::try_from(vm.kitty_placement_count)
-                            .unwrap_or(u32::MAX),
-                        input: PaneInputSnapshot {
-                            input_gated: vm.input_gated,
-                            keyboard_access: vm.keyboard_access.into(),
-                            password_input: vm.password_input,
-                        },
-                        viewport: PaneViewportSnapshot {
-                            at_bottom: vm.at_bottom,
-                            history_boundary: vm.history_boundary.into(),
-                            scrollback_rows_from_bottom: vm.scrollback_rows_from_bottom,
-                        },
-                        search: PaneSearchSnapshot {
-                            open: vm.search.open,
-                            case_sensitive: vm.search.case_sensitive,
-                            query: vm.search.query,
-                            match_total: u32::try_from(vm.search.total_matches).unwrap_or(u32::MAX),
-                            active_index: u32::try_from(vm.search.active_index_1based)
-                                .unwrap_or(u32::MAX),
-                        },
-                    });
-                }
-            }
+        for pane in observation.panes {
+            let vm = pane.view_model();
+            pane_summaries.push(PaneSummarySnapshot {
+                pane_id: vm.pane_id.into(),
+                terminal_id: vm.terminal_id.into(),
+                mount_key: pane.mount_key(),
+                title: vm.title,
+                cols: vm.cols,
+                rows: vm.rows,
+                visible: vm.drawn,
+                focused: vm.focused,
+                control_state: vm.control_state.into(),
+                other_holder: vm.other_holder.unwrap_or_default(),
+                viewers: vm
+                    .viewers
+                    .iter()
+                    .map(|v| v.display_name().to_owned())
+                    .collect(),
+                viewer_presence_label: vm.viewer_presence_label.unwrap_or_default(),
+                font_family: vm.font_family,
+                font_size_px: vm.font_size_px,
+                is_remote_machine: vm.is_remote_machine,
+                kitty_placement_count: u32::try_from(vm.kitty_placement_count).unwrap_or(u32::MAX),
+                input: PaneInputSnapshot {
+                    input_gated: vm.input_gated,
+                    keyboard_access: vm.keyboard_access.into(),
+                    password_input: vm.password_input,
+                },
+                viewport: PaneViewportSnapshot {
+                    at_bottom: vm.at_bottom,
+                    history_boundary: vm.history_boundary.into(),
+                    scrollback_rows_from_bottom: vm.scrollback_rows_from_bottom,
+                },
+                search: PaneSearchSnapshot {
+                    open: vm.search.open,
+                    case_sensitive: vm.search.case_sensitive,
+                    query: vm.search.query,
+                    match_total: u32::try_from(vm.search.total_matches).unwrap_or(u32::MAX),
+                    active_index: u32::try_from(vm.search.active_index_1based).unwrap_or(u32::MAX),
+                },
+            });
         }
 
-        let settings = self.inner.interactions.settings();
-        let secure = self.inner.interactions.secure_input_snapshot();
+        let settings = self.interactions().settings();
+        let secure = self.interactions().secure_input_snapshot();
 
         self.inner.store.update_workbench(|snap| {
-            if let Some(env_snap) = env_snap {
+            if let Some(env_snap) = observation.environment {
                 snap.connection.connection_state = env_snap.state_label.into();
                 snap.connection.environment_id = env_snap.environment_id.into();
                 snap.connection.daemon_pid = env_snap.daemon_pid;

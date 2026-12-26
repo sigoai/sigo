@@ -16,6 +16,7 @@ mod ports;
 mod projection;
 mod sidebar_chrome;
 mod slices;
+pub mod workbench;
 
 pub use coalesce::{
     FRAME_COALESCE_INTERVAL_MS, MetadataCoalescer, TITLE_COALESCE_INTERVAL_MS,
