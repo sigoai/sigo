@@ -1,4 +1,3 @@
-use super::history::{FileClosedHistoryStore, last_space_key, load_last_spaces, save_last_space};
 use super::row_actions::target_of;
 use super::{INPUT_REFUSED, LayoutController, METADATA_COALESCE_INTERVAL, PEEK_PANE_ID};
 use crate::runtime::RuntimeSpawner;
@@ -7,6 +6,9 @@ use crate::workbench::{ActiveCatalog, ConnectedCoreHandle};
 use sigo_environment_client::EnvironmentClient;
 use sigo_layout_client::{
     ClosedHistoryStore, LayoutClient, LayoutClientConfig, LayoutIntent, PeekControlMode,
+};
+use sigo_shell_client::layout::history::{
+    FileClosedHistoryStore, last_space_key, load_last_spaces, save_last_space,
 };
 use sigo_types::id::PaneId;
 use std::sync::Arc;

@@ -18,7 +18,7 @@ mod types;
 mod watch_hub;
 mod worktree_picker;
 
-pub use client::{LayoutClient, LayoutSceneView};
+pub use client::{LayoutClient, LayoutDividerDrag, LayoutSceneView};
 pub use file_actions::{
     FileActionError, FileActionPort, FileDestination, FileOnComputer, insert_file,
 };
