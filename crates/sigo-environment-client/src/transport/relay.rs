@@ -1359,7 +1359,7 @@ mod tests {
         ) -> impl Future<Output = Result<sigo_protocol::access::v1::ListDevicesResponse, Trailer>> + Send
         {
             std::future::ready(Ok(sigo_protocol::access::v1::ListDevicesResponse {
-                current_device_id: "dev-self".to_owned(),
+                current_device_id: "a".repeat(64),
                 ..Default::default()
             }))
         }
@@ -1709,7 +1709,7 @@ mod tests {
 
         // Signing out asks the Environment to revoke the device it sees, not one this side names.
         client2.end_own_trust().await.unwrap();
-        assert_eq!(*revoked.lock().unwrap(), ["dev-self"]);
+        assert_eq!(*revoked.lock().unwrap(), ["a".repeat(64)]);
         client2.shutdown().await;
     }
 
