@@ -162,6 +162,10 @@ impl WorktreeManager {
         may_control: bool,
     ) -> Result<RemoveWorktreeResponse, Trailer> {
         validate_id(&req.core_id, "core_id")?;
+        let core_id = req
+            .core_id
+            .parse()
+            .map_err(|_| invalid_req("Invalid core_id."))?;
         validate_id(&req.space_id, "space_id")?;
         if let Some(path) = &req.expected_path {
             validate_path(path, "expected_path")?;
@@ -173,10 +177,10 @@ impl WorktreeManager {
                 "Control permission is required to remove a worktree.",
             ));
         }
-        let Some((_, session)) = self.streams.find_core_session(&req.core_id).await else {
+        let Some((_, session)) = self.streams.find_core_session(&core_id).await else {
             for (_, _, session) in self.streams.live_core_sessions().await {
                 if let Ok(list) = session.machine_list().await
-                    && crate::layout::select_machine_by_id(&list.machines, &req.core_id).is_some()
+                    && crate::layout::select_machine_by_id(&list.machines, &core_id).is_some()
                 {
                     return Ok(
                         WorktreeRemoval::refused(WorktreeRemovalRefusal::RemoteMachine)
@@ -192,7 +196,7 @@ impl WorktreeManager {
         };
 
         // Opening and removing worktrees of one core take turns.
-        let lock = self.core_enter_lock(&req.core_id).await;
+        let lock = self.core_enter_lock(&core_id).await;
         let _guard = lock.lock().await;
 
         let snapshot = read_layout_doc(&session).await.map_err(|_| {
@@ -227,7 +231,7 @@ impl WorktreeManager {
             );
         }
 
-        let cwds = self.collect_terminal_cwds(&req.core_id, &session).await;
+        let cwds = self.collect_terminal_cwds(&core_id, &session).await;
         let places = space_places(snapshot.value.as_ref(), &cwds);
         let Some(place) = places.get(&req.space_id) else {
             return Ok(

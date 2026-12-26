@@ -1,5 +1,6 @@
 //! Shared resumable terminal stream state and core reader pump.
 
+use sigo_types::id::{DaemonId, StreamId};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
@@ -32,7 +33,7 @@ pub(crate) struct StreamInnerState {
 }
 
 pub(crate) struct SharedTerminalStream {
-    pub(crate) stream_id: String,
+    pub(crate) stream_id: StreamId,
     pub(crate) resume_scope: String,
     pub(crate) reference: TerminalReference,
     pub(crate) socket_path: PathBuf,
@@ -59,15 +60,15 @@ impl SharedTerminalStream {
         }
         Some(TerminalLandingRoute {
             socket_path: self.socket_path.clone(),
-            core_id: self.reference.core_id.clone(),
-            address: self.reference.address.clone(),
+            core_id: self.reference.core_id.try_id().ok()?,
+            address: self.reference.address.to_string(),
             pid,
             created_ms,
             machine: self.machine.clone(),
         })
     }
 
-    pub(crate) fn cursor_id(&self, daemon_id: &str) -> String {
+    pub(crate) fn cursor_id(&self, daemon_id: &DaemonId) -> String {
         encode_cursor_id(daemon_id, &self.stream_id, self.pty_identity())
     }
 

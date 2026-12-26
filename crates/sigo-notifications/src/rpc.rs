@@ -161,10 +161,8 @@ where
         caller: A::WorkbenchCtx,
         request: OpenInboxFromPushRequest,
     ) -> Result<OpenInboxFromPushResponse, Trailer> {
-        let device_id = caller
-            .session_id()
-            .strip_prefix("relay:")
-            .and_then(|raw| DeviceId::try_from(raw.to_owned()).ok());
+        let session = caller.session_id();
+        let device_id = session.device_id();
 
         let (delivery_id, explicit_target) = match request.target {
             Some(open_inbox_from_push_request::Target::DeliveryId(id)) => {
@@ -216,7 +214,7 @@ where
 
         let result = self
             .manager
-            .open_inbox(device_id.as_ref(), delivery_id.as_deref(), explicit_target)
+            .open_inbox(device_id, delivery_id.as_deref(), explicit_target)
             .await
             .map_err(|code| match code {
                 "delivery_unavailable" => Trailer::error(
@@ -306,24 +304,19 @@ impl NotificationsRpcService {
 
     fn register_push_now(
         &self,
-        relay_device_id: &str,
+        relay_device_id: &DeviceId,
         request: RegisterPushRequest,
     ) -> Result<RegisterPushResponse, Trailer> {
         let input = validate_register_push(request)?;
-        let device = DeviceId::try_from(relay_device_id.to_owned()).map_err(|_| {
-            Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "Invalid device identity.",
-            )
-        })?;
-        self.manager.register_push(&device, &input).map_err(|err| {
-            Trailer::error(
-                StatusCode::Internal,
-                codes::INVALID_REQUEST,
-                err.to_string(),
-            )
-        })?;
+        self.manager
+            .register_push(relay_device_id, &input)
+            .map_err(|err| {
+                Trailer::error(
+                    StatusCode::Internal,
+                    codes::INVALID_REQUEST,
+                    err.to_string(),
+                )
+            })?;
         Ok(RegisterPushResponse { registered: true })
     }
 }

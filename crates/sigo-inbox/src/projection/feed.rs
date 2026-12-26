@@ -1,5 +1,6 @@
 //! Shared core event feed application and cache flushing for the Agent projection.
 
+use sigo_types::id::CoreId;
 use std::collections::{HashMap, HashSet};
 
 use herdr_client::events::{CoreEventType, ForegroundChange};
@@ -131,7 +132,7 @@ impl AgentProjectionManager {
     )]
     async fn replace_host_snapshot(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         core_name: Option<String>,
         seq: u64,
         terminals: Vec<CoreTerminal>,
@@ -161,7 +162,7 @@ impl AgentProjectionManager {
         self.reproject_and_publish(origin).await;
     }
 
-    async fn remove_host(&self, core_id: &str) {
+    async fn remove_host(&self, core_id: &CoreId) {
         let removed = {
             let mut hosts = self.inner.hosts.lock_unpoisoned();
             hosts.remove(core_id).is_some()
@@ -174,7 +175,7 @@ impl AgentProjectionManager {
     async fn apply_event(
         &self,
         session: &CoreSession,
-        core_id: &str,
+        core_id: &CoreId,
         seq: u64,
         event_type: CoreEventType,
         address: String,
@@ -192,7 +193,7 @@ impl AgentProjectionManager {
                     host.machines
                         .iter()
                         .find(|m| m.name == machine_name && !m.id.is_empty())
-                        .map(|m| m.id.clone())
+                        .and_then(|m| m.id.parse().ok())
                 })
             });
             let _ = self.inner.doc_tx.send(DocInvalidatedEvent {

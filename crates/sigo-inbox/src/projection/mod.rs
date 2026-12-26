@@ -8,6 +8,9 @@ mod agent_rpc;
 mod feed;
 mod fresh;
 
+#[cfg(test)]
+use sigo_types::id::TerminalId;
+use sigo_types::id::{CoreId, EnvironmentId};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
@@ -59,14 +62,14 @@ type PublishListener = Arc<dyn Fn(&ProjectedInbox, ProjectionOrigin) + Send + Sy
 /// Document invalidation event fanned out from the shared per-core `events.subscribe` stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocInvalidatedEvent {
-    pub core_id: String,
+    pub core_id: CoreId,
     pub doc_name: String,
     pub version: Option<u64>,
     pub reason: DocInvalidationReason,
 }
 
 struct HostCoreState {
-    core_id: String,
+    core_id: CoreId,
     core_name: Option<String>,
     seq: u64,
     terminals: HashMap<String, TrackedTerminal>,
@@ -84,7 +87,7 @@ pub struct AgentProjectionManager {
 struct AgentProjectionInner {
     config: Config,
     core: Arc<dyn TerminalCorePort>,
-    hosts: StdMutex<HashMap<String, HostCoreState>>,
+    hosts: StdMutex<HashMap<CoreId, HostCoreState>>,
     projected: StdRwLock<Option<(ProjectedInbox, ProjectionOrigin)>>,
     publish_listeners: StdMutex<Vec<PublishListener>>,
     version_tx: watch::Sender<u64>,
@@ -149,7 +152,7 @@ impl AgentProjectionManager {
     }
 
     /// Returns the local Environment ID for this daemon.
-    pub async fn local_environment_id(&self) -> String {
+    pub async fn local_environment_id(&self) -> EnvironmentId {
         self.inner.core.local_environment_id().await
     }
 
@@ -160,7 +163,7 @@ impl AgentProjectionManager {
 
     /// Returns known terminal `cwd` values for `core_id` (preferring foreground cwd when present).
     /// Supports both local host cores and connected `hc machine` target `core_id`s.
-    pub fn terminal_cwds(&self, core_id: &str) -> HashMap<String, String> {
+    pub fn terminal_cwds(&self, core_id: &CoreId) -> HashMap<String, String> {
         let hosts = self.inner.hosts.lock_unpoisoned();
         let extract_cwd = |tracked: &TrackedTerminal| -> Option<String> {
             tracked
@@ -188,7 +191,7 @@ impl AgentProjectionManager {
             if let Some(machine) = host
                 .machines
                 .iter()
-                .find(|m| m.id == core_id && !m.name.is_empty())
+                .find(|m| m.id == core_id.as_str() && !m.name.is_empty())
             {
                 let prefix = format!("{}/", machine.name);
                 return host
@@ -256,13 +259,14 @@ impl AgentProjectionManager {
     fn build_core_terminals(&self) -> Vec<CoreTerminals> {
         struct MachineCandidate {
             order: usize,
-            source_core_id: String,
+            source_core_id: CoreId,
             machine: MachineView,
+            id: CoreId,
             terminals: Vec<CoreTerminal>,
         }
 
         let hosts = self.inner.hosts.lock_unpoisoned();
-        let mut seen_ids: HashSet<String> = HashSet::new();
+        let mut seen_ids: HashSet<CoreId> = HashSet::new();
         let mut targets: Vec<CoreTerminals> = Vec::new();
 
         for host in hosts.values() {
@@ -301,7 +305,9 @@ impl AgentProjectionManager {
                         m_terms.push(cloned);
                     }
                 }
+                let Ok(id) = machine.id.parse() else { continue };
                 candidates.push(MachineCandidate {
+                    id,
                     order,
                     source_core_id: host.core_id.clone(),
                     machine: machine.clone(),
@@ -319,24 +325,22 @@ impl AgentProjectionManager {
             let empty = i32::from(c.terminals.is_empty());
             conn + empty
         };
-        let mut chosen: HashMap<String, MachineCandidate> = HashMap::new();
+        let mut chosen: HashMap<CoreId, MachineCandidate> = HashMap::new();
         for c in candidates {
-            let replace = chosen
-                .get(&c.machine.id)
-                .is_none_or(|cur| rank(&c) < rank(cur));
+            let replace = chosen.get(&c.id).is_none_or(|cur| rank(&c) < rank(cur));
             if replace {
-                chosen.insert(c.machine.id.clone(), c);
+                chosen.insert(c.id.clone(), c);
             }
         }
         let mut chosen_list: Vec<MachineCandidate> = chosen.into_values().collect();
         chosen_list.sort_by_key(|c| c.order);
 
         for c in chosen_list {
-            if !seen_ids.insert(c.machine.id.clone()) {
+            if !seen_ids.insert(c.id.clone()) {
                 continue;
             }
             targets.push(CoreTerminals {
-                core_id: c.machine.id,
+                core_id: c.id,
                 core_name: None,
                 terminals: c.terminals,
                 placed: None,
@@ -432,8 +436,8 @@ mod lazy_feed_tests {
     }
 
     impl TerminalCorePort for CountingCorePort {
-        fn local_environment_id(&self) -> BoxFuture<'_, String> {
-            Box::pin(async move { "env-test".to_owned() })
+        fn local_environment_id(&self) -> BoxFuture<'_, EnvironmentId> {
+            Box::pin(async move { "env-test".parse().unwrap() })
         }
         fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
             Box::pin(async { Vec::new() })
@@ -443,13 +447,13 @@ mod lazy_feed_tests {
         }
         fn find_core_session<'a>(
             &'a self,
-            _core_id: &'a str,
+            _core_id: &'a CoreId,
         ) -> BoxFuture<'a, Option<CoreSessionRef>> {
             Box::pin(async { None })
         }
         fn subscribe_core_feed(
             &self,
-            _environment_id: String,
+            _environment_id: EnvironmentId,
             _shutdown: watch::Receiver<bool>,
         ) -> BoxFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>> {
             self.subscriptions.fetch_add(1, Ordering::SeqCst);
@@ -458,8 +462,8 @@ mod lazy_feed_tests {
         }
         fn is_machine_target<'a>(
             &'a self,
-            _core_id: &'a str,
-            _terminal_id: &'a str,
+            _core_id: &'a CoreId,
+            _terminal_id: &'a TerminalId,
         ) -> BoxFuture<'a, bool> {
             Box::pin(async { false })
         }
@@ -473,7 +477,7 @@ mod lazy_feed_tests {
         let port = Arc::new(CountingCorePort {
             subscriptions: AtomicUsize::new(0),
         });
-        let config = Config::new("env-test", &dir, TaskTracker::new());
+        let config = Config::new("env-test".parse().unwrap(), &dir, TaskTracker::new());
         let agents =
             AgentProjectionManager::new(config.clone(), Arc::<CountingCorePort>::clone(&port));
         let (stop_tx, stop_rx) = watch::channel(false);

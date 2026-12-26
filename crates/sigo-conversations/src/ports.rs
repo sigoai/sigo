@@ -1,8 +1,6 @@
 //! What the Conversations domain needs from the Host daemon (ADR-0082 section 3).
 
-use std::any::Any;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_types::BoxFuture;
@@ -71,11 +69,15 @@ pub trait InboxPort: Send + Sync {
     fn answering<'a>(
         &'a self,
         terminal: &'a TerminalRef,
-        session_id: &'a str,
+        session_id: &'a sigo_types::id::WorkbenchSession,
     ) -> BoxFuture<'a, Box<dyn Send + 'a>>;
 
     /// This device typed into the terminal.
-    fn typed<'a>(&'a self, terminal: &'a TerminalRef, session_id: &'a str) -> BoxFuture<'a, ()>;
+    fn typed<'a>(
+        &'a self,
+        terminal: &'a TerminalRef,
+        session_id: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, ()>;
 
     /// This device answered the request the terminal has waited on since `blocked_at`.
     fn answered<'a>(
@@ -83,22 +85,28 @@ pub trait InboxPort: Send + Sync {
         terminal: &'a TerminalRef,
         turn: u64,
         blocked_at: u64,
-        session_id: &'a str,
+        session_id: &'a sigo_types::id::WorkbenchSession,
     ) -> BoxFuture<'a, ()>;
 }
 
 /// What the device behind a session may do, and its name.
 pub trait AccessPort: Send + Sync {
-    fn may_type<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, bool>;
+    fn may_type<'a>(
+        &'a self,
+        session_id: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, bool>;
     /// As people know it: "MacBook Pro". Empty when it has none.
-    fn device_name<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, String>;
+    fn device_name<'a>(
+        &'a self,
+        session_id: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, String>;
 }
 
 /// Host-side native caller attribution input (daemon adapter).
 pub trait CallerContextPort: Send + Sync {
     fn native_caller_input(
         &self,
-        peer: Arc<dyn Any + Send + Sync>,
+        peer: sigo_types::peer::PeerCredentials,
     ) -> BoxFuture<'_, NativeCallerInput>;
 }
 

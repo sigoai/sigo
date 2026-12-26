@@ -26,6 +26,7 @@ pub(crate) fn make_test_wiring(state_dir: &Path) -> Arc<DaemonWiring> {
     let access = daemon_access(state_dir);
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
         "env-test".to_owned(),
+        "This computer".to_owned(),
         state_dir,
         &streams,
         SupervisionRegistry::new(),

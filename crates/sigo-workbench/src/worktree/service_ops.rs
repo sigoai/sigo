@@ -13,6 +13,7 @@ use super::{
     resolve_or_create_branch_checkout, space_places, validate_id, validate_path,
     verify_git_checkout,
 };
+use sigo_types::id::CoreId;
 
 impl WorktreeManager {
     pub fn new(config: Config, streams: TerminalStreams, layout: LayoutManager) -> Self {
@@ -28,7 +29,7 @@ impl WorktreeManager {
         }
     }
 
-    pub(super) async fn core_enter_lock(&self, core_id: &str) -> Arc<Mutex<()>> {
+    pub(super) async fn core_enter_lock(&self, core_id: &CoreId) -> Arc<Mutex<()>> {
         let mut guard = self.enter_locks.lock().await;
         Arc::clone(
             guard
@@ -43,6 +44,10 @@ impl WorktreeManager {
         req: GetWorktreeCatalogRequest,
     ) -> Result<GetWorktreeCatalogResponse, Trailer> {
         validate_id(&req.core_id, "core_id")?;
+        let core_id = req
+            .core_id
+            .parse()
+            .map_err(|_| invalid_req("Invalid core_id."))?;
         validate_id(&req.space_id, "space_id")?;
         if let Some(ref src) = req.source {
             validate_path(&src.common_dir, "source.common_dir")?;
@@ -54,7 +59,7 @@ impl WorktreeManager {
             return Err(invalid_req("Invalid branch."));
         }
 
-        let Some((_, session)) = self.streams.find_core_session(&req.core_id).await else {
+        let Some((_, session)) = self.streams.find_core_session(&core_id).await else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
                 codes::CORE_UNAVAILABLE,
@@ -69,7 +74,7 @@ impl WorktreeManager {
                 "Could not read layout document.",
             )
         })?;
-        let cwds = self.collect_terminal_cwds(&req.core_id, &session).await;
+        let cwds = self.collect_terminal_cwds(&core_id, &session).await;
         let places = space_places(snapshot.value.as_ref(), &cwds);
         let Some(source_cwd) = places.get(&req.space_id) else {
             return Err(Trailer::error(
@@ -185,6 +190,10 @@ impl WorktreeManager {
         may_control: bool,
     ) -> Result<EnterWorktreeResponse, Trailer> {
         validate_id(&req.core_id, "core_id")?;
+        let core_id = req
+            .core_id
+            .parse()
+            .map_err(|_| invalid_req("Invalid core_id."))?;
         validate_id(&req.space_id, "space_id")?;
         let Some(source_proto) = req.source else {
             return Err(invalid_req("Missing source."));
@@ -218,7 +227,7 @@ impl WorktreeManager {
             }
         }
 
-        let Some((_, session)) = self.streams.find_core_session(&req.core_id).await else {
+        let Some((_, session)) = self.streams.find_core_session(&core_id).await else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
                 codes::CORE_UNAVAILABLE,
@@ -226,7 +235,7 @@ impl WorktreeManager {
             ));
         };
 
-        let lock = self.core_enter_lock(&req.core_id).await;
+        let lock = self.core_enter_lock(&core_id).await;
         let _guard = lock.lock().await;
 
         let initial_snapshot = read_layout_doc(&session).await.map_err(|_| {
@@ -236,7 +245,7 @@ impl WorktreeManager {
                 "Could not read layout document.",
             )
         })?;
-        let initial_cwds = self.collect_terminal_cwds(&req.core_id, &session).await;
+        let initial_cwds = self.collect_terminal_cwds(&core_id, &session).await;
         let initial_places = space_places(initial_snapshot.value.as_ref(), &initial_cwds);
         let Some(source_cwd) = initial_places.get(&req.space_id) else {
             return Err(Trailer::error(
@@ -304,9 +313,12 @@ impl WorktreeManager {
             }
         };
 
-        let id = deterministic_worktree_intent_id(&req.core_id, &source.common_dir, &target_path);
+        let id =
+            deterministic_worktree_intent_id(core_id.as_str(), &source.common_dir, &target_path)
+                .parse()
+                .map_err(|_| invalid_req("Invalid worktree intent."))?;
         let ids = layout_ids(&id);
-        let launch_key = (req.core_id.clone(), id.clone());
+        let launch_key = (core_id.clone(), id.clone());
 
         for _attempt in 0..5 {
             let snapshot = read_layout_doc(&session).await.map_err(|_| {
@@ -316,7 +328,7 @@ impl WorktreeManager {
                     "Could not read layout document.",
                 )
             })?;
-            let cwds = self.collect_terminal_cwds(&req.core_id, &session).await;
+            let cwds = self.collect_terminal_cwds(&core_id, &session).await;
             let places = space_places(snapshot.value.as_ref(), &cwds);
             let mut single_path = HashSet::new();
             single_path.insert(target_path.clone());
@@ -369,8 +381,8 @@ impl WorktreeManager {
             let recovered = recover_worktree_terminal(
                 &session,
                 snapshot.value.as_ref(),
-                &ids.space_id,
-                &ids.tab_id,
+                ids.space_id.as_str(),
+                ids.tab_id.as_str(),
                 &verified_path,
             )
             .await?;
@@ -386,8 +398,8 @@ impl WorktreeManager {
                     ));
                 }
                 let mut labels = BTreeMap::new();
-                labels.insert(HERDR_SPACE_LABEL.to_owned(), ids.space_id.clone());
-                labels.insert(HERDR_TAB_LABEL.to_owned(), ids.tab_id.clone());
+                labels.insert(HERDR_SPACE_LABEL.to_owned(), ids.space_id.to_string());
+                labels.insert(HERDR_TAB_LABEL.to_owned(), ids.tab_id.to_string());
                 labels.insert(HERDR_SEEN_LABEL.to_owned(), "0".to_owned());
                 let params = TerminalRunParams {
                     argv: Some(vec![login_shell(), "-l".to_owned()]),
@@ -470,9 +482,13 @@ impl WorktreeManager {
                         version: res.version,
                         value: Some(after_doc),
                     };
-                    self.layout.notify(&req.core_id, committed.clone());
+                    self.layout.notify(&core_id, committed.clone());
                     self.uncertain_launches.lock().await.remove(&launch_key);
-                    return build_enter_response(ids.space_id, verified_path, &committed);
+                    return build_enter_response(
+                        ids.space_id.into_inner(),
+                        verified_path,
+                        &committed,
+                    );
                 }
                 // A conflict retries the loop with a fresh snapshot.
                 Err(err) if err.is_conflict() => {

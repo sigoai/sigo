@@ -230,7 +230,7 @@ fn locked_herdr_app_sample_document_round_trips_all_untouched_fields_byte_for_by
         Some(&before),
         12,
         &LayoutIntent::Rename {
-            space_id: "sp-remote".into(),
+            space_id: "sp-remote".parse().unwrap(),
             tab_id: None,
             name: "Build Box v2".into(),
         },

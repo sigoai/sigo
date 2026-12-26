@@ -4,6 +4,7 @@
 //! keeps every original ID, weight, title, and unknown field. It never shows a terminal twice unless
 //! that was already so at the close, and never brings back a terminal that has exited.
 
+use sigo_types::id::{LayoutIntentId, PaneId, SpaceId, TabId};
 use std::collections::HashSet;
 
 use serde_json::Value;
@@ -16,10 +17,10 @@ use super::{
 /// One closed pane or tab to put back.
 #[derive(Clone, Debug)]
 pub struct RestoreClosed<'a> {
-    pub id: &'a str,
+    pub id: &'a LayoutIntentId,
     pub closed_space: &'a Value,
     /// The closed pane; `None` when the whole Tab was closed.
-    pub pane_id: Option<&'a str>,
+    pub pane_id: Option<&'a PaneId>,
     pub space_index: usize,
     pub tab_index: usize,
     /// Closed terminals that other panes were already showing.
@@ -30,9 +31,9 @@ pub struct RestoreClosed<'a> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RestoredPlace {
-    pub space_id: String,
-    pub tab_id: String,
-    pub pane_id: String,
+    pub space_id: SpaceId,
+    pub tab_id: TabId,
+    pub pane_id: PaneId,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,13 +57,13 @@ pub fn restore_closed(
     request: &RestoreClosed<'_>,
 ) -> Option<RestoreOutcome> {
     let mut document = current.cloned().unwrap_or_else(empty_layout_document);
-    let space_id = node_id(request.closed_space)?.to_owned();
+    let space_id: SpaceId = node_id(request.closed_space)?.parse().ok()?;
     let closed_tab = children_of(request.closed_space, "tabs")?.first()?;
-    let tab_id = node_id(closed_tab)?.to_owned();
+    let tab_id: TabId = node_id(closed_tab)?.parse().ok()?;
     let closed_root = closed_tab.get("root")?;
 
     let replayed = match request.pane_id {
-        Some(pane_id) => find_place(&document, |node| node_id(node) == Some(pane_id)),
+        Some(pane_id) => find_place(&document, |node| node_id(node) == Some(pane_id.as_str())),
         None => tab_place(&document, &space_id, &tab_id),
     };
     if let Some(place) = replayed {
@@ -88,7 +89,7 @@ pub fn restore_closed(
     let kept = filter_tree(closed_root, &mut |node| {
         if request
             .pane_id
-            .is_some_and(|pane_id| node_id(node) != Some(pane_id))
+            .is_some_and(|pane_id| node_id(node) != Some(pane_id.as_str()))
         {
             return false;
         }
@@ -105,7 +106,10 @@ pub fn restore_closed(
         }
         true
     });
-    let first = kept.as_ref().and_then(first_pane).map(ToOwned::to_owned);
+    let first = kept
+        .as_ref()
+        .and_then(first_pane)
+        .and_then(|id| id.parse().ok());
     let (Some(kept), Some(pane_id)) = (kept, first) else {
         let place = duplicate
             .and_then(|address| find_place(&document, |node| terminal_of(node) == Some(&address)));
@@ -126,10 +130,13 @@ pub fn restore_closed(
     if let Some(tab) = find_tab_mut(&mut document, &place.space_id, &place.tab_id) {
         // Only a closed pane gets here: a Tab that still exists was answered above.
         let root = tab.get_mut("root")?;
-        if !graft(root, closed_root, &place.pane_id) {
+        if !graft(root, closed_root, place.pane_id.as_str()) {
             let tab_id = layout_ids(request.id).tab_id;
-            let tab = new_tab(&tab_id, find_node(&kept, &place.pane_id)?);
-            let space = find_by_id_mut(children_of_mut(&mut document, "spaces")?, &place.space_id)?;
+            let tab = new_tab(tab_id.as_str(), find_node(&kept, place.pane_id.as_str())?);
+            let space = find_by_id_mut(
+                children_of_mut(&mut document, "spaces")?,
+                place.space_id.as_str(),
+            )?;
             children_of_mut(space, "tabs")?.push(tab);
             place.tab_id = tab_id;
             moved = true;
@@ -138,7 +145,7 @@ pub fn restore_closed(
         let mut tab = closed_tab.clone();
         tab.as_object_mut()?.insert("root".into(), kept);
         let spaces = children_of_mut(&mut document, "spaces")?;
-        if let Some(space) = find_by_id_mut(spaces, &place.space_id) {
+        if let Some(space) = find_by_id_mut(spaces, place.space_id.as_str()) {
             let tabs = children_of_mut(space, "tabs")?;
             tabs.insert(request.tab_index.min(tabs.len()), tab);
         } else {
@@ -235,9 +242,9 @@ fn find_place(document: &Value, matches: impl Fn(&Value) -> bool) -> Option<Rest
         for tab in children_of(space, "tabs").into_iter().flatten() {
             if let Some(pane_id) = tab.get("root").and_then(|root| find_leaf(root, &matches)) {
                 return Some(RestoredPlace {
-                    space_id: node_id(space)?.to_owned(),
-                    tab_id: node_id(tab)?.to_owned(),
-                    pane_id: pane_id.to_owned(),
+                    space_id: node_id(space)?.parse().ok()?,
+                    tab_id: node_id(tab)?.parse().ok()?,
+                    pane_id: pane_id.parse().ok()?,
                 });
             }
         }
@@ -245,12 +252,12 @@ fn find_place(document: &Value, matches: impl Fn(&Value) -> bool) -> Option<Rest
     None
 }
 
-fn tab_place(document: &Value, space_id: &str, tab_id: &str) -> Option<RestoredPlace> {
+fn tab_place(document: &Value, space_id: &SpaceId, tab_id: &TabId) -> Option<RestoredPlace> {
     let root = super::find_tab_root(document, space_id, tab_id)?;
     Some(RestoredPlace {
-        space_id: space_id.to_owned(),
-        tab_id: tab_id.to_owned(),
-        pane_id: first_pane(root)?.to_owned(),
+        space_id: space_id.clone(),
+        tab_id: tab_id.clone(),
+        pane_id: first_pane(root)?.parse().ok()?,
     })
 }
 
@@ -367,13 +374,13 @@ mod tests {
         let mut closed = document["spaces"][space].clone();
         let closed_tab = closed["tabs"][tab].clone();
         closed["tabs"] = json!([closed_tab]);
-        let space_id = node_id(&closed).unwrap().to_owned();
-        let tab_id = node_id(&closed["tabs"][0]).unwrap().to_owned();
+        let space_id = node_id(&closed).unwrap().parse().unwrap();
+        let tab_id = node_id(&closed["tabs"][0]).unwrap().parse().unwrap();
         let intent = match pane {
             Some(pane_id) => LayoutIntent::ClosePane {
                 space_id,
                 tab_id,
-                pane_id: pane_id.to_owned(),
+                pane_id: pane_id.parse().unwrap(),
                 disposition: None,
             },
             None => LayoutIntent::CloseTab {
@@ -400,9 +407,13 @@ mod tests {
         restore_closed(
             Some(current),
             &RestoreClosed {
-                id: ID,
+                id: &ID.parse().unwrap(),
                 closed_space: &closed.space,
-                pane_id: closed.pane_id.as_deref(),
+                pane_id: closed
+                    .pane_id
+                    .as_ref()
+                    .map(|id| id.parse().unwrap())
+                    .as_ref(),
                 space_index: closed.space_index,
                 tab_index: closed.tab_index,
                 shared_terminals: &shared,
@@ -469,7 +480,7 @@ mod tests {
             panic!("expected restored");
         };
         assert!(moved);
-        assert_eq!(place.pane_id, "p3");
+        assert_eq!(place.pane_id.as_str(), "p3");
         assert_eq!(terminals, ["t3"]);
         let tabs = document["spaces"][0]["tabs"].as_array().unwrap();
         assert_eq!(tabs.len(), 3);
@@ -509,9 +520,9 @@ mod tests {
             .unwrap()
             .push(json!({ "id": "p8", "type": "block", "content": { "terminal": "t3" } }));
         let place = RestoredPlace {
-            space_id: "sp2".into(),
-            tab_id: "tb3".into(),
-            pane_id: "p8".into(),
+            space_id: "sp2".parse().unwrap(),
+            tab_id: "tb3".parse().unwrap(),
+            pane_id: "p8".parse().unwrap(),
         };
         assert_eq!(
             undo(&closed, &current, &[], &[]),
@@ -543,10 +554,10 @@ mod tests {
             (Up, "column", "new"),
         ] {
             let intent = LayoutIntent::SplitPane {
-                id: ID.to_owned(),
-                space_id: "sp1".into(),
-                tab_id: "tb1".into(),
-                pane_id: "p2".into(),
+                id: ID.parse().unwrap(),
+                space_id: "sp1".parse().unwrap(),
+                tab_id: "tb1".parse().unwrap(),
+                pane_id: "p2".parse().unwrap(),
                 terminal: "new".into(),
                 direction,
                 title: None,

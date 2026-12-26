@@ -33,7 +33,7 @@ impl TerminalStreams {
                 error_code: "terminal_unavailable".to_owned(),
             };
         };
-        if reference.environment_id != self.local_environment_id().await
+        if reference.environment_id != self.local_environment_id().await.as_str()
             || reference.terminal_id.contains('/')
         {
             return SendInputResponse {
@@ -41,7 +41,13 @@ impl TerminalStreams {
                 error_code: "terminal_unavailable".to_owned(),
             };
         }
-        let Some((_, session)) = self.find_core(&reference.core_id).await else {
+        let Ok(core_id) = reference.core_id.parse() else {
+            return SendInputResponse {
+                accepted: false,
+                error_code: "core_unavailable".to_owned(),
+            };
+        };
+        let Some((_, session)) = self.find_core(&core_id).await else {
             return SendInputResponse {
                 accepted: false,
                 error_code: "core_unavailable".to_owned(),
@@ -136,13 +142,16 @@ impl TerminalStreams {
         let Some(reference) = req.reference else {
             return err_resp("terminal_unavailable");
         };
-        if reference.environment_id != self.local_environment_id().await
+        if reference.environment_id != self.local_environment_id().await.as_str()
             || reference.terminal_id.contains('/')
             || req.argv.is_empty()
         {
             return err_resp("terminal_unavailable");
         }
-        let Some((_, session)) = self.find_core(&reference.core_id).await else {
+        let Ok(core_id) = reference.core_id.parse() else {
+            return err_resp("core_unavailable");
+        };
+        let Some((_, session)) = self.find_core(&core_id).await else {
             return err_resp("core_unavailable");
         };
         let term = match session.terminal_get(&reference.terminal_id).await {
@@ -233,7 +242,7 @@ impl TerminalStreams {
     pub async fn evict_resume_scope(&self, resume_scope: &str) {
         let evicted: Vec<Arc<SharedTerminalStream>> = {
             let mut map = self.inner.streams.lock().await;
-            let keys: Vec<String> = map
+            let keys: Vec<sigo_types::id::StreamId> = map
                 .iter()
                 .filter(|(_, s)| s.resume_scope == resume_scope)
                 .map(|(k, _)| k.clone())

@@ -612,6 +612,9 @@ pub async fn start_daemon_speaking(
     let environment_id = streams.local_environment_id().await;
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
         environment_id.clone(),
+        sigo_host_core::EnvironmentStore::new(&options.state_dir)
+            .computer_name()
+            .await,
         &options.state_dir,
         &streams,
         supervision.clone(),

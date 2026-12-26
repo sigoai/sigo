@@ -19,6 +19,7 @@ use super::{
     settled_response, space_places, strip_machine_address, terminal_created_response, validate_id,
     watch, write_layout_doc,
 };
+use sigo_types::id::{CoreId, LayoutIntentId};
 
 // Assigned at launch so terminal.list can identify a specific dispatch after reply loss.
 const CREATE_LAUNCH_LABEL: &str = "sigo.create-launch";
@@ -61,7 +62,7 @@ impl LayoutManager {
     }
 
     /// Push a freshly committed snapshot into any active watch feed for `core_id`.
-    pub fn notify(&self, core_id: &str, snapshot: VersionedSnapshot) {
+    pub fn notify(&self, core_id: &CoreId, snapshot: VersionedSnapshot) {
         let feed = self.feeds.lock_unpoisoned().get(core_id).cloned();
         if let Some(feed) = feed {
             feed.publish(snapshot);
@@ -70,7 +71,7 @@ impl LayoutManager {
 
     pub(super) fn subscribe_core(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         fresh: VersionedSnapshot,
         machine_target: bool,
     ) -> FeedSubscription {
@@ -168,7 +169,7 @@ impl LayoutManager {
 
     pub(super) async fn resolve_layout_target(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
     ) -> Option<(CoreSession, Option<String>)> {
         if let Some((_, session)) = self.streams.find_core_session(core_id).await {
             return Some((session, None));
@@ -192,7 +193,7 @@ impl LayoutManager {
 
     pub(super) async fn read_core_layout_snapshot(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
     ) -> Result<VersionedSnapshot, CoreError> {
         let Some((session, on)) = self.resolve_layout_target(core_id).await else {
             return Err(CoreError::Protocol(
@@ -205,12 +206,19 @@ impl LayoutManager {
     /// Handles `LayoutService/ReadLayout`.
     pub async fn read_layout(&self, req: ReadLayoutRequest) -> Result<ReadLayoutResponse, Trailer> {
         validate_id(&req.core_id, "core_id")?;
+        let core_id = req
+            .core_id
+            .parse()
+            .map_err(|_| invalid_req("Invalid core_id."))?;
         let create_proof = if let Some(id) = req.create_operation_id {
             validate_id(&id, "create_operation_id")?;
+            let id: LayoutIntentId = id
+                .parse()
+                .map_err(|_| invalid_req("Invalid create_operation_id."))?;
             let progress = self
                 .creates
                 .lock_unpoisoned()
-                .get(&(req.core_id.clone(), id.clone()))
+                .get(&(core_id.clone(), id.clone()))
                 .cloned();
             match progress {
                 Some(CreateProgress::Launched(binding)) => Some((id, binding)),
@@ -219,7 +227,7 @@ impl LayoutManager {
         } else {
             None
         };
-        let Some((session, on)) = self.resolve_layout_target(&req.core_id).await else {
+        let Some((session, on)) = self.resolve_layout_target(&core_id).await else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
                 codes::CORE_UNAVAILABLE,
@@ -230,7 +238,7 @@ impl LayoutManager {
         let snapshot = read_layout_doc(&session, on.as_deref())
             .await
             .map_err(|err| map_layout_core_error(&err))?;
-        let cwds = self.config.agent_projection.terminal_cwds(&req.core_id);
+        let cwds = self.config.agent_projection.terminal_cwds(&core_id);
         let places = space_places(snapshot.value.as_ref(), &cwds);
         let (repositories_json, pending_repositories) = if on.is_some() {
             (HashMap::new(), Vec::new())
@@ -246,7 +254,7 @@ impl LayoutManager {
         {
             Some(sigo_protocol::layout::v1::VerifiedCreatePlacement {
                 operation_id,
-                pane_id: position.pane_id,
+                pane_id: position.pane_id.into_inner(),
                 terminal_id: binding.address,
             })
         } else {
@@ -271,9 +279,13 @@ impl LayoutManager {
         state_dir: Option<&Path>,
     ) -> Result<EditLayoutResponse, Trailer> {
         validate_id(&req.core_id, "core_id")?;
+        let core_id = req
+            .core_id
+            .parse()
+            .map_err(|_| invalid_req("Invalid core_id."))?;
         let parsed = parse_proto_intent(req.intent)?;
 
-        let Some((session, on)) = self.resolve_layout_target(&req.core_id).await else {
+        let Some((session, on)) = self.resolve_layout_target(&core_id).await else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
                 codes::CORE_UNAVAILABLE,
@@ -298,7 +310,7 @@ impl LayoutManager {
                     .spawn(async move {
                         manager
                             .run_create_operation(
-                                &req.core_id,
+                                &core_id,
                                 &session,
                                 on.as_deref(),
                                 req.version,
@@ -311,14 +323,8 @@ impl LayoutManager {
                     .map_err(|_| launch_outcome_unknown())?
             }
             ParsedIntent::RestoreClosed(restore) => {
-                self.handle_restore_closed(
-                    &req.core_id,
-                    &session,
-                    on.as_deref(),
-                    req.version,
-                    restore,
-                )
-                .await
+                self.handle_restore_closed(&core_id, &session, on.as_deref(), req.version, restore)
+                    .await
             }
             ParsedIntent::EndIfIdle(intent) => {
                 if !may_control {
@@ -328,7 +334,7 @@ impl LayoutManager {
                         "Control permission is required to end terminals.",
                     ));
                 }
-                self.handle_end_if_idle(&req.core_id, &session, on.as_deref(), req.version, intent)
+                self.handle_end_if_idle(&core_id, &session, on.as_deref(), req.version, intent)
                     .await
             }
             ParsedIntent::CollapseFinishedShell {
@@ -375,7 +381,7 @@ impl LayoutManager {
                     }
                     Err(err) => return Err(map_layout_core_error(&err)),
                 }
-                self.apply_standard_edit(&req.core_id, &session, on, before, intent, None)
+                self.apply_standard_edit(&core_id, &session, on, before, intent, None)
                     .await
             }
             ParsedIntent::Standard { intent, closing } => {
@@ -387,7 +393,7 @@ impl LayoutManager {
                     ));
                 }
                 self.handle_standard_edit(
-                    &req.core_id,
+                    &core_id,
                     &session,
                     on.as_deref(),
                     req.version,
@@ -403,7 +409,7 @@ impl LayoutManager {
     /// the user asks, because core does not announce what a terminal starts to run.
     async fn handle_end_if_idle(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         session: &CoreSession,
         on: Option<&str>,
         expected_version: u64,
@@ -449,7 +455,7 @@ impl LayoutManager {
     /// when core says so; if core cannot answer, nothing is written and the client may try again.
     async fn handle_restore_closed(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         session: &CoreSession,
         on: Option<&str>,
         expected_version: u64,
@@ -482,7 +488,7 @@ impl LayoutManager {
             &RestoreClosed {
                 id: &restore.id,
                 closed_space: &restore.closed_space,
-                pane_id: restore.pane_id.as_deref(),
+                pane_id: restore.pane_id.as_ref(),
                 space_index: restore.space_index,
                 tab_index: restore.tab_index,
                 shared_terminals: &restore.shared_terminals,
@@ -512,9 +518,9 @@ impl LayoutManager {
                     &before,
                     false,
                     Some(LayoutRestored {
-                        space_id: place.space_id,
-                        tab_id: place.tab_id,
-                        pane_id: place.pane_id,
+                        space_id: place.space_id.into_inner(),
+                        tab_id: place.tab_id.into_inner(),
+                        pane_id: place.pane_id.into_inner(),
                         moved: false,
                         already_open: true,
                         exited: u32::try_from(exited).unwrap_or(u32::MAX),
@@ -547,8 +553,8 @@ impl LayoutManager {
         };
         for address in &terminals {
             let labels = BTreeMap::from([
-                (HERDR_SPACE_LABEL.to_owned(), place.space_id.clone()),
-                (HERDR_TAB_LABEL.to_owned(), place.tab_id.clone()),
+                (HERDR_SPACE_LABEL.to_owned(), place.space_id.to_string()),
+                (HERDR_TAB_LABEL.to_owned(), place.tab_id.to_string()),
             ]);
             // Labels only help other clients place the terminal; the layout is already correct.
             let _ = tokio::time::timeout(
@@ -562,9 +568,9 @@ impl LayoutManager {
             &snapshot,
             false,
             Some(LayoutRestored {
-                space_id: place.space_id,
-                tab_id: place.tab_id,
-                pane_id: place.pane_id,
+                space_id: place.space_id.into_inner(),
+                tab_id: place.tab_id.into_inner(),
+                pane_id: place.pane_id.into_inner(),
                 moved,
                 already_open: false,
                 exited: u32::try_from(exited).unwrap_or(u32::MAX),
@@ -574,7 +580,7 @@ impl LayoutManager {
 
     pub(super) async fn handle_standard_edit(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         session: &CoreSession,
         on: Option<&str>,
         expected_version: u64,
@@ -594,7 +600,7 @@ impl LayoutManager {
 
     async fn apply_standard_edit(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         session: &CoreSession,
         on: Option<&str>,
         before: VersionedSnapshot,
@@ -704,7 +710,7 @@ impl LayoutManager {
 
     async fn run_create_operation(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         session: &CoreSession,
         on: Option<&str>,
         expected_version: u64,
@@ -771,7 +777,7 @@ impl LayoutManager {
 
     async fn find_create_launch(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         token: &str,
     ) -> Option<(CreateBinding, String)> {
         tokio::time::timeout(Duration::from_secs(3), async {
@@ -798,7 +804,7 @@ impl LayoutManager {
                     !list
                         .machines
                         .iter()
-                        .any(|machine| machine.id == core_id && &machine.name == name)
+                        .any(|machine| machine.id == core_id.as_str() && &machine.name == name)
                 }) {
                     continue;
                 }
@@ -849,8 +855,8 @@ impl LayoutManager {
 
     async fn reconcile_create_placement(
         &self,
-        core_id: &str,
-        intent_id: &str,
+        core_id: &CoreId,
+        intent_id: &LayoutIntentId,
         binding: &CreateBinding,
     ) -> Result<EditLayoutResponse, Trailer> {
         let settled = tokio::time::timeout(Duration::from_secs(3), async {
@@ -890,7 +896,7 @@ impl LayoutManager {
     #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     async fn handle_create_terminal(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         session: &CoreSession,
         on: Option<&str>,
         expected_version: u64,
@@ -1046,8 +1052,8 @@ impl LayoutManager {
         };
 
         let mut labels = BTreeMap::new();
-        labels.insert(HERDR_SPACE_LABEL.to_owned(), target_space_id);
-        labels.insert(HERDR_TAB_LABEL.to_owned(), target_tab_id);
+        labels.insert(HERDR_SPACE_LABEL.to_owned(), target_space_id.to_string());
+        labels.insert(HERDR_TAB_LABEL.to_owned(), target_tab_id.to_string());
         labels.insert(HERDR_SEEN_LABEL.to_owned(), "0".to_owned());
         if matches!(req.run, ParsedTerminalLaunch::Shell) {
             labels.insert(
@@ -1056,7 +1062,7 @@ impl LayoutManager {
             );
             labels.insert(
                 crate::shell_completion::LAUNCH_PANE_LABEL.to_owned(),
-                ids.pane_id.clone(),
+                ids.pane_id.to_string(),
             );
         }
         if let Some(ref name) = req.name
@@ -1285,7 +1291,7 @@ impl LayoutManager {
         Ok(rejected_response("placement_conflict"))
     }
 
-    async fn reclaim_unplaced_create(&self, core_id: &str, binding: &CreateBinding) {
+    async fn reclaim_unplaced_create(&self, core_id: &CoreId, binding: &CreateBinding) {
         let address = &binding.address;
         // Only callers with a definite placement failure enter here. Re-resolve the permanent
         // core before releasing the PTY and give a concurrently placed terminal priority.

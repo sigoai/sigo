@@ -188,7 +188,7 @@ struct StoreState {
 struct InboxMarksInner {
     config: Config,
     db_path: PathBuf,
-    environment_id: String,
+    environment_id: sigo_types::id::EnvironmentId,
     snooze_ms: u64,
     supervision: SupervisionRegistry,
     state: Mutex<StoreState>,
@@ -537,7 +537,7 @@ impl InboxMarksStore {
             let entry = entries_by_terminal.get(&key).copied();
             let gone = entry.is_none()
                 && TerminalReference::try_new(
-                    self.inner.environment_id.clone(),
+                    self.inner.environment_id.to_string(),
                     row.core_id.clone(),
                     row.address.clone(),
                 )
@@ -759,9 +759,9 @@ mod tests {
 
     fn projected_from(terminals: Vec<CoreTerminal>) -> ProjectedInbox {
         project_inbox(
-            "env-1",
+            &"env-1".parse().unwrap(),
             &[CoreTerminals {
-                core_id: "core-1".to_owned(),
+                core_id: "core-1".parse().unwrap(),
                 core_name: None,
                 terminals,
                 placed: None,
@@ -775,8 +775,11 @@ mod tests {
         let dir = temp_dir("read-id");
         let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
         let store = InboxMarksStore::with_snooze_ms(
-            Config::new("env-1", &dir, TaskTracker::new())
-                .with_clock(Arc::<FakeClock>::clone(&clock)),
+            Config::new("env-1".parse().unwrap(), &dir, TaskTracker::new()).with_clock(Arc::<
+                FakeClock,
+            >::clone(
+                &clock
+            )),
             SupervisionRegistry::new(),
             60_000,
         );
@@ -813,8 +816,11 @@ mod tests {
         let dir = temp_dir("snooze");
         let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
         let store = InboxMarksStore::with_snooze_ms(
-            Config::new("env-1", &dir, TaskTracker::new())
-                .with_clock(Arc::<FakeClock>::clone(&clock)),
+            Config::new("env-1".parse().unwrap(), &dir, TaskTracker::new()).with_clock(Arc::<
+                FakeClock,
+            >::clone(
+                &clock
+            )),
             SupervisionRegistry::new(),
             60_000,
         );
@@ -873,7 +879,7 @@ mod tests {
     fn mute_persists_across_turns_and_clears_when_terminal_exits() {
         let dir = temp_dir("mute");
         let store = InboxMarksStore::with_snooze_ms(
-            Config::new("env-1", &dir, TaskTracker::new())
+            Config::new("env-1".parse().unwrap(), &dir, TaskTracker::new())
                 .with_clock(Arc::new(FakeClock::new(UnixMs(1_000)))),
             SupervisionRegistry::new(),
             60_000,
@@ -892,7 +898,7 @@ mod tests {
         assert!(!store.decorate(&p_new.inbox).entries[0].mark.muted);
 
         // Core disconnected (empty target list): marks stay untouched.
-        let p_disconnected = project_inbox("env-1", &[]);
+        let p_disconnected = project_inbox(&"env-1".parse().unwrap(), &[]);
         assert!(!store.settle(&p_disconnected).unwrap());
         assert!(store.decorate(&p1.inbox).entries[0].mark.muted);
 
@@ -911,7 +917,7 @@ mod tests {
         fs::write(dir.join(INBOX_DB_FILE), b"corrupt sqlite bytes").unwrap();
         let supervision = SupervisionRegistry::new();
         let store = InboxMarksStore::new(
-            Config::new("env-1", &dir, TaskTracker::new()),
+            Config::new("env-1".parse().unwrap(), &dir, TaskTracker::new()),
             supervision.clone(),
         );
         let degraded = supervision.snapshot();

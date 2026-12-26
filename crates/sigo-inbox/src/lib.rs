@@ -28,9 +28,10 @@ pub use agent_context::{
 };
 pub use approvals::{
     APPROVAL_MAX_EXECUTION_MS, APPROVAL_REQUEST_LIFETIME_MS, APPROVAL_SETTLED_LIFETIME_MS,
-    ApprovalAuthority, ApprovalExecutionOutcome, ExplainerApprovalTarget, MAX_APPROVAL_REQUESTS,
-    OperationAdmissionError, OperationApproval, OperationApprovalDecision, OperationApprovalFacts,
-    OperationApprovalState, OperationApprovals, account_link_scope, sanitize_display,
+    ApprovalAuthority, ApprovalExecutionOutcome, ApprovalScope, ExplainerApprovalTarget,
+    MAX_APPROVAL_REQUESTS, OperationAdmissionError, OperationApproval, OperationApprovalDecision,
+    OperationApprovalFacts, OperationApprovalState, OperationApprovals, account_link_scope,
+    sanitize_display,
 };
 pub use cache::{
     CachedLocalAgent, CachedLocalAgentsSnapshot, LOCAL_AGENT_CACHE_FILE, MAX_CACHE_BYTES,
@@ -56,9 +57,8 @@ pub use marks::{
     PersistedMarkAction, snooze_ms_from_env,
 };
 pub use ports::{
-    AgentScreenPort, ApprovalOriginPort, ApprovalScopePort, CallerClassifierPort,
-    CallerIdentityPort, CoreFeedEvent, CoreFeedOrigin, CoreSessionRef, HandoffTitlePort,
-    InboxAccessPort, InboxNotificationsPort, InboxScreen, TerminalCorePort,
+    AgentScreenPort, CallerClassifierPort, CoreFeedEvent, CoreFeedOrigin, CoreSessionRef,
+    HandoffTitlePort, InboxAccessPort, InboxNotificationsPort, InboxScreen, TerminalCorePort,
 };
 pub use projection::{
     ANSWER_KEY_PAUSE_MS, AgentProjectionManager, AgentRpcService, DocInvalidatedEvent,
