@@ -6,7 +6,6 @@ use sigo_connectors::{ConnectorsError, ConnectorsRpc};
 use sigo_protocol::connectors::v2::{
     ApproveMcpDriftRequest, ConnectorsService, ExecuteConnectorToolRequest,
     ExecuteConnectorToolResponse, RefreshMcpServerRequest, RemoveMcpServerRequest,
-    SaveMcpServerRequest,
 };
 use sigo_rpc::Trailer;
 use sigo_types::error::{ErrorKind, IntoDomainError, codes};
@@ -25,7 +24,6 @@ async fn a_reviewed_server_runs_its_tools_until_one_changes() {
     .await;
     let fixture = Fixture::new(catalog_at(&[]));
     let id = fixture.add_server(service.url(), BOT).await;
-    assert_eq!(id, fixture.add_server(service.url(), BOT).await);
     let connection = fixture.list().await.connections.remove(0);
     assert_eq!(connection.kind, "owner_added");
     assert_eq!(connection.server_url.as_deref(), Some(service.url()));
@@ -144,26 +142,6 @@ async fn a_changed_server_runs_nothing_until_it_is_reviewed_or_changes_back() {
         approved(&fixture, &id, "unheard_of").await.code,
         "unknown_tool"
     );
-}
-
-#[tokio::test]
-async fn a_server_that_changes_during_the_review_is_not_saved() {
-    let service = FakeService::start(vec![FakeTool::read("search_docs", "")]).await;
-    let fixture = Fixture::new(catalog_at(&[]));
-    let refused = ConnectorsService::<TestAuthorizer>::save_mcp_server(
-        &fixture.rpc,
-        TestCaller,
-        SaveMcpServerRequest {
-            server_url: service.url().to_owned(),
-            server_name: "Docs".to_owned(),
-            expected_manifest_hash: "0".repeat(64),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(refused.domain_code, codes::MANIFEST_CHANGED_DURING_REVIEW);
-    assert_eq!(fixture.list().await.connections, []);
 }
 
 async fn approve_drift(

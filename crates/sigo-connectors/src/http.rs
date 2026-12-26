@@ -82,6 +82,24 @@ pub(crate) struct BearerChallenge {
     pub scope: Option<String>,
 }
 
+/// What answers at an address that the owner entered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ServerProbe {
+    /// An MCP server that takes this caller.
+    Answers,
+    /// `401`: it takes a caller who signs in, or not with this token.
+    AsksForSignIn,
+    /// `403`: it does not take this caller and does not say what would help.
+    Forbids,
+    /// Something else, such as a web page.
+    NotMcp {
+        web_page: bool,
+    },
+    /// Something that is out of order, with its HTTP status.
+    Fails(u16),
+    Unreachable,
+}
+
 /// An answer of a sign-in endpoint. `body` is null when it is not JSON.
 #[derive(Debug, Clone)]
 pub(crate) struct JsonReply {
@@ -140,6 +158,48 @@ impl ConnectorHttpClient {
             .use_preconfigured_tls(tls)
             .build()?;
         Ok(Self { http })
+    }
+
+    /// Finds out what is at `url`, before anything is asked of it.
+    pub(crate) async fn probe(&self, url: &Url, token: Option<&str>) -> ServerProbe {
+        let Ok(response) = self
+            .build_mcp_request(url, token, None)
+            .json(&initialize_request())
+            .send()
+            .await
+        else {
+            return ServerProbe::Unreachable;
+        };
+        let status = response.status().as_u16();
+        match status {
+            401 => return ServerProbe::AsksForSignIn,
+            403 => return ServerProbe::Forbids,
+            500.. => return ServerProbe::Fails(status),
+            _ => {}
+        }
+        let web_page = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|kind| kind.to_ascii_lowercase().starts_with("text/html"));
+        // A small server may know no `initialize` and still answer in JSON-RPC.
+        let speaks_mcp = if response.status().is_success() {
+            parse_mcp_json_or_sse(response).await.ok()
+        } else {
+            read_capped(response)
+                .await
+                .ok()
+                .and_then(|body| serde_json::from_slice(&body).ok())
+        }
+        .is_some_and(|reply: Value| {
+            reply.get("jsonrpc").is_some()
+                && (reply.get("result").is_some() || reply.get("error").is_some())
+        });
+        if speaks_mcp {
+            ServerProbe::Answers
+        } else {
+            ServerProbe::NotMcp { web_page }
+        }
     }
 
     /// What the server says about signing in to a caller without a token, or `None` when it answers
@@ -417,11 +477,18 @@ fn unreachable(error: reqwest::Error) -> ConnectorHttpError {
 }
 
 async fn read_json(request: reqwest::RequestBuilder) -> Result<JsonReply, ConnectorHttpError> {
-    let mut response = request
+    let response = request
         .header(ACCEPT, "application/json")
         .send()
         .await
         .map_err(unreachable)?;
+    Ok(JsonReply {
+        status: response.status().as_u16(),
+        body: serde_json::from_slice(&read_capped(response).await?).unwrap_or_default(),
+    })
+}
+
+async fn read_capped(mut response: reqwest::Response) -> Result<Vec<u8>, ConnectorHttpError> {
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
         body.extend_from_slice(&chunk);
@@ -431,10 +498,7 @@ async fn read_json(request: reqwest::RequestBuilder) -> Result<JsonReply, Connec
             ));
         }
     }
-    Ok(JsonReply {
-        status: response.status().as_u16(),
-        body: serde_json::from_slice(&body).unwrap_or_default(),
-    })
+    Ok(body)
 }
 
 /// One parameter of a `WWW-Authenticate` header, quoted or not.

@@ -99,6 +99,7 @@ Each state names what to do next (P1).
 | ------------------ | --------------------------------------------- | ----------- |
 | `Connected`        | The last use or refresh worked                |             |
 | `Sign-in expired`  | The service says the sign-in is gone          | `Reconnect` |
+| `Not reviewed`     | An owner-added server was never reviewed      | `Review`    |
 | `Changed`          | An owner-added server changed a reviewed tool | `Review`    |
 | `Computer offline` | Seen from another device                      |             |
 
@@ -112,6 +113,8 @@ Each state names what to do next (P1).
 ### Add by URL
 
 - It signs in by the discovery above, by one pasted bearer token, or not at all.
+- **It is saved before its review,** as `Not reviewed`, because signing in leaves the page that would hold it. No tool runs until the owner allows them, and `Cancel` removes it (SIGO-1361).
+- **The same address is the same connector.** Adding it again signs in again and keeps its grants and its review.
 - **Not in it:** request headers the owner sets, and servers started as a local command.
 
 ### A Routine condition no longer reads a connector (P3)
@@ -124,6 +127,8 @@ Each state names what to do next (P1).
 ### Plans
 
 The limit `Custom MCP servers` of ADR-0046 counts owner-added servers only. A connector from the catalog is not counted on any plan.
+
+The Host daemon asks a port for the plan of the owner. Until there are subscriptions it answers that there is no limit, as Workspaces do ([ADR-0045](./0045-workspace-identity-key-aliases-and-membership.md)).
 
 ### Contracts (P4)
 

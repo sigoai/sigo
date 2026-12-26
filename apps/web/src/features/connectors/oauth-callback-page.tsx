@@ -8,7 +8,8 @@ import { selectedService } from "../account/service-choice.ts";
 import { botLink } from "../bots/bot-links.ts";
 import { resolveEnvironmentSession } from "../environment/environment-context.ts";
 import {
-  beginConnectorSignIn,
+  retrySignIn,
+  signedInText,
   signInProblem,
   takeReturnedSignIn,
   type ConnectorSignIn,
@@ -47,8 +48,11 @@ export function OAuthCallbackPage() {
   });
   const [problem, setProblem] = useState<string>();
   const again = useMutation({
-    mutationFn: async (signIn: ConnectorSignIn) =>
-      beginConnectorSignIn(signInClient(signIn), signIn, false),
+    mutationFn: async (signIn: ConnectorSignIn) => retrySignIn(signInClient(signIn), signIn, false),
+    onSuccess: (answer, signIn) => {
+      // The server asks for no sign-in any more.
+      if (answer?.outcome === "added") void navigate(botOf(signIn));
+    },
     onError: (error) => setProblem(signInProblem(error)),
   });
 
@@ -59,7 +63,7 @@ export function OAuthCallbackPage() {
     void complete().then(
       ({ connection }) => {
         if (left) return;
-        toast.success(`Connected ${connection.displayName}`);
+        toast.success(signedInText(connection));
         void navigate(botOf(signIn));
       },
       (error: unknown) => {

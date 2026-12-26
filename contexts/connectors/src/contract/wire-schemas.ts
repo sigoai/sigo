@@ -4,6 +4,7 @@ import {
   connectionGrantLevelSchema,
   connectionGrantSchema,
   connectionViewSchema,
+  addedServerLimitSchema,
   connectorEffectClassSchema,
   connectorCatalogEntrySchema,
   connectorIdSchema,
@@ -12,6 +13,7 @@ import {
   mcpManifestDiffSchema,
 } from "./base-schemas.ts";
 import type {
+  AddedServerLimit,
   ConnectionGrant,
   ConnectionGrantLevel,
   ConnectionView,
@@ -35,12 +37,15 @@ export interface ListConnectorsResponse {
   readonly catalog: readonly ConnectorCatalogEntry[];
   readonly connections: readonly ConnectionView[];
   readonly grants: readonly ConnectionGrant[];
+  /** Absent when the plan of the owner sets no limit. */
+  readonly addedServerLimit?: AddedServerLimit | undefined;
 }
 export const listConnectorsResponseSchema: z.ZodType<ListConnectorsResponse> = z.object({
   environmentId: z.string().min(1).max(128),
   catalog: z.array(connectorCatalogEntrySchema),
   connections: z.array(connectionViewSchema),
   grants: z.array(connectionGrantSchema),
+  addedServerLimit: addedServerLimitSchema.optional(),
 });
 
 export interface StartConnectorOAuthRequest {
@@ -236,72 +241,46 @@ export const setConnectionGrantResponseSchema: z.ZodType<SetConnectionGrantRespo
   grant: connectionGrantSchema,
 });
 
-export interface InspectMcpServerRequest {
-  readonly serverUrl: string;
-  readonly bearerToken?: string | undefined;
-}
-export const inspectMcpServerRequestSchema: z.ZodType<InspectMcpServerRequest> = z.object({
-  serverUrl: z.string().url().max(1024),
-  bearerToken: z.string().trim().min(1).max(4096).optional(),
-});
+/** How to sign in to a server that is added. `discover` asks the server. */
+export type McpServerSignIn =
+  | { readonly method: "discover"; readonly returnTo: string }
+  | { readonly method: "token"; readonly token: string }
+  | { readonly method: "none" };
 
-export interface InspectedMcpTool {
-  readonly name: string;
-  readonly description: string;
-  readonly wrappedDescription: string;
-  readonly inputSchema: Record<string, unknown>;
-  readonly schemaHash: string;
-  readonly effect: ConnectorEffectClass;
-}
-export const inspectedMcpToolSchema: z.ZodType<InspectedMcpTool> = z.object({
-  name: z.string().min(1).max(160),
-  description: z.string().max(4000),
-  wrappedDescription: z.string().max(8000),
-  inputSchema: z.record(z.string(), z.unknown()),
-  schemaHash: z.string().min(16).max(128),
-  effect: connectorEffectClassSchema,
-});
-
-export interface InspectMcpServerResponse {
+export interface AddMcpServerRequest {
+  /** What the owner entered. The Host daemon says what is wrong with it. */
   readonly serverUrl: string;
-  readonly serverName: string;
-  readonly manifestHash: string;
-  readonly tools: readonly InspectedMcpTool[];
-}
-export const inspectMcpServerResponseSchema: z.ZodType<InspectMcpServerResponse> = z.object({
-  serverUrl: z.string().url(),
-  serverName: z.string().min(1).max(120),
-  manifestHash: z.string().min(16).max(128),
-  tools: z.array(inspectedMcpToolSchema),
-});
-
-export interface SaveMcpServerRequest {
-  readonly serverUrl: string;
-  readonly serverName: string;
-  readonly bearerToken?: string | undefined;
-  readonly expectedManifestHash: string;
+  readonly signIn: McpServerSignIn;
   readonly botId?: string | undefined;
-  readonly grantLevel?: ConnectionGrantLevel | undefined;
 }
-export const saveMcpServerRequestSchema: z.ZodType<SaveMcpServerRequest> = z.object({
-  serverUrl: z.string().url().max(1024),
-  serverName: z.string().trim().min(1).max(120),
-  bearerToken: z.string().trim().min(1).max(4096).optional(),
-  expectedManifestHash: z.string().min(16).max(128),
+export const addMcpServerRequestSchema: z.ZodType<AddMcpServerRequest> = z.object({
+  serverUrl: z.string(),
+  signIn: z.discriminatedUnion("method", [
+    z.object({ method: z.literal("discover"), returnTo: z.string().url().max(1024) }),
+    z.object({ method: z.literal("token"), token: z.string().trim().min(1).max(4096) }),
+    z.object({ method: z.literal("none") }),
+  ]),
   botId: z.string().regex(idPattern).optional(),
-  grantLevel: connectionGrantLevelSchema.optional(),
 });
 
-export interface SaveMcpServerResponse {
-  readonly connection: ConnectionView;
-  readonly manifest: McpFrozenManifest;
-  readonly grant?: ConnectionGrant | undefined;
-}
-export const saveMcpServerResponseSchema: z.ZodType<SaveMcpServerResponse> = z.object({
-  connection: connectionViewSchema,
-  manifest: mcpFrozenManifestSchema,
-  grant: connectionGrantSchema.optional(),
-});
+export type AddMcpServerResponse =
+  | {
+      readonly outcome: "added";
+      readonly connection: ConnectionView;
+      readonly grant?: ConnectionGrant | undefined;
+    }
+  | { readonly outcome: "sign_in"; readonly signIn: StartConnectorOAuthResponse };
+export const addMcpServerResponseSchema: z.ZodType<AddMcpServerResponse> = z.discriminatedUnion(
+  "outcome",
+  [
+    z.object({
+      outcome: z.literal("added"),
+      connection: connectionViewSchema,
+      grant: connectionGrantSchema.optional(),
+    }),
+    z.object({ outcome: z.literal("sign_in"), signIn: startConnectorOAuthResponseSchema }),
+  ],
+);
 
 export interface RefreshMcpServerRequest {
   readonly connectionId: string;

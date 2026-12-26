@@ -94,6 +94,8 @@ struct State {
     calls: Vec<FakeCall>,
     sign_in: Option<AuthorizationServer>,
     device: Option<DeviceSignInServer>,
+    /// Answers every request with this status, content type and body instead.
+    only: Option<(&'static str, &'static str, &'static str)>,
     /// The status that every tool call gets.
     refusal: Option<&'static str>,
     paused: watch::Sender<bool>,
@@ -272,6 +274,16 @@ impl FakeService {
         self.with_sign_in(AuthorizationServer::forget_clients);
     }
 
+    /// Is no MCP server: answers every request with this status line, content type and body.
+    pub fn answer_only(
+        &self,
+        status: &'static str,
+        content_type: &'static str,
+        body: &'static str,
+    ) {
+        self.state.lock_unpoisoned().only = Some((status, content_type, body));
+    }
+
     /// The form of every refresh.
     ///
     /// # Panics
@@ -395,6 +407,7 @@ enum HttpReply {
     Answer {
         status: &'static str,
         challenge: Option<String>,
+        content_type: &'static str,
         body: String,
     },
     /// The connection closes without an answer.
@@ -408,6 +421,7 @@ impl HttpReply {
         Self::Answer {
             status,
             challenge: None,
+            content_type: "application/json",
             body: body.to_string(),
         }
     }
@@ -429,12 +443,13 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
         let mut paused = state.lock_unpoisoned().paused.subscribe();
         let _ = paused.wait_for(|paused| !paused).await;
     }
-    let (status, challenge, body) = match answer(&state, &request) {
+    let (status, challenge, content_type, body) = match answer(&state, &request) {
         HttpReply::Answer {
             status,
             challenge,
+            content_type,
             body,
-        } => (status, challenge, body),
+        } => (status, challenge, content_type, body),
         HttpReply::Closed => return,
         HttpReply::Hanging => std::future::pending().await,
     };
@@ -444,7 +459,7 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
     let _ = stream
         .write_all(
             format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{challenge}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\n{challenge}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             )
             .as_bytes(),
@@ -495,6 +510,14 @@ fn is_tool_call(request: &HttpRequest) -> bool {
 fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
     let mut state = state.lock_unpoisoned();
     let state = &mut *state;
+    if let Some((status, content_type, body)) = state.only {
+        return HttpReply::Answer {
+            status,
+            challenge: None,
+            content_type,
+            body: body.to_owned(),
+        };
+    }
     if request.path != "/mcp"
         && let Some(device) = &mut state.device
     {
@@ -514,6 +537,7 @@ fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
         return HttpReply::Answer {
             status: "401 Unauthorized",
             challenge: state.sign_in.as_ref().map(AuthorizationServer::challenge),
+            content_type: "application/json",
             body: json!({ "error": "unauthorized" }).to_string(),
         };
     }

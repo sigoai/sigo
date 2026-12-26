@@ -1,15 +1,15 @@
 //! Generated `sigo.connectors.v2.ConnectorsService` implementation.
 
 use super::{
-    ApproveMcpDriftRequest, ApproveMcpDriftResponse, Arc, CompleteConnectorOAuthRequest,
-    CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
-    ConnectorsService, ConnectorsServiceState, ConversationKind, DisconnectConnectorRequest,
+    AddMcpServerRequest, AddMcpServerResponse, ApproveMcpDriftRequest, ApproveMcpDriftResponse,
+    Arc, CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse,
+    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectorsService,
+    ConnectorsServiceState, ConversationKind, DisconnectConnectorRequest,
     DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
-    InspectMcpServerRequest, InspectMcpServerResponse, ListConnectorsRequest,
-    ListConnectorsResponse, PollConnectorDeviceSignInRequest, PollConnectorDeviceSignInResponse,
-    RefreshMcpServerRequest, RefreshMcpServerResponse, RemoveMcpServerRequest,
-    RemoveMcpServerResponse, RpcAuthorizer, SaveMcpServerRequest, SaveMcpServerResponse,
-    SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorDeviceSignInRequest,
+    ListConnectorsRequest, ListConnectorsResponse, PollConnectorDeviceSignInRequest,
+    PollConnectorDeviceSignInResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
+    RemoveMcpServerRequest, RemoveMcpServerResponse, RpcAuthorizer, SetConnectionGrantRequest,
+    SetConnectionGrantResponse, StartConnectorDeviceSignInRequest,
     StartConnectorDeviceSignInResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
     Trailer, WorkbenchCall, internal_err,
 };
@@ -119,22 +119,13 @@ where
             .await
     }
 
-    async fn inspect_mcp_server(
+    async fn add_mcp_server(
         &self,
         _caller: A::WorkbenchCtx,
-        request: InspectMcpServerRequest,
-    ) -> Result<InspectMcpServerResponse, Trailer> {
+        request: AddMcpServerRequest,
+    ) -> Result<AddMcpServerResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.inspect_mcp_server(request).await
-    }
-
-    async fn save_mcp_server(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: SaveMcpServerRequest,
-    ) -> Result<SaveMcpServerResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state.save_mcp_server(request).await
+        self.state.add_mcp_server(request).await
     }
 
     async fn refresh_mcp_server(

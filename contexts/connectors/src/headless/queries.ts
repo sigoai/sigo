@@ -10,20 +10,18 @@ import {
 } from "@tanstack/react-query";
 
 import {
+  addMcpServer,
   approveMcpDrift,
   connectConnectorToken,
   disconnectConnector,
-  inspectMcpServer,
   listConnectors,
   refreshMcpServer,
   removeMcpServer,
-  saveMcpServer,
   setConnectionGrant,
+  type AddMcpServerRequest,
   type ApproveMcpDriftRequest,
   type ConnectConnectorTokenRequest,
   type ListConnectorsResponse,
-  type InspectMcpServerRequest,
-  type SaveMcpServerRequest,
   type SetConnectionGrantRequest,
 } from "../client.ts";
 
@@ -65,8 +63,7 @@ export interface BotConnectors {
   readonly connectToken: Mutation<typeof connectConnectorToken, ConnectConnectorTokenRequest>;
   readonly disconnect: Mutation<typeof disconnectConnector, string>;
   readonly setGrant: Mutation<typeof setConnectionGrant, Omit<SetConnectionGrantRequest, "botId">>;
-  readonly inspectMcp: Mutation<typeof inspectMcpServer, InspectMcpServerRequest>;
-  readonly saveMcp: Mutation<typeof saveMcpServer, SaveMcpServerRequest>;
+  readonly addMcp: Mutation<typeof addMcpServer, Omit<AddMcpServerRequest, "botId">>;
   readonly refreshMcp: Mutation<typeof refreshMcpServer, string>;
   readonly approveDrift: Mutation<typeof approveMcpDrift, ApproveMcpDriftRequest>;
   readonly removeMcp: Mutation<typeof removeMcpServer, string>;
@@ -112,14 +109,10 @@ export function useBotConnectors(
     },
   });
 
-  const inspectMcp = useMutation({
+  const addMcp = useMutation({
     ...policy,
-    mutationFn: (input: InspectMcpServerRequest) => inspectMcpServer(rpc, input),
-  });
-
-  const saveMcp = useMutation({
-    ...policy,
-    mutationFn: (input: SaveMcpServerRequest) => saveMcpServer(rpc, input),
+    mutationFn: (input: Omit<AddMcpServerRequest, "botId">) =>
+      addMcpServer(rpc, { ...input, botId }),
     onSuccess: invalidate,
   });
 
@@ -148,8 +141,7 @@ export function useBotConnectors(
     connectToken,
     disconnect,
     setGrant,
-    inspectMcp,
-    saveMcp,
+    addMcp,
     refreshMcp,
     approveDrift,
     removeMcp,

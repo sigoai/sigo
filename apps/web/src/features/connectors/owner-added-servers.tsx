@@ -1,6 +1,6 @@
-import type { ConnectionGrantLevel, InspectMcpServerResponse } from "@sigo/connectors/contract";
+import type { ConnectionGrantLevel } from "@sigo/connectors/contract";
 import type { BotOwnerAddedRow } from "@sigo/connectors/headless";
-import { AlertTriangle, Check, Plug, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
+import { AlertTriangle, Plug, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { Button, toast } from "../../ui/index.ts";
@@ -14,71 +14,35 @@ import {
 } from "../bots/bot-settings-section.tsx";
 import { GrantSelector } from "./connector-service-rows.tsx";
 import type { useBotConnectors } from "./connectors-api.ts";
-import { McpManifestReview, reviewDriftedTools, reviewNewTools } from "./mcp-manifest-review.tsx";
+import { McpManifestReview, reviewDriftedTools } from "./mcp-manifest-review.tsx";
 
 type ConnectorApi = ReturnType<typeof useBotConnectors>;
 
 /**
- * Owner-added remote MCP server rows: inspect and freeze manifests, schema drift approval, and
- * grants.
+ * Servers that the owner added by address: adding one, the review of its tools, and its grant.
  */
 export function OwnerAddedServers({
   api,
   rows,
-  botId,
 }: {
   readonly api: ConnectorApi;
   readonly rows: readonly BotOwnerAddedRow[];
-  readonly botId: string;
 }) {
-  const { inspectMcp, saveMcp, refreshMcp, approveDrift, removeMcp, setGrant } = api;
+  const { addServer, refreshMcp, approveDrift, removeMcp, setGrant } = api;
   const [mcpAddOpen, setMcpAddOpen] = useState(false);
   const [mcpUrlDraft, setMcpUrlDraft] = useState("");
   const [mcpTokenDraft, setMcpTokenDraft] = useState("");
-  const [mcpPreview, setMcpPreview] = useState<InspectMcpServerResponse | null>(null);
-  const [mcpNameDraft, setMcpNameDraft] = useState("");
 
-  function handleInspectMcp() {
-    const trimmedUrl = mcpUrlDraft.trim();
-    if (!trimmedUrl) return;
-    inspectMcp.mutate(
+  function handleAdd() {
+    addServer.mutate(
+      { serverUrl: mcpUrlDraft.trim(), token: mcpTokenDraft.trim() },
       {
-        serverUrl: trimmedUrl,
-        ...(mcpTokenDraft.trim() && { bearerToken: mcpTokenDraft.trim() }),
-      },
-      {
-        onSuccess(res) {
-          setMcpPreview(res);
-          setMcpNameDraft(res.serverName);
-        },
-        onError() {
-          toast.error("Could not inspect remote MCP server. Check URL and credentials.");
-        },
-      },
-    );
-  }
-
-  function handleSaveMcp() {
-    if (!mcpPreview) return;
-    saveMcp.mutate(
-      {
-        serverUrl: mcpPreview.serverUrl,
-        serverName: mcpNameDraft.trim() || mcpPreview.serverName,
-        ...(mcpTokenDraft.trim() && { bearerToken: mcpTokenDraft.trim() }),
-        expectedManifestHash: mcpPreview.manifestHash,
-        botId,
-      },
-      {
-        onSuccess(res) {
+        onSuccess(answer) {
+          // Otherwise the page of the server opens, and the owner comes back from there.
+          if (answer.outcome !== "added") return;
           setMcpAddOpen(false);
           setMcpUrlDraft("");
           setMcpTokenDraft("");
-          setMcpPreview(null);
-          setMcpNameDraft("");
-          toast.success(`Frozen and saved ${res.connection.displayName}`);
-        },
-        onError() {
-          toast.error("Could not freeze MCP manifest (the remote schema may have changed).");
         },
       },
     );
@@ -88,9 +52,9 @@ export function OwnerAddedServers({
     refreshMcp.mutate(connectionId, {
       onSuccess(res) {
         if (res.diff.hasDrift) {
-          toast.warning("MCP schema drift detected; drifted tools were disabled.");
+          toast.warning("Its tools need your review.");
         } else {
-          toast.success("MCP manifest matches frozen snapshot.");
+          toast.success("Its tools are as you reviewed them.");
         }
       },
       onError() {
@@ -104,7 +68,7 @@ export function OwnerAddedServers({
       { connectionId, expectedManifestHash },
       {
         onSuccess() {
-          toast.success("Approved updated MCP manifest.");
+          toast.success("The Bot can use these tools. It asks you each time.");
         },
         onError() {
           toast.error("Not approved. The server may have changed again. Check it, then review.");
@@ -123,10 +87,7 @@ export function OwnerAddedServers({
           data-slot="mcp-add-toggle"
           aria-label="Add a remote MCP server"
           aria-expanded={mcpAddOpen}
-          onClick={() => {
-            setMcpAddOpen((open) => !open);
-            setMcpPreview(null);
-          }}
+          onClick={() => setMcpAddOpen((open) => !open)}
           className={BOT_SETTINGS_TEXT_ACTION_CLASS}
         >
           Add…
@@ -137,15 +98,16 @@ export function OwnerAddedServers({
       {mcpAddOpen && (
         <div data-slot="mcp-add-form" className={BOT_SETTINGS_ROW_DETAILS_CLASS}>
           <span className="text-label text-fg-subtle">
-            Remote MCP servers are owner-added only. Tool schemas are frozen on approval; any
-            upstream change disables drifted tools automatically.
+            Sigo asks the server how to sign in. You review its tools before the Bot can use them,
+            and again when they change.
           </span>
           <input
-            type="url"
+            type="text"
+            inputMode="url"
             value={mcpUrlDraft}
             onChange={(event) => setMcpUrlDraft(event.target.value)}
             aria-label="Remote MCP server URL"
-            placeholder="https://mcp.example.com"
+            placeholder="https://mcp.example.com/mcp"
             data-slot="mcp-url-input"
             className="h-7.5 rounded-row border-0 bg-fill-faint px-2.5 font-mono text-caption text-fg ring-1 ring-line-well outline-none ring-inset focus-visible:ring-2 focus-visible:ring-line-focus"
           />
@@ -163,41 +125,14 @@ export function OwnerAddedServers({
               type="button"
               size="small"
               variant="secondary"
-              disabled={inspectMcp.isPending || !mcpUrlDraft.trim()}
-              data-slot="mcp-inspect-button"
-              onClick={handleInspectMcp}
+              disabled={addServer.isPending || !mcpUrlDraft.trim()}
+              data-slot="mcp-connect-button"
+              onClick={handleAdd}
             >
               <Plug aria-hidden="true" className="size-3.5" />
-              <span>Inspect tools</span>
+              <span>Connect</span>
             </Button>
           </div>
-
-          {mcpPreview && (
-            <div
-              data-slot="mcp-inspect-preview"
-              className="flex flex-col gap-2 rounded-row bg-fill-faint p-2.5"
-            >
-              <input
-                type="text"
-                value={mcpNameDraft}
-                onChange={(event) => setMcpNameDraft(event.target.value)}
-                aria-label="MCP server name"
-                className="h-7.5 rounded-row border-0 bg-fill-faint px-2.5 text-body-sm font-medium text-fg ring-1 ring-line-hair"
-              />
-              <span className="text-caption text-fg-subtle">
-                {mcpPreview.tools.length} tools discovered (treated as untrusted content):
-              </span>
-              <McpManifestReview
-                key={mcpPreview.manifestHash}
-                tools={reviewNewTools(mcpPreview.tools)}
-                approveLabel="Approve and freeze"
-                approveIcon={<Check aria-hidden="true" className="size-3.5" />}
-                approveSlot="mcp-save-button"
-                pending={saveMcp.isPending}
-                onApprove={handleSaveMcp}
-              />
-            </div>
-          )}
         </div>
       )}
 
@@ -219,7 +154,7 @@ export function OwnerAddedServers({
                 title={row.connection.displayName}
                 sub={
                   <span className="truncate font-mono">
-                    {manifest?.tools.length ?? 0} frozen tools · {row.connection.serverUrl}
+                    {manifest?.tools.length ?? 0} tools · {row.connection.serverUrl}
                   </span>
                 }
               />
@@ -254,8 +189,9 @@ export function OwnerAddedServers({
                   <div className="flex items-center gap-1.5 text-caption font-semibold text-status-attention">
                     <AlertTriangle aria-hidden="true" className="size-3.5 flex-none" />
                     <span>
-                      Schema drift detected ({row.driftedCount} tool
-                      {row.driftedCount === 1 ? "" : "s"} disabled)
+                      {row.connection.status === "unreviewed"
+                        ? "Review its tools. The Bot cannot use them yet."
+                        : "Its tools changed. The Bot cannot use them until you review them."}
                     </span>
                   </div>
                   {liveManifestHash === undefined ? (
@@ -280,7 +216,7 @@ export function OwnerAddedServers({
                       // Text of a later change has to be opened again.
                       key={liveManifestHash}
                       tools={reviewDriftedTools(manifest)}
-                      approveLabel="Approve updated manifest"
+                      approveLabel="Allow these tools"
                       approveIcon={<ShieldAlert aria-hidden="true" className="size-3.5" />}
                       approveSlot="mcp-approve-drift-button"
                       pending={approveDrift.isPending}

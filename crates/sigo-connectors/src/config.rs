@@ -44,6 +44,30 @@ pub trait AccountServicePort: Send + Sync {
     fn current(&self) -> AccountService;
 }
 
+/// The limit that the plan of the owner sets (ADR-0046).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddedServerPlan {
+    /// Name of the plan, as the owner knows it.
+    pub name: String,
+    /// How many servers the owner may add by address. Services of the catalog do not count.
+    pub servers: u32,
+}
+
+/// Narrow port for the plan of the owner. Called on a thread that may block.
+pub trait PlanPort: Send + Sync {
+    /// `None` sets no limit.
+    fn added_servers(&self) -> Option<AddedServerPlan>;
+}
+
+/// Allows everything, as Workspaces do, until there are subscriptions that set a plan.
+struct NoPlan;
+
+impl PlanPort for NoPlan {
+    fn added_servers(&self) -> Option<AddedServerPlan> {
+        None
+    }
+}
+
 /// Authorization capability used by the generated `ConnectorsService` implementation.
 pub trait WorkbenchCall: RpcCapability + Sync {}
 
@@ -56,6 +80,7 @@ pub struct Config {
     pub tasks: TaskTracker,
     pub catalog: Vec<CatalogEntry>,
     pub account_service: Arc<dyn AccountServicePort>,
+    pub plan: Arc<dyn PlanPort>,
 }
 
 impl Config {
@@ -72,11 +97,17 @@ impl Config {
             tasks,
             catalog: catalog::bundled(),
             account_service,
+            plan: Arc::new(NoPlan),
         }
     }
 
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = clock;
+        self
+    }
+
+    pub fn with_plan(mut self, plan: Arc<dyn PlanPort>) -> Self {
+        self.plan = plan;
         self
     }
 

@@ -37,11 +37,16 @@ test("the owner signs in to Linear from a Bot through the account service (SIGO-
   test.setTimeout(120_000);
   const root = mkdtempSync("/tmp/sigo-connector-sign-in-");
   let linear: FakeConnectorService | undefined;
+  let wiki: FakeConnectorService | undefined;
   let environment: BrowserBotEnvironment | undefined;
   try {
     linear = await startFakeConnectorService({
       signIn: "oauth",
       tools: [{ name: "list_issues", readOnly: true, reply: "PAY-7 is open" }],
+    });
+    wiki = await startFakeConnectorService({
+      signIn: "oauth",
+      tools: [{ name: "search_pages", readOnly: true, reply: "Payments runbook" }],
     });
     environment = await startBrowserBotEnvironment({
       browser,
@@ -117,10 +122,27 @@ test("the owner signs in to Linear from a Bot through the account service (SIGO-
     expect((await listIssues()).ok).toBe(true);
     expect(linear.signIn?.refreshes).toBe(1);
 
+    // A server that the owner adds by its address signs in the same way, and waits for the review
+    // (SIGO-1361).
+    const servers = panel.locator('[data-slot="remote-mcp-servers"]');
+    await servers.locator('[data-slot="mcp-add-toggle"]').click();
+    await servers.locator('[data-slot="mcp-url-input"]').fill(wiki.url);
+    await servers.locator('[data-slot="mcp-connect-button"]').click();
+    await allow.click({ timeout: 20_000 });
+    await page.waitForURL((url) => url.pathname.endsWith(`/bots/${botId}`), { timeout: 20_000 });
+    await expect(page.getByText("Signed in to Docs MCP. Review its tools")).toBeVisible();
+    await panel.getByRole("tab", { name: "Settings" }).click();
+    const added = servers.locator('[data-slot="mcp-connection-row"]');
+    await expect(added).toContainText("The Bot cannot use them yet.", { timeout: 15_000 });
+    await added.locator('[data-slot="mcp-approve-drift-button"]').click();
+    await expect(added).toHaveAttribute("data-has-drift", "false", { timeout: 10_000 });
+    const server = (await connectors()).connections.find(({ kind }) => kind === "owner_added");
+    expect(server).toMatchObject({ status: "active", serverUrl: wiki.url });
+
     // No code or token is readable: not in the state of the computer, and not at the account
     // service and the Relay, which keep their storage under the same root.
-    const secrets = linear.signIn?.secrets ?? [];
-    expect(secrets.length).toBeGreaterThanOrEqual(4);
+    const secrets = [...(linear.signIn?.secrets ?? []), ...(wiki.signIn?.secrets ?? [])];
+    expect(secrets.length).toBeGreaterThanOrEqual(7);
     expect(filesUnder(root).length).toBeGreaterThan(5);
     expect(leaks(root, secrets)).toEqual([]);
 
@@ -131,10 +153,11 @@ test("the owner signs in to Linear from a Bot through the account service (SIGO-
       endedGrants: [expect.objectContaining({ botId, level: "write" })],
     });
     expect(linear.signIn?.revocations).toHaveLength(2);
-    expect(await connectors()).toMatchObject({ connections: [], grants: [] });
+    expect((await connectors()).connections.map(({ id }) => id)).toEqual([server?.id]);
   } finally {
     await environment?.dispose();
     await linear?.close();
+    await wiki?.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

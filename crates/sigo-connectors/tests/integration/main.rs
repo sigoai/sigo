@@ -1,5 +1,6 @@
 //! Black-box contract tests for the `sigo-connectors` Layer 3 crate public facade.
 
+mod add_server;
 mod catalog;
 mod device_sign_in;
 mod disconnect;

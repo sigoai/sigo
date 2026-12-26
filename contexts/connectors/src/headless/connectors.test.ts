@@ -93,6 +93,7 @@ test("a server that the owner added is on or off", () => {
 
 test("names the state of a connection", () => {
   expect(formatConnectionStatus("active")).toBe("Connected");
+  expect(formatConnectionStatus("unreviewed")).toBe("Not reviewed");
   expect(formatConnectionStatus("changed")).toBe("Changed");
   expect(formatConnectionStatus("reauth_required")).toBe("Sign-in expired");
 });

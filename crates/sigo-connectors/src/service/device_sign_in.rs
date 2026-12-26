@@ -1,13 +1,13 @@
 //! Signing in with a code that the owner enters on a page of the service, on any device (ADR-0107).
 //! Clients ask how it goes; the service is asked at most as often as it allows.
 
-use super::sign_in::{cannot_sign_in, invalid_state, sign_in_failed, start_failed};
+use super::sign_in::{Service, begin_failed, cannot_sign_in, invalid_state, sign_in_failed};
 use super::{
     CatalogEntry, ConnectionGrant, ConnectionView, ConnectorDeviceSignInDone,
     ConnectorDeviceSignInWaiting, ConnectorsServiceState, DeviceSignInState, Outcome,
     PendingDeviceSignIn, PollConnectorDeviceSignInRequest, PollConnectorDeviceSignInResponse,
-    SignInRequest, StartConnectorDeviceSignInRequest, StartConnectorDeviceSignInResponse, Trailer,
-    connection_not_found, internal_err,
+    SignInRequest, SignInTarget, StartConnectorDeviceSignInRequest,
+    StartConnectorDeviceSignInResponse, Trailer, connection_not_found, internal_err,
 };
 use crate::oauth::{
     DeviceAnswer, DeviceAuthorization, DeviceCode, OAuthError, generate_secret, request_device_code,
@@ -36,7 +36,7 @@ impl ConnectorsServiceState {
         let service = entry
             .device_sign_in
             .as_ref()
-            .ok_or_else(|| cannot_sign_in(entry))?;
+            .ok_or_else(|| cannot_sign_in(Service::Catalog(entry)))?;
         if let Some(ref connection_id) = request.reconnect {
             self.require_connection_of(entry, connection_id).await?;
         }
@@ -47,7 +47,7 @@ impl ConnectorsServiceState {
             lasts_ms,
         } = request_device_code(&self.http, service)
             .await
-            .map_err(|error| start_failed(entry, &error))?;
+            .map_err(|error| begin_failed(Service::Catalog(entry), &error))?;
 
         let sign_in_id = format!("device_{}", generate_secret().map_err(internal_err)?);
         let now_ms = self.clock.now().0;
@@ -129,9 +129,15 @@ impl ConnectorsServiceState {
             // Nothing is known about the code. RFC 8628 wants a client to wait longer then.
             Err(OAuthError::Http(_)) => authorization.interval_ms.saturating_mul(2),
             Ok(DeviceAnswer::Allowed(tokens)) => {
-                let request = pending.request.clone();
+                let target = SignInTarget::Catalog(pending.request.clone());
                 let saved = self
-                    .save_issued_tokens(entry, request, authorization.session, tokens, Vec::new())
+                    .save_issued_tokens(
+                        entry.name,
+                        target,
+                        authorization.session,
+                        tokens,
+                        Vec::new(),
+                    )
                     .await;
                 let (connection, grant) = match saved {
                     Ok(saved) => saved,
