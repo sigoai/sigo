@@ -128,4 +128,5 @@ export function connectorErrorText(error: unknown, fallback: string): string {
   return explained ? error.rpcMessage : fallback;
 }
 
+export * from "./device-sign-in.ts";
 export * from "./queries.ts";

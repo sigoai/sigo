@@ -334,6 +334,7 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
         '[data-slot="settings-connector-row"][data-connector-id="github"]',
       );
       await settingsGithubRow.locator('[data-slot="settings-connector-connect"]').click();
+      await settingsGithubRow.locator('[data-slot="settings-connector-token-toggle"]').click();
       await settingsGithubRow
         .locator('[data-slot="settings-connector-token-input"]')
         .fill("gho_browser_secret_851");
@@ -357,6 +358,7 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       await homePanel.getByRole("tab", { name: "Settings" }).click();
       await expect(settingsGithubRow).toContainText("Sign-in expired", { timeout: 15_000 });
       await settingsGithubRow.getByRole("button", { name: "Reconnect" }).click();
+      await settingsGithubRow.locator('[data-slot="settings-connector-token-toggle"]').click();
       await settingsGithubRow
         .locator('[data-slot="settings-connector-token-input"]')
         .fill("gho_browser_secret_851");

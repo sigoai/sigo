@@ -21,6 +21,7 @@ import {
 } from "../bots/bot-settings-section.tsx";
 import { ConnectorAuthForm } from "./connector-auth-form.tsx";
 import type { useBotConnectors } from "./connectors-api.ts";
+import { DeviceSignInDialog } from "./dialog/device-sign-in-dialog.tsx";
 
 type ConnectorApi = ReturnType<typeof useBotConnectors>;
 
@@ -91,13 +92,16 @@ function ServiceMark({ mark }: { readonly mark: string | undefined }) {
 export function ConnectorServiceRows({
   api,
   rows,
+  environmentId,
   botId,
 }: {
   readonly api: ConnectorApi;
+  readonly environmentId: string;
   readonly rows: readonly BotServiceRow[];
   readonly botId: string;
 }) {
   const [signingIn, setSigningIn] = useState<string | null>(null);
+  const [codeFor, setCodeFor] = useState<BotServiceRow | null>(null);
   const [detailsOf, setDetailsOf] = useState<string | null>(null);
   const { signIn, connectToken, disconnect, setGrant } = api;
 
@@ -249,7 +253,9 @@ export function ConnectorServiceRows({
                 signIn={row.entry.signIn}
                 oauthPending={signIn.isPending}
                 tokenPending={connectToken.isPending}
-                onOAuth={() => signIn.mutate(row)}
+                onOAuth={() =>
+                  row.entry?.signIn.includes("device_code") ? setCodeFor(row) : signIn.mutate(row)
+                }
                 onSaveToken={(token) => handleToken(row, token)}
                 onCancel={() => setSigningIn(null)}
               />
@@ -257,6 +263,19 @@ export function ConnectorServiceRows({
           </div>
         );
       })}
+      {codeFor && (
+        <DeviceSignInDialog
+          environmentId={environmentId}
+          request={signInRequest(codeFor)}
+          name={codeFor.name}
+          onConnected={(connection) => {
+            setCodeFor(null);
+            setSigningIn(null);
+            toast.success(`Connected ${connection.displayName}`);
+          }}
+          onClose={() => setCodeFor(null)}
+        />
+      )}
     </div>
   );
 }

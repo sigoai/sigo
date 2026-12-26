@@ -33,6 +33,7 @@ describe("ConnectorServiceRows", () => {
     render(
       <ConnectorServiceRows
         api={api as unknown as ReturnType<typeof useBotConnectors>}
+        environmentId="env"
         rows={rows}
         botId="bot_1"
       />,
@@ -68,6 +69,7 @@ describe("ConnectorServiceRows", () => {
     expect(screen.getByText("@alice · Sign-in expired")).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+    await userEvent.click(screen.getByRole("button", { name: "Use an API token instead" }));
     await userEvent.type(screen.getByLabelText("API token"), "gh-token");
     await userEvent.click(screen.getByRole("button", { name: "Save token" }));
     expect(api.connectToken.mutate).toHaveBeenCalledWith(

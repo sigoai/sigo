@@ -30,6 +30,7 @@ export function ConnectorsSection({
     <BotSettingsSection label="Connectors" data-slot="bot-connectors">
       <ConnectorServiceRows
         api={api}
+        environmentId={environmentId}
         rows={projectBotConnectors(api.data, botId).services}
         botId={botId}
       />
