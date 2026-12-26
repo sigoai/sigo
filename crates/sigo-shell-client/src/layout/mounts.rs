@@ -2,6 +2,7 @@
 
 use crate::workbench::Workbench;
 use sigo_layout_client::{AgentState, LayoutSceneView};
+use sigo_terminal_client::ControlPhase;
 use sigo_types::id::{PaneId, TerminalId};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -11,6 +12,21 @@ pub struct LayoutMounts {
 }
 
 impl LayoutMounts {
+    /// Only discard the failed mount if it still belongs to the same terminal.
+    pub fn retry_unmounted(workbench: &Workbench, view: &LayoutSceneView, pane_id: &PaneId) {
+        if workbench.terminal_pane(pane_id).is_some_and(|pane| {
+            pane.address().core_id == view.core_id
+                && view
+                    .model
+                    .locate_pane(pane_id)
+                    .and_then(|(_, _, pane)| pane.terminal_id())
+                    == Some(&pane.address().terminal_id)
+                && pane.view_model().control_state == ControlPhase::Unmounted
+        }) {
+            let _ = workbench.unmount_pane(pane_id);
+        }
+    }
+
     /// Ensures every terminal pane present in the layout is mounted with its real layout `pane_id`,
     /// and hides panes in inactive tabs / non-zoomed siblings (0 GPU renders while VT keeps feeding).
     pub async fn reconcile(

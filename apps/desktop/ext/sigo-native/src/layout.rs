@@ -112,7 +112,7 @@ struct LayoutControllerInner {
     agent_states: RwLock<BTreeMap<TerminalId, AgentState>>,
     /// Active Worktree picker dialog state (`DP-078`).
     worktree_picker: Mutex<sigo_layout_client::WorktreePicker>,
-    sidebar: sigo_shell_client::layout::sidebar::LayoutSidebar,
+    sidebar: Arc<sigo_shell_client::layout::sidebar::LayoutSidebar>,
     close_questions: Mutex<sigo_shell_client::CloseQuestions>,
     worktree_removal: WorktreeRemoval,
 }
@@ -169,7 +169,9 @@ impl LayoutController {
                 pane_edit_notice: Mutex::default(),
                 agent_states: RwLock::new(BTreeMap::new()),
                 worktree_picker: Mutex::default(),
-                sidebar: sigo_shell_client::layout::sidebar::LayoutSidebar::new(projection),
+                sidebar: Arc::new(sigo_shell_client::layout::sidebar::LayoutSidebar::new(
+                    projection,
+                )),
                 close_questions: Mutex::default(),
                 worktree_removal: WorktreeRemoval::default(),
             }),
@@ -357,21 +359,15 @@ impl LayoutController {
         }
         if let LayoutShellIntent::CopyPendingInput { recovery_id } = &intent {
             #[cfg(target_os = "macos")]
-            {
-                let text = self.pending_input().recovery_text(recovery_id);
-                if let Some(text) = text {
-                    if !self
-                        .inner
-                        .workbench
-                        .interactions()
-                        .write_clipboard_text(&text)
-                    {
-                        return Err(ShellError::Workbench(String::from(
-                            "Could not copy the unsent text. Try Copy again.",
-                        )));
-                    }
-                    self.pending_input().discard(recovery_id);
-                }
+            if !self.pending_input().copy_recovery(recovery_id, |text| {
+                self.inner
+                    .workbench
+                    .interactions()
+                    .write_clipboard_text(text)
+            }) {
+                return Err(ShellError::Workbench(String::from(
+                    "Could not copy the unsent text. Try Copy again.",
+                )));
             }
             #[cfg(not(target_os = "macos"))]
             let _ = recovery_id;
@@ -437,13 +433,53 @@ impl LayoutController {
             }
             _ => self.ensure_client().await?,
         };
-        let intent = match intent
-            .apply_connected(&client)
-            .await
-            .map_err(|err| match err {
-                LayoutActionError::CreateTab(error) => self.front_error(error),
-                other => ShellError::Workbench(other.to_string()),
-            })? {
+        let effect = match intent.apply_connected(&client, &self.inner.workbench).await {
+            Ok(effect) => effect,
+            Err(LayoutActionError::Split(error)) => return self.report_split_error(error).await,
+            Err(LayoutActionError::ClosePane { error, notice }) => {
+                return self.report_pane_edit_error(*error, notice).await;
+            }
+            Err(LayoutActionError::CreateTab(error)) => return Err(self.front_error(error)),
+            Err(other) => return Err(ShellError::Workbench(other.to_string())),
+        };
+        let intent = match effect {
+            LayoutEffect::Notice(message) => {
+                self.record_pane_edit_notice(message);
+                return Ok(self.reconcile_and_publish().await);
+            }
+            LayoutEffect::PublishView(view) => return Ok(self.publish_from_view(&view)),
+            LayoutEffect::MountPeek {
+                terminal_id,
+                view,
+                publish_before_mount,
+            } => {
+                if publish_before_mount {
+                    // The loading header is visible before the terminal's first frame.
+                    let _ = self.publish_from_view(&view);
+                    self.mount_peek(terminal_id).await;
+                    return Ok(self.publish_from_view(&client.snapshot()));
+                }
+                self.mount_peek(terminal_id).await;
+                return Ok(self.publish_from_view(&view));
+            }
+            LayoutEffect::CopyTerminalId(copied) => {
+                if !self
+                    .inner
+                    .workbench
+                    .interactions()
+                    .write_clipboard_text(copied.as_str())
+                {
+                    return Err(ShellError::Workbench(String::from(
+                        "the clipboard refused the terminal ID",
+                    )));
+                }
+                *self
+                    .inner
+                    .clipboard
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(copied);
+                return Ok(self.publish_from_view(&client.snapshot()));
+            }
             LayoutEffect::Reconcile => return Ok(self.reconcile_and_publish().await),
             LayoutEffect::Publish => return Ok(self.publish_from_view(&client.snapshot())),
             LayoutEffect::Unchanged => return Ok(self.snapshot()),
@@ -465,14 +501,6 @@ impl LayoutController {
             | LayoutShellIntent::StepPaneResize { .. }
             | LayoutShellIntent::FinishPaneResize
             | LayoutShellIntent::CancelPaneResize => self.resize_intent(&client, intent).await,
-            LayoutShellIntent::OpenPeek { .. }
-            | LayoutShellIntent::PeekSendKey { .. }
-            | LayoutShellIntent::PeekTakeControl
-            | LayoutShellIntent::PeekBrowseHelper { .. }
-            | LayoutShellIntent::PeekNavigateParent
-            | LayoutShellIntent::PinPeek { .. }
-            | LayoutShellIntent::ClosePeek
-            | LayoutShellIntent::CopyTerminalId { .. } => self.peek_intent(&client, intent).await,
             LayoutShellIntent::OpenWorktreePicker { .. }
             | LayoutShellIntent::SetWorktreePickerMode { .. }
             | LayoutShellIntent::FilterWorktrees { .. }

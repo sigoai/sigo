@@ -2,6 +2,7 @@
 
 mod actions;
 mod closing;
+pub mod follow;
 pub mod history;
 pub mod input;
 pub mod mounts;
