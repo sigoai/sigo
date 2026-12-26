@@ -50,7 +50,8 @@ impl sigo_peer_environment::PeerIdentityPort for DaemonPeerIdentityPort {
         &self,
     ) -> BoxFuture<'_, Option<sigo_peer_environment::LinkedEnvironment>> {
         Box::pin(async move {
-            let snapshot = crate::relay_link::read_environment_snapshot(&self.state.state_dir)
+            let snapshot = sigo_environment_store::EnvironmentStore::new(&self.state.state_dir)
+                .read_link_snapshot()
                 .await
                 .ok()
                 .flatten()?;

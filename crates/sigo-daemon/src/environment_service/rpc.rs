@@ -1,5 +1,4 @@
 use super::{Environment, EnvironmentDeps, EnvironmentStream, is_superseded};
-use crate::relay_link::read_environment_snapshot;
 use crate::rpc_server::RestartRequest;
 use sigo_environment_store::EndedLink;
 use sigo_inbox::{ApprovalExecutionOutcome, OperationApprovalFacts};
@@ -16,15 +15,16 @@ fn activity_code(activity: crate::runtime_supervisor::HostActivity) -> i32 {
     }
 }
 
-impl From<crate::relay_link::RelayHealth> for sigo_protocol::environment::v1::RelayHealthState {
-    fn from(health: crate::relay_link::RelayHealth) -> Self {
-        use crate::relay_link::RelayHealth;
-        match health {
-            RelayHealth::Unconfigured => Self::Unconfigured,
-            RelayHealth::Disconnected => Self::Disconnected,
-            RelayHealth::Connected => Self::Connected,
-            RelayHealth::Unknown => Self::Unknown,
-        }
+pub(crate) fn relay_health(
+    health: sigo_relay_host::RelayHealth,
+) -> sigo_protocol::environment::v1::RelayHealthState {
+    use sigo_protocol::environment::v1::RelayHealthState;
+    use sigo_relay_host::RelayHealth;
+    match health {
+        RelayHealth::Unconfigured => RelayHealthState::Unconfigured,
+        RelayHealth::Disconnected => RelayHealthState::Disconnected,
+        RelayHealth::Connected => RelayHealthState::Connected,
+        RelayHealth::Unknown => RelayHealthState::Unknown,
     }
 }
 
@@ -132,7 +132,8 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         _request: StatusRequest,
     ) -> Result<StatusResponse, Trailer> {
         let state = &self.state;
-        let snapshot = read_environment_snapshot(&state.state_dir)
+        let snapshot = sigo_environment_store::EnvironmentStore::new(&state.state_dir)
+            .read_link_snapshot()
             .await
             .ok()
             .flatten();
@@ -141,7 +142,9 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             Some(s) => (
                 EndedLink::link_state(s.ended),
                 s.service_origin,
-                s.trusted_devices,
+                sigo_access::OfflineAccess::new(sigo_access::Config::new(&state.state_dir))
+                    .trusted_device_count()
+                    .await,
             ),
         };
         Ok(StatusResponse {
@@ -191,8 +194,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         Ok(DiagnosticsResponse {
             daemon: Some(state.descriptor().await),
             core: Some(core.into()),
-            relay: sigo_protocol::environment::v1::RelayHealthState::from(state.relay_state.get())
-                as i32,
+            relay: relay_health(state.relay_state.get()) as i32,
             degraded: crate::supervision_rpc::degraded_snapshot(&state.supervision),
         })
     }

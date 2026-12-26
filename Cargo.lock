@@ -3382,6 +3382,7 @@ dependencies = [
  "sigo-platform",
  "sigo-protocol",
  "sigo-records",
+ "sigo-relay-host",
  "sigo-rpc",
  "sigo-runtime-supervisor",
  "sigo-service-client",
@@ -3832,6 +3833,31 @@ dependencies = [
  "serde_json",
  "sigo-types",
  "thiserror",
+]
+
+[[package]]
+name = "sigo-relay-host"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "prost",
+ "serde",
+ "serde_json",
+ "sigo-access",
+ "sigo-channel",
+ "sigo-environment-store",
+ "sigo-host-state",
+ "sigo-live-preview",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

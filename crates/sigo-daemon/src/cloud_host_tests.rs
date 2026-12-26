@@ -8,13 +8,13 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::cloud_host::{CloudHostConfig, CloudHostReporter, QuotaFlushHook};
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use serde::Deserialize;
 use sigo_environment_store::EnvironmentStore;
 use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 use sigo_protocol::runtime::v1::{RuntimeBot, RuntimeDemand, RuntimeRoutine, RuntimeStateSnapshot};
 use sigo_protocol::runtime_state::write_runtime_state;
+use sigo_relay_host::{CloudHostConfig, CloudHostReporter, QuotaFlushHook};
 use sigo_service_client::EnvironmentSigner;
 use sigo_service_client::{CloudEnvironmentState, CloudWakeOutcome};
 use sigo_service_client::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
@@ -183,7 +183,7 @@ async fn cloud_host_reports_periodic_heartbeat_next_wake_and_shutdown_hibernate_
     );
 
     let reporter = CloudHostReporter::new(
-        state.clone(),
+        EnvironmentStore::new(&state),
         runtime.clone(),
         CloudHostConfig {
             enabled: true,
@@ -449,7 +449,7 @@ async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero
         SupervisionRegistry::new(),
     );
     let reporter = CloudHostReporter::new(
-        state.clone(),
+        EnvironmentStore::new(&state),
         runtime.clone(),
         CloudHostConfig {
             enabled: true,

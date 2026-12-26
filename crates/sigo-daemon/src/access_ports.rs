@@ -44,7 +44,8 @@ impl EnvironmentPort for DaemonEnvironmentPort {
 
     fn active_link(&self) -> BoxFuture<'_, Option<EnvironmentLink>> {
         Box::pin(async move {
-            let snapshot = crate::relay_link::read_environment_snapshot(&self.state_dir)
+            let snapshot = sigo_environment_store::EnvironmentStore::new(&self.state_dir)
+                .read_link_snapshot()
                 .await
                 .ok()
                 .flatten()?;

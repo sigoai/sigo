@@ -11,8 +11,6 @@ use crate::account_link::load_or_create_environment_id;
 use crate::core_probe::CoreConfig;
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, RunningDaemon, start_daemon};
 use crate::peer::PeerCredentials;
-use crate::relay_channel_keys::load_or_rotate_channel_keys;
-use crate::relay_responder::accept_relay_channel_with_token;
 use crate::rpc_server::serve_authenticated_mux_session_with_token;
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner as _};
@@ -26,6 +24,8 @@ use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, PingRequest, PingResponse, environment_service,
 };
 use sigo_records::records::{ChannelEndReason, DownstreamRecord, RecordDecoder};
+use sigo_relay_host::accept_relay_channel_with_token;
+use sigo_relay_host::load_or_rotate_channel_keys;
 use sigo_rpc::{OpenHeader, RpcCallOptions, RpcClient, encode_open_header};
 use sigo_service_client::EnvironmentSigner;
 use sigo_service_client::RELAY_V2_MAX_FRAME;
@@ -266,9 +266,13 @@ async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks()
     let router = daemon.router();
     let env_id = load_or_create_environment_id(&state_dir).await.unwrap();
     let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-    let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
-        .await
-        .unwrap();
+    let keys = load_or_rotate_channel_keys(
+        &sigo_environment_store::EnvironmentStore::new(&state_dir),
+        &env_id,
+        &identity,
+    )
+    .await
+    .unwrap();
 
     let access = &router.host().access;
     let device_a = AwsLcDeviceSigner::generate().unwrap();
@@ -294,8 +298,14 @@ async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks()
         let identity = Arc::clone(&identity);
         let token = session_a_token.clone();
         tracker_a.spawn(async move {
-            accept_relay_channel_with_token(server_a_carrier, router, env_id, identity, token)
-                .await;
+            accept_relay_channel_with_token(
+                server_a_carrier,
+                crate::relay::host(router),
+                env_id,
+                identity,
+                token,
+            )
+            .await;
         });
     }
     {
@@ -304,8 +314,14 @@ async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks()
         let identity = Arc::clone(&identity);
         let token = session_b_token.clone();
         tracker_b.spawn(async move {
-            accept_relay_channel_with_token(server_b_carrier, router, env_id, identity, token)
-                .await;
+            accept_relay_channel_with_token(
+                server_b_carrier,
+                crate::relay::host(router),
+                env_id,
+                identity,
+                token,
+            )
+            .await;
         });
     }
 
@@ -427,9 +443,13 @@ async fn logout_waits_for_the_carrier_to_flush_the_response() {
     let router = daemon.router();
     let environment_id = load_or_create_environment_id(&state_dir).await.unwrap();
     let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-    let keys = load_or_rotate_channel_keys(&state_dir, &environment_id, &identity)
-        .await
-        .unwrap();
+    let keys = load_or_rotate_channel_keys(
+        &sigo_environment_store::EnvironmentStore::new(&state_dir),
+        &environment_id,
+        &identity,
+    )
+    .await
+    .unwrap();
     let device = AwsLcDeviceSigner::generate().unwrap();
     let id = sigo_access::identify_channel_device(&device.public_key()).unwrap();
     crate::test_support::trust_device(&state_dir, &router.host().access, &id).await;
@@ -447,7 +467,7 @@ async fn logout_waits_for_the_carrier_to_flush_the_response() {
     let token = daemon.daemon_token().child_token();
     let server = tokio::spawn(accept_relay_channel_with_token(
         host,
-        router,
+        crate::relay::host(router),
         environment_id.clone(),
         identity,
         token.clone(),

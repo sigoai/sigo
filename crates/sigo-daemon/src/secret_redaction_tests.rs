@@ -1,6 +1,6 @@
 use std::fs;
 
-use crate::relay_link::LinkedEnvironmentSnapshot;
+use sigo_environment_store::EnvironmentLinkSnapshot;
 use sigo_logging::{LogRotationConfig, build_daemon_subscriber, daemon_log_path};
 use sigo_notifications::{
     GatewayCredentialInput, LiveActivityKeyInput, PushPlatform, PushRegistrationInput, Recipient,
@@ -72,14 +72,14 @@ fn credential_carriers_render_only_redacted_in_debug_and_logs() {
 fn environment_identity_key_debug_is_redacted() {
     let rendered = format!(
         "{:?}",
-        LinkedEnvironmentSnapshot {
+        EnvironmentLinkSnapshot {
             environment_id: "env".parse().unwrap(),
             service_origin: "http://127.0.0.1".to_owned(),
             account_id: "acc".parse().unwrap(),
             linked_at: 1,
             ended: None,
             identity_pkcs8: Some(vec![0xA7; 4].into()),
-            trusted_devices: 0,
+            account_name: None,
         }
     );
     assert!(

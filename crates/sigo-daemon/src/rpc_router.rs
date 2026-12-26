@@ -46,7 +46,6 @@ use sigo_live_preview::LivePreview;
 
 use crate::peer::PeerCredentials;
 use crate::peer_environment_wiring::{PeerEnvironmentDeps, new_peer_environment};
-use crate::relay_link::RelayState;
 use crate::rpc_auth::DaemonAuthorizer;
 use crate::rpc_server::{HostRuntime, RestartRequest};
 use crate::runtime_supervisor::RuntimeSupervisor;
@@ -58,6 +57,7 @@ use sigo_host_state::SupervisionRegistry;
 use sigo_inbox::{AgentProjectionManager, InboxService, OperationApprovals};
 use sigo_notifications::{NotificationsManager, NotificationsRpcService};
 use sigo_peer_environment::{PeerEnvironmentPool, PeerEnvironmentRpc, PeerEnvironmentTargetRpc};
+use sigo_relay_host::RelayState;
 use sigo_workbench::{
     LayoutManager, LayoutRpcService, TerminalDirectoryManager, TerminalDirectoryRpcService,
     WorktreeManager, WorktreeRpcService,

@@ -28,8 +28,8 @@ use tokio::sync::watch;
 use crate::account_link::AccountLinker;
 use crate::core_manage::CoreManager;
 use crate::core_probe::CoreConfig;
-use crate::relay_link::RelayState;
 use sigo_host_state::SupervisionRegistry;
+use sigo_relay_host::RelayState;
 use sigo_workbench::EnvironmentProjectionHub;
 
 struct DaemonCoreHostPort {

@@ -6,7 +6,6 @@
 //! operations (tracked in an owned `JoinSet`). It deterministically escalates shutdown as
 //! `Drain -> SIGTERM -> SIGKILL` and reaps the child before returning.
 
-#[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -43,7 +42,6 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::relay_link::read_environment_snapshot;
 use sigo_host_state::{DegradedCode, SupervisionRegistry, startup_retry_delay_ms_with_bounds};
 use sigo_live_preview::LivePreviewBroker;
 pub(crate) use sigo_runtime_supervisor::RuntimeSupervisorConfig;
@@ -700,7 +698,9 @@ impl RuntimeSupervisorActor {
     async fn spawn_runtime_locked(&mut self) -> Result<ActiveHandle, RuntimeUnavailable> {
         // The Runtime writes the Environment ID into its rows. While the store that holds the ID
         // has migration drift, a stand-in ID would split those rows, so the Runtime stays down.
-        let snapshot = read_environment_snapshot(&self.config.state_dir).await;
+        let snapshot = sigo_environment_store::EnvironmentStore::new(&self.config.state_dir)
+            .read_link_snapshot()
+            .await;
         if let Err(err) = &snapshot
             && let Some(drift) = err.migration_drift()
         {
@@ -963,6 +963,10 @@ impl RuntimeSupervisor {
     }
 
     /// Returns the Host daemon's lazily-started Live Preview broker.
+    pub(crate) fn state_dir(&self) -> &Path {
+        &self.inner.state_dir
+    }
+
     pub(crate) fn live_preview(&self) -> &LivePreviewBroker {
         &self.inner.live_preview
     }

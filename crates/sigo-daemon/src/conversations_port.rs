@@ -25,7 +25,6 @@ use sigo_environment_store::EnvironmentStore;
 use sigo_inbox::{AgentContext, CallerPane, InboxService};
 
 use crate::peer::{PeerCredentials, PeerOrigin};
-use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
 
 const CORE_INPUT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -72,7 +71,8 @@ impl ConversationsPort {
 
     async fn native_caller_input_for_peer(&self, peer: &PeerCredentials) -> NativeCallerInput {
         let is_native_unix = peer.origin == PeerOrigin::UnixSocket;
-        let Some(link) = read_environment_snapshot(&self.state_dir)
+        let Some(link) = EnvironmentStore::new(&self.state_dir)
+            .read_link_snapshot()
             .await
             .ok()
             .flatten()

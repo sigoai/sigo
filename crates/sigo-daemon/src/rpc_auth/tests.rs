@@ -47,13 +47,13 @@ use uuid::Uuid;
 use super::DaemonAuthorizer;
 use crate::access_ports::daemon_access;
 use crate::peer::{PeerCredentials, PeerOrigin};
-use crate::relay_channel_keys::load_or_rotate_channel_keys;
 use crate::relay_responder::{LOCAL_CHANNEL_FRAME_BYTES, accept_relay_channel};
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::serve_authenticated_mux_session;
 use sigo_access::{RelayDeviceContext, SessionCaller};
 use sigo_environment_store::EnvironmentStore;
 use sigo_host_state::ensure_private_socket_dir;
+use sigo_relay_host::load_or_rotate_channel_keys;
 use sigo_types::id::{DeviceId, EnvironmentId};
 
 fn make_rpc_wiring(
@@ -107,7 +107,7 @@ fn make_rpc_wiring(
         protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
         features: vec!["access".to_owned()],
         workbench_origin: "http://127.0.0.1:1".to_owned(),
-        relay_state: crate::relay_link::RelayState::new(),
+        relay_state: sigo_relay_host::RelayState::new(),
         supervision: SupervisionRegistry::new(),
         access,
         files,
@@ -411,10 +411,13 @@ impl Daemon {
         if trusted {
             crate::test_support::trust_device(&self.state_dir, access, &device_id).await;
         }
-        let keys =
-            load_or_rotate_channel_keys(&self.state_dir, &self.environment_id, &self.identity)
-                .await
-                .unwrap();
+        let keys = load_or_rotate_channel_keys(
+            &EnvironmentStore::new(&self.state_dir),
+            &self.environment_id,
+            &self.identity,
+        )
+        .await
+        .unwrap();
         let (client, server) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
         tokio::spawn(accept_relay_channel(
             server,
@@ -1532,7 +1535,7 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     let router = DaemonRouter::new(&state);
 
     let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-    let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
+    let keys = load_or_rotate_channel_keys(&EnvironmentStore::new(&state_dir), &env_id, &identity)
         .await
         .unwrap();
     let device = AwsLcDeviceSigner::generate().unwrap();
