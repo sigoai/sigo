@@ -444,7 +444,7 @@ See the [Client Persisted Store Registry](#client-persisted-store-registry) for 
 - `sigo-relay-session:<serviceOrigin>:<environmentId>` → environment AccessSession token (credential; never store in `localStorage`), read and written only through `relaySessionStore` (`remote-connection.ts`), which backs the shared `accessSessionKeeper` (`@sigo/access/client`); proof-bearing requests pin it with a lease and the terminal data channel receives the pinned value in its offer (SIGO-306).
 - `sigo-relay-approval:<serviceOrigin>:<environmentId>` → pending approval `{ code, expiresAt }` (`remote-access.ts`, non-secret); cleared on approval, expiry, cancellation, or trusted connection.
 - `sigo-sign-in-return:<serviceOrigin>` → in-app return path (`account-session.ts`, non-secret); validated and removed after OAuth return.
-- `sigo:connector-sign-in` → JSON `{ service?, environmentId, botId, connectorId, name, reconnectConnectionId?, state }` (`features/connectors/connector-sign-in.ts`, Zod-validated); written before leaving for the sign-in page of a connector and removed when an answer with the same `state` comes back. The code itself is never stored: the page hands it to the Host daemon at once.
+- `sigo:connector-sign-in` → JSON `{ service?, environmentId, botId?, name, state }` with `connectorId, reconnectConnectionId?` or, for a server that is added by its address, `serverUrl` (`features/connectors/connector-sign-in.ts`, Zod-validated); written only where the browser refuses a second tab, before this tab leaves for the sign-in page of a connector, and removed when an answer with the same `state` comes back. The code itself is never stored: the page hands it to the Host daemon at once.
 
 ### Cookies
 

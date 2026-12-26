@@ -3,12 +3,14 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Button, toast } from "../../ui/index.ts";
-import { takeHashFragment } from "../account/page-location.ts";
+import { closeOwnTab, takeHashFragment } from "../account/page-location.ts";
 import { selectedService } from "../account/service-choice.ts";
 import { botLink } from "../bots/bot-links.ts";
 import { resolveEnvironmentSession } from "../environment/environment-context.ts";
 import {
-  retrySignIn,
+  leaveForSignIn,
+  offerSignInAnswer,
+  requestSignIn,
   signedInText,
   signInProblem,
   takeReturnedSignIn,
@@ -24,9 +26,11 @@ function signInClient({ service, environmentId }: ConnectorSignIn) {
   return session.client.rpc;
 }
 
-/** The Bot that the sign-in was started from. */
-function botOf({ environmentId, botId, service }: ConnectorSignIn) {
-  return { ...botLink(environmentId, botId), search: { service }, replace: true };
+/** Where the sign-in was started from. */
+function startOf({ environmentId, botId, service }: ConnectorSignIn) {
+  return botId === undefined
+    ? ({ to: "/", replace: true } as const)
+    : { ...botLink(environmentId, botId), search: { service }, replace: true };
 }
 
 /** Completes the sign-in once, however often the page asks. */
@@ -35,36 +39,97 @@ function completeOnce(returned: NonNullable<ReturnType<typeof takeReturnedSignIn
   return () => (result ??= returned.complete(signInClient(returned.signIn)));
 }
 
+/** A waiting tab answers at once; one that the browser has put to sleep needs a moment. */
+const HAND_OVER_MS = 3_000;
+
 /**
  * Where the browser comes back to after the sign-in to a connector (`/oauth/callback`, ADR-0107).
- * The account service puts the answer into the fragment; this page hands it to the computer over its
- * Secure channel and goes back to the Bot, or says why the connector is not connected.
+ * The account service puts the answer into the fragment. The tab that started the sign-in waits for
+ * it and gets it from here; where the browser had only one tab, this page ends the sign-in itself.
  */
 export function OAuthCallbackPage() {
-  const navigate = useNavigate();
-  const [returned] = useState(() => {
-    const taken = takeReturnedSignIn(takeHashFragment());
-    return taken && { signIn: taken.signIn, complete: completeOnce(taken) };
+  const [answer] = useState(() => {
+    const fragment = takeHashFragment();
+    const taken = takeReturnedSignIn(fragment);
+    return { fragment, returned: taken && { signIn: taken.signIn, complete: completeOnce(taken) } };
   });
+  return answer.returned ? (
+    <FinishHere returned={answer.returned} />
+  ) : (
+    <HandOver fragment={answer.fragment} />
+  );
+}
+
+function HandOver({ fragment }: { readonly fragment: string }) {
+  const navigate = useNavigate();
+  const [state, setState] = useState<"offering" | "taken" | "alone">("offering");
+  useEffect(() => {
+    const stop = offerSignInAnswer(fragment, () => {
+      setState("taken");
+      closeOwnTab();
+    });
+    const timer = setTimeout(
+      () => setState((now) => (now === "offering" ? "alone" : now)),
+      HAND_OVER_MS,
+    );
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, [fragment]);
+
+  if (state === "offering")
+    return <CallbackMessage title="Going back to Sigo" text="This takes a moment." />;
+  if (state === "taken")
+    return (
+      <CallbackMessage
+        title="Go back to Sigo"
+        text="The sign-in goes on in the tab where you started it. You can close this one."
+      />
+    );
+  return (
+    <CallbackMessage
+      title="This sign-in has ended"
+      text="No tab of Sigo waits for it any more. Nothing was changed. Connect again from the settings of your Bot."
+    >
+      <Button
+        type="button"
+        variant="primary"
+        onClick={() => void navigate({ to: "/", replace: true })}
+      >
+        Back to Sigo
+      </Button>
+    </CallbackMessage>
+  );
+}
+
+function FinishHere({
+  returned,
+}: {
+  readonly returned: {
+    readonly signIn: ConnectorSignIn;
+    readonly complete: ReturnType<typeof completeOnce>;
+  };
+}) {
+  const navigate = useNavigate();
   const [problem, setProblem] = useState<string>();
   const again = useMutation({
-    mutationFn: async (signIn: ConnectorSignIn) => retrySignIn(signInClient(signIn), signIn, false),
-    onSuccess: (answer, signIn) => {
-      // The server asks for no sign-in any more.
-      if (answer?.outcome === "added") void navigate(botOf(signIn));
+    async mutationFn(signIn: ConnectorSignIn) {
+      const requested = await requestSignIn(signInClient(signIn), signIn, false);
+      if (requested.kind === "page") leaveForSignIn(signIn, requested.page);
+      else void navigate(startOf(signIn));
     },
     onError: (error) => setProblem(signInProblem(error)),
   });
 
   useEffect(() => {
-    if (!returned) return;
     let left = false;
     const { signIn, complete } = returned;
     void complete().then(
       ({ connection }) => {
         if (left) return;
         toast.success(signedInText(connection));
-        void navigate(botOf(signIn));
+        void navigate(startOf(signIn));
       },
       (error: unknown) => {
         if (!left) setProblem(signInProblem(error));
@@ -75,22 +140,6 @@ export function OAuthCallbackPage() {
     };
   }, [navigate, returned]);
 
-  if (!returned) {
-    return (
-      <CallbackMessage
-        title="This sign-in has ended"
-        text="It was not started in this tab, or it is already done. Connect again from the settings of your Bot."
-      >
-        <Button
-          type="button"
-          variant="primary"
-          onClick={() => void navigate({ to: "/", replace: true })}
-        >
-          Back to Sigo
-        </Button>
-      </CallbackMessage>
-    );
-  }
   const { signIn } = returned;
   if (problem === undefined) {
     return <CallbackMessage title={`Connecting ${signIn.name}`} text="This takes a moment." />;
@@ -105,7 +154,7 @@ export function OAuthCallbackPage() {
       >
         Try again
       </Button>
-      <Button type="button" variant="ghost" onClick={() => void navigate(botOf(signIn))}>
+      <Button type="button" variant="ghost" onClick={() => void navigate(startOf(signIn))}>
         Back to the Bot
       </Button>
     </CallbackMessage>

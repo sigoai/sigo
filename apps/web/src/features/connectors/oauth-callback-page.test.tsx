@@ -17,13 +17,15 @@ vi.mock("@tanstack/react-router", async (original) => ({
 vi.mock("../account/page-location.ts", async (original) => ({
   ...(await original<typeof import("../account/page-location.ts")>()),
   leaveApp: (href: string) => leaveApp(href),
+  // jsdom would really close its window.
+  closeOwnTab: () => undefined,
   takeHashFragment: () => fragment,
 }));
 vi.mock("../environment/environment-context.ts", () => ({
   resolveEnvironmentSession: () => ({ client: { rpc: { unary } } }),
 }));
 
-const { addServerOrSignIn, beginConnectorSignIn } = await import("./connector-sign-in.ts");
+const { awaitSignInAnswer, leaveForSignIn } = await import("./connector-sign-in.ts");
 const { OAuthCallbackPage } = await import("./oauth-callback-page.tsx");
 
 const state = "random_part-1.aHR0cHM6Ly9zaWdvLnNo";
@@ -41,19 +43,21 @@ const toBot = {
   replace: true,
 };
 
-beforeEach(async () => {
+beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
-  unary.mockResolvedValue({
+});
+
+/** The browser had only this tab, so the sign-in page opened in it. */
+function leftFromThisTab() {
+  leaveForSignIn(signIn, {
     state,
     authorizeUrl: "https://mcp.linear.app/authorize?x=1",
     redirectUri: "https://api.test/oauth/callback",
     expiresAt: 1,
   });
-  await beginConnectorSignIn({ unary } as never, signIn, false);
-  unary.mockReset();
   leaveApp.mockClear();
-});
+}
 
 function open(answer: string) {
   fragment = answer;
@@ -65,6 +69,7 @@ function open(answer: string) {
 }
 
 test("the answer goes to the computer and the browser back to the Bot", async () => {
+  leftFromThisTab();
   unary.mockResolvedValue({
     connection: {
       id: "conn_1",
@@ -89,33 +94,8 @@ test("the answer goes to the computer and the browser back to the Bot", async ()
   });
 });
 
-test("a server that was added by its address is tried again by its address", async () => {
-  sessionStorage.clear();
-  const page = {
-    state,
-    authorizeUrl: "https://login.example/authorize?x=1",
-    redirectUri: "https://api.test/oauth/callback",
-    expiresAt: 1,
-  };
-  const serverUrl = "https://wiki.example/mcp";
-  unary.mockResolvedValue({ outcome: { case: "signIn", value: page } });
-  const { service, environmentId, botId } = signIn;
-  const server = { service, environmentId, botId, name: "wiki.example", serverUrl };
-  await addServerOrSignIn({ unary } as never, server, false);
-  expect(leaveApp).toHaveBeenCalledWith(page.authorizeUrl);
-
-  unary.mockRejectedValueOnce(
-    new DaemonRpcError(StatusCode.FAILED_PRECONDITION, DOMAIN_CODES.SIGN_IN_FAILED, "Cancelled."),
-  );
-  open(`#error=access_denied&state=${state}`);
-  await screen.findByRole("heading", { name: "wiki.example is not connected" });
-  unary.mockClear();
-  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-  await vi.waitFor(() => expect(leaveApp).toHaveBeenCalledTimes(2));
-  expect(unary.mock.calls[0]?.[1]).toMatchObject({ serverUrl, signIn: { case: "discover" } });
-});
-
 test("a cancelled sign-in says so and starts again from here", async () => {
+  leftFromThisTab();
   unary.mockRejectedValue(
     new DaemonRpcError(
       StatusCode.FAILED_PRECONDITION,
@@ -140,8 +120,20 @@ test("a cancelled sign-in says so and starts again from here", async () => {
   );
 });
 
-test("a code that this tab did not ask for reaches no computer", () => {
+test("the tab that started the sign-in gets the answer", async () => {
+  const onAnswer = vi.fn();
+  awaitSignInAnswer(state, onAnswer);
+  open(`#code=c-1&state=${state}`);
+  expect(await screen.findByRole("heading", { name: "Go back to Sigo" })).toBeVisible();
+  expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ state, code: "c-1" });
+  expect(unary).not.toHaveBeenCalled();
+});
+
+test("a code that no tab asked for reaches no computer", async () => {
+  leftFromThisTab();
   open("#code=stolen&state=somebody-elses-state");
-  expect(screen.getByRole("heading", { name: "This sign-in has ended" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "This sign-in has ended" }, { timeout: 5_000 }),
+  ).toBeVisible();
   expect(unary).not.toHaveBeenCalled();
 });

@@ -24,28 +24,27 @@ import {
   type ListConnectorsResponse,
   type SetConnectionGrantRequest,
 } from "../client.ts";
+import { withGrant } from "./connection-list.ts";
 
-function connectorsListKey(key: string, botId?: string) {
-  return queryKeys.environment(key, "connectors", "list", botId ?? null);
+function connectorsListKey(key: string) {
+  return queryKeys.environment(key, "connectors", "list");
 }
 
-/** Reads the Connectors of a computer again, for every Bot. */
+/** Reads the Connectors of a computer again. */
 export function invalidateConnectors(queryClient: QueryClient, key: string): Promise<void> {
-  return queryClient.invalidateQueries({
-    queryKey: queryKeys.environment(key, "connectors", "list"),
-  });
+  return queryClient.invalidateQueries({ queryKey: connectorsListKey(key) });
 }
 
+/** One list for all Bots of the computer: the catalog also says which other Bots use a connection. */
 export function connectorsQueryOptions(
   key: string,
   rpc: DaemonRpcClient,
-  botId: string | undefined,
   enabled = true,
 ): UseQueryOptions<ListConnectorsResponse> {
   return {
-    queryKey: connectorsListKey(key, botId),
+    queryKey: connectorsListKey(key),
     enabled,
-    queryFn: ({ signal }) => listConnectors(rpc, { botId }, signal),
+    queryFn: ({ signal }) => listConnectors(rpc, {}, signal),
   };
 }
 
@@ -60,6 +59,8 @@ export interface BotConnectors {
   readonly isLoading: boolean;
   /** Why the last read failed. */
   readonly error: Error | null;
+  /** Reads the list again; resolves when the answer is there. */
+  readonly refresh: () => Promise<unknown>;
   readonly connectToken: Mutation<typeof connectConnectorToken, ConnectConnectorTokenRequest>;
   readonly disconnect: Mutation<typeof disconnectConnector, string>;
   readonly setGrant: Mutation<typeof setConnectionGrant, Omit<SetConnectionGrantRequest, "botId">>;
@@ -72,11 +73,12 @@ export interface BotConnectors {
 export function useBotConnectors(
   key: string,
   rpc: DaemonRpcClient,
-  botId: string,
+  /** Absent in Settings, where no Bot gets anything. */
+  botId: string | undefined,
   enabled = true,
 ): BotConnectors {
   const queryClient = useQueryClient();
-  const options = connectorsQueryOptions(key, rpc, botId, enabled);
+  const options = connectorsQueryOptions(key, rpc, enabled);
   const query = useQuery(options);
   const policy = {
     mutationKey: queryKeys.environment(key, "connectors"),
@@ -99,20 +101,31 @@ export function useBotConnectors(
 
   const setGrant = useMutation({
     ...policy,
-    mutationFn: (input: Omit<SetConnectionGrantRequest, "botId">) =>
-      setConnectionGrant(rpc, { ...input, botId }),
-    async onSuccess() {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: connectorsListKey(key, botId), exact: true }),
-        queryClient.invalidateQueries({ queryKey: connectorsListKey(key), exact: true }),
-      ]);
+    mutationFn(input: Omit<SetConnectionGrantRequest, "botId">) {
+      if (botId === undefined) throw new Error("A grant belongs to a Bot.");
+      return setConnectionGrant(rpc, { ...input, botId });
     },
+    // The row answers at once; the read that follows says what the computer kept.
+    async onMutate({ connectionId, level }) {
+      await queryClient.cancelQueries({ queryKey: connectorsListKey(key) });
+      const before = queryClient.getQueryData<ListConnectorsResponse>(connectorsListKey(key));
+      if (before && botId !== undefined)
+        queryClient.setQueryData(
+          connectorsListKey(key),
+          withGrant(before, botId, connectionId, level),
+        );
+      return before;
+    },
+    onError(_error, _input, before) {
+      if (before) queryClient.setQueryData(connectorsListKey(key), before);
+    },
+    onSettled: invalidate,
   });
 
   const addMcp = useMutation({
     ...policy,
     mutationFn: (input: Omit<AddMcpServerRequest, "botId">) =>
-      addMcpServer(rpc, { ...input, botId }),
+      addMcpServer(rpc, { ...input, ...(botId !== undefined && { botId }) }),
     onSuccess: invalidate,
   });
 
@@ -138,6 +151,7 @@ export function useBotConnectors(
     data: query.data,
     isLoading: query.isLoading,
     error: query.error,
+    refresh: () => query.refetch(),
     connectToken,
     disconnect,
     setGrant,

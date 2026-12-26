@@ -54,6 +54,11 @@ export async function startFakeConnectorService(options: {
   const server = createServer((request, response) => {
     void readBody(request).then((body) => {
       if (signIn?.answer(request, body, response)) return;
+      if (!request.url?.startsWith("/mcp")) {
+        // Nobody signs in here: not at an address for OAuth, nor for a code.
+        response.writeHead(404).end();
+        return;
+      }
       response.setHeader("Content-Type", "application/json");
       const token = request.headers.authorization?.replace(/^Bearer /, "");
       if (options.tokens && !options.tokens.includes(token ?? "")) {

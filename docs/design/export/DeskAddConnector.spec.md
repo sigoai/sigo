@@ -23,8 +23,18 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, step=catalog / first / kind / search / noMatch / waiting / waitingLong / another / saving / reconnect / cancelled / failed / offline / code / codeOpened / codeExpired / repositories / token / tokenRejected / url / urlToken / urlOpen / urlChecking / urlNotFound / urlNoServer / urlNeedsToken / urlCommand / urlLimit / review / reviewLong / reviewChanged | desktop | not-started | 0 |
-| platform=web, step=catalog / first / kind / search / noMatch / waiting / waitingLong / another / saving / reconnect / cancelled / failed / offline / code / codeOpened / codeExpired / repositories / token / tokenRejected / url / urlToken / urlOpen / urlChecking / urlNotFound / urlNoServer / urlNeedsToken / urlCommand / urlLimit / review / reviewLong / reviewChanged | web | not-started | 0 |
+| platform=desktop, step=catalog / first / kind / search / noMatch | desktop | partial | 0 |
+| platform=desktop, step=waiting / waitingLong / another / saving / reconnect / cancelled / failed / offline | desktop | partial | 1 |
+| platform=desktop, step=code / codeOpened / codeExpired / repositories | desktop | partial | 0 |
+| platform=desktop, step=token / tokenRejected | desktop | partial | 0 |
+| platform=desktop, step=url / urlToken / urlOpen / urlChecking / urlNotFound / urlNoServer / urlNeedsToken / urlCommand / urlLimit | desktop | partial | 0 |
+| platform=desktop, step=review / reviewLong / reviewChanged | desktop | partial | 1 |
+| platform=web, step=catalog / first / kind / search / noMatch | web | partial | 0 |
+| platform=web, step=waiting / waitingLong / another / saving / reconnect / cancelled / failed / offline | web | partial | 1 |
+| platform=web, step=code / codeOpened / codeExpired / repositories | web | partial | 0 |
+| platform=web, step=token / tokenRejected | web | partial | 0 |
+| platform=web, step=url / urlToken / urlOpen / urlChecking / urlNotFound / urlNoServer / urlNeedsToken / urlCommand / urlLimit | web | partial | 0 |
+| platform=web, step=review / reviewLong / reviewChanged | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskAddConnector` into `docs/design/export/DeskAddConnector/`, 2×, not committed):
 

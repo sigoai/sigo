@@ -11,7 +11,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         id: "github",
         name: "GitHub",
-        description: "Repositories, issues, pull requests and CI",
+        description: "Read code and issues, open pull requests",
         category: "development",
         mark: "github",
         server_url: Cow::Borrowed("https://api.githubcopilot.com/mcp/"),
@@ -42,7 +42,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         id: "linear",
         name: "Linear",
-        description: "Issues, projects and team updates",
+        description: "Find, write and update issues",
         category: "planning",
         mark: "linear",
         server_url: Cow::Borrowed("https://mcp.linear.app/mcp"),

@@ -33,6 +33,11 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
+import {
+  connectorServerEnv,
+  startFakeConnectorService,
+  type FakeConnectorService,
+} from "./fake-connector-service.ts";
 import { compiledSigo, runDevices, trustNewDevices } from "./host-daemon-fixture.ts";
 
 // Environment carrier & default-deny RPC service policy verification (ADR-0087 §5, SIGO-1060):
@@ -196,6 +201,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
   let session: NativeDesktopSession | undefined;
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let mcp: { readonly url: string; readonly server: Server } | undefined;
+  let linear: FakeConnectorService | undefined;
 
   test.afterEach(async () => {
     await cleanUp(
@@ -203,8 +209,10 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       () => site?.dispose(),
       () => core?.stop(),
       () => (mcp ? new Promise<void>((resolve) => mcp!.server.close(() => resolve())) : undefined),
+      () => linear?.close(),
       () => (root ? rmSync(root, { recursive: true, force: true }) : undefined),
     );
+    linear = undefined;
     session = undefined;
     site = undefined;
     core = undefined;
@@ -213,7 +221,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
   });
 
   /** Launches Desktop on an isolated core and signs in, with no Web surface opened yet. */
-  async function launchSignedIn(name: string) {
+  async function launchSignedIn(name: string, env: NodeJS.ProcessEnv = {}) {
     root = mkdtempSync(`/tmp/sigo-n1060-${name}-`);
     chmodSync(root, 0o700);
     core = await startCore(join(root, "core"), `carrier-${name}`);
@@ -226,6 +234,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       env: {
         ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_TEST_MODE: "1",
+        ...env,
       },
     });
     const { client } = session;
@@ -321,11 +330,13 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     await clickWebViewSelector(session, '[data-slot="bot-home-toggle"]');
     await clickWebViewButtonByText(session, "Settings");
 
-    await clickWebViewSelector(session, '[data-slot="mcp-add-toggle"]');
-    await setWebViewInputValue(session, '[data-slot="mcp-url-input"]', mcp.url);
-    await clickWebViewSelector(session, '[data-slot="mcp-inspect-button"]');
-    await clickWebViewSelector(session, '[data-slot="mcp-save-button"]');
-    await waitForWebViewSelector(session, '[data-slot="mcp-connection-row"]');
+    await clickWebViewSelector(session, '[data-slot="connector-add"]');
+    await clickWebViewSelector(session, '[data-slot="connector-add-by-url"]');
+    await setWebViewInputValue(session, '[data-slot="connector-address-input"]', mcp.url);
+    await clickWebViewSelector(session, '[data-slot="connector-step-button"]');
+    await waitForWebViewSelector(session, '[data-slot="connector-tool"]');
+    await clickWebViewSelector(session, '[data-slot="connector-step-button"]');
+    await waitForWebViewSelector(session, '[data-connector-id="mcp"][data-state="connected"]');
 
     await clickWebViewSelector(session, '[data-slot="routine-add-button"]');
     await setWebViewInputValue(session, '[data-slot="routine-name-input"]', "Morning triage");
@@ -476,6 +487,61 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     // The new Bot's page is back in the work area, beside the sidebar.
     await expect.poll(async () => (await place()).dialog).toBe(false);
     expect((await place()).width).toBeLessThan(windowWidth);
+  });
+
+  test("a sign-in to a connector opens the system browser and comes back to the dialog that waits (SIGO-1362)", async () => {
+    test.setTimeout(150_000);
+    test.skip(
+      !resolveSigoBin() || !process.env.SIGO_TEST_HC,
+      "Requires compiled sigo daemon and SIGO_TEST_HC.",
+    );
+    linear = await startFakeConnectorService({
+      signIn: "oauth",
+      tools: [{ name: "list_issues", readOnly: true, reply: "PAY-7 is open" }],
+    });
+    const { session, client, account, stateDirectory } = await launchSignedIn(
+      "connector-sign-in",
+      connectorServerEnv({ linear }),
+    );
+    await client.webviewOpenTab({ tabId: "carrier-home", route: "/", title: "Home" });
+    await expect
+      .poll(
+        async () => {
+          const state = await client.webviewState();
+          return state.host.kind === "ready" && state.accountId === account.accountId;
+        },
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+    const created = await withLocalDaemon(stateDirectory, ({ rpc }) =>
+      createBot(rpc, { name: "Iris", preset: "blank", avatar: { seed: 5, tone: 5 } }),
+    );
+    await clickNative(`sidebar-row-bot:${created.bot.id}`);
+    await expect.poll(botSurfaceText, { timeout: 25_000 }).toContain("Iris");
+    await clickWebViewSelector(session, '[data-slot="bot-home-toggle"]');
+    await clickWebViewButtonByText(session, "Settings");
+    await clickWebViewSelector(session, '[data-slot="connector-add"]');
+    await client.clearExternalUrls();
+    await clickWebViewSelector(session, 'button[aria-label="Connect Linear"]');
+    await waitForWebViewText(session, "Linear is open in your browser.");
+
+    // The page went to the system browser and not into the window. The account service would send
+    // the browser to this address with the same answer.
+    const authorize = async () =>
+      (await client.externalUrls()).find((url) => url.startsWith(new URL(linear!.url).origin));
+    await expect.poll(authorize, { timeout: 15_000 }).toBeTruthy();
+    const consent = await (await fetch((await authorize()) ?? "")).text();
+    const allow = /href="([^"]+)">Allow/.exec(consent)?.[1]?.replaceAll("&amp;", "&") ?? "";
+    const answer = new URL(allow).searchParams;
+    await client.injectWorkbenchDeepLink(`sh.sigo.desktop://oauth/callback#${answer}`);
+
+    await waitForWebViewSelector(session, '[data-connector-id="linear"][data-state="connected"]');
+    expect(
+      await client.webviewEval(`document.querySelector('[data-slot="connector-dialog"]') === null`),
+    ).toBe(true);
+    const saved = await withLocalDaemon(stateDirectory, ({ rpc }) => listConnectors(rpc));
+    expect(saved.connections).toMatchObject([{ connectorId: "linear", status: "active" }]);
+    expect(saved.grants).toMatchObject([{ botId: created.bot.id, level: "write" }]);
   });
 
   test("DP-044: the bridge routes OwnerAccess through native ConfirmationBroker (cancel skips daemon, confirm approves/revokes/toggles policy)", async ({

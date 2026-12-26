@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, view=list / empty / menu / off / broken / offline / loading / slow / turnedOff / replaced / added | desktop | not-started | 0 |
-| platform=web, view=list / empty / menu / off / broken / offline / loading / slow / turnedOff / replaced / added | web | not-started | 0 |
+| platform=desktop, view=list / empty / menu / off / broken / offline / loading / slow / turnedOff / replaced / added | desktop | partial | 0 |
+| platform=web, view=list / empty / menu / off / broken / offline / loading / slow / turnedOff / replaced / added | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskBotConnectors` into `docs/design/export/DeskBotConnectors/`, 2×, not committed):
 
