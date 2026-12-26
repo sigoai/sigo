@@ -3308,6 +3308,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-command-client"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sigo-platform",
+ "sigo-terminal-client",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "sigo-connectors"
 version = "0.1.0"
 dependencies = [
@@ -3770,6 +3785,7 @@ dependencies = [
  "sha2",
  "sigo-account-client",
  "sigo-chat-client",
+ "sigo-command-client",
  "sigo-daemon-client",
  "sigo-desktop-supervisor",
  "sigo-desktop-updater",
@@ -3782,6 +3798,7 @@ dependencies = [
  "sigo-native",
  "sigo-platform",
  "sigo-relay-initiator",
+ "sigo-scratch-client",
  "sigo-service-client",
  "sigo-shell-client",
  "sigo-terminal-client",
@@ -4064,6 +4081,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-scratch-client"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-environment-client",
+ "sigo-layout-client",
+ "sigo-platform",
+ "sigo-terminal-client",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "sigo-service-client"
 version = "0.1.0"
 dependencies = [
@@ -4096,12 +4130,15 @@ dependencies = [
  "serde_json",
  "sigo-environment-client",
  "sigo-layout-client",
+ "sigo-platform",
  "sigo-service-client",
  "sigo-types",
  "thiserror",
  "tokio",
  "tokio-util",
+ "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -4141,6 +4178,8 @@ name = "sigo-terminal-client"
 version = "0.1.0"
 dependencies = [
  "prost",
+ "serde",
+ "serde_json",
  "sigo-environment-client",
  "sigo-logging",
  "sigo-protocol",
@@ -4280,8 +4319,17 @@ dependencies = [
 name = "sigo-web-surface-client"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "serde",
  "serde_json",
+ "sigo-account-client",
+ "sigo-environment-client",
+ "sigo-platform",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]

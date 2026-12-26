@@ -16,10 +16,7 @@ function entry(path: string, isDirectory = false): FilesRailEntrySliceVm {
   return {
     path,
     name: parts.at(-1) ?? path,
-    isDirectory,
-    expanded: false,
-    loading: false,
-    listed: isDirectory,
+    directory: isDirectory ? { expanded: false, loading: false, listed: true } : null,
     depth: parts.length - 1,
     gitStatus: null,
     containsChanges: false,
@@ -50,7 +47,10 @@ function rows(): FilesRailEntrySliceVm[] {
   return ALL.filter((row) => {
     const parts = row.path.split("/");
     return parts.slice(1).every((_, index) => expanded.has(parts.slice(0, index + 1).join("/")));
-  }).map((row) => Object.assign({}, row, { expanded: expanded.has(row.path) }));
+  }).map((row) => ({
+    ...row,
+    directory: row.directory ? { ...row.directory, expanded: expanded.has(row.path) } : null,
+  }));
 }
 
 const ready = makeFixtureFilesRailSlice("ready");
@@ -87,15 +87,16 @@ const navigation: FilesNavigation = {
     const binary = path.endsWith(".bin");
     const deleted = path.endsWith("legacy.tsx");
     rail.set({ ...rail(), selectedPath: path });
+    const file = makeFixtureFilePeekSlice(binary ? "binary" : "file");
     peek.set({
-      ...makeFixtureFilePeekSlice(binary ? "binary" : "file"),
+      ...file,
       open: true,
       viewMode: mode,
       path,
       name: path.split("/").at(-1) ?? path,
       resolvedPath: `/Users/dev/sigo/${path}`,
       freshness: deleted ? "deleted" : "live",
-      canPinAsPane: !binary && !deleted,
+      actions: { ...file.actions, canPinAsPane: !binary && !deleted },
     });
   },
   closePeek: () => peek.set({ ...peek(), open: false }),
@@ -133,7 +134,7 @@ mount(() => (
       <Text testID="selected">{`selected ${rail().selectedPath ?? "nothing"}`}</Text>
       <Text testID="peeked">{peek().open ? `peek ${peek().path}` : "peek closed"}</Text>
       <Text testID="filter">
-        {rail().filterOpen ? `filter "${rail().filterQuery}"` : "no filter"}
+        {rail().filter.open ? `filter "${rail().filter.query}"` : "no filter"}
       </Text>
     </View>
     <View class="w-[360px]">
@@ -143,7 +144,9 @@ mount(() => (
         navigation={navigation}
         onFocusTerminal={() => {}}
         insertTarget={() => "zsh"}
-        onSetFilter={(open, query) => rail.set({ ...rail(), filterOpen: open, filterQuery: query })}
+        onSetFilter={(open, query) =>
+          rail.set({ ...rail(), filter: { ...rail().filter, open, query } })
+        }
       />
     </View>
     <FilePeekOverlay

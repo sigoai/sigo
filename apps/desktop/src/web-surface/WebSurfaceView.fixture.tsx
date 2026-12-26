@@ -48,7 +48,6 @@ function initialWebSurface(): WebSurfaceSnapshot {
     storeWipeCount: 0,
     lastWipedAccountId: "",
     lastWipedStoreUuid: "",
-    revision: 1,
   };
 }
 
@@ -78,7 +77,7 @@ mount(() => (
             role="button"
             onPress={() => {
               const cur = webState();
-              webState.set({ ...cur, host: { kind: "ready" }, revision: cur.revision + 1 });
+              webState.set({ ...cur, host: { kind: "ready" } });
             }}
           >
             <Text>Mark ready</Text>
@@ -89,7 +88,7 @@ mount(() => (
               role="button"
               onPress={() => {
                 const cur = webState();
-                webState.set({ ...cur, host, revision: cur.revision + 1 });
+                webState.set({ ...cur, host });
               }}
             >
               <Text>{name}</Text>
@@ -106,7 +105,6 @@ mount(() => (
                 peekTabId: "explainer-peek",
                 peekRoute: "/?explainers=exp-1",
                 peekTitle: "Architecture Walkthrough",
-                revision: cur.revision + 1,
               });
             }}
           >
@@ -125,7 +123,6 @@ mount(() => (
               presentation: { kind: "page" },
               activeTabId: "explainer-tab-1",
               activeTitle: cur.peekTitle,
-              revision: cur.revision + 1,
             });
           }}
           onClose={() => {
@@ -134,7 +131,6 @@ mount(() => (
             webState.set({
               ...cur,
               presentation: { kind: "workbench" },
-              revision: cur.revision + 1,
             });
           }}
         />

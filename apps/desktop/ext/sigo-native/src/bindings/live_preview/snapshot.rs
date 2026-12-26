@@ -39,13 +39,16 @@ impl From<sigo_live_preview_client::LivePreviewState> for LivePreviewState {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct LivePreviewHistoryVm {
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+}
+
 /// One window, as TSX reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact"
-)]
 pub struct LivePreviewWindowVm {
     pub id: JsId<PreviewWindowId>,
     /// Grows when the person opens the same preview again, which brings its window to the front.
@@ -57,8 +60,8 @@ pub struct LivePreviewWindowVm {
     pub state: LivePreviewState,
     /// `false` in the first moment of a wait, which shows no words.
     pub has_words: bool,
-    pub can_go_back: bool,
-    pub can_go_forward: bool,
+    #[serde(flatten)]
+    pub history: LivePreviewHistoryVm,
     /// Whether the terminal that ran the site is known.
     pub has_terminal: bool,
 }

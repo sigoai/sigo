@@ -72,8 +72,7 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
     rootName: state === "nogit" ? "notes" : "sigo",
     rootDetail: state === "nogit" ? "" : "feat/sigo-13",
     rootPath: "/Users/dev/sigo",
-    isGitRepo: state !== "nogit",
-    isLocal: true,
+    root: { ...EMPTY_FILES_RAIL_SLICE.root, isGitRepo: state !== "nogit" },
     loading: state === "loading",
     offline,
     error:
@@ -84,10 +83,13 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
     offlineDetail: offline
       ? "These are its files from 4 minutes ago. They open again when it is back."
       : "",
-    filterOpen: filtering,
-    filterQuery: filtering ? "pane" : "",
-    filterTotalMatches: state === "truncated" ? 5_312 : filtering ? 2 : null,
-    filterTruncated: state === "truncated",
+    filter: {
+      ...EMPTY_FILES_RAIL_SLICE.filter,
+      open: filtering,
+      query: filtering ? "pane" : "",
+      totalMatches: state === "truncated" ? 5_312 : filtering ? 2 : null,
+      truncated: state === "truncated",
+    },
     selectedPath:
       state === "drag" || state === "menu"
         ? "apps/web/src/ui/pane-frame.tsx"
@@ -102,10 +104,7 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
               {
                 path: "apps/web/src/ui/pane-frame.tsx",
                 name: "pane-frame.tsx",
-                isDirectory: false,
-                expanded: false,
-                loading: false,
-                listed: false,
+                directory: null,
                 depth: 0,
                 gitStatus: "M",
                 containsChanges: false,
@@ -117,10 +116,7 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
               {
                 path: "apps/web/src/features/workbench/pane-drop.ts",
                 name: "pane-drop.ts",
-                isDirectory: false,
-                expanded: false,
-                loading: false,
-                listed: false,
+                directory: null,
                 depth: 0,
                 gitStatus: "A",
                 containsChanges: false,
@@ -134,10 +130,7 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
               {
                 path: ".agents",
                 name: ".agents",
-                isDirectory: true,
-                expanded: false,
-                loading: false,
-                listed: false,
+                directory: { expanded: false, loading: false, listed: false },
                 depth: 0,
                 gitStatus: null,
                 containsChanges: false,
@@ -149,10 +142,7 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
               {
                 path: "apps",
                 name: "apps",
-                isDirectory: true,
-                expanded: true,
-                loading: false,
-                listed: true,
+                directory: { expanded: true, loading: false, listed: true },
                 depth: 0,
                 gitStatus: null,
                 containsChanges: true,
@@ -164,10 +154,7 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
               {
                 path: "apps/desktop",
                 name: "desktop",
-                isDirectory: true,
-                expanded: false,
-                loading: false,
-                listed: false,
+                directory: { expanded: false, loading: false, listed: false },
                 depth: 1,
                 gitStatus: null,
                 containsChanges: false,
@@ -179,10 +166,7 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
               {
                 path: "apps/web/src/features/workbench/workbench-layout.tsx",
                 name: "workbench-layout.tsx",
-                isDirectory: false,
-                expanded: false,
-                loading: false,
-                listed: false,
+                directory: null,
                 depth: 2,
                 gitStatus: "M",
                 containsChanges: false,
@@ -194,10 +178,7 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
               {
                 path: "apps/web/src/ui/pane-frame.tsx",
                 name: "pane-frame.tsx",
-                isDirectory: false,
-                expanded: false,
-                loading: false,
-                listed: false,
+                directory: null,
                 depth: 2,
                 gitStatus: "M",
                 containsChanges: false,
@@ -209,10 +190,7 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
               {
                 path: "AGENTS.md",
                 name: "AGENTS.md",
-                isDirectory: false,
-                expanded: false,
-                loading: false,
-                listed: false,
+                directory: null,
                 depth: 0,
                 gitStatus: null,
                 containsChanges: false,
@@ -321,8 +299,10 @@ export function makeFixtureFilePeekSlice(boardState: string): FilePeekSliceVm {
     name: "workbench-layout.tsx",
     dir: "apps/web/src/features/workbench",
     viewMode: state === "diff" ? "diff" : state === "markdown" ? "preview" : "file",
-    hasDiff: state === "diff" || state === "file" || state === "pane" || state === "selection",
-    isMarkdown: state === "markdown",
+    views: {
+      hasDiff: state === "diff" || state === "file" || state === "pane" || state === "selection",
+      isMarkdown: state === "markdown",
+    },
     kind:
       state === "loading"
         ? "loading"
@@ -340,9 +320,10 @@ export function makeFixtureFilePeekSlice(boardState: string): FilePeekSliceVm {
     totalLineCount: state === "oversized" ? 48210 : 39,
     truncated: state === "oversized",
     sizeBytes: state === "binary" ? 2_400_000 : state === "image" ? 412_000 : 2_048,
-    isLocal: true,
-    canOpenExternally: true,
-    canPinAsPane: !isPane && !["error", "binary", "gone"].includes(state),
+    actions: {
+      ...EMPTY_FILE_PEEK_SLICE.actions,
+      canPinAsPane: !isPane && !["error", "binary", "gone"].includes(state),
+    },
     liveAgent: state === "file" ? "claude" : null,
     writtenLines: state === "file" ? [{ start: 5, end: 6 }] : [],
     originLabel: state === "fromTerminal" ? "Opened from pnpm dev:web" : null,
@@ -368,7 +349,6 @@ export function makeFixtureFilePeekSlice(boardState: string): FilePeekSliceVm {
       name: "core-history.sqlite",
       path: "core-history.sqlite",
       dir: ".sigo",
-      hasDiff: false,
     };
   }
   if (state === "image") {
@@ -378,7 +358,6 @@ export function makeFixtureFilePeekSlice(boardState: string): FilePeekSliceVm {
       path: "docs/design/export/MainCards/default.dark.png",
       dir: "docs/design/export/MainCards",
       resolvedPath: "",
-      hasDiff: false,
     };
   }
   return base;

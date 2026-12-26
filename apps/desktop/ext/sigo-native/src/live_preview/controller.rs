@@ -176,8 +176,7 @@ impl LivePreviewController {
                 state: machine.state(super::machine::Moment::ZERO).into(),
                 focus_request: 0,
                 has_words: false,
-                can_go_back: false,
-                can_go_forward: false,
+                history: crate::bindings::live_preview::snapshot::LivePreviewHistoryVm::default(),
                 has_terminal: false,
             },
             request: request.clone(),
@@ -442,8 +441,8 @@ impl PreviewTask {
                 ViewEvent::Unreachable => Event::Unreachable,
                 ViewEvent::History { back, forward } => {
                     self.controller.change(&self.id, |window| {
-                        window.vm.can_go_back = back;
-                        window.vm.can_go_forward = forward;
+                        window.vm.history.can_go_back = back;
+                        window.vm.history.can_go_forward = forward;
                     });
                     return;
                 }

@@ -21,10 +21,12 @@ function makePane(id: string, visible: boolean, zoomed: boolean, solo: boolean):
     rows: 24,
     visible,
     focused: id === "p1",
-    zoomed,
-    solo,
+    split: {
+      zoomed,
+      solo,
+      fitLocked: false,
+    },
     exited: false,
-    fitLocked: false,
   };
 }
 
@@ -40,7 +42,6 @@ function makeLayout(
     environmentId: "local",
     coreId: "core-fixture",
     version: 1,
-    revision: 1,
     windowTitle: "Sigo",
     theme: "dark",
     fullScreen: false,
@@ -70,10 +71,7 @@ function makeLayout(
       controlMode: "Observing",
       fitMode: "fitted",
       boardState: "observing",
-      loading: false,
-      exited: false,
-      exitCode: 0,
-      hasExitCode: false,
+      terminal: { kind: "ready" },
       cols: 80,
       rows: 24,
       menuOpen: false,

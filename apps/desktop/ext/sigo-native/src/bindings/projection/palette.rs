@@ -279,10 +279,6 @@ pub(crate) struct PaletteLead {
 }
 
 #[derive(Debug, JsObject)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "Independent row presentation flags"
-)]
 pub(crate) struct PaletteRow {
     id: JsId<PaletteItemId>,
     item_kind: PaletteKind,

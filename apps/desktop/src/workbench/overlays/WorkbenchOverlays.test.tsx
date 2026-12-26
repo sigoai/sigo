@@ -74,10 +74,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
     controlMode: "Observing",
     fitMode: "fitted",
     boardState: "observing",
-    loading: false,
-    exited: false,
-    exitCode: 0,
-    hasExitCode: false,
+    terminal: { kind: "ready" },
     cols: 175,
     rows: 54,
     menuOpen: false,
@@ -106,7 +103,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
   ]);
 
   // Exited: retains last screen with exit code.
-  const exitedPeek = { ...basePeek, exited: true, hasExitCode: true, exitCode: 0 };
+  const exitedPeek: PeekSnapshotVm = { ...basePeek, terminal: { kind: "exited", exitCode: 0 } };
   expect(resolvePeekStrip(exitedPeek)).toEqual({
     visible: true,
     text: "Finished · exit code 0",
@@ -114,7 +111,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
   });
 
   // Loading: no strip.
-  expect(resolvePeekStrip({ ...basePeek, loading: true }).visible).toBe(false);
+  expect(resolvePeekStrip({ ...basePeek, terminal: { kind: "loading" } }).visible).toBe(false);
 
   // Outside click outcome depends on whether clicked target takes focus.
   expect(resolveOutsideClickOutcome(false)).toEqual({ closePeek: true, restoreFocus: true });
@@ -159,9 +156,11 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
         parentTerminalId: null,
         depth: 0,
         unread: false,
-        muted: false,
-        snoozed: false,
-        pinned: false,
+        attention: {
+          muted: false,
+          snoozed: false,
+          pinned: false,
+        },
         since: 0,
         turn: 1,
         request: null,
@@ -190,9 +189,11 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
         parentTerminalId: null,
         depth: 0,
         unread: false,
-        muted: false,
-        snoozed: false,
-        pinned: false,
+        attention: {
+          muted: false,
+          snoozed: false,
+          pinned: false,
+        },
         since: 0,
         turn: 1,
         request: null,

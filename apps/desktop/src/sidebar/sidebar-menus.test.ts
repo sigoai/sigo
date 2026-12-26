@@ -113,7 +113,15 @@ test("a computer that cannot work with this version says which side to update", 
   const { calls, actions } = recordingActions();
   const menuOf = (status: ComputerGroupSliceVm["status"]) =>
     computerMenu(
-      { kind: "computer", computer: { ...other, status, online: false, canCreate: false } },
+      {
+        kind: "computer",
+        computer: {
+          ...other,
+          status,
+          online: false,
+          permissions: { ...other.permissions, canCreate: false },
+        },
+      },
       actions,
       { serviceOrigin: "", nowMs: NOW_MS },
     );
@@ -237,8 +245,7 @@ test("a Space can change its icon and close, and a worktree can be removed", () 
   const worktree = {
     ...git,
     spaceId: "pay",
-    linked: true,
-    nested: true,
+    worktree: { ...git.worktree, linked: true, nested: true },
     parentSpaceId: git.spaceId,
     branch: "fix/pay",
   };

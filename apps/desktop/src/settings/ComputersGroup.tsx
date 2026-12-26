@@ -130,7 +130,7 @@ function ComputerRow(props: {
         ) : null
       }
       {() =>
-        props.computer().canRemove ? (
+        props.computer().actions.canRemove ? (
           <SettingsMenuButton
             testID={`computer-more-${props.computer().environmentId}`}
             menuId="desk-settings-computer"
@@ -181,7 +181,7 @@ function RemoveComputerDialog(props: {
     if (list) {
       const now = linkedComputers(list).find((entry) => entry.environmentId === environmentId);
       if (!now) return undefined;
-      if (now.generation !== generation || !now.canRemove) {
+      if (now.generation !== generation || !now.actions.canRemove) {
         return `${name} signed in again just now. Close this and check the list`;
       }
     }

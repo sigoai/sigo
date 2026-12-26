@@ -345,7 +345,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     ),
   );
 
-  const recording = computed(() => props.shortcuts().diagnosticFocused);
+  const recording = computed(() => props.shortcuts().diagnostic.focused);
 
   // Rebind only when preferences change. NSH reports a press by binding id and runs the handler
   // later, so rebinding on every layout update would drop the presses in between.
@@ -359,7 +359,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
           spec.keystroke,
           () => {
             const currentShortcuts = props.shortcuts();
-            if (currentShortcuts.diagnosticFocused) return;
+            if (currentShortcuts.diagnostic.focused) return;
             // The Web content covers the terminals, so its zoom replaces their font size.
             if (zoom && webContentVisible()) {
               zoomPage(zoom);
@@ -388,7 +388,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     const menuItems = buildDesktopMenuItems(effective(), {
       sidebarCollapsed: props.sidebarChrome?.().sidebarCollapsed ?? false,
       rightPanel: rightPanel(),
-      paletteOpen: snap.paletteOpen,
+      paletteOpen: snap.palette.open,
       layout: layoutSnap,
       scratchFocused: Boolean(scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)),
       explainerReady: readyExplainerOn(layoutSnap?.focusedPaneId ?? "") !== undefined,

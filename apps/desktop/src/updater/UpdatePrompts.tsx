@@ -17,15 +17,20 @@ export function UpdatePrompts(props: UpdatePromptsProps) {
     <View testID="desktop-updater-slot">
       {() => {
         const snap = props.snapshot();
-        const showToast = !snap.bannerRequired && snap.toastVisible;
+        const showToast = !snap.notices.bannerRequired && snap.notices.toastVisible;
         const showComplete = snap.state === "updateComplete";
-        if (!snap.bannerRequired && !snap.restarting && !showComplete && !showToast) {
+        if (
+          !snap.notices.bannerRequired &&
+          !snap.restart.restarting &&
+          !showComplete &&
+          !showToast
+        ) {
           return null;
         }
         return (
           <View testID="desktop-updater-root" class="flex-col gap-3 p-3">
-            {snap.bannerRequired ? <MinimumVersionBanner snap={snap} /> : null}
-            {snap.restarting ? (
+            {snap.notices.bannerRequired ? <MinimumVersionBanner snap={snap} /> : null}
+            {snap.restart.restarting ? (
               <View
                 testID="desktop-updater-restarting"
                 role="status"
@@ -168,14 +173,18 @@ function UpdateAvailableToast(props: UpdateSectionProps) {
 /** Where this copy of Sigo stands, and its one action (`DeskSettingsGeneral.dc.html`). */
 export function UpdateStatusRow(props: UpdateSectionProps) {
   const snap = props.snap;
-  if (snap.state === "readyToRestart" || snap.state === "available" || snap.bannerRequired) {
+  if (
+    snap.state === "readyToRestart" ||
+    snap.state === "available" ||
+    snap.notices.bannerRequired
+  ) {
     const ready = snap.state === "readyToRestart";
     return (
       <SettingsRow
         title={
           ready
             ? `Sigo ${snap.availableVersion} is ready`
-            : snap.bannerRequired
+            : snap.notices.bannerRequired
               ? `Sigo ${snap.minimumVersion} or later is required`
               : `Sigo ${snap.availableVersion} is available`
         }
@@ -192,7 +201,7 @@ export function UpdateStatusRow(props: UpdateSectionProps) {
           label={ready ? "Restart" : "Download"}
           onPress={() => {
             if (ready) void SigoUpdater.installAndRestart();
-            else if (snap.bannerRequired) void SigoUpdater.openDownloadUrl();
+            else if (snap.notices.bannerRequired) void SigoUpdater.openDownloadUrl();
             else void SigoUpdater.downloadUpdate();
           }}
         />

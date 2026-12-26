@@ -96,21 +96,27 @@ pub(super) struct ShellEvents {
 }
 
 impl StreamPort for ShellEvents {
-    fn observe(&self, env: &EnvironmentClient, event: &EnvironmentStreamEvent) {
-        match event {
-            EnvironmentStreamEvent::Heartbeat { superseded, .. } => {
-                self.workbench.observe_superseded(*superseded);
-            }
-            EnvironmentStreamEvent::ExplainerReady(ready) => {
-                if let Some(id) = env.snapshot().environment_id {
-                    self.explainers.observe(&id, ready.clone());
+    fn observe<'a>(
+        &'a self,
+        env: &'a EnvironmentClient,
+        event: &'a EnvironmentStreamEvent,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            match event {
+                EnvironmentStreamEvent::Heartbeat { superseded, .. } => {
+                    self.workbench.observe_superseded(*superseded);
+                }
+                EnvironmentStreamEvent::ExplainerReady(ready) => {
+                    if let Some(id) = env.snapshot().environment_id {
+                        self.explainers.observe(&id, ready.clone());
+                    }
+                }
+                _ => {
+                    self.layout
+                        .observe_shell_completion(env, event, &self.spawner);
+                    self.scratch.observe_environment_event(env, event).await;
                 }
             }
-            _ => {
-                self.layout
-                    .observe_shell_completion(env, event, &self.spawner);
-                self.scratch.observe_environment_event(env, event);
-            }
-        }
+        })
     }
 }

@@ -485,7 +485,9 @@ fn seen_targets(
         .filter(|pane| pane.visible && !layout.waiting_pane_ids.contains(&pane.pane_id))
         .filter_map(|pane| pane.terminal_id.as_ref());
     let peek = Some(&layout.peek)
-        .filter(|peek| peek.open && !peek.loading)
+        .filter(|peek| {
+            peek.open && !matches!(peek.terminal, crate::layout::PeekTerminalVm::Loading)
+        })
         .and_then(|peek| peek.terminal_id.as_ref());
     panes
         .chain(peek)
@@ -588,10 +590,8 @@ mod tests {
             rows: 24,
             visible,
             focused: false,
-            zoomed: false,
-            solo: false,
             exited: false,
-            fit_locked: false,
+            split: crate::layout::PaneSplitVm::default(),
         }
     }
 
@@ -659,9 +659,9 @@ mod tests {
         layout.peek.terminal_id = "helper".parse().unwrap();
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
         layout.peek.open = true;
-        layout.peek.loading = true;
+        layout.peek.terminal = crate::layout::PeekTerminalVm::Loading;
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
-        layout.peek.loading = false;
+        layout.peek.terminal = crate::layout::PeekTerminalVm::Ready;
         assert_eq!(seen(&inbox, &layout, true), ["helper"]);
 
         // The same terminal in a pane and in the peek is one acknowledgement.
@@ -722,7 +722,7 @@ mod tests {
             layout.clone(),
             account.clone(),
             computers.clone(),
-            crate::shortcuts::ShortcutsController::from_env(),
+            crate::shortcuts::ShortcutsController::from_env(runtime),
         );
         let projection = ShellProjectionController::new(
             store,

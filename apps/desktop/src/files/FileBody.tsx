@@ -37,10 +37,10 @@ type BodyView = "loading" | "error" | "binary" | "image" | "badImage" | "diff" |
 function bodyView(file: FilePeekSliceVm, mode: FileViewMode): BodyView {
   if (file.kind === "loading") return "loading";
   if (file.kind === "binary") return "binary";
-  if (mode === "diff" && file.hasDiff && file.freshness !== "deleted") return "diff";
+  if (mode === "diff" && file.views.hasDiff && file.freshness !== "deleted") return "diff";
   if (file.kind === "error") return "error";
   if (file.kind === "image") return "image";
-  return mode === "preview" && file.isMarkdown ? "preview" : "code";
+  return mode === "preview" && file.views.isMarkdown ? "preview" : "code";
 }
 
 /**
@@ -158,7 +158,7 @@ interface NoPreviewProps extends FileBodyProps {
 }
 
 function NoPreview(props: NoPreviewProps) {
-  const canReveal = computed(() => props.file().canOpenExternally);
+  const canReveal = computed(() => props.file().actions.canOpenExternally);
   return (
     <FileStop
       testID={props.partTestID(props.part)}

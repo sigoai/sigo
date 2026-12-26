@@ -129,7 +129,7 @@ impl SigoChat {
         })
         .await?
         .map_err(|err| ShellError::Workbench(err.to_string()))
-        .and_then(decode_chat)
+        .and_then(|payload| decode_chat(&payload))
     }
 
     /// the `ChatServiceReadCommandsResponse`: the `/` and `$` list, or why there is none.
@@ -138,7 +138,7 @@ impl SigoChat {
             chat.read_commands().await
         })
         .await
-        .and_then(decode_chat)
+        .and_then(|payload| decode_chat(&payload))
     }
 
     /// the `ChatServiceReadChoicesResponse` for one setting.
@@ -150,7 +150,7 @@ impl SigoChat {
             chat.read_choices(setting).await
         })
         .await
-        .and_then(decode_chat)
+        .and_then(|payload| decode_chat(&payload))
     }
 
     /// Sends a message with the paths of its images. the `ChatRefusal`, or `null`.
@@ -164,7 +164,7 @@ impl SigoChat {
             chat.send(text, images, replace_draft).await
         })
         .await
-        .and_then(decode_chat)
+        .and_then(|payload| decode_chat(&payload))
     }
 
     /// Saves an image on the terminal's computer. the `ChatServicePutImageResponse`.
@@ -177,7 +177,7 @@ impl SigoChat {
             chat.put_image(bytes, media_type).await
         })
         .await
-        .and_then(decode_chat)
+        .and_then(|payload| decode_chat(&payload))
     }
 
     /// Answers every question of a request together and returns any refusal.
@@ -191,7 +191,7 @@ impl SigoChat {
             chat.answer(request_id.into_inner(), answers).await
         })
         .await
-        .and_then(decode_chat)
+        .and_then(|payload| decode_chat(&payload))
     }
 
     /// Presses one of the open panel's keys. the `ChatRefusal`, or `null`.
@@ -204,7 +204,7 @@ impl SigoChat {
             chat.press(panel_id.into_inner(), ChatPress::Key(key)).await
         })
         .await
-        .and_then(decode_chat)
+        .and_then(|payload| decode_chat(&payload))
     }
 
     /// Types text into the open panel. the `ChatRefusal`, or `null`.
@@ -218,14 +218,14 @@ impl SigoChat {
                 .await
         })
         .await
-        .and_then(decode_chat)
+        .and_then(|payload| decode_chat(&payload))
     }
 
     /// Ends the turn. the `ChatRefusal`, or `null`.
     pub async fn stop(view_id: JsId<ChatViewId>) -> Result<Option<ChatRefusalVm>, ShellError> {
         chat_call(view_id.as_ref(), |chat| async move { chat.stop().await })
             .await
-            .and_then(decode_chat)
+            .and_then(|payload| decode_chat(&payload))
     }
 
     /// Changes a setting for this conversation. the `ChatRefusal`, or `null`.
@@ -238,7 +238,7 @@ impl SigoChat {
             chat.set(setting, choice).await
         })
         .await
-        .and_then(decode_chat)
+        .and_then(|payload| decode_chat(&payload))
     }
 }
 
@@ -258,7 +258,7 @@ where
         .await
 }
 
-fn decode_chat<T: serde::de::DeserializeOwned>(payload: String) -> Result<T, ShellError> {
-    serde_json::from_str(&payload)
+fn decode_chat<T: serde::de::DeserializeOwned>(payload: &str) -> Result<T, ShellError> {
+    serde_json::from_str(payload)
         .map_err(|err| ShellError::InvalidIntent(format!("Refresh this chat and try again. {err}")))
 }

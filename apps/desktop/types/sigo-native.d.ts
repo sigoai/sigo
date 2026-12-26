@@ -5,6 +5,18 @@ export interface Accessor<T> {
   (): T;
 }
 
+export interface AccountConfirmationSnapshot {
+  hasPendingConfirmation: boolean;
+  confirmId: number;
+  confirmActionKind: ConfirmationKind;
+  confirmTitle: string;
+  confirmMessage: string;
+  confirmTarget: string;
+  confirmLabel: string;
+  confirmCancelLabel: string;
+  confirmDestructive: boolean;
+}
+
 export type AccountDeletionOutcome = "deleted" | "owned_workspaces_require_action" | "stale_session" | "apple_revoke_failed";
 
 export interface AccountDeletionVm {
@@ -37,16 +49,7 @@ export interface AccountSnapshot {
   jwtExpiresAtMs: number;
   /** Computers the last sign-out could not reach, until the user has seen the notice. */
   unreachedComputers: (string)[];
-  hasPendingConfirmation: boolean;
-  confirmId: number;
-  confirmActionKind: ConfirmationKind;
-  confirmTitle: string;
-  confirmMessage: string;
-  confirmTarget: string;
-  confirmLabel: string;
-  confirmCancelLabel: string;
-  confirmDestructive: boolean;
-  revision: number;
+  confirmation: AccountConfirmationSnapshot;
 }
 
 export type AccountStatus = "signedOut" | "signingIn" | "signedIn" | "failed";
@@ -313,13 +316,17 @@ export interface ChatSettingVm {
   problem: string;
 }
 
+export interface ChatSpanStyleVm {
+  bold: boolean;
+  dim: boolean;
+  underline: boolean;
+}
+
 export interface ChatSpanVm {
   text: string;
   color?: number | null;
   background?: number | null;
-  bold: boolean;
-  dim: boolean;
-  underline: boolean;
+  style: ChatSpanStyleVm;
   inverse: boolean;
 }
 
@@ -389,8 +396,6 @@ export interface ChatViewModesSnapshot {
   paneModes: Record<string, PaneViewMode>;
   /** Map `{ "<terminalId>": "terminal" | "chat", ... }` of persisted per-device preferences. */
   terminalPrefs: Record<string, PaneViewMode>;
-  /** Monotonic revision incremented only on explicit view-mode toggles. */
-  revision: number;
 }
 
 export interface ChatViewVm {
@@ -524,6 +529,11 @@ export interface CommandTarget {
   coreId: string;
 }
 
+export interface ComputerActionsSnapshot {
+  canCreate: boolean;
+  canRemove: boolean;
+}
+
 export type ComputerConflictKind = "listedTwice" | "notInAccount";
 
 /** The question that Settings > Devices asks on this Computer. */
@@ -557,8 +567,7 @@ export interface ComputerEntrySnapshot {
   verificationCode: string;
   pendingExpiresAtMs: number;
   statusMessage: string;
-  canCreate: boolean;
-  canRemove: boolean;
+  actions: ComputerActionsSnapshot;
   spaces: (ComputerSpaceSnapshot)[];
   terminalCount: number;
   /** The day (`2027-01-24`) by which Sigo on it must be updated. The Service sets it. */
@@ -581,11 +590,10 @@ export interface ComputerGroupSliceVm {
   lastSeenAtMs?: number | null;
   latencyMs?: number | null;
   statusMessage: string;
-  canCreate: boolean;
-  canRemove: boolean;
   freshness: DirectoryStatus;
   spaces: (SidebarSpaceSliceVm)[];
   remoteMachines: (RemoteMachineGroupSliceVm)[];
+  permissions: ComputerPermissionsVm;
 }
 
 /** Acyclic view-model summary of one aggregated Inbox row across Computers. */
@@ -601,6 +609,29 @@ export interface ComputerInboxEntrySnapshot {
   spaceName: string;
 }
 
+export interface ComputerLoginSnapshot {
+  /** Whether launch-at-login is currently enabled (`DP-020`). */
+  openAtLogin: boolean;
+  /** Login-item policy (`autoFollow` or `manualOverride`). */
+  loginItemPolicy: LoginItemPolicyVm;
+  /** What keeps launch-at-login from the user's choice, for Settings to explain. */
+  loginItemIssue: LoginItemIssue;
+  /** Whether Desktop launched hidden at login (`DP-021`). */
+  startedHidden: boolean;
+}
+
+export interface ComputerNavigationSnapshot {
+  opening: boolean;
+  openingEnvironmentId: string;
+  canGoBack: boolean;
+  canGoForward: boolean;
+}
+
+export interface ComputerPermissionsVm {
+  canCreate: boolean;
+  canRemove: boolean;
+}
+
 /** Acyclic, read-only view-model snapshot of `This computer` exposed to NSH TSX via `SigoComputer`. */
 export interface ComputerSnapshot {
   /** What the service does, which decides the page of the main window (ADR-0101). */
@@ -609,10 +640,7 @@ export interface ComputerSnapshot {
   actionInFlight: boolean;
   /** Active Host daemon PID (`0` when none). */
   daemonPid: number;
-  /** Single global transport-reconnecting banner flag (`DP-024`; suppressed on planned restart). */
-  transportBannerVisible: boolean;
-  /** `true` during a planned `PrepareRestart` drain (`DP-023`). */
-  plannedRestartInFlight: boolean;
+  transport: ComputerTransportSnapshot;
   /** `DeskStateCoreLost` phase (`connected`, `not_found`, `grace`, `reconnecting`, `warning`). */
   corePhase: CorePhase;
   /** Selected or active local `herdr-core` socket path, if known. */
@@ -632,22 +660,13 @@ export interface ComputerSnapshot {
   /** Summary of degraded modules for quick display. */
   degradedSummary: string;
   degradedModules: (DegradedModuleSnapshot)[];
-  /** Whether launch-at-login is currently enabled (`DP-020`). */
-  openAtLogin: boolean;
-  /** Login-item policy (`autoFollow` or `manualOverride`). */
-  loginItemPolicy: LoginItemPolicyVm;
-  /** What keeps launch-at-login from the user's choice, for Settings to explain. */
-  loginItemIssue: LoginItemIssue;
-  /** Whether Desktop launched hidden at login (`DP-021`). */
-  startedHidden: boolean;
+  login: ComputerLoginSnapshot;
   /** Whether the main window is currently open (`DP-016`, `DP-021`). */
   windowOpen: boolean;
   /** Current tray status line (`Online`, `Signed out`, `Computer service running via CLI`, etc.). */
   trayStatus: string;
   /** Number of event-driven `EnvironmentStreamService` events processed (`DP-015`). */
   directoryEventCount: number;
-  /** Monotonic revision incremented on every snapshot update. */
-  revision: number;
 }
 
 /** Acyclic view-model summary of one Space on a Computer. */
@@ -662,6 +681,8 @@ export interface ComputerSpaceSnapshot {
 /** How this app and a Computer are connected. */
 export type ComputerStatus = "online" | "offline" | "connecting" | "pending_approval" | "refused" | "update_computer" | "update_app";
 
+export type ComputerTransportSnapshot = "normal" | "reconnecting" | "plannedRestart";
+
 /** Acyclic view-model snapshot for `SigoComputers` (zero secrets, zero terminal bytes). */
 export interface ComputersSnapshot {
   signedIn: boolean;
@@ -672,10 +693,7 @@ export interface ComputersSnapshot {
   activeSpaceId: string;
   activePaneId: string;
   activeTerminalId: string;
-  opening: boolean;
-  openingEnvironmentId: string;
-  canGoBack: boolean;
-  canGoForward: boolean;
+  navigation: ComputerNavigationSnapshot;
   removeConfirmEnvironmentId: string;
   removeConfirmName: string;
   computers: (ComputerEntrySnapshot)[];
@@ -684,7 +702,6 @@ export interface ComputersSnapshot {
   inbox: (ComputerInboxEntrySnapshot)[];
   /** Another Sigo on this computer has, or shares, its place in the Account. */
   conflict?: ComputerConflictSnapshot | null;
-  revision: number;
 }
 
 export type ConfirmationKind = "" | "create_personal_access_token" | "link_environment" | "approve_device_code" | "deny_device_code" | "cancel_add_device_login" | "issue_add_device_login" | "delete_account" | "owner_sign_out_others" | "owner_revoke_device" | "owner_approve_device" | "owner_deny_device" | "owner_confirm_device" | "owner_restore_device" | "owner_set_policy" | "owner_list_devices";
@@ -762,6 +779,12 @@ export interface DeviceCodeDecisionVm {
   approved: boolean;
 }
 
+export interface DiagnosticCapture {
+  open: boolean;
+  focused: boolean;
+  lastExecutable: boolean;
+}
+
 export type DiagnosticContext = "terminal-input" | "terminal-output" | "workbench";
 
 /** Payload sent from TSX Shortcut Diagnostic view to sync trial-press state. */
@@ -773,6 +796,12 @@ export interface DiagnosticStateUpdate {
   lastOwner?: string;
   lastAction?: string;
   lastExecutable?: boolean;
+}
+
+export interface DialogVisibility {
+  settingsOpen: boolean;
+  scratchOpen: boolean;
+  newTerminalDialogOpen: boolean;
 }
 
 export type DirectoryStatus = "fresh" | "syncing" | "stale";
@@ -857,6 +886,12 @@ export interface Favorites {
   items: (Favorite)[];
 }
 
+export interface FileActionsVm {
+  isLocal: boolean;
+  canOpenExternally: boolean;
+  canPinAsPane: boolean;
+}
+
 export type FileChangeStatus = "A" | "M" | "D";
 
 export type FileFreshnessVm = "live" | "offline" | "deleted";
@@ -879,8 +914,7 @@ export interface FilePeekSliceVm {
   name: string;
   dir: string;
   viewMode: FileViewMode;
-  hasDiff: boolean;
-  isMarkdown: boolean;
+  views: FileViewsVm;
   kind: FilePeekKind;
   freshness: FileFreshnessVm;
   mime: string;
@@ -894,9 +928,7 @@ export interface FilePeekSliceVm {
   totalLineCount: number;
   truncated: boolean;
   sizeBytes: number;
-  isLocal: boolean;
-  canOpenExternally: boolean;
-  canPinAsPane: boolean;
+  actions: FileActionsVm;
   liveAgent?: string | null;
   originLabel?: string | null;
   highlightLine?: number | null;
@@ -907,6 +939,11 @@ export interface FilePeekSliceVm {
 export type FilePeekSource = "rail" | "terminal" | "chat" | "link" | "pane";
 
 export type FileViewMode = "file" | "diff" | "preview";
+
+export interface FileViewsVm {
+  hasDiff: boolean;
+  isMarkdown: boolean;
+}
 
 export interface FilesChangeEntrySliceVm {
   path: string;
@@ -922,14 +959,26 @@ export interface FilesChangeEntrySliceVm {
 
 export type FilesChangesState = "loading" | "notGit" | "unavailable" | "ready";
 
-export interface FilesRailEntrySliceVm {
-  path: string;
-  name: string;
-  isDirectory: boolean;
+export interface FilesDirectoryVm {
   expanded: boolean;
   loading: boolean;
   /** The rows of this folder are known, so it opens also while its computer is away. */
   listed: boolean;
+}
+
+export interface FilesFilterVm {
+  open: boolean;
+  query: string;
+  totalMatches?: number | null;
+  truncated: boolean;
+  /** The most matches that are listed. */
+  limit: number;
+}
+
+export interface FilesRailEntrySliceVm {
+  path: string;
+  name: string;
+  directory?: FilesDirectoryVm | null;
   depth: number;
   gitStatus?: FileChangeStatus | null;
   containsChanges: boolean;
@@ -949,19 +998,12 @@ export interface FilesRailSliceVm {
   rootName: string;
   rootDetail: string;
   rootPath: string;
-  isGitRepo: boolean;
-  isLocal: boolean;
-  pinned: boolean;
+  root: FilesRootVm;
   offline: boolean;
   offlineTitle: string;
   offlineDetail: string;
   loading: boolean;
-  filterOpen: boolean;
-  filterQuery: string;
-  filterTotalMatches?: number | null;
-  filterTruncated: boolean;
-  /** The most matches that are listed. */
-  filterLimit: number;
+  filter: FilesFilterVm;
   selectedPath?: string | null;
   entries: (FilesRailEntrySliceVm)[];
   changes: (FilesChangeEntrySliceVm)[];
@@ -973,6 +1015,12 @@ export interface FilesRailSliceVm {
 }
 
 export type FilesRailTab = "files" | "changes";
+
+export interface FilesRootVm {
+  isGitRepo: boolean;
+  isLocal: boolean;
+  pinned: boolean;
+}
 
 /** Acyclic view-model snapshot of the Desktop Handoff controller state. */
 export interface HandoffStateVm {
@@ -1000,8 +1048,6 @@ export interface HandoffStateVm {
   focusReportsSent: number;
   /** Total `ReportHandoffPresence` RPCs dispatched to the local Host daemon. */
   presenceReportsSent: number;
-  /** Monotonic view-model revision. */
-  revision: number;
 }
 
 export type HandoffStatus = "idle" | "focusing" | "away_no_handoff" | "surfaced";
@@ -1035,6 +1081,12 @@ export interface InboxAgentRequestSliceVm {
   blockedAt: number;
 }
 
+export interface InboxAttentionVm {
+  muted: boolean;
+  snoozed: boolean;
+  pinned: boolean;
+}
+
 export interface InboxDeviceApproval {
   environmentId: string;
   deviceId: string;
@@ -1061,13 +1113,11 @@ export interface InboxEntrySliceVm {
   parentTerminalId?: string | null;
   depth: number;
   unread: boolean;
-  muted: boolean;
-  snoozed: boolean;
-  pinned: boolean;
   since: number;
   turn: number;
   request?: InboxAgentRequestSliceVm | null;
   permission?: InboxPermissionPromptSliceVm | null;
+  attention: InboxAttentionVm;
 }
 
 export interface InboxFallbackSliceVm {
@@ -1230,7 +1280,6 @@ export interface LayoutShellSnapshot {
   environmentId: string;
   coreId: string;
   version: number;
-  revision: number;
   /** Always `"Sigo"`; pane rename never mutates the native window title (`DP-059`). */
   windowTitle: string;
   /** `"dark"` or `"light"`. */
@@ -1274,6 +1323,11 @@ export interface LayoutShellSnapshot {
   lastCopiedTerminalId: string;
 }
 
+export interface LivePreviewHistoryVm {
+  canGoBack: boolean;
+  canGoForward: boolean;
+}
+
 export interface LivePreviewSnapshot {
   windows: (LivePreviewWindowVm)[];
 }
@@ -1293,8 +1347,7 @@ export interface LivePreviewWindowVm {
   state: LivePreviewState;
   /** `false` in the first moment of a wait, which shows no words. */
   hasWords: boolean;
-  canGoBack: boolean;
-  canGoForward: boolean;
+  history: LivePreviewHistoryVm;
   /** Whether the terminal that ran the site is known. */
   hasTerminal: boolean;
 }
@@ -1305,6 +1358,13 @@ export type LoginItemIssue = "none" | "needsApproval" | "turnOnFailed" | "turnOf
 export type LoginItemPolicyVm = "autoFollow" | "manualOverride";
 
 export type MachineStatus = "disconnected" | "online" | "ready" | "live" | "connected" | "connecting" | "reconnecting" | "unreachable" | "offline" | "unknown" | "identity_mismatch";
+
+export interface MenuDecorationVm {
+  hasIcon?: boolean;
+  icon?: string | null;
+  statusDot?: boolean;
+  symbol?: string | null;
+}
 
 export type MenuItemKind = "item" | "separator";
 
@@ -1318,17 +1378,13 @@ export interface MenuProbeItem {
   disabled?: boolean;
   checked?: boolean | null;
   destructive?: boolean;
-  hasIcon?: boolean;
-  icon?: string | null;
-  statusDot?: boolean;
-  symbol?: string | null;
+  decoration: MenuDecorationVm;
   submenu?: (MenuProbeItem)[];
 }
 
 /** Snapshot of the last recorded popup menu model. */
 export interface MenuProbeSnapshot {
   open: boolean;
-  revision: number;
   menuId?: string | null;
   items: (MenuProbeItem)[];
   selectedId?: string | null;
@@ -1719,6 +1775,11 @@ export interface PaletteTerminalItemVm {
   machineName?: string | null;
 }
 
+export interface PaletteVisibility {
+  open: boolean;
+  actionsOpen: boolean;
+}
+
 export interface PaletteVisit {
   itemId: string;
   owner: string;
@@ -1752,28 +1813,21 @@ export interface PaneChromeSliceVm {
   title: string;
   cwd?: string | null;
   progress?: number | null;
-  programKey?: string | null;
-  programName?: string | null;
-  isAgent: boolean;
-  agentState?: AgentLabel | null;
-  chatAvailable: boolean;
   controlState: ControlLabel;
   otherHolder: string;
   viewerPresence: string;
   viewers: (string)[];
   attentionMessage?: string | null;
-  isRemoteMachine: boolean;
-  machineName?: string | null;
+  location: PaneLocationVm;
   filePath?: string | null;
   cols: number;
   rows: number;
   visible: boolean;
   focused: boolean;
-  zoomed: boolean;
-  solo: boolean;
   exited: boolean;
   exitCode?: number | null;
-  fitLocked: boolean;
+  program: PaneProgramVm;
+  split: PaneSplitVm;
 }
 
 /** Acyclic chrome view model for one pane in the active Tab (zero terminal bytes). */
@@ -1789,11 +1843,30 @@ export interface PaneChromeVm {
   rows: number;
   visible: boolean;
   focused: boolean;
-  zoomed: boolean;
-  solo: boolean;
   exited: boolean;
-  /** `true` while an `Observing` viewer pane is locked to fixed fit ratio during split drag (`DP-073`). */
-  fitLocked: boolean;
+  split: PaneSplitVm;
+}
+
+export interface PaneInputSnapshot {
+  /** Whether this pane is suppressing input while the terminal reconnects. */
+  inputGated: boolean;
+  /** Whether the VT currently reports password/no-echo input (`NT-10`). */
+  passwordInput: boolean;
+  /** Active keyboard access mode (`"input"` or `"output"`, `DP-101`). */
+  keyboardAccess: KeyboardAccess;
+}
+
+export interface PaneLocationVm {
+  isRemoteMachine: boolean;
+  machineName?: string | null;
+}
+
+export interface PaneProgramVm {
+  programKey?: string | null;
+  programName?: string | null;
+  isAgent: boolean;
+  agentState?: AgentLabel | null;
+  chatAvailable: boolean;
 }
 
 /** One divider the arrow keys move. */
@@ -1819,6 +1892,26 @@ export interface PaneResizeVm {
   stoppedPaneId: string;
 }
 
+export interface PaneSearchSnapshot {
+  /** Whether the in-pane search bar is open. */
+  open: boolean;
+  /** Current search query string. */
+  query: string;
+  /** Whether terminal search is case sensitive. */
+  caseSensitive: boolean;
+  /** Total search matches found across scrollback + screen. */
+  matchTotal: number;
+  /** 1-based active search match index (`0` when no matches). */
+  activeIndex: number;
+}
+
+export interface PaneSplitVm {
+  zoomed: boolean;
+  solo: boolean;
+  /** A fixed fit ratio during a split drag for an observing viewer (DP-073). */
+  fitLocked: boolean;
+}
+
 /** Acyclic view-model summary for one mounted terminal pane (zero terminal bytes). */
 export interface PaneSummarySnapshot {
   /** Stable UI pane identifier (e.g. `"pane-0"`). */
@@ -1839,38 +1932,19 @@ export interface PaneSummarySnapshot {
   focused: boolean;
   /** Canonical control state label (`Mounting`, `Observing`, `Taking`, `Controlled`, `Unmounted`). */
   controlState: ControlLabel;
-  /** Whether this pane is suppressing input while the terminal reconnects. */
-  inputGated: boolean;
+  input: PaneInputSnapshot;
   /** Display name of the other holder when `Observing` (empty when none or controlled). */
   otherHolder: string;
   /** Display names of other viewers currently observing this terminal (`DP-075`). */
   viewers: (string)[];
   /** Canonical observer presence label (e.g. `"iPhone is observing"`), or empty when alone. */
   viewerPresenceLabel: string;
-  /** Rows currently scrolled back from live bottom (`0` = pinned at latest). */
-  scrollbackRowsFromBottom: number;
-  /** True when the viewport is pinned to the live bottom. */
-  atBottom: boolean;
-  /** Notice for the top of local history: `"earliest"`, `"trimmed"` once older rows were dropped at the retention limit, or empty away from the top and without scrollable history. */
-  historyBoundary: HistoryEdge;
-  /** Whether the in-pane search bar is open. */
-  searchOpen: boolean;
-  /** Current search query string. */
-  searchQuery: string;
-  /** Whether terminal search is case sensitive. */
-  searchCaseSensitive: boolean;
-  /** Total search matches found across scrollback + screen. */
-  searchMatchTotal: number;
-  /** 1-based active search match index (`0` when no matches). */
-  searchActiveIndex: number;
+  viewport: PaneViewportSnapshot;
+  search: PaneSearchSnapshot;
   /** Current terminal font family. */
   fontFamily: string;
   /** Current terminal font size in CSS pixels (`10..=20`). */
   fontSizePx: number;
-  /** Whether the VT currently reports password/no-echo input (`NT-10`). */
-  passwordInput: boolean;
-  /** Active keyboard access mode (`"input"` or `"output"`, `DP-101`). */
-  keyboardAccess: KeyboardAccess;
   /** Whether this pane targets a Remote machine (`hc machine` alias). */
   isRemoteMachine: boolean;
   /** Active Kitty graphics placements currently tracked in `sigo-vt`. */
@@ -1878,6 +1952,15 @@ export interface PaneSummarySnapshot {
 }
 
 export type PaneViewMode = "terminal" | "chat";
+
+export interface PaneViewportSnapshot {
+  /** Rows currently scrolled back from live bottom (`0` = pinned at latest). */
+  scrollbackRowsFromBottom: number;
+  /** True when the viewport is pinned to the live bottom. */
+  atBottom: boolean;
+  /** Notice for the top of local history: `"earliest"`, `"trimmed"` once older rows were dropped at the retention limit, or empty away from the top and without scrollable history. */
+  historyBoundary: HistoryEdge;
+}
 
 export type PeekBoard = "menu" | "loading" | "exited" | "nested" | "control" | "fitted" | "observing";
 
@@ -1904,16 +1987,19 @@ export interface PeekSnapshotVm {
   controlMode: PeekControl;
   fitMode: PeekFit;
   boardState: PeekBoard;
-  loading: boolean;
-  exited: boolean;
-  exitCode: number;
-  hasExitCode: boolean;
+  terminal: PeekTerminalVm;
   cols: number;
   rows: number;
   menuOpen: boolean;
   depth: number;
   helpers: (PeekHelperVm)[];
 }
+
+/** The terminal can be waiting for its first frame, live, or displaying its last frame. */
+export type PeekTerminalVm =
+  | { kind: "loading" }
+  | { kind: "ready" }
+  | { kind: "exited"; exitCode?: number | null };
 
 export interface PersonalAccessTokenSummaryVm {
   id: string;
@@ -2041,7 +2127,20 @@ export interface RuntimeSyncPayload {
   targetPaneId?: string;
 }
 
+export interface ScratchAvailability {
+  canOpen: boolean;
+  foregroundBusy: boolean;
+  hasLiveSession: boolean;
+}
+
+export interface ScratchControls {
+  pasteMenuEnabled: boolean;
+  searchCommandEnabled: boolean;
+}
+
 export type ScratchPhase = "hidden" | "opening" | "ready" | "core_lost" | "error" | "needs_space";
+
+export type ScratchPlacement = "idle" | "placing";
 
 /** Acyclic, read-only Scratch sheet view-model exposed to NSH TSX via `SigoScratch.snapshot()`. */
 export interface ScratchSnapshot {
@@ -2061,11 +2160,8 @@ export interface ScratchSnapshot {
   /** `"main-pane"` | `"scratch-input"` | `"scratch-header"` | `"scratch-search"` | `"sidebar"`. */
   focusTarget: string;
   /** Whether the native Edit -> Paste menu item is enabled for the current focus target (`DP-091`). */
-  pasteMenuEnabled: boolean;
-  /** Whether Command palette `"Search terminal"` is enabled for the current focus target (`DP-091`). */
-  searchCommandEnabled: boolean;
+  controls: ScratchControls;
   searchOpen: boolean;
-  observing: boolean;
   pasteGeneration: number;
   /** Current generation; advances on every open, hide, root switch, core loss, retry, placement. */
   generation: number;
@@ -2077,16 +2173,10 @@ export interface ScratchSnapshot {
   rootSource: string;
   /** Target Space ID for Workspace `Open as pane` reveal (`SIGO-1191`). */
   spaceId: string;
-  /** Whether the hidden Scratch for the current root has an active foreground process. */
-  foregroundBusy: boolean;
-  /** Runtime menu state: whether Scratch can open right now. */
-  canOpen: boolean;
+  availability: ScratchAvailability;
   /** `"" | "offline" | "core_lost" | "no_root"`. */
   disabledReason: string;
-  /** `true` when no usable Files root exists and the Space chooser should be shown (`SIGO-1191`). */
-  needsSpace: boolean;
-  /** `true` while `Open as pane` is awaiting the layout edit. */
-  openAsPaneBusy: boolean;
+  placement: ScratchPlacement;
   /** Remembered default/dragged height ratio (`0.4` default, bounded to the stage). */
   heightRatio: number;
   /** Remembered non-zoomed sheet height in points. */
@@ -2100,9 +2190,6 @@ export interface ScratchSnapshot {
   rows: number;
   /** Bytes of input gated while `opening` and flushed into the ready Scratch PTY. */
   pendingInputBytes: number;
-  /** Whether the current root has a live cached Scratch session. */
-  hasLiveSession: boolean;
-  revision: number;
 }
 
 export type ShellCommand =
@@ -2140,48 +2227,39 @@ export type ShellCommand =
   | { type: "leaveTerminalView" }
   | { type: "reset" };
 
-/** Acyclic, read-only view-model snapshot exposed from Rust to NSH TSX as a reactive signal. */
-export interface ShellSnapshot {
-  /** Window title shown in the desktop shell. */
-  windowTitle: string;
-  /** Current status copy displayed in the shell skeleton. */
-  statusLabel: string;
-  /** Monotonically increasing intent counter proving live Rust-to-TSX reactivity. */
-  counter: number;
-  /** Snapshot revision incremented on every state mutation. */
-  revision: number;
-  /** Whether reduced motion mode is active. */
-  reducedMotion: boolean;
-  /** Whether login-item auto-launch is enabled (or stubbed in test mode). */
-  openAtLogin: boolean;
-  /** Most recent external URL captured or opened, or empty when none. */
-  lastExternalUrl: string;
-  /** Whether the owned Tokio runtime is ready. */
-  runtimeReady: boolean;
-  /** Whether the test-only automation seam is compiled in and active. */
-  automationActive: boolean;
+export interface ShellConnectionSnapshot {
   /** Local environment connection state (`disconnected`, `connecting`, `connected`, `reconnecting`, `failed`). */
   connectionState: ConnectionLabel;
   /** Connected local environment identifier, or empty while disconnected. */
   environmentId: string;
   /** Connected Host daemon PID, or `0` while disconnected. */
   daemonPid: number;
-  /** Global terminal font family (`NT-08`, `DP-080`). */
-  terminalFontFamily: string;
-  /** Global terminal font size in CSS pixels (`10..=20`, `NT-08`, `DP-080`). */
-  terminalFontSizePx: number;
-  /** macOS Option-as-Alt mode (`"false"`, `"left"`, `"right"`, `"true"`, `DP-102`). */
-  terminalOptionAsAlt: TerminalOptionAsAlt;
-  /** Terminal colors (`"sigo"`, `"contrast"`, `"paper"`, or `"theme"` to follow the app theme). */
-  terminalColorScheme: TerminalColorScheme;
-  /** Whether finishing a mouse selection in a terminal copies it. */
-  terminalCopyOnSelect: boolean;
-  /** Whether macOS Secure Keyboard Entry is currently active (`NT-10`). */
-  secureKeyboardEntry: boolean;
-  /** Whether the user turned Secure Keyboard Entry on, focused terminal or not. */
-  secureKeyboardEntryManual: boolean;
-  /** Mounted terminal panes rendered by `sigo.pane` components. */
+}
+
+export interface ShellSnapshot {
+  /** Whether the owned Tokio runtime is ready. */
+  runtimeReady: boolean;
+  /** Whether the test-only automation seam is compiled in and active. */
+  automationActive: boolean;
+  window: ShellWindowSnapshot;
+  connection: ShellConnectionSnapshot;
+  terminal: TerminalSettingsSnapshot;
   panes: (PaneSummarySnapshot)[];
+}
+
+export interface ShellWindowSnapshot {
+  /** Window title shown in the desktop shell. */
+  windowTitle: string;
+  /** Current status copy displayed in the shell skeleton. */
+  statusLabel: string;
+  /** Monotonically increasing intent counter proving live Rust-to-TSX reactivity. */
+  counter: number;
+  /** Whether reduced motion mode is active. */
+  reducedMotion: boolean;
+  /** Whether login-item auto-launch is enabled (or stubbed in test mode). */
+  openAtLogin: boolean;
+  /** Most recent external URL captured or opened, or empty when none. */
+  lastExternalUrl: string;
 }
 
 export type ShortcutMenu = "app" | "view" | "terminal" | "navigation";
@@ -2205,30 +2283,25 @@ export type ShortcutWhen = "notEditing" | "always" | "terminal";
 
 /** Acyclic view-model snapshot exposed from Rust to NSH TSX as `SigoShortcuts.snapshot()`. */
 export interface ShortcutsSnapshot {
+  palette: PaletteVisibility;
+  diagnostic: DiagnosticCapture;
+  dialogs: DialogVisibility;
   preferences: KeyboardPreferences;
   paletteMemory: PaletteMemory;
   paletteFavorites: Favorites;
-  paletteOpen: boolean;
   paletteInitialScope: string;
   paletteQuery: string;
   paletteScopeStack: (string)[];
   paletteSelectedId: string;
-  paletteActionsOpen: boolean;
   paletteQuickSwitchPhase: QuickSwitchPhase;
   paletteRestorePaneId: string;
-  settingsOpen: boolean;
   settingsSection: string;
   settingsRequest: number;
-  scratchOpen: boolean;
-  newTerminalDialogOpen: boolean;
   newTerminalTargetSpaceId: string;
-  diagnosticOpen: boolean;
-  diagnosticFocused: boolean;
   diagnosticContext: DiagnosticContext;
   diagnosticLastChord: string;
   diagnosticLastOwner: string;
   diagnosticLastAction: string;
-  diagnosticLastExecutable: boolean;
   menuGeneration: number;
   menuTargetSpaceId: string;
   menuTargetPaneId: string;
@@ -2239,7 +2312,6 @@ export interface ShortcutsSnapshot {
   lastCommandAction: string;
   lastCommandOutcome: string;
   commandDispatchCount: number;
-  revision: number;
 }
 
 export interface SidebarBotItemSliceVm {
@@ -2268,10 +2340,8 @@ export interface SidebarBotsSliceVm {
   newBotRoute: string;
   hasWorkspacesEntry: boolean;
   workspaces: (SidebarWorkspaceItemSliceVm)[];
-  explainerEntryVisible: boolean;
-  explainerCount: number;
-  hasExplainerUnread: boolean;
   footerAttentionDot: boolean;
+  explainer: SidebarExplainerVm;
 }
 
 /** Read-only view model of `SidebarChrome`. Hidden Bots are in the sidebar Bots slice. */
@@ -2280,6 +2350,12 @@ export interface SidebarChromeSnapshot {
   filesRailOpen: boolean;
   /** Only the Computers the person opened or folded. */
   computerFolds: (ComputerFoldVm)[];
+}
+
+export interface SidebarExplainerVm {
+  explainerEntryVisible: boolean;
+  explainerCount: number;
+  hasExplainerUnread: boolean;
 }
 
 export interface SidebarInboxSliceVm {
@@ -2300,12 +2376,9 @@ export interface SidebarSpaceSliceVm {
   coreId: string;
   spaceId: string;
   displayName: string;
-  nested: boolean;
   parentSpaceId?: string | null;
   branch?: string | null;
-  isDefaultBranch: boolean;
   behind?: number | null;
-  linked: boolean;
   highestAgentState?: AgentLabel | null;
   tabCount: number;
   active: boolean;
@@ -2315,6 +2388,7 @@ export interface SidebarSpaceSliceVm {
   machineName?: string | null;
   online: boolean;
   terminals: (SidebarTerminalSliceVm)[];
+  worktree: SidebarWorktreeVm;
 }
 
 export interface SidebarSpacesSliceVm {
@@ -2340,6 +2414,12 @@ export interface SidebarWorkspaceItemSliceVm {
   name: string;
   shared: boolean;
   route: string;
+}
+
+export interface SidebarWorktreeVm {
+  nested: boolean;
+  isDefaultBranch: boolean;
+  linked: boolean;
 }
 
 /** Acyclic summary of one Space exposed to TSX sidebar. */
@@ -2393,11 +2473,15 @@ export interface TabItemSliceVm {
   explicitName?: string | null;
   active: boolean;
   available: boolean;
+  unread: boolean;
+  terminalIds: (string)[];
+  program: TabProgramVm;
+}
+
+export interface TabProgramVm {
   programKey?: string | null;
   isAgent: boolean;
   agentState?: AgentLabel | null;
-  unread: boolean;
-  terminalIds: (string)[];
 }
 
 /** Acyclic summary of one Tab inside the active Space. */
@@ -2437,6 +2521,23 @@ export interface TerminalCommandRequest {
 export type TerminalOptionAsAlt = "false" | "left" | "right" | "true";
 
 export type TerminalOptionMode = "native" | "leftAlt" | "rightAlt" | "bothAlt";
+
+export interface TerminalSettingsSnapshot {
+  /** Global terminal font family (`NT-08`, `DP-080`). */
+  terminalFontFamily: string;
+  /** Global terminal font size in CSS pixels (`10..=20`, `NT-08`, `DP-080`). */
+  terminalFontSizePx: number;
+  /** macOS Option-as-Alt mode (`"false"`, `"left"`, `"right"`, `"true"`, `DP-102`). */
+  terminalOptionAsAlt: TerminalOptionAsAlt;
+  /** Terminal colors (`"sigo"`, `"contrast"`, `"paper"`, or `"theme"` to follow the app theme). */
+  terminalColorScheme: TerminalColorScheme;
+  /** Whether finishing a mouse selection in a terminal copies it. */
+  terminalCopyOnSelect: boolean;
+  /** Whether macOS Secure Keyboard Entry is currently active (`NT-10`). */
+  secureKeyboardEntry: boolean;
+  /** Whether the user turned Secure Keyboard Entry on, focused terminal or not. */
+  secureKeyboardEntryManual: boolean;
+}
 
 /** Terminal named by a TSX call that accepts no Bot task. */
 export interface TerminalTargetVm {
@@ -2503,6 +2604,20 @@ export interface UpdateModelSlotsVm {
   readiness?: ModelReadinessVm | null;
 }
 
+export interface UpdateNoticesSnapshot {
+  /** Whether the non-blocking update toast should be shown. */
+  toastVisible: boolean;
+  /** Whether the non-dismissible minimum-version required banner must be shown. */
+  bannerRequired: boolean;
+}
+
+export interface UpdateRestartSnapshot {
+  /** Whether the app is actively restarting to apply an update. */
+  restarting: boolean;
+  /** Whether transient daemon/core connection notices should be suppressed during update exit. */
+  suppressConnectionNotices: boolean;
+}
+
 /** Acyclic, read-only updater view-model snapshot exposed as an NSH reactive signal. */
 export interface UpdaterSnapshot {
   /** Lifecycle state: `upToDate` | `checking` | `available` | `downloading` | `readyToRestart` | `updateComplete` | `minimumVersionRequired` | `paused` | `error`. */
@@ -2527,22 +2642,14 @@ export interface UpdaterSnapshot {
   autoCheck: boolean;
   /** Most recently dismissed candidate version, or empty. */
   dismissedVersion: string;
-  /** Whether the non-blocking update toast should be shown. */
-  toastVisible: boolean;
-  /** Whether the non-dismissible minimum-version required banner must be shown. */
-  bannerRequired: boolean;
-  /** Whether the app is actively restarting to apply an update. */
-  restarting: boolean;
-  /** Whether transient daemon/core connection notices should be suppressed during update exit. */
-  suppressConnectionNotices: boolean;
+  notices: UpdateNoticesSnapshot;
+  restart: UpdateRestartSnapshot;
   /** Synchronized label for the Sigo application menu and menu-bar tray update action. */
   menuLabel: string;
   /** Whether the menu/tray update action is currently clickable. */
   menuEnabled: boolean;
   /** Whether automatic updates are disabled by `SIGO_DISABLE_AUTO_UPDATE=1`. */
   disabled: boolean;
-  /** Monotonically increasing snapshot revision. */
-  revision: number;
 }
 
 /** Discriminated updater lifecycle state name serialized into `UpdaterSnapshot.state`. */
@@ -2609,7 +2716,6 @@ export interface WebSurfaceSnapshot {
   storeWipeCount: number;
   lastWipedAccountId: string;
   lastWipedStoreUuid: string;
-  revision: number;
 }
 
 /** Acyclic Web tab summary exposed to NSH TSX signals. */
@@ -2914,7 +3020,7 @@ export declare const SigoExplainerReady: SigoExplainerReadyModule;
 /** Native `FilesService` actions exposed to TSX via `import { SigoFiles } from "sigo-native"` (ADR-0087, SIGO-1112). */
 export interface SigoFilesModule {
   /** Opens or closes the `Files` right rail and keeps the choice (on-demand `Watch` / `WatchChanges` subscriptions). */
-  setRailOpen(open: boolean, spaceId: string): void;
+  setRailOpen(open: boolean, spaceId: string): Promise<void>;
   /** Switches the active right rail tab (`"files"` | `"changes"`). */
   setRailTab(tab: FilesRailTab): void;
   /** Toggles whether the Files rail stays pinned to its current root. */
@@ -3032,11 +3138,11 @@ export interface SigoMenuProbeModule {
   /** Returns the reactive pending selection request signal driven by `test.menu.select`. */
   pendingSelection(): Promise<Accessor<MenuSelectionRequest>>;
   /** Records the most recently opened popup menu model when `automation` is enabled. */
-  recordPopup(payload: PopupMenu): number;
+  recordPopup(payload: PopupMenu): void;
   /** Records a native alert when `automation` is enabled. AppKit draws it, so no tree shows it. */
   recordAlert(title: string, description: string): void;
   /** Marks the active popup menu closed while preserving its recorded model. */
-  markClosed(): number;
+  markClosed(): void;
   /** Returns the last recorded popup menu snapshot. */
   snapshot(): MenuProbeSnapshot;
   /** Acknowledges that TSX processed the selection request for `revision`. */
@@ -3126,33 +3232,33 @@ export interface SigoScratchModule {
   /** Opens Scratch immediately for the current Files root (warm reopen never calls Host). */
   open(): Promise<ScratchSnapshot>;
   /** Hides Scratch immediately, keeping the shell alive and restoring focus. */
-  close(): ScratchSnapshot;
+  close(): Promise<ScratchSnapshot>;
   /** Toggles Scratch sheet zoom. */
   toggleZoom(): Promise<ScratchSnapshot>;
   /** Sets the Scratch sheet zoomed state explicitly (`SIGO-1190` zoom shortcut seam). */
-  setZoomed(zoomed: boolean): ScratchSnapshot;
+  setZoomed(zoomed: boolean): Promise<ScratchSnapshot>;
   /** Updates Scratch logical focus target (`"main-pane"`, `"scratch-input"`, `"scratch-header"`, `"scratch-search"`, `"sidebar"`). */
   setFocus(target: string): Promise<ScratchSnapshot>;
   /** Opens or closes Scratch's in-pane search bar (`DP-091`). */
   setSearchOpen(open: boolean): Promise<ScratchSnapshot>;
   /** Retries a failed or core-lost Scratch request with a fresh generation. */
-  retry(): ScratchSnapshot;
+  retry(): Promise<ScratchSnapshot>;
   /** Opens Scratch for a chosen Workspace Space (`SIGO-1191` chooser binding). */
-  openForSpace(spaceId: string): ScratchSnapshot;
-  /** Cancels the Workspace Space chooser (`needsSpace`) and queues page focus restoration for when the dialog's close transition finishes (`SIGO-1191`). */
-  cancelSpacePicker(): ScratchSnapshot;
+  openForSpace(spaceId: string): Promise<ScratchSnapshot>;
+  /** Cancels the Workspace Space chooser (`needs_space`) and queues page focus restoration for when the dialog's close transition finishes (`SIGO-1191`). */
+  cancelSpacePicker(): Promise<ScratchSnapshot>;
   /** Restores page focus once the Space chooser has closed (`SIGO-1191` Dialog `onClose`). */
-  completeSpacePickerCancel(): ScratchSnapshot;
+  completeSpacePickerCancel(): Promise<ScratchSnapshot>;
   /** Dismisses a placement error without closing the Scratch sheet. */
-  dismissError(): ScratchSnapshot;
+  dismissError(): Promise<ScratchSnapshot>;
   /** Converts the current Scratch session into a layout pane (`Decision 0113`). */
   openAsPane(): Promise<OpenAsPaneOutcome>;
   /** Reports measured stage dimensions so the default 40% sheet geometry matches the stage. */
-  setStageGeometry(width: number, height: number): ScratchSnapshot;
+  setStageGeometry(width: number, height: number): Promise<ScratchSnapshot>;
   /** Commits a dragged sheet height in points (`SIGO-1190`). */
-  setSheetHeight(height: number): ScratchSnapshot;
+  setSheetHeight(height: number): Promise<ScratchSnapshot>;
   /** Reports measured sheet outer dimensions for exact PTY grid sizing (`SIGO-1190`). */
-  setSheetSize(width: number, height: number): ScratchSnapshot;
+  setSheetSize(width: number, height: number): Promise<ScratchSnapshot>;
 }
 
 /** Native desktop Scratch terminal sheet bridge exposed to TSX via `import { SigoScratch } from "sigo-native"`. */
@@ -3160,8 +3266,14 @@ export declare const SigoScratch: SigoScratchModule;
 
 /** Native desktop shell bridge exposed to TSX via `import { SigoShell } from "sigo-native"`. */
 export interface SigoShellModule {
-  /** Returns a read-only reactive signal of the desktop shell view-model snapshot. */
-  snapshot(): Promise<Accessor<ShellSnapshot>>;
+  /** Window title, motion, login and status updates. */
+  window(): Promise<Accessor<ShellWindowSnapshot>>;
+  /** Current Environment identity and connection state. */
+  connection(): Promise<Accessor<ShellConnectionSnapshot>>;
+  /** Terminal preferences and Secure Keyboard Entry. */
+  terminal(): Promise<Accessor<TerminalSettingsSnapshot>>;
+  /** Mounted pane summaries and terminal search results. */
+  panes(): Promise<Accessor<(PaneSummarySnapshot)[]>>;
   /** Dispatches a typed `ShellIntent` and returns the updated view-model snapshot. */
   dispatch(command: ShellCommand): Promise<ShellSnapshot>;
   /** Increments the reactive demo counter and returns the updated view-model snapshot. */
@@ -3186,7 +3298,7 @@ export interface SigoShortcutsModule {
   /** Returns workbench commands pressed while a native terminal owned the keyboard. */
   terminalCommands(): Promise<Accessor<TerminalCommandQueue>>;
   /** Drops terminal commands up to `sequence` once TSX has run them. */
-  ackTerminalCommands(sequence: number): void;
+  ackTerminalCommands(sequence: number): Promise<void>;
   /** Validates and persists keyboard preferences (`0600`). */
   savePreferences(preferences: KeyboardPreferences): Promise<ShortcutsSnapshot>;
   /** Writes the current keyboard preferences to a path from the system's save dialog. */
@@ -3227,13 +3339,13 @@ export interface SigoSidebarChromeModule {
   /** Returns a read-only equality-checked accessor for what the person chose. */
   snapshot(): Promise<Accessor<SidebarChromeSnapshot>>;
   /** Hides or shows the sidebar. */
-  toggleSidebar(): void;
+  toggleSidebar(): Promise<void>;
   /** Opens or folds one Computer, in place of what the sidebar would do by itself. */
-  setComputerOpen(environmentId: string, open: boolean): void;
+  setComputerOpen(environmentId: string, open: boolean): Promise<void>;
   /** Leaves a Bot out of the sidebar; its Computer does not learn of it. */
-  hideBot(botId: string): void;
+  hideBot(botId: string): Promise<void>;
   /** Lists every hidden Bot again. */
-  showHiddenBots(): void;
+  showHiddenBots(): Promise<void>;
 }
 
 /** The sidebar, the folded Computers and the hidden Bots, exposed to TSX via `import { SigoSidebarChrome } from "sigo-native"` (SIGO-1212). */
@@ -3260,7 +3372,7 @@ export interface SigoUpdaterModule {
   /** Opens the validated manual download URL in the system browser. */
   openDownloadUrl(): Promise<UpdaterSnapshot>;
   /** Reports the route, Tab and window placement that an update restart brings back. */
-  recordWindowContext(route: string, activeTab: string, windowBounds: WindowBounds): void;
+  recordWindowContext(route: string, activeTab: string, windowBounds: WindowBounds): Promise<void>;
   /** Returns what the update restart that led to this launch asked to bring back. */
   restoredHandoff(): UpdateHandoffReceipt | null;
   /** Dismisses the one-time "Updated to `<version>`" completion banner. */

@@ -27,7 +27,7 @@ const PaneSurface = nativeComponent<{
   props: ["padding", "paneId", "mountKey", "visible", "focused", "palette", "defaultColors"],
 });
 
-const shell = await SigoShell.snapshot();
+const shell = await SigoShell.terminal();
 
 interface TerminalSurfaceProps {
   readonly paneId: string;

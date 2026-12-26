@@ -9,7 +9,6 @@ import {
   type LayoutShellSnapshot,
   type PaletteIndexSliceVm,
   type ScratchSnapshot,
-  type ShellSnapshot,
   type ShortcutsSnapshot,
   type SidebarBotsSliceVm,
   type SidebarInboxSliceVm,
@@ -31,6 +30,7 @@ import {
   DeskStateEmptyWorkView,
   type EmptyWorkKind,
 } from "./shell/index.ts";
+import type { ShellSignals } from "./shell/shell-signals.ts";
 import type { RightPanelInFront } from "./shortcuts/index.ts";
 import { QuestionDialog } from "./ui/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
@@ -48,7 +48,7 @@ import {
 
 export interface ResolveMainStageSlotsInput {
   readonly customSlots?: DeskShellMainStageSlots | undefined;
-  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly snapshot: ShellSignals;
   readonly layout?: Accessor<LayoutShellSnapshot> | undefined;
   readonly computerSnapshot?: Accessor<ComputerSnapshot> | undefined;
   readonly webSurface?: Accessor<WebSurfaceSnapshot> | undefined;
@@ -144,7 +144,7 @@ export interface ResolveRightRailSlotInput {
   readonly slots?: { readonly rightRail?: DeskShellRightRailSlot | undefined } | undefined;
   readonly filesRail?: Accessor<FilesRailSliceVm> | undefined;
   readonly filePeek?: Accessor<FilePeekSliceVm> | undefined;
-  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly snapshot: ShellSignals;
   readonly layout?: Accessor<LayoutShellSnapshot> | undefined;
 }
 
@@ -159,7 +159,9 @@ export function resolveRightRailSlot(
       <FilesRail
         slice={slice}
         peek={input.filePeek}
-        insertTarget={() => insertTargetName(slice(), input.snapshot(), input.layout?.())}
+        insertTarget={() =>
+          insertTargetName(slice(), input.snapshot.connection(), input.layout?.())
+        }
         onFocusTerminal={() => focusTerminal(input.layout?.())}
       />
     ),
@@ -168,7 +170,7 @@ export function resolveRightRailSlot(
 
 export interface DeskOverlayRootProps {
   readonly overlays?: DeskShellOverlaySlots | undefined;
-  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly snapshot: ShellSignals;
   readonly layout?: Accessor<LayoutShellSnapshot> | undefined;
   readonly scratch?: Accessor<ScratchSnapshot> | undefined;
   readonly webSurface?: Accessor<WebSurfaceSnapshot> | undefined;
@@ -234,7 +236,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
             changesSheet={props.changesSheet}
             insertTarget={() =>
               props.filePeek
-                ? insertTargetName(props.filePeek(), props.snapshot(), props.layout?.())
+                ? insertTargetName(props.filePeek(), props.snapshot.connection(), props.layout?.())
                 : null
             }
           />

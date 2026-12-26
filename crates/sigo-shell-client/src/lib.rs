@@ -14,6 +14,7 @@ mod inbox;
 mod palette;
 mod ports;
 mod projection;
+mod sidebar_chrome;
 mod slices;
 
 pub use coalesce::{
@@ -48,6 +49,7 @@ pub use projection::{
     ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection, bot_route,
     parse_last_seen_at_ms,
 };
+pub use sidebar_chrome::{ComputerFold, SidebarChrome, SidebarChromeController};
 pub use slices::{
     BotAvatarSlice, BotTaskTarget, ComputerGroupSlice, Density, ExplainerOperationApprovalSlice,
     InboxAgentRequestSlice, InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice,

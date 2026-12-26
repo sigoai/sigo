@@ -1,4 +1,7 @@
-use super::labels::*;
+use super::labels::{
+    ChatCommandKind, ChatCommandSource, ChatCommandsProblemReason, ChatLineKind, ChatNoticeTone,
+    ChatRefusalCode, ChatStepKind, ChatWorkState,
+};
 use crate::binding_id::{JsId, OptionalJsId};
 use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
@@ -16,8 +19,6 @@ pub struct ChatViewModesSnapshot {
     pub pane_modes: BTreeMap<String, PaneViewMode>,
     /// Map `{ "<terminalId>": "terminal" | "chat", ... }` of persisted per-device preferences.
     pub terminal_prefs: BTreeMap<String, PaneViewMode>,
-    /// Monotonic revision incremented only on explicit view-mode toggles.
-    pub revision: u64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
@@ -220,13 +221,20 @@ pub struct ChatRequestVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase", default)]
+pub struct ChatSpanStyleVm {
+    pub bold: bool,
+    pub dim: bool,
+    pub underline: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ChatSpanVm {
     pub text: String,
     pub color: Option<u32>,
     pub background: Option<u32>,
-    pub bold: bool,
-    pub dim: bool,
-    pub underline: bool,
+    #[serde(flatten)]
+    pub style: ChatSpanStyleVm,
     pub inverse: bool,
 }
 

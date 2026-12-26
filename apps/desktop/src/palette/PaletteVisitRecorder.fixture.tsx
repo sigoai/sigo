@@ -19,7 +19,7 @@ const stored = {
   paletteMemory: { ...memory, visits: [...memory.visits], choices: [...memory.choices] },
   paletteFavorites: { ...favorites, items: [...favorites.items] },
 };
-const shortcuts = signal({ ...native(), ...stored, paletteOpen: false });
+const shortcuts = signal({ ...native(), ...stored, palette: { open: false, actionsOpen: false } });
 const base = makeFixtureLayoutSnapshot("dark", false, true);
 const layout = signal({ ...base, panes: [] });
 const spaces = signal({ ...makeFixtureSidebarSpaces(), activeSpaceId: "sp-1" });
@@ -49,7 +49,7 @@ mount(() => (
         <Button
           testID="open-palette"
           label="Palette"
-          onPress={() => shortcuts.set({ ...shortcuts(), paletteOpen: true })}
+          onPress={() => shortcuts.set({ ...shortcuts(), palette: { open: true, actionsOpen: false } })}
         />
       </View>
     )}

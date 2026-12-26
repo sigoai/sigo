@@ -13,7 +13,6 @@ use sigo_types::id::{BotId, EnvironmentId};
 pub struct SigoSidebarChrome;
 
 #[module]
-#[expect(clippy::needless_pass_by_value, reason = "NSH by value")]
 impl SigoSidebarChrome {
     /// Returns a read-only equality-checked accessor for what the person chose.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<SidebarChromeSnapshot> {
@@ -32,13 +31,13 @@ impl SigoSidebarChrome {
     }
 
     /// Hides or shows the sidebar.
-    pub fn toggle_sidebar() -> Result<(), ShellError> {
-        root()?.sidebar_chrome.toggle_sidebar();
+    pub async fn toggle_sidebar() -> Result<(), ShellError> {
+        root()?.sidebar_chrome.toggle_sidebar().await;
         Ok(())
     }
 
     /// Opens or folds one Computer, in place of what the sidebar would do by itself.
-    pub fn set_computer_open(
+    pub async fn set_computer_open(
         environment_id: JsId<EnvironmentId>,
         open: bool,
     ) -> Result<(), ShellError> {
@@ -49,19 +48,20 @@ impl SigoSidebarChrome {
         };
         root()?
             .sidebar_chrome
-            .set_computer_fold(environment_id.as_ref(), fold);
+            .set_computer_fold(environment_id.as_ref(), fold)
+            .await;
         Ok(())
     }
 
     /// Leaves a Bot out of the sidebar; its Computer does not learn of it.
-    pub fn hide_bot(bot_id: JsId<BotId>) -> Result<(), ShellError> {
-        root()?.sidebar_chrome.hide_bot(bot_id.as_ref());
+    pub async fn hide_bot(bot_id: JsId<BotId>) -> Result<(), ShellError> {
+        root()?.sidebar_chrome.hide_bot(bot_id.as_ref()).await;
         Ok(())
     }
 
     /// Lists every hidden Bot again.
-    pub fn show_hidden_bots() -> Result<(), ShellError> {
-        root()?.sidebar_chrome.show_hidden_bots();
+    pub async fn show_hidden_bots() -> Result<(), ShellError> {
+        root()?.sidebar_chrome.show_hidden_bots().await;
         Ok(())
     }
 }

@@ -149,7 +149,7 @@ export function spaceKey(space: SpaceRef): string {
 
 export function entryNeedsYou(entry: InboxEntrySliceVm): boolean {
   return (
-    !entry.snoozed &&
+    !entry.attention.snoozed &&
     !entry.computerOffline &&
     (entry.state === "Needs you" || entry.state === "Error")
   );

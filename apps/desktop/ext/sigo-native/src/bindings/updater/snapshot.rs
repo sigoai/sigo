@@ -4,10 +4,6 @@ use serde::{Deserialize, Serialize};
 /// Acyclic, read-only updater view-model snapshot exposed as an NSH reactive signal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct UpdaterSnapshot {
     /// Lifecycle state: `upToDate` | `checking` | `available` | `downloading` | `readyToRestart`
     /// | `updateComplete` | `minimumVersionRequired` | `paused` | `error`.
@@ -32,22 +28,34 @@ pub struct UpdaterSnapshot {
     pub auto_check: bool,
     /// Most recently dismissed candidate version, or empty.
     pub dismissed_version: String,
-    /// Whether the non-blocking update toast should be shown.
-    pub toast_visible: bool,
-    /// Whether the non-dismissible minimum-version required banner must be shown.
-    pub banner_required: bool,
-    /// Whether the app is actively restarting to apply an update.
-    pub restarting: bool,
-    /// Whether transient daemon/core connection notices should be suppressed during update exit.
-    pub suppress_connection_notices: bool,
+    #[serde(flatten)]
+    pub notices: UpdateNoticesSnapshot,
+    #[serde(flatten)]
+    pub restart: UpdateRestartSnapshot,
     /// Synchronized label for the Sigo application menu and menu-bar tray update action.
     pub menu_label: String,
     /// Whether the menu/tray update action is currently clickable.
     pub menu_enabled: bool,
     /// Whether automatic updates are disabled by `SIGO_DISABLE_AUTO_UPDATE=1`.
     pub disabled: bool,
-    /// Monotonically increasing snapshot revision.
-    pub revision: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateNoticesSnapshot {
+    /// Whether the non-blocking update toast should be shown.
+    pub toast_visible: bool,
+    /// Whether the non-dismissible minimum-version required banner must be shown.
+    pub banner_required: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRestartSnapshot {
+    /// Whether the app is actively restarting to apply an update.
+    pub restarting: bool,
+    /// Whether transient daemon/core connection notices should be suppressed during update exit.
+    pub suppress_connection_notices: bool,
 }
 
 /// Window bounds persisted across an update relaunch (DP-125).
@@ -114,14 +122,17 @@ impl From<sigo_desktop_updater::UpdaterSnapshot> for UpdaterSnapshot {
             error_message: value.error_message,
             auto_check: value.auto_check,
             dismissed_version: value.dismissed_version,
-            toast_visible: value.toast_visible,
-            banner_required: value.banner_required,
-            restarting: value.restarting,
-            suppress_connection_notices: value.suppress_connection_notices,
+            notices: UpdateNoticesSnapshot {
+                toast_visible: value.toast_visible,
+                banner_required: value.banner_required,
+            },
+            restart: UpdateRestartSnapshot {
+                restarting: value.restarting,
+                suppress_connection_notices: value.suppress_connection_notices,
+            },
             menu_label: value.menu_label,
             menu_enabled: value.menu_enabled,
             disabled: value.disabled,
-            revision: value.revision,
         }
     }
 }

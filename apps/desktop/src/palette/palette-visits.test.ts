@@ -77,7 +77,11 @@ function front(options: {
       ? web({ presentation: { kind: "page" }, activeRoute: options.page })
       : web({ presentation: { kind: "workbench" } }),
     settings: {
-      settingsOpen: options.settings !== undefined,
+      dialogs: {
+        settingsOpen: options.settings !== undefined,
+        newTerminalDialogOpen: false,
+        scratchOpen: false,
+      },
       settingsSection: options.settings ?? "",
     },
     signedIn: true,

@@ -1,10 +1,10 @@
 //! Desktop Account controller and NSH `SigoAccount` module for `sigo-native` (SIGO-1050).
 
 use crate::binding_id::OptionalJsId;
+use crate::bindings::account::snapshot::AccountConfirmationSnapshot;
 pub use crate::bindings::account::snapshot::{AccountSnapshot, AccountStatus};
 use sigo_types::id::{AccountId, EnvironmentId, PersonalAccessTokenId, SignInRequestId};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
@@ -55,16 +55,7 @@ impl Default for AccountSnapshot {
             has_cached_jwt: false,
             jwt_expires_at_ms: 0,
             unreached_computers: Vec::new(),
-            has_pending_confirmation: false,
-            confirm_id: 0,
-            confirm_action_kind: Default::default(),
-            confirm_title: String::new(),
-            confirm_message: String::new(),
-            confirm_target: String::new(),
-            confirm_label: String::new(),
-            confirm_cancel_label: String::new(),
-            confirm_destructive: false,
-            revision: 0,
+            confirmation: AccountConfirmationSnapshot::default(),
         }
     }
 }
@@ -201,7 +192,6 @@ pub struct AccountController {
     sign_out_listener: Arc<RecordingSignOutListener>,
     state_dir: Option<PathBuf>,
     snapshot_tx: watch::Sender<AccountSnapshot>,
-    revision: Arc<AtomicU64>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -386,13 +376,11 @@ impl AccountController {
             computer_name,
         }));
 
-        let revision = Arc::new(AtomicU64::new(0));
         let initial_extra = extra_state.lock().map(|g| g.clone()).unwrap_or_default();
         let initial_snapshot = build_snapshot(
             &client.view_model(),
             confirmation.pending().as_ref(),
             &initial_extra,
-            revision.load(Ordering::Acquire),
         );
         let (snapshot_tx, _) = watch::channel(initial_snapshot);
 
@@ -402,7 +390,6 @@ impl AccountController {
         let mut confirm_rx = confirmation.subscribe();
         let shutdown = runtime.shutdown_token();
         let tx_bg = snapshot_tx.clone();
-        let rev_bg = Arc::clone(&revision);
         let extra_bg = Arc::clone(&extra_state);
         runtime.spawn_tracked(async move {
             loop {
@@ -422,9 +409,8 @@ impl AccountController {
                 let view = account_rx.borrow_and_update().clone();
                 let pending = confirm_rx.borrow_and_update().clone();
                 let extra = extra_bg.lock().map(|g| g.clone()).unwrap_or_default();
-                let next_rev = rev_bg.fetch_add(1, Ordering::AcqRel).saturating_add(1);
-                let _ =
-                    tx_bg.send_replace(build_snapshot(&view, pending.as_ref(), &extra, next_rev));
+                let snapshot = build_snapshot(&view, pending.as_ref(), &extra);
+                publish_changed(&tx_bg, &snapshot);
             }
         });
 
@@ -439,7 +425,6 @@ impl AccountController {
             sign_out_listener,
             state_dir,
             snapshot_tx,
-            revision,
         };
         let resumed = controller.clone();
         runtime.spawn_tracked(async move {
@@ -893,26 +878,31 @@ impl AccountController {
     }
 
     fn publish_now(&self, view: &AccountViewModel) -> AccountSnapshot {
-        let next_rev = self
-            .revision
-            .fetch_add(1, Ordering::AcqRel)
-            .saturating_add(1);
         let extra = self
             .extra_state
             .lock()
             .map(|g| g.clone())
             .unwrap_or_default();
-        let snap = build_snapshot(view, self.confirmation.pending().as_ref(), &extra, next_rev);
-        let _ = self.snapshot_tx.send_replace(snap.clone());
+        let snap = build_snapshot(view, self.confirmation.pending().as_ref(), &extra);
+        publish_changed(&self.snapshot_tx, &snap);
         snap
     }
+}
+
+fn publish_changed(sender: &watch::Sender<AccountSnapshot>, next: &AccountSnapshot) {
+    sender.send_if_modified(|published| {
+        if published == next {
+            return false;
+        }
+        published.clone_from(next);
+        true
+    });
 }
 
 fn build_snapshot(
     view: &AccountViewModel,
     pending: Option<&PendingConfirmation>,
     extra: &AccountExtraState,
-    revision: u64,
 ) -> AccountSnapshot {
     let phase = match view.phase {
         AccountPhase::SignedOut => AccountStatus::SignedOut,
@@ -977,18 +967,19 @@ fn build_snapshot(
         has_cached_jwt: view.has_cached_account_jwt,
         jwt_expires_at_ms: view.account_jwt_expires_at_ms.unwrap_or(0),
         unreached_computers: view.unreached_computers.clone(),
-        has_pending_confirmation: pending.is_some(),
-        confirm_id: pending.map_or(0, |p| p.id),
-        confirm_action_kind: pending
-            .map(|p| p.action_kind.as_str().into())
-            .unwrap_or_default(),
-        confirm_title: pending.map(|p| p.title.clone()).unwrap_or_default(),
-        confirm_message: pending.map(|p| p.message.clone()).unwrap_or_default(),
-        confirm_target: pending.map(|p| p.target.clone()).unwrap_or_default(),
-        confirm_label: pending.map(|p| p.confirm_label.clone()).unwrap_or_default(),
-        confirm_cancel_label: pending.map(|p| p.cancel_label.clone()).unwrap_or_default(),
-        confirm_destructive: pending.is_some_and(|p| p.destructive),
-        revision,
+        confirmation: pending.map_or_else(AccountConfirmationSnapshot::default, |prompt| {
+            AccountConfirmationSnapshot {
+                has_pending_confirmation: true,
+                confirm_id: prompt.id,
+                confirm_action_kind: prompt.action_kind.as_str().into(),
+                confirm_title: prompt.title.clone(),
+                confirm_message: prompt.message.clone(),
+                confirm_target: prompt.target.clone(),
+                confirm_label: prompt.confirm_label.clone(),
+                confirm_cancel_label: prompt.cancel_label.clone(),
+                confirm_destructive: prompt.destructive,
+            }
+        }),
     }
 }
 

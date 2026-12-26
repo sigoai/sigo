@@ -4,6 +4,7 @@ use crate::bindings::labels::{
     AgentLabel, ApprovalState, ConnectionLabel, ControlLabel, DirectoryStatus, DisplayDensity,
     MachineStatus, PreferredScheme, ResolvedScheme, WorkspaceKind,
 };
+use crate::bindings::layout::snapshot::PaneSplitVm;
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
@@ -31,23 +32,24 @@ pub struct WindowChromeSliceVm {
     pub density: DisplayDensity,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarWorktreeVm {
+    pub nested: bool,
+    pub is_default_branch: bool,
+    pub linked: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct SidebarSpaceSliceVm {
     pub environment_id: JsId<EnvironmentId>,
     pub core_id: JsId<CoreId>,
     pub space_id: JsId<SpaceId>,
     pub display_name: String,
-    pub nested: bool,
     pub parent_space_id: Option<JsId<SpaceId>>,
     pub branch: Option<String>,
-    pub is_default_branch: bool,
     pub behind: Option<u64>,
-    pub linked: bool,
     pub highest_agent_state: Option<AgentLabel>,
     pub tab_count: u32,
     pub active: bool,
@@ -57,6 +59,8 @@ pub struct SidebarSpaceSliceVm {
     pub machine_name: Option<String>,
     pub online: bool,
     pub terminals: Vec<SidebarTerminalSliceVm>,
+    #[serde(flatten)]
+    pub worktree: SidebarWorktreeVm,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -87,12 +91,15 @@ pub struct RemoteMachineGroupSliceVm {
     pub since_ms: Option<i64>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerPermissionsVm {
+    pub can_create: bool,
+    pub can_remove: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct ComputerGroupSliceVm {
     pub environment_id: JsId<EnvironmentId>,
     pub name: String,
@@ -103,11 +110,11 @@ pub struct ComputerGroupSliceVm {
     pub last_seen_at_ms: Option<i64>,
     pub latency_ms: Option<u64>,
     pub status_message: String,
-    pub can_create: bool,
-    pub can_remove: bool,
     pub freshness: DirectoryStatus,
     pub spaces: Vec<SidebarSpaceSliceVm>,
     pub remote_machines: Vec<RemoteMachineGroupSliceVm>,
+    #[serde(flatten)]
+    pub permissions: ComputerPermissionsVm,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -221,12 +228,16 @@ pub struct BotAvatarSliceVm {
     pub tone: u32,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxAttentionVm {
+    pub muted: bool,
+    pub snoozed: bool,
+    pub pinned: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct InboxEntrySliceVm {
     pub target: InboxTargetVm,
     pub bot_avatar: Option<BotAvatarSliceVm>,
@@ -245,13 +256,12 @@ pub struct InboxEntrySliceVm {
     pub parent_terminal_id: Option<JsId<TerminalId>>,
     pub depth: u32,
     pub unread: bool,
-    pub muted: bool,
-    pub snoozed: bool,
-    pub pinned: bool,
     pub since: u64,
     pub turn: u64,
     pub request: Option<InboxAgentRequestSliceVm>,
     pub permission: Option<InboxPermissionPromptSliceVm>,
+    #[serde(flatten)]
+    pub attention: InboxAttentionVm,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -291,23 +301,26 @@ pub struct SidebarInboxSliceVm {
     pub handoff: Option<InboxHandoffSliceVm>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TabProgramVm {
+    pub program_key: Option<String>,
+    pub is_agent: bool,
+    pub agent_state: Option<AgentLabel>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct TabItemSliceVm {
     pub id: JsId<TabId>,
     pub title: String,
     pub explicit_name: Option<String>,
     pub active: bool,
     pub available: bool,
-    pub program_key: Option<String>,
-    pub is_agent: bool,
-    pub agent_state: Option<AgentLabel>,
     pub unread: bool,
     pub terminal_ids: Vec<JsId<TerminalId>>,
+    #[serde(flatten)]
+    pub program: TabProgramVm,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -322,10 +335,23 @@ pub struct TabBarSliceVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
+pub struct PaneProgramVm {
+    pub program_key: Option<String>,
+    pub program_name: Option<String>,
+    pub is_agent: bool,
+    pub agent_state: Option<AgentLabel>,
+    pub chat_available: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneLocationVm {
+    pub is_remote_machine: bool,
+    pub machine_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
 pub struct PaneChromeSliceVm {
     pub pane_id: OptionalJsId<PaneId>,
     pub environment_id: OptionalJsId<EnvironmentId>,
@@ -334,28 +360,24 @@ pub struct PaneChromeSliceVm {
     pub title: String,
     pub cwd: Option<String>,
     pub progress: Option<u32>,
-    pub program_key: Option<String>,
-    pub program_name: Option<String>,
-    pub is_agent: bool,
-    pub agent_state: Option<AgentLabel>,
-    pub chat_available: bool,
     pub control_state: ControlLabel,
     pub other_holder: String,
     pub viewer_presence: String,
     pub viewers: Vec<String>,
     pub attention_message: Option<String>,
-    pub is_remote_machine: bool,
-    pub machine_name: Option<String>,
+    #[serde(flatten)]
+    pub location: PaneLocationVm,
     pub file_path: Option<String>,
     pub cols: u16,
     pub rows: u16,
     pub visible: bool,
     pub focused: bool,
-    pub zoomed: bool,
-    pub solo: bool,
     pub exited: bool,
     pub exit_code: Option<i32>,
-    pub fit_locked: bool,
+    #[serde(flatten)]
+    pub program: PaneProgramVm,
+    #[serde(flatten)]
+    pub split: PaneSplitVm,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -447,10 +469,14 @@ pub struct SidebarWorkspaceItemSliceVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
+pub struct SidebarExplainerVm {
+    pub explainer_entry_visible: bool,
+    pub explainer_count: u32,
+    pub has_explainer_unread: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
 pub struct SidebarBotsSliceVm {
     pub signed_in: bool,
     pub problem: Option<String>,
@@ -460,10 +486,9 @@ pub struct SidebarBotsSliceVm {
     pub new_bot_route: String,
     pub has_workspaces_entry: bool,
     pub workspaces: Vec<SidebarWorkspaceItemSliceVm>,
-    pub explainer_entry_visible: bool,
-    pub explainer_count: u32,
-    pub has_explainer_unread: bool,
     pub footer_attention_dot: bool,
+    #[serde(flatten)]
+    pub explainer: SidebarExplainerVm,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]

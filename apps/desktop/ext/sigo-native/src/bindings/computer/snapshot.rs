@@ -93,10 +93,6 @@ pub struct DegradedModuleSnapshot {
 /// Acyclic, read-only view-model snapshot of `This computer` exposed to NSH TSX via `SigoComputer`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct ComputerSnapshot {
     /// What the service does, which decides the page of the main window (ADR-0101).
     pub service: HostService,
@@ -104,10 +100,8 @@ pub struct ComputerSnapshot {
     pub action_in_flight: bool,
     /// Active Host daemon PID (`0` when none).
     pub daemon_pid: u64,
-    /// Single global transport-reconnecting banner flag (`DP-024`; suppressed on planned restart).
-    pub transport_banner_visible: bool,
-    /// `true` during a planned `PrepareRestart` drain (`DP-023`).
-    pub planned_restart_in_flight: bool,
+    #[serde(flatten)]
+    pub transport: ComputerTransportSnapshot,
     /// `DeskStateCoreLost` phase (`connected`, `not_found`, `grace`, `reconnecting`, `warning`).
     pub core_phase: CorePhase,
     /// Selected or active local `herdr-core` socket path, if known.
@@ -127,6 +121,64 @@ pub struct ComputerSnapshot {
     /// Summary of degraded modules for quick display.
     pub degraded_summary: String,
     pub degraded_modules: Vec<DegradedModuleSnapshot>,
+    #[serde(flatten)]
+    pub login: ComputerLoginSnapshot,
+    /// Whether the main window is currently open (`DP-016`, `DP-021`).
+    pub window_open: bool,
+    /// Current tray status line (`Online`, `Signed out`, `Computer service running via CLI`, etc.).
+    pub tray_status: String,
+    /// Number of event-driven `EnvironmentStreamService` events processed (`DP-015`).
+    pub directory_event_count: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(into = "TransportFlags", try_from = "TransportFlags")]
+pub enum ComputerTransportSnapshot {
+    #[default]
+    #[prop(rename = "normal")]
+    Normal,
+    #[prop(rename = "reconnecting")]
+    Reconnecting,
+    #[prop(rename = "plannedRestart")]
+    PlannedRestart,
+}
+
+// Automation exposes two flat flags. NSH receives the mutually exclusive phase.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TransportFlags {
+    transport_banner_visible: bool,
+    planned_restart_in_flight: bool,
+}
+
+impl From<ComputerTransportSnapshot> for TransportFlags {
+    fn from(phase: ComputerTransportSnapshot) -> Self {
+        Self {
+            transport_banner_visible: phase == ComputerTransportSnapshot::Reconnecting,
+            planned_restart_in_flight: phase == ComputerTransportSnapshot::PlannedRestart,
+        }
+    }
+}
+
+impl TryFrom<TransportFlags> for ComputerTransportSnapshot {
+    type Error = &'static str;
+
+    fn try_from(flags: TransportFlags) -> Result<Self, Self::Error> {
+        match (
+            flags.transport_banner_visible,
+            flags.planned_restart_in_flight,
+        ) {
+            (false, false) => Ok(Self::Normal),
+            (true, false) => Ok(Self::Reconnecting),
+            (false, true) => Ok(Self::PlannedRestart),
+            (true, true) => Err("A planned restart suppresses the reconnecting banner."),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerLoginSnapshot {
     /// Whether launch-at-login is currently enabled (`DP-020`).
     pub open_at_login: bool,
     /// Login-item policy (`autoFollow` or `manualOverride`).
@@ -135,14 +187,6 @@ pub struct ComputerSnapshot {
     pub login_item_issue: LoginItemIssue,
     /// Whether Desktop launched hidden at login (`DP-021`).
     pub started_hidden: bool,
-    /// Whether the main window is currently open (`DP-016`, `DP-021`).
-    pub window_open: bool,
-    /// Current tray status line (`Online`, `Signed out`, `Computer service running via CLI`, etc.).
-    pub tray_status: String,
-    /// Number of event-driven `EnvironmentStreamService` events processed (`DP-015`).
-    pub directory_event_count: u64,
-    /// Monotonic revision incremented on every snapshot update.
-    pub revision: u64,
 }
 
 /// What keeps "Start at login" from being what the user chose, for Settings to explain.
@@ -251,8 +295,7 @@ impl Default for ComputerSnapshot {
             action_error: String::new(),
             action_in_flight: false,
             daemon_pid: 0,
-            transport_banner_visible: false,
-            planned_restart_in_flight: false,
+            transport: ComputerTransportSnapshot::Normal,
             core_phase: CorePhase::Connected,
             core_socket: String::new(),
             core_source_kind: CoreSourceKind::Scanned,
@@ -263,14 +306,15 @@ impl Default for ComputerSnapshot {
             degraded_count: 0,
             degraded_summary: String::new(),
             degraded_modules: Vec::new(),
-            open_at_login: false,
-            login_item_policy: LoginItemPolicyVm::AutoFollow,
-            login_item_issue: LoginItemIssue::None,
-            started_hidden: false,
+            login: ComputerLoginSnapshot {
+                open_at_login: false,
+                login_item_policy: LoginItemPolicyVm::AutoFollow,
+                login_item_issue: LoginItemIssue::None,
+                started_hidden: false,
+            },
             window_open: true,
             tray_status: String::from("Signed out"),
             directory_event_count: 0,
-            revision: 0,
         }
     }
 }
@@ -300,8 +344,11 @@ impl From<sigo_desktop_supervisor::supervisor::Snapshot> for ComputerSnapshot {
             action_error: state.action_error,
             action_in_flight: state.action_in_flight,
             daemon_pid: state.daemon_pid,
-            transport_banner_visible: state.connection == ConnectionState::Reconnecting,
-            planned_restart_in_flight: state.connection == ConnectionState::PlannedRestart,
+            transport: match state.connection {
+                ConnectionState::Normal => ComputerTransportSnapshot::Normal,
+                ConnectionState::Reconnecting => ComputerTransportSnapshot::Reconnecting,
+                ConnectionState::PlannedRestart => ComputerTransportSnapshot::PlannedRestart,
+            },
             core_phase: state.core_phase.label().into(),
             core_socket: state.core_socket,
             core_source_kind: state.core_source.as_str().into(),
@@ -312,14 +359,41 @@ impl From<sigo_desktop_supervisor::supervisor::Snapshot> for ComputerSnapshot {
             degraded_count: u32::try_from(degraded_modules.len()).unwrap_or(u32::MAX),
             degraded_summary,
             degraded_modules,
-            open_at_login: login.open_at_login,
-            login_item_policy: login.policy.into(),
-            login_item_issue: login.issue.into(),
-            started_hidden: login.started_hidden,
+            login: ComputerLoginSnapshot {
+                open_at_login: login.open_at_login,
+                login_item_policy: login.policy.into(),
+                login_item_issue: login.issue.into(),
+                started_hidden: login.started_hidden,
+            },
             window_open: state.surface.window_open,
             tray_status: state.surface.tray_status,
             directory_event_count: state.directory_events,
-            revision: state.revision,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ComputerSnapshot, ComputerTransportSnapshot};
+
+    #[test]
+    fn automation_flags_round_trip_each_transport_phase() {
+        for (phase, banner, restarting) in [
+            (ComputerTransportSnapshot::Normal, false, false),
+            (ComputerTransportSnapshot::Reconnecting, true, false),
+            (ComputerTransportSnapshot::PlannedRestart, false, true),
+        ] {
+            let snapshot = ComputerSnapshot {
+                transport: phase,
+                ..ComputerSnapshot::default()
+            };
+            let json = serde_json::to_value(&snapshot).unwrap();
+            assert_eq!(json["transportBannerVisible"], banner);
+            assert_eq!(json["plannedRestartInFlight"], restarting);
+            assert_eq!(
+                serde_json::from_value::<ComputerSnapshot>(json).unwrap(),
+                snapshot
+            );
         }
     }
 }

@@ -44,21 +44,23 @@ const shortcutsSnapshotSchema = z.object({
     autoCopy: z.boolean(),
     bindings: z.array(z.unknown()),
   }),
-  paletteOpen: z.boolean(),
+  palette: z.object({ open: z.boolean(), actionsOpen: z.boolean() }),
   paletteInitialScope: z.string(),
   paletteQuery: z.string(),
   paletteScopeStack: z.array(z.string()),
   paletteSelectedId: z.string(),
-  paletteActionsOpen: z.boolean(),
   paletteQuickSwitchPhase: z.string(),
   paletteRestorePaneId: z.string(),
-  settingsOpen: z.boolean(),
+  dialogs: z.object({
+    settingsOpen: z.boolean(),
+    scratchOpen: z.boolean(),
+    newTerminalDialogOpen: z.boolean(),
+  }),
   settingsSection: z.string(),
   menuGeneration: z.number(),
   keymapRevision: z.number(),
   menuItems: z.array(menuItemSchema),
   registeredBindings: z.array(registeredBindingSchema),
-  revision: z.number(),
 });
 
 const keyDispatchOutcomeSchema = z.object({
@@ -228,7 +230,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       focus: "terminal",
     });
     expect(openCommands.action).toBe("search-commands");
-    expect(openCommands.snapshot.paletteOpen).toBe(true);
+    expect(openCommands.snapshot.palette.open).toBe(true);
     expect(openCommands.snapshot.paletteScopeStack).toEqual(["commands"]);
 
     const popCommands = await dispatchShortcutKey(session, {
@@ -237,7 +239,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       focus: "paletteSearch",
     });
     expect(popCommands.action).toBe("pop-scope");
-    expect(popCommands.snapshot.paletteOpen).toBe(true);
+    expect(popCommands.snapshot.palette.open).toBe(true);
     expect(popCommands.snapshot.paletteScopeStack).toEqual([]);
 
     const closeCommands = await dispatchShortcutKey(session, {
@@ -246,7 +248,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       focus: "paletteSearch",
     });
     expect(closeCommands.action).toBe("close-palette");
-    expect(closeCommands.snapshot.paletteOpen).toBe(false);
+    expect(closeCommands.snapshot.palette.open).toBe(false);
 
     // DP-106: Cmd+K opens native palette from focused terminal; Cmd+K inside palette toggles
     // Actions panel (never closes palette); Esc closes Actions, then closes palette & restores focus.
@@ -257,7 +259,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       focus: "terminal",
     });
     expect(openRoot.action).toBe("command-palette");
-    expect(openRoot.snapshot.paletteOpen).toBe(true);
+    expect(openRoot.snapshot.palette.open).toBe(true);
     expect(openRoot.snapshot.paletteRestorePaneId).toBe("p-main");
 
     const openActions = await dispatchShortcutKey(session, {
@@ -266,8 +268,8 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       meta: true,
       focus: "paletteSearch",
     });
-    expect(openActions.snapshot.paletteOpen).toBe(true);
-    expect(openActions.snapshot.paletteActionsOpen).toBe(true);
+    expect(openActions.snapshot.palette.open).toBe(true);
+    expect(openActions.snapshot.palette.actionsOpen).toBe(true);
 
     const closeActions = await dispatchShortcutKey(session, {
       key: "Escape",
@@ -275,8 +277,8 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       focus: "paletteSearch",
     });
     expect(closeActions.action).toBe("close-actions");
-    expect(closeActions.snapshot.paletteOpen).toBe(true);
-    expect(closeActions.snapshot.paletteActionsOpen).toBe(false);
+    expect(closeActions.snapshot.palette.open).toBe(true);
+    expect(closeActions.snapshot.palette.actionsOpen).toBe(false);
 
     // DP-104: Tab on the current Space drills inside (`inside:sp-sigo`) showing its tabs with
     // Select-tab shortcuts (`⌘1`, `⌘2`), and Esc steps back cleanly.
@@ -301,7 +303,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       focus: "paletteSearch",
     });
     expect(stepBack.action).toBe("pop-scope");
-    expect(stepBack.snapshot.paletteOpen).toBe(true);
+    expect(stepBack.snapshot.palette.open).toBe(true);
     expect(stepBack.snapshot.paletteScopeStack).toEqual([]);
 
     const closed = await dispatchShortcutKey(session, {
@@ -310,7 +312,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       focus: "paletteSearch",
     });
     expect(closed.action).toBe("close-palette");
-    expect(closed.snapshot.paletteOpen).toBe(false);
+    expect(closed.snapshot.palette.open).toBe(false);
     expect(closed.snapshot.paletteRestorePaneId).toBe("p-main");
 
     // Prove restored terminal focus delivers real bytes to the isolated herdr-core PTY probe.
@@ -403,7 +405,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       meta: true,
       focus: "terminal",
     });
-    expect(openSpaces.snapshot.paletteOpen).toBe(true);
+    expect(openSpaces.snapshot.palette.open).toBe(true);
     expect(openSpaces.snapshot.paletteScopeStack).toEqual(["spaces"]);
     expect(openSpaces.snapshot.paletteSelectedId).toBe("sp-beta");
     expect(openSpaces.snapshot.paletteQuickSwitchPhase).toBe("held");
@@ -414,7 +416,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       code: "MetaLeft",
       focus: "paletteSearch",
     });
-    expect(releaseFirst.snapshot.paletteOpen).toBe(true);
+    expect(releaseFirst.snapshot.palette.open).toBe(true);
     expect(releaseFirst.snapshot.paletteQuickSwitchPhase).toBe("open");
     expect((await session.client.layoutSnapshot()).activeSpaceId).toBe("sp-alpha");
 
@@ -423,7 +425,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       code: "Enter",
       focus: "paletteSearch",
     });
-    expect(commitEnter.snapshot.paletteOpen).toBe(false);
+    expect(commitEnter.snapshot.palette.open).toBe(false);
     expect((await session.client.layoutSnapshot()).activeSpaceId).toBe("sp-beta");
 
     // Cmd+P then Enter alternates straight back to `sp-alpha`.
@@ -454,7 +456,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       code: "MetaLeft",
       focus: "paletteSearch",
     });
-    expect(releasedAfterRepeat.snapshot.paletteOpen).toBe(true);
+    expect(releasedAfterRepeat.snapshot.palette.open).toBe(true);
     expect(releasedAfterRepeat.snapshot.paletteQuickSwitchPhase).toBe("open");
     expect((await session.client.layoutSnapshot()).activeSpaceId).toBe("sp-alpha");
 
@@ -476,7 +478,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       focus: "paletteSearch",
     });
     expect(committed.action).toBe("commit-space");
-    expect(committed.snapshot.paletteOpen).toBe(false);
+    expect(committed.snapshot.palette.open).toBe(false);
     expect((await session.client.layoutSnapshot()).activeSpaceId).toBe("sp-gamma");
 
     // DP-105 (4): Esc cancels armed quick-switch; later Meta release opens nothing.
@@ -493,7 +495,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       meta: true,
       focus: "paletteSearch",
     });
-    expect(escCanceled.snapshot.paletteOpen).toBe(false);
+    expect(escCanceled.snapshot.palette.open).toBe(false);
     await dispatchShortcutKey(session, {
       phase: "keyUp",
       key: "Meta",
@@ -564,7 +566,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
 
     await session.client.call("shortcuts.openPalette", { scope: "spaces" });
     const beforeCtrlJ = await getShortcutsSnapshot(session);
-    expect(beforeCtrlJ.paletteOpen).toBe(true);
+    expect(beforeCtrlJ.palette.open).toBe(true);
     const ctrlJOutcome = await dispatchShortcutKey(session, {
       key: "j",
       code: "KeyJ",
@@ -573,7 +575,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
     });
     expect(ctrlJOutcome.handledBy).toBe("palette-navigation");
     expect(ctrlJOutcome.action).toBe("palette-next-item");
-    expect(ctrlJOutcome.snapshot.paletteOpen).toBe(true);
+    expect(ctrlJOutcome.snapshot.palette.open).toBe(true);
     expect(ctrlJOutcome.snapshot.paletteSelectedId).not.toBe(beforeCtrlJ.paletteSelectedId);
   });
 
@@ -664,7 +666,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
     await pressInPalette({ text: "k", keyCode: 40, command: true });
     await expectViewVisible(session!.client, `palette-action-${actionId}`);
     await clickView(session!.client, `palette-action-${actionId}`);
-    await expect.poll(async () => (await getShortcutsSnapshot(session!)).paletteOpen).toBe(false);
+    await expect.poll(async () => (await getShortcutsSnapshot(session!)).palette.open).toBe(false);
   }
 
   test("Close pane in Actions closes the pane of the chosen terminal and keeps the terminal", async () => {
@@ -704,7 +706,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
     await choosePaletteRow(computers[0]!.name, `computer:${environmentId}`);
     await pressInPalette({ text: "\r", keyCode: 36 });
     await expectViewVisible(client, space);
-    expect((await getShortcutsSnapshot(session!)).paletteOpen).toBe(false);
+    expect((await getShortcutsSnapshot(session!)).palette.open).toBe(false);
   });
 
   test("the Space someone came from is first in Recent, and the one in front is not listed", async () => {

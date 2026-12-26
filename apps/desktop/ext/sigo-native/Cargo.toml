@@ -28,6 +28,7 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 sigo-account-client = { workspace = true }
 sigo-chat-client = { workspace = true }
+sigo-command-client = { workspace = true }
 sigo-daemon-client = { workspace = true }
 sigo-desktop-supervisor.workspace = true
 sigo-desktop-updater.workspace = true
@@ -39,6 +40,7 @@ sigo-live-preview-client = { workspace = true }
 sigo-logging = { workspace = true }
 sigo-platform = { workspace = true, features = ["fs-watch", "keychain", "private-file", "worker"] }
 sigo-relay-initiator = { workspace = true }
+sigo-scratch-client = { workspace = true }
 sigo-service-client = { workspace = true }
 sigo-shell-client = { workspace = true }
 sigo-terminal-client = { workspace = true }

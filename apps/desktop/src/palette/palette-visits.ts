@@ -23,7 +23,7 @@ export interface PlaceInput {
   readonly layout: LayoutShellSnapshot;
   readonly spaces: SidebarSpacesSliceVm;
   readonly webSurface: WebSurfaceSnapshot;
-  readonly settings: Pick<ShortcutsSnapshot, "settingsOpen" | "settingsSection">;
+  readonly settings: Pick<ShortcutsSnapshot, "dialogs" | "settingsSection">;
   readonly signedIn: boolean;
 }
 
@@ -72,7 +72,7 @@ export function itemsInFront(input: PlaceInput): ItemsInFront {
       ? refOf("terminal", terminal.terminalId, terminal.environmentId, terminal.coreId)
       : null,
     place: kind === "page" ? itemRefForRoute(webSurface.activeRoute) : space,
-    settings: settings.settingsOpen
+    settings: settings.dialogs.settingsOpen
       ? refOf("settings-page", normalizeDesktopSettingsSection(settings.settingsSection, signedIn))
       : null,
   };

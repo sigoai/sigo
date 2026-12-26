@@ -5,7 +5,15 @@ import type { DesktopMenuEntry } from "../../ui/index.ts";
 import { createMenu, moreTabsMenu } from "./tab-strip-menus.ts";
 import { splitTabs, tabDropIndex, tabMark } from "./tab-strip-model.ts";
 
-function tab(id: string, more: Partial<TabItemSliceVm> = {}): TabItemSliceVm {
+function tab(
+  id: string,
+  {
+    programKey = null,
+    isAgent = false,
+    agentState = null,
+    ...more
+  }: Partial<TabItemSliceVm & TabItemSliceVm["program"]> = {},
+): TabItemSliceVm {
   return {
     id,
     title: id,
@@ -13,9 +21,7 @@ function tab(id: string, more: Partial<TabItemSliceVm> = {}): TabItemSliceVm {
     terminalIds: [],
     active: false,
     available: true,
-    programKey: null,
-    isAgent: false,
-    agentState: null,
+    program: { programKey, isAgent, agentState },
     unread: false,
     ...more,
   };

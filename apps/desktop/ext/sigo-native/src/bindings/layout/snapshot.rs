@@ -87,13 +87,18 @@ pub struct TabSummaryVm {
     pub active: bool,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneSplitVm {
+    pub zoomed: bool,
+    pub solo: bool,
+    /// A fixed fit ratio during a split drag for an observing viewer (DP-073).
+    pub fit_locked: bool,
+}
+
 /// Acyclic chrome view model for one pane in the active Tab (zero terminal bytes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct PaneChromeVm {
     pub pane_id: JsId<PaneId>,
     pub terminal_id: OptionalJsId<TerminalId>,
@@ -106,11 +111,9 @@ pub struct PaneChromeVm {
     pub rows: u16,
     pub visible: bool,
     pub focused: bool,
-    pub zoomed: bool,
-    pub solo: bool,
     pub exited: bool,
-    /// `true` while an `Observing` viewer pane is locked to fixed fit ratio during split drag (`DP-073`).
-    pub fit_locked: bool,
+    #[serde(flatten)]
+    pub split: PaneSplitVm,
 }
 
 /// Acyclic helper item shown in Terminal Peek nested branch browsing (`DP-068`, `DP-071`).
@@ -122,13 +125,61 @@ pub struct PeekHelperVm {
     pub agent_state: AgentLabel,
 }
 
+/// The terminal can be waiting for its first frame, live, or displaying its last frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[prop(tag = "kind")]
+#[serde(from = "PeekTerminalWire", into = "PeekTerminalWire")]
+pub enum PeekTerminalVm {
+    Loading,
+    #[default]
+    Ready,
+    Exited {
+        exit_code: Option<i32>,
+    },
+}
+
+/// The automation layout snapshot retains the flat fields used by Desktop probes.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PeekTerminalWire {
+    loading: bool,
+    exited: bool,
+    exit_code: i32,
+    has_exit_code: bool,
+}
+
+impl From<PeekTerminalVm> for PeekTerminalWire {
+    fn from(terminal: PeekTerminalVm) -> Self {
+        let exit_code = match terminal {
+            PeekTerminalVm::Exited { exit_code } => exit_code,
+            _ => None,
+        };
+        Self {
+            loading: matches!(terminal, PeekTerminalVm::Loading),
+            exited: matches!(terminal, PeekTerminalVm::Exited { .. }),
+            exit_code: exit_code.unwrap_or_default(),
+            has_exit_code: exit_code.is_some(),
+        }
+    }
+}
+
+impl From<PeekTerminalWire> for PeekTerminalVm {
+    fn from(wire: PeekTerminalWire) -> Self {
+        if wire.loading {
+            Self::Loading
+        } else if wire.exited {
+            Self::Exited {
+                exit_code: wire.has_exit_code.then_some(wire.exit_code),
+            }
+        } else {
+            Self::Ready
+        }
+    }
+}
+
 /// Acyclic Terminal Peek overlay view model matching `TerminalPeek.dc.html`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct PeekSnapshotVm {
     pub open: bool,
     pub pane_id: OptionalJsId<PaneId>,
@@ -140,10 +191,8 @@ pub struct PeekSnapshotVm {
     pub control_mode: PeekControl,
     pub fit_mode: PeekFit,
     pub board_state: PeekBoard,
-    pub loading: bool,
-    pub exited: bool,
-    pub exit_code: i32,
-    pub has_exit_code: bool,
+    #[serde(flatten)]
+    pub terminal: PeekTerminalVm,
     pub cols: u16,
     pub rows: u16,
     pub menu_open: bool,
@@ -244,7 +293,6 @@ pub struct LayoutShellSnapshot {
     pub environment_id: OptionalJsId<EnvironmentId>,
     pub core_id: OptionalJsId<CoreId>,
     pub version: u64,
-    pub revision: u64,
     /// Always `"Sigo"`; pane rename never mutates the native window title (`DP-059`).
     pub window_title: String,
     /// `"dark"` or `"light"`.

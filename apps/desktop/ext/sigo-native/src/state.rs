@@ -2,7 +2,8 @@
 
 use crate::binding_id::{JsId, OptionalJsId};
 pub use crate::bindings::shell::snapshot::{
-    PaneSummarySnapshot, ShellSnapshot, TrayItemProjection, TrayProjection,
+    PaneSummarySnapshot, ShellConnectionSnapshot, ShellSnapshot, ShellWindowSnapshot,
+    TerminalSettingsSnapshot, TrayItemProjection, TrayProjection,
 };
 use sigo_types::id::{PaneId, TerminalId};
 use std::collections::BTreeMap;
@@ -122,26 +123,31 @@ impl ShellError {
 impl Default for ShellSnapshot {
     fn default() -> Self {
         Self {
-            window_title: String::from("Sigo"),
-            status_label: String::from("Workbench ready"),
-            counter: 0,
-            revision: 0,
-            reduced_motion: std::env::var("SIGO_TEST_REDUCED_MOTION")
-                .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true")),
-            open_at_login: false,
-            last_external_url: String::new(),
+            window: ShellWindowSnapshot {
+                window_title: String::from("Sigo"),
+                status_label: String::from("Workbench ready"),
+                counter: 0,
+                reduced_motion: std::env::var("SIGO_TEST_REDUCED_MOTION")
+                    .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true")),
+                open_at_login: false,
+                last_external_url: String::new(),
+            },
             runtime_ready: true,
             automation_active: cfg!(feature = "automation"),
-            connection_state: crate::bindings::labels::ConnectionLabel::Disconnected,
-            environment_id: OptionalJsId::default(),
-            daemon_pid: 0,
-            terminal_font_family: String::from("JetBrains Mono"),
-            terminal_font_size_px: 14,
-            terminal_option_as_alt: "true".into(),
-            terminal_color_scheme: "theme".into(),
-            terminal_copy_on_select: false,
-            secure_keyboard_entry: false,
-            secure_keyboard_entry_manual: false,
+            connection: ShellConnectionSnapshot {
+                connection_state: crate::bindings::labels::ConnectionLabel::Disconnected,
+                environment_id: OptionalJsId::default(),
+                daemon_pid: 0,
+            },
+            terminal: TerminalSettingsSnapshot {
+                terminal_font_family: String::from("JetBrains Mono"),
+                terminal_font_size_px: 14,
+                terminal_option_as_alt: "true".into(),
+                terminal_color_scheme: "theme".into(),
+                terminal_copy_on_select: false,
+                secure_keyboard_entry: false,
+                secure_keyboard_entry_manual: false,
+            },
             panes: Vec::new(),
         }
     }
@@ -476,9 +482,22 @@ struct InnerState {
 #[derive(Clone)]
 pub struct ShellStore {
     inner: Arc<RwLock<InnerState>>,
-    snapshot_tx: watch::Sender<ShellSnapshot>,
+    window_tx: watch::Sender<ShellWindowSnapshot>,
+    connection_tx: watch::Sender<ShellConnectionSnapshot>,
+    terminal_tx: watch::Sender<TerminalSettingsSnapshot>,
+    panes_tx: watch::Sender<Vec<PaneSummarySnapshot>>,
     quit_tx: watch::Sender<bool>,
     tray_projection_tx: watch::Sender<TrayProjection>,
+}
+
+fn publish_changed<T: Clone + PartialEq>(sender: &watch::Sender<T>, next: &T) {
+    sender.send_if_modified(|last| {
+        if last == next {
+            return false;
+        }
+        last.clone_from(next);
+        true
+    });
 }
 
 impl Default for ShellStore {
@@ -491,13 +510,19 @@ impl ShellStore {
     /// Creates a new shell store initialized with default snapshot and capability hooks.
     pub fn new() -> Self {
         let snapshot = ShellSnapshot::default();
-        let (snapshot_tx, _) = watch::channel(snapshot.clone());
+        let (window_tx, _) = watch::channel(snapshot.window.clone());
+        let (connection_tx, _) = watch::channel(snapshot.connection.clone());
+        let (terminal_tx, _) = watch::channel(snapshot.terminal.clone());
+        let (panes_tx, _) = watch::channel(snapshot.panes.clone());
         let (quit_tx, _) = watch::channel(false);
         let hooks = AutomationHooksState::default();
         let (tray_projection_tx, _) = watch::channel(TrayProjection::from(&hooks.tray));
         Self {
             inner: Arc::new(RwLock::new(InnerState { snapshot, hooks })),
-            snapshot_tx,
+            window_tx,
+            connection_tx,
+            terminal_tx,
+            panes_tx,
             quit_tx,
             tray_projection_tx,
         }
@@ -509,9 +534,28 @@ impl ShellStore {
         Ok(guard.snapshot.clone())
     }
 
-    /// Subscribes to future view-model snapshot updates.
-    pub fn subscribe_snapshots(&self) -> watch::Receiver<ShellSnapshot> {
-        self.snapshot_tx.subscribe()
+    pub fn subscribe_window(&self) -> watch::Receiver<ShellWindowSnapshot> {
+        self.window_tx.subscribe()
+    }
+
+    pub fn subscribe_connection(&self) -> watch::Receiver<ShellConnectionSnapshot> {
+        self.connection_tx.subscribe()
+    }
+
+    pub fn subscribe_terminal(&self) -> watch::Receiver<TerminalSettingsSnapshot> {
+        self.terminal_tx.subscribe()
+    }
+
+    pub fn subscribe_panes(&self) -> watch::Receiver<Vec<PaneSummarySnapshot>> {
+        self.panes_tx.subscribe()
+    }
+
+    // Publish under the write guard so concurrent updates cannot arrive out of order.
+    fn publish(&self, snapshot: &ShellSnapshot) {
+        publish_changed(&self.window_tx, &snapshot.window);
+        publish_changed(&self.connection_tx, &snapshot.connection);
+        publish_changed(&self.terminal_tx, &snapshot.terminal);
+        publish_changed(&self.panes_tx, &snapshot.panes);
     }
 
     /// Subscribes to graceful app quit requests.
@@ -536,19 +580,6 @@ impl ShellStore {
         let _ = self.quit_tx.send_replace(true);
     }
 
-    /// Seeds initial snapshot fields at boot without bumping `revision` from `0`.
-    pub fn seed_initial_workbench(
-        &self,
-        f: impl FnOnce(&mut ShellSnapshot),
-    ) -> Result<(), ShellError> {
-        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        f(&mut guard.snapshot);
-        let updated = guard.snapshot.clone();
-        drop(guard);
-        let _ = self.snapshot_tx.send_replace(updated);
-        Ok(())
-    }
-
     /// Updates workbench projection fields (connection state, environment id, daemon pid, panes)
     /// atomically and broadcasts the new snapshot to NSH subscribers.
     pub fn update_workbench(
@@ -556,16 +587,9 @@ impl ShellStore {
         f: impl FnOnce(&mut ShellSnapshot),
     ) -> Result<ShellSnapshot, ShellError> {
         let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        let before = guard.snapshot.clone();
         f(&mut guard.snapshot);
-        if guard.snapshot == before {
-            return Ok(before);
-        }
-        guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
-        let updated = guard.snapshot.clone();
-        drop(guard);
-        let _ = self.snapshot_tx.send_replace(updated.clone());
-        Ok(updated)
+        self.publish(&guard.snapshot);
+        Ok(guard.snapshot.clone())
     }
 
     /// Applies a pure shell intent and broadcasts the updated snapshot to NSH subscribers.
@@ -573,30 +597,30 @@ impl ShellStore {
         let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
         match intent {
             ShellIntent::SetStatusLabel { label } => {
-                guard.snapshot.status_label = label;
+                guard.snapshot.window.status_label = label;
             }
             ShellIntent::IncrementCounter => {
-                guard.snapshot.counter = guard.snapshot.counter.saturating_add(1);
+                guard.snapshot.window.counter = guard.snapshot.window.counter.saturating_add(1);
             }
             ShellIntent::SetWindowTitle { title } => {
-                guard.snapshot.window_title = title;
+                guard.snapshot.window.window_title = title;
             }
             ShellIntent::SetReducedMotion { enabled } => {
-                guard.snapshot.reduced_motion = enabled;
+                guard.snapshot.window.reduced_motion = enabled;
             }
             ShellIntent::OpenExternal { url } => {
                 validate_external_url(&url)?;
                 guard.hooks.opened_urls.push(url.clone());
-                guard.snapshot.last_external_url = url;
+                guard.snapshot.window.last_external_url = url;
             }
             ShellIntent::OpenLink { url } => {
                 validate_link_url(&url)?;
                 guard.hooks.opened_urls.push(url.clone());
-                guard.snapshot.last_external_url = url;
+                guard.snapshot.window.last_external_url = url;
             }
             ShellIntent::TriggerTrayItem { id } => {
                 guard.hooks.tray.clicked_ids.push(id.clone());
-                guard.snapshot.status_label = format!("Tray action: {}", id.as_str());
+                guard.snapshot.window.status_label = format!("Tray action: {}", id.as_str());
             }
             ShellIntent::Reset => {
                 guard.snapshot = ShellSnapshot::default();
@@ -634,11 +658,8 @@ impl ShellStore {
                 )));
             }
         }
-        guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
-        let updated = guard.snapshot.clone();
-        drop(guard);
-        let _ = self.snapshot_tx.send_replace(updated.clone());
-        Ok(updated)
+        self.publish(&guard.snapshot);
+        Ok(guard.snapshot.clone())
     }
 
     /// Parses a JSON-encoded `ShellIntent` and dispatches it.

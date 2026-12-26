@@ -1,6 +1,6 @@
 import { type JSX, signal, Storage, View } from "nsh";
 
-import { makeFixtureShellSnapshot } from "../shell/fixture-snapshots.ts";
+import { fixtureShellSignals, makeFixtureShellSnapshot } from "../shell/fixture-snapshots.ts";
 import { type DesktopSettingsSection, SettingsContent } from "./index.ts";
 import { makeSettingsAccountSnap } from "./settings-account-fixture-data.ts";
 
@@ -30,7 +30,7 @@ export function SettingsFixtureFrame(props: {
         activeSection={() => props.section}
         onSelectSection={() => {}}
         theme={theme}
-        snapshot={shell}
+        snapshot={fixtureShellSignals(shell)}
         account={account}
         pageSlots={{ [props.section]: props.page }}
       />

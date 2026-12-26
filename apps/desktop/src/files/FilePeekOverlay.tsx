@@ -80,7 +80,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
   const wholeFile = signal(false);
   /** Lines picked in the changes, which can be of any file in view. */
   const picked = signal<(PatchSelection & { readonly path: string }) | null>(null);
-  const canPin = computed(() => props.peek().canPinAsPane);
+  const canPin = computed(() => props.peek().actions.canPinAsPane);
   /** Another file starts at its top; a new version of the same file keeps its place. */
   const fileKey = computed(() => `${props.peek().environmentId}:${props.peek().resolvedPath}`);
   // Lines selected in one file say nothing about the next one.
@@ -158,19 +158,19 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
         icon: "columns-2",
         onSelect: handleOpenAsPane,
       },
-      current.canOpenExternally && {
+      current.actions.canOpenExternally && {
         id: "peek-open-externally",
         label: "Open in editor",
         icon: "external-link",
         onSelect: () => openInEditor(current.resolvedPath || current.path),
       },
-      current.canOpenExternally && {
+      current.actions.canOpenExternally && {
         id: "peek-reveal-finder",
         label: "Reveal in Finder",
         icon: "folder-open",
         onSelect: handleRevealInFinder,
       },
-      (canOpenAsPane || current.canOpenExternally) && { type: "separator" },
+      (canOpenAsPane || current.actions.canOpenExternally) && { type: "separator" },
       {
         id: "peek-copy-path",
         label: "Copy path",

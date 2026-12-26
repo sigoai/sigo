@@ -377,7 +377,18 @@ fn handle_file_peek(params: &Value, workbench: &WorkbenchManager) -> Value {
         workbench.interactions().close_file_peek();
         let _ = workbench.sync_store_snapshot();
     }
-    json!({ "peek": workbench.interactions().file_peek() })
+    let peek = workbench.interactions().file_peek();
+    json!({ "peek": {
+        "open": peek.open,
+        "paneId": peek.pane_id.as_ref().map_or("", |id| id.as_str()),
+        "environmentId": peek.environment_id.as_ref().map_or("", |id| id.as_str()),
+        "coreId": peek.core_id.as_ref().map_or("", |id| id.as_str()),
+        "terminalId": peek.terminal_id.as_ref().map_or("", |id| id.as_str()),
+        "rawPath": peek.raw_path,
+        "resolvedPath": peek.resolved_path,
+        "line": peek.line,
+        "column": peek.column,
+    } })
 }
 
 fn handle_mouse_event(
@@ -499,8 +510,8 @@ fn handle_font(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i
                 .set_terminal_font(family, size_px)
                 .map_err(|err| map_shell_err(&err))?;
             Ok(json!({
-                "family": snapshot.terminal_font_family,
-                "sizePx": snapshot.terminal_font_size_px,
+                "family": snapshot.terminal.terminal_font_family,
+                "sizePx": snapshot.terminal.terminal_font_size_px,
             }))
         }
         "zoom" => {
@@ -509,8 +520,8 @@ fn handle_font(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i
                 .step_terminal_font_size(direction)
                 .map_err(|err| map_shell_err(&err))?;
             Ok(json!({
-                "family": snapshot.terminal_font_family,
-                "sizePx": snapshot.terminal_font_size_px,
+                "family": snapshot.terminal.terminal_font_family,
+                "sizePx": snapshot.terminal.terminal_font_size_px,
             }))
         }
         _ => {
@@ -531,7 +542,7 @@ fn handle_option_as_alt(
         let snapshot = workbench
             .set_terminal_option_as_alt(mode)
             .map_err(|err| map_shell_err(&err))?;
-        return Ok(json!({ "mode": snapshot.terminal_option_as_alt }));
+        return Ok(json!({ "mode": snapshot.terminal.terminal_option_as_alt }));
     }
     Ok(json!({
         "mode": workbench.interactions().settings().option_as_alt,
@@ -630,7 +641,14 @@ fn handle_secure_input(params: &Value, workbench: &WorkbenchManager) -> Value {
         }
         _ => workbench.interactions().secure_input_snapshot(),
     };
-    json!(snap)
+    json!({
+        "manualEnabled": snap.manual_enabled,
+        "passwordPromptActive": snap.password_prompt_active,
+        "osActive": snap.os_active(),
+        "osReportedEnabled": snap.os_reported_enabled(),
+        "enableCount": snap.enable_count,
+        "disableCount": snap.disable_count,
+    })
 }
 
 fn handle_accessibility(

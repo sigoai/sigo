@@ -25,7 +25,7 @@ const spaces = () => {
         isSelf: false,
         status,
         online: false,
-        canCreate: false,
+        permissions: { canCreate: false, canRemove: false },
         spaces: [],
       }),
   );

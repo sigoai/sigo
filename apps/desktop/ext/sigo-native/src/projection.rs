@@ -23,12 +23,12 @@ use crate::account::AccountController;
 use crate::computer_watch::{ComputerWatch, connected};
 use crate::computers::ComputersManager;
 use crate::explainer_ready::ExplainerReadyController;
-use crate::layout::LayoutController;
+use crate::layout::{LayoutController, PaneSplitVm};
 use crate::runtime::ShellRuntime;
 use crate::sidebar_chrome::SidebarChromeController;
 use crate::state::ShellStore;
-use sigo_environment_client::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
+use sigo_environment_client::WindowWorkGate;
 
 const STREAM_RETRY_BACKOFF: Duration = Duration::from_millis(500);
 
@@ -85,12 +85,14 @@ impl From<sigo_shell_client::SidebarSpaceSlice> for SidebarSpaceSliceVm {
             core_id: s.core_id.into(),
             space_id: s.space_id.into(),
             display_name: s.display_name,
-            nested: s.nested,
+            worktree: SidebarWorktreeVm {
+                nested: s.nested,
+                is_default_branch: s.is_default_branch,
+                linked: s.linked,
+            },
             parent_space_id: s.parent_space_id.map(Into::into),
             branch: s.branch,
-            is_default_branch: s.is_default_branch,
             behind: s.behind,
-            linked: s.linked,
             highest_agent_state: s.highest_agent_state.as_deref().map(Into::into),
             tab_count: s.tab_count,
             active: s.active,
@@ -134,8 +136,10 @@ impl From<sigo_shell_client::ComputerGroupSlice> for ComputerGroupSliceVm {
             last_seen_at_ms: s.last_seen_at_ms,
             latency_ms: s.latency_ms,
             status_message: s.status_message,
-            can_create: s.can_create,
-            can_remove: s.can_remove,
+            permissions: ComputerPermissionsVm {
+                can_create: s.can_create,
+                can_remove: s.can_remove,
+            },
             freshness: s.freshness.as_str().into(),
             spaces: s.spaces.into_iter().map(Into::into).collect(),
             remote_machines: s.remote_machines.into_iter().map(Into::into).collect(),
@@ -289,9 +293,11 @@ impl From<sigo_shell_client::InboxEntrySlice> for InboxEntrySliceVm {
             parent_terminal_id: s.parent_terminal_id.map(Into::into),
             depth: s.depth,
             unread: s.unread,
-            muted: s.muted,
-            snoozed: s.snoozed,
-            pinned: s.pinned,
+            attention: InboxAttentionVm {
+                muted: s.muted,
+                snoozed: s.snoozed,
+                pinned: s.pinned,
+            },
             since: s.since,
             turn: s.turn,
             request: s.request.map(Into::into),
@@ -363,9 +369,11 @@ impl From<sigo_shell_client::TabBarSlice> for TabBarSliceVm {
                     explicit_name: t.explicit_name,
                     active: t.active,
                     available: t.available,
-                    program_key: t.program_key,
-                    is_agent: t.is_agent,
-                    agent_state: t.agent_state.as_deref().map(Into::into),
+                    program: TabProgramVm {
+                        program_key: t.program_key,
+                        is_agent: t.is_agent,
+                        agent_state: t.agent_state.as_deref().map(Into::into),
+                    },
                     unread: t.unread,
                     terminal_ids: t.terminal_ids.into_iter().map(Into::into).collect(),
                 })
@@ -384,28 +392,34 @@ impl From<sigo_shell_client::PaneChromeSlice> for PaneChromeSliceVm {
             title: s.title,
             cwd: s.cwd,
             progress: s.progress,
-            program_key: s.program_key,
-            program_name: s.program_name,
-            is_agent: s.is_agent,
-            agent_state: s.agent_state.as_deref().map(Into::into),
-            chat_available: s.chat_available,
+            program: PaneProgramVm {
+                program_key: s.program_key,
+                program_name: s.program_name,
+                is_agent: s.is_agent,
+                agent_state: s.agent_state.as_deref().map(Into::into),
+                chat_available: s.chat_available,
+            },
             control_state: s.control_state.as_str().into(),
             other_holder: s.other_holder,
             viewer_presence: s.viewer_presence,
             viewers: s.viewers,
             attention_message: s.attention_message,
-            is_remote_machine: s.is_remote_machine,
-            machine_name: s.machine_name,
+            location: PaneLocationVm {
+                is_remote_machine: s.is_remote_machine,
+                machine_name: s.machine_name,
+            },
             file_path: s.file_path,
             cols: s.cols,
             rows: s.rows,
             visible: s.visible,
             focused: s.focused,
-            zoomed: s.zoomed,
-            solo: s.solo,
+            split: PaneSplitVm {
+                zoomed: s.zoomed,
+                solo: s.solo,
+                fit_locked: s.fit_locked,
+            },
             exited: s.exited,
             exit_code: s.exit_code,
-            fit_locked: s.fit_locked,
         }
     }
 }
@@ -446,9 +460,11 @@ impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
                     route: w.route,
                 })
                 .collect(),
-            explainer_entry_visible: s.explainer_entry_visible,
-            explainer_count: s.explainer_count,
-            has_explainer_unread: s.has_explainer_unread,
+            explainer: SidebarExplainerVm {
+                explainer_entry_visible: s.explainer_entry_visible,
+                explainer_count: s.explainer_count,
+                has_explainer_unread: s.has_explainer_unread,
+            },
             footer_attention_dot: s.footer_attention_dot,
         }
     }
@@ -698,7 +714,9 @@ impl ShellProjectionController {
         let account = self.account.clone();
         let demand = self.workbench.window_demand();
         let shutdown = runtime.shutdown_token();
-        let mut shell_rx = self.store.subscribe_snapshots();
+        let mut window_rx = self.store.subscribe_window();
+        let mut connection_rx = self.store.subscribe_connection();
+        let mut panes_rx = self.store.subscribe_panes();
         let mut account_rx = self.account.subscribe();
         let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.shell");
 
@@ -709,13 +727,14 @@ impl ShellProjectionController {
                 }
                 let mut last_signed_in = false;
                 loop {
-                    let shell = shell_rx.borrow_and_update().clone();
+                    let connection = connection_rx.borrow_and_update().clone();
+                    let reduced_motion = window_rx.borrow_and_update().reduced_motion;
                     let acct = account_rx.borrow_and_update().clone();
                     let signed_in = acct.phase == AccountStatus::SignedIn;
                     projection.set_shell_flags(
-                        shell.connection_state.js_name().to_owned(),
+                        connection.connection_state.js_name().to_owned(),
                         signed_in,
-                        shell.reduced_motion,
+                        reduced_motion,
                     );
                     if signed_in && !last_signed_in {
                         // Fetch Workspaces from `sigo-service-client` on startup/sign-in without
@@ -743,7 +762,7 @@ impl ShellProjectionController {
                     }
                     last_signed_in = signed_in;
                     let now_ms = now_unix_ms();
-                    for pane in shell.panes {
+                    for pane in panes_rx.borrow_and_update().clone() {
                         projection.push_pane_title(pane.pane_id.as_ref(), pane.title, now_ms);
                         projection.set_pane_runtime(
                             pane.pane_id.into_inner(),
@@ -771,7 +790,17 @@ impl ShellProjectionController {
                             }
                             break;
                         }
-                        res = shell_rx.changed() => {
+                        res = window_rx.changed() => {
+                            if res.is_err() {
+                                break 'outer;
+                            }
+                        }
+                        res = connection_rx.changed() => {
+                            if res.is_err() {
+                                break 'outer;
+                            }
+                        }
+                        res = panes_rx.changed() => {
                             if res.is_err() {
                                 break 'outer;
                             }
@@ -820,8 +849,8 @@ impl ShellProjectionController {
                             last_seen_at_ms: comp.last_seen_at_ms,
                             latency_ms: comp.latency_ms,
                             status_message: comp.status_message,
-                            can_create: comp.can_create,
-                            can_remove: comp.can_remove,
+                            can_create: comp.actions.can_create,
+                            can_remove: comp.actions.can_remove,
                         });
                     }
                     projection.set_footer_attention_dot(footer_attention);

@@ -1,8 +1,9 @@
-import type { ShellCommand } from "sigo-native";
 import { TERMINAL_SCHEME_NAMES, terminalPalette, type TerminalScheme } from "@sigo/design-tokens";
 import { type Accessor, Text, View } from "nsh";
-import { type ShellSnapshot, SigoShell } from "sigo-native";
+import type { ShellCommand } from "sigo-native";
+import { SigoShell } from "sigo-native";
 
+import type { ShellSignals } from "../../shell/shell-signals.ts";
 import {
   SettingsMenuButton,
   SettingsRow,
@@ -38,7 +39,7 @@ function dispatch(intent: ShellCommand) {
 }
 
 interface TerminalSettingsProps {
-  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly snapshot: ShellSignals;
 }
 
 /** Terminal text (`DeskAppearance.dc.html`): one preview answers every choice below it. */
@@ -46,15 +47,16 @@ export function TerminalTextSettings(
   props: TerminalSettingsProps & { readonly theme: Accessor<"dark" | "light"> },
 ) {
   const scheme = () =>
-    TERMINAL_SCHEME_NAMES.find((name) => name === props.snapshot().terminalColorScheme) ?? "theme";
+    TERMINAL_SCHEME_NAMES.find((name) => name === props.snapshot.terminal().terminalColorScheme) ??
+    "theme";
   return (
     <SettingsSection testID="desktop-terminal-text-settings" title="Terminal">
       {() => (
         <TerminalPreview
           scheme={scheme()}
           theme={props.theme()}
-          family={props.snapshot().terminalFontFamily}
-          sizePx={props.snapshot().terminalFontSizePx}
+          family={props.snapshot.terminal().terminalFontFamily}
+          sizePx={props.snapshot.terminal().terminalFontSizePx}
         />
       )}
       <View class="flex-col">
@@ -77,23 +79,23 @@ export function TerminalTextSettings(
         <SettingsRow title="Font">
           <SettingsMenuButton
             testID="terminal-font-family"
-            label={props.snapshot().terminalFontFamily}
-            accessibilityLabel={`Font, ${props.snapshot().terminalFontFamily}`}
+            label={props.snapshot.terminal().terminalFontFamily}
+            accessibilityLabel={`Font, ${props.snapshot.terminal().terminalFontFamily}`}
             menuId="terminal-font-family"
             items={() =>
               TERMINAL_FONT_FAMILIES.map((family) => ({
                 id: family,
                 label: family,
-                checked: props.snapshot().terminalFontFamily === family,
+                checked: props.snapshot.terminal().terminalFontFamily === family,
                 onSelect: () => dispatch({ type: "setTerminalFont", family }),
               }))
             }
           />
         </SettingsRow>
-        <SettingsRow title="Size" value={String(props.snapshot().terminalFontSizePx)}>
+        <SettingsRow title="Size" value={String(props.snapshot.terminal().terminalFontSizePx)}>
           <SettingsSlider
             testID="terminal-font-size"
-            value={props.snapshot().terminalFontSizePx}
+            value={props.snapshot.terminal().terminalFontSizePx}
             min={MIN_SIZE}
             max={MAX_SIZE}
             accessibilityLabel="Size"
@@ -152,14 +154,14 @@ function TerminalPreview(props: {
 /** How keys behave in a terminal (`DeskKeyboardSettings.dc.html`, "In terminals"). */
 export function TerminalKeySettings(props: TerminalSettingsProps) {
   const option = () =>
-    OPTION_MODES.find(({ mode }) => mode === props.snapshot().terminalOptionAsAlt) ??
+    OPTION_MODES.find(({ mode }) => mode === props.snapshot.terminal().terminalOptionAsAlt) ??
     OPTION_MODES[0];
   return (
     <SettingsSection testID="desktop-terminal-key-settings" title="In terminals">
       <SettingsRow title="Copy on select">
         <SettingsSwitch
           testID="terminal-copy-on-select"
-          checked={props.snapshot().terminalCopyOnSelect}
+          checked={props.snapshot.terminal().terminalCopyOnSelect}
           accessibilityLabel="Copy on select"
           onChange={(enabled) => dispatch({ type: "setTerminalCopyOnSelect", enabled })}
         />
@@ -183,7 +185,7 @@ export function TerminalKeySettings(props: TerminalSettingsProps) {
       <SettingsRow title="Secure Keyboard Entry" description="Other apps can't read what you type">
         <SettingsSwitch
           testID="terminal-secure-keyboard-entry"
-          checked={props.snapshot().secureKeyboardEntryManual}
+          checked={props.snapshot.terminal().secureKeyboardEntryManual}
           accessibilityLabel="Secure Keyboard Entry"
           onChange={(enabled) => dispatch({ type: "setSecureKeyboardEntry", enabled })}
         />

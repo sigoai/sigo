@@ -204,7 +204,7 @@ impl ExplainerReadyController {
 
     /// Follows the pane of a card until the person types in its terminal.
     async fn follow(&self, id: Uuid, address: &TerminalAddress) {
-        let mut panes = self.inner.store.subscribe_snapshots();
+        let mut panes = self.inner.store.subscribe_panes();
         loop {
             panes.borrow_and_update();
             let Some(mut feed) = (self.inner.find_pane)(address) else {
@@ -544,7 +544,14 @@ mod tests {
         fixture.mount("term-1", "pane-1");
         fixture
             .store
-            .seed_initial_workbench(|snapshot| snapshot.terminal_font_size_px += 1)
+            .update_workbench(|snapshot| {
+                snapshot
+                    .panes
+                    .push(crate::state::PaneSummarySnapshot::mounted(
+                        "pane-1".parse().unwrap(),
+                        "term-1".parse().unwrap(),
+                    ))
+            })
             .unwrap();
         fixture.wait_for(|cards| cards.len() == 1);
         fixture.panes.lock().unwrap()[0]

@@ -3,6 +3,7 @@ import { Window } from "nsh/desktop";
 import type { LayoutShellSnapshot, PaneChromeSliceVm, ShellSnapshot } from "sigo-native";
 
 import {
+  fixtureShellSignals,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
 } from "../../shell/fixture-snapshots.ts";
@@ -177,14 +178,15 @@ const paneSlice = signal<PaneChromeSliceVm>(
     paneId: "p1",
     terminalId: "t1",
     title: "Claude refactor",
-    programKey: "claude",
-    programName: "Claude",
-    isAgent: true,
-    agentState: "Needs you",
-    chatAvailable: true,
+    program: {
+      programKey: "claude",
+      programName: "Claude",
+      isAgent: true,
+      agentState: "Needs you",
+      chatAvailable: true,
+    },
     focused: true,
-    solo: false,
-    zoomed: false,
+    split: { solo: false, zoomed: false, fitLocked: false },
   }),
 );
 
@@ -313,7 +315,7 @@ mount(() => (
             onPress={() => {
               const next = !soloMode();
               soloMode.set(next);
-              paneSlice.set({ ...paneSlice(), solo: next });
+              paneSlice.set({ ...paneSlice(), split: { ...paneSlice().split, solo: next } });
             }}
           >
             solo
@@ -324,7 +326,7 @@ mount(() => (
             onPress={() => {
               const next = !zoomedMode();
               zoomedMode.set(next);
-              paneSlice.set({ ...paneSlice(), zoomed: next });
+              paneSlice.set({ ...paneSlice(), split: { ...paneSlice().split, zoomed: next } });
             }}
           >
             zoom
@@ -360,7 +362,7 @@ mount(() => (
         <PaneChrome
           paneId="p1"
           layout={layoutSnap}
-          snapshot={shellSnap}
+          snapshot={fixtureShellSignals(shellSnap)}
           paneSlice={paneSlice}
           offline={offlineMode}
           around={{

@@ -341,7 +341,7 @@ mod tests {
         )
         .expect("account");
         let computers = ComputersManager::new(&runtime, account.clone(), workbench);
-        let shortcuts = crate::shortcuts::ShortcutsController::from_env();
+        let shortcuts = crate::shortcuts::ShortcutsController::from_env(&runtime);
         let web_surface = WebSurfaceController::from_env(
             store,
             layout.clone(),

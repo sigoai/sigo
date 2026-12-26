@@ -2,10 +2,13 @@ pub(crate) mod command;
 pub(crate) mod snapshot;
 use command::ShellCommand;
 
-use super::signals::root_signal;
+use super::signals::latest;
 use crate::composition::root;
 use crate::{ShellError, ShellIntent, ShellSnapshot};
 use nsh_core::prelude::{ModuleCx, Signal, module};
+use snapshot::{
+    PaneSummarySnapshot, ShellConnectionSnapshot, ShellWindowSnapshot, TerminalSettingsSnapshot,
+};
 
 #[cfg(target_os = "macos")]
 use crate::appkit;
@@ -15,14 +18,36 @@ pub struct SigoShell;
 
 #[module]
 impl SigoShell {
-    /// Returns a read-only reactive signal of the desktop shell view-model snapshot.
-    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ShellSnapshot> {
-        root_signal(|active| {
-            (
-                active.store.snapshot().unwrap_or_default(),
-                active.store.subscribe_snapshots(),
-            )
-        })
+    /// Window title, motion, login and status updates.
+    pub fn window(_cx: &mut ModuleCx) -> Signal<ShellWindowSnapshot> {
+        latest(
+            |active| active.store.subscribe_window(),
+            ShellSnapshot::default().window,
+        )
+    }
+
+    /// Current Environment identity and connection state.
+    pub fn connection(_cx: &mut ModuleCx) -> Signal<ShellConnectionSnapshot> {
+        latest(
+            |active| active.store.subscribe_connection(),
+            ShellSnapshot::default().connection,
+        )
+    }
+
+    /// Terminal preferences and Secure Keyboard Entry.
+    pub fn terminal(_cx: &mut ModuleCx) -> Signal<TerminalSettingsSnapshot> {
+        latest(
+            |active| active.store.subscribe_terminal(),
+            ShellSnapshot::default().terminal,
+        )
+    }
+
+    /// Mounted pane summaries and terminal search results.
+    pub fn panes(_cx: &mut ModuleCx) -> Signal<Vec<PaneSummarySnapshot>> {
+        latest(
+            |active| active.store.subscribe_panes(),
+            ShellSnapshot::default().panes,
+        )
     }
 
     /// Dispatches a typed `ShellIntent` and returns the updated view-model snapshot.

@@ -143,18 +143,56 @@ impl FileChangeStatus {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct FilesRailEntrySliceVm {
-    pub path: String,
-    pub name: String,
-    pub is_directory: bool,
+pub struct FilesDirectoryVm {
     pub expanded: bool,
     pub loading: bool,
     /// The rows of this folder are known, so it opens also while its computer is away.
     pub listed: bool,
+}
+
+// The NSH view uses a nullable folder. The files.snapshot automation reply keeps its flat fields.
+mod directory_wire {
+    use super::FilesDirectoryVm;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct DirectoryWire {
+        is_directory: bool,
+        #[serde(flatten)]
+        directory: FilesDirectoryVm,
+    }
+
+    #[expect(
+        clippy::ref_option,
+        reason = "serde with passes the field by reference"
+    )]
+    pub(super) fn serialize<S: Serializer>(
+        value: &Option<FilesDirectoryVm>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        DirectoryWire {
+            is_directory: value.is_some(),
+            directory: value.clone().unwrap_or_default(),
+        }
+        .serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<FilesDirectoryVm>, D::Error> {
+        let wire = DirectoryWire::deserialize(deserializer)?;
+        Ok(wire.is_directory.then_some(wire.directory))
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct FilesRailEntrySliceVm {
+    pub path: String,
+    pub name: String,
+    #[serde(flatten, with = "directory_wire")]
+    pub directory: Option<FilesDirectoryVm>,
     pub depth: u32,
     pub git_status: Option<FileChangeStatus>,
     pub contains_changes: bool,
@@ -180,10 +218,30 @@ pub struct FilesChangeEntrySliceVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
+pub struct FilesRootVm {
+    pub is_git_repo: bool,
+    pub is_local: bool,
+    pub pinned: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct FilesFilterVm {
+    #[serde(rename = "filterOpen")]
+    pub open: bool,
+    #[serde(rename = "filterQuery")]
+    pub query: String,
+    #[serde(rename = "filterTotalMatches")]
+    pub total_matches: Option<u64>,
+    #[serde(rename = "filterTruncated")]
+    pub truncated: bool,
+    /// The most matches that are listed.
+    #[serde(rename = "filterLimit")]
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
 pub struct FilesRailSliceVm {
     pub open: bool,
     pub active_tab: FilesRailTab,
@@ -194,19 +252,14 @@ pub struct FilesRailSliceVm {
     pub root_name: String,
     pub root_detail: String,
     pub root_path: String,
-    pub is_git_repo: bool,
-    pub is_local: bool,
-    pub pinned: bool,
+    #[serde(flatten)]
+    pub root: FilesRootVm,
     pub offline: bool,
     pub offline_title: String,
     pub offline_detail: String,
     pub loading: bool,
-    pub filter_open: bool,
-    pub filter_query: String,
-    pub filter_total_matches: Option<u64>,
-    pub filter_truncated: bool,
-    /// The most matches that are listed.
-    pub filter_limit: u32,
+    #[serde(flatten)]
+    pub filter: FilesFilterVm,
     pub selected_path: Option<String>,
     pub entries: Vec<FilesRailEntrySliceVm>,
     pub changes: Vec<FilesChangeEntrySliceVm>,
@@ -225,10 +278,21 @@ pub struct FileLineRangeVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
+pub struct FileViewsVm {
+    pub has_diff: bool,
+    pub is_markdown: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct FileActionsVm {
+    pub is_local: bool,
+    pub can_open_externally: bool,
+    pub can_pin_as_pane: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
 pub struct FilePeekSliceVm {
     pub open: bool,
     pub source: FilePeekSource,
@@ -240,8 +304,8 @@ pub struct FilePeekSliceVm {
     pub name: String,
     pub dir: String,
     pub view_mode: FileViewMode,
-    pub has_diff: bool,
-    pub is_markdown: bool,
+    #[serde(flatten)]
+    pub views: FileViewsVm,
     pub kind: FilePeekKind,
     pub freshness: FileFreshnessVm,
     pub mime: String,
@@ -255,9 +319,8 @@ pub struct FilePeekSliceVm {
     pub total_line_count: u64,
     pub truncated: bool,
     pub size_bytes: u64,
-    pub is_local: bool,
-    pub can_open_externally: bool,
-    pub can_pin_as_pane: bool,
+    #[serde(flatten)]
+    pub actions: FileActionsVm,
     pub live_agent: Option<String>,
     pub origin_label: Option<String>,
     pub highlight_line: Option<u32>,

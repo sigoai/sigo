@@ -8,13 +8,14 @@
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
 use crate::bindings::account::snapshot::AccountStatus;
+use crate::bindings::computers::snapshot::ComputerActionsSnapshot;
 pub(crate) use crate::bindings::computers::snapshot::ComputerStatus;
 pub use crate::bindings::computers::snapshot::{
     ComputerEntrySnapshot, ComputerInboxEntrySnapshot, ComputerSpaceSnapshot, ComputersSnapshot,
 };
 use sigo_types::id::{CoreId, DeviceId, EnvironmentId, PaneId, SpaceId, TerminalId};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -45,16 +46,17 @@ use crate::account::AccountController;
 use crate::agent_mode::agent_mode_allowed;
 use crate::runtime::ShellRuntime;
 use crate::state::{PaneGridSnapshot, PaneMetricsSnapshot, ShellError};
-use sigo_environment_client::WindowDemandWatcher;
 use crate::workbench::{ReachableComputer, WorkbenchManager, computer_offline};
+use sigo_environment_client::WindowDemandWatcher;
 
 mod place;
 mod sign_out_trust;
+mod snapshot;
 
 use place::TakePlaceOutcome;
-use sigo_shell_client::{AccountPlace, LinkAnswer, LocalLink, PlaceConflict, PlaceStep};
 pub use place::{ComputerConflictSnapshot, TakePlaceResult};
 use sign_out_trust::SignOutTrust;
+use sigo_shell_client::{AccountPlace, LinkAnswer, LocalLink, PlaceConflict, PlaceStep};
 
 const DEVICE_IDENTITY_KEY_PREFIX: &str = "desktop-device-identity:";
 const DEFAULT_OPEN_FRAME_WAIT_MS: u64 = 10_000;
@@ -368,8 +370,10 @@ impl ComputerSessionEntry {
             verification_code: self.verification_code.clone(),
             pending_expires_at_ms: self.pending_expires_at_ms,
             status_message: self.status.message().to_owned(),
-            can_create: self.can_create(),
-            can_remove: self.can_remove(),
+            actions: ComputerActionsSnapshot {
+                can_create: self.can_create(),
+                can_remove: self.can_remove(),
+            },
             spaces,
             terminal_count,
             update_by: self.update_by.clone(),
@@ -382,22 +386,22 @@ const fn development_build() -> bool {
     agent_mode_allowed()
 }
 
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent facts: build kind, sign-in, listing, and an opening terminal"
-)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ComputerListing {
+    SignedOut,
+    AwaitingService,
+    Listed,
+}
+
 struct ComputersState {
     /// See [`development_build`].
     shows_development: bool,
-    signed_in: bool,
-    /// See [`ComputersSnapshot::listed`].
-    listed: bool,
+    listing: ComputerListing,
     quota: u64,
     active_environment_id: Option<EnvironmentId>,
     active_space_id: Option<SpaceId>,
     active_pane_id: Option<PaneId>,
     active_terminal_id: Option<TerminalId>,
-    opening: bool,
     opening_environment_id: Option<EnvironmentId>,
     history: Vec<ComputerHistoryEntry>,
     history_index: usize,
@@ -407,93 +411,11 @@ struct ComputersState {
 }
 
 impl ComputersState {
-    fn build_snapshot(&self, revision: u64) -> ComputersSnapshot {
-        let mut entries: Vec<ComputerEntrySnapshot> = self
-            .computers
-            .values()
-            .map(ComputerSessionEntry::to_snapshot)
-            .collect();
-        // Keep `This computer` first, then remote computers sorted by display name (`DP-035`).
-        entries.sort_by(|a, b| {
-            b.is_self
-                .cmp(&a.is_self)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-                .then_with(|| a.environment_id.as_ref().cmp(b.environment_id.as_ref()))
-        });
-
-        let (settings_only, entries) = entries.into_iter().partition(|entry| {
-            self.computers
-                .get(entry.environment_id.as_ref())
-                .is_some_and(|session| session.settings_only(self.shows_development))
-        });
-
-        let mut inbox = Vec::new();
-        for entry in self.computers.values() {
-            for item in &entry.inbox.entries {
-                let space_name = entry
-                    .catalog
-                    .as_ref()
-                    .and_then(|cat| find_space_name_for_terminal(cat, &item.terminal_id))
-                    .unwrap_or_default();
-                inbox.push(ComputerInboxEntrySnapshot {
-                    environment_id: entry.environment_id.clone().into(),
-                    computer_name: entry.name.clone(),
-                    core_id: item.core_id.clone().into(),
-                    terminal_id: item.terminal_id.clone().into(),
-                    title: item.title.clone(),
-                    agent: item.agent.clone(),
-                    state: item.state.as_str().into(),
-                    group: item.group.clone(),
-                    space_name,
-                });
-            }
-        }
-
-        let (remove_confirm_environment_id, remove_confirm_name) = match &self.remove_confirm {
-            Some(pending) => (Some(pending.environment_id.clone()), pending.name.clone()),
-            None => (None, String::new()),
-        };
-
-        let can_go_back = self.history_index > 0;
-        let can_go_forward = self.history_index + 1 < self.history.len();
-
-        ComputersSnapshot {
-            signed_in: self.signed_in,
-            listed: self.listed,
-            quota: self.quota,
-            active_environment_id: self.active_environment_id.clone().into(),
-            active_space_id: self.active_space_id.clone().into(),
-            active_pane_id: self.active_pane_id.clone().into(),
-            active_terminal_id: self.active_terminal_id.clone().into(),
-            opening: self.opening,
-            opening_environment_id: self.opening_environment_id.clone().into(),
-            can_go_back,
-            can_go_forward,
-            remove_confirm_environment_id: remove_confirm_environment_id.into(),
-            remove_confirm_name,
-            computers: entries,
-            settings_only,
-            inbox,
-            conflict: self.place.to_snapshot().map(Into::into),
-            revision,
+    fn mark_signed_in(&mut self) {
+        if self.listing == ComputerListing::SignedOut {
+            self.listing = ComputerListing::AwaitingService;
         }
     }
-}
-
-fn find_space_name_for_terminal(
-    catalog: &EnvironmentCatalog,
-    terminal_id: &TerminalId,
-) -> Option<String> {
-    for target in &catalog.targets {
-        for space in &target.spaces {
-            for tab in &space.tabs {
-                if tab.panes.iter().any(|p| &p.terminal_id == terminal_id) {
-                    return Some(space.name.clone());
-                }
-            }
-        }
-    }
-    None
 }
 
 /// Waits until the pane's control state satisfies `reached`, or until `deadline`.
@@ -539,7 +461,6 @@ struct ComputersInner {
     credentials: Arc<AccountRelayCredentials>,
     state: Mutex<ComputersState>,
     snapshot_tx: watch::Sender<ComputersSnapshot>,
-    revision: AtomicU64,
     runtime_handle: tokio::runtime::Handle,
     watcher_tracker: TaskTracker,
     watcher_shutdown: CancellationToken,
@@ -634,14 +555,16 @@ impl ComputersManager {
 
         let initial_state = ComputersState {
             shows_development: development_build(),
-            signed_in: initial_signed_in,
-            listed: false,
+            listing: if initial_signed_in {
+                ComputerListing::AwaitingService
+            } else {
+                ComputerListing::SignedOut
+            },
             quota: 0,
             active_environment_id: None,
             active_space_id: None,
             active_pane_id: None,
             active_terminal_id: None,
-            opening: false,
             opening_environment_id: None,
             history: Vec::new(),
             history_index: 0,
@@ -649,7 +572,7 @@ impl ComputersManager {
             computers: BTreeMap::new(),
             place: AccountPlace::default(),
         };
-        let initial_snapshot = initial_state.build_snapshot(0);
+        let initial_snapshot = initial_state.build_snapshot();
         let (snapshot_tx, _) = watch::channel(initial_snapshot);
 
         let manager = Self {
@@ -659,7 +582,6 @@ impl ComputersManager {
                 credentials,
                 state: Mutex::new(initial_state),
                 snapshot_tx,
-                revision: AtomicU64::new(0),
                 runtime_handle: runtime.handle(),
                 watcher_tracker: TaskTracker::new(),
                 watcher_shutdown: CancellationToken::new(),
@@ -847,7 +769,7 @@ impl ComputersManager {
                             .state
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        state.signed_in = true;
+                        state.mark_signed_in();
                     }
                 } else if next.phase == AccountStatus::SignedOut {
                     manager.on_signed_out().await;
@@ -888,7 +810,7 @@ impl ComputersManager {
     async fn on_signed_in(&self) -> Result<ComputersSnapshot, ShellError> {
         {
             let mut state = self.state();
-            state.signed_in = true;
+            state.mark_signed_in();
         }
         self.refresh_computers().await
     }
@@ -896,12 +818,10 @@ impl ComputersManager {
     async fn on_signed_out(&self) {
         let (sessions_to_close, clients_to_close) = {
             let mut state = self.state();
-            state.signed_in = false;
-            state.listed = false;
+            state.listing = ComputerListing::SignedOut;
             state.quota = 0;
             state.place.sign_out();
             state.remove_confirm = None;
-            state.opening = false;
             state.opening_environment_id = None;
             let mut sessions = Vec::new();
             let mut clients = Vec::new();
@@ -1162,8 +1082,7 @@ impl ComputersManager {
         if !signed_in {
             {
                 let mut state = self.state();
-                state.signed_in = false;
-                state.listed = false;
+                state.listing = ComputerListing::SignedOut;
                 if let Some(id) = local_env_id.as_ref() {
                     unlisted_local(&mut state, id);
                 }
@@ -1205,8 +1124,7 @@ impl ComputersManager {
 
         {
             let mut state = self.state();
-            state.signed_in = true;
-            state.listed = true;
+            state.listing = ComputerListing::Listed;
             state.quota = listed.quota;
 
             let shows_development = state.shows_development;
@@ -1478,7 +1396,6 @@ impl ComputersManager {
                 .as_ref()
                 .and_then(|pid| entry.panes.get(pid).cloned());
             let is_self = entry.is_self;
-            state.opening = true;
             state.opening_environment_id = Some(req.environment_id.clone());
             (client, existing_session, existing_pane, is_self)
         };
@@ -1623,7 +1540,6 @@ impl ComputersManager {
             state.active_space_id.clone_from(&resolved_space_id);
             state.active_pane_id = Some(pane_id.clone());
             state.active_terminal_id = Some(resolved_terminal_id.clone());
-            state.opening = false;
             state.opening_environment_id = None;
 
             // Record cross-computer navigation history entry.
@@ -1670,7 +1586,6 @@ impl ComputersManager {
     fn clear_opening(&self) {
         {
             let mut state = self.state();
-            state.opening = false;
             state.opening_environment_id = None;
         }
         self.publish_snapshot();
@@ -2329,7 +2244,7 @@ impl ComputersManager {
         pane_id: &PaneId,
     ) -> Result<Arc<TerminalPane>, ShellError> {
         let state = self.state();
-        if state.opening {
+        if state.opening_environment_id.is_some() {
             return Err(ShellError::InvalidIntent(
                 "input gated while opening target computer".to_owned(),
             ));
@@ -2343,16 +2258,15 @@ impl ComputersManager {
     }
 
     fn publish_snapshot(&self) -> ComputersSnapshot {
-        let next_rev = self
-            .inner
-            .revision
-            .fetch_add(1, Ordering::AcqRel)
-            .saturating_add(1);
-        let snap = {
-            let state = self.state();
-            state.build_snapshot(next_rev)
-        };
-        let _ = self.inner.snapshot_tx.send_replace(snap.clone());
+        let state = self.state();
+        let snap = state.build_snapshot();
+        self.inner.snapshot_tx.send_if_modified(|published| {
+            if *published == snap {
+                return false;
+            }
+            published.clone_from(&snap);
+            true
+        });
         snap
     }
 }
@@ -2710,14 +2624,12 @@ mod tests {
         };
         let mut state = ComputersState {
             shows_development: false,
-            signed_in: true,
-            listed: true,
+            listing: ComputerListing::Listed,
             quota: 10,
             active_environment_id: None,
             active_space_id: None,
             active_pane_id: None,
             active_terminal_id: None,
-            opening: false,
             opening_environment_id: None,
             history: Vec::new(),
             history_index: 0,
@@ -2735,12 +2647,12 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        let release = state.build_snapshot(1);
+        let release = state.build_snapshot();
         assert_eq!(ids(&release.computers), ["self", "studio"]);
         assert_eq!(ids(&release.settings_only), ["worktree"]);
 
         state.shows_development = true;
-        let development = state.build_snapshot(2);
+        let development = state.build_snapshot();
         assert_eq!(ids(&development.computers), ["self", "studio", "worktree"]);
         assert_eq!(ids(&development.settings_only), Vec::<String>::new());
     }

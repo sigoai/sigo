@@ -184,7 +184,12 @@ test("a pane can be closed only when its core is in front", () => {
 
 test("a worktree listed under its parent has no row to rename", () => {
   const { slice, computer, space } = here();
-  const tree = { ...space, spaceId: "sp-tree", nested: true, parentSpaceId: space.spaceId };
+  const tree = {
+    ...space,
+    spaceId: "sp-tree",
+    worktree: { ...space.worktree, nested: true },
+    parentSpaceId: space.spaceId,
+  };
   const nested = { ...slice, computers: [{ ...computer, spaces: [space, tree] }] };
   const row = {
     ...rowOf("space:sp-mini"),

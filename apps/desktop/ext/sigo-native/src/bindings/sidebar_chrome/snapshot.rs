@@ -1,6 +1,7 @@
 use crate::binding_id::JsId;
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
+use sigo_shell_client::{ComputerFold, SidebarChrome};
 use sigo_types::id::EnvironmentId;
 
 /// The fold a person chose for one Computer, as TSX reads it.
@@ -19,4 +20,21 @@ pub struct SidebarChromeSnapshot {
     pub files_rail_open: bool,
     /// Only the Computers the person opened or folded.
     pub computer_folds: Vec<ComputerFoldVm>,
+}
+
+impl From<&SidebarChrome> for SidebarChromeSnapshot {
+    fn from(chrome: &SidebarChrome) -> Self {
+        Self {
+            sidebar_collapsed: chrome.sidebar_collapsed,
+            files_rail_open: chrome.files_rail_open,
+            computer_folds: chrome
+                .computers
+                .iter()
+                .map(|(environment_id, fold)| ComputerFoldVm {
+                    environment_id: environment_id.clone().into(),
+                    open: *fold == ComputerFold::Open,
+                })
+                .collect(),
+        }
+    }
 }

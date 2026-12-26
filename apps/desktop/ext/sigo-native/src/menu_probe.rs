@@ -41,15 +41,8 @@ macro_rules! menu_key {
 }
 
 // Native menus may use stable commands, role names or the item label as a key.
-menu_key!(MenuItemId);
+pub use sigo_command_client::MenuItemId;
 menu_key!(MenuId);
-
-impl MenuItemId {
-    pub(crate) fn from_static(value: &'static str) -> Self {
-        debug_assert!(!value.trim().is_empty());
-        Self(Arc::from(value))
-    }
-}
 
 static SHARED_MENU_PROBE: OnceLock<MenuProbeController> = OnceLock::new();
 
@@ -121,7 +114,6 @@ impl MenuProbeController {
         items: Vec<MenuProbeItem>,
     ) -> Result<MenuProbeSnapshot, ShellError> {
         let mut guard = self.inner.lock().map_err(|_| ShellError::StatePoisoned)?;
-        guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
         guard.snapshot.open = true;
         guard.snapshot.menu_id = menu_id;
         guard.snapshot.items = items;
@@ -221,10 +213,7 @@ mod tests {
             disabled,
             checked: None,
             destructive: false,
-            has_icon: false,
-            icon: None,
-            status_dot: false,
-            symbol: None,
+            decoration: crate::bindings::menu_probe::snapshot::MenuDecorationVm::default(),
             submenu: Vec::new(),
         }
     }
@@ -243,7 +232,6 @@ mod tests {
             )
             .expect("record popup");
         assert!(snap.open);
-        assert_eq!(snap.revision, 1);
         assert_eq!(snap.menu_id.as_ref().map(JsId::as_str), Some("pane-menu"));
 
         let req = probe

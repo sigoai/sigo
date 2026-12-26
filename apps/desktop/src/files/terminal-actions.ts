@@ -1,6 +1,6 @@
 import {
   type LayoutShellSnapshot,
-  type ShellSnapshot,
+  type ShellConnectionSnapshot,
   SigoFiles,
   SigoLayout,
   SigoWebSurface,
@@ -23,7 +23,7 @@ export interface FileComputer {
  */
 export function insertTargetName(
   file: FileComputer,
-  shell: ShellSnapshot,
+  shell: ShellConnectionSnapshot,
   layout: LayoutShellSnapshot | undefined,
 ): string | null {
   if (!layout || layout.coreId !== file.coreId || shell.environmentId !== file.environmentId) {
@@ -104,8 +104,13 @@ export async function openAsPane(
   path: string,
 ): Promise<boolean> {
   try {
-    await SigoLayout.dispatch({ type: "openFilePane", environmentId, coreId, path, direction: "right" },
-    );
+    await SigoLayout.dispatch({
+      type: "openFilePane",
+      environmentId,
+      coreId,
+      path,
+      direction: "right",
+    });
     return true;
   } catch {
     const name = path.split("/").findLast((part) => part.length > 0) ?? "the file";

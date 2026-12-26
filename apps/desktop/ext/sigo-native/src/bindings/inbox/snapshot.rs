@@ -32,8 +32,6 @@ pub struct HandoffStateVm {
     pub focus_reports_sent: u64,
     /// Total `ReportHandoffPresence` RPCs dispatched to the local Host daemon.
     pub presence_reports_sent: u64,
-    /// Monotonic view-model revision.
-    pub revision: u64,
 }
 
 /// Outcome returned when jumping to an Inbox entry or clicking `Next`.

@@ -65,28 +65,31 @@ export function fallbackPaneSliceFromLegacy(
     title: layoutPane?.title ?? livePane?.title ?? paneId,
     cwd: null,
     progress: null,
-    programKey: null,
-    programName: null,
-    isAgent: false,
-    agentState: layoutPane?.agentState ?? null,
-    chatAvailable: false,
+    program: {
+      programKey: null,
+      programName: null,
+      isAgent: false,
+      agentState: layoutPane?.agentState ?? null,
+      chatAvailable: false,
+    },
     controlState: layoutPane?.controlState ?? livePane?.controlState ?? "Controlled",
     otherHolder: livePane?.otherHolder ?? "",
     viewerPresence: livePane?.viewerPresenceLabel ?? "",
     viewers: livePane?.viewers ? [...livePane.viewers] : [],
     attentionMessage: null,
-    isRemoteMachine: livePane?.isRemoteMachine ?? false,
-    machineName: null,
+    location: { isRemoteMachine: livePane?.isRemoteMachine ?? false, machineName: null },
     filePath: null,
     cols: layoutPane?.cols ?? livePane?.cols ?? 80,
     rows: layoutPane?.rows ?? livePane?.rows ?? 24,
     visible: layoutPane?.visible ?? livePane?.visible ?? true,
     focused: layoutPane?.focused ?? livePane?.focused ?? false,
-    zoomed: layoutPane?.zoomed ?? false,
-    solo: layoutPane?.solo ?? false,
+    split: {
+      zoomed: layoutPane?.split.zoomed ?? false,
+      solo: layoutPane?.split.solo ?? false,
+      fitLocked: layoutPane?.split.fitLocked ?? false,
+    },
     exited: layoutPane?.exited ?? false,
     exitCode: null,
-    fitLocked: layoutPane?.fitLocked ?? false,
   };
 }
 
@@ -98,8 +101,9 @@ export function paneKeyboardStatus(
   if (!pane || pane.terminalId !== terminalId || pane.controlState === "Mounting") {
     return "Waiting for terminal...";
   }
-  if (pane.inputGated) return "Waiting for terminal input...";
-  if (pane.keyboardAccess === "output") return "Reviewing output. Press Enter to resume input.";
+  if (pane.input.inputGated) return "Waiting for terminal input...";
+  if (pane.input.keyboardAccess === "output")
+    return "Reviewing output. Press Enter to resume input.";
   if (pane.controlState === "Taking") return "Taking control...";
   return "";
 }
