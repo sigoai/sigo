@@ -3,6 +3,7 @@
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, ETAG, IF_MATCH};
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{AccountId, EnvironmentId};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 
@@ -19,7 +20,7 @@ pub const ENVIRONMENT_LINK_STATUS_PATH: &str = "/v1/environment-link";
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountEnvironment {
-    pub id: String,
+    pub id: EnvironmentId,
     pub name: String,
     pub public_key: String,
     pub linked_at: serde_json::Value,
@@ -34,7 +35,7 @@ pub struct AccountEnvironment {
     /// The Environment that has the place of this computer, when both are linked and the user has to
     /// keep one (ADR-0100).
     #[serde(default)]
-    pub duplicate_of: Option<String>,
+    pub duplicate_of: Option<EnvironmentId>,
     /// The day (`2027-01-24`) by which a computer without an `origin` must run a newer Sigo.
     #[serde(default)]
     pub update_by: Option<String>,
@@ -62,7 +63,7 @@ pub struct AccountEnvironments {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentLinkRequest {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub public_key: String,
     pub name: String,
     pub proof: String,
@@ -77,7 +78,7 @@ pub struct EnvironmentLinkRequest {
 /// The running link that has the place of this computer in the Account.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ActiveComputer {
-    pub id: String,
+    pub id: EnvironmentId,
     pub name: String,
     pub generation: String,
 }
@@ -92,7 +93,7 @@ pub enum EnvironmentTakenReason {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EnvironmentLinkOutcome {
     Linked {
-        environment_id: String,
+        environment_id: EnvironmentId,
     },
     QuotaReached {
         quota: u64,
@@ -111,8 +112,8 @@ pub enum EnvironmentLinkOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentLinkStatusRequest {
-    pub environment_id: String,
-    pub account_id: String,
+    pub environment_id: EnvironmentId,
+    pub account_id: AccountId,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub include_active: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -132,14 +133,14 @@ pub struct EnvironmentLinkStatus {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct EnvironmentOriginReport<'a> {
-    account_id: &'a str,
+    account_id: &'a AccountId,
     origin: &'a ReportedEnvironmentOrigin,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct EnvironmentLinkedBody {
-    environment_id: String,
+    environment_id: EnvironmentId,
 }
 
 #[derive(Deserialize)]
@@ -293,7 +294,7 @@ impl ServiceClient {
     pub async fn rename_environment(
         &self,
         bearer: &str,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         generation: &str,
         name: &str,
     ) -> ServiceResult<()> {
@@ -331,7 +332,7 @@ impl ServiceClient {
     pub async fn unlink_environment(
         &self,
         bearer: &str,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         generation: &str,
     ) -> ServiceResult<()> {
         self.delete_link(bearer, environment_id, generation, "")
@@ -343,7 +344,7 @@ impl ServiceClient {
     pub async fn remove_offline_environment(
         &self,
         bearer: &str,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         generation: &str,
     ) -> ServiceResult<()> {
         self.delete_link(bearer, environment_id, generation, "?when=offline")
@@ -353,7 +354,7 @@ impl ServiceClient {
     async fn delete_link(
         &self,
         bearer: &str,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         generation: &str,
         condition: &str,
     ) -> ServiceResult<()> {
@@ -390,7 +391,7 @@ impl ServiceClient {
     /// Publishes a rotated channel key certificate (`PUT /v1/account/environments/:id/channel-key`).
     pub async fn rotate_channel_key(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         certificate: &ChannelKeyCertificate,
     ) -> ServiceResult<()> {
         let url = self.endpoint(&format!(
@@ -421,8 +422,8 @@ impl ServiceClient {
     pub async fn report_environment_origin(
         &self,
         signer: &EnvironmentSigner,
-        environment_id: &str,
-        account_id: &str,
+        environment_id: &EnvironmentId,
+        account_id: &AccountId,
         origin: &ReportedEnvironmentOrigin,
     ) -> ServiceResult<()> {
         let body = serde_json::to_vec(&EnvironmentOriginReport { account_id, origin })
@@ -455,7 +456,7 @@ impl ServiceClient {
     pub async fn read_environment_name(
         &self,
         signer: &EnvironmentSigner,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> ServiceResult<String> {
         let path = format!("{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/name");
         let response = self
@@ -518,7 +519,7 @@ impl ServiceClient {
     pub async fn request_bootstrap_grant(
         &self,
         bearer: &str,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         device_key: &DeviceKeyJwk,
     ) -> ServiceResult<SecretString> {
         let url = self.endpoint(&format!(

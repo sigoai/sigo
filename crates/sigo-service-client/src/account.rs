@@ -1,6 +1,9 @@
 //! Account discovery, session lookup, sign-out, and account JWT minting.
 
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{
+    AccountId, OAuthClientId, PersonalAccessTokenId, WorkspaceId, WorkspaceTransferId,
+};
 use sigo_types::secret::SecretString;
 use url::Url;
 
@@ -90,7 +93,7 @@ impl ServiceMetadata {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountUser {
-    pub id: String,
+    pub id: AccountId,
     pub name: String,
     pub email: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,7 +109,7 @@ pub struct SessionInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersonalAccessTokenInfo {
-    pub id: String,
+    pub id: PersonalAccessTokenId,
     pub expires_at: Option<i64>,
 }
 
@@ -131,8 +134,8 @@ pub struct AddDeviceLogin {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountDeletionPendingTransfer {
-    pub id: String,
-    pub to_account_id: String,
+    pub id: WorkspaceTransferId,
+    pub to_account_id: AccountId,
     pub to_name: String,
     pub created_at: i64,
 }
@@ -141,7 +144,7 @@ pub struct AccountDeletionPendingTransfer {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountDeletionBlockingWorkspace {
-    pub id: String,
+    pub id: WorkspaceId,
     pub name: String,
     pub key: String,
     pub color: String,
@@ -173,7 +176,7 @@ pub enum DeviceReviewStatus {
 pub struct DeviceReview {
     pub status: DeviceReviewStatus,
     #[serde(default)]
-    pub client_id: Option<String>,
+    pub client_id: Option<OAuthClientId>,
 }
 
 #[derive(Deserialize)]
@@ -183,14 +186,14 @@ struct AccountTokenResponse {
 
 #[derive(Serialize)]
 struct DeviceCodeRequest<'a> {
-    client_id: &'a str,
+    client_id: &'a OAuthClientId,
 }
 
 #[derive(Serialize)]
 struct DeviceTokenRequest<'a> {
     grant_type: &'a str,
     device_code: &'a str,
-    client_id: &'a str,
+    client_id: &'a OAuthClientId,
 }
 
 #[derive(Deserialize)]
@@ -431,7 +434,7 @@ impl ServiceClient {
             .http()
             .post(url)
             .json(&DeviceCodeRequest {
-                client_id: DEVICE_CLIENT_ID,
+                client_id: &OAuthClientId::from_static(DEVICE_CLIENT_ID),
             })
             .send()
             .await?;
@@ -473,7 +476,7 @@ impl ServiceClient {
             .json(&DeviceTokenRequest {
                 grant_type: DEVICE_GRANT_TYPE,
                 device_code,
-                client_id: DEVICE_CLIENT_ID,
+                client_id: &OAuthClientId::from_static(DEVICE_CLIENT_ID),
             })
             .send()
             .await?;
@@ -900,7 +903,7 @@ mod tests {
         match client.delete_user("sess-1").await.unwrap() {
             DeleteUserOutcome::OwnedWorkspacesRequireAction(ws) => {
                 assert_eq!(ws.len(), 1);
-                assert_eq!(ws[0].id, "ws-1");
+                assert_eq!(ws[0].id.as_str(), "ws-1");
             }
             other => panic!("unexpected outcome: {other:?}"),
         }

@@ -3,6 +3,7 @@
 //! Run with:
 //! `cargo test --locked -p sigo-service-client --test worker_contract -- --ignored`
 
+use sigo_types::id::{AccountId, EnvironmentId};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -37,7 +38,7 @@ use uuid::Uuid;
 struct TestServiceFixture {
     service_origin: String,
     relay_origin: String,
-    account_id: String,
+    account_id: AccountId,
     account_name: String,
     account_email: String,
     session_token: String,
@@ -170,7 +171,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
     assert_eq!(account_jwt.expose_secret().split('.').count(), 3);
 
     // 3. Environment link, list, status, rename, channel-key rotation, bootstrap grant
-    let env_id = Uuid::new_v4().to_string();
+    let env_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
     let signer = EnvironmentSigner::generate().unwrap();
     let channel_key = EnvironmentSigner::generate().unwrap();
     let cert_not_after = now_unix_ms() + CHANNEL_KEY_CERTIFICATE_LIFETIME_MS;
@@ -252,7 +253,12 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
         Err(ServiceError::Status { status: 401, .. })
     ));
     let other_account = client
-        .report_environment_origin(&signer, &env_id, "another-account", &development)
+        .report_environment_origin(
+            &signer,
+            &env_id,
+            &AccountId::from_static("another-account"),
+            &development,
+        )
         .await;
     assert!(matches!(other_account, Err(ServiceError::NotFound)));
     let reported = client.list_environments(&f.session_token).await.unwrap();
