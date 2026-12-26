@@ -59,6 +59,7 @@ test.each([
   ["an unknown way to sign in", (c) => (c[0].signIn = ["password"]), /signIn/],
   ["no way to sign in", (c) => (c[0].signIn = []), /signIn/],
   ["an unknown category", (c) => (c[0].category = "misc"), /category/],
+  ["own writes without a reason", (c) => (c[0].ownWriteTools = ["star"]), /ownWriteBasis/],
   ["an unknown field", (c) => (c[0].secret = "x"), /unknown field "secret"/],
 ])("refuses %s", (_name, edit, problem) => {
   const violations = checkConnectorCatalog(workspace(edit));

@@ -7,6 +7,7 @@ import {
   connectorErrorText,
   connectorsProblem,
   formatConnectionStatus,
+  grantLevelsOf,
   projectBotConnectors,
 } from "./index.ts";
 
@@ -98,8 +99,14 @@ test("a server that the owner added is listed on its own", () => {
   expect(ownerAdded).toEqual([{ connection: added, grant: undefined, driftedCount: 0 }]);
 });
 
+test("a server that the owner added is on or off", () => {
+  expect(grantLevelsOf("owner_added")).toEqual(["off", "write"]);
+  expect(grantLevelsOf("catalog")).toEqual(["off", "read", "write"]);
+});
+
 test("names the state of a connection", () => {
   expect(formatConnectionStatus("active")).toBe("Connected");
+  expect(formatConnectionStatus("changed")).toBe("Changed");
   expect(formatConnectionStatus("reauth_required")).toBe("Sign-in expired");
   expect(formatConnectionStatus("disconnected")).toBe("Not connected");
 });

@@ -81,7 +81,7 @@ export const mcpFrozenManifestSchema: z.ZodType<McpFrozenManifest> = z.object({
 
 export const mcpToolDriftItemSchema: z.ZodType<McpToolDriftItem> = z.object({
   toolName: z.string().min(1).max(160),
-  kind: z.enum(["added", "removed", "description_changed", "schema_changed", "effect_changed"]),
+  kind: z.enum(["added", "removed", "description_changed", "schema_changed"]),
   frozenDescription: z.string().max(4000).optional(),
   liveDescription: z.string().max(4000).optional(),
   frozenSchemaHash: z.string().max(128).optional(),

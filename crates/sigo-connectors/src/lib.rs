@@ -26,6 +26,7 @@ pub use config::{ActivityLease, ActivityPort, Config, WorkbenchCall};
 pub use error::ConnectorsError;
 pub use inspect::ConnectorDegradation;
 pub use migration::{ConnectionKind, ConnectorMigrationGrant};
+pub use policy::ConversationKind;
 pub use service::{
     BotConnectorTool, BotConnectorTools, ConnectorChangeHook, ConnectorsRpc, ConnectorsServiceState,
 };

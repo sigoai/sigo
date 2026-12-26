@@ -439,7 +439,7 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
                 bearer_token: None,
                 expected_manifest_hash: "0".repeat(64),
                 bot_id: Some(bot_id.clone()),
-                grant_level: Some("read".to_owned()),
+                grant_level: None,
                 approved_by: None,
             },
             RpcCallOptions::default(),
@@ -468,7 +468,7 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
                 bearer_token: None,
                 expected_manifest_hash: inspected.manifest_hash.clone(),
                 bot_id: Some(bot_id.clone()),
-                grant_level: Some("read".to_owned()),
+                grant_level: None,
                 approved_by: Some("owner".to_owned()),
             },
             RpcCallOptions::default(),
@@ -486,15 +486,15 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
             &SetConnectionGrantRequest {
                 bot_id: bot_id.clone(),
                 connection_id: mcp_conn_id.clone(),
-                level: "read".to_owned(),
+                level: "write".to_owned(),
             },
             RpcCallOptions::default(),
         )
         .await
         .unwrap();
-    assert_eq!(grant_resp.grant.unwrap().level, "read");
+    assert_eq!(grant_resp.grant.unwrap().level, "write");
 
-    // Execute MCP tool before drift -> succeeds.
+    // Execute MCP tool before drift, approved by the owner -> succeeds.
     let exec_mcp_ok: ExecuteConnectorToolResponse = client
         .rpc()
         .unary(
@@ -505,7 +505,7 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
                 tool_name: "search_docs".to_owned(),
                 args_json: json!({ "q": "adr" }).to_string(),
                 tainted: Some(false),
-                guardrail_approved: Some(false),
+                guardrail_approved: Some(true),
             },
             RpcCallOptions::default(),
         )
@@ -526,7 +526,7 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
                 tool_name: "search_docs".to_owned(),
                 args_json: json!({ "q": "adr" }).to_string(),
                 tainted: Some(false),
-                guardrail_approved: Some(false),
+                guardrail_approved: Some(true),
             },
             RpcCallOptions::default(),
         )

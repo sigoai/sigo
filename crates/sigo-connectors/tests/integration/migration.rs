@@ -126,7 +126,15 @@ async fn services_wait_for_a_sign_in_with_their_grants_and_slack_is_gone() {
         ]
     );
     for connection in &connections {
-        assert_eq!(fixture.grants(&connection.id).await, grants());
+        // `read` left nothing to use of an added server, and the grants of the account that was
+        // already disconnected make way for the ones of the other GitHub account.
+        let expected = match connection.id.as_str() {
+            "conn_mcp" => [("bot_a", "write"), ("bot_b", "write"), ("bot_c", "off")],
+            "conn_old" => [("bot_a", "off"), ("bot_b", "off"), ("bot_c", "off")],
+            _ => [("bot_a", "read"), ("bot_b", "write"), ("bot_c", "off")],
+        }
+        .map(|(bot, level)| (bot.to_owned(), level.to_owned()));
+        assert_eq!(fixture.grants(&connection.id).await, expected);
         assert_eq!(connection.external_account_label, "@alice");
     }
     assert_eq!(fixture.grants("conn_slk").await, []);
@@ -139,6 +147,7 @@ async fn services_wait_for_a_sign_in_with_their_grants_and_slack_is_gone() {
     assert_eq!(manifest.manifest_hash, "v2:reviewed-by-the-owner");
     assert_eq!(manifest.tools[0].name, "search_docs");
     assert!(manifest.tools[0].enabled);
+    assert_eq!(manifest.tools[0].effect, "external_send");
 
     let conn = Connection::open(database).unwrap();
     let credentials: Vec<String> = conn
@@ -187,14 +196,34 @@ async fn an_upgraded_connection_is_signed_in_again_with_its_grants() {
 fn an_upgrade_that_fails_halfway_changes_nothing() {
     let dir = StateDir::new();
     let conn = database_before_the_catalog(&dir);
-    // The last statement of the migration creates this table.
-    conn.execute_batch("CREATE TABLE conn_tool_lists (taken TEXT)")
+    // The last migration creates an index with this name.
+    conn.execute_batch("CREATE TABLE conn_grants_one_connection_idx (taken TEXT)")
         .unwrap();
     let before = dump(&conn);
 
     assert!(Fixture::open(dir, catalog_at(&[])).is_err());
 
     assert_eq!(dump(&conn), before);
+}
+
+/// A Bot that used two accounts of one service keeps the one the owner set last.
+#[tokio::test]
+async fn a_bot_with_two_connections_of_a_connector_keeps_one() {
+    let dir = StateDir::new();
+    let conn = database_before_the_catalog(&dir);
+    conn.execute_batch(
+        "UPDATE conn_connections SET status = 'active' WHERE id = 'conn_old';
+         UPDATE conn_grants SET updated_at = 9 WHERE connection_id = 'conn_old' AND bot_id = 'bot_a'",
+    )
+    .unwrap();
+    drop(conn);
+    let fixture = Fixture::open(dir, catalog_at(&[])).unwrap();
+    let level = async |connection: &str, bot: &str| {
+        let grants = fixture.grants(connection).await;
+        grants.into_iter().find(|grant| grant.0 == bot).unwrap().1
+    };
+    assert_eq!(level("conn_old", "bot_a").await, "read");
+    assert_eq!(level("conn_gh", "bot_a").await, "off");
 }
 
 /// A bundle that an older computer wrote still brings the grants of a moved Bot.
